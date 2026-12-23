@@ -5,7 +5,8 @@
  *
  * - Sunset Forest (W1) and Endless play the 3D flight: board, header, level card, goal, Helper text, dare text,
  *   "Show me" lesson and its words, the new spoken intro (recorded, so a child hears it), the 3D sounds, and in a test
- *   build the frame meter on the Pause sheet.
+ *   build the frame meter on the Pause sheet. Since the look checkpoint (#464) they ride Tavi: the ride's lesson, in
+ *   the child's saddle, its words and its intro (tests/flight-ride-words.test.ts holds every switch state).
  * - Worlds 2 to 6 and Number Canopy keep today's level, board, lesson, intro and words.
  * - Endless stays in Sunset Forest's scenery.
  * - The whole game's own surfaces are today's: the closet's name, words and outfits, the shelf and Home icon, the
@@ -40,7 +41,7 @@ import { FlightPauseMeter as LiveMeter } from "../src/arcade/games/fruit-bat-fli
 import { LazyFlightLesson } from "../src/arcade/games/fruit-bat-flight/play/lessonEntry";
 import { flightRoundHeaderMode } from "../src/arcade/games/fruit-bat-flight/play/header";
 import { FLIGHT_DARE_WORDS, FLIGHT_ENDLESS_HELPER, FLIGHT_HELPER } from "../src/arcade/games/fruit-bat-flight/play/words";
-import { FLIGHT3D_INTRO, FLIGHT_TEACHING } from "../src/arcade/games/fruit-bat-flight/play/lessonWords";
+import { RIDE_INTRO, RIDE_TEACHING } from "../src/arcade/games/fruit-bat-flight/play/lessonWords";
 import { flightTones } from "../src/arcade/games/fruit-bat-flight/play/sounds";
 import { GameIcon } from "../src/components/GameIcon";
 import { IslanderLookContext } from "../src/islander/lookContext";
@@ -217,13 +218,14 @@ describe("every level and Endless, as it ships", () => {
         // Helper text and finish title.
         for (const learning of [false, true]) expect(helper(learning, level), id).toBe(level === "endless" ? FLIGHT_ENDLESS_HELPER : FLIGHT_HELPER);
         expect(title(level), id).toBe(NEW_TITLE);
-        // "Show me": the new flying lesson, its words, and the new spoken intro, at the sheet, Hear and the start.
+        // "Show me": the ride's flying lesson in the child's saddle, its words, and the ride's spoken intro, at the
+        // sheet, Hear and the start.
         expect(lesson.type, id).toBe(LazyFlightLesson);
-        expect(lesson.props, id).toEqual({ learning: false, active: true });
-        expect(play.teachingDetail!(false, false, level), id).toBe(FLIGHT_TEACHING);
+        expect(lesson.props, id).toEqual({ learning: false, active: true, ride: true, outfit: "island" });
+        expect(play.teachingDetail!(false, false, level), id).toBe(RIDE_TEACHING);
         for (const learning of [false, true]) for (const together of [false, true]) {
-          expect(play.speech(learning, together, level), id).toBe(FLIGHT3D_INTRO);
-          expect((play.startSpeech ?? play.speech)(learning, together, level), id).toBe(FLIGHT3D_INTRO);
+          expect(play.speech(learning, together, level), id).toBe(RIDE_INTRO);
+          expect((play.startSpeech ?? play.speech)(learning, together, level), id).toBe(RIDE_INTRO);
         }
       } else {
         // Only levels are left: Endless is always on at the checkpoint.
@@ -292,7 +294,7 @@ describe("every level and Endless, as it ships", () => {
     expect(FLIGHT_DARE_WORDS["w1-6"][0]).toBe("Collect 15 golden fruit");
   });
 
-  it("shows the Islander on the glider with Tavi for World 1 and Endless only, and keeps Firefly Grove's note", () => {
+  it("shows the Islander with Tavi (riding him, since #464) for World 1 and Endless only, and keeps Firefly Grove's note", () => {
     for (const world of ["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"] as const) {
       expect(play.heroWithIslander!(world), world).toBe(world === "w1" || world === "endless");
       if (world !== "endless") expect(play.worldNote!(world), world).toBe(world === "w3" ? "Storm trails from level 5" : undefined);
@@ -310,20 +312,20 @@ describe("the new intro and sounds, as it ships", () => {
     return null;
   }
 
-  it("speaks the new flying intro World 1 and Endless use: recorded in both voices, word for word, and not held back", async () => {
+  it("speaks the ride's flying intro World 1 and Endless use: recorded in both voices, word for word, and not held back", async () => {
     const lines = speech as Record<string, string>, clips = recorded as Record<string, string>;
-    expect(lines[FLIGHT3D_INTRO]).toBe("Tap to lift your glider. The sky and the leaves are soft. Fly through the openings!");
-    expect(clips[FLIGHT3D_INTRO]).toBe(lines[FLIGHT3D_INTRO]);
-    expect(UNRECORDED.has(FLIGHT3D_INTRO)).toBe(false);
+    expect(lines[RIDE_INTRO]).toBe("Ride Tavi! Tap to lift him. The sky and the leaves are soft. Fly through the openings!");
+    expect(clips[RIDE_INTRO]).toBe(lines[RIDE_INTRO]);
+    expect(UNRECORDED.has(RIDE_INTRO)).toBe(false);
     const audio = readFileSync("src/content/neuralAudio.ts", "utf8");
     for (const voice of ["assets/audio", "assets/audio/calm"]) {
-      expect(existsSync(`${voice}/${FLIGHT3D_INTRO}.m4a`), voice).toBe(true);
-      expect(audio, voice).toContain(`"${FLIGHT3D_INTRO}": require("../../${voice}/${FLIGHT3D_INTRO}.m4a")`);
+      expect(existsSync(`${voice}/${RIDE_INTRO}.m4a`), voice).toBe(true);
+      expect(audio, voice).toContain(`"${RIDE_INTRO}": require("../../${voice}/${RIDE_INTRO}.m4a")`);
     }
     let say: ((key: string) => boolean) | undefined;
     await act(async () => { root = TestRenderer.create(<Host onAudio={a => { say = a.say; }}/>); });
-    expect(say!(FLIGHT3D_INTRO)).toBe(true);
-    expect(mock.spoken).toEqual([FLIGHT3D_INTRO]);
+    expect(say!(RIDE_INTRO)).toBe(true);
+    expect(mock.spoken).toEqual([RIDE_INTRO]);
   });
 
   it("loads the 3D forest's sounds beside today's Fruit Bat sounds", async () => {

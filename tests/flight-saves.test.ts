@@ -55,8 +55,11 @@ async function loadIn(state: Load) {
   vi.resetModules();
   const choose = await import('../src/arcade/games/fruit-bat-flight/play/choose');
   const served = choose.FLIGHT_3D as Set<string>;
-  if (state === SHIPPED) expect([...served]).toEqual(STATES.checkpoint);
-  else {
+  if (state === SHIPPED) {
+    expect([...served]).toEqual(STATES.checkpoint);
+    // Since the look checkpoint (#464) the shipped modes ride Tavi, so this save is written with the ride on.
+    expect((await import('../src/arcade/games/fruit-bat-flight/play/rideLook')).pictureRides()).toBe(true);
+  } else {
     served.clear();
     for (const mode of STATES[state]) served.add(mode);
   }

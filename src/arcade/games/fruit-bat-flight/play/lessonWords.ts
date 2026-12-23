@@ -2,11 +2,12 @@
  * The new flight's teaching words and intro keys (issue #196). Each follows its world's switch
  * (choose.ts): a switched-on world teaches with these, and every other keeps today's lesson, detail
  * text and recorded intro, word for word. Never flap, wings, the bat as the player, or one heart in
- * free play: the child's own Islander flies the glider.
+ * free play: the child's own Islander rides Tavi (or flies the glider where the ride is off).
  *
- * The new intros are spoken from new keys (scripts/arcade-speech.json); today's keys stay as they are
- * for every world still on the old flight. Until the lead records the new lines, they are listed in
- * src/arcade/unrecorded.ts, so "Hear how to play" stays quiet rather than saying old words.
+ * A switched-on world speaks the ride's intros (amendment 2), under their own keys in scripts/arcade-speech.json;
+ * today's keys stay as they are for every world still on the old flight. The checkpoint's glider intros were deleted
+ * with their clips at the look checkpoint (#464), since nothing plays them once the ride is on wherever the new
+ * flight is (tests/flight-ride-switch.test.ts).
  */
 import type { ArcadeLevel } from '../../../types';
 import { playsFlight3D } from './choose';
@@ -20,19 +21,12 @@ export const TODAY_MATH = 'arcade-flight-math';
 export const TODAY_TEACHING = 'Tap anywhere for a flap, then glide.';
 export const TODAY_MATH_TEACHING = 'The flight slows down for numbers. A wrong gate just comes around again.';
 
-/** The new intros, for switched-on worlds only. */
-export const FLIGHT3D_INTRO = 'arcade-flight3d-intro';
-export const FLIGHT3D_MATH = 'arcade-flight3d-math';
-
 /** Under the flying lesson: take off, the soft leaves, then lift through the openings. */
 export const FLIGHT_TEACHING = 'Tap anywhere to lift your glider. Let it glide down: the leaves are soft. Tap again to rise through each opening.';
 /** Under Number Canopy's lesson: the glider waits, a tap on the answer ring flies it through. */
 export const CANOPY_TEACHING = 'Your glider waits by three rings. Tap the ring with the answer to fly through it. Take as long as you like.';
 
-/**
- * The ride's intros (amendment 2, #463), for modes in RIDE_LOOK only (play/rideLook.ts). New keys, so the glider
- * lines above stay as recorded wherever the ride is off; listed in src/arcade/unrecorded.ts until the lead records them.
- */
+/** The ride's intros (amendment 2, #463), spoken wherever the new flight plays. */
 export const RIDE_INTRO = 'arcade-ride-intro';
 export const RIDE_MATH = 'arcade-ride-math';
 /** Under the ride's flying lesson: Tavi lifts, glides down to the soft leaves, and rises through the openings. */
@@ -61,11 +55,11 @@ const rides = (level: Level | undefined): level is Level => isNew(level) && ride
 
 /**
  * The intro key for the teaching sheet, "Hear how to play" and a round's start (ArcadePlay.speech): the ride's where
- * the mode rides, else the new flight's where it plays, else today's.
+ * the mode plays the new flight, else today's. The shipped switches ride wherever the new flight plays
+ * (tests/flight-ride-switch.test.ts), so the ride's key is the only new one.
  */
 export const flightSpeech = (learning: boolean, level?: Level) =>
-  rides(level) ? (isCanopy(level) ? RIDE_MATH : RIDE_INTRO)
-    : isNew(level) ? (isCanopy(level) ? FLIGHT3D_MATH : FLIGHT3D_INTRO) : learning ? TODAY_MATH : TODAY_INTRO;
+  isNew(level) ? (isCanopy(level) ? RIDE_MATH : RIDE_INTRO) : learning ? TODAY_MATH : TODAY_INTRO;
 
 /** The words under the lesson (ArcadePlay.teachingDetail), in the same order. */
 export const flightTeaching = (learning: boolean, level?: Level) =>

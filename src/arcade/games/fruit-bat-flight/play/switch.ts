@@ -18,8 +18,11 @@ export const FLIGHT_3D: ReadonlySet<string> = new Set(['w1', 'endless']);
 export const flightWholeGame = () => ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'].every(mode => FLIGHT_3D.has(mode));
 
 /**
- * Amendment 2: the ride and the raised look; on at the look checkpoint, #464. The modes, by id as in
- * FLIGHT_3D, that show them: read as `RIDE_LOOK.has(mode)`, the world id for a level, 'endless' for Endless and
- * 'learn' for Number Canopy.
+ * Amendment 2: the ride and the raised look, on at the look checkpoint (#464). The modes, by id as in FLIGHT_3D,
+ * that show them: read as `RIDE_LOOK.has(mode)`, the world for a level, 'endless' for Endless and 'learn' for
+ * Number Canopy. It holds exactly FLIGHT_3D's modes (tests/flight-ride-switch.test.ts): Sunset Forest and Endless
+ * ride Tavi through the raised forest. It never ships empty while FLIGHT_3D is on: the glider's intros were deleted
+ * with this switch, so the glider would speak the ride's words (play/lessonWords.ts). To roll the look back, revert
+ * the merge commit, not the switch. Only tests empty it, for the switch-off proofs (tests/helpers/ride-switch.ts).
  */
-export const RIDE_LOOK: ReadonlySet<string> = new Set();
+export const RIDE_LOOK: ReadonlySet<string> = new Set(['w1', 'endless']);
