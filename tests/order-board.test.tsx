@@ -120,16 +120,20 @@ describe('the stand-in board', () => {
     const surface = await board('endless', onResult);
     const free = orderFraming(W, H, {}, 1, true), start = trayLeft();
     const mid = (b: { x0: number; y0: number; x1: number; y1: number }) => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2] as const;
-    // A touch on Back, Pause or Finish never takes the tray, even when the board hears it.
-    for (const control of [free.back, free.pause, free.finish!]) {
+    // A touch on Back, Pause or Finish never takes the tray, even when the board hears it: a finger kept down there is
+    // no steering finger, so the next touch on the field takes the tray at once.
+    for (const [k, control] of [free.back, free.pause, free.finish!].entries()) {
+      const x = k % 2 ? 0 : 0.05;
       await send(surface, 'onResponderGrant', touch(...mid(control), 5));
       await send(surface, 'onResponderMove', touch(pointAt(0.1), 300, 5));
-      expect(trayLeft()).toBe(start);
+      await send(surface, 'onResponderStart', touch(pointAt(x), 300, 8));
+      expect(trayLeft() - start, `after a touch on control ${k}`).toBeCloseTo(x * frame.H, 6);
+      await send(surface, 'onResponderRelease', touch(pointAt(x), 300, 8));
       await send(surface, 'onResponderRelease', touch(pointAt(0.1), 300, 5));
     }
     // While a finger steers, a touch that starts on a control gets it: the board lets go, and the control works.
-    await send(surface, 'onResponderGrant', touch(pointAt(0.05), 300, 6));
-    expect(trayLeft()).not.toBe(start);
+    await send(surface, 'onResponderGrant', touch(pointAt(0.08), 300, 6));
+    expect(trayLeft() - start).toBeCloseTo(0.08 * frame.H, 6);
     for (const control of [free.back, free.pause, free.finish!]) expect(surface.props.onResponderTerminationRequest(touch(...mid(control), 7))).toBe(true);
     expect(surface.props.onResponderTerminationRequest(touch(pointAt(-0.05), 300, 7))).toBe(false);
     const finish = root!.root.findByProps({ testID: 'order-finish' });

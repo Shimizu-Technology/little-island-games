@@ -80,7 +80,7 @@ describe('the view seam on every view', () => {
   });
 
   it('in the native app, fruit are at least 60 pt across on the family\'s iPhone and iPad, held as each is held in play', () => {
-    for (const { f, v, tag } of EVERY.filter(e => e.v.family)) expect(f.fruit, tag).toBeGreaterThanOrEqual(FRUIT_PT);
+    for (const { f, tag } of EVERY.filter(e => e.v.family)) expect(f.fruit, tag).toBeGreaterThanOrEqual(FRUIT_PT);
     for (const { f, tag } of EVERY) expect(f.fruit / f.H, tag).toBeCloseTo(FRUIT, 12);
   });
 
