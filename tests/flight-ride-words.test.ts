@@ -197,12 +197,16 @@ describe('the ride\'s words', () => {
     }
   });
 
-  it('are new keys, silent until the lead records them', async () => {
+  it('are recorded in both voices, word for word', async () => {
     const { UNRECORDED } = await import('../src/arcade/unrecorded');
     const voices = readFileSync('src/content/neuralAudio.ts', 'utf8');
+    const speech = JSON.parse(readFileSync('scripts/arcade-speech.json', 'utf8')) as Record<string, string>;
+    const recorded = JSON.parse(readFileSync('scripts/learn/arcade.json', 'utf8')) as Record<string, string>;
     for (const key of [RIDE_INTRO, RIDE_MATH]) {
-      expect(UNRECORDED.has(key), key).toBe(true);
-      expect(voices).not.toContain(`"${key}"`);
+      expect(UNRECORDED.has(key), key).toBe(false);
+      expect(recorded[key], key).toBe(speech[key]);
+      expect(voices).toContain(`"${key}": require("../../assets/audio/${key}.m4a")`);
+      expect(voices).toContain(`"${key}": require("../../assets/audio/calm/${key}.m4a")`);
     }
   });
 });
