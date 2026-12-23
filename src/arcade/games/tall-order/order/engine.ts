@@ -3,17 +3,18 @@
  * (spec-tall-order: "Falling and catching", "Orders, points and stars"; design note order p1.01, sections 1 and 5).
  *
  * Tick order, every 1/240 s: the tray (finger or glide), the tower's spring, fruit moving, judging in order of each
- * crossing's moment, then the plan and new drops, then the camera. The tower stands straight over the tray and the
- * camera snaps to its follow target until the bending tower and the climbing camera come (`order p1.03`). Helper is
- * recorded (a helped round counts as helped) but changes nothing in play until `order p1.05`.
+ * crossing's moment, then the plan and new drops, then the camera. The tower bends as the tray moves (tower.ts) and
+ * the camera eases up after each catch that raises its follow target (camera.ts). Helper is recorded (a helped round
+ * counts as helped) but changes nothing in play until `order p1.05`.
  */
 import type { ArcadeEngine, ArcadeResult, LevelId } from '../../../types';
 import { validLevelId } from '../../../types';
-import { catchLine, spawnBottom } from './camera';
-import { crossingsInTick, judge } from './catch';
+import { catchLine, createCamera, followCamera, spawnBottom, validCamera, type CameraEase } from './camera';
+import { between, crossingsInTick, judge } from './catch';
 import { FRUIT_KINDS, orderLevel, roundRules, type FruitKind, type OrderLevel } from './levels';
 import { advancePlan, bottomAt, createPlan, earliestDrop, orderKind, takeDrop, type PlanRules, type PlanState } from './plan';
-import { FALL_SPEED, GLIDE_STEP, LANDING_RANGE, MAX_STEP_SECONDS, ROUND_TICKS, STEP_HEIGHT, TICK_SLACK, TICKS_PER_SECOND, TRAY_RANGE, TRAY_REACH, TRAY_WIDTH } from './tuning';
+import { bendStep, catchPiece, createBend, topOffset, validBend, type TowerBend } from './tower';
+import { FALL_SPEED, GLIDE_STEP, LANDING_RANGE, MAX_STEP_SECONDS, ROUND_TICKS, STEP_HEIGHT, TICK_SLACK, TICKS_PER_SECOND, TOWER_REACH, TRAY_RANGE, TRAY_REACH, TRAY_SLACK, TRAY_WIDTH } from './tuning';
 
 export type OrderFruit = { n: number; kind: FruitKind; order: number; x: number; at: number; from: number };
 export type OrderCard = { index: number; kind: FruitKind; got: number };
@@ -45,6 +46,10 @@ export type OrderState = {
   height: number;
   /** The top MOST_TOWER fruit of the tower, bottom first, by kind; below them the tower is only its height. */
   tower: FruitKind[];
+  /** The top KEPT_PIECES fruit as bending pieces, and the top fruit's settle (tower.ts). */
+  bend: TowerBend;
+  /** The camera's ease up after a catch (camera.ts). */
+  camera: CameraEase;
   /** The tower's height in fruit where each finished order was tied off with a leaf ribbon, among the kept fruit. */
   ribbons: number[];
   /** The order card on screen. */
@@ -82,7 +87,7 @@ export function createOrder(level: Pick<OrderLevel, 'id'> | 'endless', seed: num
   const s = seed >>> 0, plan = createPlan(s);
   return {
     version: 1, level: id, seed: s, helper, helped: helper, phase: 'play', tick: 0, carry: 0,
-    tray: { x: 0, finger: null, glide: false }, fruit: [], height: 0, tower: [], ribbons: [], card: { ...plan.card }, orders: 0, score: 0,
+    tray: { x: 0, finger: null, glide: false }, fruit: [], height: 0, tower: [], bend: createBend(0), camera: createCamera(), ribbons: [], card: { ...plan.card }, orders: 0, score: 0,
     outcomes: [], drops: 0, last: -1, plan, missed: 0, sand: [], event: 0,
   };
 }
@@ -97,17 +102,20 @@ function moveTray(tray: OrderTray): OrderTray {
 
 function tick(s: OrderState) {
   const t = s.tick + 1, rules = roundRules(s.level);
-  // 1. The tray. 2. The tower's spring: the tower stands straight over the tray for now, so its top moves with it.
+  // 1. The tray. 2. The tower's spring: the top fruit's bent place at the tick's start and end, for the catch.
   const tray0 = s.tray.x;
   s.tray = moveTray(s.tray);
-  const tray1 = s.tray.x;
+  const tray1 = s.tray.x, before = s.height;
+  let top0 = tray0 + topOffset(s.bend, s.tick);
+  s.bend = bendStep(s.bend, tray1);
+  let top1 = tray1 + topOffset(s.bend, t);
   // 3. Fruit moving, and 4. judging, in order of each crossing's moment.
   const falling = s.fruit.map(f => ({ n: f.n, b0: bottomAt(f.from, f.at, t - 1, FALL_SPEED), b1: bottomAt(f.from, f.at, t, FALL_SPEED) }));
   const judged = new Set<number>();
   crossingsInTick(falling, catchLine(s.height), STEP_HEIGHT, (n, f) => {
     judged.add(n);
     const fruit = s.fruit.find(item => item.n === n)!;
-    const caught = judge(fruit.x, tray0, tray1, tray0, tray1, f, s.height, TRAY_WIDTH);
+    const caught = judge(fruit.x, tray0, tray1, top0, top1, f, s.height, TRAY_WIDTH);
     s.outcomes[n] = caught ? 1 : 0;
     s.event++;
     if (!caught) {
@@ -115,6 +123,9 @@ function tick(s: OrderState) {
       s.sand = [...s.sand, { kind: fruit.kind, x: fruit.x }].slice(-SAND_KEPT);
       return false;
     }
+    // The fruit lands where it fell, and settles onto the middle of the one below; a later crossing this tick meets it there.
+    s.bend = catchPiece(s.bend, fruit.x - (s.height ? between(top0, top1, f) : between(tray0, tray1, f)), t);
+    top0 = top1 = fruit.x;
     s.height++;
     s.tower.push(fruit.kind);
     if (s.tower.length > MOST_TOWER) {
@@ -144,7 +155,8 @@ function tick(s: OrderState) {
     s.plan = takeDrop(s.plan);
     s.event++;
   }
-  // 6. The camera follows the caught count (camera.ts); nothing to keep here yet.
+  // 6. The camera: a catch that raised its follow target starts an ease up.
+  s.camera = followCamera(s.camera, before, s.height, t);
   s.tick = t;
   if (s.plan.closed && !s.fruit.length) { s.phase = 'end'; s.event++; }
 }
@@ -241,6 +253,7 @@ export function validateOrder(v: unknown): v is OrderState {
   if (!(tray.finger === null || (record(tray.finger) && keys(tray.finger, ['id', 'x']) && real(tray.finger.id) && real(tray.finger.x))) || (tray.glide && tray.finger === null)) return false;
   if (!whole(v.drops) || !(v.last === -1 || (whole(v.last) && v.last <= v.tick)) || (v.drops === 0) !== (v.last === -1)) return false;
   if (!whole(v.height) || !Array.isArray(v.tower) || v.tower.length !== Math.min(v.height, MOST_TOWER) || !v.tower.every(kind)) return false;
+  if (!validBend(v.bend, v.height, v.tick, TRAY_RANGE, Math.max(TRAY_WIDTH / 2 + TRAY_SLACK, TOWER_REACH)) || !validCamera(v.camera, v.height, v.tick)) return false;
   if (!Array.isArray(v.fruit) || v.fruit.length > MOST_FALLING || !v.fruit.every(f => validFruit(f, v.tick as number, v.drops as number, v.height as number))) return false;
   if (!Array.isArray(v.outcomes) || v.outcomes.length > v.drops || !v.outcomes.every(o => o === 0 || o === 1)) return false;
   // Every dropped fruit is either falling or judged, never both.
@@ -259,7 +272,7 @@ export function validateOrder(v: unknown): v is OrderState {
   if (!Array.isArray(v.sand) || v.sand.length > Math.min(SAND_KEPT, missed) || !v.sand.every(f => record(f) && keys(f, ['kind', 'x']) && kind(f.kind) && real(f.x))) return false;
   if (!whole(v.event) || !validPlan(v.plan, { tick: v.tick, drops: v.drops })) return false;
   if (v.phase === 'end' && (v.fruit.length || !v.plan.closed)) return false;
-  return keys(v, ['version', 'level', 'seed', 'helper', 'helped', 'phase', 'tick', 'carry', 'tray', 'fruit', 'height', 'tower', 'ribbons', 'card', 'orders', 'score', 'outcomes', 'drops', 'last', 'plan', 'missed', 'sand', 'event']);
+  return keys(v, ['version', 'level', 'seed', 'helper', 'helped', 'phase', 'tick', 'carry', 'tray', 'fruit', 'height', 'tower', 'bend', 'camera', 'ribbons', 'card', 'orders', 'score', 'outcomes', 'drops', 'last', 'plan', 'missed', 'sand', 'event']);
 }
 
 export const orderEngine: ArcadeEngine<OrderState, OrderInput> = {
