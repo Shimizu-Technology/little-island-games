@@ -82,6 +82,15 @@ export const beachWorlds: readonly ArcadeWorld[] = [
   { id: "w6", name: "Starfish Finals", detail: "Two balls cross a shifting tide.", stars: 100, palette: ["#704C45", "#D89D7C", "#FFE5A0"] },
   { id: "learn", name: "Counting Coast", detail: "Every splash counts by 2s or 5s.", stars: 0, learning: true },
 ];
+export const splashWorlds: readonly ArcadeWorld[] = [
+  { id: "w1", name: "Sunny Lagoon", detail: "Flip tosses island fruit. Swipe to slice!", stars: 0 },
+  { id: "w2", name: "Sleepy Shallows", detail: "A sleepy puffer fish drifts by. Leave it be.", stars: 12 },
+  { id: "w3", name: "Coconut Reef", detail: "Coconuts need two swipes.", stars: 30 },
+  { id: "w4", name: "Trade Wind Bay", detail: "A breeze drifts the fruit sideways.", stars: 50, palette: ["#264E65", "#6DADB0", "#F2D99B"] },
+  { id: "w5", name: "Starlit Lagoon", detail: "A golden starfruit glows at night.", stars: 75, palette: ["#4B426E", "#AA8FB6", "#F4C7A4"] },
+  { id: "w6", name: "Festival Waves", detail: "Everything together, a little busier.", stars: 100, palette: ["#704C45", "#D89D7C", "#FFE5A0"] },
+  { id: "learn", name: "Number Splash", detail: "Slice fruit that make the shell's number.", stars: 0, learning: true },
+];
 /**
  * Every finished descriptor, switched off or not, for the games' own tests. Add a finished descriptor here when
  * integrating the next game; IDs are reserved in types.ts.
@@ -97,6 +106,8 @@ export const allArcadeGames: readonly ArcadeGame<ArcadeId>[] = [
   { id: "reef-builder", name: "Reef Builder", tagline: "A little coral. A whole ocean of possibilities.", color: "#246858", surface: "#DAEEE7", subject: "math", twoPlayer: false, worlds: reefWorlds, hero: "Pip the reef fish" },
   { id: "canoe-cargo", name: "Canoe Cargo", tagline: "Pack the hold. Catch the tide!", color: "#315D73", surface: "#D6E5DF", subject: "math", twoPlayer: false, worlds: cargoWorlds, hero: "Poko the cargo captain" },
   { id: "shell-song", name: "Shell Song", tagline: "Listen to the lagoon. Play its song back.", color: "#53568B", surface: "#E9E6F5", subject: "reading", twoPlayer: false, worlds: songWorlds, hero: "Mina the singing shell" },
+  // Switched off (types.ts `arcadeOffIds`): known here for its own tests and a local dev setup, listed nowhere.
+  { id: "fruit-splash", name: "Fruit Splash", tagline: "Flip tosses the fruit. You make the splash!", color: "#1F6E7A", surface: "#D8EFEA", subject: "math", twoPlayer: false, worlds: splashWorlds, hero: "Flip the spinner dolphin" },
   // Switched off in arcadeOffIds: listed nowhere until the switch turns it on.
   tallOrderGame,
 ];
