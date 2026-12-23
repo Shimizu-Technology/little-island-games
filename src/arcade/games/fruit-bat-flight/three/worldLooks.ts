@@ -64,6 +64,8 @@ const night = (s: Sky): SkyMoodLook => ({ orbCrater: '#E8DCAA', ...s, isMoon: tr
  * taken from the world's own crown, cuff, floor, moss and fern colours; every sky's key, rim, fill and haze from
  * its own sky. The light follows Sunset Forest's accepted balance: a warm key from the side, less flat fill
  * (more shading), a rim from behind, and no light shafts at night. Golden fruit glows golden in every world.
+ * Where a world's sunset sky sits close to the palest skin (Firefly Grove, Trade Wind Ridge, Dawn Canopy), its
+ * sunset key is a deeper amber, so the rider stands out from that sky as clearly as in Sunset Forest.
  */
 type RaisedSky = Omit<RaisedSkyLook, 'fruitGlow' | 'fruitGlowStrength'>;
 const GOLD_GLOW = { day: '#FFE68A', sunset: '#FFD877', night: '#FFE08A' } as const;
@@ -211,7 +213,7 @@ export const FIREFLY_GROVE_RAISED: RaisedForestLook = {
       haze: '#DDE2F6', hazeStrength: [0.5, 0.36, 0.16], shaft: '#F4F0FF', shaftStrength: 0.26,
     },
     {
-      key: '#FFD0A8', keyIntensity: 3.2, rim: '#E8A6C6', rimIntensity: 1.7,
+      key: '#FFC488', keyIntensity: 3.2, rim: '#E8A6C6', rimIntensity: 1.7,
       hemiSky: '#F6E4F2', hemiGround: '#8A6C8E', hemiIntensity: 1.0, ambientIntensity: 0.1,
       haze: '#C89CBE', hazeStrength: [0.5, 0.34, 0.14], shaft: '#FFE0D4', shaftStrength: 0.28,
     },
@@ -315,7 +317,7 @@ export const TRADE_WIND_RIDGE_RAISED: RaisedForestLook = {
       haze: '#E4EEE8', hazeStrength: [0.46, 0.32, 0.14], shaft: '#FFF6DC', shaftStrength: 0.26,
     },
     {
-      key: '#FFC888', keyIntensity: 3.2, rim: '#FFAE88', rimIntensity: 1.7,
+      key: '#FFC878', keyIntensity: 3.2, rim: '#FFAE88', rimIntensity: 1.7,
       hemiSky: '#FFE6D0', hemiGround: '#A07A62', hemiIntensity: 1.0, ambientIntensity: 0.1,
       haze: '#E6B49A', hazeStrength: [0.46, 0.32, 0.12], shaft: '#FFDCA8', shaftStrength: 0.3,
     },
@@ -524,8 +526,8 @@ export const DAWN_CANOPY_RAISED: RaisedForestLook = {
       haze: '#F6DCC8', hazeStrength: [0.5, 0.36, 0.16], shaft: '#FFE8C8', shaftStrength: 0.34,
     },
     {
-      key: '#FFC07A', keyIntensity: 3.2, rim: '#FF9A7A', rimIntensity: 1.7,
-      hemiSky: '#FFE0C8', hemiGround: '#A86A5C', hemiIntensity: 1.0, ambientIntensity: 0.1,
+      key: '#FFB868', keyIntensity: 3.3, rim: '#FF9A7A', rimIntensity: 1.7,
+      hemiSky: '#FFE0C8', hemiGround: '#A86A5C', hemiIntensity: 0.95, ambientIntensity: 0.08,
       haze: '#EC9C88', hazeStrength: [0.5, 0.34, 0.14], shaft: '#FFD2A0', shaftStrength: 0.32,
     },
     {

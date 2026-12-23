@@ -24,6 +24,11 @@ import {
  * y = 0, the body running down to y = -TRUNK_LENGTH, and nothing reaching past TRUNK_OUTER_RADIUS, so the
  * shared ink outline is the counted edge. Crowns sit wholly above the play ceiling and close over the
  * trunk in front, so every tree ends in its leaves.
+ *
+ * Detail is spent where a child sees it (#465): with the raised look, the ride and Home's floating
+ * leaves all in one frame, the widest screen must stay a few thousand triangles under 120,000, so the
+ * trunks (drawn twice per tree) keep their outline and colours with fewer rings and sides, and small
+ * flowers and floor leaves use fewer segments. Sunset Forest's own pieces (pieces.ts) are untouched.
  */
 
 const BARK_R = 0.462;
@@ -97,12 +102,12 @@ function hangingLeaves(s: Sheet, look: FlightWorldLook, count: number, len: read
  * Moonlit Palms (w2): ringed coconut palms on a sandy shore.
  * ---------------------------------------------------------------------------------------------- */
 
-const PALM_BAND = 0.62;
+const PALM_BAND = 0.76;
 
 /** A coconut palm trunk: smooth, stacked rings that narrow toward their lower edge, in two pale tones, with frond tips at the rim. */
 export function palmTrunkGeometry(look: FlightWorldLook, variant = 0): BufferGeometry {
   const s = new Sheet();
-  const seg = 14;
+  const seg = 10;
   const bands = Math.ceil((TRUNK_LENGTH - RIM_H) / PALM_BAND);
   const lean = variant ? 0.5 : 0;
   for (let b = 0; b < bands; b++) {
@@ -138,7 +143,7 @@ export function palmTrunkGeometry(look: FlightWorldLook, variant = 0): BufferGeo
   for (let k = 0; k < 3; k++) {
     const a = (k / 3) * Math.PI * 2 + 0.6 + variant;
     const [x, , z] = radial(a, 0.4, 0);
-    nuts.push(ball(0.075, [x, -RIM_H - 0.12 - (k % 2) * 0.06, z], look.knot, 6));
+    nuts.push(ball(0.075, [x, -RIM_H - 0.12 - (k % 2) * 0.06, z], look.knot, 5));
   }
   return merge(nuts);
 }
@@ -180,14 +185,14 @@ export function palmCrownGeometry(look: FlightWorldLook): BufferGeometry {
   const [c0, c1, c2, c3] = look.crown;
   for (let f = 0; f < 9; f++) {
     const ang = Math.PI * (0.08 + (f / 8) * 0.84);
-    frond(s, [0, 1.15, 0.9 + (f % 3) * 0.25], ang, 2.6, 0.2, f % 2 ? c2 : c3, f % 2 ? c1 : c0, 0.9 + (f % 3) * 0.25);
+    frond(s, [0, 1.15, 0.9 + (f % 3) * 0.25], ang, 2.6, 0.2, f % 2 ? c2 : c3, f % 2 ? c1 : c0, 0.9 + (f % 3) * 0.25, 5);
   }
   return merge([
     s.geometry(),
     ...closers([c1, c0, c2]),
-    ball(0.16, [-0.22, 0.95, 1.9], look.knot, 6),
-    ball(0.16, [0.2, 0.9, 1.95], look.knot, 6),
-    ball(0.15, [0, 1.12, 2.0], tone(look.knot, 0.08), 6),
+    ball(0.16, [-0.22, 0.95, 1.9], look.knot, 5),
+    ball(0.16, [0.2, 0.9, 1.95], look.knot, 5),
+    ball(0.15, [0, 1.12, 2.0], tone(look.knot, 0.08), 5),
   ]);
 }
 
@@ -222,7 +227,7 @@ export function sandFloorGeometry(look: FlightWorldLook, variant = 0): BufferGeo
       const rx = size * (0.95 + noise(seed + 3) * 0.25);
       const ry = rx * 0.36;
       // A drift is wide and low, its point turned down out of sight.
-      softLeaf(s, x, topY - ry, z, rx, ry, Math.PI, light, dark, 12);
+      softLeaf(s, x, topY - ry, z, rx, ry, Math.PI, light, dark, 9);
     }
   }
   const parts = floorBase(s, rows[rows.length - 1][1]);
@@ -279,10 +284,10 @@ export function bandCloudGeometry(sky: SkyMoodLook, variant = 0): BufferGeometry
 /** A pandanus trunk: smooth grey-violet bark ringed by spiralling leaf scars, sword leaves at the rim. */
 export function pandanusTrunkGeometry(look: FlightWorldLook, variant = 0): BufferGeometry {
   const s = new Sheet();
-  barkBody(s, strandColours(look, 6, 2, variant ? 2 : 4), 6, [0.96, 1], 0.1, 0.5);
+  barkBody(s, strandColours(look, 6, 2, variant ? 2 : 4), 6, [0.96, 1], 0.1, 1.0);
   // Spiralling leaf scars: short pale-edged dark marks winding round the trunk.
-  for (let k = 0; k < 26; k++) {
-    const depth = 0.55 + k * 0.36;
+  for (let k = 0; k < 13; k++) {
+    const depth = 0.55 + k * 0.72;
     if (depth > TRUNK_LENGTH - 0.4) break;
     const a = k * 2.4 + variant * 1.1;
     barkPatch(s, a, -depth, 0.34, 0.05, BARK_R * 0.95, 0.47, look.knot, 6);
@@ -408,7 +413,7 @@ export function wispCloudGeometry(sky: SkyMoodLook, variant = 0): BufferGeometry
 /** An ironwood trunk: many narrow, deeply furrowed strands running almost straight, with drooping needle tassels. */
 export function ironwoodTrunkGeometry(look: FlightWorldLook, variant = 0): BufferGeometry {
   const s = new Sheet();
-  barkBody(s, strandColours(look, 9, 3, variant ? 5 : 2), 9, [0.82, 0.98, 1], variant ? -0.12 : 0.12, 0.7);
+  barkBody(s, strandColours(look, 9, 3, variant ? 5 : 2), 9, [0.82, 0.98, 1], variant ? -0.12 : 0.12, 0.9);
   for (const [a, depth] of variant ? [[1.2, 3.4], [4.1, 7.2]] : [[0.4, 5.1], [3.3, 2.6]]) {
     barkPatch(s, a, -depth, 0.2, 0.16, BARK_R * 0.9, 0.47, look.knot, 7);
     barkPatch(s, a, -depth, 0.1, 0.08, 0.468, 0.478, look.knotCore, 6);
@@ -511,7 +516,7 @@ export function streakCloudGeometry(sky: SkyMoodLook, variant = 0): BufferGeomet
 /** A rainforest trunk: broad strands thick with moss, a liana winding round it, ferns and orchids at the rim. */
 export function mossyTrunkGeometry(look: FlightWorldLook, variant = 0): BufferGeometry {
   const s = new Sheet();
-  barkBody(s, strandColours(look, 4, 3, variant), 4, [0.84, 0.98, 1], 0.42, 0.8);
+  barkBody(s, strandColours(look, 4, 3, variant), 4, [0.84, 0.98, 1], 0.42, 1.0);
   for (let k = 0; k < 9; k++) {
     const a = k * 2.1 + variant * 0.9;
     const depth = 1.0 + k * 1.0 + noise(k + variant * 7) * 0.4;
@@ -522,9 +527,9 @@ export function mossyTrunkGeometry(look: FlightWorldLook, variant = 0): BufferGe
   const parts = [s.geometry(), rim(look)];
   // A liana spiralling down the bark.
   const pts: P3[] = [];
-  for (let k = 0; k <= 24; k++) {
-    const y = -0.6 - (k / 24) * (TRUNK_LENGTH - 1.0);
-    pts.push(radial(variant * 2 + k * 0.55, 0.462, y));
+  for (let k = 0; k <= 12; k++) {
+    const y = -0.6 - (k / 12) * (TRUNK_LENGTH - 1.0);
+    pts.push(radial(variant * 2 + k * 1.1, 0.462, y));
   }
   parts.push(tube(pts, 0.026, look.barkRoot, 4));
   // Two small orchids on the bark, inside the counted width.
@@ -568,8 +573,8 @@ export function taroFloorGeometry(look: FlightWorldLook, variant = 0): BufferGeo
       const rx = size * (0.9 + noise(seed + 1) * 0.25);
       const ry = rx * 0.9;
       // Taro leaves point down; their tops are two rounded lobes.
-      softLeaf(s, x - rx * 0.32, topY - ry, z, rx * 0.62, ry * 0.95, Math.PI + 0.35, light, dark, 12);
-      softLeaf(s, x + rx * 0.32, topY - ry, z + 0.01, rx * 0.62, ry * 0.95, Math.PI - 0.35, light, dark, 12);
+      softLeaf(s, x - rx * 0.32, topY - ry, z, rx * 0.62, ry * 0.95, Math.PI + 0.35, light, dark, 10);
+      softLeaf(s, x + rx * 0.32, topY - ry, z + 0.01, rx * 0.62, ry * 0.95, Math.PI - 0.35, light, dark, 10);
     }
   }
   const parts = floorBase(s, rows[rows.length - 1][1]);
@@ -648,21 +653,21 @@ export function mistCloudGeometry(sky: SkyMoodLook, variant = 0): BufferGeometry
 /** A flame tree trunk: smooth pale bark in a few broad buttress strands, scarlet blossoms at the rim. */
 export function flameTrunkGeometry(look: FlightWorldLook, variant = 0): BufferGeometry {
   const s = new Sheet();
-  barkBody(s, strandColours(look, 4, 4, variant ? 3 : 1), 4, [0.9, 0.98, 1, 0.98], 0.22, 0.8);
+  barkBody(s, strandColours(look, 4, 4, variant ? 3 : 1), 4, [0.9, 0.98, 1, 0.98], 0.22, 1.25);
   // Pale lenticel marks: short horizontal dashes.
-  for (let k = 0; k < 14; k++) {
+  for (let k = 0; k < 10; k++) {
     const a = k * 1.7 + variant;
-    const depth = 0.8 + k * 0.65;
+    const depth = 0.8 + k * 0.9;
     if (depth > TRUNK_LENGTH - 0.4) break;
     barkPatch(s, a, -depth, 0.22, 0.03, BARK_R * 0.97, 0.472, look.knotCore, 6);
   }
   hangingLeaves(s, look, 8, [0.45, 0.6], 0.3, 0.35 + variant * 0.4);
   const parts = [s.geometry(), rim(look)];
   // A ring of blossoms just under the rim.
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * Math.PI * 2 + variant * 0.4;
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2 + variant * 0.4;
     const [x, , z] = radial(a, 0.43, 0);
-    parts.push(ball(0.06, [x, -RIM_H - 0.08 - (k % 2) * 0.1, z], k % 2 ? look.floorFlower : look.cuffDeep, 5));
+    parts.push(ball(0.06, [x, -RIM_H - 0.08 - (k % 2) * 0.1, z], k % 2 ? look.floorFlower : look.cuffDeep, 4));
   }
   return merge(parts);
 }
@@ -677,10 +682,10 @@ export function flameCrownGeometry(look: FlightWorldLook): BufferGeometry {
     ...closers([c1, c2, c3], [1.1, 0.9]),
   ];
   // Flowers sit in the front of the umbrella, never above it.
-  for (let k = 0; k < 11; k++) {
-    const x = -2.2 + k * 0.44;
+  for (let k = 0; k < 7; k++) {
+    const x = -2.2 + k * 0.733;
     const y = 1.0 + noise(k * 3) * 0.35;
-    parts.push(ball(0.15, [x, y, 0.75 + (k % 3) * 0.2], k % 2 ? look.floorFlower : look.cuffLight, 5, [1, 0.8, 0.6]));
+    parts.push(ball(0.17, [x, y, 0.75 + (k % 3) * 0.2], k % 2 ? look.floorFlower : look.cuffLight, 4, [1, 0.8, 0.6]));
   }
   return merge(parts);
 }
@@ -704,7 +709,7 @@ export function petalFloorGeometry(look: FlightWorldLook, variant = 0): BufferGe
       const x = -1.5 + (3 * (i + 0.5 + (r % 2) * 0.4 + (noise(seed) - 0.5) * 0.35)) / count;
       const rx = size * (0.9 + noise(seed + 1) * 0.3);
       const ry = rx * 0.5;
-      softLeaf(s, x, topY - ry, z, rx, ry, Math.PI / 2 + (noise(seed + 2) - 0.5) * 1.2, light, dark, 10);
+      softLeaf(s, x, topY - ry, z, rx, ry, Math.PI / 2 + (noise(seed + 2) - 0.5) * 1.2, light, dark, 8);
     }
   }
   const parts = floorBase(s, rows[rows.length - 1][1]);

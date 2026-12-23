@@ -21,7 +21,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BufferGeometry, Color, Matrix4, Vector3, type InstancedMesh, type Light, type Material, type Mesh, type Object3D, type Texture } from 'three';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import type { Atmosphere } from '../src/atmosphere/palette';
-import { accessories, defaultLook, hairStyles, hats, outfits, skinTones, type IslanderLook } from '../src/islander/look';
+import { accessories, builds, defaultLook, hairStyles, hats, outfits, skinTones, type IslanderLook } from '../src/islander/look';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import { flightLevel, FLYING_WORLDS, type FlightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
@@ -29,8 +29,10 @@ import { ENDLESS_SCENERY_TREES, FlightStage } from '../src/arcade/games/fruit-ba
 import { FLIGHT_3D, RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { ridesTavi } from '../src/arcade/games/fruit-bat-flight/play/rideLook';
-import { flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
-import { buildFlightRider, FLIGHT_LOOKS, FlightWorld, resolveFlightLook, WORLD_H, type FlightFruitData, type FlightSceneFrame, type FlightTreeData } from '../src/arcade/games/fruit-bat-flight/three';
+import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
+import { buildRide } from '../src/arcade/games/fruit-bat-flight/three/ride';
+import type { GliderDesign } from '../src/arcade/games/fruit-bat-flight/three/glider';
+import { FLIGHT_LOOKS, FlightWorld, resolveFlightLook, WORLD_H, type FlightFruitData, type FlightSceneFrame, type FlightTreeData } from '../src/arcade/games/fruit-bat-flight/three';
 import { SUNSET_FOREST_RAISED, type FlightWorldLook, type RaisedForestLook } from '../src/arcade/games/fruit-bat-flight/three/look';
 import { FLICK_SECONDS, FRINGE_LIMIT_H, SKIRT_LIMIT_H, type RaisedForest } from '../src/arcade/games/fruit-bat-flight/three/raisedForest';
 import { createFlightEffectsSlot } from '../src/arcade/games/fruit-bat-flight/three/effects';
@@ -370,6 +372,38 @@ describe('step 2 of the off switch: every world rides Tavi through its own raise
     expect(endlessScenery(), 'Endless keeps Sunset Forest\'s scenery as shipped').toEqual(['w1']);
   });
 
+  it('with the look off, a world\'s raised data changes nothing: drawn as shipped, each world equals itself with its raised look taken away, under every Home sky', () => {
+    const looks = FLIGHT_LOOKS as Record<string, FlightWorldLook>;
+    const lights = (w: FlightWorld) => {
+      const out: string[] = [];
+      w.scene.traverse(o => {
+        const l = o as Light & { groundColor?: Color };
+        if (l.isLight) out.push(`${l.type} ${l.color.getHexString()} ${l.groundColor?.getHexString() ?? ''} ${l.intensity} ${l.position.toArray().join(',')} ${l.visible}`);
+      });
+      return out;
+    };
+    const trees: FlightTreeData[] = [{ x: 1.3, width: 0.08, openingY: 0.5, openingHeight: 0.3 }];
+    for (const id of RAISED_WORLDS)
+      for (const timeOfDay of timesOfDay) {
+        const atmosphere = { timeOfDay, weather: 'clear' } as const;
+        const shipped = new FlightWorld(id, defaultLook, { atmosphere });
+        const real = looks[id];
+        looks[id] = { ...real, raised: undefined };
+        let bare: FlightWorld;
+        try {
+          bare = new FlightWorld(id, defaultLook, { atmosphere });
+        } finally {
+          looks[id] = real;
+        }
+        for (const w of [shipped, bare]) w.update(sceneFrame({ trees, atmosphere, clock: 2 }), FRAME);
+        expect(inside(shipped).raised, `${id} ${timeOfDay}`).toBeNull();
+        expect(shipped.measureFrameStats(), `${id} ${timeOfDay}`).toEqual(bare.measureFrameStats());
+        expect(lights(shipped), `${id} ${timeOfDay}`).toEqual(lights(bare));
+        shipped.dispose();
+        bare.dispose();
+      }
+  });
+
   it('at step 2, every level of Worlds 2 to 6 builds the raised look in its own world, with the ride', () => {
     stepTwo(() => {
       for (const w of RAISED_WORLDS) {
@@ -587,7 +621,7 @@ function faceHeight(stage: FlightStage, size: { w: number; h: number }): number 
 }
 
 describe('the rider stays readable in every world\'s light, under every Home sky', () => {
-  it('keeps the lit rider as clear against each world\'s raised backdrop as the accepted Sunset Forest or the world today, and the face against Tavi\'s brown as clear as Sunset Forest', () => {
+  it('keeps the lit rider as clear against each world\'s raised backdrop, and the face against Tavi\'s brown, as the accepted Sunset Forest at its hardest', () => {
     const at = (w: (typeof FLYING_WORLDS)[number], timeOfDay: (typeof timesOfDay)[number], raised = true) => {
       const world = new FlightWorld(w, defaultLook, { raised, ride: true, atmosphere: { timeOfDay, weather: 'clear' } });
       world.update(sceneFrame({ trees: [], clock: 2, atmosphere: { timeOfDay, weather: 'clear' } }), FRAME);
@@ -603,16 +637,16 @@ describe('the rider stays readable in every world\'s light, under every Home sky
     for (const w of RAISED_WORLDS)
       for (const t of timesOfDay) {
         const c = at(w, t);
-        // A world whose own sky already sits closer to the rider than Sunset Forest's hardest (Firefly Grove's and Dawn
-        // Canopy's peach sunsets against the palest skin) must still be clearer raised than it is today.
+        // Today's value is reported only for comparison: every world meets Sunset Forest's bar on its own. Where a
+        // sunset sky sits close to the palest skin (Firefly Grove, Trade Wind Ridge, Dawn Canopy), its deeper amber
+        // key does it (worldLooks.ts).
         const today = at(w, t, false).onBackdrop.value;
-        const need = Math.min(bar.onBackdrop, today);
         report[`${w} ${t}`] = `backdrop ${c.onBackdrop.value.toFixed(1)} (today ${today.toFixed(1)}; ${c.onBackdrop.what}), face on Tavi ${c.faceOnTavi.value.toFixed(2)} (${c.faceOnTavi.what})`;
-        if (c.onBackdrop.value < need - 1e-9) short.push(`${w} ${t}: ${c.onBackdrop.what} ${c.onBackdrop.value.toFixed(2)}, needs ${need.toFixed(2)}`);
+        if (c.onBackdrop.value < bar.onBackdrop - 1e-9) short.push(`${w} ${t}: ${c.onBackdrop.what} ${c.onBackdrop.value.toFixed(2)}, needs ${bar.onBackdrop.toFixed(2)}`);
         if (c.faceOnTavi.value < bar.faceOnTavi - 1e-9) short.push(`${w} ${t}: ${c.faceOnTavi.what} ${c.faceOnTavi.value.toFixed(3)}`);
       }
     console.log(`rider contrast (CIE76), bars: backdrop ${bar.onBackdrop.toFixed(1)}, face on Tavi ${bar.faceOnTavi.toFixed(3)}`, report);
-    expect(short, 'every world and sky at least as clear as Sunset Forest at its hardest, or as the world today').toEqual([]);
+    expect(short, 'every world and sky at least as clear as Sunset Forest at its hardest').toEqual([]);
   });
 
   it('keeps the face at least 20 px tall at 390x844 and 12 px at 844x390 in every world, turned to the child', () => {
@@ -775,7 +809,7 @@ describe('Endless at step 2', () => {
 
   it('reports peak and mean draw calls and triangles over a real 2-minute Endless run at step 2 at iPad mini landscape, inside the limits', () => {
     const stats = { frames: 0, peakCalls: 0, peakTriangles: 0, sumCalls: 0, sumTriangles: 0, rounds: 0, worlds: new Set<string>() };
-    const look = heaviestLook();
+    const { look } = heaviestRide();
     stepTwo(() => {
       // Two minutes of flying, across restarts as the family plays it: each new round its own stage, under a new sky.
       for (let round = 0; stats.frames < 60 * 120; round++) {
@@ -783,7 +817,7 @@ describe('Endless at step 2', () => {
         stage.setClearTop(SIZES[2].clear);
         stats.rounds++;
         for (const run of botFlight('endless', 60 * 120 - stats.frames, 11 + round)) {
-          draw(stage, run, SIZES[2].w, SIZES[2].h, { timeOfDay: timesOfDay[round % 3], weather: 'rain' });
+          draw(stage, run, SIZES[2].w, SIZES[2].h, { timeOfDay: timesOfDay[round % 3], weather: 'leaves' });
           const s = stage.world.measureFrameStats();
           stats.worlds.add(stage.world.worldId);
           stats.frames++;
@@ -796,16 +830,17 @@ describe('Endless at step 2', () => {
       }
     });
     const mean = { drawCalls: +(stats.sumCalls / stats.frames).toFixed(1), triangles: Math.round(stats.sumTriangles / stats.frames) };
-    console.log('2-minute Endless at step 2, 1133x744 iPad mini landscape, heaviest Islander, rain', { frames: stats.frames, rounds: stats.rounds, peak: { drawCalls: stats.peakCalls, triangles: stats.peakTriangles }, mean, worlds: [...stats.worlds] });
+    console.log('2-minute Endless at step 2, 1133x744 iPad mini landscape, heaviest Islander, floating leaves', { frames: stats.frames, rounds: stats.rounds, peak: { drawCalls: stats.peakCalls, triangles: stats.peakTriangles }, mean, worlds: [...stats.worlds] });
     expect(stats.frames).toBe(60 * 120);
     expect(stats.peakCalls).toBeLessThanOrEqual(120);
     expect(stats.peakTriangles).toBeLessThanOrEqual(120_000);
   }, LONG);
 });
 
-function riderTriangles(look: IslanderLook): number {
+/** The ride rig's triangles (Tavi, his saddle and the Islander on it), as FlightWorld builds it with `ride`. */
+function rideTriangles(look: IslanderLook, glider: GliderDesign): number {
   const materials = createMaterials({ curved: false });
-  const rig = buildFlightRider(look, materials);
+  const rig = buildRide(look, materials, glider);
   let t = 0;
   rig.root.traverse(o => {
     const m = o as Mesh;
@@ -816,14 +851,15 @@ function riderTriangles(look: IslanderLook): number {
   return t;
 }
 
-/** The heaviest Islander a child can choose, one category at a time (as tests/flight-raised-forest.test.ts). */
-function heaviestLook(): IslanderLook {
+/** The heaviest ride a child can choose, one category at a time: build, outfit, hair, hat, accessory, then saddle. */
+function heaviestRide(): { look: IslanderLook; glider: GliderDesign } {
   let look: IslanderLook = { ...defaultLook };
+  let glider = flightGlider('island');
   const pick = <K extends keyof IslanderLook>(key: K, options: readonly IslanderLook[K][]) => {
     let best = options[0];
     let most = -1;
     for (const option of options) {
-      const t = riderTriangles({ ...look, [key]: option });
+      const t = rideTriangles({ ...look, [key]: option }, glider);
       if (t > most) {
         most = t;
         best = option;
@@ -831,17 +867,26 @@ function heaviestLook(): IslanderLook {
     }
     look = { ...look, [key]: best };
   };
+  pick('build', builds);
   pick('outfit', outfits);
   pick('hairStyle', hairStyles);
   pick('hat', hats);
   pick('accessory', accessories);
-  return look;
+  let most = -1;
+  for (const design of Object.values(FLIGHT_GLIDERS)) {
+    const t = rideTriangles(look, design);
+    if (t > most) {
+      most = t;
+      glider = design;
+    }
+  }
+  return { look, glider };
 }
 
 describe('every raised world inside the drawing limits', () => {
-  it('draws at most 120 calls and 120,000 triangles in the densest forest with the ride, the heaviest Islander, wind, tailwind and busy effects, at every size, counted with the header\'s clear top', () => {
+  it('draws at most 120 calls and 120,000 triangles in the densest forest with the heaviest ride, wind, tailwind and busy effects, under every Home sky and weather, at every size, counted with the header\'s clear top', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const look = heaviestLook();
+    const { look, glider } = heaviestRide();
     const spacing = 0.2875;
     const trees: FlightTreeData[] = [];
     const fruit: FlightFruitData[] = [];
@@ -852,39 +897,52 @@ describe('every raised world inside the drawing limits', () => {
       fruit.push({ x, y, kind: 'golden' });
       for (let k = 1; k <= 5; k++) fruit.push({ x: x + (spacing * k) / 6, y: y + Math.sin(k) * 0.03, kind: 'trail' });
     }
+    // World 1's sizes (tests/flight-raised-forest.test.ts), this suite's four among them, each with the header's clear top.
+    const sizes = [
+      ...SIZES,
+      { label: '932x430 widest phone', w: 932, h: 430, clear: 0.16 },
+      { label: '1024x768 iPad', w: 1024, h: 768, clear: 0.11 },
+      { label: '1366x768', w: 1366, h: 768, clear: 0.11 },
+      { label: '2400x1000 wider than any device', w: 2400, h: 1000, clear: 0.11 },
+    ];
     const peaks: Record<string, string> = {};
     for (const w of FLYING_WORLDS) {
-      for (const vp of [...SIZES, { label: '932x430 widest phone', w: 932, h: 430, clear: 0.16 }, { label: '1366x768', w: 1366, h: 768, clear: 0.11 }]) {
-        const world = new FlightWorld(w, look, { raised: true, ride: true, effects: createFlightEffectsSlot, atmosphere: { timeOfDay: 'sunset', weather: 'rain' } });
-        let peak = { drawCalls: 0, triangles: 0 };
-        for (let s = 0; s <= 48; s++) {
-          const clock = 4 + s / 60;
-          world.update(
-            {
-              islander: { x: 0.6 + s * 0.024, y: 0.5, secondsSinceLift: 0.3, hovering: false },
-              trees,
-              fruit,
-              wind: { direction: 1, state: 'blowing', secondsRemaining: 2 },
-              tailwind: { share: 0.035, amp: 0.035 },
-              width: vp.w,
-              height: vp.h,
-              clearTop: vp.clear,
-              clock,
-              reducedMotion: false,
-              effects: { hit: { clock: 4, x: 0.7, y: 0.5, treeX: 0.7 }, collected: s % 4 ? [] : [{ clock, x: 0.7, y: 0.5, kind: 'golden', inLine: 0 }], soft: { clock: 4.1, kind: 'landing', x: 0.7, y: 0 } },
-            },
-            FRAME,
-          );
-          const st = world.measureFrameStats();
-          peak = { drawCalls: Math.max(peak.drawCalls, st.drawCalls), triangles: Math.max(peak.triangles, st.triangles) };
-        }
-        peaks[`${w} ${vp.label}`] = `${peak.drawCalls} / ${peak.triangles}`;
-        expect(peak.drawCalls, `${w} ${vp.label} draw calls`).toBeLessThanOrEqual(120);
-        expect(peak.triangles, `${w} ${vp.label} triangles`).toBeLessThanOrEqual(120_000);
-        world.dispose();
-      }
+      let worst = { drawCalls: 0, triangles: 0, where: '' };
+      for (const timeOfDay of timesOfDay)
+        for (const weather of weatherKinds)
+          for (const vp of sizes) {
+            const world = new FlightWorld(w, look, { raised: true, ride: true, gliderDesign: glider, effects: createFlightEffectsSlot, atmosphere: { timeOfDay, weather } });
+            let peak = { drawCalls: 0, triangles: 0 };
+            for (let s = 0; s <= 48; s++) {
+              const clock = 4 + s / 60;
+              world.update(
+                {
+                  islander: { x: 0.6 + s * 0.024, y: 0.5, secondsSinceLift: 0.3, hovering: false },
+                  trees,
+                  fruit,
+                  wind: { direction: 1, state: 'blowing', secondsRemaining: 2 },
+                  tailwind: { share: 0.035, amp: 0.035 },
+                  width: vp.w,
+                  height: vp.h,
+                  clearTop: vp.clear,
+                  clock,
+                  reducedMotion: false,
+                  effects: { hit: { clock: 4, x: 0.7, y: 0.5, treeX: 0.7 }, collected: s % 4 ? [] : [{ clock, x: 0.7, y: 0.5, kind: 'golden', inLine: 0 }], soft: { clock: 4.1, kind: 'landing', x: 0.7, y: 0 } },
+                },
+                FRAME,
+              );
+              const st = world.measureFrameStats();
+              peak = { drawCalls: Math.max(peak.drawCalls, st.drawCalls), triangles: Math.max(peak.triangles, st.triangles) };
+            }
+            const where = `${w} ${timeOfDay}/${weather} ${vp.label}`;
+            expect(peak.drawCalls, `${where} draw calls`).toBeLessThanOrEqual(120);
+            expect(peak.triangles, `${where} triangles`).toBeLessThanOrEqual(120_000);
+            worst = { drawCalls: Math.max(worst.drawCalls, peak.drawCalls), triangles: Math.max(worst.triangles, peak.triangles), where: peak.triangles >= worst.triangles ? where : worst.where };
+            world.dispose();
+          }
+      peaks[w] = `${worst.drawCalls} calls / ${worst.triangles} triangles (most at ${worst.where})`;
     }
-    console.log('raised forest with the ride: peak draw calls / triangles per world and size', peaks);
+    console.log('raised forest with the heaviest ride: peak draw calls and triangles per world over every Home sky, weather and size', peaks);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   }, LONG);
