@@ -29,7 +29,8 @@ export const ridesTavi = (level: Mode) => {
  * the ride when every such mode rides, which is exact at every step the program ships: nothing on, the look
  * checkpoint (Sunset Forest and Endless in both sets) and everything on. If a mode ever plays the new flight without
  * the ride, every picture keeps the glider rather than show the ride where it isn't played; with no mode on the new
- * flight, nothing rides, so no picture does either. tests/flight-ride-switch.test.ts holds the shipped switches to
- * those states (RIDE_LOOK empty, or equal to FLIGHT_3D); a mixed state would need the pictures told their world.
+ * flight, nothing rides, so no picture does either. tests/flight-ride-switch.test.ts holds the shipped switches equal
+ * (RIDE_LOOK exactly FLIGHT_3D): a mixed state would need the pictures told their world, and since #464 an empty
+ * RIDE_LOOK would speak the ride's intro over the glider.
  */
 export const pictureRides = () => FLIGHT_3D.size > 0 && [...FLIGHT_3D].every(mode => RIDE_LOOK.has(mode));

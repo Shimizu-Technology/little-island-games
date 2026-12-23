@@ -1,15 +1,21 @@
 /**
- * Amendment 2, #463: the switches as the app ships them, read from the real play/switch.ts and play/choose.ts (no
- * mocks). RIDE_LOOK must be empty or hold exactly the modes FLIGHT_3D holds. Since the look checkpoint (#464) it ships
- * on: this is the one place its shipped value, Sunset Forest and Endless, is pinned. Every other test that needs it
- * off empties it (tests/helpers/ride-switch.ts).
+ * Amendment 2, #463 and #464: the switches as the app ships them, read from the real play/switch.ts and play/choose.ts
+ * (no mocks). RIDE_LOOK must hold exactly the modes FLIGHT_3D holds. This is the one place its shipped value, Sunset
+ * Forest and Endless, is pinned.
  *
- * Why: the medallion's pictures (level card, map, Pause sheet and result) are drawn without their world, so they
- * switch to the ride together (play/rideLook.ts `pictureRides`). That is exact only while RIDE_LOOK is empty or equal
- * to FLIGHT_3D. A mixed state, such as a world on the new flight without the ride, or the ride in some modes only,
- * would show the wrong picture in some world. Shipping one would first need the per-world pictures: `world` threaded
- * through Art.tsx's `companionArt`, Juice.tsx's Hero, LevelMap.tsx and ArcadeScreen.tsx (shared files, the program
- * lead's OK), so each picture reads `ridesTavi` for its own mode. Until then this test refuses a mixed switch.
+ * Why exactly equal:
+ * - The medallion's pictures (level card, map, Pause sheet and result) are drawn without their world, so they switch to
+ *   the ride together (play/rideLook.ts `pictureRides`). A mixed state, such as a world on the new flight without the
+ *   ride, or the ride in some modes only, would show the wrong picture in some world. Shipping one would first need
+ *   the per-world pictures: `world` threaded through Art.tsx's `companionArt`, Juice.tsx's Hero, LevelMap.tsx and
+ *   ArcadeScreen.tsx (shared files, the program lead's OK), so each picture reads `ridesTavi` for its own mode.
+ * - RIDE_LOOK empty while FLIGHT_3D is on is refused too. The checkpoint's glider intros were deleted with the look
+ *   checkpoint (#464), so a mode on the new flight always speaks the ride's intro (play/lessonWords.ts `flightSpeech`).
+ *   Emptying only RIDE_LOOK would play the glider with the ride's words. To roll the look back, revert the merge
+ *   commit, not the switch.
+ *
+ * Tests may still empty RIDE_LOOK, for the glider-era switch-off proofs, only through tests/helpers/ride-switch.ts
+ * (or by emptying it inside one test and putting it back); the app never ships it so.
  */
 import { describe, expect, it } from 'vitest';
 import { FLIGHT_3D as CHOSEN } from '../src/arcade/games/fruit-bat-flight/play/choose';
@@ -27,9 +33,9 @@ describe('the switches as shipped', () => {
     expect(pictureRides()).toBe(true);
   });
 
-  it('ships RIDE_LOOK empty or exactly equal to FLIGHT_3D, never mixed', () => {
+  it('ships RIDE_LOOK exactly equal to FLIGHT_3D: never mixed, and never empty while the new flight is on', () => {
     const flight = [...FLIGHT_3D].sort(), ride = [...RIDE_LOOK].sort();
-    expect(ride.length === 0 || JSON.stringify(ride) === JSON.stringify(flight), `RIDE_LOOK [${ride}] against FLIGHT_3D [${flight}]`).toBe(true);
+    expect(ride, `RIDE_LOOK [${ride}] against FLIGHT_3D [${flight}]`).toEqual(flight);
   });
 
   it('so every mode the pictures stand for agrees with them', () => {

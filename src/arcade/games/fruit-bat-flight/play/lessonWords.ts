@@ -2,7 +2,7 @@
  * The new flight's teaching words and intro keys (issue #196). Each follows its world's switch
  * (choose.ts): a switched-on world teaches with these, and every other keeps today's lesson, detail
  * text and recorded intro, word for word. Never flap, wings, the bat as the player, or one heart in
- * free play: the child's own Islander flies the glider.
+ * free play: the child's own Islander rides Tavi (or flies the glider where the ride is off).
  *
  * A switched-on world speaks the ride's intros (amendment 2), under their own keys in scripts/arcade-speech.json;
  * today's keys stay as they are for every world still on the old flight. The checkpoint's glider intros were deleted

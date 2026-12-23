@@ -1,7 +1,8 @@
 /**
  * Fruit Bat Flight's ride switch (`RIDE_LOOK`, amendment 2) held empty for one test file: the switch-off proof. With
  * it emptied, World 1 and Endless show the checkpoint's glider and forest (build 30's look), whatever the app ships.
- * Since the look checkpoint (#464) the app ships it on; tests/flight-ride-switch.test.ts pins that shipped value once.
+ * Since the look checkpoint (#464) the app ships it on and never empty (tests/flight-ride-switch.test.ts pins it once):
+ * emptying it is for tests only. To roll the look back, revert the merge commit, not the switch.
  *
  * The switch has to be emptied as its module first loads, as tests/helpers/flight-switch.ts does for FLIGHT_3D. A test
  * file therefore uses both lines:

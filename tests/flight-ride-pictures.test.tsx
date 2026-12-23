@@ -25,7 +25,7 @@ const { arcadeGames } = await import('../src/arcade/registry');
 
 const OUTFITS = ['island', 'sunhat', 'explorer', 'starlight'] as const;
 const EVERY = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
-const shipped = [...FLIGHT_3D];
+const shipped = [...FLIGHT_3D], shippedRide = [...RIDE_LOOK];
 const flight = FLIGHT_3D as Set<string>, ride = RIDE_LOOK as Set<string>;
 function modes(f: string[], r: string[]) {
   flight.clear();
@@ -39,7 +39,7 @@ beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
-  modes(shipped, []);
+  modes(shipped, shippedRide);
   vi.unstubAllGlobals();
 });
 
