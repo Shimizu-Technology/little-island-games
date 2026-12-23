@@ -12,6 +12,7 @@ import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { buildFlightRider, createFlightEffectsSlot, FlightWorld } from '../src/arcade/games/fruit-bat-flight/three';
 import { flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
+import { createRingsSlot } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import { createTaviSlot } from '../src/arcade/games/fruit-bat-flight/three/tavi';
 import { wantsTap } from './helpers/flight';
 
@@ -34,6 +35,16 @@ function drawn(root: import('three').Object3D) {
 describe('the ride ships switched off', () => {
   it('is off in every mode', () => expect(RIDE_LOOK.size).toBe(0));
 
+  it('builds the glider for a level, for Endless and for Number Canopy', () => {
+    for (const options of [{ world: 'w1' as const }, { world: 'w1' as const, scenery: ['w1', 'w2'] as const }, { world: 'w1' as const, rings: createRingsSlot }]) {
+      const stage = new FlightStage({ ...options, look: defaultLook });
+      expect(stage.world.ride).toBeNull();
+      expect(stage.world.riderSoftParts).toBeNull();
+      expect(stage.world.rider.root.name).toBe('flight-rider');
+      stage.dispose();
+    }
+  });
+
   it("draws today's glider, Tavi alongside, frame for frame as a world built the way it was before the ride", () => {
     for (const outfit of ['island', 'starlight'] as const) {
       const design = flightGlider(outfit);
@@ -41,7 +52,7 @@ describe('the ride ships switched off', () => {
       // How FlightStage built its world before amendment 2.
       const before = new FlightWorld('w1', defaultLook, { effects: createFlightEffectsSlot, companion: createTaviSlot, gliderDesign: design });
       expect(stage.world.ride).toBeNull();
-      expect(stage.world.riderSoftReach).toBeNull();
+      expect(stage.world.riderSoftParts).toBeNull();
       expect(stage.world.rider.root.name).toBe('flight-rider');
       const run = new FlightRun(flightLevel('w1-1')!, 3, false);
       run.configure({ active: true, helper: false, onHud: () => {}, onSound: () => {}, onEnd: () => {} });

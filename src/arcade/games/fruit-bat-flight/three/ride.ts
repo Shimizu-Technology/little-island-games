@@ -10,13 +10,13 @@
  *
  * Fit to the unchanged hit oval (0.06 H, a circle of 0.3 world units): the solid bodies (Tavi's torso, and
  * the Islander's body and hips) sit inside it. Both heads, the wings, the legs, the ears, the saddle and its
- * ribbon are soft edges: they never cost a heart (the rules only see the oval), and `rideSoftReach` says where
+ * ribbon are soft edges: they never cost a heart (the rules only see the oval), and `rideSoftDiscs` says where
  * the heads and wings reach each frame for the leaf flick (#462).
  *
  * Mount space: origin at the oval centre, +x forward along the flight, +y up, +z toward the camera.
  * Every pose follows the engine's state and changes nothing in it.
  */
-import { Box3, BufferGeometry, Color, Euler, ExtrudeGeometry, Float32BufferAttribute, Group, Quaternion, Shape, type Mesh, type Object3D } from 'three';
+import { Box3, BufferGeometry, Color, Euler, ExtrudeGeometry, Float32BufferAttribute, Group, Matrix4, Quaternion, Shape, Vector3, type Mesh, type Object3D } from 'three';
 import type { IslanderLook } from '../../../../islander/look';
 import { buildIslander, type IslanderMaterials, type IslanderRig } from '../../../kit3d/islander';
 import { ball, box, cone, cyl, merge, outlined, paint, rbox } from '../../../kit3d/paint';
@@ -30,7 +30,7 @@ type P3 = [number, number, number];
 
 /** The rider's scale (the glider's Islander is 0.92), and how much bigger their head is drawn so the face reads. */
 export const RIDE_ISLANDER_SCALE = 0.54;
-export const RIDE_HEAD_BOOST = 1.5;
+export const RIDE_HEAD_BOOST = 1.54;
 
 /** Tavi's torso: an ellipsoid centred here (mount space), these semi-axes. Solid, inside the oval. */
 export const RIDE_TORSO = { c: [-0.03, -0.14, 0] as P3, r: [0.25, 0.125, 0.16] as P3 };
@@ -61,9 +61,10 @@ export const RIDE_HOVER_BOB = 0.025;
 
 /**
  * The landing: how far the settled ride reaches behind and ahead of its centre, and the room it keeps from a
- * trunk (world units). Measured from the landed pose, wings folded (tests/flight-ride.test.ts).
+ * trunk (world units). Measured from the landed pose, wings at rest and swept back (tests/flight-ride.test.ts:
+ * 1.06 behind, 0.66 ahead).
  */
-export const RIDE_LANDED_REACH = { back: 0.78, front: 0.95 } as const;
+export const RIDE_LANDED_REACH = { back: 1.1, front: 0.7 } as const;
 export const RIDE_LANDING_ROOM = 0.1;
 /** How long the drift clear of the trunks takes (seconds), eased. */
 const LANDING_DRIFT_SECONDS = 0.35;
@@ -294,8 +295,8 @@ export type RideRig = FlightRiderRig & {
   readonly riderSeat: Group;
   /** The groups whose own meshes are the solid bodies: Tavi's torso, the Islander's body and hips. */
   readonly solids: readonly Group[];
-  /** The soft parts the leaf flick reads: both heads and the four wing pieces. */
-  readonly softs: readonly Object3D[];
+  /** The soft parts the leaf flick reads: both heads and the four wing pieces, each with its bounding sphere. */
+  readonly softs: readonly RideSoftPart[];
   readonly state: RideState;
 };
 
@@ -313,7 +314,9 @@ type RideState = {
   cheerStart: number;
   landingStart: number;
   landedClock: number;
-  landFrom: number;
+  /** The wings as they were when the ride came down: the settle eases from here. */
+  landedWing: number;
+  landedFold: number;
   lastClock: number;
   posed: boolean;
 };
@@ -331,7 +334,8 @@ const freshState = (): RideState => ({
   cheerStart: -1e9,
   landingStart: -1e9,
   landedClock: -1e9,
-  landFrom: 0,
+  landedWing: 0,
+  landedFold: 0,
   lastClock: 0,
   posed: false,
 });
@@ -463,7 +467,7 @@ export function buildRide(look: IslanderLook, materials: IslanderMaterials, desi
     ribbon,
     riderSeat,
     solids: [taviBody, islander.spine, islander.hips],
-    softs: [taviHead, islander.head, near.shoulder, far.shoulder],
+    softs: [],
     state: freshState(),
     setGliderDesign(next: GliderDesign) {
       // Only the saddle and its ribbon change: Tavi's own colours and the Islander never do.
@@ -480,6 +484,16 @@ export function buildRide(look: IslanderLook, materials: IslanderMaterials, desi
   };
   poseRide(rig, { worldX: 0, worldY: 0, secondsSinceLift: 1, hovering: true, clock: 0, reducedMotion: false }, null, 0);
   rig.state.posed = false;
+  // The soft parts' spheres, measured once in each part's own space (the look never changes on a rig; the saddle
+  // swap changes no soft part). Tavi's ears turn about their pivot on a cheer, so they count at any turn.
+  (rig.softs as RideSoftPart[]).push(
+    softPart(taviHead, [taviEars]),
+    softPart(islander.head),
+    softPart(near.wrist.parent!, [], [near.wrist]),
+    softPart(near.wrist),
+    softPart(far.wrist.parent!, [], [far.wrist]),
+    softPart(far.wrist),
+  );
   return rig;
 }
 
@@ -497,9 +511,13 @@ const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 const GLIDE = 0.2;
 const DOWN = -0.62;
 const UP = 0.62;
-/** Down on the leaves: wings held half open and low, the tips resting up off the leaves. */
-const LANDED_WING = 0.5;
-const LANDED_FOLD = 0.1;
+/**
+ * Down on the leaves: the wings lowered and swept back to rest, as a bat settles (a negative fold sweeps back).
+ * The far wing drops behind Tavi's back; the near wing droops down onto the leaves (it skips the beat's cape guard).
+ */
+const LANDED_WING = -0.7;
+const LANDED_FOLD = -0.5;
+const LANDED_NEAR_WING = -0.1;
 /** The downbeat on a tap lasts this long (seconds): one strong stroke, 0.2 to 0.3 s with its recovery. */
 export const DOWNBEAT_SECONDS = 0.11;
 export const STROKE_SECONDS = 0.27;
@@ -585,16 +603,17 @@ export function poseRide(rig: RideRig, input: FlightRiderPoseInput, frame: RideF
 
   // ---- The landing: out of hearts, the rules let the ride fall straight down. It drifts clear of the trunks.
   const landing = frame?.islander.landing ?? false;
-  if (landing && st.landingStart < -1e8) {
-    st.landingStart = clock;
-    st.landFrom = input.worldX;
-  }
+  if (landing && st.landingStart < -1e8) st.landingStart = clock;
   if (!landing) {
     st.landingStart = -1e9;
     st.landedClock = -1e9;
   }
   const down = landing && input.worldY <= LEAF_REST_Y + 1e-6;
-  if (down && st.landedClock < -1e8) st.landedClock = clock;
+  if (down && st.landedClock < -1e8) {
+    st.landedClock = clock;
+    st.landedWing = st.wing;
+    st.landedFold = st.fold;
+  }
   const landed = down;
   let drawX = input.worldX;
   if (landing && frame) {
@@ -628,14 +647,19 @@ export function poseRide(rig: RideRig, input: FlightRiderPoseInput, frame: RideF
   }
   st.lastSince = t;
   let wing: number, fold: number, ripple: number;
+  // How far the wings have settled to rest on the leaves (0 in the air).
+  let rest = 0;
   if (reduced) {
+    rest = landed ? 1 : 0;
     wing = landed ? LANDED_WING : GLIDE + 0.06;
     fold = landed ? LANDED_FOLD : 0;
     ripple = 0;
   } else if (landed) {
+    // Eased by time from where the wings were on touching down: the same at any frame rate, still on a pause.
     const u = smooth((clock - st.landedClock) / 0.5);
-    wing = lerp(st.wing, LANDED_WING, u);
-    fold = lerp(st.fold, LANDED_FOLD, u);
+    rest = u;
+    wing = lerp(st.landedWing, LANDED_WING, u);
+    fold = lerp(st.landedFold, LANDED_FOLD, u);
     ripple = Math.sin(clock * 2.2) * 0.03;
   } else if (landing) {
     // A soft flutter down: quick small beats held high.
@@ -666,8 +690,8 @@ export function poseRide(rig: RideRig, input: FlightRiderPoseInput, frame: RideF
   st.fold = fold;
   // Near wing: rotation.x < 0 raises its tip. It beats down less far, so it never hangs like a cape over the ride.
   const low = Math.max(0, 0.15 - wing);
-  const nearWing = wing >= 0.15 ? wing : 0.15 - low * 0.3;
-  const nearFold = fold + low * 0.7;
+  const nearWing = lerp(wing >= 0.15 ? wing : 0.15 - low * 0.3, LANDED_NEAR_WING, rest);
+  const nearFold = lerp(fold + low * 0.7, fold, rest);
   rig.nearShoulder.rotation.set(-nearWing, 0.08 + nearFold * 0.35, 0);
   rig.farShoulder.rotation.set(wing, -0.08 - fold * 0.35, 0);
   rig.nearWrist.rotation.set(-0.18 * nearFold + ripple, nearFold * 0.9, 0);
@@ -698,8 +722,9 @@ export function poseRide(rig: RideRig, input: FlightRiderPoseInput, frame: RideF
   rig.riderSeat.rotation.set(RIDER_ROLL, 0, 0);
   const kick = landing || reduced ? 0 : (t < 0.08 ? easeOut(t / 0.08) : Math.exp(-(t - 0.08) * 3.4)) * flying;
   const wantLean = landed ? 0.3 : landing ? 0.6 : 0.5 + 0.32 * kick + Math.max(0, -noseRad) * 0.25 - Math.max(0, noseRad) * 0.15;
-  if (step <= 0 || !st.posed) st.lean = wantLean;
-  else st.lean += (wantLean - st.lean) * (1 - Math.exp(-step / 0.05));
+  // Eased by the step; a pause frame (step 0) holds the lean where it is.
+  if (!st.posed) st.lean = wantLean;
+  else if (step > 0) st.lean += (wantLean - st.lean) * (1 - Math.exp(-step / 0.05));
   const sway = hitting ? Math.sin(hitAge * 18) * 0.22 * Math.exp(-hitAge * 4) : 0;
   isl.root.position.set(0, -0.78 * RIDE_ISLANDER_SCALE + kick * 0.012, 0);
   isl.root.rotation.set(0, -Math.PI / 2, 0);
@@ -743,20 +768,83 @@ export function poseRide(rig: RideRig, input: FlightRiderPoseInput, frame: RideF
   st.posed = true;
 }
 
-/** Where the rider's soft parts reach this frame (world units). */
-export type RideSoftReach = { minX: number; maxX: number; minY: number; maxY: number };
-
-const _box = new Box3();
 /**
- * Fills `out` with the box the soft parts drawn this frame cover (both heads and both wings, ink included),
- * in world units at the rider's plane, from the world matrices as last updated. The leaf flick (#462) reads it.
+ * One soft part's reach this frame, as the leaf flick reads it: a disc in the flight's plane, centre `x`, `y` and
+ * radius `r` in world units (x along the flight, y up). It is the part's bounding sphere as drawn, ink included,
+ * seen from the side, so it covers every pixel the part draws.
  */
-export function rideSoftReach(rig: RideRig, out: RideSoftReach): RideSoftReach {
-  _box.makeEmpty();
-  for (const part of rig.softs) _box.expandByObject(part);
-  out.minX = _box.min.x;
-  out.maxX = _box.max.x;
-  out.minY = _box.min.y;
-  out.maxY = _box.max.y;
+export type RideSoftDisc = { x: number; y: number; r: number };
+
+/** How many discs `rideSoftDiscs` fills: both heads, and each wing's arm (mid-wing) and hand (wing tip). */
+export const RIDE_SOFT_DISCS = 6;
+
+/** A soft part and its bounding sphere in its own space. */
+export type RideSoftPart = { readonly part: Object3D; readonly centre: Vector3; readonly radius: number };
+
+const _box = new Box3(),
+  _m = new Box3(),
+  _v = new Vector3(),
+  _inv = new Matrix4(),
+  _rel = new Matrix4();
+
+/** The bounding box, in `space`'s own coordinates, of the meshes under `group` (not under `skip`), as posed now. */
+function boxIn(space: Object3D, group: Object3D, skip: readonly Object3D[], out: Box3): Box3 {
+  _inv.copy(space.matrixWorld).invert();
+  out.makeEmpty();
+  const walk = (o: Object3D) => {
+    if (skip.includes(o)) return;
+    const m = o as Mesh;
+    if (m.isMesh) {
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      _rel.multiplyMatrices(_inv, m.matrixWorld);
+      out.union(_m.copy(m.geometry.boundingBox!).applyMatrix4(_rel));
+    }
+    for (const c of o.children) walk(c);
+  };
+  walk(group);
+  return out;
+}
+
+/**
+ * The sphere round a soft part's meshes, in its own space. A child in `turning` turns about its own origin, so
+ * the sphere takes in its meshes at any turn (Tavi's ears): the pivot's distance plus their reach. A child in
+ * `skip` is a part of its own (the wrist's hand under the arm).
+ */
+function softPart(part: Object3D, turning: readonly Object3D[] = [], skip: readonly Object3D[] = []): RideSoftPart {
+  part.updateWorldMatrix(true, true);
+  boxIn(part, part, [...turning, ...skip], _box);
+  const centre = _box.getCenter(new Vector3());
+  let radius = _box.getSize(_v).length() / 2;
+  for (const t of turning) {
+    // Turning's meshes, in turning's space: their farthest corner from its pivot (scale aside, turns keep distance).
+    boxIn(t, t, [], _m);
+    let reach = 0;
+    for (let k = 0; k < 8; k++) {
+      _v.set(k & 1 ? _m.max.x : _m.min.x, k & 2 ? _m.max.y : _m.min.y, k & 4 ? _m.max.z : _m.min.z);
+      reach = Math.max(reach, _v.length());
+    }
+    _v.setFromMatrixScale(t.matrix);
+    const pivot = t.position.clone();
+    radius = Math.max(radius, pivot.distanceTo(centre) + reach * Math.max(_v.x, _v.y, _v.z));
+  }
+  return { part, centre, radius };
+}
+
+/**
+ * Fills `out` (`RIDE_SOFT_DISCS` discs, kept from frame to frame) with where the soft parts reach this frame:
+ * Tavi's head, the rider's head, then the near wing's arm and hand and the far wing's. It reads the world matrices
+ * as last updated, so it runs after the pose, the effects (the hit wobble) and the scene's matrix update; the
+ * world does that at the end of each update, and the leaf flick reads it after. It allocates nothing.
+ */
+export function rideSoftDiscs(rig: RideRig, out: RideSoftDisc[]): RideSoftDisc[] {
+  for (let i = 0; i < rig.softs.length; i++) {
+    const s = rig.softs[i];
+    _v.copy(s.centre).applyMatrix4(s.part.matrixWorld);
+    const d = out[i] ?? (out[i] = { x: 0, y: 0, r: 0 });
+    d.x = _v.x;
+    d.y = _v.y;
+    d.r = s.radius * s.part.matrixWorld.getMaxScaleOnAxis();
+  }
+  out.length = rig.softs.length;
   return out;
 }

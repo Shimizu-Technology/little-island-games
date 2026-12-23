@@ -43,7 +43,7 @@ import {
   type GliderDesign,
 } from './glider';
 import { resolveFlightLook, type ResolvedFlightLook } from './look';
-import { buildRide, poseRide, rideSoftReach, type RideRig, type RideSoftReach } from './ride';
+import { buildRide, poseRide, rideSoftDiscs, type RideRig, type RideSoftDisc } from './ride';
 import {
   celestialOrbGeometry,
   FLIGHT_INK_THICKNESS,
@@ -258,7 +258,7 @@ export class FlightWorld {
   readonly rings: FlightRingsSlot;
   /** The ride, when the Islander rides Tavi (the same rig as `rider`), else null. */
   readonly ride: RideRig | null;
-  private readonly softReach: RideSoftReach = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+  private readonly softDiscs: RideSoftDisc[] = [];
 
   worldId: WorldId;
   look: ResolvedFlightLook;
@@ -479,11 +479,14 @@ export class FlightWorld {
   }
 
   /**
-   * Where the ride's soft parts (both heads and both wings) reached on the last update, as a box in world
-   * units, hit wobble included; null without the ride. The leaf flick (#462) flicks the leaves they brush.
+   * Where the ride's soft parts reached on the last update, null without the ride: up to 8 discs `{ x, y, r }` in
+   * world units (x along the flight, y up), now 6 (Tavi's head, the rider's head, and each wing's arm and hand),
+   * the same array each frame. They are posed that frame, hit wobble included: `update` fills them last, after
+   * the slots and the scene's matrix update, so read them after `update` returns (the leaf flick, #462, flicks
+   * the leaves they brush on the next frame's forest pass, or in a pass run after `update`).
    */
-  get riderSoftReach(): RideSoftReach | null {
-    return this.ride ? this.softReach : null;
+  get riderSoftParts(): readonly RideSoftDisc[] | null {
+    return this.ride ? this.softDiscs : null;
   }
 
   /** Swap the glider design without touching the Islander rig (hook for p2.09). */
@@ -752,7 +755,7 @@ export class FlightWorld {
     this.prevClock = clock;
     this.hasUpdated = true;
     this.scene.updateMatrixWorld(true);
-    if (this.ride) rideSoftReach(this.ride, this.softReach);
+    if (this.ride) rideSoftDiscs(this.ride, this.softDiscs);
     // A world being prepared ahead gets one more piece built, after this frame's own work.
     this.advancePending();
   }

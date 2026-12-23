@@ -19,6 +19,7 @@ export const flightWholeGame = () => ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn
 
 /**
  * Amendment 2: the ride and the raised look; on at the look checkpoint, #464. The modes, by id as in
- * FLIGHT_3D, that show them: read as `RIDE_LOOK.has(mode)`, the world id for a level and 'endless' for Endless.
+ * FLIGHT_3D, that show them: read as `RIDE_LOOK.has(mode)`, the world id for a level, 'endless' for Endless and
+ * 'learn' for Number Canopy.
  */
 export const RIDE_LOOK: ReadonlySet<string> = new Set();

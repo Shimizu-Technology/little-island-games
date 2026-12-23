@@ -28,7 +28,7 @@ import {
   buildRide, DOWNBEAT_SECONDS, landingX, poseRide, RIDE_LANDED_REACH, RIDE_LANDING_ROOM, STROKE_SECONDS, strokeAt,
 } from '../src/arcade/games/fruit-bat-flight/three/ride';
 import { TAVI_COLOURS } from '../src/arcade/games/fruit-bat-flight/three/taviLook';
-import { ISLANDER_OVAL_H, ISLANDER_OVAL_W, RIDER_BOX, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three/view';
+import { flightView, ISLANDER_OVAL_H, ISLANDER_OVAL_W, LANDSCAPE_FILL_MIN, RIDER_BOX, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three/view';
 import { againstCircle, allMeshes, discCover, fillMeshes, Grid, ownMeshes, toScreen } from './helpers/ride';
 import { wantsTap } from './helpers/flight';
 
@@ -39,22 +39,29 @@ const FRAME = 1 / 60;
 const W11 = flightLevel('w1-1')!;
 const PORTRAIT = { w: 390, h: 844, clear: 0.24 } as const;
 const LANDSCAPE = { w: 844, h: 390, clear: 0.16 } as const;
+/** A taller top inset: the playfield shrinks to its least landscape fill (LANDSCAPE_FILL_MIN), the smallest the face gets. */
+const LANDSCAPE_LEAST = { w: 844, h: 390, clear: 0.18 } as const;
+/** The heaviest look: the bulkiest build, outfit and accessory, with big hair and a hat. */
+const HEAVIEST: IslanderLook = { ...defaultLook, build: 'boy', outfit: 'comet-gown', hairStyle: 'curls', hat: 'flower-crown', accessory: 'backpack' };
 /** The oval: 0.06 H across, a circle of 0.3 world units. */
 const OVAL_R = ISLANDER_OVAL_W * 0.5 * WORLD_H;
 const SADDLES: readonly OutfitId[] = ['island', 'sunhat', 'explorer', 'starlight'];
 
 /**
  * Every wardrobe choice a child can make, one at a time from the default Islander: outfits, tops, bottoms and
- * builds (they shape the body and hips), accessories (some sit on the body), hats and hair (on the head).
+ * builds (they shape the body and hips), accessories (some sit on the body), hats and hair (on the head). A top
+ * or bottom is worn only with the mixed outfit, so they ride in it. Then the bulkiest bodies together.
  */
 const WARDROBE: readonly { category: string; looks: { label: string; look: IslanderLook }[] }[] = [
   { category: 'outfits', looks: outfits.map(outfit => ({ label: `outfit ${outfit}`, look: { ...defaultLook, outfit } })) },
   {
     category: 'tops, bottoms and builds',
     looks: [
-      ...tops.map(top => ({ label: `top ${top}`, look: { ...defaultLook, top } })),
-      ...bottoms.map(bottom => ({ label: `bottom ${bottom}`, look: { ...defaultLook, bottom } })),
+      ...tops.map(top => ({ label: `top ${top}`, look: { ...defaultLook, outfit: 'mix' as const, top } })),
+      ...bottoms.map(bottom => ({ label: `bottom ${bottom}`, look: { ...defaultLook, outfit: 'mix' as const, bottom } })),
       ...builds.map(build => ({ label: `build ${build}`, look: { ...defaultLook, build } })),
+      { label: 'boy, comet gown and backpack', look: { ...defaultLook, build: 'boy', outfit: 'comet-gown', accessory: 'backpack' } },
+      { label: 'boy, hoodie top, skirt and backpack', look: { ...defaultLook, build: 'boy', outfit: 'mix', top: 'hoodie-top', bottom: 'skirt', accessory: 'backpack' } },
     ],
   },
   { category: 'accessories', looks: accessories.map(accessory => ({ label: `accessory ${accessory}`, look: { ...defaultLook, accessory } })) },
@@ -231,11 +238,16 @@ describe('the solid bodies fit the unchanged hit oval', () => {
     report(category, 'worst share outside', worst[0], worst[1].worst.toFixed(4), 'farthest past (H)', farthest[0], farthest[1].past.toFixed(4));
   }, SWEEP_TIMEOUT);
 
-  it('keeps the face at least 12 px tall on a phone in landscape (844x390), inside the rider box', () => {
-    const face = { least: Infinity, seen: [] as number[] };
-    for (const f of FLIGHTS) measure(defaultLook, 'island', f, 3, LANDSCAPE, 'landscape', face);
-    expect(face.least).toBeGreaterThanOrEqual(12);
-    report('face px at 844x390, least', face.least.toFixed(1));
+  it('keeps the face at least 12 px tall on a phone in landscape (844x390), down to the least playfield fill, inside the rider box', () => {
+    expect(flightView(LANDSCAPE.w, LANDSCAPE.h, undefined, LANDSCAPE.clear).playfieldFillY).toBeGreaterThan(LANDSCAPE_FILL_MIN);
+    expect(flightView(LANDSCAPE_LEAST.w, LANDSCAPE_LEAST.h, undefined, LANDSCAPE_LEAST.clear).playfieldFillY).toBe(LANDSCAPE_FILL_MIN);
+    for (const size of [LANDSCAPE, LANDSCAPE_LEAST]) {
+      const face = { least: Infinity, seen: [] as number[] };
+      for (const f of FLIGHTS) measure(defaultLook, 'island', f, 3, size, `landscape clear ${size.clear}`, face);
+      report(`face px at 844x390 clear ${size.clear}, least`, face.least.toFixed(2));
+      expect(face.least).toBeGreaterThanOrEqual(12);
+      expect(Math.min(...face.seen)).toBeGreaterThan(0.3);
+    }
   }, SWEEP_TIMEOUT);
 });
 
@@ -327,6 +339,7 @@ describe("the wings and the way ahead", () => {
 
 describe('the landing', () => {
   it('flutters down out of hearts and settles on the leaves clear of every trunk, on every seed tried', () => {
+    const reach = { back: 0, front: 0, below: 0 };
     for (const seed of [0, 3, 7, 11, 19]) for (const level of [W11, 'endless' as const]) {
       const stage = newStage(defaultLook, 'island', PORTRAIT);
       const rig = stage.world.ride!;
@@ -349,8 +362,12 @@ describe('the landing', () => {
       const at = rig.root.position.x;
       expect(at - box.min.x).toBeLessThanOrEqual(RIDE_LANDED_REACH.back);
       expect(box.max.x - at).toBeLessThanOrEqual(RIDE_LANDED_REACH.front);
+      reach.back = Math.max(reach.back, at - box.min.x);
+      reach.front = Math.max(reach.front, box.max.x - at);
+      reach.below = Math.max(reach.below, rig.root.position.y - box.min.y);
       stage.dispose();
     }
+    report('landed reach (u)', reach);
   }, SWEEP_TIMEOUT);
 
   it('picks the nearest place behind that clears every trunk', () => {
@@ -487,9 +504,10 @@ describe('the ride in motion', () => {
   it('pitches with the nose, leans into a lift, ripples its wing tips and trails its ribbon in the glide, and wobbles on a hit', () => {
     const materials = createMaterials({ curved: false });
     const rig = buildRide(defaultLook, materials, flightGlider('island'));
+    // Each pose a whole second on (the lean settles), so each reads its own moment.
     const pose = (since: number, nose: number, clock: number, hit: number | null = null) => {
       poseRide(rig, { worldX: 0, worldY: 5, secondsSinceLift: since, hovering: false, noseDeg: nose, hoverBlend: 0, clock, reducedMotion: false },
-        { trees: [], islander: { x: 0, y: 0.5, secondsSinceLift: since, hovering: false }, effects: hit === null ? undefined : { hit: { clock: hit, x: 0, y: 0.5, treeX: 0.1 }, collected: [], soft: null } }, 0);
+        { trees: [], islander: { x: 0, y: 0.5, secondsSinceLift: since, hovering: false }, effects: hit === null ? undefined : { hit: { clock: hit, x: 0, y: 0.5, treeX: 0.1 }, collected: [], soft: null } }, 1);
     };
     pose(0.05, 20, 1);
     expect(rig.bodyPivot.rotation.z).toBeGreaterThan(0.2);
@@ -519,6 +537,40 @@ describe('the ride in motion', () => {
     materials.dispose();
   });
 
+  it('holds still on a pause frame (step 0): mid-lean after a tap, and settling on the leaves', () => {
+    const materials = createMaterials({ curved: false });
+    const rig = buildRide(defaultLook, materials, flightGlider('island'));
+    const at = (since: number, clock: number, y: number, landing: boolean, step: number) =>
+      poseRide(rig, { worldX: 3, worldY: y, secondsSinceLift: since, hovering: false, noseDeg: landing ? 0 : -10, hoverBlend: 0, clock, reducedMotion: false },
+        { trees: [], islander: { x: 0.3, y: y / WORLD_H, secondsSinceLift: since, hovering: false, landing } }, step);
+    const snapshot = () => {
+      rig.root.updateMatrixWorld(true);
+      const m: number[] = [];
+      rig.root.traverse(o => m.push(...o.matrixWorld.elements));
+      return { m, state: { ...rig.state } };
+    };
+    const paused = (since: number, clock: number, y: number, landing: boolean) => {
+      const before = snapshot();
+      for (let k = 0; k < 10; k++) at(since, clock, y, landing, 0);
+      expect(snapshot()).toEqual(before);
+    };
+    // A glide, then a tap: two frames in, the lean is still easing toward the lift.
+    for (let k = 0; k < 60; k++) at(1 + k * FRAME, 1 + k * FRAME, 5, false, FRAME);
+    at(0, 2, 5, false, FRAME);
+    at(FRAME, 2 + FRAME, 5, false, FRAME);
+    const lean = rig.state.lean;
+    at(2 * FRAME, 2 + 2 * FRAME, 5, false, FRAME);
+    expect(rig.state.lean).not.toBeCloseTo(lean, 3);
+    paused(2 * FRAME, 2 + 2 * FRAME, 5, false);
+    // Out of hearts: the flutter down, then the leaves; a pause a fifth of a second into the settle holds it.
+    let clock = 3;
+    for (let y = 3; y > 0.3; y -= 0.05, clock += FRAME) at(1, clock, y, true, FRAME);
+    for (const end = clock + 0.2; clock < end; clock += FRAME) at(1, clock, 0.3, true, FRAME);
+    paused(1, clock - FRAME, 0.3, true);
+    rig.dispose();
+    materials.dispose();
+  });
+
   it('keeps every part outlined in ink, so the rider reads by light and outline', () => {
     const materials = createMaterials({ curved: false });
     const rig = buildRide(defaultLook, materials, flightGlider('starlight'));
@@ -533,28 +585,51 @@ describe('the ride in motion', () => {
 });
 
 describe('where the soft parts reach, for the leaf flick (#462)', () => {
-  it('is a box in world units around both heads and both wings, every frame, hit wobble included', () => {
+  it('is up to 8 discs in world units, each covering its part as drawn this frame, hit wobble and cheers included', () => {
     const stage = newStage(defaultLook, 'island', PORTRAIT);
-    const reach = stage.world.riderSoftReach!;
-    expect(reach).not.toBeNull();
-    let widest = 0;
+    const discs = stage.world.riderSoftParts!;
+    expect(discs).not.toBeNull();
+    const rig = stage.world.ride!;
+    const parts = new Set(rig.softs.map(s => s.part));
+    // Every vertex of a part's own meshes (ink included), not those of a soft part under it (the arm's hand).
+    const own = (part: Object3D): Mesh[] => {
+      const out: Mesh[] = [];
+      const walk = (o: Object3D) => {
+        if (o !== part && parts.has(o)) return;
+        if ((o as Mesh).isMesh) out.push(o as Mesh);
+        o.children.forEach(walk);
+      };
+      walk(part);
+      return out;
+    };
+    const v = new Vector3();
+    let frames = 0, worst = 0, widest = 0;
     for (const { i } of fly(stage, FLIGHTS[2], PORTRAIT)) {
-      if (i % 5) continue;
-      const p = stage.world.riderPlacementNow;
-      // It contains the oval's centre's neighbourhood and reaches past the oval, as wings and heads do.
-      expect(reach.minX).toBeLessThan(p.worldX);
-      expect(reach.maxX).toBeGreaterThan(p.worldX + OVAL_R);
-      expect(reach.maxY).toBeGreaterThan(p.worldY + OVAL_R);
-      for (const part of stage.world.ride!.softs) {
-        box.setFromObject(part);
-        expect(box.min.x).toBeGreaterThanOrEqual(reach.minX - 1e-9);
-        expect(box.max.x).toBeLessThanOrEqual(reach.maxX + 1e-9);
-        expect(box.min.y).toBeGreaterThanOrEqual(reach.minY - 1e-9);
-        expect(box.max.y).toBeLessThanOrEqual(reach.maxY + 1e-9);
-      }
-      widest = Math.max(widest, reach.maxX - reach.minX);
+      if (i % 7) continue;
+      frames++;
+      expect(stage.world.riderSoftParts).toBe(discs);
+      expect(discs.length).toBeGreaterThanOrEqual(6);
+      expect(discs.length).toBeLessThanOrEqual(8);
+      rig.softs.forEach((s, k) => {
+        const d = discs[k];
+        widest = Math.max(widest, d.r);
+        for (const m of own(s.part)) {
+          const pos = m.geometry.getAttribute('position');
+          for (let n = 0; n < pos.count; n++) {
+            v.fromBufferAttribute(pos, n).applyMatrix4(m.matrixWorld);
+            const past = Math.hypot(v.x - d.x, v.y - d.y) - d.r;
+            worst = Math.max(worst, past);
+          }
+        }
+      });
+      // Both heads come first; the first disc is Tavi's, ahead of the oval's centre.
+      expect(discs[0].x).toBeGreaterThan(stage.world.riderPlacementNow.worldX);
     }
-    expect(widest).toBeLessThanOrEqual(RIDER_BOX.back + RIDER_BOX.front);
+    report(`soft discs: ${frames} frames, farthest vertex past its disc ${worst.toFixed(5)} u, largest r ${widest.toFixed(3)} u`);
+    expect(frames).toBeGreaterThan(50);
+    expect(worst).toBeLessThanOrEqual(1e-6);
+    // Discs, not one box: each stays a part's size.
+    expect(widest).toBeLessThan(0.7);
     stage.dispose();
   });
 });
@@ -577,20 +652,39 @@ describe('building and freeing the ride', () => {
     expect(left.size).toBe(0);
   });
 
-  it('draws within the limits: the ride against the glider, with the heaviest look, at 1366x768', () => {
-    const frame = (clock: number): FlightSceneFrame => ({ islander: { x: 1, y: 0.5, secondsSinceLift: 0.6, hovering: false }, trees: [], fruit: [], width: 390, height: 844, clock, reducedMotion: false });
-    const counts = (ride: boolean) => {
-      const world = new FlightWorld('w1', defaultLook, { ride });
-      world.update(frame(1), FRAME);
-      const all = world.measureFrameStats();
-      world.dispose();
-      return all;
+  it("draws within the limits: a few calls more than today's glider with Tavi alongside, and with the heaviest look in a full forest, under 120 calls and 120,000 triangles at 390x844 and 1366x768", () => {
+    const on = RIDE_LOOK as Set<string>;
+    /** Most draw calls and triangles over the first 12 s of W1-1, every 10th frame, at one size. */
+    const most = (ride: boolean, look: IslanderLook, size: { w: number; h: number; clear: number }) => {
+      // Off, the stage builds today's glider with Tavi flying alongside, as it ships.
+      if (!ride) on.delete('w1');
+      try {
+        const stage = newStage(look, 'starlight', size);
+        expect(stage.world.ride !== null).toBe(ride);
+        const top = { drawCalls: 0, triangles: 0, trees: 0 };
+        for (const { i, run } of fly(stage, { ...FLIGHTS[0], seconds: 12 }, size)) {
+          if (i % 10) continue;
+          const stats = stage.world.measureFrameStats();
+          top.drawCalls = Math.max(top.drawCalls, stats.drawCalls);
+          top.triangles = Math.max(top.triangles, stats.triangles);
+          top.trees = Math.max(top.trees, run.view().trees.length);
+        }
+        stage.dispose();
+        return top;
+      } finally {
+        on.add('w1');
+      }
     };
-    const ride = counts(true), glider = counts(false);
-    report('draw calls and triangles: glider', glider, 'ride', ride);
-    expect(ride.drawCalls - glider.drawCalls).toBeLessThanOrEqual(20);
-    expect(ride.triangles - glider.triangles).toBeLessThanOrEqual(15_000);
-  });
+    for (const size of [PORTRAIT, { w: 1366, h: 768, clear: 0.1 }]) {
+      const glider = most(false, defaultLook, size), ride = most(true, defaultLook, size), heaviest = most(true, HEAVIEST, size);
+      report(`draw calls and triangles at ${size.w}x${size.h}: glider and Tavi`, glider, 'ride', ride, 'ride, heaviest look', heaviest);
+      expect(glider.trees).toBeGreaterThan(2);
+      expect(ride.drawCalls - glider.drawCalls).toBeLessThanOrEqual(20);
+      expect(ride.triangles - glider.triangles).toBeLessThanOrEqual(15_000);
+      expect(heaviest.drawCalls).toBeLessThanOrEqual(120);
+      expect(heaviest.triangles).toBeLessThanOrEqual(120_000);
+    }
+  }, SWEEP_TIMEOUT);
 });
 
 afterAll(() => {
