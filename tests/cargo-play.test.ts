@@ -51,8 +51,6 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 
 type El = { type: unknown; props: Record<string, unknown> };
 const play = arcadePlays['canoe-cargo'];

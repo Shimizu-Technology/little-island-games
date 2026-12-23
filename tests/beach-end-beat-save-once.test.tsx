@@ -1,14 +1,13 @@
 /**
  * BB1.24 (issue #292): the real 3D Beach Ball board inside the real arcade screen saves a match's result exactly
- * once, however its 1.60 s celebration is interrupted. The switch is the one the app ships for the gate build, so
- * World 1 and a later world both play the 3D beach, and the board comes through plays.tsx, `beach3DBoard`, Suspense
- * and the lazily loaded `BeachBoard3D`. The screen, the Store, the board, its run and the match rules are the app's
+ * once, however its 1.60 s celebration is interrupted. World 1 and a later world both play the 3D beach, the only
+ * Beach Ball since BB1.25, and the board comes through plays.tsx, `beach3DBoard`, Suspense and the lazily loaded
+ * `BeachBoard3D`. The screen, the Store, the board, its run and the match rules are the app's
  * own. Only what Node can't draw stands in: the GL surface, the 3D beach and the native touch surface, plus the
  * "Show me" lesson, which this file never plays (tests/beach-first-match.test.tsx plays it).
  *
  * A match is brought to its last point by placing a score and a ball on the goal line into the very state object
- * the board last drew (as tests/beach-board.test.tsx does), and every frame after that is drawn by the test. The
- * 2D stand-in's checks stay in tests/arcade-end-beat-save-once.test.tsx until the 2D game is retired (BB1.25).
+ * the board last drew (as tests/beach-board.test.tsx does), and every frame after that is drawn by the test.
  */
 import React, { createContext, useEffect, useRef } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
@@ -120,8 +119,6 @@ vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null 
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 // Today's 2D pictures, lesson and board. With the shipped switch no Beach Ball level draws them, and the test checks it.
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: function BeachBoard() { return null; } }));
 // The GL surface, the 3D beach, the touch surface and the lesson draw nothing here.
 vi.mock("../src/arcade/kit3d/GLStage", () => ({
   GLStage: (p: { testID?: string; onFrame: GLFrame; active: boolean }) => {
@@ -145,8 +142,6 @@ const { StoreProvider, useStore } = await import("../src/state/Store");
 const { emptySave, parseSave } = await import("../src/state/validation");
 const { addLearner, selectLearner } = await import("../src/learn/learners");
 const { StarReveal } = await import("../src/arcade/Juice");
-const { BEACH_3D } = await import("../src/arcade/games/beach-ball/play/choose");
-const { BeachBoard } = await import("../src/arcade/action/Playfield");
 const { ballAt } = await import("../src/arcade/games/beach-ball/play/shape");
 // The 3D board loads lazily the first time a round draws it. Its module loads once here, on the real clock, so the
 // screen's lazy board can resolve while this file's clock stands still.
@@ -236,7 +231,6 @@ async function play(level: string, together: boolean, dare = false) {
   await press(/I.m ready/);
   await settle(() => !!stage());
   expect(byTestID("beach-board")).toHaveLength(1);
-  expect(root!.root.findAllByType(BeachBoard)).toHaveLength(0);
   await frames(20);
   expect(person().helper).toBe(false);
 }
@@ -266,11 +260,7 @@ async function fresh() {
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, "Tester", "tester"), "tester") });
 }
 
-describe("Beach Ball's real 3D board in the arcade screen, as the gate build ships it", () => {
-  it("plays every world, Counting Coast and Free Play in 3D", () => {
-    expect([...BEACH_3D]).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
-  });
-
+describe("Beach Ball's real 3D board in the arcade screen", () => {
   for (const [level, target] of [["w1-1", 5], ["w5-1", 7]] as const) {
     describe(`a solo match on ${level}`, () => {
       /** The same match with nothing in the way: the save every other path must match. */

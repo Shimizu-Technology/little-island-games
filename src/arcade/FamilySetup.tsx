@@ -3,7 +3,7 @@ import { TextInput, View } from "react-native";
 import { Chip, Copy, styles } from "../components/ui";
 import { newMatch, type Match } from "../games/match";
 import type { Learner } from "../learn/learners";
-import type { Strength } from "./games/beach-ball/engine";
+import type { Strength } from "./games/beach-ball/play/state";
 import { clipLearnerName, type FamilyPartner, type PartnerChoice } from "./familyLearners";
 export type ArcadeFamily = {
   mode: "solo" | "together"; strength: Strength; names: [string, string];

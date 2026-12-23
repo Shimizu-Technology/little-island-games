@@ -77,8 +77,6 @@ vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMet
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 // Palm Patrol has only its 3D grove (PP1.17), whose rounds draw the slim bar and never this usual header
 // (tests/patrol-entry.test.ts holds its header modes), so this file checks that none of its rounds draws it.
 // Beach Ball plays every round on its 3D court since the gate build (BB1.24), with the slim controls bar alone and

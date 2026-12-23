@@ -25,8 +25,6 @@ vi.mock("../src/arcade/games/rail-parade/play/PauseMeter", () => ({ RailPauseMet
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Goal" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 
 /** The old rule: the next id in the arcade's full list of level ids. */
 const oldNext = (id: LevelId): LevelId | undefined => allLevelIds[allLevelIds.indexOf(id) + 1];

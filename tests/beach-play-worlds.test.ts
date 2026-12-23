@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { beachLevels } from "../src/arcade/games/beach-ball/engine";
+import { beachLevels } from "../src/arcade/games/beach-ball/play/levels";
 import { courtFor, freeTierStep, serveSpeed, type Court } from "../src/arcade/games/beach-ball/play/court";
 import { beachNextServe, beachPlayStep, courtOf, validBeachPlay } from "../src/arcade/games/beach-ball/play/engine";
 import { beachWorlds } from "../src/arcade/registry";

@@ -1,8 +1,8 @@
 /**
  * The new Beach Ball's rules: a pure engine with no screen, no React and no three.js (spec-beach-ball:
  * "Controls, touch ownership, and return physics", "Serve flow, point breath, Match Point, and
- * match-end celebration", "Pausing and Helper mid-match" and "Testing Decisions"). Today's 2D Beach
- * Ball in ../engine.ts is untouched; play/choose.ts says which one a level plays.
+ * match-end celebration", "Pausing and Helper mid-match" and "Testing Decisions"). It is the only Beach
+ * Ball engine: the 2D one was retired in BB1.25.
  *
  * Every ball keeps its own serve clock. A ball waits on its serve spot through the opening drop-in or
  * its point breath, and only a live ball moves, is hit or scores, so a point on one ball never stops

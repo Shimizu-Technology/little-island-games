@@ -1,15 +1,13 @@
 /**
- * BB1.16 (issue #284): Beach Ball's pictures and its closet. Where a world plays the 3D beach, the level card, map
- * and Pause sheet show the child's own Islander holding the paddle design they chose, and the result card and the
- * closet show the paddle by itself. No picture ever draws Bibi, Kiko or a second Islander. A world still switched off
- * keeps today's picture, and the shelf, the Home icon and the "sea-star" sticker always do.
- *
- * The shipped switch holds all eight entries for the gate build (BB1.24). Each test empties it and fills it for itself: empty, World 1 with Free Play, and all eight entries.
+ * BB1.16 (issue #284): Beach Ball's pictures and its closet. In every world, Counting Coast and Free Play the level
+ * card, map and Pause sheet show the child's own Islander holding the paddle design they chose, and the result card
+ * and the closet show the paddle by itself. No picture ever draws Bibi, Kiko or a second Islander. The shelf, the Home
+ * icon and the "sea-star" sticker keep today's picture. BB1.25 retired the 2D game and the switch that kept its pictures.
  */
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
 import { OutfitCloset } from "../src/arcade/Collection";
@@ -19,8 +17,7 @@ import { arcadePlays } from "../src/arcade/plays";
 import { closetTitle } from "../src/arcade/presentation";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, openedWorlds, outfitIds, outfitStars, type GameProgress, type OutfitId } from "../src/arcade/progress";
-import { beachLevels } from "../src/arcade/games/beach-ball/engine";
-import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
+import { beachLevels } from "../src/arcade/games/beach-ball/play/levels";
 import { IslanderWithPaddle, PaddleArt } from "../src/arcade/games/beach-ball/play/pictures";
 import { PADDLE_DESIGNS } from "../src/arcade/games/beach-ball/three/paddleLook";
 import { GameIcon } from "../src/components/GameIcon";
@@ -140,14 +137,9 @@ vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null
 vi.mock("../src/arcade/games/scrolling/Board", () => ({ ScrollBoard: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "Today's goal" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: (props: Record<string, unknown>) => React.createElement("mock-beach-2d", props) }));
 
 type Mode = WorldId | "endless";
 const ALL: readonly Mode[] = [...worldIds, "endless"];
-const STATES: readonly (readonly [string, readonly Mode[]])[] = [["empty", []], ["World 1 and Free Play", ["w1", "endless"]], ["all eight entries", ALL]];
-const served = BEACH_3D as Set<Mode>, shipped = [...served];
-const switchOn = (modes: readonly Mode[]) => { served.clear(); for (const m of modes) served.add(m); };
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
 const count = (n: ReactTestInstance, type: string) => n.findAll(x => String(x.type) === type).length;
@@ -232,20 +224,19 @@ async function openCard(mode: Mode) {
   }
   return root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
 }
-/** Starts the round from its card and gives back its board: the 3D one or today's. */
+/** This starts the round from its card and gives back its board. */
 async function startRound() {
   const dock = root!.root.findByProps({ testID: "arcade-start-dock" });
   await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
   const lesson = root!.root.findAll(n => n.props.testID === "teach-play" && typeof n.props.onTouchEnd === "function");
   if (lesson.length) await act(async () => { lesson[0].props.onTouchEnd(); });
   // A 3D board's lazy parts arrive a few turns later, so the round is given the time it needs on a busy machine.
-  const boards = () => root!.root.findAll(n => ["mock-beach-3d", "mock-beach-2d"].includes(String(n.type)));
+  const boards = () => root!.root.findAll(n => String(n.type) === "mock-beach-3d");
   for (let turn = 0; turn < 400 && (turn === 0 || !boards().length); turn++) await act(async () => { await new Promise(r => setTimeout(r, turn ? 5 : 0)); });
   return boards()[0];
 }
 
 beforeEach(() => {
-  served.clear();
   vi.stubGlobal("__DEV__", false);
   fonts.loaded = true;
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
@@ -255,14 +246,6 @@ afterEach(async () => {
   await unmount();
   vi.unstubAllGlobals();
 });
-// Every test here starts from an empty switch and turns on only the modes it names, and the shipped worlds go back once the file is done.
-afterAll(() => { served.clear(); for (const m of shipped) served.add(m); });
-
-// The app ships every world, Counting Coast and Free Play on for the gate build (BB1.24), as the set read when this file loaded shows.
-it("ships with every world, Counting Coast and Free Play on for the gate build", () => {
-  expect(shipped).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
-});
-
 describe("the two pictures", () => {
   it("IslanderWithPaddle draws the child's own Islander with each design, and PaddleArt the design by itself", async () => {
     for (const design of outfitIds) for (const happy of [false, true]) {
@@ -301,11 +284,9 @@ describe("the two pictures", () => {
   });
 });
 
-describe.each(STATES)("with the switch holding %s", (_, modes) => {
-  beforeEach(() => switchOn(modes));
-
-  it("pictures the Islander for exactly the worlds it holds", () => {
-    for (const mode of ALL) expect(play.heroWithIslander!(mode), mode).toBe(modes.includes(mode));
+describe("every world, Counting Coast and Free Play", () => {
+  it("pictures the Islander everywhere", () => {
+    for (const mode of ALL) expect(play.heroWithIslander!(mode), mode).toBe(true);
     expect(play.islanderAlone).toBeUndefined();
   });
 
@@ -314,27 +295,24 @@ describe.each(STATES)("with the switch holding %s", (_, modes) => {
     const map = await draw(<LevelMap game={beach} person={person} levels={play.levels} onLevel={() => {}} onOutfits={() => {}} onChest={() => {}} active={false} heroWithIslander={play.heroWithIslander} islanderAlone={play.islanderAlone} />);
     for (const world of worldIds) {
       await pressTab(tabOf(world));
-      const banner = map.findByProps({ testID: "arcade-hero-banner" });
-      if (modes.includes(world)) holdsPaddle(banner, "explorer", world);
-      else todaysPicture(banner, world);
+      holdsPaddle(map.findByProps({ testID: "arcade-hero-banner" }), "explorer", world);
     }
-    // The map's closet button speaks of paddles as soon as any world plays the 3D beach.
-    expect(textOf(map).includes("Paddles")).toBe(modes.length > 0);
-    expect(textOf(map).includes("Dress Bibi")).toBe(modes.length === 0);
+    // The map's closet button speaks of paddles.
+    expect(textOf(map).includes("Paddles")).toBe(true);
+    expect(textOf(map).includes("Dress Bibi")).toBe(false);
   });
 
   it.each(["w1", "w2", "learn", "endless"] as const)("draws %s's level card, Pause sheet and result, and hands the round the saved design", async mode => {
-    const on = modes.includes(mode);
     const card = await openCard(mode);
-    if (on) holdsPaddle(card, "starlight", "card"); else todaysPicture(card, "card");
+    holdsPaddle(card, "starlight", "card");
 
     const board = await startRound();
-    expect(String(board.type)).toBe(on ? "mock-beach-3d" : "mock-beach-2d");
+    expect(String(board.type)).toBe("mock-beach-3d");
     expect(board.props.outfit).toBe("starlight");
 
     await act(async () => { root!.root.findAll(n => n.props.accessibilityLabel === "Pause" && typeof n.props.onPress === "function")[0].props.onPress(); });
     const [sheet] = pauseSheet();
-    if (on) holdsPaddle(sheet, "starlight", "Pause"); else todaysPicture(sheet, "Pause");
+    holdsPaddle(sheet, "starlight", "Pause");
 
     await act(async () => { (board.props.onResult as (r: object, helped: boolean) => void)({ cleared: true, stars: 3, score: 280, detail: "5 : 0 · best rally 7" }, false); });
     const result = root!.root.findByProps({ testID: "arcade-result-screen" });
@@ -342,16 +320,13 @@ describe.each(STATES)("with the switch holding %s", (_, modes) => {
     expect(count(result, "Companion")).toBe(1);
     expect(count(result, "Islander")).toBe(0);
     noKiko(result, "result");
-    if (on) {
-      expect(byPrefix(result, "beach-hero-alone")).toHaveLength(1);
-      expect(paddles(result)).toEqual(["beach-paddle-art-starlight"]);
-      expect(result.findAllByType(Image)).toHaveLength(0);
-    } else todaysPicture(result, "result");
+    expect(byPrefix(result, "beach-hero-alone")).toHaveLength(1);
+    expect(paddles(result)).toEqual(["beach-paddle-art-starlight"]);
+    expect(result.findAllByType(Image)).toHaveLength(0);
   });
 
   it("names the closet and pictures every unlock", async () => {
-    const on = modes.length > 0;
-    expect(closetTitle(beach)).toBe(on ? "Paddles" : "Dress Bibi");
+    expect(closetTitle(beach)).toBe("Paddles");
     const person = { ...emptyArcadeLearner(), games: { "beach-ball": { ...emptyGameProgress(), outfit: "sunhat" as const, unlockedOutfits: ["island", "sunhat", "explorer"] as OutfitId[] } } };
     const chosen: OutfitId[] = [];
     const closet = await draw(<OutfitCloset game={beach} person={person} onSelect={id => chosen.push(id)} />);
@@ -359,22 +334,14 @@ describe.each(STATES)("with the switch holding %s", (_, modes) => {
     const buttons = closet.findAll(n => typeof n.props.label === "string" && typeof n.props.onPress === "function");
     expect(count(closet, "Islander")).toBe(0);
     noKiko(closet, "closet");
-    if (on) {
-      expect(text).toContain("Paddles open with your stars. Your Islander uses the one you choose.");
-      expect(text).not.toMatch(/wear|outfit|Dress|Bibi/i);
-      for (const word of ["Use it", "Using"]) expect(text).toContain(word);
-      expect(buttons.map(b => b.props.label)).toEqual(["Island paddle, choose paddle", "Sun-hat paddle, using", "Explorer paddle, choose paddle", "Starlight paddle, opens at 60 stars"]);
-      expect(paddles(closet)).toEqual(outfitIds.map(id => `beach-paddle-art-${id}`));
-      expect(closet.findAllByType(Image)).toHaveLength(0);
-      expect(byPrefix(closet, "outfit-badge-")).toHaveLength(0);
-    } else {
-      expect(text).toContain("Dress Bibi");
-      expect(text).toContain("Wear it");
-      expect(text).not.toMatch(/paddle/i);
-      expect(paddles(closet)).toHaveLength(0);
-      expect(closet.findAllByType(Image).map(i => i.props.source)).toEqual(outfitIds.map(() => TODAY));
-    }
-    // Choosing hands back the same saved ID either way.
+    expect(text).toContain("Paddles open with your stars. Your Islander uses the one you choose.");
+    expect(text).not.toMatch(/wear|outfit|Dress|Bibi/i);
+    for (const word of ["Use it", "Using"]) expect(text).toContain(word);
+    expect(buttons.map(b => b.props.label)).toEqual(["Island paddle, choose paddle", "Sun-hat paddle, using", "Explorer paddle, choose paddle", "Starlight paddle, opens at 60 stars"]);
+    expect(paddles(closet)).toEqual(outfitIds.map(id => `beach-paddle-art-${id}`));
+    expect(closet.findAllByType(Image)).toHaveLength(0);
+    expect(byPrefix(closet, "outfit-badge-")).toHaveLength(0);
+    // Choosing hands back the same saved ID.
     await act(async () => { buttons[2].props.onPress(); });
     expect(chosen).toEqual(["explorer"]);
   });
@@ -393,7 +360,6 @@ describe("the saved unlocks", () => {
   });
 
   it("open as the matching paddle whichever is chosen, and leave the Islander and the saved record as they were", async () => {
-    switchOn(["w1", "endless"]);
     for (const design of outfitIds) {
       saveWith(progress(design));
       const before = savedProgress();

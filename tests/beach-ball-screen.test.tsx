@@ -3,8 +3,8 @@
  * the shared header modes: "controls" (only Back and Pause in a 48 pt bar) for solo play in portrait and on an
  * iPad, and "hidden" for two players and short landscape phones, where the board's Pause opens the real Pause
  * sheet. The screen also gives Beach Ball's lesson and Helper words the level, and holds Player 2's saved learner
- * through Play again. Beach Ball's 3D switch ships empty, so a test switch turns worlds on here, the way
- * `tests/arcade-family-setup.test.tsx` does. All names here are made up.
+ * through Play again. Since BB1.25 every world, Counting Coast and Free Play is the 3D game, so every round here
+ * is. All names here are made up.
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -14,7 +14,6 @@ import { coralIslander } from '../src/arcade/familyLearners';
 import { arcadePlays } from '../src/arcade/plays';
 import { arcadeGames } from '../src/arcade/registry';
 import { beachFraming, TOP_BAR_PT } from '../src/arcade/games/beach-ball/play/framing';
-import { BEACH_3D } from '../src/arcade/games/beach-ball/play/choose';
 import { BEACH_TEACHING } from '../src/arcade/games/beach-ball/play/cardWords';
 import { defaultLook } from '../src/islander/look';
 import type { Learner } from '../src/learn/learners';
@@ -25,11 +24,10 @@ import { emptyArcade } from '../src/arcade/progress';
 import { beachPlayResult } from '../src/arcade/games/beach-ball/play/engine';
 import { dareMarked } from '../src/arcade/saveAction';
 import { progressFor } from '../src/state/challengeDrafts';
-import { ALL_3D, MIXED_3D, MODES, ROUNDS } from './helpers/beach-rounds';
+import { MODES, ROUNDS } from './helpers/beach-rounds';
 import { DARE_SEEDS, ONE_SEED, dareRecord, handed, playDare, playTogether } from './helpers/beach-dares';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
-const beach = vi.hoisted(() => ({ on: false, worlds: ['w1', 'endless'] as string[] }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 // The level each of Beach Ball's lesson pieces was given, as the screen asked for them.
 const asked = vi.hoisted(() => ({ teach: [] as unknown[], detail: [] as unknown[], helper: [] as unknown[] }));
@@ -93,15 +91,6 @@ vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson
 vi.mock('../src/arcade/games/beach-ball/play/ShowMe', () => ({ BeachLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
-// The flag turns on the worlds a test names, Free Play included; otherwise an empty switch decides. The app ships every
-// world, Counting Coast and Free Play on for the gate build (BB1.24), so this file reads an empty set in place of the shipped one.
-vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
-  const empty = new Set<Parameters<typeof actual.BEACH_3D.has>[0]>();
-  return { ...actual, BEACH_3D: empty, playsBeach3D: (level: Parameters<typeof actual.playsBeach3D>[0]) => beach.on ? beach.worlds.includes(level === 'endless' ? 'endless' : level.world) : actual.playsBeach3D(level, empty) };
-});
 // The real play table with every board drawn as a host element that keeps its props. Beach Ball's own lesson,
 // lesson words and Helper words are the real ones, wrapped so the test sees the level the screen gave each.
 vi.mock('../src/arcade/plays', async importOriginal => {
@@ -115,7 +104,7 @@ vi.mock('../src/arcade/plays', async importOriginal => {
     ...plays['beach-ball'],
     Teach: p => { asked.teach.push(p.level); return <RealTeach {...p}/>; },
     teachingDetail: (learning, together, level) => { asked.detail.push(level); return real.teachingDetail!(learning, together, level); },
-    // Helper's words are read through the real entry each time, so they follow the switch like the shipped entry does.
+    // Helper's words are read through the real entry each time, as the shipped entry reads them.
     helperDetail: (learning, level) => { asked.helper.push(level); const own = real.helperDetail; return typeof own === 'function' ? own(learning, level) : own ?? ''; },
     get helperDetailInFreePlay() { return real.helperDetailInFreePlay; },
   };
@@ -158,7 +147,7 @@ beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGloba
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = undefined; db.raw = null; reader.sent = []; live.store = undefined;
-  Object.assign(beach, { on: false, worlds: ['w1', 'endless'] }); Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
+  Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
   Object.assign(asked, { teach: [], detail: [], helper: [] });
   vi.unstubAllGlobals();
 });
@@ -197,25 +186,15 @@ describe("Beach Ball's header mode", () => {
   const entry = arcadePlays['beach-ball'];
   const beachLevels = beachBallLevels;
 
-  it('is left out on every level, Free Play, window and player count while the 3D switch is empty', () => {
-    expect([...BEACH_3D]).toEqual([]);
-    for (const level of beachLevels) for (const [width, height] of windows) for (const players of [1, 2] as const) {
-      expect(entry.headerMode!(level, { width, height, players }), `${level === 'endless' ? level : level.id} ${width}x${height} ${players}P`).toBeUndefined();
-    }
-  });
-
-  it('gives a 3D level "controls" for solo portrait and iPad, and "hidden" for two players and short landscape phones', () => {
-    beach.on = true; beach.worlds = ['w1', 'endless'];
+  it('gives every level "controls" for solo portrait and iPad, and "hidden" for two players and short landscape phones', () => {
     for (const level of beachLevels) for (const [width, height] of windows) for (const players of [1, 2] as const) {
       const where = `${level === 'endless' ? level : level.id} ${width}x${height} ${players}P`;
-      const on = level === 'endless' || level.world === 'w1';
-      const expected = !on ? undefined : players === 2 || shortLandscape(width, height) ? 'hidden' : 'controls';
+      const expected = players === 2 || shortLandscape(width, height) ? 'hidden' : 'controls';
       expect(entry.headerMode!(level, { width, height, players }), where).toBe(expected);
     }
   });
 
   it("agrees with the court's own framing: the 48 pt bar exactly where the court reserves it", () => {
-    beach.on = true;
     for (const [width, height] of windows) for (const players of [1, 2] as const) {
       const layout = beachFraming(width, height, { top: 47, bottom: 34 }, players === 2 ? 'together' : 'solo').layout;
       expect(entry.headerMode!('endless', { width, height, players }), `${width}x${height} ${players}P`).toBe(layout === 'top-bar' ? 'controls' : 'hidden');
@@ -225,20 +204,15 @@ describe("Beach Ball's header mode", () => {
 
 // BB1.22 (issue #290) checks the same header, at twice the text size, in every world, Counting Coast and Free Play.
 describe('every way to play, at 2x text', () => {
-  it('gives every round its header mode with all eight worlds on, and leaves a world that is off with today\'s header', () => {
-    beach.on = true;
-    for (const on of [ALL_3D, MIXED_3D]) {
-      beach.worlds = [...on];
-      for (const level of beachBallLevels) for (const [width, height] of EVERY_SCREEN) for (const players of [1, 2] as const) {
-        const name = level === 'endless' ? level : level.id, world = level === 'endless' ? level : level.world;
-        const expected = !on.has(world) ? undefined : players === 2 || shortLandscape(width, height) ? 'hidden' : 'controls';
-        expect(arcadePlays['beach-ball'].headerMode!(level, { width, height, players }), `${name} ${width}x${height} ${players}P`).toBe(expected);
-      }
+  it('gives every round its header mode', () => {
+    for (const level of beachBallLevels) for (const [width, height] of EVERY_SCREEN) for (const players of [1, 2] as const) {
+      const name = level === 'endless' ? level : level.id;
+      const expected = players === 2 || shortLandscape(width, height) ? 'hidden' : 'controls';
+      expect(arcadePlays['beach-ball'].headerMode!(level, { width, height, players }), `${name} ${width}x${height} ${players}P`).toBe(expected);
     }
   });
 
   for (const round of ROUNDS) it(`${round.tag}: the header never covers the court and Pause is always there, one player and two`, async () => {
-    beach.on = true; beach.worlds = [...ALL_3D];
     for (const mode of MODES) for (const [width, height] of EVERY_SCREEN) {
       const tag = `${mode} ${width}x${height}`;
       Object.assign(viewport, { width, height, fontScale: 2 });
@@ -267,7 +241,7 @@ describe('every way to play, at 2x text', () => {
 describe('solo 3D Beach Ball: Back and Pause in a 48 pt bar above the court', () => {
   for (const [label, scale] of [['default text', 1], ['largest text', LARGEST]] as const) for (const [device, w, h] of [['phone portrait', 390, 844], ['iPad portrait', 820, 1180], ['iPad landscape', 1180, 820]] as const) {
     it(`pins the bar at 48 pt with no title or subtitle (${device}, ${label})`, async () => {
-      beach.on = true; Object.assign(viewport, { width: w, height: h, fontScale: scale });
+      Object.assign(viewport, { width: w, height: h, fontScale: scale });
       const r = await play('w1-1'), header = headerOf(r)!;
       expect(ARCADE_CONTROLS_BAR).toBe(48);
       expect(flat(header.props.style)).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0, height: 48, paddingTop: 0 });
@@ -290,7 +264,6 @@ describe('solo 3D Beach Ball: Back and Pause in a 48 pt bar above the court', ()
   }
 
   it("opens the real Pause sheet from the bar's Pause and sends the reader back to Pause when each sheet closes", async () => {
-    beach.on = true;
     const r = await play('w1-1');
     // "Show me" closing as the round starts already sent the reader to Pause.
     expect(reader.sent.at(-1)).toMatchObject({ type: 'PressableScale', label: 'Pause' });
@@ -308,7 +281,6 @@ describe('solo 3D Beach Ball: Back and Pause in a 48 pt bar above the court', ()
   });
 
   it('gives the result card today\'s header and title back once the round ends', async () => {
-    beach.on = true;
     const r = await play('w1-1');
     await finish(r);
     const header = headerOf(r)!;
@@ -321,7 +293,7 @@ describe('solo 3D Beach Ball: Back and Pause in a 48 pt bar above the court', ()
 describe('two players and short landscape: no header, and the board\'s Pause opens the Pause sheet', () => {
   for (const [what, w, h, together] of [['two players on a phone', 390, 844, true], ['two players on an iPad', 820, 1180, true], ['solo on a short landscape phone', 844, 390, false], ['two players on a short landscape phone', 844, 390, true]] as const) {
     it(what, async () => {
-      beach.on = true; Object.assign(viewport, { width: w, height: h });
+      Object.assign(viewport, { width: w, height: h });
       const r = await play('w1-1', together);
       expect(headerOf(r)).toBeUndefined();
       expect(title(r)).toHaveLength(0);
@@ -339,20 +311,10 @@ describe('two players and short landscape: no header, and the board\'s Pause ope
     });
   }
 
-  it('keeps today\'s header for a 2D world and with the switch empty', async () => {
-    for (const [on, level] of [[true, 'w2-1'], [false, 'w1-1']] as const) {
-      beach.on = on;
-      const r = await play(level, true);
-      expect(title(r)).toHaveLength(1);
-      expect(flat(headerOf(r)!.props.style).position).toBeUndefined();
-      await act(async () => { r.unmount(); }); root = undefined;
-    }
-  });
 });
 
 describe("Beach Ball's lesson and Helper words get the level", () => {
-  for (const [on, level] of [[true, 'w1-1'], [true, 'endless'], [false, 'w1-1'], [false, 'w2-1']] as const) it(`${level} with the 3D switch ${on ? 'on' : 'empty'}`, async () => {
-    beach.on = on;
+  for (const level of ['w1-1', 'w2-1', 'endless'] as const) it(level, async () => {
     const r = await open(level);
     // The map has no level, so only what the screen asks once a level is chosen counts.
     await act(async () => { r.update(<StoreProvider><Probe/><Ready/></StoreProvider>); });
@@ -361,14 +323,15 @@ describe("Beach Ball's lesson and Helper words get the level", () => {
     await act(async () => { r.root.findAll(n => String(n.type) === 'Button' && (n.props.children === 'Show me & play' || n.props.children === 'Let’s play'))[0].props.onPress(); });
     const id = (l: unknown) => l === 'endless' ? l : (l as { id: string }).id;
     for (const list of [asked.teach, asked.detail, asked.helper]) { expect(list.length).toBeGreaterThan(0); expect(new Set(list.map(id))).toEqual(new Set([level])); }
-    // With the switch empty the words are today's; a level it plays in 3D has its own (tests/beach-paddle-words.test.ts).
-    expect(r.root.findAll(n => String(n.type) === 'teach-sheet')[0].props.detail).toBe(on ? BEACH_TEACHING : 'You are ● at the bottom. Drag in your half to return the ball. Hit with the paddle’s edge to angle the ball.');
+    // The sheet shows the 3D game's own words, with World 2's sea breeze first (tests/beach-paddle-words.test.ts).
+    const detail = r.root.findAll(n => String(n.type) === 'teach-sheet')[0].props.detail as string;
+    expect(detail.endsWith(BEACH_TEACHING)).toBe(true);
+    expect(detail === BEACH_TEACHING).toBe(level !== 'w2-1');
   });
 });
 
 describe("Player 2's saved learner", () => {
   it('holds a typed full name\'s learner through Play again, never the shorter learner its cut name could match', async () => {
-    beach.on = true;
     const r = await open('w1-1', true);
     await act(async () => { input(r, 'Player 2 name').props.onChangeText(LONGER); });
     await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
@@ -386,7 +349,6 @@ describe("Player 2's saved learner", () => {
   });
 
   it('holds a typed name\'s learner by id through Play again after that learner is renamed between rounds', async () => {
-    beach.on = true;
     const r = await open('w1-1', true);
     await act(async () => { input(r, 'Player 2 name').props.onChangeText('Coral Bay'); });
     await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
@@ -400,7 +362,6 @@ describe("Player 2's saved learner", () => {
   });
 
   it('lets typing after the pin clear it, as typing clears a picked chip today', async () => {
-    beach.on = true;
     const r = await open('w1-1', true);
     await act(async () => { input(r, 'Player 2 name').props.onChangeText('Coral Bay'); });
     await start(r);
@@ -417,7 +378,7 @@ describe("Player 2's saved learner", () => {
   });
 
   it('starts coral on a fresh start, even when a remembered Player 2 name belongs to one saved learner', async () => {
-    beach.on = true; store(['Tester', 'Coral Bay']);
+    store(['Tester', 'Coral Bay']);
     const r = await play('w1-1', true);
     // The remembered names really reach the match, and still pick no saved learner.
     expect(board(r)!.props.family.names).toEqual(['Tester', 'Coral Bay']);
@@ -432,8 +393,8 @@ describe("Player 2's saved learner", () => {
 /**
  * Issue #334 (BB1.27): Player 2's pick is held for the session across the map. A level without saved-learner chips
  * keeps it unused, and the next level with chips shows it again. Only editing Player 2's name, turning 2 players off,
- * a change of learner or restore, or a picked learner who is no longer saved clears it. With the test switch, the
- * `w1` levels and Free Play are 3D, and `w2-1` is a 2D level.
+ * a change of learner or restore, or a picked learner who is no longer saved clears it. Every level is 3D since
+ * BB1.25, so the cases that passed through a 2D card in between went with the 2D game.
  */
 describe("Player 2's pick across the map", () => {
   const picked = (r: ReactTestRenderer) => hosts(r.root, 'Chip').filter(n => n.props.label && n.props.selected).map(n => n.props.children);
@@ -452,7 +413,6 @@ describe("Player 2's pick across the map", () => {
   }
 
   it('keeps a picked chip through the map onto another 3D level', async () => {
-    beach.on = true;
     const r = await held();
     await start(r);
     expect(partner(r)).toEqual(bay);
@@ -464,7 +424,6 @@ describe("Player 2's pick across the map", () => {
   });
 
   it("keeps a typed name's pinned learner through the map onto another 3D level, even after a rename", async () => {
-    beach.on = true;
     const r = await open('w1-1', true);
     await act(async () => { input(r, 'Player 2 name').props.onChangeText('Coral Bay'); });
     await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
@@ -480,29 +439,7 @@ describe("Player 2's pick across the map", () => {
     expect(partner(r)).toEqual(bay);
   });
 
-  it('keeps the pick unused on a 2D level in between, and shows it again on the next 3D level', async () => {
-    beach.on = true;
-    const r = await held(LONGER);
-    await toMap(r); await choose(r, 'w2-1');
-    // The 2D card has no chips, and its round gets no partner, as every round without `familyLearners` does today.
-    expect(hosts(r.root, 'Chip').filter(n => n.props.label)).toHaveLength(0);
-    await start(r);
-    expect(board(r)!.props.family.partner).toBeUndefined();
-    expect([...board(r)!.props.family.names[1]].length).toBe(16);
-    await finish(r, 1);
-    // Play again on the 2D level, whose Start tidies the names again, still leaves the pick held.
-    await act(async () => { buttonText(r, 'Play again')!.props.onPress(); });
-    expect(board(r)!.props.family.partner).toBeUndefined();
-    await finish(r, 0);
-    await toMap(r); await choose(r, 'w1-2');
-    expect(picked(r)).toEqual([LONGER]);
-    expect(input(r, 'Player 2 name').props.value).toBe(LONGER);
-    await start(r);
-    expect(partner(r)).toEqual({ learner: 'long-kid', look: kidLook });
-  });
-
   it("clears when Player 2's name is edited on a 3D card", async () => {
-    beach.on = true;
     const r = await held();
     await act(async () => { input(r, 'Player 2 name').props.onChangeText('Sunny Pal'); });
     await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
@@ -514,18 +451,23 @@ describe("Player 2's pick across the map", () => {
     expect(picked(r)).toEqual([]);
   });
 
-  it("clears when Player 2's name is edited on a 2D card, and not for Player 1's name or a tidy", async () => {
-    beach.on = true;
+  it("keeps the pick when Player 1's name is edited or Player 2's input closes without typing", async () => {
     const r = await held();
-    await toMap(r); await choose(r, 'w2-1');
     // Player 1's name and closing Player 2's input without typing are not edits of Player 2's name.
     await act(async () => { input(r, 'Player 1 name').props.onChangeText('Tide Pal'); });
     await act(async () => { input(r, 'Player 1 name').props.onEndEditing(); });
     await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
+    expect(picked(r)).toEqual(['Coral Bay']);
     await toMap(r); await choose(r, 'w1-2');
     expect(picked(r)).toEqual(['Coral Bay']);
-    await toMap(r); await choose(r, 'w2-1');
     expect(input(r, 'Player 2 name').props.value).toBe('Coral Bay');
+    await start(r);
+    expect(partner(r)).toEqual(bay);
+    expect(board(r)!.props.family.names).toEqual(['Tide Pal', 'Coral Bay']);
+  });
+
+  it("clears when one letter is taken off Player 2's picked name, and keeps the name as typed", async () => {
+    const r = await held();
     await act(async () => { input(r, 'Player 2 name').props.onChangeText('Coral Ba'); });
     await act(async () => { input(r, 'Player 2 name').props.onEndEditing(); });
     await toMap(r); await choose(r, 'w1-2');
@@ -536,7 +478,6 @@ describe("Player 2's pick across the map", () => {
   });
 
   it('clears when 2 players is turned off', async () => {
-    beach.on = true;
     const r = await held();
     await act(async () => { chip(r, 'With Bibi').props.onPress(); });
     await act(async () => { chip(r, '2 players').props.onPress(); });
@@ -550,7 +491,6 @@ describe("Player 2's pick across the map", () => {
     ['a restore', async () => { const backup = await live.store!.backup(); await live.store!.restore(backup); }],
     ['a delete of the active learner', async () => { expect(await live.store!.removeLearner('tester')).toBe(true); }],
   ] as const) it(`clears on ${what}`, async () => {
-    beach.on = true;
     const r = await held();
     await act(async () => { await change(); });
     // The identity change closes the card, as it does today; the next 3D card starts with nobody picked.
@@ -563,7 +503,6 @@ describe("Player 2's pick across the map", () => {
   });
 
   it('clears when the picked learner is deleted, and a restore that brings them back never brings the pick back', async () => {
-    beach.on = true;
     let backup = '';
     const r = await held();
     await act(async () => { backup = await live.store!.backup(); });
@@ -587,7 +526,7 @@ describe("Player 2's pick across the map", () => {
  */
 describe('the rally dare through the real screen', () => {
   const SIX = 4040;
-  const launched = async (together: boolean) => { beach.on = true; beach.worlds = ['w2']; return play('w2-1', together); };
+  const launched = async (together: boolean) => play('w2-1', together);
   const hand = async (r: ReactTestRenderer, result: ReturnType<typeof beachPlayResult>) => {
     const { winner, ...rest } = result!;
     expect(rest.cleared).toBe(true);
