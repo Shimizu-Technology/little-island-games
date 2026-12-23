@@ -1,0 +1,23 @@
+import type { AudioSource } from "expo-audio";
+import type { ArcadeId } from "./types";
+
+/**
+ * A game's own sound clips. `tones` maps each cue to a loader, called only when that game opens, so no other game
+ * loads its clips. A cue in `fast` gets four voices, as a tap that comes again and again; one in `paired` gets two,
+ * as two cues that can sound together; every other cue gets one. A cue is in at most one of the two lists.
+ */
+export type GameSounds = {
+  tones: Readonly<Record<string, () => AudioSource>>;
+  fast?: readonly string[];
+  paired?: readonly string[];
+};
+
+/**
+ * Sounds a new arcade game brings, registered here by its id rather than by name in `audio.ts`. The arcade player
+ * merges a game's entry after the shared and older per-game clips, so today's nine games sound exactly as before.
+ *
+ * The public export finds only the clips `src/arcade/audio.ts` requires. A game that registers a clip here also adds
+ * its file to the export's tone list in `scripts/export-public.mjs` and to `scripts/public-audio-receipt.json`, in
+ * the same change.
+ */
+export const gameSounds: Partial<Record<ArcadeId, GameSounds>> = {};
