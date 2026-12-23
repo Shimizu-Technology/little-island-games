@@ -35,9 +35,11 @@ import {
   REQUIRED_AHEAD_H,
   resolveFlightLook,
   WORLD_H,
+  FLIGHT_LOOKS,
   type FlightFruitData,
   type FlightSceneFrame,
   type FlightTreeData,
+  type FlightWorldLook,
 } from '../src/arcade/games/fruit-bat-flight/three';
 import { FLICK_REACH_H, FLICK_SECONDS, FRINGE_LIMIT_H, OVAL_RESTART_AFTER, ovalInFringe, riderSoftReach, shapeGap, SKIRT_LIMIT_H, softPartNear, softReach, STAND_IN_SOFT_PARTS, type RaisedForest, type SoftBox } from '../src/arcade/games/fruit-bat-flight/three/raisedForest';
 import { FRINGE_DEPTH, SKIRT_REACH } from '../src/arcade/games/fruit-bat-flight/three/raisedPieces';
@@ -970,18 +972,26 @@ describe('the raised forest', () => {
     console.log('light on a face toward the camera, and key-to-fill contrast, raised and today', Object.fromEntries(timesOfDay.map(d => [d, report[`${d} ${weatherKinds[0]}`]])));
   });
 
-  it('draws worlds without a raised look as today, even with the look on (Worlds 2 to 6 take it on with their own palettes)', () => {
+  it('draws a world without a raised look as today, even with the look on (Worlds 2 to 6 have their own since #465: tests/flight-raised-worlds.test.ts)', () => {
+    // Each of Worlds 2 to 6 in turn with its raised look taken away for this test: the forest falls back to today's drawing.
+    const looks = FLIGHT_LOOKS as Record<string, FlightWorldLook>;
     for (const id of ['w2', 'w3', 'w4', 'w5', 'w6'] as const) {
-      const raised = new FlightWorld(id, defaultLook, { raised: true });
-      const today = new FlightWorld(id, defaultLook);
-      const trees: FlightTreeData[] = [{ x: 1.3, width: 0.08, openingY: 0.5, openingHeight: 0.3 }];
-      for (const w of [raised, today]) w.update(sceneFrame({ trees, clock: 2 }), FRAME);
-      expect(layer(raised).root.visible).toBe(false);
-      expect(raised.measureFrameStats()).toEqual(today.measureFrameStats());
-      expect(inside(raised).sunLight.color.getHex()).toBe(inside(today).sunLight.color.getHex());
-      expect(inside(raised).sunLight.position.toArray()).toEqual(inside(today).sunLight.position.toArray());
-      raised.dispose();
-      today.dispose();
+      const real = looks[id];
+      looks[id] = { ...real, raised: undefined };
+      try {
+        const raised = new FlightWorld(id, defaultLook, { raised: true });
+        const today = new FlightWorld(id, defaultLook);
+        const trees: FlightTreeData[] = [{ x: 1.3, width: 0.08, openingY: 0.5, openingHeight: 0.3 }];
+        for (const w of [raised, today]) w.update(sceneFrame({ trees, clock: 2 }), FRAME);
+        expect(layer(raised).root.visible).toBe(false);
+        expect(raised.measureFrameStats()).toEqual(today.measureFrameStats());
+        expect(inside(raised).sunLight.color.getHex()).toBe(inside(today).sunLight.color.getHex());
+        expect(inside(raised).sunLight.position.toArray()).toEqual(inside(today).sunLight.position.toArray());
+        raised.dispose();
+        today.dispose();
+      } finally {
+        looks[id] = real;
+      }
     }
     // Endless keeps Sunset Forest's scenery at the checkpoint, so it flies the raised forest throughout.
     expect(endlessScenery()).toEqual(['w1']);

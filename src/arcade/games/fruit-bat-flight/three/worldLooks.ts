@@ -1,5 +1,5 @@
 import { Color } from 'three';
-import type { FlightScenery, FlightWorldLook, SkyMoodLook } from './look';
+import type { FlightScenery, FlightWorldLook, RaisedForestLook, RaisedSkyLook, SkyMoodLook } from './look';
 import { farPalmGeometry, nunuTrunkInkGeometry } from './pieces';
 import {
   bandCloudGeometry,
@@ -58,6 +58,23 @@ const day = (s: Sky): SkyMoodLook => ({ orbCrater: '#F2E6C4', ...s, isMoon: fals
 const sunset = (s: Sky): SkyMoodLook => ({ orbCrater: '#F6DFA6', ...s, isMoon: false, stars: false });
 const night = (s: Sky): SkyMoodLook => ({ orbCrater: '#E8DCAA', ...s, isMoon: true, stars: true });
 
+/*
+ * The raised look for Worlds 2 to 6 (spec amendment 2, "The look"; #465): the same layers as Sunset Forest's
+ * (three/raisedForest.ts), in each world's own palette and idea. Every leaf, bush, fern, fringe and vine tone is
+ * taken from the world's own crown, cuff, floor, moss and fern colours; every sky's key, rim, fill and haze from
+ * its own sky. The light follows Sunset Forest's accepted balance: a warm key from the side, less flat fill
+ * (more shading), a rim from behind, and no light shafts at night. Golden fruit glows golden in every world.
+ * Where a world's sunset sky sits close to the palest skin (Firefly Grove, Trade Wind Ridge, Dawn Canopy), its
+ * sunset key is a deeper amber, so the rider stands out from that sky as clearly as in Sunset Forest.
+ */
+type RaisedSky = Omit<RaisedSkyLook, 'fruitGlow' | 'fruitGlowStrength'>;
+const GOLD_GLOW = { day: '#FFE68A', sunset: '#FFD877', night: '#FFE08A' } as const;
+const raisedSkies = (day: RaisedSky, sunset: RaisedSky, night: RaisedSky): RaisedForestLook['skies'] => ({
+  day: { ...day, fruitGlow: GOLD_GLOW.day, fruitGlowStrength: 0.85 },
+  sunset: { ...sunset, fruitGlow: GOLD_GLOW.sunset, fruitGlowStrength: 0.85 },
+  night: { ...night, fruitGlow: GOLD_GLOW.night, fruitGlowStrength: 0.85 },
+});
+
 /** Moonlit Palms: coconut palms on a sandy shore, low islands on a teal sea, glints on the water. */
 export const MOONLIT_PALMS_SCENERY: FlightScenery = {
   trunk: palmTrunkGeometry,
@@ -72,10 +89,44 @@ export const MOONLIT_PALMS_SCENERY: FlightScenery = {
   decor: { geometry: () => glintGeometry('#FFFFFF', '#FFE8C4'), motion: 'twinkle', count: 18, z: -55, band: [-0.36, -0.28] },
 };
 
+/**
+ * Moonlit Palms' raised look: palm-frond fringes and sea-grape undergrowth in the shore's teal greens, frangipani
+ * flowers, sea mist for haze, and a cool moon on the water at night.
+ */
+export const MOONLIT_PALMS_RAISED: RaisedForestLook = {
+  canopy: ['#2A7F6C', '#45A586', '#7FD3A6'],
+  vine: '#4FAE7E',
+  bush: ['#276F5E', '#3A8E74', '#5BB592'],
+  fern: ['#86D3A8', '#3A8C72'],
+  fringe: ['#9BE0A4', '#6FC78E', '#378F6B'],
+  fringeFlower: '#FF8FB3',
+  fringeFlowerCore: '#FFF0A8',
+  trunkVine: ['#86D3A8', '#4FAE7E'],
+  trunkMoss: '#5FAF8C',
+  skies: raisedSkies(
+    {
+      key: '#FFE8C0', keyIntensity: 2.9, rim: '#FFE2A8', rimIntensity: 1.6,
+      hemiSky: '#E6FAFF', hemiGround: '#B8956A', hemiIntensity: 1.05, ambientIntensity: 0.1,
+      haze: '#D9F2EC', hazeStrength: [0.5, 0.36, 0.16], shaft: '#FFF4D8', shaftStrength: 0.28,
+    },
+    {
+      key: '#FFC888', keyIntensity: 3.2, rim: '#FFA88A', rimIntensity: 1.7,
+      hemiSky: '#FFE4D0', hemiGround: '#A57666', hemiIntensity: 1.0, ambientIntensity: 0.1,
+      haze: '#EBAE9C', hazeStrength: [0.5, 0.34, 0.14], shaft: '#FFDCB0', shaftStrength: 0.3,
+    },
+    {
+      key: '#DDF0FF', keyIntensity: 2.5, rim: '#A8D8F2', rimIntensity: 1.2,
+      hemiSky: '#BFE2F6', hemiGround: '#5C7484', hemiIntensity: 1.2, ambientIntensity: 0.22,
+      haze: '#3F6F88', hazeStrength: [0.45, 0.3, 0.1], shaft: '#D6F0FF', shaftStrength: 0,
+    },
+  ),
+};
+
 export const MOONLIT_PALMS_LOOK: FlightWorldLook = {
   id: 'w2',
   name: 'Moonlit Palms',
   scenery: MOONLIT_PALMS_SCENERY,
+  raised: MOONLIT_PALMS_RAISED,
   bark: ['#A88E68', '#8C7456', '#9C8462', '#7E684C', '#947C5C'],
   barkProud: '#C7AE88',
   barkRoot: '#D9C6A2',
@@ -141,10 +192,44 @@ export const FIREFLY_GROVE_SCENERY: FlightScenery = {
   decor: { geometry: () => fireflyDecorGeometry('#F4FFC8', '#C6F27A'), motion: 'twinkle', count: 22, z: -30, band: [0.08, 0.7] },
 };
 
+/**
+ * Firefly Grove's raised look: pandanus greens over the fern floor, fringe flowers in the fireflies' own lime glow,
+ * a lavender haze, and a soft lavender rim on the grove's blue dusk.
+ */
+export const FIREFLY_GROVE_RAISED: RaisedForestLook = {
+  canopy: ['#2F6E5A', '#3E8566', '#78BE86'],
+  vine: '#5FAE5C',
+  bush: ['#2B6F55', '#3C8F68', '#57B07E'],
+  fern: ['#8ED39A', '#2E795A'],
+  fringe: ['#A8E08A', '#7FC86E', '#3F8C4C'],
+  fringeFlower: '#B9FF8A',
+  fringeFlowerCore: '#F4FFD0',
+  trunkVine: ['#8ED39A', '#5FAE5C'],
+  trunkMoss: '#5E9E7A',
+  skies: raisedSkies(
+    {
+      key: '#FFF0D8', keyIntensity: 2.9, rim: '#E6E0FF', rimIntensity: 1.6,
+      hemiSky: '#EEF2FF', hemiGround: '#8E86A6', hemiIntensity: 1.05, ambientIntensity: 0.1,
+      haze: '#DDE2F6', hazeStrength: [0.5, 0.36, 0.16], shaft: '#F4F0FF', shaftStrength: 0.26,
+    },
+    {
+      key: '#FFC488', keyIntensity: 3.2, rim: '#E8A6C6', rimIntensity: 1.7,
+      hemiSky: '#F6E4F2', hemiGround: '#8A6C8E', hemiIntensity: 1.0, ambientIntensity: 0.1,
+      haze: '#C89CBE', hazeStrength: [0.5, 0.34, 0.14], shaft: '#FFE0D4', shaftStrength: 0.28,
+    },
+    {
+      key: '#DCE4FF', keyIntensity: 2.4, rim: '#B8C4FF', rimIntensity: 1.2,
+      hemiSky: '#C2CCFF', hemiGround: '#5A5E86', hemiIntensity: 1.2, ambientIntensity: 0.22,
+      haze: '#3C4780', hazeStrength: [0.45, 0.3, 0.1], shaft: '#DCE4FF', shaftStrength: 0,
+    },
+  ),
+};
+
 export const FIREFLY_GROVE_LOOK: FlightWorldLook = {
   id: 'w3',
   name: 'Firefly Grove',
   scenery: FIREFLY_GROVE_SCENERY,
+  raised: FIREFLY_GROVE_RAISED,
   bark: ['#8A84A6', '#6C6690', '#7E78A0', '#605A84', '#746E98'],
   barkProud: '#9A94B6',
   barkRoot: '#B6B0D2',
@@ -211,10 +296,44 @@ export const TRADE_WIND_RIDGE_SCENERY: FlightScenery = {
   decor: { geometry: () => seedDecorGeometry('#F2E4A8', '#C8A860'), motion: 'drift', count: 16, z: -9, band: [0.55, 1.05] },
 };
 
+/**
+ * Trade Wind Ridge's raised look: ironwood and ridge-grass greens, tussock undergrowth, yellow ridge flowers, a pale
+ * clear haze over the mountains (the wind keeps the air clean) and a straw-gold sun.
+ */
+export const TRADE_WIND_RIDGE_RAISED: RaisedForestLook = {
+  canopy: ['#3F6E4A', '#4F8256', '#86B676'],
+  vine: '#7DAF62',
+  bush: ['#4E6A38', '#6E8A4A', '#93A65E'],
+  fern: ['#B6D98A', '#5C763E'],
+  fringe: ['#9FCB7A', '#7DAF62', '#47783E'],
+  fringeFlower: '#FFE06A',
+  fringeFlowerCore: '#FFFFFF',
+  trunkVine: ['#B6D98A', '#5E944E'],
+  trunkMoss: '#8FB070',
+  skies: raisedSkies(
+    {
+      key: '#FFF0D0', keyIntensity: 2.9, rim: '#FFE6B0', rimIntensity: 1.6,
+      hemiSky: '#F0FAFF', hemiGround: '#B49A74', hemiIntensity: 1.05, ambientIntensity: 0.1,
+      haze: '#E4EEE8', hazeStrength: [0.46, 0.32, 0.14], shaft: '#FFF6DC', shaftStrength: 0.26,
+    },
+    {
+      key: '#FFC878', keyIntensity: 3.2, rim: '#FFAE88', rimIntensity: 1.7,
+      hemiSky: '#FFE6D0', hemiGround: '#A07A62', hemiIntensity: 1.0, ambientIntensity: 0.1,
+      haze: '#E6B49A', hazeStrength: [0.46, 0.32, 0.12], shaft: '#FFDCA8', shaftStrength: 0.3,
+    },
+    {
+      key: '#E0ECFF', keyIntensity: 2.4, rim: '#A8C4E6', rimIntensity: 1.2,
+      hemiSky: '#C8DCF2', hemiGround: '#606C7C', hemiIntensity: 1.2, ambientIntensity: 0.22,
+      haze: '#4A6278', hazeStrength: [0.42, 0.28, 0.1], shaft: '#D8E6FF', shaftStrength: 0,
+    },
+  ),
+};
+
 export const TRADE_WIND_RIDGE_LOOK: FlightWorldLook = {
   id: 'w4',
   name: 'Trade Wind Ridge',
   scenery: TRADE_WIND_RIDGE_SCENERY,
+  raised: TRADE_WIND_RIDGE_RAISED,
   bark: ['#8C7A68', '#6E5E50', '#7E6C5C', '#5F5046', '#766656'],
   barkProud: '#9A8876',
   barkRoot: '#B8A690',
@@ -280,10 +399,45 @@ export const RAINFOREST_FALLS_SCENERY: FlightScenery = {
   decor: { geometry: () => dropDecorGeometry('#F4FBFF'), motion: 'fall', count: 22, z: -30, band: [0.05, 1.1] },
 };
 
+/**
+ * Rainforest Falls' raised look: the deep, cool jungle greens under the falls, dark taro-leaf undergrowth, pink
+ * orchids in the fringes, and the falls' own mist for a thicker haze (still soft), with light shafts through the
+ * spray by day.
+ */
+export const RAINFOREST_FALLS_RAISED: RaisedForestLook = {
+  canopy: ['#1C5A3A', '#2C7048', '#46945C'],
+  vine: '#4DB072',
+  bush: ['#1E4A30', '#2C6040', '#3F7E52'],
+  fern: ['#86D892', '#2C5E3E'],
+  fringe: ['#8FE39A', '#66C982', '#37925E'],
+  fringeFlower: '#FF9AD8',
+  fringeFlowerCore: '#FFF4B0',
+  trunkVine: ['#86D892', '#4DB072'],
+  trunkMoss: '#5FB07A',
+  skies: raisedSkies(
+    {
+      key: '#FFF0E4', keyIntensity: 2.9, rim: '#F4E2F2', rimIntensity: 1.6,
+      hemiSky: '#F4F0FF', hemiGround: '#9C8096', hemiIntensity: 1.05, ambientIntensity: 0.1,
+      haze: '#E8E2F0', hazeStrength: [0.55, 0.42, 0.2], shaft: '#FFF6F0', shaftStrength: 0.34,
+    },
+    {
+      key: '#FFD4B8', keyIntensity: 3.2, rim: '#E2B4D4', rimIntensity: 1.7,
+      hemiSky: '#FCE8F4', hemiGround: '#94708A', hemiIntensity: 1.0, ambientIntensity: 0.1,
+      haze: '#C4B2D8', hazeStrength: [0.55, 0.4, 0.18], shaft: '#FFE2D4', shaftStrength: 0.3,
+    },
+    {
+      key: '#E4DEFF', keyIntensity: 2.4, rim: '#B4ACF0', rimIntensity: 1.2,
+      hemiSky: '#D2CCFF', hemiGround: '#62587E', hemiIntensity: 1.2, ambientIntensity: 0.22,
+      haze: '#4A4484', hazeStrength: [0.5, 0.34, 0.12], shaft: '#E4DEFF', shaftStrength: 0,
+    },
+  ),
+};
+
 export const RAINFOREST_FALLS_LOOK: FlightWorldLook = {
   id: 'w5',
   name: 'Rainforest Falls',
   scenery: RAINFOREST_FALLS_SCENERY,
+  raised: RAINFOREST_FALLS_RAISED,
   bark: ['#86687C', '#68505E', '#7A5C70', '#5C4552', '#705668'],
   barkProud: '#947688',
   barkRoot: '#B092A6',
@@ -351,10 +505,44 @@ export const DAWN_CANOPY_SCENERY: FlightScenery = {
   decor: { geometry: () => petalDecorGeometry('#FFC2A8', '#FFA07E'), motion: 'drift', count: 14, z: -10, band: [0.6, 1.05] },
 };
 
+/**
+ * Dawn Canopy's raised look: flame trees in scarlet bloom, so the canopy's lit tips and every fringe are the
+ * blooms' scarlet over olive and gold leaves, with small gold flowers; a warm dawn haze and long dawn rays.
+ */
+export const DAWN_CANOPY_RAISED: RaisedForestLook = {
+  canopy: ['#6E8A3A', '#9CB856', '#F2502E'],
+  vine: '#9CB856',
+  bush: ['#526232', '#728444', '#9AAE5C'],
+  fern: ['#C6D080', '#62723A'],
+  fringe: ['#FF8A4C', '#FF6A3D', '#D93E24'],
+  fringeFlower: '#FFD860',
+  fringeFlowerCore: '#FF5A36',
+  trunkVine: ['#A6D676', '#7DB060'],
+  trunkMoss: '#7DB060',
+  skies: raisedSkies(
+    {
+      key: '#FFE0B0', keyIntensity: 2.9, rim: '#FFC890', rimIntensity: 1.6,
+      hemiSky: '#FFF4E8', hemiGround: '#B48A70', hemiIntensity: 1.05, ambientIntensity: 0.1,
+      haze: '#F6DCC8', hazeStrength: [0.5, 0.36, 0.16], shaft: '#FFE8C8', shaftStrength: 0.34,
+    },
+    {
+      key: '#FFB868', keyIntensity: 3.3, rim: '#FF9A7A', rimIntensity: 1.7,
+      hemiSky: '#FFE0C8', hemiGround: '#A86A5C', hemiIntensity: 0.95, ambientIntensity: 0.08,
+      haze: '#EC9C88', hazeStrength: [0.5, 0.34, 0.14], shaft: '#FFD2A0', shaftStrength: 0.32,
+    },
+    {
+      key: '#F0E0FF', keyIntensity: 2.4, rim: '#C8A8E8', rimIntensity: 1.2,
+      hemiSky: '#E6D2F2', hemiGround: '#6A5470', hemiIntensity: 1.2, ambientIntensity: 0.22,
+      haze: '#5A3E6C', hazeStrength: [0.45, 0.3, 0.1], shaft: '#F0E0FF', shaftStrength: 0,
+    },
+  ),
+};
+
 export const DAWN_CANOPY_LOOK: FlightWorldLook = {
   id: 'w6',
   name: 'Dawn Canopy',
   scenery: DAWN_CANOPY_SCENERY,
+  raised: DAWN_CANOPY_RAISED,
   bark: ['#8E8478', '#71675E', '#82786C', '#645B52', '#7A7064'],
   barkProud: '#9E9488',
   barkRoot: '#BAB0A2',

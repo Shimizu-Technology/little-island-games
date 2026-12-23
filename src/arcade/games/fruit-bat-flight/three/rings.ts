@@ -1,4 +1,4 @@
-import { CircleGeometry, Group, Mesh, TorusGeometry, type BufferGeometry } from 'three';
+import { CircleGeometry, Color, Group, Mesh, MeshLambertMaterial, TorusGeometry, type BufferGeometry, type Material } from 'three';
 import { cyl, merge, paint, type SceneMaterials } from '../../../kit3d/paint';
 import type { FlightSlot } from './frame';
 import { WORLD_H } from './view';
@@ -44,6 +44,13 @@ const FACE = '#FFF4DA';
 const INK = '#173D3A';
 const HALO = '#FFE27A';
 const RIGHT = '#7DDC8A';
+/**
+ * In the raised forest (A2, #465) each ring's face takes this much of its own colour as light of its own, on top of the
+ * scene's: the raised key light comes lower and more from the side, so a face toward the child takes less of it than
+ * under today's light, and the number on its face would read a little less clearly. With it, the number keeps at least
+ * today's contrast under every Home sky (tests/flight-ride-canopy.test.ts measures it).
+ */
+export const RAISED_FACE_LIGHT = 0.16;
 /** Seconds a new question's rings take to grow in, a right ring to glow and fade, and a wrong ring's pop. */
 export const RING_GROW_SECONDS = 0.35;
 export const RING_POP_SECONDS = 0.45;
@@ -82,11 +89,27 @@ type RingParts = { group: Group; rim: Mesh; halo: Mesh; digits: [Mesh, Mesh] };
  * only swaps which digit each number shows, so nothing is allocated per frame.
  */
 export function createRingsSlot(materials: SceneMaterials): FlightRingsSlot {
+  return ringsSlot(materials, false);
+}
+
+/**
+ * The same rings in the raised forest (A2, #465): drawn and timed exactly as `createRingsSlot`'s, with each face lit a
+ * little from within (`RAISED_FACE_LIGHT`) so the raised light never lowers the number's contrast.
+ */
+export function createRaisedRingsSlot(materials: SceneMaterials): FlightRingsSlot {
+  return ringsSlot(materials, true);
+}
+
+function ringsSlot(materials: SceneMaterials, raised: boolean): FlightRingsSlot {
   const root = new Group();
   root.name = 'flight-rings';
   root.visible = false;
   const geometries: BufferGeometry[] = [];
   const own = <G extends BufferGeometry>(g: G) => (geometries.push(g), g);
+  const ownMaterials: Material[] = [];
+  const faceMaterial = raised
+    ? (ownMaterials[0] = new MeshLambertMaterial({ vertexColors: true, emissive: new Color(FACE), emissiveIntensity: RAISED_FACE_LIGHT }))
+    : materials.lit;
   const digitGeos = Object.fromEntries(Object.keys(STROKES).map((d) => [d, own(digitGeometry(d))])) as Record<string, BufferGeometry>;
   const face = own(paint(new CircleGeometry(OUTER - TUBE, 28), FACE));
   const haloGeo = own(paint(new TorusGeometry(OUTER + TUBE * 1.2, TUBE * 0.7, 8, 36), HALO));
@@ -96,7 +119,7 @@ export function createRingsSlot(materials: SceneMaterials): FlightRingsSlot {
     const group = new Group();
     group.name = `flight-ring-${i}`;
     const rim = new Mesh(rims[i], materials.lit);
-    const faceMesh = new Mesh(face, materials.lit);
+    const faceMesh = new Mesh(face, faceMaterial);
     faceMesh.position.z = -0.12;
     const halo = new Mesh(haloGeo, materials.glow);
     halo.position.z = -0.04;
@@ -169,6 +192,7 @@ export function createRingsSlot(materials: SceneMaterials): FlightRingsSlot {
     dispose() {
       root.clear();
       for (const g of geometries) g.dispose();
+      for (const m of ownMaterials) m.dispose();
     },
   };
 }
