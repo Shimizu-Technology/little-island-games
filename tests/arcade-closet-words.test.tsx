@@ -259,9 +259,9 @@ describe("the shelf and Home icon, and the stickers", () => {
 
 describe("today's nine closets, as they ship", () => {
   /**
-   * Each game's whole closet as it ships, with Beach Ball's switch holding its shipped worlds: every shape, word and
-   * label, hashed when the closet verb "carry" was added. Canoe Cargo's is Poko's own closet; the eight others match
-   * program/4.0's, Beach Ball's as its Paddles closet.
+   * These hash each game's whole closet as it ships, every shape, word and label, recorded when the closet verb "carry"
+   * was added. Beach Ball's is its 3D game's alone, since BB1.25 removed its switch. Canoe Cargo's is Poko's own closet,
+   * and the eight others match program/4.0's, Beach Ball's as its Paddles closet.
    */
   const SHIPPED: Record<PlayableArcadeId, string> = {
     "reef-builder": "1d34d08711fc64fa08e7d3424a34df72f8824797ad7a2f9ee4c62e6ff514b2d4",
