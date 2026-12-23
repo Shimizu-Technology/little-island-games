@@ -1,6 +1,6 @@
 import { validReef, type ReefState } from "./games/reef-builder/engine";
 import { type PracticeResult, type PracticeSettings, validPracticeSettings } from "../practice/types";
-import { arcadeIds, allLevelIds, type ArcadeFacts, type ArcadeId, type LevelId, type Stars, type WorldId, validLevelId, worldIds, worldStars, starCount } from "./types";
+import { arcadeIds, allLevelIds, keptArcadeId, playableArcade, playableArcadeIds, type ArcadeFacts, type ArcadeId, type LevelId, type Stars, type WorldId, validLevelId, worldIds, worldStars, starCount } from "./types";
 import { arcadeDare } from "./dares";
 import { validFacts } from "./terminal";
 export const stickerIds = ["reef-fish", "singing-shell", "little-crab", "sea-turtle", "moon-canoe", "sun-coral", "rainbow-fish", "star-shell", "coconut", "flying-fox", "lagoon-ray", "island-flower", "tiny-rail", "hermit-home", "sea-star", "jelly-light"] as const;
@@ -55,7 +55,12 @@ export function offeredSticker(person: ArcadeLearner, game: ArcadeId, level: Lev
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const exact = (v: unknown, keys: string[]): v is Record<string, unknown> => obj(v) && Object.keys(v).sort().join() === [...keys].sort().join();
 const int = (v: unknown, max = 99999999): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max;
-const gameId = (v: unknown): v is ArcadeId => arcadeIds.includes(v as ArcadeId);
+/** Actions name only playable games. */
+const gameId = (v: unknown): v is ArcadeId => playableArcade(v);
+/** A save may name a playable game or a kept one; both get the same shape checks. */
+const savedGameId = (v: unknown): v is ArcadeId => playableArcade(v) || keptArcadeId(v);
+/** Room for five Free Play names in every known game and in 15 kept ones, the same with any game switched off. */
+export const MAX_ARCADE_SCORES = (arcadeIds.length + 15) * 5;
 const uniqueList = <T extends string>(v: unknown, ids: readonly T[]): v is T[] => Array.isArray(v) && v.length <= ids.length && new Set(v).size === v.length && v.every(id => ids.includes(id));
 const roundId = (v: unknown): v is string => typeof v === "string" && /^[a-zA-Z0-9-]{1,80}$/.test(v);
 function validGame(v: unknown, legacy = false): v is GameProgress {
@@ -64,15 +69,15 @@ function validGame(v: unknown, legacy = false): v is GameProgress {
   return uniqueList(v.openWorlds, worldIds) && (v.openWorlds.join() === openedWorlds(stars).join() || legacy && Object.keys(stars).every(id => !/^w[456]-/.test(id)) && v.openWorlds.join() === openedWorlds(stars).filter(id => !["w4", "w5", "w6"].includes(id)).join()) && uniqueList(v.unlockedOutfits, outfitIds) && v.unlockedOutfits.join() === openedOutfits(stars).join() && v.unlockedOutfits.includes(v.outfit as OutfitId);
 }
 export function validArcade(v: unknown): v is ArcadeSave {
-  if (!exact(v, ["version", "music", "breakMinutes", "unlockAll", "people", "recent", "scores"]) || v.version !== 1 || typeof v.music !== "boolean" || typeof v.unlockAll !== "boolean" || ![0, 15, 20, 30, 45].includes(v.breakMinutes as number) || !(v.recent === null || gameId(v.recent)) || !obj(v.people) || Object.keys(v.people).length > 5 || !Array.isArray(v.scores) || v.scores.length > 45) return false;
-  if (!v.scores.every(s => exact(s, ["game", "name", "score"]) && gameId(s.game) && typeof s.name === "string" && !!s.name.trim() && s.name === s.name.trim() && [...s.name].length <= 24 && !/[\u0000-\u001f]/.test(s.name) && int(s.score))) return false;
+  if (!exact(v, ["version", "music", "breakMinutes", "unlockAll", "people", "recent", "scores"]) || v.version !== 1 || typeof v.music !== "boolean" || typeof v.unlockAll !== "boolean" || ![0, 15, 20, 30, 45].includes(v.breakMinutes as number) || !(v.recent === null || savedGameId(v.recent)) || !obj(v.people) || Object.keys(v.people).length > 5 || !Array.isArray(v.scores) || v.scores.length > MAX_ARCADE_SCORES) return false;
+  if (!v.scores.every(s => exact(s, ["game", "name", "score"]) && savedGameId(s.game) && typeof s.name === "string" && !!s.name.trim() && s.name === s.name.trim() && [...s.name].length <= 24 && !/[\u0000-\u001f]/.test(s.name) && int(s.score))) return false;
   if (new Set(v.scores.map(s => `${s.game}:${s.name}`)).size !== v.scores.length) return false;
   return Object.entries(v.people).every(([id, p]) => {
-    if (!/^[a-z0-9-]{1,40}$/.test(id) || !obj(p) || !exact(p, ["helper", "games", "stickers", "rounds", "chest", ...(Object.hasOwn(p, "helperDefaultV2") ? ["helperDefaultV2"] : []), ...(Object.hasOwn(p, "session") ? ["session"] : [])]) || (Object.hasOwn(p, "helperDefaultV2") && p.helperDefaultV2 !== true) || (Object.hasOwn(p, "session") && !validReefSession(p.session)) || typeof p.helper !== "boolean" || !obj(p.games) || !Object.entries(p.games).every(([g, progress]) => gameId(g) && validGame(progress, p.helperDefaultV2 === undefined)) || !uniqueList(p.stickers, stickerIds) || !Array.isArray(p.rounds) || p.rounds.length > 40 || new Set(p.rounds).size !== p.rounds.length || !p.rounds.every(roundId)) return false;
+    if (!/^[a-z0-9-]{1,40}$/.test(id) || !obj(p) || !exact(p, ["helper", "games", "stickers", "rounds", "chest", ...(Object.hasOwn(p, "helperDefaultV2") ? ["helperDefaultV2"] : []), ...(Object.hasOwn(p, "session") ? ["session"] : [])]) || (Object.hasOwn(p, "helperDefaultV2") && p.helperDefaultV2 !== true) || (Object.hasOwn(p, "session") && !validReefSession(p.session)) || typeof p.helper !== "boolean" || !obj(p.games) || !Object.entries(p.games).every(([g, progress]) => savedGameId(g) && validGame(progress, gameId(g) && p.helperDefaultV2 === undefined)) || !uniqueList(p.stickers, stickerIds) || !Array.isArray(p.rounds) || p.rounds.length > 40 || new Set(p.rounds).size !== p.rounds.length || !p.rounds.every(roundId)) return false;
     if (p.session && p.rounds.includes((p.session as ReefSession).round)) return false;
     if (p.chest === null) return true;
     const c = p.chest;
-    return exact(c, ["game", "level", "round", "sticker"]) && gameId(c.game) && validLevelId(c.level) && roundId(c.round) && p.rounds.includes(c.round) && stickerIds.includes(c.sticker as StickerId) && validGame(p.games[c.game], p.helperDefaultV2 === undefined) && !!(p.games[c.game] as GameProgress).stars[c.level];
+    return exact(c, ["game", "level", "round", "sticker"]) && savedGameId(c.game) && Object.hasOwn(p.games, c.game) && validLevelId(c.level) && roundId(c.round) && p.rounds.includes(c.round) && stickerIds.includes(c.sticker as StickerId) && validGame(p.games[c.game], gameId(c.game) && p.helperDefaultV2 === undefined) && !!(p.games[c.game] as GameProgress).stars[c.level];
   });
 }
 /** Checked again at the Store boundary; stale epoch/learner callbacks never reach this reducer. */
@@ -114,7 +119,8 @@ export function arcadeTransition(before: ArcadeSave | undefined, owner: string, 
         const name = boardName(action.name);
         const scores = [...a.scores.filter(s => s.game !== action.game || s.name !== name), { game: action.game, name, score: Math.max(action.score, ...a.scores.filter(s => s.game === action.game && s.name === name).map(s => s.score)) }].sort((x, y) => y.score - x.score);
         // Five local names per game, bounded independently so one game's scores cannot evict another's.
-        next = { ...a, scores: arcadeIds.flatMap(id => scores.filter(s => s.game === id).slice(0, 5)) };
+        // A kept game's rows aren't this build's to sort or cut: they follow, unchanged and in saved order.
+        next = { ...a, scores: [...playableArcadeIds.flatMap(id => scores.filter(s => s.game === id).slice(0, 5)), ...a.scores.filter(s => !gameId(s.game))] };
       }
     }
     if (g === progress) return a;
@@ -130,6 +136,7 @@ export function migrateArcade(arcade: ArcadeSave): ArcadeSave {
   if (Object.values(arcade.people).every(p => p.helperDefaultV2 === true)) return arcade;
   return { ...arcade, people: Object.fromEntries(Object.entries(arcade.people).map(([id, p]) => [id, p.helperDefaultV2 ? p : {
     ...p, helper: false, helperDefaultV2: true as const,
-    games: Object.fromEntries(Object.entries(p.games).map(([game, g]) => [game, { ...g, openWorlds: openedWorlds(g.stars) }])),
+    // A kept game is never rewritten: no build from before the newer Helper default wrote one, so it is already current.
+    games: Object.fromEntries(Object.entries(p.games).map(([game, g]) => [game, gameId(game) ? { ...g, openWorlds: openedWorlds(g.stars) } : g])),
   }])) };
 }

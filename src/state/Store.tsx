@@ -14,7 +14,7 @@ import { libraryChild, migrateLibrary, validLibraryChild, validLibraryData, vali
 import { learnersChanged, preserveLearnerMigration, preserveImportedLearners, assertMigratedHomes } from './homeMigration';
 import { applyWarmup } from './warmupAction';
 import { applyArcadeLearning, type AcceptedArcadeFinish, type ArcadeLearningCredit } from './arcadeLearningAction';
-import { badgesFor, type BadgeId } from '../badges/engine';
+import { badgesFor, shownMilestones, type BadgeId } from '../badges/engine';
 import { personFor } from '../personalization/model';
 import { backfillRewards, rewardTransitions, rewardCompletion, completionSource } from '../badges/transitions';
 import { applyPersonalization, withIslanderLater, withoutLearner, type Person, type IdentityExpected } from "../personalization/model";
@@ -349,8 +349,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (numberRecords !== next.numberRecords) next = { ...next, numberRecords };
       const before = latest.current;
       next = rewardTransitions(before, next, mirrorLibraryLabs);
-      const owner = next.learning?.active ?? "family", previousBadges = badgesFor(personFor(before, owner).milestones);
-      const newBadges = badgesFor(personFor(next, owner).milestones).filter(id => !previousBadges.includes(id));
+      // Badges as Home shows them: a World 3 marker only kept games explain reads as absent.
+      const owner = next.learning?.active ?? "family", previousBadges = badgesFor(shownMilestones(personFor(before, owner).milestones, before.arcade?.people[owner]?.games));
+      const newBadges = badgesFor(shownMilestones(personFor(next, owner).milestones, next.arcade?.people[owner]?.games)).filter(id => !previousBadges.includes(id));
       const source = completionSource(before, next);
       next = syncProfile(next);
       if(!withinSaveLimit(encodeSave(next)) && Object.entries(next.learn??{}).some(([game,round])=>{

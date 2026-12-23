@@ -4,7 +4,7 @@ import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from "
 import { StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { arcadeLearner } from "../arcade/progress";
-import { badgesFor } from "../badges/engine";
+import { badgesFor, shownMilestones } from "../badges/engine";
 import { Recovery } from "../components/Recovery";
 import { SaveStatus } from "../components/SaveStatus";
 import { lockedReason, styleCatalog } from "../personalization/catalog";
@@ -90,7 +90,10 @@ export function HomeRoute({
   const rounds = completedLearningRounds(store.save, owner);
   const packs = useMemo(() => unlockedSeasonalPacks(rounds, store.save.settings.unlockSeasonalPacks),
     [rounds, store.save.settings.unlockSeasonalPacks]);
-  const { look, earned, unseen, milestones } = person;
+  const { look, earned, unseen } = person;
+  // Badges read the milestones as shown: a World 3 marker that only kept games explain stays hidden.
+  const arcadeProgress = arcadeLearner(store.save.arcade, owner).games;
+  const milestones = useMemo(() => shownMilestones(person.milestones, arcadeProgress), [person.milestones, arcadeProgress]);
   const closet = useMemo<HomeClosetConfig>(() => ({
     look, earned, unseen,
     onWear: (next) => personalize({ look: next, made: true }, expected),

@@ -10,7 +10,7 @@ import { activeLearner } from "./learners";
 import { levelOf } from "./levels";
 import { dayNumber } from "./skills";
 import { Island, LearnId, learnIds } from "./types";
-import { arcadeIds, arcadeGames, type ArcadeId } from "../arcade";
+import { arcadeIds, arcadeGames, playableArcadeIds, type ArcadeId } from "../arcade";
 export type ShelfId = GameId | ActivityId | LearnId | BoardId | ArcadeId;
 export type ShelfGame = { id: ShelfId; name: string; description: string; surface: string; players: string; filters: string[]; island: Island | "classic" | "arcade"; ages?: string };
 export const islandNames = { reading: "Reading", numbers: "Numbers", science: "Science", thinking: "Thinking", coding: "Coding", classic: "Classic games", arcade: "Arcade", explore: "Explore" };
@@ -77,6 +77,8 @@ export function ongoing(save: Save, id: ShelfId) {
   if (arcadeIds.includes(id as ArcadeId)) return save.arcade?.recent === id;
   if (learnIds.includes(id as LearnId)) { const s = save.learn?.[id as LearnId]; return !!s && !finished(s); }
   if (gameIds.includes(id as GameId)) { const s = save.sessions[id as GameId]; return !!s && !isFinished(s); }
+  // Only an activity id reads the activities, so a kept recent mark such as "constructor" never reaches the prototype.
+  if (!activityIds.includes(id as ActivityId)) return false;
   const a = save.activities?.[id as ActivityId]; return !!a && !activityFinished(a);
 }
 /** Honor the active marker even after finishing; use Reef Sweep only when no marker is set. */
@@ -86,7 +88,8 @@ export function homeContinue(save: Save): ShelfId | null {
   return ongoing(save, 'reef-sweep') ? 'reef-sweep' : null;
 }
 export function toggleShelfFavorite(save: Save, id: ShelfId): Save {
-  if (![...gameIds, ...activityIds, ...learnIds, ...boardIds, ...arcadeIds].includes(id)) return save;
+  // Only a game this build shows can be favourited; `filter` keeps every other favourite, kept ones included.
+  if (![...gameIds, ...activityIds, ...learnIds, ...boardIds, ...playableArcadeIds].includes(id)) return save;
   const before = save.favoriteGames ?? [];
   return { ...save, favoriteGames: before.includes(id) ? before.filter(g => g !== id) : [...before, id] };
 }
