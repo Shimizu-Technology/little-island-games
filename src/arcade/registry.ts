@@ -1,4 +1,4 @@
-import { type ArcadeGame, type ArcadeId, type ArcadeWorld } from "./types";
+import { playableArcade, type ArcadeGame, type ArcadeId, type ArcadeWorld } from "./types";
 import { withFlightWholeGame } from "./games/fruit-bat-flight/play/whole";
 import { BEACH_3D } from "./games/beach-ball/play/choose";
 export const reefWorlds: readonly ArcadeWorld[] = [
@@ -82,8 +82,11 @@ export const beachWorlds: readonly ArcadeWorld[] = [
   { id: "w6", name: "Starfish Finals", detail: "Two balls cross a shifting tide.", stars: 100, palette: ["#704C45", "#D89D7C", "#FFE5A0"] },
   { id: "learn", name: "Counting Coast", detail: "Every splash counts by 2s or 5s.", stars: 0, learning: true },
 ];
-/** Add a finished descriptor here when integrating the next game; IDs are reserved in types.ts. */
-export const arcadeGames: readonly ArcadeGame[] = [
+/**
+ * Every finished descriptor, switched off or not, for the games' own tests. Add a finished descriptor here when
+ * integrating the next game; IDs are reserved in types.ts.
+ */
+export const allArcadeGames: readonly ArcadeGame<ArcadeId>[] = [
   { id: "palm-patrol", name: "Palm Patrol", tagline: "Coconut tosses. Dizzy beetles. Happy palms!", color: "#28684B", surface: "#DBEABD", subject: "math", twoPlayer: false, worlds: palmWorlds, hero: "Coco the grove keeper" },
   { id: "beach-ball", name: "Beach Ball", tagline: "One beach. Two buddies. A whole lot of splash.", color: "#24667E", surface: "#FFE3B5", subject: "math", twoPlayer: true, worlds: beachWorlds, get hero() { return BEACH_3D.size ? "Bibi, the beach-paddle opponent" : "Bibi the beach ball"; } },
   // Today's tagline and hero line; the whole new game's own take over only at step 2 of its off switch (play/whole.ts).
@@ -95,8 +98,10 @@ export const arcadeGames: readonly ArcadeGame[] = [
   { id: "canoe-cargo", name: "Canoe Cargo", tagline: "Pack the hold. Catch the tide!", color: "#315D73", surface: "#D6E5DF", subject: "math", twoPlayer: false, worlds: cargoWorlds, hero: "Poko the cargo captain" },
   { id: "shell-song", name: "Shell Song", tagline: "Listen to the lagoon. Play its song back.", color: "#53568B", surface: "#E9E6F5", subject: "reading", twoPlayer: false, worlds: songWorlds, hero: "Mina the singing shell" },
 ];
+/** The shelf list: playable games only, so a switched-off game lists, routes and counts nowhere. */
+export const arcadeGames: readonly ArcadeGame[] = allArcadeGames.filter((g): g is ArcadeGame => playableArcade(g.id));
 export const arcadeGame = (id: ArcadeId) => arcadeGames.find(g => g.id === id);
 
 /** Stable play shelf, independent of parallel registration order; new games remain visible. */
-export const arcadeShelfOrder: readonly ArcadeId[] = ["fruit-bat-flight", "lagoon-run", "canoe-cargo", "reef-builder", "shell-song", "rail-parade", "crab-crossing", "palm-patrol", "beach-ball"];
+export const arcadeShelfOrder: readonly ArcadeId[] = ["fruit-bat-flight", "lagoon-run", "canoe-cargo", "reef-builder", "shell-song", "rail-parade", "crab-crossing", "palm-patrol", "beach-ball", "fruit-splash", "tall-order"];
 export const arcadeShelfGames = () => [...arcadeGames].sort((a, b) => arcadeShelfOrder.indexOf(a.id) - arcadeShelfOrder.indexOf(b.id));

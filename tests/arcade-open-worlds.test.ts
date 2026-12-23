@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeLearner, arcadeTransition, emptyArcade, endlessOpen, gameProgress, levelOpen, migrateArcade, outfitStars, validArcade, type ArcadeAction, type ArcadeSave } from "../src/arcade/progress";
-import { allLevelIds, arcadeIds, playableArcadeIds, type ArcadeGame, type LevelId } from "../src/arcade/types";
+import { allLevelIds, playableArcadeIds, type ArcadeGame, type LevelId } from "../src/arcade/types";
 import { encodeSave, migrateProfiles } from "../src/state/profiles";
 import { parseSave } from "../src/state/validation";
 import { gameMarks, isWorldOneFirst, worldOneFirstMarks, type GameMarks } from "./helpers/game-marks";
@@ -76,7 +76,7 @@ describe("AR-13 every Arcade world, level and Endless is open (family decision D
 
 describe("QA-20 house rules: Arcade follows D1", () => {
   it("accepts a first finish on every one of the 504 levels and every Endless with no stars", () => {
-    for (const game of arcadeIds) {
+    for (const game of playableArcadeIds) {
       for (const level of allLevelIds) {
         const after = arcadeTransition(emptyArcade(), "family", finish(game, level, `qa20-${game}-${level}`, 1));
         expect(gameProgress(arcadeLearner(after), game).stars[level], `${game} ${level}`).toBe(1);

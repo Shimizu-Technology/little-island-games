@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { boundaryIssues, boundaryMarkdown, boundaryTables, easings, songUnits, type EasingNote, type GameTable } from "../src/arcade/boundaries";
 import { restBeats } from "../src/arcade/restBeats";
 import { songLevel } from "../src/arcade/games/shell-song/engine";
-import { arcadeIds } from "../src/arcade/types";
+import { playableArcadeIds } from "../src/arcade/types";
 import { exportedTree } from "./helpers/exported-tree";
 import { gameMarks, shippedLevelIds, worldOneFirstMarks, type GameMarks } from "./helpers/game-marks";
 import { WORLD_ONE_FIRST_ID } from "./helpers/world-one-first";
@@ -12,14 +12,19 @@ const file = "docs/ARCADE_BOUNDARIES.md";
 const rowTotal = (tables: readonly GameTable[]) => tables.reduce((n, t) => n + t.rows.length, 0);
 /** The rows the tables must have: each game's own level count. */
 const levelTotal = (tables: readonly GameTable[], marks: GameMarks) => tables.reduce((n, t) => n + shippedLevelIds(t.game, marks).length, 0);
+/** Each table has a row for each of its game's own levels, in order, so a short table names its game. */
+const expectTableLevels = (tables: readonly GameTable[], marks: GameMarks) => {
+  for (const t of tables) expect(t.rows.map(r => r.level), t.game).toEqual(shippedLevelIds(t.game, marks));
+};
 /** Copy a table and change one value, so the validator is shown failing on real shapes. */
 const edit = (game: string, level: string, metric: string, value: number) => boundaryTables().map(t => t.game !== game ? t : { ...t, rows: t.rows.map(r => r.level !== level ? r : { ...r, values: { ...r.values, [metric]: value } }) }) as GameTable[];
 
 describe("AR-00 Arcade boundary table", () => {
   it("covers every game's own levels (504 descriptors today) with real engine values", () => {
-    expect(boundaryTables().map(t => t.game)).toEqual([...arcadeIds]);
+    expect(boundaryTables().map(t => t.game)).toEqual([...playableArcadeIds]);
     // Each game's own level count: 56, or 8 for a game marked World-1-first (tests/helpers/game-marks.ts).
     expect(rowTotal(boundaryTables())).toBe(levelTotal(boundaryTables(), gameMarks));
+    expectTableLevels(boundaryTables(), gameMarks);
     for (const t of boundaryTables()) for (const r of t.rows) for (const m of t.metrics) expect(r.values[m.id] === null || Number.isFinite(r.values[m.id]), `${t.game} ${r.level} ${m.id}`).toBe(true);
   });
   it("lets the test World-1-first game have World 1's rows only, and fails a game that isn't marked and lacks rows", () => {
@@ -27,6 +32,8 @@ describe("AR-00 Arcade boundary table", () => {
     expect(short.find(t => t.game === WORLD_ONE_FIRST_ID)!.rows).toHaveLength(8);
     expect(rowTotal(short)).toBe(levelTotal(short, worldOneFirstMarks()));
     expect(rowTotal(short)).not.toBe(levelTotal(short, gameMarks));
+    expectTableLevels(short, worldOneFirstMarks());
+    expect(() => expectTableLevels(short, gameMarks)).toThrow(WORLD_ONE_FIRST_ID);
   });
   it("names every easing, with no stale notes and no Helper value harder than Helper off", () => {
     expect(boundaryIssues(restBeats)).toEqual([]);

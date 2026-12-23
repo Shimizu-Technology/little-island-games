@@ -38,7 +38,8 @@ describe("AR-10 Arcade dares: registry", () => {
       expect(validLevelId(d.level) && !d.level.startsWith("learn-")).toBe(true);
       expect(d.title.length).toBeLessThanOrEqual(24); expect(d.detail.length).toBeLessThanOrEqual(80);
     }
-    expect(Object.values(arcadeDareBank)).toEqual([500, 501, 502, 503, 504, 505, 506, 507, 508]);
+    // One bank per id by its place, a switched-off game with no dares included.
+    expect(Object.values(arcadeDareBank)).toEqual([500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510]);
   });
   it("lets the test World-1-first game be dare-free, and fails a game that isn't marked and lacks dares", () => {
     const without = arcadeDares.filter(d => d.game !== WORLD_ONE_FIRST_ID);

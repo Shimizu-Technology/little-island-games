@@ -2,7 +2,7 @@ import React, { useId } from "react";
 import { View } from "react-native";
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { ArcadeArt as IllustratedArcadeArt, hasArcadeArt } from "../art/illustrated";
-import type { ArcadeId } from "./types";
+import type { ArcadeId, PlayableArcadeId } from "./types";
 import { Islander } from "../islander/rig/Islander";
 import { useIslanderLook } from "../islander/lookContext";
 import type { OutfitId, StickerId } from "./progress";
@@ -19,7 +19,7 @@ const star = "M0-12L3.5-4L12-3L6 3L7 12L0 8L-7 12L-6 3L-12-3L-3.5-4Z";
 const plumpStar =
   "M0-12.5 C1.5-12.5 2.7-7.2 4.1-5.8 C5.5-4.4 11.4-4.5 12-3.1 C12.6-1.7 7.8 1.5 7.4 3.4 C7 5.3 9.1 10.6 7.8 11.6 C6.5 12.6 1.9 9.2 0 9.2 C-1.9 9.2 -6.5 12.6 -7.8 11.6 C-9.1 10.6 -7 5.3 -7.4 3.4 C-7.8 1.5 -12.6-1.7 -12-3.1 C-11.4-4.5 -5.5-4.4 -4.1-5.8 C-2.7-7.2 -1.5-12.5 0-12.5 Z";
 
-const medallionSurfaces: Record<ArcadeId, string> = {
+const medallionSurfaces: Record<PlayableArcadeId, string> & Partial<Record<ArcadeId, string>> = {
   "reef-builder": "#DDF2EC",
   "shell-song": "#EFE8FA",
   "rail-parade": "#EAF2D8",
@@ -347,7 +347,8 @@ type StickerCharm =
   | "seastar";
 
 type StickerTheme = {
-  game: ArcadeId;
+  /** Every sticker belongs to one of today's playable games. */
+  game: PlayableArcadeId;
   bg: string;
   ring: string;
   ribbon: string;

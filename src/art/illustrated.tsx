@@ -1,6 +1,6 @@
 import React, { memo } from 'react';
 import { Image, type ImageSourcePropType, type ImageStyle, type StyleProp } from 'react-native';
-import type { ArcadeId } from '../arcade/types';
+import { playableArcade, type ArcadeId, type PlayableArcadeId } from '../arcade/types';
 
 /**
  * Art Batch 1 (approved 26 Nov 2026): transparent 512×512 storybook WebPs, about 448 KB in all. Every source is a
@@ -46,7 +46,7 @@ export function WordGameArt({ id, size }: { id: keyof typeof WORD_TILE_ART; size
 }
 export const puzzleArt = (game: string) => PUZZLE_TILE_ART[game];
 
-const arcadeArtSources: Readonly<Record<ArcadeId, ImageSourcePropType>> = {
+const arcadeArtSources: Readonly<Record<PlayableArcadeId, ImageSourcePropType> & Partial<Record<ArcadeId, ImageSourcePropType>>> = {
   'fruit-bat-flight': require('../../assets/art/arcade/fruit-bat-flight.webp'),
   'lagoon-run': require('../../assets/art/arcade/lagoon-run.webp'),
   'crab-crossing': require('../../assets/art/arcade/crab-crossing.webp'),
@@ -57,9 +57,10 @@ const arcadeArtSources: Readonly<Record<ArcadeId, ImageSourcePropType>> = {
   'canoe-cargo': require('../../assets/art/arcade/canoe-cargo.webp'),
   'shell-song': require('../../assets/art/arcade/shell-song.webp'),
 };
-export const hasArcadeArt = (id: string): id is ArcadeId => Object.hasOwn(arcadeArtSources, id);
+/** A playable game with its picture. A switched-off game draws nothing of its own until it is turned on. */
+export const hasArcadeArt = (id: string): id is PlayableArcadeId => playableArcade(id) && Object.hasOwn(arcadeArtSources, id);
 
-export function ArcadeArt({ id, size }: { id: ArcadeId; size?: number }) {
+export function ArcadeArt({ id, size }: { id: PlayableArcadeId; size?: number }) {
   return <IllustratedArt source={arcadeArtSources[id]} size={size}/>;
 }
 

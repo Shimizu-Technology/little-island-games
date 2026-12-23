@@ -92,7 +92,7 @@ export function homeContinue(save: Save): ShelfId | null {
 }
 export function toggleShelfFavorite(save: Save, id: ShelfId): Save {
   // Only a game this build shows can be favourited; `filter` keeps every other favourite, kept ones included.
-  if (![...gameIds, ...activityIds, ...learnIds, ...boardIds, ...playableArcadeIds].includes(id)) return save;
+  if (!([...gameIds, ...activityIds, ...learnIds, ...boardIds, ...playableArcadeIds] as readonly ShelfId[]).includes(id)) return save;
   const before = save.favoriteGames ?? [];
   return { ...save, favoriteGames: before.includes(id) ? before.filter(g => g !== id) : [...before, id] };
 }

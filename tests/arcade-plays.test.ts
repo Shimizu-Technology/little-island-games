@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import speech from "../scripts/arcade-speech.json";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays, type ArcadePlay } from "../src/arcade/plays";
-import { allLevelIds, arcadeIds, playableArcadeIds, type ArcadeGame, type ArcadeId } from "../src/arcade/types";
+import { allLevelIds, arcadeIds, playableArcadeIds, type ArcadeGame, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
 import { validPracticeSettings } from "../src/practice/types";
 import { gameMarks, shippedLevelIds, worldOneFirstMarks, type GameMarks } from "./helpers/game-marks";
 import { worldOneFirst, WORLD_ONE_FIRST_ID } from "./helpers/world-one-first";
@@ -56,7 +56,9 @@ function expectPlayEntry(game: ArcadeGame, play: ArcadePlay, marks: GameMarks) {
 
 describe("one play table for the arcade", () => {
   it("covers every playable game with all 56 level identities, or World 1's for a World-1-first game, and registered speech", () => {
-    expect(Object.keys(arcadePlays).sort()).toEqual([...arcadeIds].sort());
+    // Every playable game has an entry; a switched-off game may have one early, and no entry names an unknown game.
+    for (const id of playableArcadeIds) expect(arcadePlays[id], id).toBeDefined();
+    for (const key of Object.keys(arcadePlays)) expect(arcadeIds as readonly string[]).toContain(key);
     for (const id of playableArcadeIds) expectPlayEntry(gameOf(id), arcadePlays[id], gameMarks);
   });
   it("lets the test World-1-first entry ship World 1 only, and fails a game that isn't marked and lacks levels", () => {
@@ -136,7 +138,7 @@ describe("one play table for the arcade", () => {
     const { Demo } = await import("../src/arcade/action/Teaching");
     const { CargoLesson3D } = await import("../src/arcade/games/canoe-cargo/play/entry");
     const { PalmLesson3D } = await import("../src/arcade/games/palm-patrol/play/entry");
-    const teach = (id: keyof typeof arcadePlays, learning: boolean) => {
+    const teach = (id: PlayableArcadeId, learning: boolean) => {
       const Teach = arcadePlays[id].Teach;
       if (!Teach) return null;
       const el = (Teach as (p: object) => { type: unknown; props: Record<string, unknown> } | null)({ learning, together: false, goal: "Goal", onTone: () => {}, outfit: "sunhat", active: true });

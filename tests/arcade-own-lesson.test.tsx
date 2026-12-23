@@ -17,7 +17,7 @@ import { PlayTeaching } from "../src/arcade/PlayTeaching";
 import { Teaching } from "../src/arcade/Teaching";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
-import { playableArcadeIds, type ArcadeGame, type ArcadeId, type ArcadeLevel } from "../src/arcade/types";
+import { arcadeIds, playableArcadeIds, type ArcadeGame, type ArcadeId, type ArcadeLevel, type PlayableArcadeId } from "../src/arcade/types";
 import { CROSSING_3D } from "../src/arcade/games/crab-crossing/play/choose";
 import { FLIGHT_3D } from "../src/arcade/games/fruit-bat-flight/play/choose";
 import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
@@ -163,7 +163,7 @@ const showMe = () => {
 
 const gameOf = (id: ArcadeId) => arcadeGames.find(game => game.id === id)!;
 /** Each game's own levels (56, or World 1's 8 for a game marked World-1-first) and Free Play, alone, and together too for a game with a two-player match. */
-const lessonCount = (ids: readonly ArcadeId[], marks: GameMarks) => ids.reduce((n, id) => n + (shippedLevelIds(id, marks).length + 1) * (arcadePlays[id].familyMatch ? 2 : 1), 0);
+const lessonCount = (ids: readonly PlayableArcadeId[], marks: GameMarks) => ids.reduce((n, id) => n + (shippedLevelIds(id, marks).length + 1) * (arcadePlays[id].familyMatch ? 2 : 1), 0);
 
 /** Opens one game's screen and checks its lesson on each of its levels and Free Play, and counts the places checked. */
 async function lessonsOnScreen(game: ArcadeGame) {
@@ -226,7 +226,9 @@ describe("ownLesson opt-in on the real arcade screen", () => {
 
   it("leaves every play entry without ownLesson, so no game changes in this step", () => {
     const entries = Object.entries(arcadePlays);
-    expect(entries.length).toBe(arcadeGames.length);
+    // Every playable game has an entry; a switched-off game may have one early, and no entry names an unknown game.
+    for (const id of playableArcadeIds) expect(arcadePlays[id], id).toBeDefined();
+    for (const [id] of entries) expect(arcadeIds as readonly string[]).toContain(id);
     for (const [id, play] of entries) expect(play.ownLesson, id).toBeUndefined();
   });
 
