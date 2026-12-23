@@ -1,9 +1,8 @@
 import React, { Suspense } from 'react';
 import type { ArcadeBoardProps } from '../../../plays';
 import type { ArcadeTeachProps } from '../../../PlayTeaching';
-import type { ArcadeLevel, WorldId } from '../../../types';
+import type { ArcadeLevel } from '../../../types';
 import { freePlayBest } from './best';
-import { BEACH_3D, playsBeach3D } from './choose';
 import { courtFor } from './court';
 import { showFrameMeter } from './meter';
 import { beachScenery } from './scenery';
@@ -11,9 +10,8 @@ import { beachScenery } from './scenery';
 export { resetBeachTally } from './meter';
 
 /**
- * The 3D board, its Pause-sheet meter and its "Show me" lesson load the first time a 3D round or its teaching sheet
- * shows them, never with the arcade: with the switch empty, the beach, three and the GL surface are not
- * even loaded.
+ * The 3D board, its Pause-sheet meter and its "Show me" lesson load the first time a round or its teaching sheet
+ * shows them, never with the arcade, so the beach, three and the GL surface load only when Beach Ball plays.
  */
 export const BeachBoard3DLazy = React.lazy(() => import('./Board').then(m => ({ default: m.BeachBoard3D })));
 
@@ -38,21 +36,17 @@ export const BeachPauseFixtureLazy = React.lazy(async (): Promise<{ default: Rea
 /** The 3D "Show me" lesson (play/ShowMe.tsx), loaded the same way the first time the teaching sheet draws it. */
 export const BeachLessonLazy = React.lazy(() => import('./ShowMe').then(m => ({ default: m.BeachLesson })));
 
-type Switch = ReadonlySet<WorldId | 'endless'>;
-
 /**
- * Beach Ball's 3D board for a round the switch plays in 3D, or null for every other round, which keeps
- * today's 2D board exactly as it is. Solo Free Play passes the chosen name's saved best from the family
+ * Beach Ball's 3D board for every round. Solo Free Play passes the chosen name's saved best from the family
  * free-play board, so Seat 0's Islander cheers on passing it. `scenery` is the round's own beaches.
  */
-export function beach3DBoard(p: ArcadeBoardProps, on: Switch = BEACH_3D): React.ReactElement | null {
-  if (!playsBeach3D(p.level, on)) return null;
+export function beach3DBoard(p: ArcadeBoardProps): React.ReactElement {
   const { mode, strength, names, partner } = p.family;
   const soloFree = p.level === 'endless' && mode === 'solo';
   const best = soloFree ? freePlayBest(p.scores, names[0] ?? '') : null;
   const Board = soloFree ? BeachFreePlayLazy : BeachBoard3DLazy;
   return <Suspense fallback={null}>
-    <Board level={p.level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} scenery={beachScenery(p.level, on)}
+    <Board level={p.level} seed={p.seed} helper={p.helper} active={p.active} outfit={p.outfit} atmosphere={p.atmosphere} scenery={beachScenery(p.level)}
       mode={mode} strength={strength} names={names} partner={mode === 'together' ? partner?.look : undefined}
       onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} onPause={p.onPause} overlayTop={p.overlayTop}
       width={p.width} height={p.height} best={best}/>
@@ -60,24 +54,22 @@ export function beach3DBoard(p: ArcadeBoardProps, on: Switch = BEACH_3D): React.
 }
 
 /**
- * Beach Ball's real-engine "Show me" lesson for a level the switch plays in 3D, or null for every other level and
- * for no level at all, which keep today's 2D lesson exactly as it is. The lesson is solo or two-player as the
- * sheet is, and the child's Islander holds their chosen paddle design. Worlds 1 to 6 and Free Play show World 1's
- * lesson, and Counting Coast shows its own, by twos or by fives as that level's court counts.
+ * Beach Ball's real-engine "Show me" lesson. The lesson is solo or two-player as the sheet is, and the child's
+ * Islander holds their chosen paddle design. Worlds 1 to 6 and Free Play show World 1's lesson, and Counting Coast
+ * shows its own, by twos or by fives as that level's court counts. With no level named, the sheet shows World 1's.
  */
-export function beach3DLesson(p: ArcadeTeachProps, on: Switch = BEACH_3D): React.ReactElement | null {
-  if (!p.level || !playsBeach3D(p.level, on)) return null;
-  const { countBy } = courtFor(p.level === 'endless' ? p.level : p.level.id, p.together ? 'together' : 'solo');
+export function beach3DLesson(p: ArcadeTeachProps): React.ReactElement {
+  const { countBy } = courtFor(!p.level ? 'w1-1' : p.level === 'endless' ? p.level : p.level.id, p.together ? 'together' : 'solo');
   return <Suspense fallback={null}><BeachLessonLazy together={p.together} countBy={countBy} outfit={p.outfit} active={p.active}/></Suspense>;
 }
 
 /**
- * The Pause sheet's test-build tools for a 3D round: the frame meter, and the 20-point match in solo Free Play.
- * Each shows nothing in a release build, and every other round shows nothing here, as today.
+ * The Pause sheet's test-build tools for a round: the frame meter, and the 20-point match in solo Free Play.
+ * Each shows nothing in a release build.
  */
-export function BeachPauseExtra({ level, on = BEACH_3D }: { level: ArcadeLevel | 'endless'; on?: Switch }) {
-  return playsBeach3D(level, on) ? <Suspense fallback={null}>
-    <BeachPauseMeterLazy level={level} on={on}/>
+export function BeachPauseExtra({ level }: { level: ArcadeLevel | 'endless' }) {
+  return <Suspense fallback={null}>
+    <BeachPauseMeterLazy/>
     {level === 'endless' ? <BeachPauseFixtureLazy/> : null}
-  </Suspense> : null;
+  </Suspense>;
 }

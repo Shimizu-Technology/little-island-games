@@ -9,10 +9,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BufferGeometry, Material } from 'three';
 import { beachWorlds } from '../src/arcade/registry';
-import { worldIds, type WorldId } from '../src/arcade/types';
+import { worldIds } from '../src/arcade/types';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook } from '../src/islander/look';
-import { BEACH_3D } from '../src/arcade/games/beach-ball/play/choose';
 import { FREE_TIERS } from '../src/arcade/games/beach-ball/play/court';
 import { createBeachPlay, type BeachPlayState } from '../src/arcade/games/beach-ball/play/engine';
 import { beachScene, boardInsets } from '../src/arcade/games/beach-ball/play/scene';
@@ -36,10 +35,6 @@ import { playLadder } from './helpers/beach-free';
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 const WORLDS = worldIds.filter((id): id is BeachWorldId => id !== 'learn');
-const ALL = new Set<WorldId | 'endless'>([...worldIds, 'endless']);
-const CHECKPOINT = new Set<WorldId | 'endless'>(['w1', 'endless']);
-// The gate build (BB1.24) ships every world, Counting Coast and Free Play on.
-const GATE = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 const SKIES: readonly Atmosphere[] = timesOfDay.flatMap(timeOfDay => weatherKinds.map(weather => ({ timeOfDay, weather })));
 const PHONE = BEACH_DEVICES[1];
 const still = (extra: Partial<BeachSceneFrame> = {}): BeachSceneFrame =>
@@ -164,18 +159,13 @@ describe('the budget', () => {
 
 describe('which beach a round is drawn on', () => {
   it('draws a level on its own world\'s beach, and Counting Coast on World 1\'s until it has its own', () => {
-    for (const world of WORLDS) expect(beachScenery({ world }, ALL)).toEqual([world]);
-    expect(beachScenery({ world: 'learn' }, ALL)).toEqual(['w1']);
-    expect(sceneryAt(beachScenery({ world: 'w4' }, ALL), 0)).toBe('w4');
+    for (const world of WORLDS) expect(beachScenery({ world })).toEqual([world]);
+    expect(beachScenery({ world: 'learn' })).toEqual(['w1']);
+    expect(sceneryAt(beachScenery({ world: 'w4' }), 0)).toBe('w4');
   });
 
-  it('steps Free Play through one beach per tier with every world on, as it ships, and stays on Sunny Sands with only World 1 and Free Play', () => {
+  it('steps Free Play through one beach per tier', () => {
     expect(Array.from({ length: FREE_TIERS }, (_, tier) => tierWorld(tier))).toEqual(WORLDS);
-    expect(beachScenery('endless', ALL)).toEqual(WORLDS);
-    expect(new Set(beachScenery('endless', CHECKPOINT))).toEqual(new Set(['w1']));
-    // A world that is off keeps the beach before it, and the shipped gate-build switch (BB1.24) steps through all six.
-    expect(beachScenery('endless', new Set<WorldId | 'endless'>(['w1', 'w3', 'endless']))).toEqual(['w1', 'w1', 'w3', 'w3', 'w3', 'w3']);
-    expect([...BEACH_3D]).toEqual(GATE);
     expect(beachScenery('endless')).toEqual(WORLDS);
     for (const world of WORLDS) expect(beachScenery({ world }), world).toEqual([world]);
   });
@@ -217,7 +207,7 @@ describe('the scenery through a whole Free Play match', () => {
   it('changes only with the engine\'s tier, on a frame with no live ball, frees just what it replaces, and grows nothing', () => {
     const atmosphere: Atmosphere = { timeOfDay: 'sunset', weather: 'rain' };
     const world = new BeachWorld(defaultLook, null, { atmosphere });
-    const scenery = beachScenery('endless', ALL);
+    const scenery = beachScenery('endless');
     const draw = (s: BeachPlayState) => world.update(beachScene(s, { width: PHONE.w, height: PHONE.h, insets: boardInsets(48), clock: s.tick / 500, reducedMotion: false, design: 'island', atmosphere, scenery }));
     type Held = BufferGeometry | Material;
     const held = () => {

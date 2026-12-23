@@ -104,8 +104,6 @@ vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: () => null, actionInstruction: () => "" }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: () => null }));
 vi.mock("../src/arcade/kit3d/GLStage", () => ({ GLStage: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/scene", () => ({ CrossingStage: class { update() {} render() {} dispose() {} } }));
 vi.mock("../src/arcade/games/crab-crossing/play/Surface", () => ({ CrossingSurface: () => null }));

@@ -2,7 +2,6 @@ import type { Lives } from "./lives";
 import { flightLearning, type FlightState } from "./games/fruit-bat-flight/engine";
 import { equation } from "./games/scrolling/content";
 import { runLearning, runSpeed, type RunState } from "./games/lagoon-run/engine";
-import { beachConfig, type BeachState } from "./games/beach-ball/engine";
 function hearts(lives: Lives): Lives { "worklet"; return { ...lives, invulnerable: 0 }; }
 export function flightHud(s: FlightState) {
   "worklet";
@@ -23,10 +22,5 @@ export function runHud(s: RunState) {
   return { level: s.level === "endless" ? "endless" as const : { target: s.level.target }, passed: s.passed, score: s.score, lives: hearts(s.lives), helped: s.helped, status: s.status, event: s.event, cue: s.cue, poseLane: s.lives.hearts ? 0 : s.poseLane, next,
     learned:s.learned, teaching:approaching?.action === "idle" ? approaching.shellLane < s.lane ? "left" : "right" : approaching?.action??"idle", powers:{magnet:Math.ceil(s.magnet),kite:Math.ceil(s.kite),sandals:Math.ceil(s.sandals),shield:s.shield?1:0}, powerEvent:s.powerEvent,lastPower:s.lastPower, warning:!learn&&approaching&&(1-approaching.z)/runSpeed(s)<1.1?approaching.kind:"none",
     spec: s.rows.map(r => ({ kind: r.kind, secondKind: r.secondKind, third: r.third, surface:r.surface, power:r.power, choices: learn ? r.fact.choices : [] })) };
-}
-export function beachHud(s: BeachState) {
-  "worklet";
-  const c = beachConfig(s);
-  return { level: s.level === "endless" ? "endless" as const : "level" as const, config: { world: c.world, turtle: c.turtle, balls: c.balls, countBy: c.countBy, target: c.target }, helper: s.helper, mode: s.mode, winner: s.winner, points: s.points, bestRally: s.bestRally, score: s.score, event: s.event, cue: s.cue, tip: s.time < 4 };
 }
 export type ScrollHud = ReturnType<typeof flightHud> | ReturnType<typeof runHud>;

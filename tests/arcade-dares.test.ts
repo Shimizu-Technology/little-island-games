@@ -10,7 +10,9 @@ import { createReef, reefLevel, reefResult, reefTransition } from "../src/arcade
 import * as song from "../src/arcade/games/shell-song/engine";
 import { createParade, paradeStep } from "../src/arcade/games/rail-parade/parade/engine";
 import { paradeLevel } from "../src/arcade/games/rail-parade/parade/levels";
-import * as beach from "../src/arcade/games/beach-ball/engine";
+import { createBeachPlay, validBeachPlay } from "../src/arcade/games/beach-ball/play/engine";
+import { DARE_SEEDS, handed, playDare } from "./helpers/beach-dares";
+import { rally, send } from "./helpers/beach-play";
 import { unpack } from "../src/state/saveBits";
 import { catalogManifest } from "../src/state/catalogManifest";
 import { saveCatalog } from "../src/state/challenge";
@@ -169,33 +171,27 @@ describe("AR-10 Arcade dares: accepted terminal result and atomic credit", () =>
 });
 
 describe("AR-10 Arcade dares: counts mean what the dare says", () => {
+  // These checks ran on the 2D engine until it was retired in BB1.25. They now run on the 3D engine every level plays.
   it("never adds two balls together into one rally", () => {
-    // Review probe, W4-1 seed 6, Helper off: the shared counter reaches 8, but neither ball rallies past 6.
-    let s = beach.createBeach(beach.beachLevel("w4-1"), 6, false);
-    const hits = [0, 0];
-    let longest = 0;
-    for (let f = 0; f < 40000 && s.phase === "play"; f++) {
-      const b = s.balls.filter(b => b.vy > 0).sort((a, b) => (513 - a.y) / a.vy - (513 - b.y) / b.vy)[0] ?? s.balls[0];
-      const aim = beach.reflectedX(b.x + b.vx * Math.max(0, (513 - b.y) / Math.max(1, b.vy)));
-      const before = beach.beachTransition(s, { type: "paddle", seat: 0, x: aim + (aim > 180 ? -29 : 29) });
-      s = beach.beachStep(before, { type: "tick" }, 1 / 60);
-      // Count each ball's paddle hits independently, resetting on its own serve.
-      for (let i = 0; i < s.balls.length; i++) {
-        const a = before.balls[i], n = s.balls[i];
-        if ((a.vy > 0 && n.vy < 0 && a.y > 480 && n.y > 480) || (a.vy < 0 && n.vy > 0 && a.y < 115 && n.y < 115)) longest = Math.max(longest, ++hits[i]);
-        if ((a.y > 590 && n.y < 500) || (a.y < 10 && n.y > 100)) hits[i] = 0;
-      }
+    // On W4-1 two balls are in play. The dare bot counts each ball's own hits from its serve to its point.
+    const dare = daresFor("beach-ball", "w4-1")[0];
+    const runs = DARE_SEEDS.slice(0, 8).map(seed => playDare("w4-1", seed, false, { gentleUntil: dare.value }));
+    // In at least one match both balls' rallies added together are longer than either ball's own.
+    expect(runs.some(r => r.together > r.longest)).toBe(true);
+    for (const run of runs) {
+      const r = handed(run.result!);
+      expect(r.facts, `seed ${run.seed}`).toEqual({ rally: run.longest });
+      expect(run.miscounted, `seed ${run.seed}`).toBe(0);
+      expect(dareMet(dare, r.cleared, r.facts), `seed ${run.seed}`).toBe(r.cleared && run.longest >= dare.value);
     }
-    const r = beach.beachResult(s)!;
-    expect(s.bestRally).toBe(8); expect(longest).toBe(6);
-    expect(r.cleared).toBe(true); expect(r.facts).toEqual({ rally: 6 }); expect(beach.validBeach(s)).toBe(true);
-    expect(dareMet(daresFor("beach-ball", "w4-1")[0], r.cleared, r.facts)).toBe(false);
   });
   it("starts each served ball's rally at zero and checks it against the best", () => {
-    const s = beach.createBeach(beach.beachLevel("w4-1"), 6, false);
-    expect(s.balls.map(b => b.rally)).toEqual([0, 0]);
-    expect(beach.validBeach({ ...s, balls: [{ ...s.balls[0], rally: 3 }, s.balls[1]], ballRally: 2 })).toBe(false);
-    expect(beach.validBeach({ ...s, balls: [{ ...s.balls[0], rally: 3 }, s.balls[1]], ballRally: 3 })).toBe(true);
+    expect(createBeachPlay("w4-1", 6, false).balls.map(b => b.rally)).toEqual([0, 0]);
+    const live = send(rally({ x: 150, y: 200, vx: -40, vy: -260 }, { strength: "steady" }), { type: "bibi", x: 100 }, { type: "down", id: 3, x: 150, y: 520 });
+    expect(validBeachPlay(live)).toBe(true);
+    const at = (n: number) => ({ ...live, balls: live.balls.map((b, i) => (i === 0 ? { ...b, rally: n } : b)) });
+    expect(validBeachPlay(at(live.ballRally + 1))).toBe(false);
+    expect(validBeachPlay(at(live.ballRally))).toBe(true);
   });
 });
 

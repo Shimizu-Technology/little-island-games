@@ -6,7 +6,7 @@
  * Helper. All names are made up.
  */
 import { describe, expect, it } from 'vitest';
-import { beachLevel } from '../src/arcade/games/beach-ball/engine';
+import { beachLevel } from '../src/arcade/games/beach-ball/play/levels';
 import { bibiSpeed, reactionTicks } from '../src/arcade/games/beach-ball/play/bibi';
 import { BREATH_TICKS, SERVE_WAIT_TICKS, TICK } from '../src/arcade/games/beach-ball/play/constants';
 import type { Mode } from '../src/arcade/games/beach-ball/play/controls';
