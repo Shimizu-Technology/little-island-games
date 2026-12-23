@@ -18,15 +18,19 @@ const TICK: SplashInput = { type: 'tick' };
 /** A quarter second of play: a size change before this is the arena's opening layout, not a turn. */
 export const SETTLE_TICKS = TICKS_PER_SECOND / 4;
 
-/** What the board's own words and controls show, published only when it changes. */
-export type SplashHud = { readonly score: number; readonly hold: SplashState['hold']; readonly count: 1 | 2 | 3 | null; readonly over: boolean };
+/**
+ * What the board's own words and controls show, published only when it changes. `bigSplashes` counts the round's big
+ * splashes so far: Flip's cheer, its sound and VoiceOver's line read it (splash p1.15, p1.17).
+ */
+export type SplashHud = { readonly score: number; readonly bigSplashes: number; readonly hold: SplashState['hold']; readonly count: 1 | 2 | 3 | null; readonly over: boolean };
 export const hudOf = (s: SplashState): SplashHud => ({
   score: s.score,
+  bigSplashes: s.bigSplashes,
   hold: s.hold,
   count: s.hold === 'count' && s.count > 0 ? (Math.ceil((s.count * 3) / COUNT_TICKS) as 1 | 2 | 3) : null,
   over: s.phase !== 'play',
 });
-const sameHud = (a: SplashHud, b: SplashHud) => a.score === b.score && a.hold === b.hold && a.count === b.count && a.over === b.over;
+const sameHud = (a: SplashHud, b: SplashHud) => a.score === b.score && a.bigSplashes === b.bigSplashes && a.hold === b.hold && a.count === b.count && a.over === b.over;
 
 export type SplashRunOptions = { level: LevelId | 'endless'; seed: number; helper: boolean };
 export type SplashFixed = { result: SplashResult; helped: boolean };
