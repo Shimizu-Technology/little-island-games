@@ -1,11 +1,12 @@
 /** Stable IDs shared with the later arcade slices. No UI or native imports in this API. */
-export const arcadeIds = ["reef-builder", "shell-song", "rail-parade", "crab-crossing", "palm-patrol", "beach-ball", "fruit-bat-flight", "lagoon-run", "canoe-cargo"] as const;
+export const arcadeIds = ["reef-builder", "shell-song", "rail-parade", "crab-crossing", "palm-patrol", "beach-ball", "fruit-bat-flight", "lagoon-run", "canoe-cargo", "fruit-splash", "tall-order"] as const;
 export type ArcadeId = typeof arcadeIds[number];
 /**
  * The off switch, a build constant: a game listed here is known to the build but plays, lists and counts nowhere.
- * Turning a game on means deleting its id from this list. Empty today, so every known game is playable.
+ * Turning a game on means deleting its id from this list. Both new games are switched off: saves may name them,
+ * and their data is kept exactly as an unknown game's is.
  */
-export const arcadeOffIds = [] as const satisfies readonly ArcadeId[];
+export const arcadeOffIds = ["fruit-splash", "tall-order"] as const satisfies readonly ArcadeId[];
 export type PlayableArcadeId = Exclude<ArcadeId, typeof arcadeOffIds[number]>;
 /** Known to this build and switched on. Every action, list, route and badge count reads this. */
 export const playableArcade = (id: unknown): id is PlayableArcadeId => arcadeIds.includes(id as ArcadeId) && !(arcadeOffIds as readonly string[]).includes(id as string);
@@ -23,7 +24,8 @@ export type LevelId = `${WorldId}-${number}`;
 export type Stars = 1 | 2 | 3;
 export type ArcadeLevel = { id: LevelId; world: WorldId; index: number; name: string; goals: readonly [string, string, string] };
 export type ArcadeWorld = { id: WorldId; name: string; detail: string; stars: number; palette?: readonly [string, string, string]; learning?: boolean };
-export type ArcadeGame = { id: ArcadeId; name: string; tagline: string; color: string; surface: string; subject: "math" | "reading"; twoPlayer: boolean; worlds: readonly ArcadeWorld[]; hero: string };
+/** A game from the shelf list (`arcadeGames`) is playable-typed, so it indexes per-game tables with no missing-row check. */
+export type ArcadeGame<I extends ArcadeId = PlayableArcadeId> = { id: I; name: string; tagline: string; color: string; surface: string; subject: "math" | "reading"; twoPlayer: boolean; worlds: readonly ArcadeWorld[]; hero: string };
 /** `facts` is the engine's own count of things a dare can ask for (AR-10). It is published with the terminal result, never saved as a frame log. */
 export type ArcadeFacts = Partial<Record<"fish" | "replays" | "streak" | "clean" | "aim" | "rally" | "fruit" | "shells" | "powers" | "rows", number>>;
 export type ArcadeResult = { cleared: boolean; /** Omitted by legacy adapters; false then means game over. */ outcome?: "cleared" | "game-over" | "stopped"; stars: 0 | Stars; score: number; detail: string; facts?: ArcadeFacts };

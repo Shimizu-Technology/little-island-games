@@ -38,7 +38,7 @@ import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
 import { BeachBoard } from "./action/Playfield";
 import { wordEntry } from "../learn/kit/reading";
-import type { ArcadeId, ArcadeLevel, ArcadeResult, LevelId } from "./types";
+import type { ArcadeId, ArcadeLevel, ArcadeResult, LevelId, PlayableArcadeId } from "./types";
 import type { ArcadeSave, OutfitId } from "./progress";
 import { createReef, reefLevel, reefLevels, type ReefState } from "./games/reef-builder/engine";
 import { ReefBoard } from "./games/reef-builder/View";
@@ -219,9 +219,10 @@ const stormNote = (world: ArcadeLevel["world"]) => world === "w3" ? "Storm trail
 let flightLevels3D: readonly ArcadeLevel[] | undefined;
 /**
  * One entry per playable game. Adding a game means adding an entry here; the shared
- * screen (ArcadeScreen) never branches on game ids.
+ * screen (ArcadeScreen) never branches on game ids. The compiler demands a row for every playable game;
+ * a switched-off game may have one (its entry can land before it is turned on) or none.
  */
-export const arcadePlays: Record<ArcadeId, ArcadePlay> = {
+export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<ArcadeId, ArcadePlay>> = {
   "reef-builder": {
     helperDetail: "Show a fit points to a place that works. Same stars.",
     levels: reefLevels,

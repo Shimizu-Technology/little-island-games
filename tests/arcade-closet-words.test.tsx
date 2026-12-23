@@ -25,7 +25,7 @@ import { StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
 import { carryButtons, closetCopy, closetTitle, closetWords, type ClosetWords } from "../src/arcade/presentation";
 import { arcadeGames } from "../src/arcade/registry";
-import { arcadeIds, type ArcadeId } from "../src/arcade/types";
+import { playableArcadeIds, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
 import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
 import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
 import { FLIGHT_3D, RIDE_LOOK } from "../src/arcade/games/fruit-bat-flight/play/switch";
@@ -83,7 +83,7 @@ vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander" }));
  * Rail Parade's is the 3D parade's, as build 26 drew it: the child's Islander leading Rilla in each outfit.
  * Palm Patrol's is the 3D grove's Launchers closet, as program/4.0 drew it at 7849e9fb with every world on.
  */
-const PROGRAM_4_0: Record<ArcadeId, string> = {
+const PROGRAM_4_0: Record<PlayableArcadeId, string> = {
   "reef-builder": "1d34d08711fc64fa08e7d3424a34df72f8824797ad7a2f9ee4c62e6ff514b2d4",
   "shell-song": "74f7bd6f743c5e25f921d538a6cee5796e516243a0fb1367d2bc9ccf4abfb25a",
   "rail-parade": "0408f3219cc3b7bbf39c4affa555abed215b6c4b4a677f90152ce54d578891f5",
@@ -150,9 +150,9 @@ describe("as it ships", () => {
 
 describe("every game's closet", () => {
   it("draws every arcade game's closet byte for byte as program/4.0 did, Rail Parade's and Palm Patrol's as their 3D games', and Canoe Cargo's as Poko's", async () => {
-    expect(arcadeGames.map(g => g.id).sort()).toEqual([...arcadeIds].sort());
+    expect(arcadeGames.map(g => g.id).sort()).toEqual([...playableArcadeIds].sort());
     const now: Record<string, string> = {};
-    for (const id of arcadeIds) now[id] = (await closet(id)).hash;
+    for (const id of playableArcadeIds) now[id] = (await closet(id)).hash;
     const { "canoe-cargo": cargo, ...others } = now, { "canoe-cargo": cargoBefore, ...before } = PROGRAM_4_0;
     expect(others).toEqual(before);
     // Canoe Cargo's closet draws Poko in each outfit (below), no longer program/4.0's canoe.
@@ -249,7 +249,7 @@ describe("the shelf and Home icon, and the stickers", () => {
   it("gives Palm Patrol and Rail Parade their own shelf and Home picture, and keeps every other game's", () => {
     // Rail Parade always draws its own (tests/rail-rilla-pictures.test.tsx), and so does Palm Patrol.
     for (const id of ["palm-patrol", "rail-parade"] as const) expect(arcadeShelfArt(id, 74), id).toBeDefined();
-    for (const id of arcadeIds.filter(id => id !== "palm-patrol" && id !== "rail-parade")) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
+    for (const id of playableArcadeIds.filter(id => id !== "palm-patrol" && id !== "rail-parade")) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
   });
 
   it('draws the "coconut" and "sun-coral" stickers byte for byte as program/4.0 did', async () => {
@@ -265,7 +265,7 @@ describe("today's nine closets, as they ship", () => {
    * label, hashed when the closet verb "carry" was added. Canoe Cargo's is Poko's own closet; the eight others match
    * program/4.0's, Beach Ball's as its Paddles closet.
    */
-  const SHIPPED: Record<ArcadeId, string> = {
+  const SHIPPED: Record<PlayableArcadeId, string> = {
     "reef-builder": "1d34d08711fc64fa08e7d3424a34df72f8824797ad7a2f9ee4c62e6ff514b2d4",
     "shell-song": "74f7bd6f743c5e25f921d538a6cee5796e516243a0fb1367d2bc9ccf4abfb25a",
     "rail-parade": "0408f3219cc3b7bbf39c4affa555abed215b6c4b4a677f90152ce54d578891f5",
@@ -277,7 +277,7 @@ describe("today's nine closets, as they ship", () => {
     "canoe-cargo": "5e5cdad1ad5969908648f84e0ecd9fc00d978393824ba62920e565126964a74f",
   };
   /** How each game's closet says the child takes up an unlock, as it ships. No game carries yet. */
-  const VERBS: Record<ArcadeId, ClosetWords["verb"]> = {
+  const VERBS: Record<PlayableArcadeId, ClosetWords["verb"]> = {
     "reef-builder": "wear", "shell-song": "wear", "rail-parade": "wear", "crab-crossing": "wear", "palm-patrol": "use",
     "beach-ball": "use", "fruit-bat-flight": "wear", "lagoon-run": "fly", "canoe-cargo": "wear",
   };
@@ -291,7 +291,7 @@ describe("today's nine closets, as they ship", () => {
       verbs[game.id] = closetCopy(game).verb;
       expect(drawn.text, game.id).not.toMatch(/carry|carrying/i);
     }
-    expect(Object.keys(now).sort()).toEqual([...arcadeIds].sort());
+    expect(Object.keys(now).sort()).toEqual([...playableArcadeIds].sort());
     expect(now).toEqual(SHIPPED);
     expect(verbs).toEqual(VERBS);
   });

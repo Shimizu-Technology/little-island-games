@@ -11,10 +11,10 @@
  */
 import React from 'react';
 import type { ArcadeBoardProps, ArcadePlay } from '../../src/arcade/plays';
-import type { ArcadeId, ArcadeLevel } from '../../src/arcade/types';
+import type { ArcadeId, ArcadeLevel, PlayableArcadeId } from '../../src/arcade/types';
 
 /** The game a screen test dresses as World-1-first unless it names another. */
-export const WORLD_ONE_FIRST_ID: ArcadeId = 'reef-builder';
+export const WORLD_ONE_FIRST_ID: PlayableArcadeId = 'reef-builder';
 /** The host element the stand-in board renders, with every board prop on it. */
 export const WORLD_ONE_FIRST_BOARD = 'world-one-first-board';
 
@@ -36,7 +36,7 @@ export function worldOneFirst(base: ArcadePlay, extra: Partial<ArcadePlay> = {})
 }
 
 /** Puts the World-1-first entry in the play table in place of `id`'s own, and returns what puts the own entry back. */
-export function dressWorldOneFirst(plays: Record<ArcadeId, ArcadePlay>, id: ArcadeId = WORLD_ONE_FIRST_ID, extra: Partial<ArcadePlay> = {}): () => void {
+export function dressWorldOneFirst(plays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<ArcadeId, ArcadePlay>>, id: PlayableArcadeId = WORLD_ONE_FIRST_ID, extra: Partial<ArcadePlay> = {}): () => void {
   const own = plays[id];
   plays[id] = worldOneFirst(own, extra);
   return () => { plays[id] = own; };

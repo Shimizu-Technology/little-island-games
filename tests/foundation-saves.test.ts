@@ -8,6 +8,9 @@
  * is refused, and the Store keeps the original bytes. Nothing new is written: a save this build writes after play in
  * known games reads under the previous family build's own rules, taken from git history as
  * tests/islander-make-later.test.tsx does, and under 4.0.0 (21)'s rules (tests/fixtures/crossing-saves).
+ *
+ * splash p1.05 (issue #473) adds `fruit-splash` and `tall-order`, both switched off. Each is kept exactly as an
+ * unknown game is, so the six places, the shape refusals and the badge checks run for each of them as well.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -84,24 +87,28 @@ async function play(action: ArcadeAction) {
 }
 async function favorite(id: string) { await act(async () => { store.toggleGameFavorite(id as never); }); }
 const written = () => encodeSave(store.save);
+/** An unknown game, and each game this build knows and has switched off: every one is kept the same way. */
+const KEPT_GAMES: readonly string[] = [KEPT, ...arcadeOffIds];
 const json = (v: unknown) => JSON.stringify(v);
 
 describe('the ids and the off switch', () => {
-  it('adds no game id, and switches nothing off', () => {
-    expect([...arcadeIds]).toEqual(['reef-builder', 'shell-song', 'rail-parade', 'crab-crossing', 'palm-patrol', 'beach-ball', 'fruit-bat-flight', 'lagoon-run', 'canoe-cargo']);
-    expect([...arcadeOffIds]).toEqual([]);
-    expect([...playableArcadeIds]).toEqual([...arcadeIds]);
+  it('appends fruit-splash then tall-order, and switches both off', () => {
+    const today = ['reef-builder', 'shell-song', 'rail-parade', 'crab-crossing', 'palm-patrol', 'beach-ball', 'fruit-bat-flight', 'lagoon-run', 'canoe-cargo'];
+    expect([...arcadeIds]).toEqual([...today, 'fruit-splash', 'tall-order']);
+    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
+    expect([...playableArcadeIds]).toEqual(today);
   });
 
   it('keeps a short lowercase name of letters, digits and single hyphens that no build here plays', () => {
     for (const id of [KEPT, 'a', 'x2', 'fruit-splash', 'tall-order', 'constructor', 'memory', 'a'.repeat(32), 'a1-b2-c3']) expect(keptArcadeId(id), id).toBe(true);
     for (const id of ['a'.repeat(33), 'Sea-Kite', 'sea_kite', 'sea--kite', '-sea', 'sea-', 'sea kite', '', 'reef-builder', 5, null, ['sea-kite']]) expect(keptArcadeId(id), json(id)).toBe(false);
-    for (const id of arcadeIds) expect(playableArcade(id), id).toBe(true);
-    expect(playableArcade(KEPT)).toBe(false);
+    for (const id of playableArcadeIds) expect(playableArcade(id), id).toBe(true);
+    for (const id of [KEPT, ...arcadeOffIds]) expect(playableArcade(id), id).toBe(false);
   });
 
   it('leaves room for five scores in 24 games and every level of 15 more games, beyond today', () => {
-    expect(MAX_ARCADE_SCORES).toBe(120);
+    // (11 ids + 15) × 5, the same with the switch on or off.
+    expect(MAX_ARCADE_SCORES).toBe(130);
     expect(MAX_MILESTONES).toBe(milestoneCatalog.length + 15 * 56 + 64);
     expect(milestoneCatalog.filter(id => id.startsWith('arcade:'))).toHaveLength(9 * 56);
   });
@@ -135,11 +142,11 @@ describe('earlier saves', () => {
   function slotsOf(save: Save, id: string) { return arcadeDares.map(d => d.slot).filter(slot => dareMarked(save, id, slot)); }
 });
 
-describe('the six places', () => {
-  const raw = json(keptPlaces());
+for (const KEPT of KEPT_GAMES) describe(`the six places, with ${KEPT}`, () => {
+  const raw = json(keptPlaces(KEPT));
 
   it('one save names the kept game in all six places, on two profiles and the unassigned one, and loads', async () => {
-    const save = await launch(raw), entries = keptEntries(raw);
+    const save = await launch(raw), entries = keptEntries(raw, KEPT);
     // Every place really holds it: two learners' progress and chests, six score rows, three recents and favourites, milestones.
     expect(Object.values(entries.progress).filter(Boolean)).toHaveLength(2);
     expect(Object.values(entries.chests).filter(Boolean)).toHaveLength(2);
@@ -149,7 +156,7 @@ describe('the six places', () => {
     expect(entries.unassigned).toEqual({ favoriteGames: [KEPT], recentArcade: KEPT });
     expect(entries.milestones).toMatchObject({ nova: [`arcade:${KEPT}:w1-1`, `arcade:${KEPT}:w1-2`], pip: [`arcade:${KEPT}:w1-1`] });
     // Loaded, it is kept exactly.
-    expect(keptEntries(written())).toEqual(entries);
+    expect(keptEntries(written(), KEPT)).toEqual(entries);
     // The arcade's recent mark is nova's kept game, and it shows nowhere: no Continue.
     expect(save.arcade!.recent).toBe(KEPT);
     expect(homeContinue(save)).toBeNull();
@@ -158,8 +165,8 @@ describe('the six places', () => {
 
   it('keeps every kept entry through a Free Play finish, a starred finish, a visit, a favourite and an unfavourite in known games', async () => {
     await launch(raw);
-    const kept = keptEntries(raw), chest = store.save.arcade!.people.nova.chest;
-    const unchanged = (step: string) => expect(keptEntries(written()), step).toEqual(kept);
+    const kept = keptEntries(raw, KEPT), chest = store.save.arcade!.people.nova.chest;
+    const unchanged = (step: string) => expect(keptEntries(written(), KEPT), step).toEqual(kept);
 
     // Free Play: the six kept rows stay, unchanged and in saved order, behind the known games' rows.
     expect(await play({ type: 'finish', game: 'crab-crossing', level: 'endless', stars: 0, score: 2400, round: 'kept-free', name: 'Nova' })).toBe(true);
@@ -185,11 +192,11 @@ describe('the six places', () => {
     // A visit to another game replaces the recent mark as usual, and only that.
     expect(await play({ type: 'visit', game: 'reef-builder' })).toBe(true);
     expect(store.save.arcade!.recent).toBe('reef-builder');
-    expect(keptEntries(written())).toEqual({ ...kept, recents: { ...kept.recents, nova: 'reef-builder' } });
+    expect(keptEntries(written(), KEPT)).toEqual({ ...kept, recents: { ...kept.recents, nova: 'reef-builder' } });
     await quit();
 
     // It reaches storage that way, and loads again.
-    expect(keptEntries(db.raw!)).toEqual({ ...kept, recents: { ...kept.recents, nova: 'reef-builder' } });
+    expect(keptEntries(db.raw!, KEPT)).toEqual({ ...kept, recents: { ...kept.recents, nova: 'reef-builder' } });
     await launch(db.raw!);
   });
 
@@ -212,16 +219,16 @@ describe('the six places', () => {
       expect(await play(action), action.type).toBe(false);
     }
     expect(store.save).toBe(save);
-    expect(keptEntries(written())).toEqual(keptEntries(raw));
+    expect(keptEntries(written(), KEPT)).toEqual(keptEntries(raw, KEPT));
     // A known game's chest still can be.
-    const known = keptPlaces();
+    const known = keptPlaces(KEPT);
     known.arcade.people.nova.chest.game = 'crab-crossing';
     const s = parseSave(json(known));
     expect(arcadeTransition(s.arcade, 'nova', { type: 'skip-chest', round: chest.round }).people.nova.chest).toBeNull();
   });
 
   it('Continue shows nothing for a kept recent mark, even one that names another kind of game', () => {
-    const save = parseSave(json(keptPlaces()));
+    const save = parseSave(json(keptPlaces(KEPT)));
     const at = (recent: string, over: Partial<Save> = {}) => homeContinue({ ...save, recent: null, recentBoard: null, recentLearn: null, recentActivity: null, ...over, arcade: { ...save.arcade!, recent: recent as never } });
     const memory = createGame('memory', defaultOptions), goFish = { game: 'go-fish', result: null } as never;
     expect(at(KEPT)).toBeNull();
@@ -239,7 +246,7 @@ describe('the six places', () => {
   });
 
   it('a learning credit for the kept game leaves the save unchanged', async () => {
-    const s = keptPlaces();
+    const s = keptPlaces(KEPT);
     s.arcade.people.nova.games[KEPT] = progress({ 'w1-1': 3, 'w1-2': 2, 'learn-1': 1 }, { best: 120 });
     s.arcade.people.nova.rounds = [...s.arcade.people.nova.rounds.slice(0, 39), 'kite-learn'];
     const save = parseSave(json(s));
@@ -253,7 +260,7 @@ describe('the six places', () => {
   });
 
   it('migrating an older learner never rewrites the kept game, and the migrated save still loads', async () => {
-    const s = keptPlaces();
+    const s = keptPlaces(KEPT);
     delete s.arcade.people.pip.helperDefaultV2;
     // A known game with old-style opened worlds is rewritten; the kept game is already current and stays.
     s.arcade.people.pip.games['reef-builder'] = progress(fiftyOneStars(), { openWorlds: ['w1', 'w2', 'w3', 'learn'] });
@@ -265,11 +272,11 @@ describe('the six places', () => {
     expect(validArcade(migrated)).toBe(true);
     const raw = json(s), save = await launch(raw);
     expect(arcadeLearner(save.arcade, 'pip').games[KEPT as never]).toEqual(kite);
-    expect(keptEntries(written()).progress).toEqual(keptEntries(raw).progress);
+    expect(keptEntries(written(), KEPT).progress).toEqual(keptEntries(raw, KEPT).progress);
   });
 
   it('a well-formed unknown recent mark loads and stays, in the arcade and in each profile', async () => {
-    const s = keptPlaces();
+    const s = keptPlaces(KEPT);
     // An envelope-1 save keeps the arcade's own recent mark.
     const old = { version: 1, settings: { sound: true, help: true }, sessions: {}, recent: null, arcade: { ...s.arcade, people: { family: s.arcade.people.family }, recent: 'unknown' } };
     expect(parseSave(json(old)).arcade!.recent).toBe('unknown');
@@ -298,27 +305,27 @@ describe('favourites', () => {
 });
 
 describe('refusals keep the original bytes', () => {
-  const variant = (change: (s: RawSave) => void) => { const s = keptPlaces(); change(s); return json(s); };
-  /** A kept entry with a bad shape, one per place. */
-  const BAD: Record<string, (s: RawSave) => void> = {
-    'progress: a negative best': s => { s.arcade.people.nova.games[KEPT].best = -1; },
-    'progress: a field no game has': s => { s.arcade.people.nova.games[KEPT].kite = 1; },
-    'opened worlds that the stars do not give': s => { s.arcade.people.pip.games[KEPT].openWorlds = ['w1']; },
+  const variant = (change: (s: RawSave) => void, id: string = KEPT) => { const s = keptPlaces(id); change(s); return json(s); };
+  /** A kept entry with a bad shape, one per place, for the kept game `id`. */
+  const BAD: Record<string, (s: RawSave, id: string) => void> = {
+    'progress: a negative best': (s, id) => { s.arcade.people.nova.games[id].best = -1; },
+    'progress: a field no game has': (s, id) => { s.arcade.people.nova.games[id].kite = 1; },
+    'opened worlds that the stars do not give': (s, id) => { s.arcade.people.pip.games[id].openWorlds = ['w1']; },
     'scores: a negative score': s => { s.arcade.scores[0].score = -5; },
     'scores: a name with spaces around it': s => { s.arcade.scores[0].name = ' Ana '; },
-    'scores: the same name twice in one game': s => { s.arcade.scores.push({ game: KEPT, name: 'Bo', score: 1 }); },
+    'scores: the same name twice in one game': (s, id) => { s.arcade.scores.push({ game: id, name: 'Bo', score: 1 }); },
     'the arcade recent mark: not a name': s => { s.arcade.recent = 42; },
     'a profile recent game: not a name': s => { s.profiles.people.pip.recentArcade = ['sea-kite']; },
     'the unassigned recent game: not a name': s => { s.profiles.unassigned.preferences.recentArcade = 7; },
-    'favourites: the kept id twice': s => { s.profiles.people.pip.favoriteGames = ['memory', KEPT, KEPT]; },
-    'the unassigned favourites: not a list': s => { s.profiles.unassigned.preferences.favoriteGames = KEPT; },
-    'milestones: a level no game has': s => { s.personalization.people.nova.milestones.push(`arcade:${KEPT}:w9-1`); },
-    'milestones: an extra part': s => { s.personalization.people.nova.milestones.push(`arcade:${KEPT}:w1-3:x`); },
+    'favourites: the kept id twice': (s, id) => { s.profiles.people.pip.favoriteGames = ['memory', id, id]; },
+    'the unassigned favourites: not a list': (s, id) => { s.profiles.unassigned.preferences.favoriteGames = id; },
+    'milestones: a level no game has': (s, id) => { s.personalization.people.nova.milestones.push(`arcade:${id}:w9-1`); },
+    'milestones: an extra part': (s, id) => { s.personalization.people.nova.milestones.push(`arcade:${id}:w1-3:x`); },
     'chest: a level without stars': s => { s.arcade.people.nova.chest.level = 'w1-3'; },
     'chest: a game with no progress': s => { s.arcade.people.pip.chest.game = 'kite-two'; },
     'chest: a round not in the rounds': s => { s.arcade.people.pip.chest.round = 'never-played'; },
   };
-  for (const [name, change] of Object.entries(BAD)) it(name, async () => { await refused(variant(change)); });
+  for (const id of KEPT_GAMES) for (const [name, change] of Object.entries(BAD)) it(`${name} (${id})`, async () => { await refused(variant(s => change(s, id), id)); });
 
   it('a kept id that is not well formed: over 32 characters, or with capitals, in each place', async () => {
     for (const id of ['k'.repeat(33), 'Sea-Kite']) {
@@ -342,8 +349,10 @@ describe('refusals keep the original bytes', () => {
     // A known game may still have them there (that build wrote them); a kept game never was.
     expect(parseSave(legacy('reef-builder')).arcade!.people.pip.games['reef-builder']!.openWorlds).toEqual(['w1', 'w2', 'w3', 'w4', 'learn']);
     expect(validArcade(JSON.parse(legacy('reef-builder')).arcade)).toBe(true);
-    expect(validArcade(JSON.parse(legacy(KEPT)).arcade)).toBe(false);
-    await refused(legacy(KEPT));
+    for (const id of KEPT_GAMES) {
+      expect(validArcade(JSON.parse(legacy(id)).arcade), id).toBe(false);
+      await refused(legacy(id));
+    }
   });
 
   const many = (n: number, prefix = 'kite') => Array.from({ length: n }, (_, i) => `${prefix}-${i + 1}`);
@@ -404,9 +413,11 @@ describe('badges', () => {
   const arcadeBadges = (save: Save) => badgesFor(shownMilestones(personFor(save).milestones, arcadeLearner(save.arcade, save.learning?.active ?? 'family').games)).filter(id => id.startsWith('arcade-'));
 
   it('a kept game\'s milestones count toward no badge', () => {
-    expect(validMilestone(`arcade:${KEPT}:w6-1`)).toBe(true);
-    expect(badgesFor(Array.from({ length: 8 }, (_, i) => `arcade:${KEPT}:w1-${i + 1}`))).toEqual([]);
-    expect(badgesFor([`arcade:${KEPT}:learn-1`, `arcade:${KEPT}:w6-1`])).toEqual([]);
+    for (const id of KEPT_GAMES) {
+      expect(validMilestone(`arcade:${id}:w6-1`), id).toBe(true);
+      expect(badgesFor(Array.from({ length: 8 }, (_, i) => `arcade:${id}:w1-${i + 1}`)), id).toEqual([]);
+      expect(badgesFor([`arcade:${id}:learn-1`, `arcade:${id}:w6-1`]), id).toEqual([]);
+    }
     expect(badgesFor(['arcade:reef-builder:w6-1'])).toEqual(['arcade-1', 'arcade-4']);
   });
 

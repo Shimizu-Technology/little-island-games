@@ -68,6 +68,25 @@ describe('QA-25 reproducible scope and execution ledger', () => {
     mkdirSync(dirname(path), { recursive: true }); writeFileSync(path,JSON.stringify({ id:'new-game' }));
     expect(() => validateMatrix(buildMatrix(root),scope,discoverInventory(root),index)).toThrow(/missing game/);
   }));
+  it('plans no switched-off arcade game, and still builds with an empty off list', () => fixture(root => {
+    const types = join(root,'src/arcade/types.ts'), source = readFileSync(types,'utf8');
+    const all = JSON.parse(/export const arcadeIds = (\[[^\]]*\])/.exec(source)![1]) as string[];
+    const off = /export const arcadeOffIds = (\[[^\]]*\])/.exec(source)![1];
+    for (const id of JSON.parse(off) as string[]) { expect(inventory.arcade).not.toContain(id); expect(inventory.games).not.toContain(id); }
+    expect(inventory.arcade).toHaveLength(9);
+    // Every game switched on: the reader allows the empty list, and a game with no scope row then fails closed,
+    // so growing the scope stays each game's own integration step.
+    writeFileSync(types, source.replace(`export const arcadeOffIds = ${off}`, 'export const arcadeOffIds = []'));
+    const on = discoverInventory(root);
+    expect(on.arcade).toEqual(all);
+    expect(() => buildMatrix(root, scope, on)).not.toThrow();
+    expect(() => validateMatrix(buildMatrix(root, scope, on), scope, on, index)).toThrow(/missing game/);
+    // The empty list is allowed for the off list only.
+    writeFileSync(types, source.replace(/export const arcadeIds = \[[^\]]*\]/, 'export const arcadeIds = []'));
+    expect(() => discoverInventory(root)).toThrow(/Missing registry src\/arcade\/types.ts:arcadeIds/);
+    writeFileSync(types, source.replace(/export const arcadeOffIds[^;]*;/, ''));
+    expect(() => discoverInventory(root)).toThrow(/Missing registry src\/arcade\/types.ts:arcadeOffIds/);
+  }));
   it('derives partial mechanic availability and rejects drift for every row group', () => {
     expect(matrix.rows.find(r => r.id === 'M01')?.availability).toBe('partial');
     expect(matrix.rows.find(r => r.id === 'M01')?.registeredGames).toBe(6);

@@ -1,4 +1,4 @@
-import { arcadeIds, worldRank, type ArcadeGame, type ArcadeId, type ArcadeLevel, type ArcadeWorld } from "./types";
+import { playableArcade, worldRank, type ArcadeGame, type ArcadeId, type ArcadeLevel, type ArcadeWorld } from "./types";
 import { arcadeGames } from "./registry";
 import { gameProgress, levelOpen, outfitNames, stickerIds, type ArcadeLearner, type ArcadeSave, type OutfitId } from "./progress";
 import { KITES } from "./games/lagoon-run/kites";
@@ -10,7 +10,8 @@ import { BEACH_3D } from "./games/beach-ball/play/choose";
 import { PADDLE_DESIGNS } from "./games/beach-ball/three/paddleLook";
 /** No historical best is reclassified as a level-only or free-play-only score. */
 export const bestLabel = "Best across all modes";
-export const returnLabel = (id: string) => arcadeIds.includes(id as ArcadeId) ? "Back to" : "Continue";
+/** "Back to" names only a playable game; a switched-off one is no game to go back to. */
+export const returnLabel = (id: string) => playableArcade(id) ? "Back to" : "Continue";
 export const freePlayBest = (save: ArcadeSave | undefined, game: ArcadeId) => Math.max(0, ...(save?.scores ?? []).filter(s => s.game === game).map(s => s.score));
 export const stickerSections = (person: ArcadeLearner) => [
   { name: "Collected · latest first", stickers: [...person.stickers].reverse() },

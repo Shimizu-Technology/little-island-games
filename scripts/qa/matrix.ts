@@ -60,8 +60,8 @@ function declaredMechanics(root: string): string[] {
   }
   return found;
 }
-/** Read actual exported arrays, not a second hand-maintained list or a UI mock. */
-function literalIds(root: string, file: string, variable: string): string[] {
+/** Read actual exported arrays, not a second hand-maintained list or a UI mock. Only `allowEmpty` lists may be empty. */
+function literalIds(root: string, file: string, variable: string, allowEmpty = false): string[] {
   const ast = ts.createSourceFile(file, readFileSync(resolve(root, file), 'utf8'), ts.ScriptTarget.Latest, true);
   let values: string[] | undefined;
   function visit(node: ts.Node) {
@@ -74,7 +74,7 @@ function literalIds(root: string, file: string, variable: string): string[] {
     ts.forEachChild(node, visit);
   }
   visit(ast);
-  if (!values?.length) throw new Error(`Missing registry ${file}:${variable}`);
+  if (!values || (!values.length && !allowEmpty)) throw new Error(`Missing registry ${file}:${variable}`);
   return values;
 }
 export function discoverInventory(root = process.cwd(), scope = readScope(root)): Inventory {
@@ -103,10 +103,13 @@ export function discoverInventory(root = process.cwd(), scope = readScope(root))
   visit(coveAst);
   if (!cove?.length) throw new Error('Missing Cove family metadata.');
   const hall = literalIds(root, 'src/games/index.ts', 'gameIds'), boards = literalIds(root, 'src/board/index.ts', 'boardIds');
-  const arcade = literalIds(root, 'src/arcade/types.ts', 'arcadeIds'), activities = literalIds(root, 'src/state/activities.ts', 'activityIds');
+  // A switched-off arcade game is known to the build but listed nowhere, so it is no game to test until it is turned on.
+  // The off list is the one registry that may be empty: it is empty once every game is on.
+  const arcadeOff = literalIds(root, 'src/arcade/types.ts', 'arcadeOffIds', true);
+  const arcade = literalIds(root, 'src/arcade/types.ts', 'arcadeIds').filter(id => !arcadeOff.includes(id)), activities = literalIds(root, 'src/state/activities.ts', 'activityIds');
   const games = [...new Set([...school,
     ...literalIds(root, 'src/games/index.ts', 'gameIds'), ...literalIds(root, 'src/board/index.ts', 'boardIds'),
-    ...literalIds(root, 'src/arcade/types.ts', 'arcadeIds'), ...literalIds(root, 'src/state/activities.ts', 'activityIds'),
+    ...arcade, ...literalIds(root, 'src/state/activities.ts', 'activityIds'),
     ...challenge.map(id => scope.registrationAliases[id] ?? id), ...packed.map(([game]) => scope.registrationAliases[game] ?? game),
   ])];
   return { games, challenge, cove, banks, mechanics: [...new Set([...guardedMechanics, ...declaredMechanics(root)])], school, hall, boards, arcade, activities };

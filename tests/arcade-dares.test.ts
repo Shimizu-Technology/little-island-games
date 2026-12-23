@@ -5,7 +5,7 @@ import { arcadeDare, arcadeDareBank, arcadeDareCatalog, arcadeDares, dareMet, da
 import { applyArcadeAction, dareMarked } from "../src/arcade/saveAction";
 import { arcadeLearner, arcadeTransition, emptyArcade, gameProgress, reefSessionHelped, validReefSession, withReefHelp, type ArcadeAction } from "../src/arcade/progress";
 import { validTerminalResult } from "../src/arcade/terminal";
-import { arcadeIds, validLevelId, type ArcadeId, type LevelId } from "../src/arcade/types";
+import { arcadeIds, playableArcadeIds, validLevelId, type ArcadeId, type LevelId } from "../src/arcade/types";
 import { createReef, reefLevel, reefResult, reefTransition } from "../src/arcade/games/reef-builder/engine";
 import * as song from "../src/arcade/games/shell-song/engine";
 import { createParade, paradeStep } from "../src/arcade/games/rail-parade/parade/engine";
@@ -27,14 +27,15 @@ const bankState = (s: Save, owner: string, bank: number) => progressFor(s, owner
 
 describe("AR-10 Arcade dares: registry", () => {
   it("puts dares on all nine games, with unique append-only slots", () => {
-    expect(new Set(arcadeDares.map(d => d.game))).toEqual(new Set(arcadeIds));
+    expect(new Set(arcadeDares.map(d => d.game))).toEqual(new Set(playableArcadeIds));
     expect(new Set(arcadeDares.map(d => d.slot)).size).toBe(arcadeDares.length);
     for (const d of arcadeDares) {
       expect(d.slot).toBeGreaterThanOrEqual(4000); expect(d.slot).toBeLessThan(4072);
       expect(validLevelId(d.level) && !d.level.startsWith("learn-")).toBe(true);
       expect(d.title.length).toBeLessThanOrEqual(24); expect(d.detail.length).toBeLessThanOrEqual(80);
     }
-    expect(Object.values(arcadeDareBank)).toEqual([500, 501, 502, 503, 504, 505, 506, 507, 508]);
+    // One bank per id by its place, a switched-off game with no dares included.
+    expect(Object.values(arcadeDareBank)).toEqual([500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510]);
   });
   it("registers every dare in the frozen save manifest as an allowed-help pick-up mark", () => {
     const frozen = JSON.parse(readFileSync("src/state/save-catalog.json", "utf8"));
@@ -77,7 +78,7 @@ describe("AR-10 Arcade dares: witnesses", () => {
   }, 120000);
   it("runs every game's pilot in the Helper mode it is asked for", () => {
     // Review finding 5: Reef, Cargo and Song pilots used to drop the Helper argument.
-    for (const game of arcadeIds) {
+    for (const game of playableArcadeIds) {
       const level = arcadeDares.find(d => d.game === game)!.level;
       for (const helper of [false, true]) expect(pilotRun(game, level, undefined, helper).helper, `${game} helper=${helper}`).toBe(helper);
     }
