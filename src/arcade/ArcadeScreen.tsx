@@ -9,7 +9,7 @@ import { theme } from '../ui/theme';
 import { useNunitoLoaded } from '../ui/fonts';
 import { Companion } from "../islander/Companion";
 import { LearnerChip } from "../personalization/LearnerChip";
-import { bestLabel, closetTitle, freePlayBest, nextStarGoal } from "./presentation";
+import { bestLabel, closetTitle, freePlayBest, nextStarGoal, shownWorlds } from "./presentation";
 import { ShellMedal } from "./games/fruit-bat-flight/Art";
 import { useIslandAtmosphere, atmosphereFlightPalette } from "../atmosphere/useIslandAtmosphere";
 import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
@@ -48,9 +48,16 @@ import { acknowledgeArcadeBreak, arcadeBreakDue, markArcadePlaying } from "./bre
 import { useArcadeForeground } from "./loop";
 import { arcadeShelfGames } from "./registry";
 import { arcadePlays, type ArcadeHeaderMode, type ArcadeFixedResult } from "./plays";
+import * as playTable from "./plays";
 import { playSurfaceIn } from "./playSurface";
 import { arcadeLearner, gameProgress, levelOpen, endlessOpen, reefSessionHelped, withReefHelp, type ChestOffer } from "./progress";
-import { allLevelIds, type ArcadeGame, type ArcadeLevel, type ArcadeResult, type LevelId, starCount } from "./types";
+import { type ArcadeGame, type ArcadeLevel, type ArcadeResult, type LevelId, starCount } from "./types";
+
+/**
+ * A game's own level list for its shelf card, or nothing where the shelf is drawn without the play table (a lobby
+ * drawn on its own, as the lobby tests do, has no table to read: the card then counts every world the game has).
+ */
+const listedLevels = (id: ArcadeGame["id"]) => ("arcadePlays" in playTable ? playTable.arcadePlays : undefined)?.[id]?.levels;
 
 const lobbyPaper = "#FFFDF7";
 const lobbyBorder = "#E4D5BF";
@@ -132,7 +139,9 @@ export function ArcadeLobby({ nunitoLoaded = false }: { nunitoLoaded?: boolean }
             const favorite = (store.save.favoriteGames ?? []).includes(game.id);
             const { stars } = gameProgress(person, game.id);
             const starredLevels = Object.keys(stars);
-            const explored = game.worlds.filter(world => starredLevels.some(level => level.startsWith(`${world.id}-`))).length;
+            // The card counts the worlds the game's map shows; with no level list to read, every world the game has.
+            const levels = listedLevels(game.id), worlds = levels ? shownWorlds(game, levels) : game.worlds;
+            const explored = worlds.filter(world => starredLevels.some(level => level.startsWith(`${world.id}-`))).length;
             const earned = starCount(stars);
             return <View key={game.id} style={lobbyCard}>
               <PressableScale accessibilityRole="button" accessibilityLabel={`Play ${game.name}, open level map`}
@@ -144,7 +153,7 @@ export function ArcadeLobby({ nunitoLoaded = false }: { nunitoLoaded?: boolean }
                   <Copy style={{ color: lobbyInk }}>{game.tagline}</Copy>
                   <Copy style={{ alignSelf: "flex-start", maxWidth: "100%", backgroundColor: "#F6EDDC", borderRadius: 14,
                     paddingHorizontal: 10, paddingVertical: 5, color: lobbyInk, fontSize: 14, lineHeight: 19, fontWeight: "700" }}>
-                    {`${earned} ${earned === 1 ? "star" : "stars"} · ${explored}/${game.worlds.length} worlds explored`}
+                    {`${earned} ${earned === 1 ? "star" : "stars"} · ${explored}/${worlds.length} worlds explored`}
                   </Copy>
                   <Copy style={{ fontSize: 17, color: game.color, fontWeight: "800" }}>Let’s play →</Copy>
                 </View>
@@ -244,9 +253,10 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, person.helper]);
   useEffect(() => { arcade({ type: "visit", game: game.id }, expected); }, [arcade, expected, game.id]);
-  // A game may hold the phone upright while its screen is open; closing the screen gives back the app's own rotation.
-  const lockUpright = play.lockUpright;
-  useEffect(() => lockUpright?.(), [lockUpright]);
+  // A game may hold the phone upright or sideways while its screen is open (never both: an entry asks for one hold);
+  // closing the screen gives back the app's own rotation.
+  const hold = play.lockUpright ?? play.lockSideways;
+  useEffect(() => hold?.(), [hold]);
   // A game's own per-visit state (Crab Crossing's frame meter) starts again on the level map and when the screen goes.
   const onMap = play.onMap;
   useEffect(() => { if (!level) onMap?.(); }, [level, onMap]);
@@ -356,7 +366,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // eslint-disable-next-line react-hooks/set-state-in-effect -- The save writes the store as the app leaves the screen; state changes only to show a failed save or the two-player tally.
   useEffect(() => { if (playing && !foreground) saveFixed(); }, [playing, foreground, ended, saveFixed]);
   const isLearning = !!level && level !== "endless" && level.world === "learn", levels = play.levels;
-  const nextId = level && level !== "endless" ? allLevelIds[allLevelIds.indexOf(level.id) + 1] : undefined;
+  // The next level comes from the game's own list, so a game that ships World 1 first offers none after W1-8.
+  const nextId = level && level !== "endless" ? levels[levels.findIndex(l => l.id === level.id) + 1]?.id : undefined;
   const nextOpen = nextId && levelOpen(p, nextId);
   const goal = level ? play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]) : "";
   const onTeachPlay = () => { if (lastIdentity.current !== identity) return; arcade({ type: "coached", game: game.id }, expected); const andStart = startAfterTeach.current; startAfterTeach.current = false; if (andStart) start(); else setSheet(null); };
@@ -377,6 +388,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const headerMode = playing && level ? play.headerMode?.(level, { width, height, players: together ? 2 : 1, fontScale, topInset: insets.top }) : undefined;
   const overlaid = headerMode === "overlay", headerTextMax = 2;
   const flightChrome = playing && game.id === "fruit-bat-flight";
+  // A board that draws its own weather (the game's `ownWeather`) gets no shared 2D weather layer over it; Fruit Bat never has it.
+  const ownWeather = flightChrome || (!!level && !!play.ownWeather?.(level));
   const lagoonGame = game.id === "lagoon-run", lagoonChrome = playing && lagoonGame;
   // An edge-to-edge round (the game's `edgeToEdge`) reaches out past the safe areas, as Lagoon Run's route does.
   const edgeToEdge = playing && !!level && !!play.edgeToEdge?.(level), edgeChrome = lagoonChrome || edgeToEdge;
@@ -624,7 +637,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     {playing ? <View ref={arenaRef} testID="arcade-arena" {...web && { tabIndex: -1 as const }} style={[{ flex: 1, minHeight: 0, overflow: "hidden" }, web && { outlineWidth: 0 }]} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setArena(previous => previous.width === width && previous.height === height ? previous : { width, height });
-    }}><SaveStatus/>{board}{!flightChrome && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <ScrollView ref={scroll} contentContainerStyle={{ flexGrow: 1, width: "100%", paddingTop: 10, paddingBottom: 24, gap: 12 }}>
+    }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <ScrollView ref={scroll} contentContainerStyle={{ flexGrow: 1, width: "100%", paddingTop: 10, paddingBottom: 24, gap: 12 }}>
       <SaveStatus/>
       {!level ? <>
         {person.session?.game === game.id && (
