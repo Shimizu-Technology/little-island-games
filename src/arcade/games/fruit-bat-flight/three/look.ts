@@ -82,10 +82,59 @@ export type FlightScenery = {
   readonly decor: FlightDecor | null;
 };
 
+/**
+ * One Home sky's light and depth in the raised look (spec amendment 2, "The look"): a warm key light, a rim
+ * light from behind, a hemisphere fill, haze between the distance layers, light shafts and the glow behind
+ * golden fruit. The key, fill and ambient keep trees, fruit and the rider at least as well lit as today
+ * (tests/flight-raised-forest.test.ts).
+ */
+export type RaisedSkyLook = {
+  readonly key: string;
+  readonly keyIntensity: number;
+  readonly rim: string;
+  readonly rimIntensity: number;
+  readonly hemiSky: string;
+  readonly hemiGround: string;
+  readonly hemiIntensity: number;
+  readonly ambientIntensity: number;
+  /** Haze colour, and its strength at the foot of the far, middle and near veil (0..1). */
+  readonly haze: string;
+  readonly hazeStrength: readonly [number, number, number];
+  /** Light shafts through the canopy: tint and strength (0 draws none). */
+  readonly shaft: string;
+  readonly shaftStrength: number;
+  /** The soft glow behind each golden fruit: tint and strength. */
+  readonly fruitGlow: string;
+  readonly fruitGlowStrength: number;
+};
+
+/**
+ * A world's raised look (A2), drawn only when the flight asks for it (`FlightWorldOptions.raised`). A world
+ * without one is drawn as today, so Worlds 2 to 6 take the look on by adding their own palette here (#465).
+ */
+export type RaisedForestLook = {
+  /** Canopy clumps above the cloud layer: deep, mid and lit leaf tones, and the short vines they trail. */
+  readonly canopy: readonly [string, string, string];
+  readonly vine: string;
+  /** Undergrowth in front of the leaf floor, below the leaf line: a row of bushes (deep, mid, lit) and ferns nearer still (lit, deep). */
+  readonly bush: readonly [string, string, string];
+  readonly fern: readonly [string, string];
+  /** Leafy fringe round each opening: lit, mid and deep leaves, and its small flowers. */
+  readonly fringe: readonly [string, string, string];
+  readonly fringeFlower: string;
+  readonly fringeFlowerCore: string;
+  /** Fuller trunks: the climbing vine's leaves (lit, shaded) and extra moss. */
+  readonly trunkVine: readonly [string, string];
+  readonly trunkMoss: string;
+  readonly skies: Record<Atmosphere['timeOfDay'], RaisedSkyLook>;
+};
+
 export type FlightWorldLook = {
   readonly id: WorldId;
   readonly name: string;
   readonly scenery: FlightScenery;
+  /** The raised look (A2), or absent for a world still drawn as today. */
+  readonly raised?: RaisedForestLook;
   /** Playfield trunks: five strand tones, the proud strand, aerial roots, knots, moss and fern. */
   readonly bark: readonly [string, string, string, string, string];
   readonly barkProud: string;
@@ -132,6 +181,73 @@ export const NUNU_FOREST_SCENERY: FlightScenery = {
 };
 
 /**
+ * Sunset Forest's raised look (A2): a warm low sun from the side with less flat fill than today (more
+ * shading), a golden rim, green-gold haze by day, rose haze at sunset and a cool moonlit rim at night with no
+ * shafts.
+ */
+export const SUNSET_FOREST_RAISED: RaisedForestLook = {
+  canopy: ['#2F7F45', '#4FA552', '#7CCB5E'],
+  vine: '#5DA94A',
+  bush: ['#2B6E41', '#3F8F4B', '#5FAE55'],
+  fern: ['#7CCB5E', '#3E8F47'],
+  fringe: ['#9BE070', '#6CC458', '#3E9442'],
+  fringeFlower: '#FF7F8C',
+  fringeFlowerCore: '#FFE27A',
+  trunkVine: ['#7FD05E', '#4E9F47'],
+  trunkMoss: '#5FA84A',
+  skies: {
+    day: {
+      key: '#FFE2B0',
+      keyIntensity: 2.9,
+      rim: '#FFD38A',
+      rimIntensity: 1.6,
+      hemiSky: '#E4F4FF',
+      hemiGround: '#A8895E',
+      hemiIntensity: 1.05,
+      ambientIntensity: 0.1,
+      haze: '#E6F2DC',
+      hazeStrength: [0.5, 0.36, 0.16],
+      shaft: '#FFF0C8',
+      shaftStrength: 0.3,
+      fruitGlow: '#FFE68A',
+      fruitGlowStrength: 0.85,
+    },
+    sunset: {
+      key: '#FFC27A',
+      keyIntensity: 3.2,
+      rim: '#FF9F7A',
+      rimIntensity: 1.7,
+      hemiSky: '#FFE2CC',
+      hemiGround: '#A87262',
+      hemiIntensity: 1.0,
+      ambientIntensity: 0.1,
+      haze: '#F3B08E',
+      hazeStrength: [0.5, 0.34, 0.14],
+      shaft: '#FFD9A8',
+      shaftStrength: 0.32,
+      fruitGlow: '#FFD877',
+      fruitGlowStrength: 0.85,
+    },
+    night: {
+      key: '#DDEAFF',
+      keyIntensity: 2.4,
+      rim: '#9FC0FF',
+      rimIntensity: 1.2,
+      hemiSky: '#B8D4F8',
+      hemiGround: '#5F6E88',
+      hemiIntensity: 1.2,
+      ambientIntensity: 0.22,
+      haze: '#4B6690',
+      hazeStrength: [0.45, 0.3, 0.1],
+      shaft: '#CFE0FF',
+      shaftStrength: 0,
+      fruitGlow: '#FFE08A',
+      fruitGlowStrength: 0.85,
+    },
+  },
+};
+
+/**
  * Sunset Forest (`w1`): a nunu forest at golden hour on Guam, adapting to every Home sky
  * while trees, fruit and the Islander stay easy to see.
  */
@@ -139,6 +255,7 @@ export const SUNSET_FOREST_LOOK: FlightWorldLook = {
   id: 'w1',
   name: 'Sunset Forest',
   scenery: NUNU_FOREST_SCENERY,
+  raised: SUNSET_FOREST_RAISED,
   bark: ['#B98A5E', '#8F6642', '#A5774E', '#7C5638', '#9A6E48'],
   barkProud: '#C49468',
   barkRoot: '#D9AE7E',
