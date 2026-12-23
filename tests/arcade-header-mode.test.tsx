@@ -74,19 +74,10 @@ vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMet
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 // Palm Patrol has only its 3D game (PP1.17): its rows are the 3D grove's headers, as program/4.0 drew them with
 // every world on.
-// Beach Ball's switch ships with every world, Counting Coast and Free Play on for the gate build (BB1.24). It is emptied the same way
-// before the game list loads, and its modes go back at the end; its 3D header and words are held by tests/beach-play-switch.test.ts.
-const beachPrior = vi.hoisted(() => ({ worlds: [] as string[] }));
-vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
-  const served = actual.BEACH_3D as Set<string>;
-  beachPrior.worlds = [...served]; served.clear();
-  return actual;
-});
+// Beach Ball has only its 3D game (BB1.25): its rows are the 3D beach's headers, as program/4.0 drew them at d1ed535c
+// with every world on. Its header windows are held by tests/beach-play-entry.test.ts and tests/beach-ball-screen.test.tsx.
 // Canoe Cargo's 3D header is held by tests/cargo-play.test.ts.
 // Fruit Bat Flight's switch is emptied the same way (p1.17 ships World 1 and Endless on; tests/helpers/flight-switch.ts). Its 3D header is held
 // by tests/flight-play-header.test.tsx, tests/flight-controls-header.test.ts and tests/flight-checkpoint.test.tsx.
@@ -134,10 +125,6 @@ afterEach(async () => {
 });
 
 afterAll(restoreFlightSwitch);
-afterAll(async () => {
-  const beach = (await import('../src/arcade/games/beach-ball/play/choose')).BEACH_3D as Set<string>;
-  beach.clear(); for (const w of beachPrior.worlds) beach.add(w);
-});
 
 // A ref to a drawn element names its type and label, so a test can see where the screen reader was sent.
 const createNodeMock = (element: React.ReactElement<{ accessibilityLabel?: string; children?: unknown }>) => ({ type: String(element.type), label: element.props.accessibilityLabel ?? element.props.children, scrollTo() {} });

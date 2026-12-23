@@ -1,17 +1,21 @@
 /**
  * BB1.06 (issue #274): the child-like bot plays 40 whole matches of each setup by touch, against the
- * new pure 3D Beach Ball and against today's 2D one, and the five difficulty targets hold
+ * pure 3D Beach Ball, and the five difficulty targets hold
  * (spec-beach-ball: "Child-like test bot definition & required build-test targets" and Testing
  * Decisions item 7). The product owner's decision on the issue set its 0.70 s looks and 240 s
  * timeout. tests/beach-play-child-broken.test.ts proves these same checks fail when broken.
  *
+ * Targets 1 and 3 compare with the 2D Beach Ball the 3D game replaced. That engine was retired in BB1.25, so
+ * the numbers the same bot measured on it, on the same 40 seeds, are kept in tests/fixtures/beach-2d-child-bot.json.
+ * They were measured on program/4.0 at d1ed535c, the last build with the 2D engine.
+ *
  * Run with CHILD_TABLE=1 to print the measured numbers.
  */
 import { describe, expect, it } from "vitest";
-import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
+import { readFileSync } from "node:fs";
 import { courtFor } from "../src/arcade/games/beach-ball/play/court";
 import type { LevelId } from "../src/arcade/types";
-import { AIM_FRAMES, DRAG_SPEED, FINAL_HOLD, FRAME, SEEDS, TIMEOUT_FRAMES, botSeed, childFrame, newChild, pickBall, play2D, play3D, series, straightAim, type Look, type Series } from "./helpers/beach-child-bot";
+import { AIM_FRAMES, DRAG_SPEED, FINAL_HOLD, FRAME, SEEDS, TIMEOUT_FRAMES, botSeed, childFrame, newChild, pickBall, play3D, series, straightAim, type Look, type Series } from "./helpers/beach-child-bot";
 import { bibiIsDeterministic, bibiTiresAndRests, everyTouchIsStill, gentleIsKind, gentleRallyStaysCalm, helperHelps, ladderClimbs, movingTouches, noHarderThanToday, zippyGivesChances, type Trio } from "./helpers/beach-child-checks";
 
 const STRENGTHS = ["gentle", "steady", "zippy"] as const;
@@ -30,7 +34,10 @@ function once(name: string, play: (seed: number) => ReturnType<typeof play3D>) {
 }
 const trio = (of: (k: 0 | 1 | 2) => Series): Trio => [of(0), of(1), of(2)];
 const now = (helper = false) => trio((k) => once(`3D w1-1 ${STRENGTHS[k]}, Helper ${helper ? "on" : "off"}`, (seed) => play3D(seed, { strength: STRENGTHS[k], helper })));
-const today = (helper = false) => trio((k) => once(`2D w1-1 ${STRENGTHS[k]}, Helper ${helper ? "on" : "off"}`, (seed) => play2D(seed, { strength: STRENGTHS[k], helper })));
+/** This is what the bot measured against the retired 2D Bibi on w1-1, Helper off, at each strength. */
+type Measured = Omit<Series, "runs">;
+const measured2D = JSON.parse(readFileSync("tests/fixtures/beach-2d-child-bot.json", "utf8")) as Record<string, Measured>;
+const today = (): Trio => trio((k) => ({ runs: [], ...measured2D[`${STRENGTHS[k]}, Helper off`] }));
 const zippyOn = (level: LevelId) => once(`3D ${level} zippy, Helper off`, (seed) => play3D(seed, { level, strength: "zippy" }));
 
 describe("the child-like bot", () => {
@@ -48,7 +55,7 @@ describe("the child-like bot", () => {
   it("goes only for a live ball coming toward it and not yet past its contact line", () => {
     expect(pickBall(look([ball(180, 300, 0, 240, 5), ball(180, 300, 0, -240), ball(180, 511.1, 0, 240)]))).toBeNull();
     expect(pickBall(look([ball(180, 511, 0, 240)]))).toEqual({ index: 0, eta: 0 });
-    // In the 2D engine the contact line is 513 u, so a ball at 512 u is still its to take.
+    // With the retired 2D engine's contact line of 513 u, a ball at 512 u is still its to take.
     expect(pickBall(look([ball(180, 512, 0, 240)]))).toBeNull();
     expect(pickBall(look([ball(180, 512, 0, 240)], { contactY: 513 }))!.index).toBe(0);
   });
@@ -87,9 +94,9 @@ describe("the child-like bot", () => {
 });
 
 describe("the five difficulty targets over the same 40 seeds", () => {
-  it("measures today's 2D Beach Ball on its own engine, whatever the shipped switch holds", () => {
-    // The gate build (BB1.24) ships every world, Counting Coast and Free Play in 3D. play2D drives today's engine directly, so the comparison is unchanged.
-    expect([...BEACH_3D]).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
+  it("compares with the retired 2D Beach Ball's numbers as the same bot measured them on its last build", () => {
+    expect(Object.keys(measured2D).sort()).toEqual(STRENGTHS.flatMap((s) => [`${s}, Helper off`, `${s}, Helper on`]).sort());
+    expect(today().map((r) => [r.wins, r.scored])).toEqual([[30, 181], [1, 27], [0, 19]]);
   });
 
   it("1: beats Gentle on w1-1 in at least 80% of matches, and more often than today's Gentle, with no timeout and no rally over 24", () => {
@@ -110,7 +117,6 @@ describe("the five difficulty targets over the same 40 seeds", () => {
 
   it("5: scores at least 40 points over 40 matches against Zippy on w1-1, w6-1 and w6-8, with no timeout", () => {
     for (const level of ["w1-1", "w6-1", "w6-8"] as const) expect(zippyGivesChances(level, level === "w1-1" ? now()[2] : zippyOn(level)), level).toEqual([]);
-    if (process.env.CHILD_TABLE) today(true);
   });
 });
 

@@ -6,8 +6,7 @@ import { createFlight, flightStep, flightTransition } from "../src/arcade/games/
 import { createRun, runStep, runTransition } from "../src/arcade/games/lagoon-run/engine";
 import { flightLevels, runLevels } from "../src/arcade/games/scrolling/content";
 import { flightFrame } from "../src/arcade/games/scrolling/commands";
-import { flightHud, runHud, beachHud } from "../src/arcade/publication";
-import { createBeach, beachLevels } from "../src/arcade/games/beach-ball/engine";
+import { flightHud, runHud } from "../src/arcade/publication";
 import { worldIds } from "../src/arcade/types";
 import { worldPalettes, nightPalettes, worldMotifs, worldIndex } from "../src/arcade/worlds";
 
@@ -69,8 +68,9 @@ describe("UI-owned mailbox", () => {
 });
 describe("compact changed HUD publication", () => {
   it("excludes simulation arrays, clocks, poses and RNG from ordinary play payloads", () => {
-    const f = createFlight(flightLevels[0], 2), r = createRun(runLevels[0], 2), b = createBeach(beachLevels[0], 2);
-    for (const [state, payload] of [[f, flightHud(f)], [r, runHud(r)], [b, beachHud(b)]] as const) {
+    // Beach Ball's 2D HUD payload was retired in BB1.25; the 3D beach's HUD is held by its own tests.
+    const f = createFlight(flightLevels[0], 2), r = createRun(runLevels[0], 2);
+    for (const [state, payload] of [[f, flightHud(f)], [r, runHud(r)]] as const) {
       for (const key of ["seed", "gates", "rows", "beetles", "husks", "balls", "effects", "time", "travel"]) expect(payload).not.toHaveProperty(key);
       expect(JSON.stringify(payload).length).toBeLessThan(JSON.stringify(state).length * .8);
     }

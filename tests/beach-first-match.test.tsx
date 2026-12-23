@@ -1,8 +1,6 @@
 /**
- * BB1.17 (issue #285) on the real screen, with World 1 and Free Play switched on, as the app shipped them at the
- * checkpoint (BB1.19): the Stage 2 checkpoint, where World 1 and Free Play play the 3D beach and Worlds 2 to 6 and
- * Counting Coast play today's 2D game. The app ships every world, Counting Coast and Free Play on for the gate build
- * (BB1.24), and World 1 plays the same either way; this file keeps the mixed set so a 2D level's "Show me" stays held.
+ * BB1.17 (issue #285) on the real screen. Every world, Counting Coast and Free Play play the 3D beach, the only
+ * Beach Ball since BB1.25.
  *
  * Journey 1, "First solo rally": a child on a profile that has never played Beach Ball opens it and plays W1-1. From
  * the open game, the fourth tap at most starts the first match, with no adult help. The path is the level, "Show me
@@ -11,9 +9,9 @@
  * drawn frames is no tap.
  *
  * On the same screen, a 3D level's "Show me" is the shared frame (PlayTeaching) around Beach Ball's own real-engine
- * lesson, solo or two-player as the card is, and a 2D level's is today's 2D Demo. The screen, the sheet, the lesson,
- * the board and the match are the app's own; only the GL surfaces, the 3D beach, the native touch surface and the 2D
- * game's pictures are stand-ins that record what they are given. All names here are made up.
+ * lesson, solo or two-player as the card is, on every world and Counting Coast. The screen, the sheet, the lesson, the
+ * board and the match are the app's own; only the GL surfaces, the 3D beach, the native touch surface and the map's
+ * backdrop are stand-ins that record what they are given. All names here are made up.
  */
 import React, { createContext, useEffect } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
@@ -32,13 +30,7 @@ const sound = vi.hoisted(() => ({ tones: [] as string[], said: [] as string[] })
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-// World 1 and Free Play are switched on, matching the set the app shipped for the checkpoint, held as this file's own copy.
-// The app ships all eight for the gate build (BB1.24), which "the switch" below checks.
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
-vi.mock('../src/arcade/games/beach-ball/play/choose', () => {
-  const BEACH_3D = new Set(['w1', 'endless']);
-  return { BEACH_3D, playsBeach3D: (level: 'endless' | { world: string }, set: ReadonlySet<string> = BEACH_3D) => set.has(level === 'endless' ? 'endless' : level.world) };
-});
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
   GLStage: (p: { testID?: string; onFrame: GLFrame; active: boolean }) => {
     gl.stages = [...gl.stages.filter((s) => s.testID !== p.testID), p];
@@ -164,10 +156,8 @@ vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
 vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
 vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
-// Today's 2D pictures, lesson and board, drawn by stand-ins that keep their props.
+// The level map's backdrop is a stand-in that draws nothing.
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: function Demo() { return null; }, actionInstruction: () => '' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: function BeachBoard() { return null; } }));
 
 const { ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');
 const { arcadeGames } = await import('../src/arcade/registry');
@@ -175,11 +165,8 @@ const { StoreProvider } = await import('../src/state/Store');
 const { emptySave } = await import('../src/state/validation');
 const { addLearner, selectLearner } = await import('../src/learn/learners');
 const { PlayTeaching } = await import('../src/arcade/PlayTeaching');
-const { Demo } = await import('../src/arcade/action/Teaching');
-const { BeachBoard } = await import('../src/arcade/action/Playfield');
 const { BeachLesson } = await import('../src/arcade/games/beach-ball/play/ShowMe');
 const { SOLO_LESSON, SOLO_PRESS } = await import('../src/arcade/games/beach-ball/play/lesson');
-const { BEACH_3D } = await import('../src/arcade/games/beach-ball/play/choose');
 const { coralIslander } = await import('../src/arcade/familyLearners');
 
 const beach = arcadeGames.find((g) => g.id === 'beach-ball')!;
@@ -234,7 +221,7 @@ async function showMe(id: string, tab?: string, together = false) {
   await settle(() => openSheet().length === 1);
   await wait(SHEET_MS);
   const sheet = openSheet()[0];
-  return { sheet, frames: sheet.findAllByType(PlayTeaching), demo: sheet.findAllByType(Demo), lesson: sheet.findAllByType(BeachLesson) };
+  return { sheet, frames: sheet.findAllByType(PlayTeaching), lesson: sheet.findAllByType(BeachLesson) };
 }
 
 beforeEach(() => {
@@ -251,14 +238,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe('the switch', () => {
-  it("is the checkpoint's own copy here (BB1.19), while the app ships every world, Counting Coast and Free Play (BB1.24)", async () => {
-    const actual = await vi.importActual<typeof import('../src/arcade/games/beach-ball/play/choose')>('../src/arcade/games/beach-ball/play/choose');
-    expect([...actual.BEACH_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
-    expect([...BEACH_3D]).toEqual(['w1', 'endless']);
-  });
-});
-
 describe('Journey 1: from opening Beach Ball on a fresh profile, the fourth tap at most starts the first match', () => {
   it("counts W1-1, Show me & play and I'm ready, and the match is running for the child's first drag", async () => {
     profile();
@@ -269,7 +248,6 @@ describe('Journey 1: from opening Beach Ball on a fresh profile, the fourth tap 
     const shown = await showMe('w1-1');
     taps += 2;
     expect(shown.lesson).toHaveLength(1);
-    expect(shown.demo).toHaveLength(0);
     expect(shown.lesson[0].props).toEqual({ together: false, countBy: 1, outfit: 'island', active: true });
     expect(byTestID('beach-lesson')).toHaveLength(1);
     expect(surfaces()).toEqual(['beach-lesson-gl']);
@@ -291,7 +269,6 @@ describe('Journey 1: from opening Beach Ball on a fresh profile, the fourth tap 
     await wait(SHEET_MS);
     expect(openSheet()).toHaveLength(0);
     expect(byTestID('beach-board')).toHaveLength(1);
-    expect(root!.root.findAllByType(BeachBoard)).toHaveLength(0);
     const opening = await draw('beach-gl', 3);
     const match = opening.at(-1)!;
     expect(match).toMatchObject({ level: 'w1-1', mode: 'solo', phase: 'play', hold: 'none', points: [0, 0] });
@@ -316,7 +293,7 @@ describe('Journey 1: from opening Beach Ball on a fresh profile, the fourth tap 
   });
 });
 
-describe("a mixed switch on the real screen: each level's Show me", () => {
+describe("each level's Show me on the real screen", () => {
   it("is PlayTeaching around the two-player lesson for a World 1 level with two players, both Islanders on the beach", async () => {
     profile();
     await open();
@@ -332,18 +309,20 @@ describe("a mixed switch on the real screen: each level's Show me", () => {
     expect(byTestID('beach-lesson-thumb-2')).toHaveLength(1);
   });
 
-  for (const [tab, id] of [['World 2', 'w2-1'], ['Discover', 'learn-1']]) it(`is today's 2D Demo, with today's props, for a level still on the 2D game (${id})`, async () => {
+  // Before BB1.25 these two levels showed the 2D game's own lesson and opened its board.
+  for (const [tab, id, countBy] of [['World 2', 'w2-1', 1], ['Discover', 'learn-1', 2]] as const) it(`is PlayTeaching around the 3D lesson, and opens the 3D board, on ${id}`, async () => {
     profile();
     await open();
     const shown = await showMe(id, tab);
-    expect(shown.lesson).toHaveLength(0);
-    expect(byTestID('beach-lesson')).toHaveLength(0);
-    expect(surfaces()).toEqual([]);
-    expect(shown.demo).toHaveLength(1);
-    expect(shown.demo[0].props).toEqual({ palm: false, learning: id.startsWith('learn') });
+    expect(shown.frames).toHaveLength(1);
+    expect(shown.lesson).toHaveLength(1);
+    expect(shown.lesson[0].props).toEqual({ together: false, countBy, outfit: 'island', active: true });
+    expect(byTestID('beach-lesson')).toHaveLength(1);
+    expect(surfaces()).toEqual(['beach-lesson-gl']);
     await press(button(/I’m ready · let’s play/, shown.sheet));
+    await settle(() => surfaces().includes('beach-gl'));
     await wait(SHEET_MS);
-    expect(byTestID('beach-board')).toHaveLength(0);
-    expect(root!.root.findAllByType(BeachBoard)).toHaveLength(1);
+    expect(byTestID('beach-board')).toHaveLength(1);
+    expect((await draw('beach-gl', 3)).at(-1)).toMatchObject({ level: id, mode: 'solo' });
   });
 });

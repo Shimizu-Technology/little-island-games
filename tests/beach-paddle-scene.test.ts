@@ -5,9 +5,8 @@
  */
 import type { Mesh } from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { BEACH_3D } from '../src/arcade/games/beach-ball/play/choose';
 import { beach3DBoard } from '../src/arcade/games/beach-ball/play/entry';
-import { beachLevel } from '../src/arcade/games/beach-ball/engine';
+import { beachLevel } from '../src/arcade/games/beach-ball/play/levels';
 import { createBeachPlay } from '../src/arcade/games/beach-ball/play/engine';
 import { beachScene, boardInsets } from '../src/arcade/games/beach-ball/play/scene';
 import { BEACH_ACTORS, BeachWorld, PADDLE_DESIGNS, paddleDesignFor, type BeachEffectKind, type PaddleDesignId } from '../src/arcade/games/beach-ball/three';
@@ -18,9 +17,6 @@ import { defaultLook, type IslanderLook } from '../src/islander/look';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
-const checkpoint = new Set(['w1', 'endless'] as const);
-// The gate build (BB1.24) ships every world, Counting Coast and Free Play on.
-const gate = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 const child: IslanderLook = { ...defaultLook, skinTone: 'cocoa', hairStyle: 'afro-puffs', outfit: 'overalls', hat: 'flower-crown' };
 const partner: IslanderLook = { ...defaultLook, hairStyle: 'bob' };
 const modes = ['solo', 'together'] as const;
@@ -29,11 +25,7 @@ const modes = ['solo', 'together'] as const;
 function boardDesign(outfit: PaddleDesignId, level: 'w1-1' | 'endless', mode: (typeof modes)[number]): PaddleDesignId {
   const props = { level: level === 'endless' ? level : beachLevel(level), seed: 7, helper: false, active: true, outfit, width: 390, height: 844, overlayTop: 48, scores: [],
     onResult: () => {}, family: { mode, strength: 'gentle', names: ['Wren Atoll', 'Juno Reef'] } } as unknown as ArcadeBoardProps;
-  expect(beach3DBoard(props, new Set()), 'an empty switch').toBeNull();
-  const board = beach3DBoard(props, checkpoint)!.props as { children: { props: { outfit: PaddleDesignId } } };
-  // The shipped switch, the gate build's, holds World 1 and Free Play too, so it hands the 3D board the same design.
-  const shipped = beach3DBoard(props)!.props as { children: { props: { outfit: PaddleDesignId } } };
-  expect(shipped.children.props.outfit, 'the shipped switch').toBe(board.children.props.outfit);
+  const board = beach3DBoard(props).props as { children: { props: { outfit: PaddleDesignId } } };
   return board.children.props.outfit;
 }
 const frameOf = (design: PaddleDesignId, level: 'w1-1' | 'endless', mode: (typeof modes)[number], helper = false) =>
@@ -50,8 +42,6 @@ function painted(world: BeachWorld, seat: 0 | 1): string {
 const paddleMesh = (world: BeachWorld, seat: 0 | 1) => (world as unknown as { paddles: { lit: Mesh }[] }).paddles[seat].lit.geometry;
 
 describe('the chosen paddle design in play', () => {
-  it('ships with the gate-build switch, every world, Counting Coast and Free Play', () => expect([...BEACH_3D]).toEqual(gate));
-
   it('gives Seat 0 each saved ID\'s own design, and Seat 1 plain driftwood, in World 1 and Free Play, solo and together', () => {
     for (const mode of modes) for (const level of ['w1-1', 'endless'] as const) {
       const bodies = new Set<unknown>();

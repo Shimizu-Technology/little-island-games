@@ -7,7 +7,6 @@
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { worldIds, type WorldId } from '../src/arcade/types';
 
 const runtime = vi.hoisted(() => ({ extra: {} as Record<string, unknown>, loads: [] as string[] }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
@@ -23,7 +22,6 @@ vi.mock('../src/arcade/games/beach-ball/play/FreePlay', async importOriginal => 
 vi.mock('../src/arcade/games/beach-ball/play/PauseFixture', async importOriginal => { runtime.loads.push('PauseFixture'); return await importOriginal(); });
 vi.mock('../src/arcade/games/beach-ball/play/ladder', async importOriginal => { runtime.loads.push('ladder'); return await importOriginal(); });
 
-const ALL = new Set<WorldId | 'endless'>([...worldIds, 'endless']);
 const props = {
   level: 'endless', seed: 4321, helper: false, active: true, outfit: 'sunhat', onResult: () => {}, onEnd: () => {}, onTone: () => {}, onSay: () => false, debug: false, onPause: () => {},
   width: 390, height: 763, overlayTop: 48, family: { mode: 'solo', strength: 'gentle', names: ['Wren Atoll', 'Bibi'] }, scores: [],
@@ -42,7 +40,7 @@ afterEach(async () => {
 /** A solo Free Play round with every world on, and its Pause sheet's extra part, from a fresh copy of the entry. */
 async function round() {
   const { beach3DBoard, BeachPauseExtra } = await import('../src/arcade/games/beach-ball/play/entry');
-  await act(async () => { tree = create(<>{beach3DBoard(props as never, ALL)}<BeachPauseExtra level="endless" on={ALL}/></>); });
+  await act(async () => { tree = create(<>{beach3DBoard(props as never)}<BeachPauseExtra level="endless"/></>); });
   const boards = () => tree!.root.findAll((n: ReactTestInstance) => (n.type as { name?: string } | null)?.name === 'BeachBoard3D');
   await vi.waitFor(async () => {
     await act(async () => { await new Promise(done => setTimeout(done, 10)); });

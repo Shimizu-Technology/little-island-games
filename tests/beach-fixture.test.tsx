@@ -16,7 +16,6 @@ import type { BeachSceneFrame } from '../src/arcade/games/beach-ball/three/frame
 import { drawnHosts, gapTo, HUD_VIEWS } from './helpers/beach-hud';
 import { RENDERED_REACH_U, rectsOverlap, type BeachFraming, type Rect } from '../src/arcade/games/beach-ball/play/framing';
 import type { BeachPlayState } from '../src/arcade/games/beach-ball/play/engine';
-import { worldIds, type WorldId } from '../src/arcade/types';
 
 const runtime = vi.hoisted(() => ({
   said: [] as string[],
@@ -67,7 +66,7 @@ const { BeachRun } = await import('../src/arcade/games/beach-ball/play/run');
 const { ringX } = await import('../src/arcade/games/beach-ball/play/court');
 const { courtOf, live } = await import('../src/arcade/games/beach-ball/play/state');
 const { validBeachPlay } = await import('../src/arcade/games/beach-ball/play/engine');
-const { beachLevel } = await import('../src/arcade/games/beach-ball/engine');
+const { beachLevel } = await import('../src/arcade/games/beach-ball/play/levels');
 // What the entry loads lazily, loaded once up front so every round mounts at once.
 await Promise.all([import('../src/arcade/games/beach-ball/play/FreePlay'), import('../src/arcade/games/beach-ball/play/PauseMeter'), import('../src/arcade/games/beach-ball/play/PauseFixture')]);
 const { testSummary } = await import('../src/arcade/games/beach-ball/play/FreePlay');
@@ -76,7 +75,6 @@ const { BeachBoard3D } = await import('../src/arcade/games/beach-ball/play/Board
 const { resetTip } = await import('../src/arcade/games/beach-ball/play/tip');
 
 const FRAME = 1 / 60;
-const ALL = new Set<WorldId | 'endless'>([...worldIds, 'endless']);
 const ORDER = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'];
 
 type Match = { onResult: ReturnType<typeof vi.fn>; onEnd: ReturnType<typeof vi.fn> };
@@ -93,14 +91,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-type Round = { level?: unknown; mode?: 'solo' | 'together'; on?: ReadonlySet<WorldId | 'endless'>; active?: boolean; match?: Match; size?: { width: number; height: number; overlayTop: number }; scores?: unknown[]; atmosphere?: unknown; onPause?: () => void };
+type Round = { level?: unknown; mode?: 'solo' | 'together'; active?: boolean; match?: Match; size?: { width: number; height: number; overlayTop: number }; scores?: unknown[]; atmosphere?: unknown; onPause?: () => void };
 /** The round as the arcade screen draws it, with the Pause sheet's extra part beside it. */
-function Screen({ level = 'endless', mode = 'solo', on = ALL, active = false, match: m = match(), size = { width: 390, height: 763, overlayTop: 48 }, scores = [], atmosphere, onPause = () => {} }: Round) {
+function Screen({ level = 'endless', mode = 'solo', active = false, match: m = match(), size = { width: 390, height: 763, overlayTop: 48 }, scores = [], atmosphere, onPause = () => {} }: Round) {
   const props = {
     level, seed: 4321, helper: false, active, outfit: 'sunhat', ...m, onTone: () => {}, onSay: () => false, debug: false, onPause, atmosphere,
     ...size, family: { mode, strength: 'zippy', names: ['Wren Atoll', mode === 'solo' ? 'Bibi •••' : 'Juno Reef'] }, scores,
   };
-  return <>{beach3DBoard(props as never, on)}<BeachPauseExtra level={level as never} on={on}/></>;
+  return <>{beach3DBoard(props as never)}<BeachPauseExtra level={level as never}/></>;
 }
 async function mount(r: Round = {}) {
   let tree: ReactTestRenderer | undefined;
@@ -142,9 +140,7 @@ describe('the control on the Pause sheet', () => {
     expect(fixtureOffer()).toBeNull();
   });
 
-  it('shows nothing for a 2D round', () => {
-    expect(BeachPauseExtra({ level: 'endless', on: new Set() })).toBeNull();
-    // The shipped gate-build switch (BB1.24) plays Free Play in 3D, so its Pause sheet has the tools.
+  it('gives Free Play its Pause-sheet tools', () => {
     expect(BeachPauseExtra({ level: 'endless' })).not.toBeNull();
   });
 });
