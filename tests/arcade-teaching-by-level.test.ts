@@ -72,7 +72,7 @@ function checkEveryGame() {
   const ids = playableArcadeIds.filter(id => !ownWords.includes(id));
   const helped = new Set<string>();
   const checked = ids.reduce((n, id) => n + checkGame(id, arcadePlays[id], helped), 0);
-  // Every playable game but Rail Parade, Palm Patrol, Canoe Cargo and Beach Ball: its own levels and Free Play, alone and together.
+  // This counts every playable game but Rail Parade, Palm Patrol, Canoe Cargo and Beach Ball, each with its own levels and Free Play, alone and together.
   expect(checked).toBe(lessonCount(ids, gameMarks));
   return helped;
 }
