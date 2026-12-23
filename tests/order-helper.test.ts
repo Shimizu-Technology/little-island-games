@@ -160,6 +160,9 @@ describe('Helper switched mid-round (design note section 1, test 3)', () => {
     expect(falling.fall).toBe(ISSUE.fall);
     s = orderStep(s, { type: 'helper', on: true }, 0);
     // The fruit in the air keeps its fall; the catch it meets is Helper's, 0.10 H on the tower.
+    // It lands on the tick a 0.32 H/s fall from its spawn reaches the catch line.
+    let lands = falling.at;
+    while (bottomAt(falling.from, falling.at, lands, ISSUE.fall) > catchLine(1)) lands++;
     let next: OrderFruit | undefined;
     while (s.outcomes.length < 2) {
       s = orderStep(s, { type: 'move', id: 1, x: falling.x - Math.sign(falling.x || 1) * 0.09 }, 0);
@@ -169,6 +172,7 @@ describe('Helper switched mid-round (design note section 1, test 3)', () => {
       next ??= s.fruit.find(f => f.n > falling.n);
     }
     expect(s.outcomes[1]).toBe(1);
+    expect(s.tick).toBe(lands);
     // The next drop falls at Helper's 0.26 H/s.
     while (!next) { s = orderStep(s, { type: 'tick' }, DT); next = s.fruit.find(f => f.n > falling.n); }
     expect(next.fall).toBe(ISSUE.helperFall);

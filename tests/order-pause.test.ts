@@ -44,7 +44,10 @@ describe('freezing', () => {
   it('resuming waits for a tap: only then the 3, 2, 1 count of 1.5 s runs, the round standing still, and the round carries on', () => {
     expect(tuning.COUNT_SECONDS).toBe(ISSUE.count);
     const before = midRound();
-    let s = send(before, { type: 'pause' }, { type: 'resume' }, { type: 'down', id: 2, x: 0.05 });
+    const waiting = send(before, { type: 'pause' }, { type: 'resume' });
+    expect(waiting.hold).toBe('tap');
+    expect(orderStep(waiting, { type: 'tick' }, ISSUE.count)).toBe(waiting);
+    let s = send(waiting, { type: 'down', id: 2, x: 0.05 });
     expect(s).toMatchObject({ hold: 'count', count: ISSUE.count * TPS });
     // The tap never steers.
     expect(s.tray).toEqual({ x: before.tray.x, finger: null, glide: false });
@@ -86,11 +89,14 @@ describe('freezing', () => {
       'in the last seconds': [{ frame: 5300 }, { frame: 5390, after: 1 }],
     };
     for (const cutName of ['frame', 'mixed', 'tick'] as const) for (const helper of [false, true]) {
-      const cuts = CUTS[cutName], never = play('w1-3', 11, misses, { cuts, helper });
+      const cuts = CUTS[cutName], never = play('w1-3', 11, misses, { cuts, helper, keep: 30 });
       expect(never.state.phase).toBe('end');
       for (const [when, at] of Object.entries(pauses)) {
-        const paused = play('w1-3', 11, misses, { cuts, helper, pauses: at });
+        const paused = play('w1-3', 11, misses, { cuts, helper, pauses: at, keep: 30 });
         expect(round(paused.state), `${cutName}, Helper ${helper}: paused ${when}`).toEqual(round(never.state));
+        // Not only the end: every half second of the round, the same state, the carried part of a tick included.
+        expect(paused.states.length, when).toBe(never.states.length);
+        paused.states.forEach((p, i) => expect(round(p), `${cutName}, Helper ${helper}: paused ${when}, frame ${i * 30}`).toEqual(round(never.states[i])));
         expect(paused.drops, when).toEqual(never.drops);
         expect(paused.paused, when).toBe(at!.length);
       }
