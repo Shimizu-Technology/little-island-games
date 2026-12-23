@@ -1,7 +1,8 @@
 /**
  * Saves that name an arcade game this build doesn't know (splash p1.04). They start from the 4.0.0 (21) test build's
  * own save (tests/fixtures/crossing-saves/test-4.0.0-21.json: learners family, nova and pip, nova active) and add
- * an invented game, `sea-kite`, in the shapes any arcade game's data has.
+ * an invented game, `sea-kite`, in the shapes any arcade game's data has. A switched-off game (splash p1.05) is kept
+ * exactly as an unknown one is, so `keptPlaces` takes any kept id.
  */
 import { readFileSync } from 'node:fs';
 import { badgesFor, grantsFor, shownMilestones } from '../../src/badges/engine';
@@ -24,25 +25,26 @@ export const fiftyOneStars = () => Object.fromEntries([...Array.from({ length: 8
 /**
  * The kept game in all six places: progress, Free Play scores (six rows, out of score order, one before today's
  * rows), the recent game of nova, pip and the unassigned profile, favourites (nova, pip, unassigned), badge
- * milestones and opened worlds, and a waiting sticker chest for nova and for pip.
+ * milestones and opened worlds, and a waiting sticker chest for nova and for pip. `id` is the kept game: `sea-kite`,
+ * or a game this build knows and has switched off.
  */
-export function keptPlaces(): RawSave {
+export function keptPlaces(id: string = KEPT): RawSave {
   const s = JSON.parse(crossingTestBuild());
   const people = s.arcade.people;
-  people.nova.games[KEPT] = progress({ 'w1-1': 3, 'w1-2': 2 }, { best: 120 });
-  people.nova.chest = { ...people.nova.chest, game: KEPT, level: 'w1-1' };
-  people.pip.games[KEPT] = progress({ 'w1-1': 1 });
+  people.nova.games[id] = progress({ 'w1-1': 3, 'w1-2': 2 }, { best: 120 });
+  people.nova.chest = { ...people.nova.chest, game: id, level: 'w1-1' };
+  people.pip.games[id] = progress({ 'w1-1': 1 });
   people.pip.rounds = [...people.pip.rounds, 'kite-chest'];
-  people.pip.chest = { game: KEPT, level: 'w1-1', round: 'kite-chest', sticker: 'reef-fish' };
-  const rows = [['Ana', 50], ['Bo', 900], ['Cy', 10], ['Dee', 300], ['Eli', 70], ['Fay', 20]].map(([name, score]) => ({ game: KEPT, name, score }));
+  people.pip.chest = { game: id, level: 'w1-1', round: 'kite-chest', sticker: 'reef-fish' };
+  const rows = [['Ana', 50], ['Bo', 900], ['Cy', 10], ['Dee', 300], ['Eli', 70], ['Fay', 20]].map(([name, score]) => ({ game: id, name, score }));
   s.arcade.scores = [rows[0], ...s.arcade.scores, ...rows.slice(1)];
   const p = s.profiles.people;
-  p.nova.recentArcade = KEPT; p.nova.favoriteGames = [KEPT];
-  p.pip.recentArcade = KEPT; p.pip.favoriteGames = ['memory', KEPT];
-  s.profiles.unassigned.preferences = { favoriteGames: [KEPT], recentArcade: KEPT };
+  p.nova.recentArcade = id; p.nova.favoriteGames = [id];
+  p.pip.recentArcade = id; p.pip.favoriteGames = ['memory', id];
+  s.profiles.unassigned.preferences = { favoriteGames: [id], recentArcade: id };
   const me = s.personalization.people;
-  me.nova.milestones = [...me.nova.milestones, `arcade:${KEPT}:w1-1`, `arcade:${KEPT}:w1-2`];
-  me.pip.milestones = [...me.pip.milestones, `arcade:${KEPT}:w1-1`];
+  me.nova.milestones = [...me.nova.milestones, `arcade:${id}:w1-1`, `arcade:${id}:w1-2`];
+  me.pip.milestones = [...me.pip.milestones, `arcade:${id}:w1-1`];
   return s;
 }
 
