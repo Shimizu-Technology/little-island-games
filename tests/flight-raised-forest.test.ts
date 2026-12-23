@@ -38,7 +38,7 @@ import {
   type FlightSceneFrame,
   type FlightTreeData,
 } from '../src/arcade/games/fruit-bat-flight/three';
-import { FLICK_REACH_H, FLICK_SECONDS, FRINGE_LIMIT_H, riderSoftReach, shapeGap, SKIRT_LIMIT_H, softPartNear, softReach, STAND_IN_SOFT_PARTS, type RaisedForest } from '../src/arcade/games/fruit-bat-flight/three/raisedForest';
+import { FLICK_REACH_H, FLICK_SECONDS, FRINGE_LIMIT_H, OVAL_RESTART_AFTER, ovalInFringe, riderSoftReach, shapeGap, SKIRT_LIMIT_H, softPartNear, softReach, STAND_IN_SOFT_PARTS, type RaisedForest, type SoftBox } from '../src/arcade/games/fruit-bat-flight/three/raisedForest';
 import { FRINGE_DEPTH, SKIRT_REACH } from '../src/arcade/games/fruit-bat-flight/three/raisedPieces';
 import { createFlightEffectsSlot } from '../src/arcade/games/fruit-bat-flight/three/effects';
 import { wantsTap } from './helpers/flight';
@@ -476,10 +476,11 @@ describe('the raised forest', () => {
     expect(out.parts[0]).toEqual({ x: 0.5, y: 2, r: 0, hw: 0.5, hh: 0.5 });
     expect(softPartNear(out, 1.15, 2, -1, 1.4, 0.2)).toBe(true);
     expect(softPartNear(out, 1.25, 2, -1, 1.4, 0.2)).toBe(false);
-    // The oval counts only when it passes into the box itself.
-    expect(softPartNear(out, 3.29, 5, 0, 1, 0)).toBe(false);
-    expect(softPartNear(out, 2, 2.75, 3.9, 4.1, 0)).toBe(true);
-    expect(softPartNear(out, 2, 2.69, 3.9, 4.1, 0)).toBe(false);
+    // The oval counts only when it passes into the box itself, and on its own (soft parts are not the oval).
+    expect(ovalInFringe(out, 3.29, 5, 0, 1)).toBe(false);
+    expect(ovalInFringe(out, 2, 2.75, 3.9, 4.1)).toBe(true);
+    expect(ovalInFringe(out, 2, 2.69, 3.9, 4.1)).toBe(false);
+    expect(softPartNear(out, 2, 2.75, 3.9, 4.1, 0)).toBe(false);
   });
 
   it('flicks when the rider\'s oval passes into a skirt\'s leaves, even with no soft part near', () => {
@@ -512,6 +513,65 @@ describe('the raised forest', () => {
     }
     expect(inside, 'the oval overlaps skirt leaves').toBe(true);
     world.dispose();
+  });
+
+  it('flicks when the oval passes through skirt leaves even after a soft part flicked the edge earlier on the same pass, with the stand-in discs and with a box', () => {
+    const tree: FlightTreeData = { x: 2, width: 0.08, openingY: 0.5, openingHeight: 0.34 };
+    const low = tree.openingY - tree.openingHeight / 2;
+    const leftSide = tree.x - tree.width / 2,
+      rightSide = tree.x + tree.width / 2;
+    const ovalR = (ISLANDER_OVAL_W * WORLD_H) / 2;
+    /** Fly a path at `speed` (H/s) and report when a soft part first flicked the lower edge and the flick on each frame the oval overlaps drawn leaves of `skirt`. */
+    const pass = (soft: 'stand-in' | 'box', skirt: 'skirtL' | 'skirtR', from: number, to: number, speed: number, yAt: (x: number) => number) => {
+      const world = new FlightWorld('w1', defaultLook, { raised: true });
+      const input = (world as unknown as { raisedInput: { softParts?: SoftBox | null } }).raisedInput;
+      let firstFlick: number | null = null;
+      const overlaps: { clock: number; age: number | null }[] = [];
+      for (let n = 0, x = from; x <= to; n++, x = from + speed * n * FRAME) {
+        const clock = 1 + n * FRAME,
+          y = yAt(x);
+        // #468's one box round heads and wings, measured about the oval centre: 0.70 u back, 1.23 u ahead, 0.83 u below, 1.19 u above.
+        if (soft === 'box') input.softParts = { left: x * WORLD_H - 0.7, right: x * WORLD_H + 1.23, bottom: y * WORLD_H - 0.83, top: y * WORLD_H + 1.19 };
+        world.update(sceneFrame({ islander: { x, y, secondsSinceLift: 0.3, hovering: false, protected: true }, trees: [tree], clock }), FRAME);
+        const L = layer(world);
+        if (firstFlick === null && L.flicksStarted > 0) firstFlick = clock;
+        const r = world.riderPlacementNow,
+          mesh = L[skirt],
+          pos = mesh.geometry.getAttribute('position');
+        let inside = false;
+        for (let i = 0; i < mesh.count && !inside; i++) {
+          mesh.getMatrixAt(i, _m);
+          for (let j = 0; j < pos.count && !inside; j++) {
+            _v.fromBufferAttribute(pos, j).applyMatrix4(_m);
+            inside = Math.hypot(_v.x - r.worldX, _v.y - r.worldY) <= ovalR;
+          }
+        }
+        if (inside) overlaps.push({ clock, age: L.flickAge(tree.x, clock).low });
+      }
+      world.dispose();
+      return { firstFlick, overlaps };
+    };
+    const cases = {
+      // Toward the trunk, level with the skirt: the forward wing tip (or the box's leading edge) reaches the fringe first.
+      'stand-in approach into the left skirt': pass('stand-in', 'skirtL', leftSide - 0.3, leftSide - 0.02, 0.22, () => low - 0.02),
+      'box approach into the left skirt': pass('box', 'skirtL', leftSide - 0.3, leftSide - 0.02, 0.25, () => low - 0.02),
+      // Over the lower edge (the low wing tip keeps the edge latched), then a dip into the right skirt just past the trunk.
+      'stand-in exit dip into the right skirt': pass('stand-in', 'skirtR', tree.x - 0.12, rightSide + 0.05, 0.25, x => {
+        const u = Math.min(1, Math.max(0, (x - rightSide) / 0.02));
+        return low + 0.05 - u * 0.07;
+      }),
+    };
+    for (const [label, { firstFlick, overlaps }] of Object.entries(cases)) {
+      expect(overlaps.length, `${label}: the oval passes through drawn leaves`).toBeGreaterThanOrEqual(8);
+      // The case that hid it: a soft part flicked the edge first, and that flick ends (or has ended) while the body is
+      // among the leaves; with one latch for both, the body got nothing more.
+      expect(firstFlick, `${label}: a soft part flicked first`).not.toBeNull();
+      expect(overlaps[0].clock - firstFlick!, `${label}: that flick was well under way before the oval came`).toBeGreaterThan(OVAL_RESTART_AFTER + FRAME);
+      expect(overlaps[0].clock - firstFlick! + 8 * FRAME, `${label}: and it would end within the body's first 8 frames there`).toBeGreaterThan(FLICK_SECONDS);
+      // The body among the leaves gets its own flick, from its first frame there.
+      for (const o of overlaps.slice(0, 8)) expect(o.age, `${label} at ${o.clock.toFixed(3)} s`).not.toBeNull();
+      expect(overlaps[0].age!, `${label}: started as the oval came`).toBeLessThan(OVAL_RESTART_AFTER + FRAME);
+    }
   });
 
   it('Reduce Motion removes drifting decoration, moving light shafts, the flick and the bursts, and keeps the flying', () => {
@@ -637,13 +697,14 @@ describe('the raised forest', () => {
     }
   });
 
-  it('keeps every fringe within 0.02 H into the opening and its skirt within 0.04 H past the trunk\'s side at the corners of the screen, at the flick\'s widest moments', () => {
+  it('keeps every fringe within 0.02 H into the opening and its skirt within 0.04 H past the trunk\'s side at the corners of the screen, at the flick\'s widest moments and at rest', () => {
     let worst = { side: 0, skirtSide: 0, into: 0 };
-    for (const size of [...SIZES, { label: 'phone portrait', w: 390, h: 844, clear: 0.24 }]) {
+    for (const size of [...SIZES, { label: 'phone portrait', w: 390, h: 844, clear: 0.24 }, { label: 'wider than any device', w: 2400, h: 1000, clear: 0.16 }]) {
       const view = flightView(size.w, size.h, undefined, size.clear);
       for (const openingY of [0.21, 0.79]) {
         for (const edge of [0.02, 0.98]) {
-          for (const age of [FLICK_SECONDS / 6, FLICK_SECONDS / 2]) {
+          // Two of the flick's widest moments into the opening, and at rest after it, where the skirt spreads widest.
+          for (const age of [FLICK_SECONDS / 6, FLICK_SECONDS / 2, FLICK_SECONDS * 2]) {
             const world = new FlightWorld('w1', defaultLook, { raised: true });
             const tree: FlightTreeData = { x: 3, width: 0.09, openingY, openingHeight: 0.28 };
             // Start the flick with the rider at the lower edge, then fly on so the tree stands at the screen's edge.
@@ -656,9 +717,12 @@ describe('the raised forest', () => {
             expect(flicks, `${size.label}: both edges flick`).toBe(2);
             // The islander's x that puts the tree's centre at this share of the screen's width.
             const islanderX = tree.x - (edge - view.islanderScreenX) * view.visibleWidthH;
-            world.update(sceneFrame({ islander: { x: islanderX, y: 0.5, secondsSinceLift: 0.3, hovering: false }, trees: [tree], width: size.w, height: size.h, clearTop: size.clear, clock: 2 + age }), FRAME);
+            // Well away from both edges, so nothing starts a new flick (at rest the edge must be still).
+            world.update(sceneFrame({ islander: { x: islanderX, y: openingY < 0.5 ? 0.75 : 0.25, secondsSinceLift: 0.3, hovering: false }, trees: [tree], width: size.w, height: size.h, clearTop: size.clear, clock: 2 + age }), FRAME);
             const L = layer(world);
-            expect(L.flickAge(tree.x, 2 + age).low, `${size.label}: still flicking`).not.toBeNull();
+            const resting = age >= FLICK_SECONDS;
+            if (resting) expect(L.flickAge(tree.x, 2 + age).low, `${size.label}: at rest`).toBeNull();
+            else expect(L.flickAge(tree.x, 2 + age).low, `${size.label}: still flicking`).not.toBeNull();
             expect(L.flicksStarted).toBe(flicks);
             const centre = projectedPoint(world, tree.x, openingY).x / world.currentView.visibleWidthH;
             expect(Math.abs(centre - edge), `${size.label}: the tree stands at ${edge} of the width`).toBeLessThan(0.05);
@@ -674,7 +738,7 @@ describe('the raised forest', () => {
         }
       }
     }
-    console.log('fringe overreach at the screen corners at the flick\'s widest (H)', worst);
+    console.log('fringe overreach at the screen corners, at the flick\'s widest and at rest (H)', worst);
   });
 
   it('draws at most 120 calls and 120,000 triangles on the widest screen, with the heaviest Islander, and reports both ways', () => {

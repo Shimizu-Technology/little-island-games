@@ -166,15 +166,23 @@ export function shapeGap(p: SoftShape, x0: number, x1: number, y0: number, y1: n
   return Math.hypot(dx, dy) - p.r;
 }
 
-/**
- * Whether the rider reaches the fringe in the box [x0, x1] by [y0, y1]: a soft part within `near` of it (world
- * units), or the hit oval passing into it.
- */
+/** Whether one of the rider's soft parts comes within `near` (world units) of the fringe in the box [x0, x1] by [y0, y1]. */
 export function softPartNear(reach: SoftReach, x0: number, x1: number, y0: number, y1: number, near: number): boolean {
   for (let i = 0; i < reach.count; i++) if (shapeGap(reach.parts[i], x0, x1, y0, y1) <= near) return true;
+  return false;
+}
+
+/** Whether the rider's hit oval passes into the fringe in the box [x0, x1] by [y0, y1] (its body among the leaves). */
+export function ovalInFringe(reach: SoftReach, x0: number, x1: number, y0: number, y1: number): boolean {
   const o = reach.oval;
   return o.r > 0 && Math.hypot(Math.max(x0 - o.x, 0, o.x - x1), Math.max(y0 - o.y, 0, o.y - y1)) <= o.r;
 }
+
+/**
+ * The oval passing into a fringe restarts a flick already running only once it is this old (s): younger, that
+ * flick is still the reaction the body sees.
+ */
+export const OVAL_RESTART_AFTER = FLICK_SECONDS / 3;
 
 /** The keys of the world's own raised shapes (FlightWorld builds them, one a step, with the world's scenery). */
 export const RAISED_WORLD_PARTS = ['raisedCanopyA', 'raisedCanopyB', 'raisedFern', 'raisedBush', 'raisedFringeLow', 'raisedFringeHigh', 'raisedSkirtR', 'raisedSkirtL'] as const;
@@ -332,6 +340,9 @@ export class RaisedForest {
   private readonly flickHigh = new Float64Array(RAISED_POOL.flickSlots).fill(-1e9);
   private readonly nearLow = new Uint8Array(RAISED_POOL.flickSlots);
   private readonly nearHigh = new Uint8Array(RAISED_POOL.flickSlots);
+  /** The oval's own latch, apart from the soft parts': a body entering the leaves always gets its reaction. */
+  private readonly ovalLow = new Uint8Array(RAISED_POOL.flickSlots);
+  private readonly ovalHigh = new Uint8Array(RAISED_POOL.flickSlots);
   private readonly seenAt = new Float64Array(RAISED_POOL.flickSlots).fill(-1e9);
   private readonly reach: SoftReach = softReach();
   /** Flicks started since the layer was built (for tests and the PR's evidence). */
@@ -457,6 +468,8 @@ export class RaisedForest {
     this.flickHigh.fill(-1e9);
     this.nearLow.fill(0);
     this.nearHigh.fill(0);
+    this.ovalLow.fill(0);
+    this.ovalHigh.fill(0);
     this.seenAt.fill(-1e9);
     this.burstT0.fill(-1e9);
     this.lastHit = Number.NaN;
@@ -535,6 +548,7 @@ export class RaisedForest {
     this.flickX[k] = x;
     this.flickLow[k] = this.flickHigh[k] = -1e9;
     this.nearLow[k] = this.nearHigh[k] = 0;
+    this.ovalLow[k] = this.ovalHigh[k] = 0;
     this.seenAt[k] = clock;
     return k;
   }
@@ -543,8 +557,9 @@ export class RaisedForest {
    * One fringe at each opening edge: a collar placed and sized with its trunk half, and a skirt spray on each
    * side, rooted at the trunk's side and never scaled with it. An edge flicks when one of the rider's soft parts
    * comes within 0.02 H of its fringe's box (the trunk's width and the skirt's reach either side, from the edge
-   * `FRINGE_DEPTH` along the trunk) or the hit oval passes into that box, and again only after the rider has
-   * moved away and come back.
+   * `FRINGE_DEPTH` along the trunk), and again only after the rider has moved away and come back. The hit oval
+   * entering that box has its own latch: it starts a flick, or restarts one older than `OVAL_RESTART_AFTER`,
+   * however recently a soft part flicked the edge, so a body passing through the leaves always gets a reaction.
    */
   private placeFringes(frame: FlightSceneFrame, bounds: VisibleFlightXBounds, rider: FlightRiderPlacement, softParts: readonly SoftPart[] | SoftBox | null, clock: number, reduced: boolean): void {
     const reach = riderSoftReach(rider, this.reach, softParts);
@@ -564,16 +579,22 @@ export class RaisedForest {
           x1 = wx + w / 2 + SKIRT_REACH;
         const low = softPartNear(reach, x0, x1, lowY - FRINGE_DEPTH, lowY, near);
         const high = softPartNear(reach, x0, x1, highY, highY + FRINGE_DEPTH, near);
-        if (low && !this.nearLow[k] && clock - this.flickLow[k] >= FLICK_SECONDS) {
+        const bodyLow = ovalInFringe(reach, x0, x1, lowY - FRINGE_DEPTH, lowY);
+        const bodyHigh = ovalInFringe(reach, x0, x1, highY, highY + FRINGE_DEPTH);
+        const ageLow = clock - this.flickLow[k],
+          ageHigh = clock - this.flickHigh[k];
+        if ((low && !this.nearLow[k] && ageLow >= FLICK_SECONDS) || (bodyLow && !this.ovalLow[k] && ageLow >= OVAL_RESTART_AFTER)) {
           this.flickLow[k] = clock;
           this.flicksStarted++;
         }
-        if (high && !this.nearHigh[k] && clock - this.flickHigh[k] >= FLICK_SECONDS) {
+        if ((high && !this.nearHigh[k] && ageHigh >= FLICK_SECONDS) || (bodyHigh && !this.ovalHigh[k] && ageHigh >= OVAL_RESTART_AFTER)) {
           this.flickHigh[k] = clock;
           this.flicksStarted++;
         }
         this.nearLow[k] = low ? 1 : 0;
         this.nearHigh[k] = high ? 1 : 0;
+        this.ovalLow[k] = bodyLow ? 1 : 0;
+        this.ovalHigh[k] = bodyHigh ? 1 : 0;
       }
       // Each fringe keeps its own small turn from its tree's x (its leaves cover the trunk's front: FRINGE_SPAN).
       const h = hash01(Math.round(t.x * 4096));
