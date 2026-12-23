@@ -1,0 +1,54 @@
+/**
+ * `SplashFrame`: what one drawn frame shows, in lagoon units (design note §3). The stand-in board (StandInWorld.ts)
+ * and the 3D lagoon that replaces it (splash p1.14) share it, with the touch stream and the view's mapping, and
+ * nothing else. Worlds only read it: they never change the engine's state.
+ */
+import { objectAt } from '../splash/arc';
+import type { SplashState } from '../splash/engine';
+import { TICKS_PER_SECOND } from '../splash/tuning';
+import { halfAt, type Half } from './halves';
+import type { SplashView } from './view';
+
+/**
+ * Drawing order is depth, set once here and used by every world. Whole fruit sit on the launch plane; halves behind
+ * it, so they never cover a whole fruit; the shore and basket in front; the water surface in front of the whole band,
+ * hiding any body below the waterline; the trail is drawn last, with no depth test.
+ */
+export const DEPTH = { whole: 0, halves: -0.05, flip: -0.5, water: 0.1, shore: 0.2, trail: 0.3 } as const;
+/** The trail shows the finger's last 0.18 s (spec: "Trail and cut"). */
+export const TRAIL_TICKS = Math.round(0.18 * TICKS_PER_SECOND);
+/** How long a missed fruit's splash shows, in seconds. */
+export const SPLASH_SECONDS = 0.5;
+
+export type FrameObject = { readonly id: number; readonly kind: 'fruit'; readonly look: number; readonly x: number; readonly y: number; readonly r: number; readonly spin: number };
+export type FrameTrail = { readonly finger: number; readonly points: readonly { readonly x: number; readonly y: number; readonly age: number }[] };
+export type SplashFrame = {
+  readonly camera: SplashView['camera'];
+  readonly objects: readonly FrameObject[];
+  readonly halves: readonly Half[];
+  readonly trails: readonly FrameTrail[];
+  /** Flip, out in the waves: null until splash p1.15. */
+  readonly flip: null;
+  readonly basket: { readonly x: number; readonly y: number };
+  readonly splashes: readonly { readonly x: number; readonly age: number }[];
+  readonly reduced: boolean;
+};
+
+export function splashFrame(s: SplashState, view: SplashView, _clock: number, reduced: boolean): SplashFrame {
+  const objects = s.objects.map(o => {
+    const at = objectAt(o, s.tick);
+    // Spin is a picture only: each fruit turns slowly, its way set by its id.
+    return { id: o.id, kind: o.kind, look: o.look, x: at.x, y: at.y, r: o.r, spin: reduced ? 0 : ((o.id % 2 ? 1 : -1) * (s.tick - o.launch)) / TICKS_PER_SECOND };
+  });
+  const halves: Half[] = [], splashes: { x: number; age: number }[] = [];
+  for (const e of s.events) {
+    const t = (s.tick - e.tick) / TICKS_PER_SECOND;
+    if (e.kind === 'split') halves.push(...halfAt(e, view.basket, t));
+    else if (!reduced && t < SPLASH_SECONDS) splashes.push({ x: e.x, age: t });
+  }
+  const trails = s.hands.fingers.filter(f => !f.stale).map(f => ({
+    finger: f.id,
+    points: f.trace.filter(p => s.tick - p.t <= TRAIL_TICKS).map(p => ({ x: p.x, y: p.y, age: (s.tick - p.t) / TICKS_PER_SECOND })),
+  })).filter(t => t.points.length > 1);
+  return { camera: view.camera, objects, halves, trails, flip: null, basket: view.basket, splashes, reduced };
+}

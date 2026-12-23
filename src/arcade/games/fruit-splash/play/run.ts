@@ -1,0 +1,136 @@
+/**
+ * One Fruit Splash round outside React (design note §1, rule 2): the engine's state, the touches waiting for the next
+ * drawn frame, and the moments the result is fixed and final. The board feeds it lagoon points; every rule runs in the
+ * engine (splash/engine.ts).
+ *
+ * - Touches queue in arrival order and are applied at the start of the next drawn frame, before time moves.
+ * - A move or lift whose id never touched down on the surface while it was active is dropped, whatever the engine is
+ *   doing, so a drag that began on a control can never slice.
+ * - Pause (the board going inactive) lets go of the queue and sends the engine's own pause, which lifts every finger.
+ *   Coming back waits for a tap, then the 3, 2, 1 count.
+ */
+import { createSplash, splashReduce, splashResult, splashStep, type SplashInput, type SplashResult, type SplashState } from '../splash/engine';
+import { splashLevel } from '../splash/levels';
+import { COUNT_TICKS, TICKS_PER_SECOND } from '../splash/tuning';
+import type { LevelId } from '../../../types';
+
+const TICK: SplashInput = { type: 'tick' };
+/** A quarter second of play: a size change before this is the arena's opening layout, not a turn. */
+export const SETTLE_TICKS = TICKS_PER_SECOND / 4;
+
+/** What the board's own words and controls show, published only when it changes. */
+export type SplashHud = { readonly score: number; readonly hold: SplashState['hold']; readonly count: 1 | 2 | 3 | null; readonly over: boolean };
+export const hudOf = (s: SplashState): SplashHud => ({
+  score: s.score,
+  hold: s.hold,
+  count: s.hold === 'count' && s.count > 0 ? (Math.ceil((s.count * 3) / COUNT_TICKS) as 1 | 2 | 3) : null,
+  over: s.phase !== 'play',
+});
+const sameHud = (a: SplashHud, b: SplashHud) => a.score === b.score && a.hold === b.hold && a.count === b.count && a.over === b.over;
+
+export type SplashRunOptions = { level: LevelId | 'endless'; seed: number; helper: boolean };
+export type SplashFixed = { result: SplashResult; helped: boolean };
+
+export class SplashRun {
+  state: SplashState;
+  active = false;
+  helper: boolean;
+  onHud: (hud: SplashHud) => void = () => {};
+  /** The round ended: its result, `helped` included, is fixed from here. */
+  onEnd: (fixed: SplashFixed) => void = () => {};
+  /** The result card may open. */
+  onDone: (result: SplashResult) => void = () => {};
+  private readonly waiting: SplashInput[] = [];
+  /** Ids that touched down on the surface while it was active and haven't lifted. */
+  private readonly fingers = new Set<number>();
+  private hud: SplashHud;
+  private ended = false;
+  private done = false;
+
+  constructor(o: SplashRunOptions) {
+    this.state = createSplash(o.level === 'endless' ? 'endless' : splashLevel(o.level), o.seed, o.helper);
+    this.helper = o.helper;
+    this.hud = hudOf(this.state);
+  }
+  get currentHud() {
+    return this.hud;
+  }
+  configure(o: { active: boolean; helper: boolean; onHud: (hud: SplashHud) => void; onEnd: (fixed: SplashFixed) => void; onDone: (result: SplashResult) => void }) {
+    const was = this.active;
+    this.active = o.active;
+    this.onHud = o.onHud;
+    this.onEnd = o.onEnd;
+    this.onDone = o.onDone;
+    if (o.helper !== this.helper) {
+      this.helper = o.helper;
+      this.apply({ type: 'helper', on: o.helper });
+    }
+    if (!o.active && was) {
+      this.release();
+      this.apply({ type: 'pause' });
+    } else if (o.active && !was && this.state.hold === 'paused') this.apply({ type: 'resume' });
+  }
+  /** The screen changed size mid-round: freeze as Pause does and wait for the tap. The opening layout holds nothing. */
+  hold() {
+    if (!this.active || this.state.phase !== 'play' || this.state.tick < SETTLE_TICKS) return;
+    this.release();
+    this.apply({ type: 'pause' });
+    this.apply({ type: 'resume' });
+  }
+  touchDown(id: number, x: number, y: number) {
+    if (!this.active) return;
+    this.fingers.add(id);
+    this.waiting.push({ type: 'down', id, x, y });
+  }
+  touchMove(id: number, x: number, y: number) {
+    if (this.fingers.has(id)) this.waiting.push({ type: 'move', id, x, y });
+  }
+  touchUp(id: number) {
+    if (this.fingers.delete(id)) this.waiting.push({ type: 'up', id });
+  }
+  /** The system took the touch, or the surface went away: let go of that finger, or of every one. */
+  touchCancel(id: number | null) {
+    for (const f of id === null ? [...this.fingers] : [id]) if (this.fingers.delete(f)) this.waiting.push({ type: 'cancel', id: f });
+  }
+  /** A screen reader's activation: the resuming tap. */
+  readerTap() {
+    if (this.active) this.waiting.push({ type: 'tap' });
+  }
+  finish() {
+    if (this.active) this.waiting.push({ type: 'finish' });
+  }
+  /** Drops what waits and forgets every finger: on pause, and when the board goes away. */
+  release() {
+    this.waiting.length = 0;
+    this.fingers.clear();
+  }
+  /** One drawn frame: the waiting input first, then `dt` seconds of play. A paused frame passes 0. */
+  step(dt: number) {
+    const waiting = this.waiting;
+    for (let i = 0; i < waiting.length; i++) this.apply(waiting[i]);
+    waiting.length = 0;
+    if (dt > 0) this.moved(splashStep(this.state, TICK, dt));
+  }
+  private apply(input: SplashInput) {
+    const next = splashReduce(this.state, input);
+    if (next !== this.state) this.moved(next);
+  }
+  private moved(next: SplashState) {
+    this.state = next;
+    const hud = hudOf(next);
+    if (!sameHud(this.hud, hud)) {
+      this.hud = hud;
+      this.onHud(hud);
+    }
+    const result = splashResult(next);
+    if (result && !this.ended) {
+      this.ended = true;
+      this.release();
+      this.onEnd({ result, helped: result.helped });
+    }
+    if (result && !this.done) {
+      this.done = true;
+      this.onDone(result);
+    }
+  }
+}
