@@ -18,10 +18,11 @@ beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGloba
 afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.unstubAllGlobals(); });
 
 const W = 390, H = 700, frame = orderFraming(W, H, {}, 1, false);
-async function board(level: 'w1-1' | 'endless' = 'w1-1', onResult = vi.fn(), active = true) {
+type Screen = { w: number; h: number; insets?: { top: number; bottom: number; left: number; right: number } };
+async function board(level: 'w1-1' | 'endless' = 'w1-1', onResult = vi.fn(), active = true, screen: Screen = { w: W, h: H }) {
   const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
   const at = level === 'endless' ? level : orderLevel(level)!;
-  const element = (on: boolean) => <OrderBoard level={at} seed={3} helper={false} active={on} width={W} height={H} onResult={onResult}/>;
+  const element = (on: boolean) => <OrderBoard level={at} seed={3} helper={false} active={on} width={screen.w} height={screen.h} overlayInsets={screen.insets} onResult={onResult}/>;
   if (root) await act(async () => { root!.update(element(active)); });
   else await act(async () => { root = TestRenderer.create(element(active)); });
   return root!.root.findByProps({ testID: 'order-board' });
@@ -112,5 +113,41 @@ describe('the stand-in board', () => {
     await act(async () => { root!.root.findByProps({ testID: 'order-finish' }).props.onResponderRelease(); });
     await act(async () => { await new Promise(r => setTimeout(r, 5)); });
     expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ cleared: false, outcome: 'stopped', stars: 0 }), false);
+  });
+
+  it('a touch that starts on a control works the control and never steers', async () => {
+    const onResult = vi.fn();
+    const surface = await board('endless', onResult);
+    const free = orderFraming(W, H, {}, 1, true), start = trayLeft();
+    const mid = (b: { x0: number; y0: number; x1: number; y1: number }) => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2] as const;
+    // A touch on Back, Pause or Finish never takes the tray, even when the board hears it.
+    for (const control of [free.back, free.pause, free.finish!]) {
+      await send(surface, 'onResponderGrant', touch(...mid(control), 5));
+      await send(surface, 'onResponderMove', touch(pointAt(0.1), 300, 5));
+      expect(trayLeft()).toBe(start);
+      await send(surface, 'onResponderRelease', touch(pointAt(0.1), 300, 5));
+    }
+    // While a finger steers, a touch that starts on a control gets it: the board lets go, and the control works.
+    await send(surface, 'onResponderGrant', touch(pointAt(0.05), 300, 6));
+    expect(trayLeft()).not.toBe(start);
+    for (const control of [free.back, free.pause, free.finish!]) expect(surface.props.onResponderTerminationRequest(touch(...mid(control), 7))).toBe(true);
+    expect(surface.props.onResponderTerminationRequest(touch(pointAt(-0.05), 300, 7))).toBe(false);
+    const finish = root!.root.findByProps({ testID: 'order-finish' });
+    expect([finish.props.style.left, finish.props.style.top]).toEqual([free.finish!.x0, free.finish!.y0]);
+    expect(finish.props.onStartShouldSetResponder()).toBe(true);
+    // Planted fault: feeding every touch to the tray makes the first loop's expectation fail on Back.
+  });
+
+  it('draws edge to edge: the sand reaches the screen\'s edges below the tray\'s line, and falling fruit show only below the playfield\'s top', async () => {
+    const insets = { top: 59, bottom: 34, left: 0, right: 0 }, f = orderFraming(393, 852, insets, 1, false);
+    await board('w1-1', vi.fn(), true, { w: 393, h: 852, insets });
+    const sand = root!.root.findByProps({ testID: 'order-sand' }).props.style;
+    expect([sand.left, sand.right, sand.top, sand.top + sand.height]).toEqual([0, 0, f.line, 852]);
+    expect(852 - f.line).toBeCloseTo(34 + 0.06 * f.H, 9);
+    const window = root!.root.findByProps({ testID: 'order-window' }).props.style;
+    expect([window.top, window.overflow]).toEqual([f.fieldTop, 'hidden']);
+    const card = root!.root.findByProps({ testID: 'order-card' }).props.style;
+    expect([card.left, card.top, card.width, card.height]).toEqual([f.card.x0, f.card.y0, f.card.x1 - f.card.x0, 66]);
+    expect(root!.root.findByProps({ testID: 'order-tray' }).props.style.top).toBeCloseTo(f.line, 9);
   });
 });
