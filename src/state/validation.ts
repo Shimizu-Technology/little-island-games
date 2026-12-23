@@ -28,7 +28,8 @@ import { validLearn } from "../learn/session";
 import { validLearners, type Learners } from "../learn/learners";
 import { validSkills } from "../learn/skills";
 import { PracticeNotes, PracticeSettings, validPracticeNotes, validPracticeSettings } from "../practice/types";
-import { arcadeIds, validArcade, migrateArcade, type ArcadeId, type ArcadeSave } from "../arcade";
+import { keptArcadeId, MAX_KEPT_ARCADE, playableArcadeIds, validArcade, migrateArcade, type ArcadeId, type ArcadeSave } from "../arcade";
+import { keptMilestone } from "../badges/engine";
 import { validPersonalization, type Personalization } from "../personalization/model";
 import { validProfiles, projectProfile, type Profiles } from "./profiles";
 import { validSchool, validSchoolTogether, type SchoolProgress, type SchoolTogetherProgress } from "../learn/schoolProgress";
@@ -440,8 +441,8 @@ export function parseSave(raw: string): Save {
     !Object.entries(v.sessions).every(([k, s]) => validSession(s) && s.game === k) ||
     (v.recent !== null && !gameIds.includes(v.recent as GameId)) ||
     (v.favoriteGames !== undefined &&
-      (!Array.isArray(v.favoriteGames) || v.favoriteGames.length > gameIds.length + activityIds.length + learnIds.length + boardIds.length + arcadeIds.length ||
-        !unique(v.favoriteGames) || !v.favoriteGames.every((id) => [...gameIds, ...activityIds, ...learnIds, ...boardIds, ...arcadeIds].includes(id)))) ||
+      (!Array.isArray(v.favoriteGames) || v.favoriteGames.length > knownFavorites().length + MAX_KEPT_ARCADE ||
+        !unique(v.favoriteGames) || !v.favoriteGames.every((id) => knownFavorites().includes(id) || keptFavorite(id)))) ||
     (v.wordRecords !== undefined && !validWordRecords(v.wordRecords)) ||
     (v.numberRecords !== undefined && (v.version !== 3 || !validNumberRecords(v.numberRecords))) ||
     (v.schoolTogether !== undefined && (v.version !== 3 || !validSchoolTogether(v.schoolTogether))) ||
@@ -469,11 +470,48 @@ export function parseSave(raw: string): Save {
       ids.add(round.id);
     }
   }
+  if (!withinKeptLimit(v)) throw new Error("This save holds more games than this build can keep. Your original has been kept.");
   const save = v as unknown as Save;
   // Feel v2: validate the original first; recovery/restore retain its original bytes.
   const next = save.arcade ? { ...save, arcade: migrateArcade(save.arcade) } : save;
   return next.profiles ? projectProfile(next) : next;
 }
+
+/** Every id a favourite may name that this build shows: games of every kind, and playable arcade games only. */
+let known: readonly string[] | undefined;
+const knownFavorites = () => known ??= [...gameIds, ...activityIds, ...learnIds, ...boardIds, ...playableArcadeIds];
+/** A favourite this build keeps but can't show: a bounded id that no kind of game here knows. It counts as a kept game. */
+export const keptFavorite = (id: unknown): id is string => keptArcadeId(id) && !knownFavorites().includes(id);
+/**
+ * The kept games a save names, in the groups the limit counts: each learner's own places (arcade progress and chest,
+ * badge milestones, favourites and recent arcade game), the family-wide Free Play scores and recent arcade mark, and
+ * the unassigned profile's earlier favourites and recent game. Each id counts once in its group, whatever its places.
+ * Read only after the per-part checks pass. Envelope fields outside the profiles are the active learner's.
+ */
+export function keptGames(v: Record<string, unknown>): Map<string, Set<string>> {
+  const groups = new Map<string, Set<string>>();
+  const record = (x: unknown) => (obj(x) ? x : {}) as Record<string, unknown>;
+  // Arcade places hold kept arcade ids; a favourite is kept only when no kind of game knows it.
+  const add = (group: string, ids: unknown[], kept: (id: unknown) => id is string = keptArcadeId) => {
+    for (const id of ids) if (kept(id)) groups.set(group, (groups.get(group) ?? new Set()).add(id));
+  };
+  const favorites = (group: string, p: Record<string, unknown>) => { add(group, Array.isArray(p.favoriteGames) ? p.favoriteGames : [], keptFavorite); add(group, [p.recentArcade]); };
+  const arcade = v.arcade as ArcadeSave | undefined, profiles = record(v.profiles), learning = record(v.learning);
+  const active = typeof learning.active === "string" ? learning.active : "family";
+  for (const [id, p] of Object.entries(arcade?.people ?? {})) add(id, [...Object.keys(p.games), p.chest?.game]);
+  for (const [id, p] of Object.entries(record(record(v.personalization).people))) {
+    const milestones = record(p).milestones;
+    if (Array.isArray(milestones)) add(id, milestones.filter(m => typeof m === "string" && keptMilestone(m)).map(m => (m as string).split(":")[1]));
+  }
+  for (const [id, p] of Object.entries(record(profiles.people))) favorites(id, record(p));
+  favorites(active, v);
+  add(" family", [...(arcade?.scores ?? []).map(s => s.game), arcade?.recent]);
+  const unassigned = record(profiles.unassigned);
+  for (const part of [record(unassigned.preferences), record(unassigned.rounds)]) favorites(" unassigned", part);
+  return groups;
+}
+/** At most 15 kept games in each group, so a save can't fill up with games this build can't show. */
+export const withinKeptLimit = (v: Record<string, unknown>) => [...keptGames(v).values()].every(ids => ids.size <= MAX_KEPT_ARCADE);
 
 function validLearningOwners(learn: unknown, learning: unknown): boolean {
   if (learn === undefined) return true;

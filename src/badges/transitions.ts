@@ -3,26 +3,35 @@ import { ticOutcome } from '../games/tic';
 import { labComplete } from '../explore/activities';
 import type { Save } from '../state/validation';
 import { initializePersonalization, personFor, type Person } from '../personalization/model';
-import { applyCompletion, badgesFor, grantsFor, type Completion, MAX_MILESTONES, grantCatalog } from './engine';
+import { applyCompletion, badgesFor, grantsFor, shownMilestones, type Completion, MAX_MILESTONES, grantCatalog } from './engine';
 import { finished } from '../learn/session';
 import { levelOf } from '../learn/levels';
 import { learnIds } from '../learn/types';
 import { gameIds, isFinished } from '../games';
 import { boardIds } from '../board';
 import { activityFinished, activityIds } from '../state/activities';
-import { arcadeIds } from '../arcade/types';
+import { playableArcade, playableArcadeIds } from '../arcade/types';
 
 function put(save: Save, owner: string, person: Person): Save {
   const initialized = initializePersonalization(save);
   return { ...initialized, personalization: { ...initialized.personalization!, people: { ...initialized.personalization!.people, [owner]:person } } };
 }
 export function rewardCompletion(save: Save, fact: Completion, owner = save.learning?.active ?? 'family'): Save {
-  const person = personFor(save,owner), next = applyCompletion(person,fact);
+  const person = personFor(save,owner), next = applyCompletion(person,fact,save.arcade?.people[owner]?.games);
   return person === next ? save : put(save,owner,next);
 }
+/** The shared World 3 marker. Only a playable game writes it; a kept game's opened worlds never do. */
 function openWorld(save: Save, owner: string): Save {
-  if (!Object.values(save.arcade?.people[owner]?.games ?? {}).some(g=>g.openWorlds.includes('w3'))) return save;
-  const p = personFor(save,owner); if (p.milestones.length >= MAX_MILESTONES || p.milestones.includes('world:open-3')) return save;
+  const games = save.arcade?.people[owner]?.games ?? {};
+  if (!Object.entries(games).some(([game,g])=>playableArcade(game) && g?.openWorlds.includes('w3'))) return save;
+  const p = personFor(save,owner);
+  if (p.milestones.includes('world:open-3')) {
+    // A marker saved while only kept data explained it hid the badge, and any grant held back with it: it shows now.
+    const grants = grantsFor(badgesFor(shownMilestones(p.milestones,games))).filter(id=>!p.earned.includes(id));
+    if (!grants.length || p.earned.length + grants.length > grantCatalog().length) return save;
+    return put(save,owner,{...p,earned:[...p.earned,...grants],unseen:[...p.unseen,...grants]});
+  }
+  if (p.milestones.length >= MAX_MILESTONES) return save;
   const milestones = [...p.milestones,'world:open-3'], grants = grantsFor(badgesFor(milestones)).filter(id=>!p.earned.includes(id));
   if (p.earned.length + grants.length > grantCatalog().length) return save;
   return put(save,owner,{...p,milestones,earned:[...p.earned,...grants],unseen:[...p.unseen,...grants]});
@@ -56,7 +65,7 @@ export function rewardTransitions(before: Save, after: Save, mirrorLibraryLabs =
     const old=before.activities?.[game],round=after.activities?.[game];
     if(old && round && old.id===round.id && !activityFinished(old) && activityFinished(round)) next=rewardCompletion(next,{kind:'classic',game},roundOwner(owned,`activity:${game}`,round.id));
   }
-  for(const game of arcadeIds) {
+  for(const game of playableArcadeIds) {
     const old=before.arcade?.people[owner]?.games[game]?.stars ?? {}, stars=after.arcade?.people[owner]?.games[game]?.stars ?? {};
     for(const [level,value] of Object.entries(stars)) if(value && !old[level as keyof typeof old]) next=rewardCompletion(next,{kind:'arcade',game,level},owner);
   }
@@ -71,7 +80,7 @@ export function backfillRewards(save: Save): Save {
   let next=bindRoundOwners(save,initializePersonalization(save));
   for(const learner of next.learning?.people ?? [{id:'family',notes:{}}]) {
     const original=personFor(next,learner.id); if(original.milestones.length >= MAX_MILESTONES || original.milestones.includes('migration:badges-v1')) continue;
-    for(const game of arcadeIds) for(const [level,stars] of Object.entries(next.arcade?.people[learner.id]?.games[game]?.stars ?? {})) if(stars) next=rewardCompletion(next,{kind:'arcade',game,level},learner.id);
+    for(const game of playableArcadeIds) for(const [level,stars] of Object.entries(next.arcade?.people[learner.id]?.games[game]?.stars ?? {})) if(stars) next=rewardCompletion(next,{kind:'arcade',game,level},learner.id);
     for(const [key,note] of Object.entries(learner.notes)) {
       const [game,stage,skill]=key.split(':');
       if(!['think.level-round','think.level-round-v2','think.warmup-round'].includes(skill) || !(note.independent+note.helped)) continue;
@@ -87,7 +96,7 @@ export function backfillRewards(save: Save): Save {
 function grantAddedRewards(save: Save): Save {
   let next=save;
   for(const learner of save.learning?.people ?? [{id:'family'}]) {
-    const p=personFor(next,learner.id), added=grantsFor(badgesFor(p.milestones)).filter(id=>!p.earned.includes(id));
+    const p=personFor(next,learner.id), added=grantsFor(badgesFor(shownMilestones(p.milestones,next.arcade?.people[learner.id]?.games))).filter(id=>!p.earned.includes(id));
     if(added.length) next=put(next,learner.id,{...p,earned:[...p.earned,...added],unseen:[...p.unseen,...added]});
   }
   return next;
