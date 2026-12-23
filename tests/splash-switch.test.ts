@@ -47,7 +47,7 @@ const { arcadeTransition, gameProgress, arcadeLearner } = await import('../src/a
 
 describe('Fruit Splash switched on', () => {
   const play = arcadePlays['fruit-splash']!;
-  const game = arcadeGames.find(g => g.id === 'fruit-splash')!;
+  const game = arcadeGames.find(g => (g.id as string) === 'fruit-splash')!;
 
   it("plays from the game's own entry, with World 1's eight levels, and its map shows World 1 and Free Play only", () => {
     expect(play).toBeDefined();

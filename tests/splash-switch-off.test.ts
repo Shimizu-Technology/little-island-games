@@ -32,8 +32,8 @@ describe('Fruit Splash as it ships', () => {
     const { allArcadeGames, arcadeGames, arcadeShelfGames } = await import('../src/arcade/registry');
     const { arcadePlays } = await import('../src/arcade/plays');
     expect(allArcadeGames.some(g => g.id === 'fruit-splash')).toBe(true);
-    expect(arcadeGames.some(g => g.id === 'fruit-splash')).toBe(false);
-    expect(arcadeShelfGames().some(g => g.id === 'fruit-splash')).toBe(false);
+    expect(arcadeGames.some(g => (g.id as string) === 'fruit-splash')).toBe(false);
+    expect(arcadeShelfGames().some(g => (g.id as string) === 'fruit-splash')).toBe(false);
     expect(Object.keys(arcadePlays)).not.toContain('fruit-splash');
   });
 });
