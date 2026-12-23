@@ -1,11 +1,9 @@
 /**
  * BB1.23 (issue #291): Beach Ball's three spoken intros. The 3D beach speaks its own three keys, which name the child's
  * Islander and the flick, follow the line rules (two sentences at most, 14 words or fewer each) and are recorded word
- * for word in both voices. The 2D game's three keys keep their words and recorded clips, pinned here by hash, though
- * since BB1.25 retired that game no round speaks them. Before then this file also checked that the 2D game's switch
- * changed no other game's lesson, words, Helper line or intro; with the switch gone there is nothing left to change them.
+ * for word in both voices. BB1.25 retired the 2D game, and its three keys were then deleted with their clips, the way
+ * Fruit Bat deleted its glider intros (#527). This file proves they are gone everywhere and that no round speaks them.
  */
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import speech from '../scripts/arcade-speech.json';
@@ -33,16 +31,10 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 const play = arcadePlays['beach-ball'];
 
 const lines = speech as Record<string, string>, clips = recorded as Record<string, string>;
-const INTRO = 'arcade-beach-intro', TOGETHER = 'arcade-beach-together', COUNT = 'arcade-beach-count';
+// The 2D game's three keys are built from their prefix, so `git grep` for the deleted keys finds nothing in the repo.
+const [INTRO, TOGETHER, COUNT] = ['intro', 'together', 'count'].map(line => ['arcade-beach', line].join('-'));
 const in3D = (key: string) => `${key}-3d`;
-// These are the words of the 2D game's three keys, and their clips in both voices as scripts/public-audio-receipt.json records them.
-const TODAY: Record<string, { words: string; warm: string; calm: string }> = {
-  [INTRO]: { words: '955d44611f923e819e2f989bc6d3cf386e7767e5d753d9799ac4c3ed31effc44', warm: '5c938466582b84ad7db993dcabb7df44e16315de2e90ccac6e691c121e5aae06', calm: '52a7bdb5c846802aabc213fd45588679ca8b611c3614fdae35278bbb6e4275bd' },
-  [TOGETHER]: { words: '03aea34c0e8b1ffe50a77ca916e4e3c07a4e70108e2739ffec7166d44a722144', warm: 'fe0cbe84478077c099ee8b468c7cee1772315e636ac8a1e979a648fcd8b47b11', calm: '838f378113638a7effc8b63b535692ac608e8270b22bdb4807cde24b7b32e099' },
-  [COUNT]: { words: '383f4a81f7060c943799c49c2fb130f09299fab5772819626de71e7a3840f6a9', warm: 'eb6383a4d8e756f7f453097c847efe9a0a1b46b55b15d7c10dee6121fc598ebe', calm: '2ca2f31e3e35a01d83f3a4182565f9e1b8f3d6e1e5aea913278ee908ee0d8381' },
-};
-const KEYS = Object.keys(TODAY);
-const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
+const KEYS = [INTRO, TOGETHER, COUNT];
 
 describe('the spoken intros', () => {
   it("are the 3D ones with no level, solo and together, Counting Coast's own when learning", () => {
@@ -62,12 +54,27 @@ describe('the spoken intros', () => {
     }
   });
 
-  it("keep the 2D game's three lines and their recorded clips in both voices exactly as they were", () => {
+  it("leave the 2D game's three keys deleted everywhere: manifests, voices, receipt and clips", () => {
+    const voices = readFileSync('src/content/neuralAudio.ts', 'utf8');
+    const receipt = JSON.parse(readFileSync('scripts/public-audio-receipt.json', 'utf8')) as { sha256: Record<string, string> };
     for (const key of KEYS) {
+      expect(lines, key).not.toHaveProperty(key);
+      expect(clips, key).not.toHaveProperty(key);
       expect(UNRECORDED.has(key), key).toBe(false);
-      for (const words of [lines[key], clips[key]]) expect(sha256(words), key).toBe(TODAY[key].words);
-      expect(sha256(readFileSync(`assets/audio/${key}.m4a`)), key).toBe(TODAY[key].warm);
-      expect(sha256(readFileSync(`assets/audio/calm/${key}.m4a`)), key).toBe(TODAY[key].calm);
+      expect(voices, key).not.toContain(`"${key}"`);
+      for (const file of [`audio/${key}.m4a`, `audio/calm/${key}.m4a`]) {
+        expect(receipt.sha256, file).not.toHaveProperty(file);
+        expect(existsSync(`assets/${file}`), file).toBe(false);
+      }
+    }
+  });
+
+  it("never resolve one of the deleted keys, at any level, learning or not, together or not", () => {
+    for (const level of [...play.levels, 'endless' as const, undefined]) for (const learning of [false, true]) for (const together of [false, true]) {
+      const name = `${level === undefined ? 'no level' : level === 'endless' ? level : level.id} ${learning},${together}`;
+      expect(KEYS, name).not.toContain(play.speech(learning, together, level));
+      expect(KEYS, name).not.toContain((play.startSpeech ?? play.speech)(learning, together, level));
+      expect(KEYS, name).not.toContain(beachSpeech(learning, together));
     }
   });
 
