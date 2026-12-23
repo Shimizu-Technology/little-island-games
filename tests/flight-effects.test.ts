@@ -15,7 +15,7 @@ import { flightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels'
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import {
-  BLINK_PERIOD, createFlightEffectsSlot, FlightWorld, HIT_WOBBLE_SECONDS, WORLD_H,
+  BLINK_PERIOD, createFlightEffectsSlot, FlightWorld, HIT_WOBBLE_SECONDS, landingBurstX, WORLD_H,
   type FlightEffectsExtra, type FlightSceneFrame,
 } from '../src/arcade/games/fruit-bat-flight/three';
 
@@ -268,6 +268,49 @@ describe('protection', () => {
     s.frame();
     expect(outline.visible).toBe(false);
     s.world.dispose();
+  });
+});
+
+describe('the landing burst', () => {
+  /** Where each landing particle and the raised landing puff start, on the frame a landing ahead of the drawn rider comes. */
+  function landAhead(raised: boolean) {
+    const world = new FlightWorld('w1', defaultLook, { raised, effects: createFlightEffectsSlot });
+    const frame = (clock: number, effects?: FlightEffectsExtra) =>
+      world.update({ islander: { x: 1, y: 0.05, secondsSinceLift: 0.4, hovering: false }, trees: [], fruit: [], width: 390, height: 844, clock, reducedMotion: false, effects }, FRAME);
+    frame(1);
+    // The rules land 0.15 H (1.5 units) ahead of where the rider is drawn.
+    frame(1 + FRAME, { hit: null, collected: [], soft: { clock: 1 + FRAME, kind: 'landing', x: 1.15, y: 0.05 } });
+    const leaves = pool(world, 'landing');
+    const xs = Array.from({ length: leaves.count }, (_, k) => leaves.instanceMatrix.array[k * 16 + 12]);
+    const puffs = world.scene.getObjectByName('raised.puffs') as InstancedMesh | undefined;
+    const puffXs = puffs?.visible ? Array.from({ length: puffs.count }, (_, k) => puffs.instanceMatrix.array[k * 16 + 12]) : [];
+    const drawnX = world.rider.root.position.x;
+    world.dispose();
+    return { xs, puffXs, drawnX };
+  }
+
+  it('starts at the ride\'s drawn landing with the raised look, and at the rules\' landing x with it off, as today', () => {
+    const off = landAhead(false), on = landAhead(true);
+    expect(off.drawnX).toBeCloseTo(1 * WORLD_H, 6);
+    expect(on.drawnX).toBeCloseTo(1 * WORLD_H, 6);
+    // Off: today's burst, at the rules' x, ahead of the rider.
+    expect(off.xs.length).toBeGreaterThan(0);
+    for (const x of off.xs) expect(x).toBeCloseTo(1.15 * WORLD_H, 5);
+    expect(off.puffXs).toEqual([]);
+    // On: the leaves and the raised puff both start under the rider as drawn.
+    expect(on.xs.length).toBe(off.xs.length);
+    for (const x of on.xs) expect(x).toBeCloseTo(on.drawnX, 5);
+    expect(on.puffXs.length).toBeGreaterThan(0);
+    for (const x of on.puffXs) expect(x).toBeCloseTo(on.drawnX, 5);
+  });
+
+  it('takes the ride\'s settled landing when the rider placement gives one (up to 1.5 units back), and the rules\' x otherwise', () => {
+    const soft = { clock: 2, kind: 'landing' as const, x: 1.15, y: 0.05 };
+    expect(landingBurstX(soft, {})).toBeCloseTo(11.5, 9);
+    expect(landingBurstX(soft, { landingWorldX: null })).toBeCloseTo(11.5, 9);
+    expect(landingBurstX(soft, { landingWorldX: Number.NaN })).toBeCloseTo(11.5, 9);
+    expect(landingBurstX(soft, { landingWorldX: 10 })).toBe(10);
+    expect(landingBurstX(soft, { landingWorldX: 0 })).toBe(0);
   });
 });
 

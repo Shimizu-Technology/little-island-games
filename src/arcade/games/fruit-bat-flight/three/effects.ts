@@ -1,6 +1,6 @@
 import { BufferGeometry, Euler, Group, InstancedMesh, Matrix4, Mesh, Quaternion, RingGeometry, Vector3 } from 'three';
 import { ball, box, merge, paint, type SceneMaterials } from '../../../kit3d/paint';
-import type { FlightFruitKind, FlightSlot } from './frame';
+import type { FlightFruitKind, FlightRiderPlacement, FlightSlot } from './frame';
 import type { FlightRiderRig } from './glider';
 import { WORLD_H } from './view';
 
@@ -161,6 +161,15 @@ class Pool {
 }
 const _pos = new Vector3(), _scale = new Vector3(), _quat = new Quaternion(), _euler = new Euler(), _mat = new Matrix4();
 
+/**
+ * Where a landing burst starts, x in world units: the ride's drawn landing when the rider placement gives one
+ * (the raised look), else the rules' landing x (today's look).
+ */
+export function landingBurstX(soft: FlightSoftTouchEvent, rider: Pick<FlightRiderPlacement, 'landingWorldX'>): number {
+  const drawn = rider.landingWorldX;
+  return drawn != null && Number.isFinite(drawn) ? drawn : soft.x * WORLD_H;
+}
+
 /** The wobble a hit gives the glider at `age` seconds: a quick rock that settles (radians). */
 export function hitWobble(age: number): number {
   if (!(age >= 0) || age >= HIT_WOBBLE_SECONDS) return 0;
@@ -229,7 +238,8 @@ export function createFlightEffectsSlot(materials: SceneMaterials, rider: Flight
         lastSoft = soft.clock;
         if (!reduced) {
           const y = soft.kind === 'cloud' ? soft.y * WORLD_H + 0.55 : soft.kind === 'leaves' ? soft.y * WORLD_H - 0.35 : soft.y * WORLD_H - 0.3;
-          pools[soft.kind].burst(soft.clock, soft.x * WORLD_H, y, soft.kind === 'leaves' ? -1 : 0);
+          const x = soft.kind === 'landing' ? landingBurstX(soft, placement) : soft.x * WORLD_H;
+          pools[soft.kind].burst(soft.clock, x, y, soft.kind === 'leaves' ? -1 : 0);
         }
       }
       if (reduced) {
