@@ -9,7 +9,7 @@ import { theme } from '../ui/theme';
 import { useNunitoLoaded } from '../ui/fonts';
 import { Companion } from "../islander/Companion";
 import { LearnerChip } from "../personalization/LearnerChip";
-import { bestLabel, closetTitle, freePlayBest, nextStarGoal, shownWorlds } from "./presentation";
+import { bestLabel, closetTitle, freePlayBest, nextLevelId, nextStarGoal, shownWorlds } from "./presentation";
 import { ShellMedal } from "./games/fruit-bat-flight/Art";
 import { useIslandAtmosphere, atmosphereFlightPalette } from "../atmosphere/useIslandAtmosphere";
 import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
@@ -360,9 +360,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   useEffect(() => { if (playing && !foreground) saveFixed(); }, [playing, foreground, ended, saveFixed]);
   const isLearning = !!level && level !== "endless" && level.world === "learn", levels = play.levels;
   // The next level comes from the game's own list, so a game that ships World 1 first offers none after W1-8.
-  // A level missing from the list has no next level, never the list's first.
-  const levelIndex = level && level !== "endless" ? levels.findIndex(l => l.id === level.id) : -1;
-  const nextId = levelIndex >= 0 ? levels[levelIndex + 1]?.id : undefined;
+  const nextId = level && level !== "endless" ? nextLevelId(levels, level.id) : undefined;
   const nextOpen = nextId && levelOpen(p, nextId);
   const goal = level ? play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]) : "";
   const onTeachPlay = () => { if (lastIdentity.current !== identity) return; arcade({ type: "coached", game: game.id }, expected); const andStart = startAfterTeach.current; startAfterTeach.current = false; if (andStart) start(); else setSheet(null); };
