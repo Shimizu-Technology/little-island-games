@@ -1,5 +1,6 @@
 import { arcadeDares } from '../arcade/dares';
 import { allArcadeGames } from '../arcade/registry';
+import { arcadeIds } from '../arcade/types';
 import { badgeInfo, tracks as badgeTracks, type BadgeId } from '../badges/engine';
 import { catalog as boardCatalog } from '../board/index';
 import { HABITATS, PLACES } from '../explore/activities';
@@ -49,10 +50,11 @@ const FROZEN_TAGLINES: Readonly<Record<string, string>> = {
   'fruit-bat-flight': 'Little wings. A glowing forest adventure.',
 };
 /**
- * The arcade games whose words are in the list: the nine 4.0.0 (21) had. A new game's name, tagline and world words,
- * and turning a game on or off, never change which saved Word Hunt and Anagrams rounds any build accepts.
+ * The arcade games whose words are in the list: the nine 4.0.0 (21) had, which are the first nine of the append-only
+ * `arcadeIds` (src/arcade/types.ts). A new game's name, tagline and world words, and turning a game on or off, never
+ * change which saved Word Hunt and Anagrams rounds any build accepts.
  */
-const FROZEN_ARCADE_IDS: readonly string[] = ['palm-patrol', 'beach-ball', 'fruit-bat-flight', 'lagoon-run', 'rail-parade', 'crab-crossing', 'reef-builder', 'canoe-cargo', 'shell-song'];
+const FROZEN_ARCADE_IDS: readonly string[] = arcadeIds.slice(0, 9);
 /**
  * Dares whose words change with a game's switch, by slot (src/arcade/dares.ts), each title and detail as it read
  * when children found words in it. The list reads these copies whatever the switches say, so it keeps every word

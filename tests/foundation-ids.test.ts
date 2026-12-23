@@ -115,6 +115,10 @@ describe('the Word Hunt and Anagrams word list', () => {
     expect(registry.arcadeGames.some(g => (g.id as string) === 'fruit-splash'), on ? 'on' : 'off').toBe(on);
     return [...(await import('../src/wordgames/lexicon')).getWordLexicon()].sort();
   }
+  it('reads the nine games 4.0.0 (21) had, by their place in the append-only id list', () => {
+    expect(readFileSync('src/wordgames/lexicon.ts', 'utf8')).toContain('const FROZEN_ARCADE_IDS: readonly string[] = arcadeIds.slice(0, 9);');
+    expect(arcadeIds.slice(0, 9)).toEqual(TODAY);
+  });
   it('has none of the fake entry\'s words', () => {
     for (const w of newWords) expect(frozen, w).not.toContain(w);
   });
