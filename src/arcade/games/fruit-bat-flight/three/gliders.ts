@@ -5,7 +5,9 @@
  * the outfit's id, with no new field and no changed one. The Islander's own look never changes.
  *
  * Colours only, so the 3D glider (glider.ts) and the flat pictures (play/pictures.tsx) draw the same
- * glider. Type imports only: the pictures load this file, so it holds no 3D library, rules or saves
+ * glider. With Fruit Bat's ride (amendment 2, three/ride.ts) each design is a woven saddle for Tavi in the
+ * same colours, under its saddle name (Pandanus Weave, Sunrise Weave, Reef Weave, Night Sky Weave), chosen
+ * the same way from the same outfit. Type imports only: the pictures load this file, so it holds no 3D library, rules or saves
  * (tests/arcade-art-imports.test.ts).
  */
 import type { OutfitId } from '../../../progress';
@@ -15,6 +17,7 @@ import type { GliderDesign } from './glider';
 const PANDANUS: GliderDesign = {
   id: 'island',
   name: 'Woven Pandanus Leaf',
+  saddle: 'Pandanus Weave',
   weaveLight: '#A4E06A',
   weaveDeep: '#58B24B',
   underside: '#3D8A44',
@@ -31,6 +34,7 @@ export const FLIGHT_GLIDERS: Readonly<Record<OutfitId, GliderDesign>> = {
   sunhat: {
     id: 'sunhat',
     name: 'Sunrise Weave',
+    saddle: 'Sunrise Weave',
     weaveLight: '#FFD978',
     weaveDeep: '#F3A73B',
     underside: '#C9772E',
@@ -44,6 +48,7 @@ export const FLIGHT_GLIDERS: Readonly<Record<OutfitId, GliderDesign>> = {
   explorer: {
     id: 'explorer',
     name: 'Reef Wave',
+    saddle: 'Reef Weave',
     weaveLight: '#7FDCD0',
     weaveDeep: '#2FA8A0',
     underside: '#1F7C80',
@@ -57,6 +62,7 @@ export const FLIGHT_GLIDERS: Readonly<Record<OutfitId, GliderDesign>> = {
   starlight: {
     id: 'starlight',
     name: 'Night Sky',
+    saddle: 'Night Sky Weave',
     weaveLight: '#9F86D9',
     weaveDeep: '#5E4BA6',
     underside: '#3F3280',
