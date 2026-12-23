@@ -1,6 +1,7 @@
 /**
  * Tall Order's stand-in board: plain views over the real engine, until the 3D beach comes (`order p1.09`). It draws the
- * order card, the falling fruit, the tray and its tower with each order's ribbon, and the missed fruit in the sand. A
+ * order card, the falling fruit, the tray and its bending tower with each order's ribbon, and the missed fruit in the
+ * sand, under the engine's climbing camera. The tower's bend is the engine's; only the settle's bounce is drawing. A
  * finger, a mouse or a pen drags the tray; only its sideways position counts. The round runs on the arcade's shared
  * loop, so pausing, a sheet or leaving the app stops it exactly where it is. Nothing of a round is saved.
  */
@@ -8,10 +9,11 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { Text, View, type GestureResponderEvent } from 'react-native';
 import { useArcadeLoop } from '../../../loop';
 import type { ArcadeResult } from '../../../types';
-import { followBottom } from '../order/camera';
+import { cameraBottom } from '../order/camera';
 import { createOrder, orderReduce, orderResult, orderStep, type OrderInput, type OrderState } from '../order/engine';
 import { roundRules, type FruitKind, type OrderLevel } from '../order/levels';
 import { bottomAt } from '../order/plan';
+import { pieceOffsets, settleBounce } from '../order/tower';
 import { FALL_SPEED, FRUIT_SIZE, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import { touchInput, type OrderField, type TouchKind } from './touch';
 
@@ -86,9 +88,12 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   // The system took the touch: the steering finger lets go.
   const lift = () => { dispatch({ type: 'cancel' }); };
 
-  const rules = roundRules(s.level), cam = followBottom(s.height), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
+  const rules = roundRules(s.level), cam = cameraBottom(s.camera, s.height, s.tick), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
   const fruit = FRUIT_SIZE * frame.h, need = rules.orderLength;
-  const below = s.height - s.tower.length, shownTower = s.tower.map((kind, k) => ({ kind, i: below + k, y: (below + k + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
+  // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit bounces as it settles.
+  const bent = pieceOffsets(s.bend, s.tick), straight = s.height - bent.length, bounce = settleBounce(s.bend, s.tick);
+  const towerX = (i: number) => s.tray.x + (i >= straight ? bent[i - straight] : 0);
+  const below = s.height - s.tower.length, shownTower = s.tower.map((kind, k) => ({ kind, i: below + k, y: (below + k + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 + (below + k === s.height - 1 ? bounce : 0) })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
   const ended = s.phase !== 'play';
   return (
     <View testID="order-board" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}
@@ -100,8 +105,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         <View style={{ position: 'absolute', left: 0, right: 0, top: frame.line, bottom: 0, backgroundColor: '#EBD7A3' }}/>
         <View style={{ position: 'absolute', top: frame.fieldTop, height: frame.h, left: px(-ENVELOPE / 2), width: ENVELOPE * frame.h, borderLeftWidth: 1, borderRightWidth: 1, borderColor: '#FFFFFF66' }}/>
         {s.sand.map((f, i) => <Fruit key={`sand-${i}`} kind={f.kind} size={fruit * 0.8} x={px(f.x)} y={frame.line + frame.h * SAND_SHARE * 0.5}/>)}
-        {shownTower.map(f => <Fruit key={`tower-${f.i}`} kind={f.kind} size={fruit} x={px(s.tray.x)} y={py(f.y)}/>)}
-        {s.ribbons.map(r => r * STEP_HEIGHT).filter(y => y >= cam && y <= cam + 1).map(y => <View key={`ribbon-${y}`} testID="order-ribbon" style={{ position: 'absolute', left: px(s.tray.x) - fruit * 0.6, width: fruit * 1.2, top: py(y) - 3, height: 6, borderRadius: 3, backgroundColor: '#3C8D3A' }}/>)}
+        {shownTower.map(f => <Fruit key={`tower-${f.i}`} kind={f.kind} size={fruit} x={px(towerX(f.i))} y={py(f.y)}/>)}
+        {s.ribbons.filter(r => r * STEP_HEIGHT >= cam && r * STEP_HEIGHT <= cam + 1).map(r => <View key={`ribbon-${r}`} testID="order-ribbon" style={{ position: 'absolute', left: px(towerX(r - 1)) - fruit * 0.6, width: fruit * 1.2, top: py(r * STEP_HEIGHT) - 3, height: 6, borderRadius: 3, backgroundColor: '#3C8D3A' }}/>)}
         <View testID="order-tray" style={{ position: 'absolute', left: px(s.tray.x - TRAY_WIDTH / 2), width: TRAY_WIDTH * frame.h, top: py(0), height: Math.max(6, 0.03 * frame.h), borderRadius: 4, backgroundColor: '#9A6B3C' }}/>
         {s.fruit.map(f => {
           const bottom = bottomAt(f.from, f.at, s.tick, FALL_SPEED);
