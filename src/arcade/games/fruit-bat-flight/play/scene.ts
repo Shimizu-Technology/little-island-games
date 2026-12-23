@@ -53,6 +53,11 @@ export type FlightStageOptions = {
   scenery?: readonly WorldId[];
   look: IslanderLook;
   atmosphere?: Atmosphere;
+  /**
+   * Whether the Islander rides Tavi, where the caller knows the mode better than the stage's world, rings and scenery
+   * tell it: the Show me lesson, drawn in Sunset Forest for any level (#463). Left out, the switch decides.
+   */
+  ride?: boolean;
   /** Tavi flies with every stage unless a caller passes its own companion slot. */
 } & Pick<FlightWorldOptions, 'companion' | 'effects' | 'rings' | 'gliderDesign'>;
 
@@ -71,13 +76,13 @@ export class FlightStage {
   private readonly scenery: readonly WorldId[];
   private reached = 0;
 
-  constructor({ world, look, atmosphere, scenery, ...slots }: FlightStageOptions) {
+  constructor({ world, look, atmosphere, scenery, ride: rides, ...slots }: FlightStageOptions) {
     this.scenery = scenery && scenery.length > 1 ? scenery : [];
     const first = this.scenery.length ? this.scenery[0] : world;
     // Amendment 2 (#461): where the ride is on, the Islander rides Tavi, so no second bat flies alongside. The mode
     // is the switch's own id: Endless comes with its scenery, Number Canopy ('learn') with its rings, a level with its world.
     const mode = scenery ? 'endless' : slots.rings ? 'learn' : world;
-    const ride = RIDE_LOOK.has(mode) ? { ride: true, companion: createEmptyCompanionSlot } : { companion: createTaviSlot };
+    const ride = (rides ?? RIDE_LOOK.has(mode)) ? { ride: true, companion: createEmptyCompanionSlot } : { companion: createTaviSlot };
     this.world = new FlightWorld(first, look, { atmosphere, effects: createFlightEffectsSlot, ...ride, ...slots });
     this.frame = {
       islander: { x: 0, y: 0.5, secondsSinceLift: 0, hovering: true, visible: true, protected: false },

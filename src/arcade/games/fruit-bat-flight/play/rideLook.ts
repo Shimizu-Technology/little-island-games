@@ -1,0 +1,32 @@
+/**
+ * Which surfaces show the ride (amendment 2, #463): the Islander riding Tavi, in the words, the spoken intro, the
+ * Show me lesson and the pictures around the game. A mode rides when it plays the new flight (`FLIGHT_3D`) and is in
+ * `RIDE_LOOK` (play/switch.ts), read by its own id: the world for a level, 'endless' for Endless and 'learn' for
+ * Number Canopy. With `RIDE_LOOK` empty nothing rides, so every surface is today's, word for word and picture for
+ * picture. The whole game's own surfaces (the closet, the shelf and Home icon, the tagline and the hero line) never
+ * read this: they switch at step 2 (#466).
+ *
+ * Reads only the switch, which imports nothing, so the medallion's pictures may load it
+ * (tests/arcade-art-imports.test.ts).
+ */
+import { FLIGHT_3D, RIDE_LOOK } from './switch';
+
+type Mode = { readonly world: string } | 'endless';
+
+/** The switch's id for a level, or 'endless'. */
+export const rideMode = (level: Mode) => (level === 'endless' ? 'endless' : level.world);
+
+/** True when this mode plays the new flight and shows the ride. */
+export const ridesTavi = (level: Mode) => {
+  const mode = rideMode(level);
+  return FLIGHT_3D.has(mode) && RIDE_LOOK.has(mode);
+};
+
+/**
+ * The medallion's pictures (level card, map, Pause sheet and result) are drawn without their world: the arcade
+ * draws Fruit Bat's own picture only for a mode that plays the new flight (plays.tsx `heroWithIslander`). They show
+ * the ride when every such mode rides, which is exact at every step the program ships: nothing on, the look
+ * checkpoint (Sunset Forest and Endless in both sets) and everything on. If a mode ever plays the new flight without
+ * the ride, every picture keeps the glider rather than show the ride where it isn't played.
+ */
+export const pictureRides = () => RIDE_LOOK.size > 0 && [...FLIGHT_3D].every(mode => RIDE_LOOK.has(mode));
