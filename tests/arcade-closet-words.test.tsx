@@ -186,7 +186,7 @@ describe("every game's closet", () => {
     expect(off.title).toBe("Dress Tavi");
   });
 
-  it("has a row only for games with their own words, and Fruit Bat Flight's row is empty", async () => {
+  it("has a row only for games with their own words; Fruit Bat Flight's is Saddles as shipped, and empty with its switches off", async () => {
     expect(Object.keys(closetWords).sort()).toEqual(["beach-ball", "canoe-cargo", "fruit-bat-flight", "lagoon-run", "palm-patrol", "rail-parade"]);
     // Rail Parade's row keeps its outfit words and pictures the Islander leading Rilla.
     expect(closetWords["rail-parade"]!()).toMatchObject({ title: "Dress Rilla", picture: "pair" });
@@ -262,7 +262,7 @@ describe("the shelf and Home icon, and the stickers", () => {
     return hash;
   }
 
-  it("gives Palm Patrol and Rail Parade their own shelf and Home picture, and keeps every other game's", async () => {
+  it("gives Palm Patrol, Rail Parade and Fruit Bat Flight their own shelf and Home picture, and keeps every other game's", async () => {
     // Rail Parade always draws its own (tests/rail-rilla-pictures.test.tsx), and so does Palm Patrol.
     for (const id of ["palm-patrol", "rail-parade"] as const) expect(arcadeShelfArt(id, 74), id).toBeDefined();
     for (const id of playableArcadeIds.filter(id => !["palm-patrol", "rail-parade", "fruit-bat-flight"].includes(id))) expect(arcadeShelfArt(id, 74), id).toBeUndefined();

@@ -397,7 +397,7 @@ describe('step 2 of the off switch: every world rides Tavi through its own raise
     });
   });
 
-  it('with the look off, a world\'s raised data changes nothing: drawn as shipped, each world equals itself with its raised look taken away, under every Home sky', () => {
+  it('with the look off, a world\'s raised data changes nothing: drawn with raised off, each world equals itself with its raised look taken away, under every Home sky', () => {
     const looks = FLIGHT_LOOKS as Record<string, FlightWorldLook>;
     const lights = (w: FlightWorld) => {
       const out: string[] = [];
