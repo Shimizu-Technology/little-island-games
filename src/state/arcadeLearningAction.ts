@@ -1,7 +1,7 @@
 import type { Save } from './validation';
 import { familyLearners, recordLearning } from '../learn/learners';
 import { validPracticeSettings, type PracticeSettings } from '../practice/types';
-import { arcadeIds, validLevelId, type ArcadeId, type LevelId } from '../arcade/types';
+import { playableArcade, validLevelId, type ArcadeId, type LevelId } from '../arcade/types';
 
 /** One cleared arcade learning level's result: the level's skill, and whether the round was helped. */
 export type ArcadeLearningCredit = { game: ArcadeId; level: LevelId; round: string; skill: string; helped: boolean; config: PracticeSettings };
@@ -23,7 +23,7 @@ export function applyArcadeLearning(save: Save, credit: ArcadeLearningCredit, fi
   const { game, level, round, skill, helped, config } = credit;
   if (expectedEpoch !== epoch || !finish || finish.epoch !== epoch || finish.owner !== owner || !finish.cleared) return save;
   if (finish.round !== round || finish.game !== game || finish.level !== level) return save;
-  if (!arcadeIds.includes(game) || !validLevelId(level) || !level.startsWith('learn-') || typeof helped !== 'boolean' || typeof skill !== 'string' || !SKILL.test(skill) || !validPracticeSettings(config)) return save;
+  if (!playableArcade(game) || !validLevelId(level) || !level.startsWith('learn-') || typeof helped !== 'boolean' || typeof skill !== 'string' || !SKILL.test(skill) || !validPracticeSettings(config)) return save;
   // The accepted finish is also in the saved arcade progress: the round is finished and the level holds stars.
   const people = save.arcade?.people, person = people && Object.hasOwn(people, owner) ? people[owner] : undefined;
   if (!person || !person.rounds.includes(round) || !person.games[game]?.stars[level]) return save;

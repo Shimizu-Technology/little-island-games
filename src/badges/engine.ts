@@ -2,7 +2,7 @@ import { TOPICS, WORLDS } from '../explore/content';
 import type { Person } from '../personalization/model';
 import { wardrobeRewards } from '../islander/rewards';
 import { catalog, themeRewards } from '../home/catalog';
-import { allLevelIds, arcadeIds, validLevelId, type LevelId } from '../arcade/types';
+import { allLevelIds, keptArcadeId, MAX_KEPT_ARCADE, playableArcade, playableArcadeIds, validLevelId, type LevelId } from '../arcade/types';
 export const trackLabels = { math: 'Math', reading: 'Reading', science: 'Science & Thinking', coding: 'Coding', chamoru: 'CHamoru words', arcade: 'Arcade', classic: 'Classic & Board' };
 export const tracks = ['math', 'reading', 'science', 'coding', 'chamoru', 'arcade', 'classic'] as const;
 export type Track = typeof tracks[number];
@@ -17,15 +17,29 @@ export const arcadeTrack = (game: string): Track => ['shell-song','rail-parade']
 /** Catalog v1 is retained for old saves. Bound every durable accomplishment by real content. */
 export const milestoneCatalog = [
   ...Object.keys(learningTrack).flatMap(game => (game === 'chamoru-memory' ? [1,2,3] : [1,2,3,4,5]).map(level => `learn:${game}:${level}`)),
-  ...arcadeIds.flatMap(game => allLevelIds.map(level => `arcade:${game}:${level}`)),
+  ...playableArcadeIds.flatMap(game => allLevelIds.map(level => `arcade:${game}:${level}`)),
   ...classicGames.map(game => `classic:${game}`),
   ...['tic-tac-toe','checkers','coconut-drop','fishing-nets','hidden-canoes','shell-pits'].map(game => `classic:${game}:win`),
   ...TOPICS.map(topic => `explore:${topic.id}`), ...WORLDS.map(world => `explore:lab-${world.id}`),
   'world:open-3', 'migration:badges-v1',
 ];
-// Includes all catalog pairs, all shortcuts and migration markers, plus future headroom.
-export const MAX_MILESTONES = milestoneCatalog.length + 64;
-export const validMilestone = (id: string) => milestoneCatalog.includes(id);
+// Includes all catalog pairs, all shortcuts and migration markers, every level of 15 kept arcade games, plus future headroom.
+export const MAX_MILESTONES = milestoneCatalog.length + MAX_KEPT_ARCADE * allLevelIds.length + 64;
+/** A kept arcade game's level milestone: kept exactly, counted toward no badge. */
+export const keptMilestone = (id: string) => { const [kind, game, level, ...rest] = id.split(':'); return kind === 'arcade' && !rest.length && keptArcadeId(game) && validLevelId(level); };
+export const validMilestone = (id: string) => milestoneCatalog.includes(id) || keptMilestone(id);
+type OpenedWorlds = Readonly<Record<string, { readonly openWorlds: readonly string[] } | undefined>>;
+/**
+ * The milestones badges are read through. The shared World 3 marker names no game: when no playable game in the
+ * learner's arcade progress has World 3 open and a kept game does, only kept data explains it, so it reads as
+ * absent until a build that plays that game. With no games given, or a marker no game explains (older saves), the
+ * list is returned as it is. Nothing is written: the saved list stays raw.
+ */
+export function shownMilestones(milestones: string[], games?: OpenedWorlds): string[] {
+  if (!games || !milestones.includes('world:open-3')) return milestones;
+  const open = Object.entries(games).filter(([, g]) => g?.openWorlds.includes('w3')).map(([id]) => id);
+  return open.length && !open.some(playableArcade) ? milestones.filter(id => id !== 'world:open-3') : milestones;
+}
 export const grantCatalog = () => grantsFor(tracks.flatMap(track => [1,2,3,4].map(tier => `${track}-${tier}` as BadgeId)));
 export function badgeInfo(id: BadgeId) {
   const [track, tierText] = id.split('-') as [Track,string], tier = Number(tierText);
@@ -48,7 +62,7 @@ function entries(milestones: readonly string[], track: Track) {
   return [...new Set(milestones)].filter(id => {
     const [kind,game] = id.split(':');
     if (track === 'classic') return kind === 'classic';
-    if (kind === 'arcade') return track === 'arcade' || id.split(':')[2]?.startsWith('learn-') && arcadeTrack(game) === track;
+    if (kind === 'arcade') return playableArcade(game) && (track === 'arcade' || id.split(':')[2]?.startsWith('learn-') && arcadeTrack(game) === track);
     return kind === 'explore' ? track === 'science' : kind === 'learn' && learningTrack[game] === track;
   });
 }
@@ -56,7 +70,7 @@ function tiers(track: Track, milestones: readonly string[]) {
   const ids = entries(milestones,track), n = ids.filter(id => !id.endsWith(':win')).length;
   if (track === 'classic') return [n>=1,n>=3,n>=6,n>=10 || ids.some(id=>id.endsWith(':win'))];
   if (track === 'arcade') {
-    const perGame = arcadeIds.map(game => ids.filter(id=>id.startsWith(`arcade:${game}:`)).map(id=>id.split(':')[2] as LevelId));
+    const perGame = playableArcadeIds.map(game => ids.filter(id=>id.startsWith(`arcade:${game}:`)).map(id=>id.split(':')[2] as LevelId));
     return [n>=1,n>=8, milestones.includes('world:open-3') || perGame.some(levels=>['w1','w2','w3','w4','w5','w6','learn'].some(w=>allLevelIds.filter(l=>l.startsWith(`${w}-`)).every(l=>levels.includes(l)))),n>=40 || ids.some(id=>/:w6-/.test(id))];
   }
   const high = Math.max(0,...ids.filter(id=>id.startsWith('learn:')).map(id=>Number(id.split(':')[2])));
@@ -85,18 +99,21 @@ export function grantsFor(badges: readonly BadgeId[]): string[] {
 }
 export function milestoneFor(fact: Completion): string | undefined {
   if(fact.kind==='learning') return validMilestone(`learn:${fact.game}:${fact.level}`) ? `learn:${fact.game}:${fact.level}` : undefined;
-  if(fact.kind==='arcade') return arcadeIds.includes(fact.game as typeof arcadeIds[number]) && validLevelId(fact.level) ? `arcade:${fact.game}:${fact.level}` : undefined;
+  if(fact.kind==='arcade') return playableArcade(fact.game) && validLevelId(fact.level) ? `arcade:${fact.game}:${fact.level}` : undefined;
   if(fact.kind==='classic') return classicGames.includes(fact.game) ? `classic:${fact.game}` : undefined;
   return (TOPICS.some(t => t.id === fact.topic) || WORLDS.some(w => `lab-${w.id}` === fact.topic)) ? `explore:${fact.topic}` : undefined;
 }
-/** Keep the earliest evidence forever. Saturated tracks need no more pairs, leaving room for every other track. */
-export function applyCompletion(person: Person, fact: Completion): Person {
+/**
+ * Keep the earliest evidence forever. Saturated tracks need no more pairs, leaving room for every other track.
+ * `games` is the learner's arcade progress, so badges are read as shown (`shownMilestones`); other callers omit it.
+ */
+export function applyCompletion(person: Person, fact: Completion, games?: OpenedWorlds): Person {
   const id = milestoneFor(fact); if(!id) return person;
-  const before = badgesFor(person.milestones), affected: Track[] = fact.kind==='arcade' ? (fact.level.startsWith('learn-') ? ['arcade',arcadeTrack(fact.game)] : ['arcade']) : [fact.kind==='classic'?'classic':fact.kind==='explore'?'science':learningTrack[fact.game]];
+  const before = badgesFor(shownMilestones(person.milestones, games)), affected: Track[] = fact.kind==='arcade' ? (fact.level.startsWith('learn-') ? ['arcade',arcadeTrack(fact.game)] : ['arcade']) : [fact.kind==='classic'?'classic':fact.kind==='explore'?'science':learningTrack[fact.game]];
   const win = fact.kind==='classic' && fact.won && ['tic-tac-toe','checkers','coconut-drop','fishing-nets','hidden-canoes','shell-pits'].includes(fact.game) && ['middle','strong','medium','hard','growing','challenge'].includes(fact.opponentStrength ?? '') ? `classic:${fact.game}:win` : undefined;
   const additions = [...(affected.every(t=>([1,2,3,4] as const).every(tier=>before.includes(`${t}-${tier}`))) ? [] : [id]), ...(win?[win]:[])].filter(m=>!person.milestones.includes(m));
   if (!additions.length || person.milestones.length + additions.length > MAX_MILESTONES) return person;
-  const milestones = [...person.milestones,...additions], newBadges = badgesFor(milestones).filter(b=>!before.includes(b)), grants = grantsFor(newBadges).filter(g=>!person.earned.includes(g));
+  const milestones = [...person.milestones,...additions], newBadges = badgesFor(shownMilestones(milestones, games)).filter(b=>!before.includes(b)), grants = grantsFor(newBadges).filter(g=>!person.earned.includes(g));
   if (person.earned.length + grants.length > grantCatalog().length) return person;
   return { ...person, milestones, earned:[...person.earned,...grants], unseen:[...person.unseen,...grants] };
 }
