@@ -24,7 +24,7 @@ export type OrderLevel = ArcadeLevel & {
 
 const LENGTHS = [2, 2, 3, 3, 4, 4, 5, 5] as const;
 /** Provisional targets, about half and seven tenths of the score with every fruit caught (tests/order-engine.test.ts). */
-const TARGETS: readonly (readonly [number, number])[] = [[34, 48], [36, 50], [40, 56], [42, 59], [44, 62], [46, 64], [48, 67], [50, 70]];
+const TARGETS: readonly (readonly [number, number])[] = [[50, 70], [51, 71], [54, 76], [55, 77], [58, 81], [61, 85], [62, 87], [66, 92]];
 
 export const orderLevels: readonly OrderLevel[] = LENGTHS.map((orderLength, i) => {
   const index = i + 1, pace = 1.6 - (0.4 * i) / 7, targets = TARGETS[i];
@@ -44,4 +44,4 @@ export const orderLevels: readonly OrderLevel[] = LENGTHS.map((orderLength, i) =
 export const orderLevel = (id: LevelId): OrderLevel | undefined => orderLevels.find(level => level.id === id);
 
 /** The rules a round plays by: its level's, or W1-1's in Free Play. */
-export const roundRules = (level: LevelId | 'endless'): OrderLevel => (level === 'endless' ? orderLevels[0] : orderLevel(level)!) ;
+export const roundRules = (level: LevelId | 'endless'): OrderLevel => (level === 'endless' ? orderLevels[0] : orderLevel(level)!);
