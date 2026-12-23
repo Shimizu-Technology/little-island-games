@@ -59,8 +59,8 @@ describe('the off switch is a constant in the build', () => {
     const shown = [arcadeGames.map(g => g.id), arcadeShelfGames().map(g => g.id), shelfGames.map(g => g.id), registeredDestinations.map(r => r.id), boundaryTables().map(t => t.game)];
     for (const list of shown) for (const id of arcadeOffIds) expect(list as string[]).not.toContain(id);
     for (const id of arcadeOffIds) expect(hasArcadeArt(id), id).toBe(false);
-    // The full list is every finished entry; neither new game has one yet.
-    expect(allArcadeGames.map(g => g.id).sort()).toEqual([...TODAY].sort());
+    // The full list is every finished entry: Fruit Splash's, switched off, from splash p1.08.
+    expect(allArcadeGames.map(g => g.id).sort()).toEqual([...TODAY, 'fruit-splash'].sort());
   });
 });
 
