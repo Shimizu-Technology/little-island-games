@@ -1,7 +1,8 @@
 /**
- * Where a split fruit's halves are, for drawing only (spec-fruit-splash: "Trail and cut"). They turn to the swipe's
- * direction, push apart for 0.15 s, then glide along a curve into the basket, landing within 1.2 s of the split.
- * They are not engine objects, so they can never be cut. splash p1.09 tunes the push and the glide.
+ * Where a split fruit's halves are, for drawing only (spec-fruit-splash: "Trail and cut"; design note §3). They turn
+ * to the swipe's direction, each pushed away from the cut line at 0.8 H/s (inside the spec's 0.3–1.3 H/s) for 0.15 s,
+ * then glide along a curve into the basket, the view's basket point, landing 1.0 s after the split (within 1.2 s).
+ * They are not engine objects, so they can never be cut: a trail passes over them.
  */
 import type { SplashEvent } from '../splash/engine';
 

@@ -31,6 +31,8 @@ export const CUT_MARGIN = 0.02;
 export const REST_DISTANCE = 0.02;
 /** 0.2 s: the window the rest rule looks back over, and how long a touch must be down before it can rest. */
 export const REST_TICKS = 48;
+/** A big-splash chain takes a fruit cut within 0.3 s of the one before: 72 ticks, and closes on the 73rd. */
+export const CHAIN_TICKS = 72;
 /** Up to four fingers cut at once. */
 export const MAX_FINGERS = 4;
 
