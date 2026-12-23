@@ -24,7 +24,7 @@ const cutout: Insets = { top: 0, bottom: 21, left: 48, right: 0 };
 const devices: Device[] = [
   { label: 'small phone sideways', width: 667, height: 375, insets: none, fill: [0.8, 0.82] },
   { label: 'small phone held upright before the hold', width: 375, height: 667, insets: { top: 20, bottom: 0, left: 0, right: 0 }, narrow: true },
-  ...[iphone15, mirror(iphone15)].map((insets, i) => ({ label: `iPhone 15 sideways, ${i ? 'other' : 'one'} way round`, width: 852, height: 393, insets, fill: [0.8, 0.82] as [number, number] })),
+  ...[1, LARGEST].flatMap(fontScale => [iphone15, mirror(iphone15)].map((insets, i) => ({ label: `iPhone 15 sideways, ${i ? 'other' : 'one'} way round, text ${fontScale}`, width: 852, height: 393, insets, fontScale, fill: [0.8, 0.82] as [number, number] }))),
   ...[1, LARGEST].flatMap(fontScale => [
     { label: `iPad mini upright, text ${fontScale}`, width: 744, height: 1133, insets: ipadUp, fontScale, fill: [0.7, 0.72] as [number, number] },
     { label: `iPad mini sideways, text ${fontScale}`, width: 1133, height: 744, insets: ipadUp, fontScale, fill: [0.8, 0.82] as [number, number] },
@@ -34,6 +34,9 @@ const devices: Device[] = [
   { label: 'web, 1280 wide', width: 1280, height: 800, insets: none, fill: [0.8, 0.82] },
   // Large insets top and bottom: here the 0.08 H top clearance binds, not the header and score row.
   { label: 'tall window with large insets', width: 1400, height: 2200, insets: { top: 100, bottom: 100, left: 0, right: 0 } },
+  // Upright windows where the header-and-score-row bound sets H: (height − overlayTop − row − bottom) / 1.2274.
+  { label: 'upright window with large insets, under the header', width: 1100, height: 1600, insets: { top: 100, bottom: 100, left: 0, right: 0 } },
+  { label: 'short iPad window, upright', width: 744, height: 850, insets: ipadUp, fontScale: LARGEST },
   ...[cutout, mirror(cutout)].map((insets, i) => ({ label: `phone with one 48 pt cutout, ${i ? 'right' : 'left'}`, width: 844, height: 390, insets, fill: [0.8, 0.82] as [number, number] })),
 ];
 
@@ -87,7 +90,8 @@ describe('the view on every device', () => {
       expect(r.y + r.height).toBeLessThanOrEqual(d.height - bottom + 1e-9);
       if (v.header) expect(overlaps(r, v.header)).toBe(false);
     }
-    // Sideways the board draws its own Pause, at least 44 pt; upright the header has it.
+    // Finish is at least 44 pt on every screen. Sideways the board draws its own Pause, at least 44 pt; upright the header has it.
+    expect(Math.min(v.finish.width, v.finish.height)).toBeGreaterThanOrEqual(44);
     if (v.layout === 'side') expect(Math.min(v.pause!.width, v.pause!.height)).toBeGreaterThanOrEqual(44);
     else expect(v.pause).toBeNull();
 
@@ -101,6 +105,8 @@ describe('the view on every device', () => {
     expect(v.islander.y + v.islander.height).toBeLessThanOrEqual(d.height - bottom + 1e-9);
     expect(v.islander.x).toBeGreaterThanOrEqual(left - 1e-9);
     expect(v.islander.x + v.islander.width).toBeLessThanOrEqual(d.width - right + 1e-9);
+    // Upright, the whole 0.24 H shore under the waterline fits above the bottom inset.
+    if (v.layout === 'stack') expect(v.origin.y + 0.24 * v.H).toBeLessThanOrEqual(d.height - bottom + 1e-9);
     // The basket is beside the band, never over it.
     const basket = lagoonToScreen(v, v.basket.x, v.basket.y);
     expect(basket.x > v.band.x + v.band.width || basket.y > v.origin.y).toBe(true);
@@ -161,5 +167,24 @@ describe('the numbers the spec gives', () => {
   it('the 48 pt cutout moves the band to the safe area\'s centre, with equal margins inside it', () => {
     const v = splashView(844, 390, cutout);
     expect(v.band.x - 48).toBeCloseTo(844 - (v.band.x + v.band.width), 9);
+  });
+
+  it('in the upright windows where the header and score row set H, the score row sits right on the reach top', () => {
+    for (const [w, h, insets, top, fontScale] of [[1100, 1600, { top: 100, bottom: 100, left: 0, right: 0 }, 148, 1], [744, 850, ipadUp, 72, LARGEST]] as const) {
+      const v = splashView(w, h, insets, top, fontScale);
+      const row = 4 + Math.max(v.score.height, v.finish.height) + 4;
+      expect(v.H).toBeCloseTo((h - top - row - insets.bottom) / 1.2274, 6);
+      expect(v.H / h).toBeLessThan(0.7);
+      expect(v.band.y).toBeCloseTo(top + row, 6);
+    }
+  });
+
+  it('a near-square board under the shared header (600 × 578 under a 48 pt bar) frames upright, with no Pause of its own', () => {
+    const v = splashView(600, 578, none, 48);
+    expect(v.layout).toBe('stack');
+    expect(v.pause).toBeNull();
+    expect(v.score.y).toBeGreaterThanOrEqual(48);
+    // The same board with no header over it is sideways and draws its own Pause.
+    expect(splashView(600, 578, none, 0).pause).not.toBeNull();
   });
 });

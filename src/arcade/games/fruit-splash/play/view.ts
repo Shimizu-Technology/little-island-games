@@ -76,15 +76,21 @@ export type SplashView = {
   readonly camera: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number };
 };
 
-/** Sideways when the screen is at least as wide as it is tall: the same line the play entry's header mode draws. */
-export const splashLayout = (width: number, height: number): SplashLayout => width >= height ? 'side' : 'stack';
+/**
+ * Sideways when the screen is at least as wide as it is tall and no shared header shows over it (`overlayTop` 0): the
+ * same line the play entry's header mode draws from the window. The board's own Pause exists only sideways, so it is
+ * drawn only when `overlayTop` is 0, as Beach Ball's is. A near-square board under a live "controls" header (an arena
+ * measured a little shorter than its window, or one under an error banner) frames upright under that header, with one
+ * Pause, the header's.
+ */
+export const splashLayout = (width: number, height: number, overlayTop = 0): SplashLayout => width >= height && overlayTop === 0 ? 'side' : 'stack';
 
 /**
  * The view for a screen `width` × `height` points with its safe `insets`. `overlayTop` is where the shared header
  * ends (the top inset + 48 pt upright, 0 sideways), and `fontScale` the child's text size.
  */
 export function splashView(width: number, height: number, insets: Insets = NO_INSETS, overlayTop = 0, fontScale = 1): SplashView {
-  return splashLayout(width, height) === 'side' ? sideView(width, height, insets, fontScale) : stackView(width, height, insets, overlayTop, fontScale);
+  return splashLayout(width, height, overlayTop) === 'side' ? sideView(width, height, insets, fontScale) : stackView(width, height, insets, overlayTop, fontScale);
 }
 
 /** The text caps the child's text size allows, largest first, down to 1. */

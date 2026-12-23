@@ -136,4 +136,13 @@ describe('the stand-in board', () => {
     root = undefined;
     expect(runtime.bars.size).toBe(0);
   });
+
+  it('in a near-square upright window (600 × 640), under the header\'s 48 pt bar, draws no Pause of its own: only the header\'s shows', () => {
+    // Before its first layout the screen measures the arena a little shorter than the window: 600 × 578.
+    const props = { level: 'endless' as const, seed: 5, helper: false, active: true, onResult: vi.fn(), onEnd: vi.fn(), onPause: vi.fn(), width: 600, height: 578, overlayTop: 48 };
+    act(() => { root = create(<SplashBoard {...props}/>); });
+    expect(root!.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityLabel === 'Pause')).toHaveLength(0);
+    expect(byId('splash-score')!.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ top: expect.any(Number) })]));
+    expect(byId('splash-score')!.props.style[0].top).toBeGreaterThanOrEqual(48);
+  });
 });

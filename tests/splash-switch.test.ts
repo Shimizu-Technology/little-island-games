@@ -55,7 +55,7 @@ describe('Fruit Splash switched on', () => {
     expect(nextLevelId(play.levels, 'w1-1')).toBe('w1-2');
     expect(nextLevelId(play.levels, 'w1-8')).toBeUndefined();
     for (const level of [...play.levels, 'endless' as const]) expect(play.goal?.(level, false)?.length).toBeGreaterThan(0);
-    // splash p1.13: every round draws edge to edge; its header and hold are checked in tests/splash-entry.test.tsx.
+    // splash p1.13: every round draws edge to edge; its header and hold are checked in tests/splash-entry.test.ts.
     expect(play.edgeToEdge?.('endless')).toBe(true);
     expect(play.lockSideways).toBeDefined();
     expect(play.learningSkill(play.levels[0])).toBeNull();
