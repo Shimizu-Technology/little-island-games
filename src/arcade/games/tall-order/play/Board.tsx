@@ -10,7 +10,7 @@ import { useArcadeLoop } from '../../../loop';
 import type { ArcadeResult } from '../../../types';
 import { followBottom } from '../order/camera';
 import { createOrder, orderReduce, orderResult, orderStep, type OrderInput, type OrderState } from '../order/engine';
-import { roundRules, type FruitKind, type OrderLevel } from '../order/levels';
+import type { FruitKind, OrderLevel } from '../order/levels';
 import { bottomAt } from '../order/plan';
 import { FALL_SPEED, FRUIT_SIZE, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import { touchInput, type OrderField, type TouchKind } from './touch';
@@ -86,8 +86,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   // The system took the touch: the steering finger lets go.
   const lift = () => { dispatch({ type: 'cancel' }); };
 
-  const rules = roundRules(s.level), cam = followBottom(s.height), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
-  const fruit = FRUIT_SIZE * frame.h, need = rules.orderLength;
+  const cam = followBottom(s.height), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
+  const fruit = FRUIT_SIZE * frame.h, need = s.card.need;
   const below = s.height - s.tower.length, shownTower = s.tower.map((kind, k) => ({ kind, i: below + k, y: (below + k + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
   const ended = s.phase !== 'play';
   return (
