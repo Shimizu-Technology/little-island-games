@@ -54,7 +54,7 @@ export type FlightStageOptions = {
   look: IslanderLook;
   atmosphere?: Atmosphere;
   /** Tavi flies with every stage unless a caller passes its own companion slot. */
-} & Pick<FlightWorldOptions, 'companion' | 'effects' | 'rings' | 'gliderDesign'>;
+} & Pick<FlightWorldOptions, 'companion' | 'effects' | 'rings' | 'gliderDesign' | 'raised'>;
 
 export class FlightStage {
   readonly world: FlightWorld;
