@@ -14,7 +14,7 @@ export const SplashSurface = memo(function SplashSurface({ children, active, lab
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* This pointer cannot be captured. */ }
       down(e.pointerId, ...at(e));
     }}
-    onPointerMove={e => move(e.pointerId, ...at(e))}
+    onPointerMove={e => { if (active) move(e.pointerId, ...at(e)); }}
     onPointerUp={e => up(e.pointerId)} onPointerCancel={e => cancel(e.pointerId)}
     onBlur={() => cancel(null)} onContextMenu={e => e.preventDefault()}
     onClick={e => { if (e.detail === 0 && active) tap(); }}>{children}</div>;

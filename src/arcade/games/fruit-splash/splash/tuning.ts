@@ -7,7 +7,7 @@
  * inputs, never on how the caller cuts that time into steps.
  */
 export const TICKS_PER_SECOND = 240;
-/** Two float sums of the same total time may differ in their last bits; a total this close below a whole tick counts as that tick. */
+/** In ticks: two float sums of the same total time may differ in their last bits, so a total this close below a whole tick counts as that tick. */
 export const TICK_SLACK = 1e-7;
 /** The longest step taken at once; a hidden app pauses instead of catching up. */
 export const MAX_STEP_SECONDS = 1;

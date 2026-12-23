@@ -1,7 +1,8 @@
 /**
  * Fruit Splash's arcade entry (splash p1.08, the tracer). plays.tsx delegates to it, so later Phase 1 tickets change
- * only this file and the game's own folder. The game stays switched off (`arcadeOffIds` in types.ts): plays.tsx lists
- * this entry only while the game is playable, which tests and a local dev setup may switch on.
+ * only this file and the game's own folder. The game stays switched off (`arcadeOffIds` in types.ts): the entry sits
+ * in the play table while off, as a switched-off game's may, and nothing lists or routes to it until the switch
+ * turns it on, which tests and a local dev setup may do.
  *
  * The shared header stays above the board, and the round keeps inside the safe areas; the sideways hold, the game's
  * own header mode and edge-to-edge drawing are splash p1.13's. Nothing here runs at load: the board loads lazily.

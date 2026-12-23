@@ -1,6 +1,6 @@
 /**
  * splash p1.08 (issue #476): as it ships, Fruit Splash stays switched off. Its finished descriptor is in the full
- * games list for its own tests, and nothing lists or plays it.
+ * games list and its entry in the play table, for its own tests; the shelf, the games list and the routes leave it out.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { arcadeOffIds, playableArcade } from '../src/arcade/types';
@@ -26,12 +26,14 @@ describe('Fruit Splash as it ships', () => {
     expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
     expect(playableArcade('fruit-splash')).toBe(false);
   });
-  it('is in the full games list only; the shelf and the play table leave it out', async () => {
+  it('is in the full games list and the play table only; the shelf, the games list and the routes leave it out', async () => {
     const { allArcadeGames, arcadeGames, arcadeShelfGames } = await import('../src/arcade/registry');
     const { arcadePlays } = await import('../src/arcade/plays');
     expect(allArcadeGames.some(g => g.id === 'fruit-splash')).toBe(true);
     expect(arcadeGames.some(g => (g.id as string) === 'fruit-splash')).toBe(false);
     expect(arcadeShelfGames().some(g => (g.id as string) === 'fruit-splash')).toBe(false);
-    expect(Object.keys(arcadePlays)).not.toContain('fruit-splash');
+    expect(Object.keys(arcadePlays)).toContain('fruit-splash');
+    const { playableArcadeIds } = await import('../src/arcade/types');
+    expect(playableArcadeIds as readonly string[]).not.toContain('fruit-splash');
   });
 });

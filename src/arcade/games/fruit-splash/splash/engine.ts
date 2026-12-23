@@ -228,8 +228,9 @@ export function splashStep(s: SplashState, input: SplashInput, dt: number): Spla
   const ticks = Math.max(0, Math.floor(total * TICKS_PER_SECOND + TICK_SLACK));
   const next = clone(s);
   const left = total - ticks / TICKS_PER_SECOND;
-  // A total a hair under or over a whole tick carries nothing, so stepping to a tick exactly always lands with no carry.
-  next.carry = Math.abs(left) < TICK_SLACK ? 0 : Math.max(0, left);
+  // Float dust a hair either side of a whole tick (within the slack, in seconds) carries nothing, so stepping to a tick
+  // exactly lands with no carry; any real remainder is kept.
+  next.carry = left < TICK_SLACK / TICKS_PER_SECOND ? 0 : left;
   for (let i = 0; i < ticks && next.phase === 'play'; i++) {
     if (next.hold === 'count') {
       next.count--;
@@ -272,8 +273,8 @@ function validObject(v: unknown, tick: number): v is SplashObject {
   if (!num(v.pull, PULL, PULL) || !num(v.r, SIZE[0] / 2 - EPS, SIZE[1] / 2 + EPS) || !num(v.vx, -SIDEWAYS - EPS, SIDEWAYS + EPS)) return false;
   const lo = Math.sqrt(2 * PULL * APEX[0]), hi = Math.sqrt(2 * PULL * APEX[1]);
   if (!num(v.vy, lo - EPS, hi + EPS)) return false;
-  // Its whole body inside the band at launch and at landing, which bounds the whole straight sideways path.
-  const air = (2 * v.vy) / PULL, end = (v.x0 as number) + v.vx * air;
+  // Its whole body inside the band at launch and on its landing tick, which bounds the whole straight sideways path.
+  const air = (2 * v.vy) / PULL, end = (v.x0 as number) + (v.vx * ((v.land as number) - (v.launch as number))) / TICKS_PER_SECOND;
   if (!num(v.x0, -BAND_HALF + v.r - EPS, BAND_HALF - v.r + EPS) || !num(end, -BAND_HALF + v.r - EPS, BAND_HALF - v.r + EPS)) return false;
   return v.land === v.launch + Math.ceil(air * TICKS_PER_SECOND);
 }

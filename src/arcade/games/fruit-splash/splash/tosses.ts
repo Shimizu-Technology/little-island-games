@@ -4,7 +4,7 @@
  */
 import { nextRandom } from '../../../types';
 import { landTick, launchSpeed, type SplashObject } from './arc';
-import { APEX, BAND_HALF, PULL, SIDEWAYS, SIZE } from './tuning';
+import { APEX, BAND_HALF, PULL, SIDEWAYS, SIZE, TICKS_PER_SECOND } from './tuning';
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 /** How many island fruit the views can draw. */
@@ -22,8 +22,10 @@ export function tossFruit(rng: number, id: number, launch: number): { rng: numbe
   [rng, e] = nextRandom(rng);
   [rng, k] = nextRandom(rng);
   const r = lerp(SIZE[0], SIZE[1], a) / 2, pull = PULL, vy = launchSpeed(lerp(APEX[0], APEX[1], u), pull);
-  const vx = lerp(-SIDEWAYS, SIDEWAYS, s), drift = vx * (2 * vy) / pull;
+  // The drift is bounded at the landing tick itself, the first whole tick at or after the centre is back down, so the
+  // body stays inside the band on every tick the fruit is drawn, `land` included.
+  const land = landTick(launch, vy, pull), vx = lerp(-SIDEWAYS, SIDEWAYS, s), drift = (vx * (land - launch)) / TICKS_PER_SECOND;
   const lo = -BAND_HALF + r + Math.max(0, -drift), hi = BAND_HALF - r - Math.max(0, drift);
   const x0 = lerp(lo, hi, e);
-  return { rng, fruit: { id, kind: 'fruit', look: Math.min(FRUIT_LOOKS - 1, Math.floor(k * FRUIT_LOOKS)), launch, land: landTick(launch, vy, pull), x0, vx, vy, pull, r } };
+  return { rng, fruit: { id, kind: 'fruit', look: Math.min(FRUIT_LOOKS - 1, Math.floor(k * FRUIT_LOOKS)), launch, land, x0, vx, vy, pull, r } };
 }

@@ -126,6 +126,3 @@ export class StandInWorld implements SplashWorld {
     for (const l of this.trails) l.material.dispose();
   }
 }
-
-/** The world the board draws with (choose.ts). */
-export const createSplashWorld = (): SplashWorld => new StandInWorld();

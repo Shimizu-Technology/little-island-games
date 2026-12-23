@@ -10,7 +10,7 @@ import type { SplashResult } from '../splash/engine';
 import { splashFrame } from './frame';
 import { SplashHud } from './Hud';
 import { SplashRun, type SplashFixed, type SplashHud as Hud } from './run';
-import { createSplashWorld } from './StandInWorld';
+import { createSplashWorld } from './choose';
 import { SplashSurface } from './Surface';
 import { screenToLagoon, splashView } from './view';
 import { SURFACE_LABEL, TAP_TO_CONTINUE } from './words';
@@ -25,8 +25,6 @@ export type SplashBoardProps = {
   overlayTop?: number;
   width: number;
   height: number;
-  /** Plays the round through the board's own run before each frame; tests only. */
-  driver?: { play(run: SplashRun): void };
 };
 
 /** The shared result card takes the plain result: `helped` goes beside it. */
@@ -39,7 +37,7 @@ const fixedOf = (f: SplashFixed): ArcadeFixedResult => ({ result: plainResult(f.
  * lagoon points through the view's mapping (view.ts). The score and Free Play's Finish (Hud.tsx), "Tap to continue"
  * and the count are drawn above the touch surface, as its siblings.
  */
-export function SplashBoard({ level, seed, helper, active, onResult, onEnd, overlayTop = 0, width, height, driver }: SplashBoardProps) {
+export function SplashBoard({ level, seed, helper, active, onResult, onEnd, overlayTop = 0, width, height }: SplashBoardProps) {
   const reduced = useReducedMotion();
   const [run] = useState(() => new SplashRun({ level: level === 'endless' ? level : level.id, seed, helper }));
   // One world per round: the board is keyed by round.
@@ -65,12 +63,11 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, over
 
   const clock = useRef(0);
   const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
-    if (dt > 0) driver?.play(run);
     run.step(dt);
     if (dt > 0 && run.state.hold === 'none') clock.current += dt;
     world.update(splashFrame(run.state, view, clock.current, reduced));
     world.render(renderer);
-  }, [run, world, view, reduced, driver]);
+  }, [run, world, view, reduced]);
 
   // Touches arrive in points from the board's top-left; the rules take lagoon points.
   const touch = useMemo(() => ({
@@ -89,7 +86,7 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, over
     {hud.hold === 'tap' && !hud.over ? <View pointerEvents="none" testID="splash-tap" style={notice}>
       <Text maxFontSizeMultiplier={1.6} style={styles.notice}>{TAP_TO_CONTINUE}</Text>
     </View> : null}
-    {hud.count !== null ? <View pointerEvents="none" testID="splash-count" style={notice} accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
+    {hud.count !== null && !hud.over ? <View pointerEvents="none" testID="splash-count" style={notice} accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
       <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
     </View> : null}
     <SplashHud score={hud.score} freePlay={level === 'endless'} active={active} over={hud.over} onFinish={finish}/>

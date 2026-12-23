@@ -35,7 +35,7 @@ import { beachGoal, beachHelper, beachSpeech, beachTeaching, beachWorldNote } fr
 import { beach3DBoard, beach3DLesson, BeachPauseExtra, resetBeachTally } from "./games/beach-ball/play/entry";
 import { Scene as ActionScene } from "./action/Art";
 import { wordEntry } from "../learn/kit/reading";
-import { playableArcade, type ArcadeId, type ArcadeLevel, type ArcadeResult, type LevelId, type PlayableArcadeId } from "./types";
+import type { ArcadeId, ArcadeLevel, ArcadeResult, LevelId, PlayableArcadeId } from "./types";
 import type { ArcadeSave, OutfitId } from "./progress";
 import { createReef, reefLevel, reefLevels, type ReefState } from "./games/reef-builder/engine";
 import { ReefBoard } from "./games/reef-builder/View";
@@ -384,6 +384,6 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     // Every level and Free Play draw the 3D board.
     Board: p => beach3DBoard(p),
   },
-  // Switched off (types.ts `arcadeOffIds`): listed only while playable, which tests and a local dev setup may switch on.
-  ...(playableArcade("fruit-splash") ? { "fruit-splash": splashPlay() } : {}),
+  // Switched off in arcadeOffIds; its own entry is play/entry.tsx.
+  "fruit-splash": splashPlay(),
 };
