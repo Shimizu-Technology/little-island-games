@@ -69,6 +69,8 @@ export type FlightIslanderFrame = {
   readonly hovering: boolean;
   readonly visible?: boolean;
   readonly protected?: boolean;
+  /** Out of hearts: fluttering down to the leaves, then down (the ride drifts clear of the trunks to land). */
+  readonly landing?: boolean;
 };
 
 export type FlightSceneFrame = {
