@@ -6,7 +6,7 @@ import { creditProgress, dareBits, saveCatalog, validChallengeProgress } from ".
 import { progressFor, putProgress } from "../state/challengeDrafts";
 import { arcadeDare, dareMet, dareRef } from "./dares";
 import { emptyArcade, arcadeTransition, type ArcadeAction } from "./progress";
-import type { ArcadeExpected } from "./types";
+import { playableArcade, type ArcadeExpected } from "./types";
 /** The active learner's permanent Arcade dare mark, read from their Challenge marks. */
 export function dareMarked(save: Save, owner: string, slot: number): boolean {
   const progress = progressFor(save, owner), bits = progress ? dareBits(progress.dares) : null;
@@ -16,6 +16,8 @@ export function dareMarked(save: Save, owner: string, slot: number): boolean {
 export function applyArcadeAction(before: Save, action: ArcadeAction, expected: ArcadeExpected, epoch: number): Save {
   const owner = before.learning?.active ?? "family";
   if (expected.epoch !== epoch || expected.learner !== owner) return before;
+  // A visit to a game this build doesn't play changes nothing, not even the other islands' recent marks.
+  if (action.type === "visit" && !playableArcade(action.game)) return before;
   const base = before.arcade ?? emptyArcade(), arcade = arcadeTransition(base, owner, action);
   if (arcade === base && !(action.type === "visit" && (before.recent || before.recentActivity || before.recentLearn || before.recentBoard))) return before;
   let next: Save = { ...before, arcade };

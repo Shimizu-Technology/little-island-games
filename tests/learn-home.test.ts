@@ -29,7 +29,7 @@ describe("Home and island shelf", () => {
     expect(toggleShelfFavorite(save, "hafa-adai").favoriteGames).not.toContain("hafa-adai");
     expect(toggleShelfFavorite(save, "unknown" as never)).toBe(save);
     expect(() => parseSave(JSON.stringify({ ...save, favoriteGames: ["hafa-adai", "hafa-adai"] }))).toThrow();
-    expect(() => parseSave(JSON.stringify({ ...save, favoriteGames: ["learning-not-real"] }))).toThrow();
+    expect(() => parseSave(JSON.stringify({ ...save, favoriteGames: ["learning_not_real"] }))).toThrow();
     for (const id of gameIds) {
       const legacy = createGame(id, defaultOptions);
       expect(parseSave(JSON.stringify({ ...emptySave(), sessions: { [id]: legacy }, recent: id })).sessions[id]).toEqual(legacy);
