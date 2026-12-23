@@ -38,7 +38,7 @@ import { Scene as ActionScene } from "./action/Art";
 import { Demo, actionInstruction } from "./action/Teaching";
 import { BeachBoard } from "./action/Playfield";
 import { wordEntry } from "../learn/kit/reading";
-import type { ArcadeId, ArcadeLevel, ArcadeResult, LevelId, PlayableArcadeId } from "./types";
+import { playableArcade, type ArcadeId, type ArcadeLevel, type ArcadeResult, type LevelId, type PlayableArcadeId } from "./types";
 import type { ArcadeSave, OutfitId } from "./progress";
 import { createReef, reefLevel, reefLevels, type ReefState } from "./games/reef-builder/engine";
 import { ReefBoard } from "./games/reef-builder/View";
@@ -47,6 +47,7 @@ import { SongBoard } from "./games/shell-song/View";
 import { voyageSkill } from "./games/canoe-cargo/cargo/pace";
 import { CargoScene } from "./games/canoe-cargo/play/Backdrop";
 import { cargoPlay } from "./games/canoe-cargo/play/entry";
+import { splashPlay } from "./games/fruit-splash/play/entry";
 
 /** A round's result as its board fixed it when play ended: what `onResult` will report, and the save the screen makes. */
 export type ArcadeFixedResult = { result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null };
@@ -386,4 +387,6 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     // A level the 3D switch plays draws the 3D board; every other level, as every level today, draws today's 2D board.
     Board: p => beach3DBoard(p) ?? <BeachBoard initial={createBeach(p.level === "endless" ? p.level : beachLevel(p.level.id), p.seed, p.helper, p.family.mode, p.family.strength)} {...p} names={p.family.names} onResult={(result, winner) => p.onResult(result, undefined, winner)}/>,
   },
+  // Switched off (types.ts `arcadeOffIds`): listed only while playable, which tests and a local dev setup may switch on.
+  ...(playableArcade("fruit-splash") ? { "fruit-splash": splashPlay() } : {}),
 };
