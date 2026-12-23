@@ -4,8 +4,8 @@
  * empty, it updates its own rows in the table below; when its plays.tsx entry imports a new module, it
  * adds a vi.mock line for that module. Canoe Cargo is the exception: its keys depend on the level (World or
  * Number Voyage), so tests/cargo-play.test.ts and tests/cargo-lesson-text.test.ts hold the keys it speaks.
- * Fruit Bat Flight is read with its switch emptied since p1.17 ships its checkpoint
- * (World 1 and Endless): tests/flight-lesson-switch.test.ts and tests/flight-checkpoint.test.tsx hold its 3D keys.
+ * Fruit Bat Flight is read with its switch emptied since p1.17 shipped its checkpoint (World 1 and Endless); it now
+ * ships step 2, every mode on: tests/flight-lesson-switch.test.ts and tests/flight-ride-words.test.ts hold its 3D keys.
  * Beach Ball has only its 3D game since BB1.25, so its rows are the 3D keys at every level, as Palm Patrol's are;
  * tests/beach-lesson-text.test.ts holds them too.
  */
@@ -73,8 +73,8 @@ const START: Record<Checked, Keys> = SPEECH;
 const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
 describe('every game resolves the speech keys it did before the level argument', () => {
-  it('reads Fruit Bat with its switch emptied here, though it ships World 1 and Endless on', () => {
-    expect(flightShipped.modes).toEqual(['w1', 'endless']);
+  it('reads Fruit Bat with its switch emptied here, though it ships every mode on (step 2)', () => {
+    expect(flightShipped.modes).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     expect([...FLIGHT_3D]).toEqual([]);
   });
 

@@ -4,12 +4,13 @@
  *
  * The saves were played by earlier versions' own 2D Fruit Bat engine and saved by their own reducer and
  * encoder (tests/fixtures/flight-saves/README.md). They open through the app's real Store in each of the
- * off switch's three states: empty; the checkpoint (Sunset Forest and Endless), as the app ships; and every
- * mode on. Each state loads a fresh copy of the app's modules, the switch set before anything reads it.
- * A save this build writes after new flights, with every mode on, is then read by the previous version's
- * own Arcade and Challenge rules (tests/fixtures/crossing-saves/previous-rules.mjs, from 4.0.0 (21)).
- * p1.17: the same checks run on the app loaded with the real, unmodified switch (the checkpoint it ships),
- * with flights in World 1 and Endless.
+ * off switch's three states, both switches (FLIGHT_3D and RIDE_LOOK) set alike: empty; the checkpoint (Sunset
+ * Forest and Endless, step 1); and every mode on (step 2). Each state loads a fresh copy of the app's modules,
+ * the switches set before anything reads them, and they open once more with the real, unmodified switches, which
+ * ship step 2. A save this build writes after new flights is then read by the previous version's own Arcade and
+ * Challenge rules (tests/fixtures/crossing-saves/previous-rules.mjs, from 4.0.0 (21)): as it ships, with flights in
+ * Worlds 1 and 4 and Endless, and at the checkpoint (p1.17), with flights in World 1 and Endless.
+ * tests/flight-step2-saves.test.ts adds a save from the middle of Worlds 5 and 6 and Number Canopy.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -46,7 +47,7 @@ const STATES = {
   'every mode': ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'],
 } as const;
 type State = keyof typeof STATES;
-/** The app as it ships: the real switch, left exactly as play/switch.ts writes it. */
+/** The app as it ships: the real switches, left exactly as play/switch.ts writes them (step 2, every mode). */
 const SHIPPED = 'as it ships';
 type Load = State | typeof SHIPPED;
 
@@ -55,13 +56,18 @@ async function loadIn(state: Load) {
   vi.resetModules();
   const choose = await import('../src/arcade/games/fruit-bat-flight/play/choose');
   const served = choose.FLIGHT_3D as Set<string>;
+  const riding = (await import('../src/arcade/games/fruit-bat-flight/play/switch')).RIDE_LOOK as Set<string>;
   if (state === SHIPPED) {
-    expect([...served]).toEqual(STATES.checkpoint);
-    // Since the look checkpoint (#464) the shipped modes ride Tavi, so this save is written with the ride on.
-    expect((await import('../src/arcade/games/fruit-bat-flight/play/rideLook')).pictureRides()).toBe(true);
+    expect([...served]).toEqual(STATES['every mode']);
+    expect([...riding]).toEqual(STATES['every mode']);
+    // The shipped modes ride Tavi, and so does the whole game, so this save is written with the ride on.
+    expect((await import('../src/arcade/games/fruit-bat-flight/play/rideLook')).wholeGameRides()).toBe(true);
   } else {
-    served.clear();
-    for (const mode of STATES[state]) served.add(mode);
+    // Both switches alike, as the app ships them at each step.
+    for (const set of [served, riding]) {
+      set.clear();
+      for (const mode of STATES[state]) set.add(mode);
+    }
   }
   const React = await import('react');
   const renderer = await import('react-test-renderer');
@@ -142,7 +148,7 @@ const LEARNERS = ['nova', 'pip', 'wren', 'family'];
 
 /**
  * The closet, as the child sees each learner's unlocks and choice: today's outfits while the whole game
- * is off; at step 2 (every mode on), "Gliders", each outfit opening as its own glider.
+ * is off; at step 2 (every mode on and riding, as it ships), "Saddles", each outfit opening as its own saddle.
  */
 function closet(app: App, save: Save) {
   const game = app.registry.arcadeGames.find((g) => g.id === 'fruit-bat-flight')!, words = app.presentation.closetCopy(game);
@@ -159,12 +165,14 @@ const TODAY_CLOSET = (byId: Record<string, { outfit: string; outfits: string[] }
   people: Object.fromEntries(Object.entries(byId).map(([id, p]) => [id, { chosen: OUTFIT_NAMES[p.outfit], open: p.outfits.map((o) => OUTFIT_NAMES[o]) }])),
 });
 const OUTFIT_NAMES: Record<string, string> = { island: 'Island friend', sunhat: 'Sun hat', explorer: 'Ocean explorer', starlight: 'Starlight' };
-/** Step 2's names, in order: Island friend, Sun hat, Ocean explorer, Starlight become these gliders. */
-const GLIDER_NAMES: Record<string, string> = { island: 'Woven Pandanus Leaf', sunhat: 'Sunrise Weave', explorer: 'Reef Wave', starlight: 'Night Sky' };
-const GLIDER_CLOSET = (byId: Record<string, { outfit: string; outfits: string[] }>) => ({
-  title: 'Gliders',
-  people: Object.fromEntries(Object.entries(byId).map(([id, p]) => [id, { chosen: GLIDER_NAMES[p.outfit], open: p.outfits.map((o) => GLIDER_NAMES[o]) }])),
+/** Step 2's names, in order: Island friend, Sun hat, Ocean explorer, Starlight become these saddles (#466). */
+const SADDLE_NAMES: Record<string, string> = { island: 'Pandanus Weave', sunhat: 'Sunrise Weave', explorer: 'Reef Weave', starlight: 'Night Sky Weave' };
+const SADDLE_CLOSET = (byId: Record<string, { outfit: string; outfits: string[] }>) => ({
+  title: 'Saddles',
+  people: Object.fromEntries(Object.entries(byId).map(([id, p]) => [id, { chosen: SADDLE_NAMES[p.outfit], open: p.outfits.map((o) => SADDLE_NAMES[o]) }])),
 });
+/** Step 2 in this file: every mode on, set alike in both switches, or the real switches as they ship. */
+const stepTwo = (state: Load) => state === 'every mode' || state === SHIPPED;
 
 describe('saves from earlier versions', () => {
   it('keep the frozen files byte for byte', () => {
@@ -182,16 +190,16 @@ describe('saves from earlier versions', () => {
 
   it.each([...Object.keys(STATES), SHIPPED] as Load[])('switch %s: the 4.0.0 (21) save opens with every star, best, outfit, sticker and dare mark, and nothing is written', async (state) => {
     const app = await loadIn(state);
-    expect([...app.choose.FLIGHT_3D]).toEqual([...STATES[state === SHIPPED ? 'checkpoint' : state]]);
+    expect([...app.choose.FLIGHT_3D]).toEqual([...STATES[state === SHIPPED ? 'every mode' : state]]);
     const save = await open(app, testBuild);
     for (const [id, want] of Object.entries(FROM_TEST_BUILD)) expect(seen(app, save, id), `${state} ${id}`).toEqual(want);
     expect(flightScores(save)).toEqual([{ game: 'fruit-bat-flight', name: 'Nova', score: 37 }, { game: 'fruit-bat-flight', name: 'Tala', score: 9 }]);
     // Loading wrote nothing and kept nothing aside; what the app holds would save back as the very same bytes.
     expect(db).toEqual({ raw: testBuild, preserved: [], writes: 0 });
     expect(app.profiles.encodeSave(save)).toBe(testBuild);
-    // The chosen outfit and every unlock show as the matching glider once the closet shows gliders (step 2).
-    expect(closet(app, save)).toEqual(state === 'every mode' ? GLIDER_CLOSET(FROM_TEST_BUILD) : TODAY_CLOSET(FROM_TEST_BUILD));
-    if (state === 'every mode') for (const id of ALL_OUTFITS) expect(app.gliders.FLIGHT_GLIDERS[id as 'island']).toMatchObject({ id, name: GLIDER_NAMES[id] });
+    // The chosen outfit and every unlock show as the matching saddle once the closet shows saddles (step 2).
+    expect(closet(app, save)).toEqual(stepTwo(state) ? SADDLE_CLOSET(FROM_TEST_BUILD) : TODAY_CLOSET(FROM_TEST_BUILD));
+    if (stepTwo(state)) for (const id of ALL_OUTFITS) expect(app.gliders.FLIGHT_GLIDERS[id as 'island']).toMatchObject({ id, saddle: SADDLE_NAMES[id] });
   });
 
   it.each([...Object.keys(STATES), SHIPPED] as Load[])('switch %s: the 3.0.0 family save upgrades its envelope once with its Arcade progress untouched, then writes nothing', async (state) => {
@@ -209,7 +217,7 @@ describe('saves from earlier versions', () => {
     Object.assign(db, { preserved: [], writes: 0 });
     expect(await open(app, settled)).toEqual(save);
     expect(db).toEqual({ raw: settled, preserved: [], writes: 0 });
-    expect(closet(app, save)).toEqual(state === 'every mode' ? GLIDER_CLOSET(FROM_FAMILY_BUILD) : TODAY_CLOSET(FROM_FAMILY_BUILD));
+    expect(closet(app, save)).toEqual(stepTwo(state) ? SADDLE_CLOSET(FROM_FAMILY_BUILD) : TODAY_CLOSET(FROM_FAMILY_BUILD));
   });
 });
 
@@ -301,7 +309,7 @@ function readByPrevious(app: App, raw: string, before: Save, encoded: string) {
 }
 
 /**
- * New flights as the app ships (the checkpoint: World 1 and Endless), after an earlier save: Nova replays W1-1 (three
+ * New flights at the checkpoint (step 1: World 1 and Endless), after an earlier save: Nova replays W1-1 (three
  * stars already) and sets a new Endless best; Wren clears W1-2 for the first time with one hit; Family earns W1-6's
  * dare for the first time, with Helper on (`helpedRun`).
  */
@@ -321,9 +329,9 @@ function dareCompletion(app: App, save: Save, id: string, slot: number) {
   return row ? app.saveBits.unpack(row[1], app.bankFacts.bankSize(app.challenge.saveCatalog.banks.get(ref.bank)!), 3)![ref.puzzle] : 0;
 }
 
-describe('a save from this build as it ships (p1.17, the checkpoint), read by the previous version\'s own rules', () => {
+describe('a save from this build at the checkpoint (p1.17, step 1), read by the previous version\'s own rules', () => {
   it.each([['4.0.0 (21)', testBuild], ['3.0.0', familyBuild]])('after %s: flights in World 1 and Endless only ever add, add no field, and load there with every mark', async (_name, raw) => {
-    const app = await loadIn(SHIPPED);
+    const app = await loadIn('checkpoint');
     const opened = app.profiles.encodeSave(await open(app, raw)), before = app.validation.parseSave(opened);
     const run = endless(app, 50), hit = oneHit(app, 'w1-2', false, 3), helpedRun = proved(app, 'w1-6', true);
     expect(run).toMatchObject({ cleared: false, outcome: 'stopped', stars: 0 });
@@ -351,9 +359,9 @@ describe('a save from this build as it ships (p1.17, the checkpoint), read by th
   }, 300000);
 });
 
-describe('a save from this build, with every mode on, read by the previous version\'s own rules', () => {
+describe('a save from this build as it ships (step 2, every mode on), read by the previous version\'s own rules', () => {
   it.each([['4.0.0 (21)', testBuild], ['3.0.0', familyBuild]])('after %s: only ever adds, adds no field, and loads there with every mark', async (_name, raw) => {
-    const app = await loadIn('every mode');
+    const app = await loadIn(SHIPPED);
     // The app plays on from what the Store opened, so the 3.0.0 save has had its one envelope upgrade.
     const opened = app.profiles.encodeSave(await open(app, raw)), before = app.validation.parseSave(opened);
     const r = { w45: proved(app, 'w4-5', false), run: endless(app, 50), hit: oneHit(app, 'w4-4', false, 16) };
