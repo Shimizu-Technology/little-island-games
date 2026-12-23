@@ -2,12 +2,16 @@
  * An outcome-forcing driver for Tall Order's engine (design note order p1.01, section 1): one finger that puts the
  * tray under the lowest falling fruit, or far from it, as `catches` says for that fruit. Inputs land on 1/60 s frame
  * boundaries, and each frame's time is cut into steps as `cuts` says, so the same round can be played under any cut.
+ *
+ * It can also play a round with its own tuning inside the Feel limits (`tune`), switch Helper at given frames
+ * (`switches`), and pause at given frames (`pauses`): Pause, then the tap, the whole 3, 2, 1 count in the same cuts, and
+ * a new finger down where the tray stands, after which the same drags go on.
  */
-import { clampTray, createOrder, orderStep, validateOrder, type OrderFruit, type OrderInput, type OrderState } from '../../src/arcade/games/tall-order/order/engine';
+import { clampTray, createOrder, orderStep, validateOrder, type OrderFruit, type OrderInput, type OrderState, type OrderTune } from '../../src/arcade/games/tall-order/order/engine';
 import { orderLevel, orderLevels } from '../../src/arcade/games/tall-order/order/levels';
 import type { PlanDrop } from '../../src/arcade/games/tall-order/order/plan';
 import { bottomAt } from '../../src/arcade/games/tall-order/order/plan';
-import { FALL_SPEED } from '../../src/arcade/games/tall-order/order/tuning';
+import { COUNT_SECONDS } from '../../src/arcade/games/tall-order/order/tuning';
 import type { LevelId } from '../../src/arcade/types';
 
 export const FRAME = 1 / 60;
@@ -26,34 +30,64 @@ export const under: Aim = f => f.x;
 /** Far from the fruit: the end of the tray's range away from it. */
 export const away: Aim = f => (f.x > 0 ? -0.12 : 0.12);
 
-export type Run = { state: OrderState; drops: PlanDrop[]; judged: number[]; states: OrderState[] };
+export type Run = { state: OrderState; drops: PlanDrop[]; judged: number[]; states: OrderState[]; paused: number };
 
 /** The lowest fruit still falling, the next one to land. */
-export const lowest = (s: OrderState) => [...s.fruit].sort((a, b) => bottomAt(a.from, a.at, s.tick, FALL_SPEED) - bottomAt(b.from, b.at, s.tick, FALL_SPEED))[0];
+export const lowest = (s: OrderState) => [...s.fruit].sort((a, b) => bottomAt(a.from, a.at, s.tick, a.fall) - bottomAt(b.from, b.at, s.tick, b.fall))[0];
 
-export function play(level: LevelId, seed: number, catches: (fruit: OrderFruit, s: OrderState) => boolean | number = () => true, opts: { cuts?: readonly number[]; seconds?: number; keep?: number; helper?: boolean } = {}): Run {
+export type PlayOptions = {
+  cuts?: readonly number[];
+  seconds?: number;
+  keep?: number;
+  helper?: boolean;
+  tune?: Partial<OrderTune>;
+  /** Helper switched on or off at the start of these frames. */
+  switches?: readonly { frame: number; on: boolean }[];
+  /** Paused at the start of these frames, after `after` of that frame's steps. */
+  pauses?: readonly { frame: number; after?: number }[];
+};
+
+export function play(level: LevelId, seed: number, catches: (fruit: OrderFruit, s: OrderState) => boolean | number = () => true, opts: PlayOptions = {}): Run {
   const cuts = opts.cuts ?? [FRAME];
-  let s = createOrder(orderLevel(level) ?? orderLevels[0], seed, opts.helper ?? false);
+  let s = createOrder(orderLevel(level) ?? orderLevels[0], seed, opts.helper ?? false, opts.tune);
   const drops: PlanDrop[] = [], judged: number[] = [], states: OrderState[] = [];
   const send = (input: OrderInput) => { s = orderStep(s, input, 0); };
-  send({ type: 'down', id: 1, x: 0 });
+  let finger = 1, paused = 0;
+  send({ type: 'down', id: finger, x: 0 });
   const frames = Math.round((opts.seconds ?? 200) * 60);
+  /** Pause, the tap, the whole count stepped in the same cuts, then a new finger where the tray stands. */
+  const pause = () => {
+    const tick = s.tick;
+    paused++;
+    send({ type: 'pause' });
+    send({ type: 'resume' });
+    send({ type: 'down', id: ++finger, x: s.tray.x + 0.05 });
+    send({ type: 'up', id: finger });
+    for (let i = 0; i < Math.round(COUNT_SECONDS * 60); i++) for (const dt of cuts) s = orderStep(s, { type: 'tick' }, dt);
+    if (s.tick !== tick || s.hold !== 'none') throw new Error('the count moved the round');
+    send({ type: 'down', id: ++finger, x: s.tray.x });
+  };
   for (let frame = 0; frame < frames && s.phase === 'play'; frame++) {
+    for (const sw of opts.switches ?? []) if (sw.frame === frame) send({ type: 'helper', on: sw.on });
+    const here = opts.pauses?.find(p => p.frame === frame), cut = here ? Math.min(here.after ?? 0, cuts.length - 1) : -1;
+    if (cut === 0) pause();
     const next = lowest(s);
     if (next) {
       const aim = catches(next, s);
-      send({ type: 'move', id: 1, x: typeof aim === 'number' ? clampTray(next.x + aim) : aim ? under(next, s) : away(next, s) });
+      send({ type: 'move', id: finger, x: typeof aim === 'number' ? clampTray(next.x + aim) : aim ? under(next, s) : away(next, s) });
     }
-    for (const dt of cuts) {
-      const before = s.outcomes.length, seen = s.drops;
+    for (let c = 0; c < cuts.length; c++) {
+      if (c > 0 && c === cut) pause();
+      const dt = cuts[c], before = s.outcomes.length, seen = s.drops;
       s = orderStep(s, { type: 'tick' }, dt);
       for (let n = before; n < s.outcomes.length; n++) judged.push(n);
       for (const f of s.fruit) if (f.n >= seen) drops.push({ n: f.n, tick: f.at, order: f.order, kind: f.kind, x: f.x });
+      if (s.phase !== 'play') break;
     }
     if (opts.keep && frame % opts.keep === 0) states.push(s);
   }
   if (!validateOrder(s)) throw new Error('the round reached a state validate refuses');
-  return { state: s, drops, judged, states };
+  return { state: s, drops, judged, states, paused };
 }
 
 /** The same state with its carried remainder rounded away, for comparing rounds cut differently. */
