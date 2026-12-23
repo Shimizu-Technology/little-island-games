@@ -19,9 +19,6 @@ export type Chain = { finger: number; swipe: number; fruit: number; last: number
 /** A closed big splash, for the event the view reads. */
 export type BigSplash = { kind: 'bigSplash'; tick: number; fruit: number; finger: number; swipe: number; x: number; y: number };
 
-/** A chain needs this many fruit to be a big splash. */
-export const BIG_SPLASH = 2;
-
 /** Adds a fruit cut by `finger` in `swipe` at (x, y) on `tick`, closing that finger's older chain first. */
 export function joinChain(chains: Chain[], hands: Hands, finger: number, swipe: number, tick: number, x: number, y: number, close: (c: Chain) => void) {
   const open = chains.find(c => c.finger === finger);

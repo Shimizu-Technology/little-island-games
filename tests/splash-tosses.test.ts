@@ -1,22 +1,31 @@
 /**
  * splash p1.09 (issue #477): World 1's tosses (spec-fruit-splash: "Tosses", "What makes each world different",
  * "Points and stars"; design note §4, "Tosses"). Covers each level's pace and objects per toss, harder levels never
- * flying faster, and, over every served seed: the band, the spacing, the clusters, no bumps, the objects-a-minute
- * cap, the round's puffer rules, the engine tossing exactly the plan, and one straight 0.8 H/s swipe taking every
- * multi-fruit toss as one big splash on the real engine. Then unit cases for each check.
+ * flying faster, and, over every served seed: the band, the spacing, the clusters, no bumps (at the real sizes and
+ * at Helper's 10% bigger ones), the objects-a-minute cap, the round's puffer rules, the engine tossing exactly the
+ * plan, and one straight 0.8 H/s swipe taking every multi-fruit toss as one big splash on the real engine. Then the
+ * same planner at Free Play's top pace, 1.8 s, and unit cases for each check.
  */
 import { describe, expect, it } from 'vitest';
 import { type SplashObject } from '../src/arcade/games/fruit-splash/splash/arc';
-import { CLUSTER_APEX_SPREAD, CLUSTER_WIDTH, LEAD_TICKS, reachWitness, roundPufferProblems, strokeAt, tossProblems, type ReachWitness, type TossList, type Tossed } from '../src/arcade/games/fruit-splash/splash/checks';
+import { LEAD_TICKS, reachWitness, roundPufferProblems, strokeAt, tossProblems, type ReachWitness, type TossList, type Tossed } from '../src/arcade/games/fruit-splash/splash/checks';
 import { createSplash, type SplashEvent } from '../src/arcade/games/fruit-splash/splash/engine';
-import { roundTosses, SEEDS_PER_LEVEL, servedSeed, splashLevel, splashLevels, WORLD_ONE } from '../src/arcade/games/fruit-splash/splash/levels';
-import { pairPattern, roundPlan } from '../src/arcade/games/fruit-splash/splash/tosses';
+import { roundTosses, SEEDS_PER_LEVEL, servedSeed, splashLevel, splashLevels, WORLD_ONE, type SplashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
+import { mostPairs, roundPlan } from '../src/arcade/games/fruit-splash/splash/tosses';
 import { BAND_HALF, CHAIN_TICKS, PULL, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { down, fixed, move, play, runTo, up, type Cue } from './fixtures/splash';
 
 const apex = (o: Pick<SplashObject, 'vy' | 'pull'>) => (o.vy * o.vy) / (2 * o.pull);
 const perToss = (l: (typeof splashLevels)[number]) => (roundTosses(l.recipe.tossTicks) + l.recipe.pairs) / roundTosses(l.recipe.tossTicks);
 const plans = splashLevels.flatMap(l => l.seeds.map(seed => ({ level: l, seed, plan: roundPlan(l, seed) })));
+/** A round's rhythm, a 1 for each single toss and a 2 for each pair, and how many times a pair follows a pair. */
+const rhythm = (plan: readonly { objects: readonly unknown[] }[]) => plan.map(t => t.objects.length).join('');
+const inARow = (r: string) => [...r].filter((c, i) => c === '2' && r[i - 1] === '2').length;
+/** Measured on the served seeds: W1-8's pairs in a row, seed by seed, and each level's total from W1-3 on. */
+const W8_IN_A_ROW = [3, 0, 2, 2, 3, 1, 2, 1];
+const IN_A_ROW = [3, 11, 10, 22, 29, 14];
+/** A test level: World 1's planner with another recipe. */
+const recipeLevel = (id: string, tossTicks: number, pairs: number) => ({ ...splashLevel('w1-8'), id, recipe: { tossTicks, pairs } }) as unknown as SplashLevel;
 
 describe("World 1's pace", () => {
   it('runs from 1 toss every 2.6 s at level 1 to 1–2 fruit (1.5 on average) every 2.0 s at level 8, two-fruit tosses from level 3', () => {
@@ -56,24 +65,26 @@ describe("World 1's pace", () => {
     for (const entropy of [0, 1, 7, 2 ** 31, 2 ** 32 - 1]) expect(l.seeds).toContain(servedSeed(l, entropy));
   });
 
-  it('spreads exactly the recipe\'s pairs, never two in a row where one toss is still falling when the next leaves', () => {
-    for (const l of splashLevels) for (let seed = 0; seed < 40; seed++) {
-      const { pattern } = pairPattern(seed, l.recipe);
-      expect(pattern.filter(Boolean).length).toBe(l.recipe.pairs);
-      if (l.index >= 4) expect(pattern.some((p, i) => p && pattern[i - 1]), `${l.id} ${seed}`).toBe(false);
-    }
-    // W1-8's 15 pairs in 30 tosses, none in a row, leave at most one place where two single tosses meet.
-    for (let seed = 0; seed < 40; seed++) {
-      const { pattern } = pairPattern(seed, splashLevel('w1-8').recipe);
-      expect(pattern.filter((p, i) => i > 0 && !p && !pattern[i - 1]).length).toBeLessThanOrEqual(1);
-    }
+  it("spreads exactly the recipe's pairs, a pair behind a pair only where both find room, so harder levels keep their variety", () => {
+    // W1-8's eight served rounds: eight different rhythms, with pairs in a row where the room check let them.
+    const w8 = splashLevel('w1-8').seeds.map(seed => rhythm(roundPlan(splashLevel('w1-8'), seed)));
+    expect(new Set(w8).size).toBe(8);
+    expect(w8.map(inARow)).toEqual(W8_IN_A_ROW);
+    // Pairs in a row over each level's served seeds, W1-3 to W1-8.
+    expect(splashLevels.slice(2).map(l => l.seeds.map(seed => inARow(rhythm(roundPlan(l, seed)))).reduce((a, b) => a + b, 0))).toEqual(IN_A_ROW);
+    // The pairs are drawn so a round never needs two in a row: a recipe that would is refused before any toss.
+    expect(mostPairs(30, false)).toBe(15);
+    expect(mostPairs(29, true)).toBe(14);
+    expect(() => roundPlan(recipeLevel('w1-8 sixteen', 480, 16), 1)).toThrow('16 pairs in 30 tosses need two in a row');
   });
 });
 
 describe('every served seed', () => {
-  it('passes the toss checks and the round puffer checks: band, spacing, clusters, reach, no bumps, 50 a minute', () => {
+  it('passes the toss checks and the round puffer checks: band, spacing, clusters, reach, no bumps, 50 a minute, also at Helper\'s sizes', () => {
     for (const { level, seed, plan } of plans) {
       expect(tossProblems(plan), `${level.id} seed ${seed}`).toEqual([]);
+      // Helper's fruit are 10% bigger on the same launch points: the band and the room hold at that size too.
+      expect(tossProblems(plan, { size: 1.1 }), `${level.id} seed ${seed} at Helper's size`).toEqual([]);
       expect(roundPufferProblems(plan), `${level.id} seed ${seed}`).toEqual([]);
     }
   });
@@ -85,7 +96,8 @@ describe('every served seed', () => {
         const t = plan[i], launches = t.objects.map(o => o.launch);
         expect(Math.min(...launches)).toBe(t.tick);
         latest = Math.max(latest, Math.max(...launches) - t.tick);
-        if (i) gap = Math.min(gap, t.tick - Math.max(...plan[i - 1].objects.map(o => o.launch)));
+        // The time between tosses, toss to toss.
+        if (i) gap = Math.min(gap, t.tick - plan[i - 1].tick);
         if (t.objects.length === 2) {
           pairs++;
           widest = Math.max(widest, Math.abs(t.objects[0].x0 - t.objects[1].x0));
@@ -96,9 +108,10 @@ describe('every served seed', () => {
     }
     expect(pairs).toBe(51 * 8);
     expect(latest).toBeLessThanOrEqual(0.15 * TICKS_PER_SECOND);
-    expect(widest).toBeLessThanOrEqual(CLUSTER_WIDTH);
-    expect(highest).toBeLessThanOrEqual(CLUSTER_APEX_SPREAD);
+    expect(widest).toBeLessThanOrEqual(0.3);
+    expect(highest).toBeLessThanOrEqual(0.1);
     expect(gap).toBeGreaterThanOrEqual(1.8 * TICKS_PER_SECOND);
+    expect(gap).toBe(480);
     expect(objectsAMinute).toBeLessThanOrEqual(50);
     expect(objectsAMinute).toBe(45);
   });
@@ -152,6 +165,39 @@ describe('every served seed', () => {
   });
 });
 
+describe('other seeds', () => {
+  const check = (id: string, seed: number) => {
+    const l = splashLevel(id as never), plan = roundPlan(l, seed);
+    expect(plan.filter(t => t.objects.length === 2).length).toBe(l.recipe.pairs);
+    expect(tossProblems(plan), `${id} seed ${seed}`).toEqual([]);
+    expect(tossProblems(plan, { size: 1.1 }), `${id} seed ${seed} at Helper's size`).toEqual([]);
+  };
+  it('plan as cleanly, including seeds where a pair is drawn again to keep its launch points within 0.3 H, and one where a toss is drawn again', () => {
+    // w1-3 42 and w1-5 6 first draw a pair 0.3 H wide; w1-8 51 finds toss 7 with nowhere to go until toss 6 is drawn again.
+    for (const [id, seed] of [['w1-3', 42], ['w1-5', 6], ['w1-8', 51]] as const) check(id, seed);
+  });
+  it.runIf(process.env.LITTLE_ISLAND_SLOW_QA === '1')('plan 100 more seeds of every level cleanly (slow QA)', () => {
+    for (const l of splashLevels) for (let seed = 1000; seed < 1100; seed++) check(l.id, seed);
+  }, 600000);
+});
+
+describe("Free Play's top pace, a toss every 1.8 s", () => {
+  it("plans whole rounds at Helper's sizes with a pair at every other toss, the most that pace carries, and refuses more", () => {
+    const top = recipeLevel('free 1.8 s', 432, 17);
+    for (const seed of [1, 2, 3]) {
+      const plan = roundPlan(top, seed);
+      expect(plan.length).toBe(33);
+      expect(plan.filter(t => t.objects.length === 2).length).toBe(17);
+      expect(tossProblems(plan, { perMinute: 60 }), `seed ${seed}`).toEqual([]);
+      expect(tossProblems(plan, { perMinute: 60, size: 1.1 }), `seed ${seed} at Helper's size`).toEqual([]);
+      // Every fruit is still in the air when the next toss leaves, so a pair behind a pair would need four lanes.
+      expect(inARow(rhythm(plan))).toBe(0);
+    }
+    // W4-8's 1.7 a toss would need pairs in a row (or three-fruit tosses) at this pace.
+    expect(() => roundPlan(recipeLevel('free 1.7', 432, 23), 1)).toThrow('23 pairs in 33 tosses need two in a row');
+  });
+});
+
 /** The witness's stroke on the engine: one finger in a straight line at 0.8 H/s, a sample every tick, lifting just after its second cut. */
 function straightSwipe(w: ReachWitness, id: number): Cue[] {
   const start = w.t0 - LEAD_TICKS, end = Math.max(...w.cuts) + 2, at = (t: number) => strokeAt(w, t);
@@ -189,8 +235,9 @@ describe('the toss checks', () => {
     expect(problems([fine[0], toss(fruit(1, 360 + 431, 0.2))])).toContain('toss 1 leaves under 1.8 s after the one before');
     expect(problems([toss(fruit(0, 360, -0.3), fruit(1, 360 + 73, 0.3)), toss(fruit(2, 1100, 0))])).toContain("toss 0's objects leave more than 0.3 s apart");
     expect(problems([toss(fruit(0, 360, -0.3), fruit(1, 360, -0.05), fruit(2, 360, 0.2), fruit(3, 360, 0.3)), fine[1]])).toContain('toss 0 has 4 objects');
-    // The next toss counts from the last object of the one before, too.
-    expect(problems([toss(fruit(0, 360, -0.13), fruit(1, 396, 0.12)), toss(fruit(2, 360 + 450, 0))])).toContain('toss 1 leaves under 1.8 s after the last object of the one before');
+    // The time between tosses runs from toss to toss: a pair whose second fruit leaves late still lets the next
+    // toss leave exactly 1.8 s after it.
+    expect(problems([toss(fruit(0, 360, -0.3), fruit(1, 396, -0.07, 0.72)), toss(fruit(2, 360 + 432, 0.18))])).toEqual([]);
   });
 
   it('find a cluster leaving too far apart in time, place or height, and one no straight 0.8 H/s stroke takes', () => {
@@ -200,6 +247,15 @@ describe('the toss checks', () => {
     // Far apart, the second leaving as late as a toss allows: no straight 0.8 H/s stroke takes both inside 0.3 s.
     expect(problems([toss(fruit(0, 360, -0.3, 0.65, 0.105), fruit(1, 396, 0.3, 0.65, 0.105)), toss(fruit(2, 1100, 0))]))
       .toContain('toss 0: no straight 0.8 H/s stroke takes both fruit within 0.3 s');
+  });
+
+  it("find a body leaving the band, and two that bump, at Helper's 10% bigger sizes", () => {
+    const pair = [toss(fruit(0, 360, -0.115), fruit(1, 360, 0.115)), toss(fruit(2, 984, 0))];
+    expect(tossProblems(pair).filter(p => p.includes('bump'))).toEqual([]);
+    expect(tossProblems(pair, { size: 1.1 })).toContain('objects 0 and 1 bump');
+    const edge = [toss(fruit(0, 360, 0.3)), fine[1]];
+    expect(tossProblems(edge)).toEqual([]);
+    expect(tossProblems(edge, { size: 1.1 })).toEqual([expect.stringContaining('object 0 leaves the band')]);
   });
 
   it('find two bodies that bump, in one toss or across two', () => {

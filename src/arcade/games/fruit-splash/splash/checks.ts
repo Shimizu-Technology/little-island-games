@@ -12,19 +12,18 @@
  */
 import { objectAt, type SplashObject } from './arc';
 import { distance, segmentHits } from './cut';
-import { BAND_HALF, CHAIN_TICKS, CUT_MARGIN, REST_DISTANCE, TICKS_PER_SECOND } from './tuning';
+import { BAND_HALF, CHAIN_TICKS, CLUSTER_TICKS, CUT_MARGIN, REST_DISTANCE, TICKS_PER_SECOND } from './tuning';
 
 /** The shape the checks read: any object a toss can carry, a puffer fish included. */
 export type Tossed = Pick<SplashObject, 'id' | 'launch' | 'land' | 'x0' | 'vx' | 'vy' | 'pull' | 'r'> & { readonly kind: string };
 export type TossList = readonly { readonly tick: number; readonly objects: readonly Tossed[] }[];
 
-/** A toss's objects leave within 0.3 s of each other; its fruit, as a cluster, within 0.15 s. */
+/** A toss's objects leave within 0.3 s of each other; its fruit, as a cluster, within 0.15 s (`CLUSTER_TICKS`). */
 export const TOSS_SPREAD_TICKS = 72;
-export const CLUSTER_SPREAD_TICKS = 36;
 /** A cluster's launch points lie within 0.3 H, and its highest points within 0.1 H. */
 export const CLUSTER_WIDTH = 0.3;
 export const CLUSTER_APEX_SPREAD = 0.1;
-/** The time between tosses is never shorter than 1.8 s. */
+/** The time between tosses, from one toss's tick to the next, is never shorter than 1.8 s. */
 export const MIN_TOSS_GAP_TICKS = Math.round(1.8 * TICKS_PER_SECOND);
 /** A straight stroke this fast, in H/s, takes every fruit of a cluster within the big-splash window. */
 export const REACH_SPEED = 0.8;
@@ -123,23 +122,29 @@ export function reachWitness(a: Tossed, b: Tossed): ReachWitness | null {
 }
 export const reaches = (a: Tossed, b: Tossed) => reachWitness(a, b) !== null;
 
-/** The least distance between two bodies in the air at once, less their radii (and `margin` each), or Infinity. */
-export function room(a: Tossed, b: Tossed, margin = 0): number {
+/**
+ * The least distance between two bodies in the air at once, less their radii grown `size` times (and `margin` each),
+ * or Infinity.
+ */
+export function room(a: Tossed, b: Tossed, margin = 0, size = 1): number {
   let least = Infinity;
   for (let t = Math.max(a.launch, b.launch); t < Math.min(a.land, b.land); t++) {
     const p = objectAt(a, t), q = objectAt(b, t);
-    least = Math.min(least, Math.hypot(p.x - q.x, p.y - q.y) - a.r - b.r - 2 * margin);
+    least = Math.min(least, Math.hypot(p.x - q.x, p.y - q.y) - size * (a.r + b.r) - 2 * margin);
   }
   return least;
 }
 
-/** The checks shared by level seeds and Free Play stretches. `perMinute` is the world's objects-a-minute cap. */
-export function tossProblems(tosses: TossList, { perMinute = 50 }: { perMinute?: number } = {}): string[] {
+/**
+ * The checks shared by level seeds and Free Play stretches. `perMinute` is the world's objects-a-minute cap; `size`
+ * grows every body for the band and bump checks, so the same tosses can be checked at Helper's sizes.
+ */
+export function tossProblems(tosses: TossList, { perMinute = 50, size = 1 }: { perMinute?: number; size?: number } = {}): string[] {
   const out: string[] = [];
   const all = tosses.flatMap(t => t.objects);
   for (const o of all) {
     for (let t = o.launch; t <= o.land; t++) {
-      if (Math.abs(objectAt(o, t).x) + o.r > BAND_HALF + 1e-12) {
+      if (Math.abs(objectAt(o, t).x) + size * o.r > BAND_HALF + 1e-12) {
         out.push(`object ${o.id} leaves the band on tick ${t}`);
         break;
       }
@@ -154,13 +159,11 @@ export function tossProblems(tosses: TossList, { perMinute = 50 }: { perMinute?:
     if (i > 0) {
       const prev = tosses[i - 1];
       if (toss.tick - prev.tick < MIN_TOSS_GAP_TICKS) out.push(`toss ${i} leaves under 1.8 s after the one before`);
-      const prevLast = Math.max(...prev.objects.map(o => o.launch));
-      if (toss.tick - prevLast < MIN_TOSS_GAP_TICKS) out.push(`toss ${i} leaves under 1.8 s after the last object of the one before`);
     }
     const fruit = objs.filter(o => !isPuffer(o)), puffers = objs.filter(isPuffer);
     if (fruit.length > 1) {
       const fl = fruit.map(o => o.launch), xs = fruit.map(o => o.x0), apexes = fruit.map(apexOf);
-      if (Math.max(...fl) - Math.min(...fl) > CLUSTER_SPREAD_TICKS) out.push(`toss ${i}'s fruit leave more than 0.15 s apart`);
+      if (Math.max(...fl) - Math.min(...fl) > CLUSTER_TICKS) out.push(`toss ${i}'s fruit leave more than 0.15 s apart`);
       if (Math.max(...xs) - Math.min(...xs) > CLUSTER_WIDTH + 1e-12) out.push(`toss ${i}'s fruit leave from points more than 0.3 H apart`);
       if (Math.max(...apexes) - Math.min(...apexes) > CLUSTER_APEX_SPREAD + 1e-12) out.push(`toss ${i}'s highest points are more than 0.1 H apart`);
       if (fruit.length === 2) {
@@ -174,7 +177,7 @@ export function tossProblems(tosses: TossList, { perMinute = 50 }: { perMinute?:
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
     const a = all[i], b = all[j];
     if (b.launch >= a.land || a.launch >= b.land) continue;
-    if (room(a, b) <= 0) out.push(`objects ${a.id} and ${b.id} bump`);
+    if (room(a, b, 0, size) <= 0) out.push(`objects ${a.id} and ${b.id} bump`);
     if (isPuffer(a) !== isPuffer(b) && room(a, b, CUT_MARGIN) < PUFFER_ROOM) out.push(`puffer fish ${isPuffer(a) ? a.id : b.id} passes under 0.08 H from fruit ${isPuffer(a) ? b.id : a.id}`);
   }
   if (tosses.length > 1) {

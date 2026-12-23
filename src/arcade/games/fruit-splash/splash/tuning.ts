@@ -24,6 +24,10 @@ export const APEX: readonly [number, number] = [0.65, 0.8];
 export const SIZE: readonly [number, number] = [0.21, 0.24];
 /** The fastest sideways speed, in H/s. */
 export const SIDEWAYS = 0.05;
+/** A toss's fruit fly as a cluster and leave within 0.15 s of each other: 36 ticks. */
+export const CLUSTER_TICKS = 36;
+/** Helper's fruit are 10% bigger on the same launch points, so a plan keeps the band and its room at that size. */
+export const HELPER_SIZE = 1.1;
 
 /** A cut is tested against each fruit's circle plus this margin. */
 export const CUT_MARGIN = 0.02;

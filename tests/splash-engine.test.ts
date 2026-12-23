@@ -225,4 +225,16 @@ describe('validation', () => {
     expect(s.objects.length).toBeGreaterThan(0);
     for (const [i, f] of bad.entries()) expect(validSplash(f(s)), `case ${i}`).toBe(false);
   });
+
+  it("refuses a Free Play toss of two fruit: Free Play tosses one at a time", () => {
+    const s = runTo(createSplash('endless', 4, false), 1000, fixed(1 / 60));
+    expect(validSplash(s)).toBe(true);
+    expect(s).toMatchObject({ tossed: 2, nextId: 2, missed: 1 });
+    const a = s.objects[0];
+    // Two fruit leaving together on the second toss's tick, the counts made to agree.
+    const pair = [{ ...a, id: 0 }, { ...a, id: 1, x0: a.x0 + (a.x0 > 0 ? -0.25 : 0.25) }];
+    expect(validSplash({ ...s, missed: 0, objects: pair, toss: pair })).toBe(false);
+    // The same forge with one fruit and the counts kept still passes, so it is the second fruit that is refused.
+    expect(validSplash({ ...s, toss: [{ ...a }] })).toBe(true);
+  });
 });
