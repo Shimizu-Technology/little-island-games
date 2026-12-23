@@ -124,6 +124,19 @@ for (const [state, on] of [['(b) the look checkpoint', ['w1', 'endless']], ['(c)
   });
 }
 
+describe('no mode on the new flight', () => {
+  it('draws no ride, even with modes in RIDE_LOOK: nothing rides where nothing plays the new flight', async () => {
+    const { pictureRides } = await import('../src/arcade/games/fruit-bat-flight/play/rideLook');
+    modes([], ['w1']);
+    expect(pictureRides()).toBe(false);
+    modes([], EVERY);
+    expect(pictureRides()).toBe(false);
+    const root = await draw('sunhat', false);
+    expect(ids(root)).toContain('flight-hero-pair');
+    expect(ids(root).some((id) => id.startsWith('flight-ride'))).toBe(false);
+  });
+});
+
 describe('a mode playing the new flight without the ride', () => {
   it('keeps every picture on the glider rather than show the ride where it isn\'t played', async () => {
     modes(['w1', 'w2', 'endless'], ['w1', 'endless']);

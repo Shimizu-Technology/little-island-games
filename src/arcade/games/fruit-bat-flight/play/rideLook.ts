@@ -27,6 +27,8 @@ export const ridesTavi = (level: Mode) => {
  * draws Fruit Bat's own picture only for a mode that plays the new flight (plays.tsx `heroWithIslander`). They show
  * the ride when every such mode rides, which is exact at every step the program ships: nothing on, the look
  * checkpoint (Sunset Forest and Endless in both sets) and everything on. If a mode ever plays the new flight without
- * the ride, every picture keeps the glider rather than show the ride where it isn't played.
+ * the ride, every picture keeps the glider rather than show the ride where it isn't played; with no mode on the new
+ * flight, nothing rides, so no picture does either. tests/flight-ride-switch.test.ts holds the shipped switches to
+ * those states (RIDE_LOOK empty, or equal to FLIGHT_3D); a mixed state would need the pictures told their world.
  */
-export const pictureRides = () => RIDE_LOOK.size > 0 && [...FLIGHT_3D].every(mode => RIDE_LOOK.has(mode));
+export const pictureRides = () => FLIGHT_3D.size > 0 && [...FLIGHT_3D].every(mode => RIDE_LOOK.has(mode));

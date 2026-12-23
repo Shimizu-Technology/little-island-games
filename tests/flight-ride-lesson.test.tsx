@@ -115,7 +115,7 @@ describe('the ride lesson', () => {
   it('shows Number Canopy\'s ride waiting by the rings, with its own words', async () => {
     await act(async () => { tree = create(<FlightShowMe learning ride outfit="explorer"/>); });
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
-    expect(rt.stages[0].options).toEqual(expect.objectContaining({ ride: true, gliderDesign: FLIGHT_GLIDERS.explorer }));
+    expect(rt.stages[0].options).toEqual(expect.objectContaining({ ride: true, gliderDesign: FLIGHT_GLIDERS.explorer, raised: true }));
     expect(rt.stages[0].options.rings).toBeTruthy();
     expect(label()).toBe(W.RIDE_CANOPY_LESSON_LABEL);
   });
