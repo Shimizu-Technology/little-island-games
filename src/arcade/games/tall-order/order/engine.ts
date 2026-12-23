@@ -12,7 +12,7 @@ import { validLevelId } from '../../../types';
 import { catchLine, spawnBottom } from './camera';
 import { crossingsInTick, judge } from './catch';
 import { FRUIT_KINDS, orderLevel, roundRules, type FruitKind, type OrderLevel } from './levels';
-import { END_CAP_LENGTH, landing, orderNeed, type Card } from './orders';
+import { END_CAP_LENGTH, END_CAP_TICKS, landing, longestDropGap, orderNeed, type Card } from './orders';
 import { advancePlan, bottomAt, createPlan, earliestDrop, orderKind, takeDrop, type PlanRules, type PlanState } from './plan';
 import { FALL_SPEED, GLIDE_STEP, LANDING_RANGE, MAX_STEP_SECONDS, ROUND_TICKS, STEP_HEIGHT, TICK_SLACK, TICKS_PER_SECOND, TRAY_RANGE, TRAY_REACH, TRAY_WIDTH } from './tuning';
 
@@ -270,6 +270,9 @@ export function validateOrder(v: unknown): v is OrderState {
   if (card.need === full && full !== short && bonus / (full - short) !== v.orders) return false;
   if (!Array.isArray(v.sand) || v.sand.length > Math.min(SAND_KEPT, missed) || !v.sand.every(f => record(f) && keys(f, ['kind', 'x']) && kind(f.kind) && real(f.x))) return false;
   if (!whole(v.event) || !validPlan(v.plan, { tick: v.tick, drops: v.drops })) return false;
+  // A cut order shows only near the window's end on the plan clock, and Free Play cuts none.
+  const cut = full !== short && (card.need === short || bonus / (full - short) !== v.orders);
+  if (cut && (level === 'endless' || v.plan.tick < ROUND_TICKS - END_CAP_TICKS - longestDropGap(rules.paceTicks))) return false;
   if (v.phase === 'end' && (v.fruit.length || !v.plan.closed)) return false;
   return keys(v, ['version', 'level', 'seed', 'helper', 'helped', 'phase', 'tick', 'carry', 'tray', 'fruit', 'height', 'tower', 'ribbons', 'card', 'orders', 'score', 'outcomes', 'drops', 'last', 'plan', 'missed', 'sand', 'event']);
 }

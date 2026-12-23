@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { boundaryIssues, type GameTable } from '../src/arcade/boundaries';
 import { orderWorldTable } from '../src/arcade/games/tall-order/order/difficulty';
-import type { OrderFruit, OrderState } from '../src/arcade/games/tall-order/order/engine';
+import { validateOrder, type OrderFruit, type OrderState } from '../src/arcade/games/tall-order/order/engine';
 import { orderLevel, orderLevels, type FruitKind, type OrderLevel } from '../src/arcade/games/tall-order/order/levels';
 import { landing, longestDropGap, orderNeed } from '../src/arcade/games/tall-order/order/orders';
 import { advancePlan, createPlan, takeDrop, type PlanCard, type PlanDrop } from '../src/arcade/games/tall-order/order/plan';
@@ -43,17 +43,18 @@ type Start = PlanCard & { tick: number };
 function trace(level: OrderLevel, seed: number, outcomes: readonly (0 | 1)[]) {
   const rules = { paceTicks: level.paceTicks, orderLength: level.orderLength, windowTicks: ISSUE.round * TPS, fall: 0.32 };
   let plan = createPlan(seed, level.orderLength);
-  const cards: Start[] = [{ ...plan.card, tick: 0 }], drops: (PlanDrop & { card: PlanCard; air: number })[] = [];
+  const cards: Start[] = [{ ...plan.card, tick: 0 }], drops: (PlanDrop & { card: PlanCard; air: number })[] = [], landed = new Map<number, number>();
   while (!plan.closed) {
-    const before = plan.tick;
+    const before = plan.tick, air = plan.air;
     plan = advancePlan(plan, rules, seed, outcomes, plan.tick + 1);
+    for (const f of air) if (!plan.air.some(g => g.n === f.n)) landed.set(f.n, plan.tick);
     if (plan.card.index !== cards.at(-1)!.index) cards.push({ ...plan.card, tick: plan.tick });
     if (plan.pending) {
       drops.push({ ...plan.pending, card: { ...plan.card }, air: plan.air.filter(f => f.order === plan.card.index).length });
       plan = takeDrop(plan);
     } else if (plan.tick === before) break;
   }
-  return { cards, drops, plan };
+  return { cards, drops, landed, plan };
 }
 
 /** Every World 1 round below, played through the engine with Helper off, with its plan trace. */
@@ -101,11 +102,10 @@ describe('one kind at a time', () => {
     for (const r of rounds) for (const c of r.cards.slice(1)) {
       const first = r.drops.find(d => d.order === c.index);
       if (!first) continue;
-      // The card before it is done: every fruit dropped for it has landed by the tick this card showed.
+      // The card before it is done: every fruit dropped for it had landed by the tick this card showed and its first drop.
+      const before = r.drops.filter(d => d.order === c.index - 1).map(d => r.landed.get(d.n)!);
+      expect(Math.max(...before), label(r)).toBe(c.tick);
       expect(first.tick, label(r)).toBeGreaterThanOrEqual(c.tick);
-      const before = r.drops.filter(d => d.order === c.index - 1).map(d => d.n);
-      expect(before.every(n => r.run.state.outcomes[n] !== undefined), label(r)).toBe(true);
-      expect(Math.max(...before.map(n => r.run.judged.indexOf(n))), label(r)).toBeLessThan(r.run.judged.indexOf(first.n));
     }
   });
 
@@ -187,6 +187,23 @@ describe('the end of the round', () => {
     }
     // A child who misses every fruit dropped again for the second order keeps every catch, and only the first bonus.
     for (const r of rounds.filter(r => r.name === 'every fruit dropped again missed')) expect(r.run.state).toMatchObject({ orders: 1, score: r.run.state.height + r.level.orderLength });
+  });
+});
+
+describe('validation', () => {
+  it('accepts every state a round passes through, cut orders included, and refuses lengths and points a round never reaches', () => {
+    for (const r of rounds.filter(r => r.name === 'misses in the last 20 s')) for (const s of r.run.states) expect(validateOrder(JSON.parse(JSON.stringify(s))), label(r)).toBe(true);
+    const r = rounds.find(r => r.level.id === 'w1-5' && r.name === 'none')!, mid = r.run.states[r.run.states.length >> 1], end = r.run.state;
+    expect(end.card.need).toBe(2);
+    const bad: unknown[] = [
+      { ...mid, card: { ...mid.card, need: 3 } },
+      { ...mid, card: { ...mid.card, need: 2 } },
+      { ...mid, card: { ...mid.card, got: mid.card.need } },
+      { ...mid, score: mid.score + 2 },
+      { ...end, score: end.score + 1 },
+      { ...mid, plan: { ...mid.plan, card: { ...mid.plan.card, need: 0 } } },
+    ];
+    bad.forEach((v, i) => expect(validateOrder(v), `bad state ${i}`).toBe(false));
   });
 });
 
