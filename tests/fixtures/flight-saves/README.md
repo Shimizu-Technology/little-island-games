@@ -6,7 +6,6 @@ Produced on 19 December 2026, and again the same day with a fourth learner (the 
 |---|---|---:|---|
 | `test-4.0.0-21.json` | 4.0.0 (21) test build, `d6385dc2`: the last one before the new 3D flight. Envelope 3, with both Fruit Bat dares | 31,869 | `4efa8ba3cd59b2b253a71285eba15a543ea756ed49982c5004e7e51c40a62dde` |
 | `family-3.0.0-28.json` | 3.0.0 (28) family build, `0f428c2f`. Envelope 2, from before dares existed | 25,795 | `77ddd0f99cd50c900cef335a5dab0d8fd8a0622685dacaacd37127bab107726a` |
-
 | `chose-starlight-3.0.0-28.json` | `family-3.0.0-28.json` with Nova choosing Starlight (#466) | 25,796 | `5612143e561ebb20fdd412067dc4b600c23fdb957927822f9b9a564c4a3ab32b` |
 | `chose-starlight-4.0.0-21.json` | `test-4.0.0-21.json` with Nova choosing Starlight (#466) | 31,870 | `95c6da4d2de43890edbd5762d430bfc4bb84707a37f38c64f524e7bb85005b2f` |
 
