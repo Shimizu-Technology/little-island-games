@@ -1,8 +1,9 @@
 /**
  * #462: the flying board hands the `RIDE_LOOK` switch to the forest, for World 1 and Endless. Emptied (the switch-off
- * proof) it asks for today's forest; with a mode in it, for the raised one in that mode. Number Canopy's board and the
- * "Show me" lesson never ask, even with the switch on (they keep today's look until their own tickets). The
- * forest itself is covered by tests/flight-raised-forest.test.ts.
+ * proof) it asks for today's forest; with a mode in it, for the raised one in that mode. Number Canopy's board asks for
+ * it, with the raised rings, exactly when 'learn' is in the switch (#465: step 2), and today's forest and rings with it
+ * out, as shipped. The "Show me" lessons ask only when told to ride (tests/flight-ride-lesson.test.tsx). The forest
+ * itself is covered by tests/flight-raised-forest.test.ts, and Number Canopy's ride by tests/flight-ride-canopy.test.ts.
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -69,6 +70,7 @@ const { FlightShowMe } = await import('../src/arcade/games/fruit-bat-flight/play
 const { RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
 const { flightLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/levels');
 const { canopyLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/canopy');
+const { createRaisedRingsSlot, createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
 
 /** The switch itself, filled and emptied by these tests and put back as shipped afterwards (tests/flight-ride-switch.test.ts pins it). */
 const ride = RIDE_LOOK as Set<string>;
@@ -118,11 +120,17 @@ describe('the flying board and RIDE_LOOK', () => {
     }
   });
 
-  it('Number Canopy\'s board and the "Show me" lessons never ask for the raised forest, even with the switch on', async () => {
-    turn(['w1', 'endless']);
-    const canopy = await mount(<CanopyBoard3D level={canopyLevel('learn-1')!} seed={1} helper={false} active onResult={() => {}} onTone={() => {}} width={390} height={844} />);
-    expect(canopy.rings, 'it is Number Canopy\'s stage').toBeTruthy();
-    expect(canopy.raised).toBeFalsy();
+  it('Number Canopy\'s board asks for the raised forest and rings exactly when \'learn\' is in the switch, and today\'s as shipped', async () => {
+    const canopy = () => mount(<CanopyBoard3D level={canopyLevel('learn-1')!} seed={1} helper={false} active onResult={() => {}} onTone={() => {}} width={390} height={844} />);
+    for (const modes of [[], shipped, ['learn'], [...shipped, 'learn']]) {
+      turn(modes);
+      const stage = await canopy(), on = modes.includes('learn');
+      expect(stage, `Number Canopy with ${modes.join('+') || 'none'}`).toMatchObject({ world: 'w1', raised: on, rings: on ? createRaisedRingsSlot : createRingsSlot });
+    }
+  });
+
+  it('the "Show me" lessons never ask for the raised forest unless told to ride, even with the switch on', async () => {
+    turn([...shipped, 'learn']);
     for (const learning of [false, true]) {
       const lesson = await mount(<FlightShowMe learning={learning} />, 2);
       expect(lesson, `Show me (${learning ? 'Number Canopy' : 'flying'})`).toBeTruthy();

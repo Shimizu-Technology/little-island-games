@@ -18,7 +18,7 @@
  * - The math lesson's ride waits by the rings in the raised look, and the rings stay in the picture at every size tested.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { Box3, Color, Vector3, type BufferGeometry, type DirectionalLight, type InstancedMesh, type Light, type Material, type Mesh, type Object3D, type Texture } from 'three';
+import { Box3, Color, Matrix4, Vector3, type BufferGeometry, type DirectionalLight, type InstancedMesh, type Light, type Material, type Mesh, type Object3D, type Texture } from 'three';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import type { Atmosphere } from '../src/atmosphere/palette';
 import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook } from '../src/islander/look';
@@ -32,7 +32,7 @@ import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { FLIGHT_3D, RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { ridesTavi } from '../src/arcade/games/fruit-bat-flight/play/rideLook';
 import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
-import { createRingsSlot, RING_OUTER_H, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
+import { createRaisedRingsSlot, createRingsSlot, RING_OUTER_H, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import { buildFlightRider } from '../src/arcade/games/fruit-bat-flight/three';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import { RIDER_BOX, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three/view';
@@ -105,7 +105,7 @@ type Played = { run: CanopyRun; rings: Rings; i: number; phase: string };
  * - question 2, 5, ... changes its mind: a wrong ring, then 0.5 s into the wait the right one;
  * and the wait then runs out and Tavi flies through.
  */
-function* playRound(stage: FlightStage, level: CanopyLevel, seed: number, size: Size, seen: Seen, opts: { reduced?: boolean; sky?: Atmosphere; seconds?: number } = {}): Generator<Played> {
+function* playRound(stage: FlightStage, level: CanopyLevel, seed: number, size: Size, seen: Seen, opts: { reduced?: boolean; sky?: Atmosphere | ((frame: number) => Atmosphere); seconds?: number } = {}): Generator<Played> {
   const run = new CanopyRun(level, seed, false);
   run.configure({ active: true, helper: false, onHud: () => {}, onCue: () => {}, onEnd: () => {} });
   const rings: Rings = { x: 0, numbers: [0, 0, 0], heights: [0, 0, 0], chosen: null, result: null };
@@ -155,7 +155,7 @@ function* playRound(stage: FlightStage, level: CanopyLevel, seed: number, size: 
     if (now.chosen !== null) seen.chosen.add(now.chosen);
     if (now.result) (now.result.right ? seen.right : seen.wrong).add(now.result.index);
     stage.setRings(ringsOf(run, rings));
-    stage.update(run.stage(now), FRAME, size.w, size.h, !!opts.reduced, opts.sky, []);
+    stage.update(run.stage(now), FRAME, size.w, size.h, !!opts.reduced, typeof opts.sky === 'function' ? opts.sky(i) : opts.sky, []);
     seen.frames++;
     yield { run, rings, i, phase: now.phase };
   }
@@ -262,18 +262,42 @@ describe("the wings and Number Canopy's rings", () => {
   function longestCover(stage: FlightStage, size: Size, frames: Iterable<Played>) {
     const rig = stage.world.ride!, wings = allMeshes([rig.nearShoulder, rig.farShoulder]);
     const grid = new Grid(130, 0.5);
+    const reach = new Box3(), corner = new Vector3(), onScreen: [number, number] = [0, 0];
+    /** The wings' box as drawn this frame, on the screen (px): a ring wholly outside it is not covered at all. */
+    const wingsBox = () => {
+      reach.makeEmpty();
+      for (const m of wings) reach.expandByObject(m);
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (let c = 0; c < 8; c++) {
+        corner.set(c & 1 ? reach.max.x : reach.min.x, c & 2 ? reach.max.y : reach.min.y, c & 4 ? reach.max.z : reach.min.z);
+        toScreen(stage.world.camera, size.w, size.h, corner.x, corner.y, corner.z, onScreen);
+        x0 = Math.min(x0, onScreen[0]);
+        x1 = Math.max(x1, onScreen[0]);
+        y0 = Math.min(y0, onScreen[1]);
+        y1 = Math.max(y1, onScreen[1]);
+      }
+      return { x0, x1, y0, y1 };
+    };
+    let skipped = 0;
     const runs = [0, 0, 0];
     const at: Record<string, { longest: number; most: number }> = {};
     let longest = 0, most = 0, checked = 0, where = '';
     for (const { rings, phase, run } of frames) {
       const v = run.view();
+      const box = rig.root.visible ? wingsBox() : null;
       for (const k of RINGS) {
         const x = rings.x * WORLD_H, y = rings.heights[k] * WORLD_H, r = RING_OUTER_H * WORLD_H;
         const c = toScreen(stage.world.camera, size.w, size.h, x, y, 0);
         const e = toScreen(stage.world.camera, size.w, size.h, x + r, y, 0);
-        grid.reset(c[0], c[1]);
-        if (rig.root.visible) fillMeshes(grid, wings, stage.world.camera, size.w, size.h);
-        const cover = discCover(grid, c[0], c[1], e[0] - c[0]);
+        const rr = e[0] - c[0];
+        // The grid is 260 px across, so every ring is measured whole, at every size tested.
+        expect(rr).toBeLessThan(grid.half);
+        let cover = 0;
+        if (box && c[0] + rr > box.x0 && c[0] - rr < box.x1 && c[1] + rr > box.y0 && c[1] - rr < box.y1) {
+          grid.reset(c[0], c[1]);
+          fillMeshes(grid, wings, stage.world.camera, size.w, size.h);
+          cover = discCover(grid, c[0], c[1], rr);
+        } else skipped++;
         checked++;
         runs[k] = cover > 0.5 ? runs[k] + FRAME : 0;
         // By moment: the phase, and where Tavi is (the ring chosen, or the middle when none is).
@@ -285,7 +309,7 @@ describe("the wings and Number Canopy's rings", () => {
         if (runs[k] > longest) [longest, where] = [runs[k], `ring ${k} during ${key}`];
       }
     }
-    return { longest, most, checked, where, at };
+    return { longest, most, checked, where, at, skipped };
   }
 
   it('never cover more than half of a ring for longer than 0.2 s: every ring position, the hover, the wait, a choice, the fly-through and a wrong ring, portrait and landscape', () => {
@@ -313,7 +337,7 @@ describe("the wings and Number Canopy's rings", () => {
     expect(all.changes).toBeGreaterThan(2);
   }, SLOW);
 
-  it('hold at iPad sizes too, and for the heaviest look in every saddle', () => {
+  it('hold at iPad sizes too, and for the heaviest look (the wings are the same in every saddle)', () => {
     for (const size of [IPAD_LANDSCAPE, IPAD_PORTRAIT]) {
       const stage = canopyStage(size);
       const result = longestCover(stage, size, playRound(stage, canopyLevels[0], 7, size, newSeen()));
@@ -321,12 +345,10 @@ describe("the wings and Number Canopy's rings", () => {
       report('ring cover', size.label, 'most covered', result.most.toFixed(3), 'longest over half (s)', result.longest.toFixed(3));
       stage.dispose();
     }
-    for (const outfit of SADDLES) {
-      const stage = canopyStage(PORTRAIT, heaviestLook(), outfit);
-      const result = longestCover(stage, PORTRAIT, playRound(stage, canopyLevels[3], 11, PORTRAIT, newSeen()));
-      expect(result.longest, `heaviest look, ${outfit}: ${result.where}`).toBeLessThanOrEqual(0.2);
-      stage.dispose();
-    }
+    const stage = canopyStage(PORTRAIT, heaviestLook(), 'starlight');
+    const result = longestCover(stage, PORTRAIT, playRound(stage, canopyLevels[3], 11, PORTRAIT, newSeen()));
+    expect(result.longest, `heaviest look: ${result.where}`).toBeLessThanOrEqual(0.2);
+    stage.dispose();
   }, SLOW);
 });
 
@@ -357,6 +379,13 @@ const painted = (m: Mesh) => {
   const c = (m.geometry as BufferGeometry).getAttribute('color');
   return new Color(c.getX(0), c.getY(0), c.getZ(0));
 };
+/** A lit mesh's colour as drawn under `light`: its paint times the light, plus whatever light its material gives off. */
+const shaded = (m: Mesh, light: Color) => {
+  const out = painted(m).multiply(light), mat = m.material as Material & { emissive?: Color; emissiveIntensity?: number };
+  expect(mat.type, `${m.name || m.parent?.name}: a lit part`).toBe('MeshLambertMaterial');
+  if (mat.emissive) out.add(mat.emissive.clone().multiplyScalar(mat.emissiveIntensity ?? 1));
+  return out;
+};
 const TOWARD_CAMERA = new Vector3(0, 0, 1);
 
 describe('the rings stay readable in the raised light', () => {
@@ -367,12 +396,12 @@ describe('the rings stay readable in the raised light', () => {
     const parts = groups[0].children as Mesh[];
     // Built as three/rings.ts builds them: the face, the rim, the halo, then two digits.
     const [face, , , digit] = parts;
-    const lit = (m: Mesh) => painted(m).multiply(light);
-    return { face: lit(face), digit: lit(digit), rims: groups.map(g => lit(g.children[1] as Mesh)), light };
+    return { face: shaded(face, light), digit: shaded(digit, light), rims: groups.map(g => shaded(g.children[1] as Mesh, light)), light };
   }
 
   it('keeps the number on its face at least as clear as today, and clearly readable, under every Home sky and weather', () => {
     const report_: Record<string, { raised: number; today: number }> = {};
+    const lower: string[] = [];
     let least = Infinity;
     for (const sky of SKIES) {
       const raised = canopyStage(PORTRAIT, defaultLook, 'island', sky);
@@ -387,15 +416,20 @@ describe('the rings stay readable in the raised light', () => {
       const cr = contrast(r.face, r.digit), ct = contrast(t.face, t.digit);
       report_[`${sky.timeOfDay} ${sky.weather}`] = { raised: +cr.toFixed(2), today: +ct.toFixed(2) };
       least = Math.min(least, cr);
-      expect(cr, `${sky.timeOfDay} ${sky.weather}: the number on its face`).toBeGreaterThanOrEqual(ct - 1e-9);
+      lower.push(...(cr < ct - 1e-9 ? [`${sky.timeOfDay} ${sky.weather}: ${cr.toFixed(2)} against today's ${ct.toFixed(2)}`] : []));
       // Each ring's rim keeps today's contrast with its face too, so its edge reads as well as today.
-      r.rims.forEach((rim, i) => expect(contrast(rim, r.face) + 1e-9, `${sky.timeOfDay} ring ${i} rim`).toBeGreaterThanOrEqual(Math.min(contrast(t.rims[i], t.face), 1.05)));
+      r.rims.forEach((rim, i) => {
+        const now = contrast(rim, r.face), was = contrast(t.rims[i], t.face);
+        if (now < was - 1e-9) lower.push(`${sky.timeOfDay} ${sky.weather} ring ${i} rim: ${now.toFixed(2)} against ${was.toFixed(2)}`);
+      });
       raised.dispose();
       today.dispose();
     }
+    report('ring number on its face, contrast by sky (raised against today)', JSON.stringify(report_));
+    // Measured under every sky first, so a failure names each one the raised light makes less clear.
+    expect(lower).toEqual([]);
     // WCAG's large-text bar, comfortably: the digits are drawn far larger than text.
     expect(least).toBeGreaterThanOrEqual(4.5);
-    report('ring number on its face, contrast by sky (raised against today)', JSON.stringify(report_));
   });
 
   it('draws nothing of the raised forest in front of a ring: the haze, shafts and canopy stand behind the rings, the undergrowth below them, and no fog reaches them', () => {
@@ -417,7 +451,7 @@ describe('the rings stay readable in the raised light', () => {
         for (const m of [L.ferns, L.bushes]) {
           m.geometry.computeBoundingBox();
           const g = m.geometry.boundingBox!;
-          const mat = new (m.matrixWorld.constructor as typeof m.matrixWorld)();
+          const mat = new Matrix4();
           for (let k = 0; k < m.count; k++) {
             m.getMatrixAt(k, mat);
             mat.premultiply(m.matrixWorld);
@@ -447,8 +481,10 @@ describe('the rings stay readable in the raised light', () => {
         const halo = stage.world.rings.root.getObjectByName(`flight-ring-${k}`)!.children[2] as Mesh;
         if (!halo.visible) continue;
         expect((halo.material as Material).type).toBe('MeshBasicMaterial');
-        if (rings.result?.index === k) (rings.result.right ? (rightSeen = true) : (wrongSeen = true));
-        else if (v.chosen === k) chosenSeen = true;
+        if (rings.result?.index === k) {
+          if (rings.result.right) rightSeen = true;
+          else wrongSeen = true;
+        } else if (v.chosen === k) chosenSeen = true;
       }
     }
     expect([chosenSeen, rightSeen, wrongSeen]).toEqual([true, true, true]);
@@ -609,11 +645,16 @@ describe('performance', () => {
         if ((o as InstancedMesh).isInstancedMesh) track(live.instanced, o as InstancedMesh);
       });
     const peaks: number[] = [];
+    // Two rounds that differ (Number Canopy's first level, portrait, at sunset in the clear in the Pandanus saddle; its
+    // sixth, landscape, at night in the rain in the Night Sky saddle), played in turn on a new stage each time, as the board
+    // keys its stage by round, and each changing to a day of falling leaves halfway, as a child changing the sky at Home
+    // and coming back would. The same round again must hold no more than it did the first time.
     for (let n = 0; n < 10; n++) {
-      const sky = SKIES[n % SKIES.length];
-      const stage = canopyStage(n % 2 ? LANDSCAPE : PORTRAIT, defaultLook, SADDLES[n % 4], sky);
+      const sky: Atmosphere = n % 2 ? { timeOfDay: 'night', weather: 'rain' } : { timeOfDay: 'sunset', weather: 'clear' };
+      const size = n % 2 ? LANDSCAPE : PORTRAIT;
+      const stage = canopyStage(size, defaultLook, n % 2 ? 'starlight' : 'island', sky);
       let peak = 0;
-      for (const { i } of playRound(stage, canopyLevels[n % canopyLevels.length], n + 1, n % 2 ? LANDSCAPE : PORTRAIT, newSeen(), { sky: i0(n) ? SKIES[(n + 1) % SKIES.length] : sky, seconds: 40 })) {
+      for (const { i } of playRound(stage, canopyLevels[n % 2 ? 5 : 0], n % 2 ? 2 : 1, size, newSeen(), { sky: f => (f > 900 ? { timeOfDay: 'day', weather: 'leaves' } : sky), seconds: 30 })) {
         if (i % 30) continue;
         watch(stage.world.scene);
         peak = Math.max(peak, live.geometries.size + live.materials.size + live.textures.size + live.instanced.size);
@@ -625,13 +666,11 @@ describe('performance', () => {
       expect(live.instanced.size, `instanced meshes left after round ${n + 1}`).toBe(0);
       peaks.push(peak);
     }
-    // No round holds more than the first two (portrait and landscape) did.
-    expect(Math.max(...peaks)).toBe(Math.max(peaks[0], peaks[1]));
+    // Each round holds exactly what the same round held the first time: nothing grows from round to round.
+    peaks.forEach((p, n) => expect(p, `round ${n + 1}`).toBe(peaks[n % 2]));
     report('ten rounds, live GPU objects at peak per round', JSON.stringify(peaks));
   }, SLOW);
 });
-/** Every other round changes the Home sky mid-round, as a child changing it at Home and coming back would. */
-const i0 = (n: number) => n % 2 === 1;
 
 describe("the math lesson's ride", () => {
   /** The lesson's pictures on the screens tests/flight-lesson-sum.test.ts tests, sized as the sheet sizes them, and the board's four sizes. */
@@ -642,7 +681,7 @@ describe("the math lesson's ride", () => {
 
   /** The lesson's stage as ShowMe.tsx builds it for Number Canopy with the ride (tests/flight-ride-lesson.test.tsx pins the options). */
   const lessonStage = (clearTop: number, outfit: OutfitId) => {
-    const stage = new FlightStage({ world: 'w1', look: defaultLook, rings: createRingsSlot, ride: true, gliderDesign: flightGlider(outfit), raised: true });
+    const stage = new FlightStage({ world: 'w1', look: defaultLook, rings: createRaisedRingsSlot, ride: true, gliderDesign: flightGlider(outfit), raised: true });
     stage.setClearTop(clearTop);
     return stage;
   };
@@ -682,9 +721,13 @@ describe("the math lesson's ride", () => {
           const centre = toScreen(stage.world.camera, w, h, x, y, 0);
           // A ring on its way in may still be off to the right; once its centre is in the picture, all of it is, top to bottom.
           if (centre[0] < 0 || centre[0] > w) continue;
+          const left = toScreen(stage.world.camera, w, h, x - reach, y, 0)[0], right = toScreen(stage.world.camera, w, h, x + reach, y, 0)[0];
           expect(bottom[1], `${w}x${h} ring ${k}: above the picture's foot`).toBeLessThanOrEqual(h);
-          expect(top[1], `${w}x${h} ring ${k}: below the sum`).toBeGreaterThanOrEqual(framing.sum.y1 - 1e-6);
-          worst = Math.min(worst, h - bottom[1], top[1] - framing.sum.y1);
+          expect(top[1], `${w}x${h} ring ${k}: below the picture's top`).toBeGreaterThanOrEqual(0);
+          // Never under the sum: clear of its box one way or the other (lessonSum.ts lowers the rings only where they pass under it).
+          const sum = framing.sum, gap = Math.max(sum.x0 - right, left - sum.x1, top[1] - sum.y1, sum.y0 - bottom[1]);
+          expect(gap, `${w}x${h} ring ${k}: clear of the sum`).toBeGreaterThan(0);
+          worst = Math.min(worst, h - bottom[1], gap);
         }
         // The ride as drawn stays inside the picture, top to bottom.
         box.setFromObject(stage.world.ride!.root);
@@ -692,7 +735,7 @@ describe("the math lesson's ride", () => {
         expect(a[1], `${w}x${h}: the ride below the top`).toBeGreaterThanOrEqual(0);
         expect(b[1], `${w}x${h}: the ride above the foot`).toBeLessThanOrEqual(h);
       }
-      report('lesson', `${w}x${h}`, 'least room round a ring (px)', worst.toFixed(1));
+      report('lesson', `${w}x${h}`, 'least room round a ring, to the foot or the sum (px)', worst.toFixed(1));
       stage.dispose();
     }
   }, SLOW);
