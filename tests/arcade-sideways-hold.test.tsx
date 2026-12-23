@@ -224,7 +224,7 @@ describe('one hold per entry', () => {
   it('every entry in the play table asks for at most one hold, and only Rail Parade holds today, upright', () => {
     undress?.();
     undress = undefined;
-    for (const game of arcadeGames) expect(holds(arcadePlays[game.id]).length, game.id).toBeLessThanOrEqual(1);
+    for (const [id, play] of Object.entries(arcadePlays)) expect(holds(play).length, id).toBeLessThanOrEqual(1);
     expect(arcadeGames.filter((g) => holds(arcadePlays[g.id]).length).map((g) => [g.id, ...holds(arcadePlays[g.id])])).toEqual([['rail-parade', 'lockUpright']]);
     expect(arcadePlays['rail-parade'].lockUpright).toBe(lockRailUpright);
   });

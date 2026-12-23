@@ -67,7 +67,7 @@ vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreak
 vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => true }));
 // The map is a button per level this test plays; tests/arcade-world-one-first-map.test.tsx draws the real one.
 vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <>
-  {['w1-1', 'w1-2', 'w1-8', 'endless'].map(id => <button key={id} onClick={() => onLevel(id)}>{`Choose ${id}`}</button>)}
+  {['w1-1', 'w1-2', 'w1-8', 'w2-1', 'endless'].map(id => <button key={id} onClick={() => onLevel(id)}>{`Choose ${id}`}</button>)}
 </> }));
 // The real play table, with its boards and pictures stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -126,7 +126,7 @@ async function open(g: ArcadeGame) {
   await settle();
 }
 /** From the level map into a round of this level. */
-async function play(id: 'w1-1' | 'w1-2' | 'w1-8' | 'endless') {
+async function play(id: 'w1-1' | 'w1-2' | 'w1-8' | 'w2-1' | 'endless') {
   await act(async () => { press(`Choose ${id}`); });
   const start = buttonText('Show me & play') ?? buttonText('Let’s play');
   await act(async () => { start!.props.onPress(); });
@@ -167,6 +167,9 @@ describe('own weather', () => {
       await open(g);
       await play('w1-1');
       expect(weatherInArena(), g.id).toBe(1);
+      await clear(); await backToMap();
+      await play('endless');
+      expect(weatherInArena(), `${g.id} endless`).toBe(1);
       await act(async () => { root!.unmount(); });
       root = undefined;
     }
@@ -212,6 +215,17 @@ describe('next level', () => {
     await settle();
     expect(boards()).toHaveLength(1);
     expect(boards()[0].props.level.id).toBe('w1-8');
+  });
+
+  it('a level missing from the game\'s list offers no next level, never the list\'s first', async () => {
+    undress = dressWorldOneFirst(arcadePlays);
+    await open(game(WORLD_ONE_FIRST_ID));
+    // W2-1 is not in the World-1-first list, though the game's own lookup still finds it.
+    await play('w2-1');
+    expect(boards()[0].props.level.id).toBe('w2-1');
+    await clear();
+    expect(buttonText('Next level')).toBeUndefined();
+    expect(buttons()).toEqual(expect.arrayContaining(['Play again', 'Map']));
   });
 
   it('a World-1-first game still offers the next World 1 level inside World 1', async () => {

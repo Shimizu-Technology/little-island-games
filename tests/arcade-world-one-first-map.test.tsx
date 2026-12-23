@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LevelMap } from '../src/arcade/LevelMap';
 import { arcadePlays } from '../src/arcade/plays';
 import { arcadeGames } from '../src/arcade/registry';
-import { emptyArcadeLearner } from '../src/arcade/progress';
+import { emptyArcadeLearner, emptyGameProgress, type ArcadeLearner } from '../src/arcade/progress';
 import { shownWorlds } from '../src/arcade/presentation';
 import type { ArcadeGame, ArcadeLevel } from '../src/arcade/types';
 import { worldOneFirst, worldOneLevels, WORLD_ONE_FIRST_ID } from './helpers/world-one-first';
@@ -71,11 +71,19 @@ afterEach(async () => {
 });
 
 const game = (id: ArcadeGame['id']) => arcadeGames.find(g => g.id === id)!;
-async function map(g: ArcadeGame, levels: readonly ArcadeLevel[]) {
+async function map(g: ArcadeGame, levels: readonly ArcadeLevel[], person: ArcadeLearner = emptyArcadeLearner()) {
   await act(async () => {
-    root = TestRenderer.create(<LevelMap game={g} person={emptyArcadeLearner()} levels={levels} onLevel={() => {}} onOutfits={() => {}} onChest={() => {}}/>);
+    root = TestRenderer.create(<LevelMap game={g} person={person} levels={levels} onLevel={() => {}} onOutfits={() => {}} onChest={() => {}}/>);
   });
 }
+/** A learner with three stars on each of these levels of one game. */
+function starred(g: ArcadeGame, levels: readonly ArcadeLevel[]): ArcadeLearner {
+  const person = emptyArcadeLearner();
+  person.games[g.id] = { ...emptyGameProgress(), stars: Object.fromEntries(levels.map(l => [l.id, 3])) };
+  return person;
+}
+/** The map's "Play next" button, as it reads ("Play · W1-1"), or nothing. */
+const playNext = () => root!.root.findAll(n => String(n.type) === 'Button' && textOf(n).startsWith('Play ·')).map(textOf);
 /** The world tabs' labels, in order. */
 const tabs = () => root!.root.findByProps({ testID: 'arcade-world-tabs' }).findAll(n => String(n.type) === 'Button').map(textOf);
 /** The world section shown, by its id and the label on its plaque. */
@@ -109,11 +117,28 @@ describe('a World-1-first game\'s map', () => {
     expect(section()).toEqual({ id: 'world-w3', label: 'WORLD 3' });
   });
 
-  it('opens on a shown world even when no level is left to play', async () => {
-    const own = arcadePlays[WORLD_ONE_FIRST_ID].levels;
-    await map(game(WORLD_ONE_FIRST_ID), own.filter(l => l.world === 'w2'));
+  it('opens on a shown world when no level is left to play, never on a hidden one', async () => {
+    // Every level of the list starred, so the map has no next level and falls back to the first shown world, which here
+    // is World 2: the game's first world, World 1, is hidden.
+    const g = game(WORLD_ONE_FIRST_ID), shown = arcadePlays[WORLD_ONE_FIRST_ID].levels.filter(l => l.world === 'w2');
+    await map(g, shown, starred(g, shown));
+    expect(playNext()).toEqual([]);
     expect(tabs()).toEqual(['World 2']);
     expect(section()).toEqual({ id: 'world-w2', label: 'WORLD 2' });
+  });
+
+  it('a World-1-first game with all of World 1 starred offers no next level, so never W2-1', async () => {
+    const g = game(WORLD_ONE_FIRST_ID), entry = worldOneFirst(arcadePlays[WORLD_ONE_FIRST_ID]);
+    // The same learner on the game's full list would be sent on to W2-1.
+    await map(g, arcadePlays[WORLD_ONE_FIRST_ID].levels, starred(g, entry.levels));
+    expect(playNext()).toEqual(['Play · W2-1']);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    await map(g, entry.levels, starred(g, entry.levels));
+    expect(playNext()).toEqual([]);
+    expect(tabs()).toEqual(['World 1']);
+    expect(section()).toEqual({ id: 'world-w1', label: 'WORLD 1' });
+    expect(freePlay()).toBe(1);
   });
 });
 

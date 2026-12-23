@@ -48,16 +48,9 @@ import { acknowledgeArcadeBreak, arcadeBreakDue, markArcadePlaying } from "./bre
 import { useArcadeForeground } from "./loop";
 import { arcadeShelfGames } from "./registry";
 import { arcadePlays, type ArcadeHeaderMode, type ArcadeFixedResult } from "./plays";
-import * as playTable from "./plays";
 import { playSurfaceIn } from "./playSurface";
 import { arcadeLearner, gameProgress, levelOpen, endlessOpen, reefSessionHelped, withReefHelp, type ChestOffer } from "./progress";
 import { type ArcadeGame, type ArcadeLevel, type ArcadeResult, type LevelId, starCount } from "./types";
-
-/**
- * A game's own level list for its shelf card, or nothing where the shelf is drawn without the play table (a lobby
- * drawn on its own, as the lobby tests do, has no table to read: the card then counts every world the game has).
- */
-const listedLevels = (id: ArcadeGame["id"]) => ("arcadePlays" in playTable ? playTable.arcadePlays : undefined)?.[id]?.levels;
 
 const lobbyPaper = "#FFFDF7";
 const lobbyBorder = "#E4D5BF";
@@ -140,7 +133,7 @@ export function ArcadeLobby({ nunitoLoaded = false }: { nunitoLoaded?: boolean }
             const { stars } = gameProgress(person, game.id);
             const starredLevels = Object.keys(stars);
             // The card counts the worlds the game's map shows; with no level list to read, every world the game has.
-            const levels = listedLevels(game.id), worlds = levels ? shownWorlds(game, levels) : game.worlds;
+            const levels = arcadePlays?.[game.id]?.levels, worlds = levels ? shownWorlds(game, levels) : game.worlds;
             const explored = worlds.filter(world => starredLevels.some(level => level.startsWith(`${world.id}-`))).length;
             const earned = starCount(stars);
             return <View key={game.id} style={lobbyCard}>
@@ -367,7 +360,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   useEffect(() => { if (playing && !foreground) saveFixed(); }, [playing, foreground, ended, saveFixed]);
   const isLearning = !!level && level !== "endless" && level.world === "learn", levels = play.levels;
   // The next level comes from the game's own list, so a game that ships World 1 first offers none after W1-8.
-  const nextId = level && level !== "endless" ? levels[levels.findIndex(l => l.id === level.id) + 1]?.id : undefined;
+  // A level missing from the list has no next level, never the list's first.
+  const levelIndex = level && level !== "endless" ? levels.findIndex(l => l.id === level.id) : -1;
+  const nextId = levelIndex >= 0 ? levels[levelIndex + 1]?.id : undefined;
   const nextOpen = nextId && levelOpen(p, nextId);
   const goal = level ? play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]) : "";
   const onTeachPlay = () => { if (lastIdentity.current !== identity) return; arcade({ type: "coached", game: game.id }, expected); const andStart = startAfterTeach.current; startAfterTeach.current = false; if (andStart) start(); else setSheet(null); };
