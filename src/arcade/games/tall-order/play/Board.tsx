@@ -11,7 +11,7 @@ import { useArcadeLoop } from '../../../loop';
 import type { ArcadeResult } from '../../../types';
 import { cameraBottom } from '../order/camera';
 import { createOrder, orderReduce, orderResult, orderStep, type OrderInput, type OrderState } from '../order/engine';
-import { roundRules, type FruitKind, type OrderLevel } from '../order/levels';
+import type { FruitKind, OrderLevel } from '../order/levels';
 import { bottomAt } from '../order/plan';
 import { pieceOffsets, settleBounce } from '../order/tower';
 import { ENVELOPE_WIDTH } from '../three/view';
@@ -89,8 +89,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   // The system took the touch: the steering finger lets go.
   const lift = () => { dispatch({ type: 'cancel' }); };
 
-  const rules = roundRules(s.level), cam = cameraBottom(s.camera, s.height, s.tick), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
-  const fruit = FRUIT_SIZE * frame.h, need = rules.orderLength;
+  const cam = cameraBottom(s.camera, s.height, s.tick), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
+  const fruit = FRUIT_SIZE * frame.h, need = s.card.need;
   // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit bounces as it settles.
   const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = settleBounce(s.bend, s.tick);
   const towerX = (i: number) => s.tray.x + (i >= straight ? bent[i - straight] : 0);

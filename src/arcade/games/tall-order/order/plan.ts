@@ -6,21 +6,23 @@
  * drops. It stops at its next drop until the round makes it, or at a landing whose outcome the round hasn't judged yet.
  *
  * The plan alone decides each drop's kind, order and landing place: a re-drop after a miss, the next order's first drop
- * once the last fruit lands, and the end of the drop window, judged on the plan clock, never the wall clock. With
- * Helper off the round and the plan agree tick for tick. Helper, the last-10-s order cap and World 1's tuned table
- * extend this scheduler later (`order p1.04`, `order p1.05`).
+ * once the last fruit lands, each order's length (the last-10-s cap, orders.ts) and the end of the drop window, all
+ * judged on the plan clock, never the wall clock. It plans the card's fruit as if those falling are caught, and plans
+ * again after every landing and miss, so a missed kind is dropped again. With Helper off the round and the plan agree
+ * tick for tick. Helper extends this scheduler later (`order p1.05`).
  */
 import { spawnBottom, catchLine } from './camera';
 import { crossingsInTick } from './catch';
 import { FRUIT_KINDS, type FruitKind } from './levels';
+import { orderNeed, type Card } from './orders';
 import { FALL_SPEED, FIRST_DROP_TICKS, LANDING_RANGE, LEAST_GAP_TICKS, STEP_HEIGHT, TICKS_PER_SECOND } from './tuning';
 
 /** What a plan needs from its level. `windowTicks` null means no clock (Free Play). */
 export type PlanRules = { paceTicks: number; orderLength: number; windowTicks: number | null; fall: number };
 /** A fruit in the plan's air: its drop number, its order, the plan tick it dropped on and its spawn bottom. */
 export type PlanFruit = { n: number; order: number; at: number; from: number };
-/** The card on screen in the plan: its order number, its one kind and how many it has. */
-export type PlanCard = { index: number; kind: FruitKind; got: number };
+/** The card on screen in the plan: its order number, its one kind, how many it needs and how many it has. */
+export type PlanCard = Card;
 /** One drop the plan decides. */
 export type PlanDrop = { n: number; tick: number; order: number; kind: FruitKind; x: number };
 export type PlanState = {
@@ -58,8 +60,8 @@ export const landingX = (seed: number, n: number) => (seeded(seed, n, 2) * 2 - 1
 /** A fruit's bottom on a tick: its spawn bottom, less the fall since the tick it dropped on. Closed form, so plan and round agree. */
 export const bottomAt = (from: number, at: number, tick: number, fall: number) => from - (fall * (tick - at)) / TICKS_PER_SECOND;
 
-export function createPlan(seed: number): PlanState {
-  return { tick: 0, caught: 0, card: { index: 0, kind: orderKind(seed, 0, null), got: 0 }, air: [], drops: 0, last: -1, pending: null, closed: false };
+export function createPlan(seed: number, orderLength: number): PlanState {
+  return { tick: 0, caught: 0, card: { index: 0, kind: orderKind(seed, 0, null), need: orderLength, got: 0 }, air: [], drops: 0, last: -1, pending: null, closed: false };
 }
 
 /** The first tick the next drop may go on: 1.5 s after the first card, then the level's pace after the drop before. */
@@ -91,14 +93,15 @@ export function advancePlan(plan: PlanState, rules: PlanRules, seed: number, out
       p.caught++;
       if (fruit.order !== p.card.index) continue;
       p.card.got++;
-      if (p.card.got >= rules.orderLength) p.card = { index: p.card.index + 1, kind: orderKind(seed, p.card.index + 1, p.card.kind), got: 0 };
+      // The next card shows on this tick, and its length is decided now, on the plan clock.
+      if (p.card.got >= p.card.need) p.card = { index: p.card.index + 1, kind: orderKind(seed, p.card.index + 1, p.card.kind), need: orderNeed(rules.orderLength, t, rules.windowTicks, rules.paceTicks, rules.fall), got: 0 };
     }
     p.tick = t;
     // Then the drops. The window closes on the plan clock.
     if (rules.windowTicks !== null && t > rules.windowTicks) { p.closed = true; break; }
     if (t < earliestDrop(p.drops, p.last, rules.paceTicks)) continue;
     // World 1 plans the card's fruit as if those falling are caught; the next card's kind waits for this card's last landing.
-    const outstanding = rules.orderLength - p.card.got - p.air.filter(f => f.order === p.card.index).length;
+    const outstanding = p.card.need - p.card.got - p.air.filter(f => f.order === p.card.index).length;
     if (outstanding <= 0) continue;
     const n = p.drops;
     p.pending = { n, tick: t, order: p.card.index, kind: p.card.kind, x: landingX(seed, n) };
@@ -119,7 +122,7 @@ export const takeDrop = (plan: PlanState): PlanState => (plan.pending ? { ...pla
 export function planWorld1(rules: Omit<PlanRules, 'fall'> & { fall?: number }, seed: number, outcomes: readonly (0 | 1)[], maxTicks = 200 * TICKS_PER_SECOND): { drops: PlanDrop[]; plan: PlanState } {
   const full: PlanRules = { fall: FALL_SPEED, ...rules };
   const drops: PlanDrop[] = [];
-  let plan = createPlan(seed);
+  let plan = createPlan(seed, rules.orderLength);
   for (;;) {
     const before = plan.tick;
     plan = advancePlan(plan, full, seed, outcomes, maxTicks);
