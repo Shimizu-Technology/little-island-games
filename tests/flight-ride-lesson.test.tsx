@@ -16,7 +16,7 @@ const rt = vi.hoisted(() => ({
   reduced: false,
   screen: { width: 402, height: 874, fontScale: 1 },
   gl: [] as { onFrame: GLFrame; active: boolean }[],
-  stages: [] as { options: { ride?: boolean; gliderDesign?: unknown; rings?: unknown; world: string }; views: FlightView[]; disposed: boolean }[],
+  stages: [] as { options: { ride?: boolean; gliderDesign?: unknown; rings?: unknown; raised?: boolean; world: string }; views: FlightView[]; disposed: boolean }[],
 }));
 vi.mock('react-native', () => {
   class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} interpolate() { return this; } }
@@ -71,6 +71,8 @@ describe('the ride lesson', () => {
       lastGL().onFrame({} as never, 330, 248, 1 / 60);
       expect(rt.stages[0].options.ride, outfit).toBe(true);
       expect(rt.stages[0].options.gliderDesign, outfit).toBe(FLIGHT_GLIDERS[outfit]);
+      // A mode that rides is in RIDE_LOOK, so its lesson shows the raised forest, as its board does (#462).
+      expect(rt.stages[0].options.raised, outfit).toBe(true);
       expect((rt.stages[0].options.gliderDesign as GliderDesign).saddle, outfit).toMatch(/Weave$/);
       expect(label()).toBe(W.RIDE_LESSON_LABEL);
       await act(async () => tree!.unmount());
@@ -104,7 +106,7 @@ describe('the ride lesson', () => {
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
     expect(lastGL().active).toBe(false);
     expect(rt.stages).toHaveLength(1);
-    expect(rt.stages[0].options).toEqual(expect.objectContaining({ ride: true, gliderDesign: FLIGHT_GLIDERS.starlight }));
+    expect(rt.stages[0].options).toEqual(expect.objectContaining({ ride: true, gliderDesign: FLIGHT_GLIDERS.starlight, raised: true }));
     const views = rt.stages[0].views, still = views[views.length - 1];
     expect(still.x).toBeGreaterThanOrEqual(still.trees.find((t) => t.index === 0)!.x);
     expect(label()).toBe(W.RIDE_LESSON_LABEL);
@@ -136,6 +138,7 @@ describe('the lesson without the ride', () => {
       lastGL().onFrame({} as never, 330, 248, 1 / 60);
       expect(rt.stages[0].options.ride).toBe(false);
       expect(rt.stages[0].options).not.toHaveProperty('gliderDesign');
+      expect(rt.stages[0].options).not.toHaveProperty('raised');
       expect(label()).toBe(learning ? W.CANOPY_LESSON_LABEL : W.FLIGHT_LESSON_LABEL);
       await act(async () => tree!.unmount());
       tree = undefined;

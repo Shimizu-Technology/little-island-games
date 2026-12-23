@@ -48,11 +48,12 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>, reduced: boolean, framing: LessonSumLayout | null, ride: Ride): Showing {
   // Sunset Forest's scenery for both, as the boards draw them in this build. The same rules and taps drive the ride:
-  // only the drawing changes, on the same oval (three/ride.ts).
+  // only the drawing changes, on the same oval (three/ride.ts). A mode that rides is in RIDE_LOOK, so its lesson shows
+  // the raised forest too (#462), as its board does.
   const round = learning ? new CanopyLessonRound(canopyLesson()) : new FlightLessonRound(flightLesson());
   const stage = new FlightStage({
     world: 'w1', look, ...(learning ? { rings: createRingsSlot } : {}),
-    ride: ride.on, ...(ride.on ? { gliderDesign: flightGlider(ride.outfit) } : {}),
+    ride: ride.on, ...(ride.on ? { gliderDesign: flightGlider(ride.outfit), raised: true } : {}),
   });
   if (framing) stage.setClearTop(framing.clearTop);
   return { round, stage, rest: 0, covered: false, learning, reduced, framing, ride };
