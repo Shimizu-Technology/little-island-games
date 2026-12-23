@@ -126,7 +126,7 @@ describe('the flying board and RIDE_LOOK', () => {
     try {
       for (const m of all) flight.add(m);
       turn(all);
-      for (const w of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6']) {
+      for (const w of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] as const) {
         for (const n of [1, 8]) expect(await mount(flightBoard(flightLevel(`${w}-${n}`))), `${w}-${n}`).toMatchObject({ world: w, raised: true });
       }
       expect(await mount(flightBoard('endless'))).toMatchObject({ world: 'w1', raised: true, scenery: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] });
@@ -134,7 +134,7 @@ describe('the flying board and RIDE_LOOK', () => {
       flight.clear();
       for (const m of flightShipped) flight.add(m);
       turn(shipped);
-      for (const w of ['w2', 'w3', 'w4', 'w5', 'w6']) expect(await mount(flightBoard(flightLevel(`${w}-1`))), `${w} as shipped`).toMatchObject({ world: w, raised: false });
+      for (const w of ['w2', 'w3', 'w4', 'w5', 'w6'] as const) expect(await mount(flightBoard(flightLevel(`${w}-1`))), `${w} as shipped`).toMatchObject({ world: w, raised: false });
     } finally {
       flight.clear();
       for (const m of flightShipped) flight.add(m);

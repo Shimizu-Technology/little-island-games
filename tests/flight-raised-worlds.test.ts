@@ -496,7 +496,7 @@ describe('gusts, wind streaks and the tailwind still read clearly', () => {
     const report: Record<string, { streakFrames: number; tailwindFrames: number }> = {};
     stepTwo(() => {
       // Trade Wind Ridge brings gusts; Rainforest Falls keeps them; Dawn Canopy adds the tailwind.
-      for (const id of ['w4-1', 'w4-8', 'w5-8', 'w6-1', 'w6-8']) {
+      for (const id of ['w4-1', 'w4-8', 'w5-8', 'w6-1', 'w6-8'] as const) {
         const level = flightLevel(id)!;
         const raised = levelStage(level);
         const today = new FlightStage({ world: level.world, look: defaultLook, gliderDesign: flightGlider('island'), raised: false });
