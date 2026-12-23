@@ -138,8 +138,11 @@ describe('the bend', () => {
       for (const k of [6, 7]) {
         let before = topLean(b);
         b = catchPiece(b, x, 0);
+        // The drag goes on at a true 2 H/s, its samples arriving at the screen's own rate.
+        const every = 240 / hz;
         for (let i = 0; i < 24; i++) {
-          ({ b, x } = sweep(b, x, 2, 1 / 240, i % (240 / hz) ? 240 : hz));
+          if (i % every === 0) x += 2 * every * DT;
+          b = bendStep(b, x);
           expect(Math.abs(topLean(b) - before), `${hz} Hz, fruit ${k}`).toBeLessThan(0.002);
           before = topLean(b);
         }
@@ -303,15 +306,15 @@ function engineInView(level: string, seed: number, catchIt: (n: number) => boole
     s = orderStep(s, { type: 'tick' }, DT);
     for (const n of falling) if (s.outcomes[n] !== undefined && seen.has(n)) { times.push(seen.get(n)! / 240); seen.delete(n); }
     const top = cameraBottom(s.camera, s.height, s.tick) + 1;
-    for (const item of s.fruit) if (bottomAt(item.from, item.at, s.tick, FALL_SPEED) <= top) seen.set(item.n, (seen.get(item.n) ?? 0) + 1);
+    for (const item of s.fruit) if (bottomAt(item.from, item.at, s.tick, item.fall) <= top) seen.set(item.n, (seen.get(item.n) ?? 0) + 1);
   }
   return times;
 }
 
 /**
  * The same count for World 1's plan run at another fall speed, every fruit caught: the plan's drops, falling at `fall`
- * onto the rising line, with the eased camera. Helper's slower fall comes to the engine with `order p1.05`; this proves
- * the floor its drops will meet.
+ * onto the rising line, with the eased camera. The engine itself is proved with Helper's slower fall in
+ * tests/order-helper.test.ts.
  */
 function planInView(level: typeof orderLevels[number], seed: number, fall: number) {
   const { drops } = planWorld1({ paceTicks: level.paceTicks, orderLength: level.orderLength, windowTicks: 90 * 240, fall }, seed, Array.from({ length: 400 }, () => 1 as const));
@@ -386,7 +389,7 @@ describe('a very tall tower', () => {
 
   it('refuses a bend or a camera no round reaches', () => {
     const { states } = play('w1-3', 2, f => f.n % 4 !== 1, { keep: 40 });
-    const mid = states.find(s => s.height > 9 && s.bend.lean.some(x => x !== 0))!;
+    const mid = states.find(s => s.height > 12 && s.bend.lean.some(x => x !== 0))!;
     expect(mid).toBeDefined();
     expect(validateOrder(mid)).toBe(true);
     const bad: unknown[] = [
@@ -402,6 +405,8 @@ describe('a very tall tower', () => {
       { ...mid, camera: { from: 0, at: mid.tick + 1 } },
       { ...mid, camera: { from: -0.01, at: 0 } },
       { ...mid, bend: undefined },
+      // An S-curve whose top comes back to the middle, though the fruit halfway up stand far past the lean cap.
+      { ...mid, bend: { ...mid.bend, lean: mid.bend.lean.map((_, i) => (i < 6 ? 0.01 : i < 12 ? -0.01 : 0)) } },
     ];
     for (const v of bad) expect(validateOrder(v)).toBe(false);
     // Before the camera has ever climbed (7 fruit or fewer), no ease can have started.

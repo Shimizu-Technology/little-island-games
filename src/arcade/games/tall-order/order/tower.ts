@@ -165,7 +165,9 @@ export function validBend(v: unknown, height: number, tick: number, range: numbe
   const n = Math.min(height, KEPT_PIECES);
   if (!real(v.base) || Math.abs(v.base) > range || !Array.isArray(v.lean) || !Array.isArray(v.sway) || v.lean.length !== n || v.sway.length !== n) return false;
   if (!v.lean.every(x => real(x) && Math.abs(x) <= LINK_CAP) || !v.sway.every(x => real(x) && Math.abs(x) <= MOST_SWAY)) return false;
-  if (Math.abs(topLean(v as TowerBend)) > LEAN_CAP + 1e-9) return false;
+  // No fruit, the top or any below it, leans past LEAN_CAP from the tray: an S-curve whose top comes back is refused too.
+  let lean = 0;
+  for (const x of v.lean as number[]) if (Math.abs((lean += x)) > LEAN_CAP + 1e-9) return false;
   const settle = v.settle;
   if (height === 0) return settle === null;
   return record(settle) && keys(settle, ['at', 'x']) && Number.isInteger(settle.at) && (settle.at as number) >= 0 && (settle.at as number) <= tick && real(settle.x) && Math.abs(settle.x) <= landing;
