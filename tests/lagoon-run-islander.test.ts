@@ -66,7 +66,8 @@ describe('Lagoon Run kites', () => {
   });
   it('dresses no stock hero: the closet is called Kites', () => {
     expect(closetTitle({ id: 'lagoon-run', hero: 'Your Islander, the lagoon runner' })).toBe('Kites');
-    expect(closetTitle({ id: 'fruit-bat-flight', hero: 'Poko the fruit bat' })).toBe('Dress Poko');
+    // Fruit Bat's closet has its own row at its step 2, as it ships: "Saddles", whatever the hero is called.
+    expect(closetTitle({ id: 'fruit-bat-flight', hero: 'Poko the fruit bat' })).toBe('Saddles');
   });
 });
 
