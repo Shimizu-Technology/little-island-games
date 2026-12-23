@@ -10,7 +10,7 @@ import { activeLearner } from "./learners";
 import { levelOf } from "./levels";
 import { dayNumber } from "./skills";
 import { Island, LearnId, learnIds } from "./types";
-import { arcadeIds, arcadeGames, playableArcadeIds, type ArcadeId } from "../arcade";
+import { arcadeGames, playableArcade, playableArcadeIds, type ArcadeId } from "../arcade";
 export type ShelfId = GameId | ActivityId | LearnId | BoardId | ArcadeId;
 export type ShelfGame = { id: ShelfId; name: string; description: string; surface: string; players: string; filters: string[]; island: Island | "classic" | "arcade"; ages?: string };
 export const islandNames = { reading: "Reading", numbers: "Numbers", science: "Science", thinking: "Thinking", coding: "Coding", classic: "Classic games", arcade: "Arcade", explore: "Explore" };
@@ -74,14 +74,19 @@ export const shelfGames: ShelfGame[] = [
 export function ongoing(save: Save, id: ShelfId) {
   if (id==='reef-sweep'&&progressFor(save,save.learning?.active??'family')?.paused.some(s=>s.game===id&&!s.result&&!s.credited))return true;
   if (isBoardId(id)) { const s = save.board?.[id]; return !!s && s.position.outcome === null; }
-  if (arcadeIds.includes(id as ArcadeId)) return save.arcade?.recent === id;
+  if (playableArcade(id)) return save.arcade?.recent === id;
   if (learnIds.includes(id as LearnId)) { const s = save.learn?.[id as LearnId]; return !!s && !finished(s); }
   if (gameIds.includes(id as GameId)) { const s = save.sessions[id as GameId]; return !!s && !isFinished(s); }
+  // Only an activity id reads the activities, so a kept id such as "constructor" never reads through the prototype.
+  if (!activityIds.includes(id as ActivityId)) return false;
   const a = save.activities?.[id as ActivityId]; return !!a && !activityFinished(a);
 }
 /** Honor the active marker even after finishing; use Reef Sweep only when no marker is set. */
 export function homeContinue(save: Save): ShelfId | null {
-  const id = save.recentBoard ?? save.recentLearn ?? save.recentActivity ?? save.recent ?? save.arcade?.recent;
+  const other = save.recentBoard ?? save.recentLearn ?? save.recentActivity ?? save.recent, id = other ?? save.arcade?.recent;
+  // A kept arcade recent mark names a game this build doesn't play: Continue shows nothing for it, even when the
+  // name matches another kind of game (`memory`, `go-fish`).
+  if (!other && id && !playableArcade(id)) return null;
   if (id) return ongoing(save, id) ? id : null;
   return ongoing(save, 'reef-sweep') ? 'reef-sweep' : null;
 }

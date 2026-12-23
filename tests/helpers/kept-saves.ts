@@ -4,6 +4,7 @@
  * an invented game, `sea-kite`, in the shapes any arcade game's data has.
  */
 import { readFileSync } from 'node:fs';
+import { badgesFor, grantsFor, shownMilestones } from '../../src/badges/engine';
 
 export const KEPT = 'sea-kite';
 export type RawSave = any;
@@ -58,4 +59,27 @@ export function keptEntries(raw: string, id = KEPT) {
     unassigned: s.profiles.unassigned.preferences ?? null,
     milestones: Object.fromEntries((Object.entries(s.personalization.people) as [string, RawSave][]).map(([who, p]) => [who, p.milestones.filter((m: string) => m.split(':')[1] === id)])),
   };
+}
+
+/** The kept game with World 3 open: 30 stars. */
+export const kiteWorld3 = () => progress(Object.fromEntries([...Array.from({ length: 8 }, (_, i) => `w1-${i + 1}`), ...Array.from({ length: 2 }, (_, i) => `w2-${i + 1}`)].map(id => [id, 3])));
+/** Twenty-nine Shell Song stars, no world full: one more opens its World 3. */
+export const shellSong29 = () => progress({ ...Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`w1-${i + 1}`, 3])), 'w2-1': 3, 'w2-2': 3, 'w2-3': 2 });
+/**
+ * The kept-places save with the family learner active. Family shows Arcade 1, 2 and 4 from known games (43 levels,
+ * none a whole world) and holds the World 3 marker only through the kept game, which has World 3 open. Its earned
+ * rewards are those of the badges it shows.
+ */
+export function saturated(marker = true): RawSave {
+  const s = keptPlaces();
+  s.learning.active = 'family';
+  const family = s.arcade.people.family;
+  family.games[KEPT] = kiteWorld3();
+  family.games['shell-song'] = shellSong29();
+  const me = s.personalization.people.family;
+  const levels = ['rail-parade', 'palm-patrol', 'beach-ball', 'fruit-bat-flight', 'lagoon-run', 'canoe-cargo'].flatMap(game => Array.from({ length: 7 }, (_, i) => `arcade:${game}:w1-${i + 1}`));
+  me.milestones = [...me.milestones, ...levels, `arcade:${KEPT}:w1-1`, ...(marker ? ['world:open-3'] : [])];
+  const shown = badgesFor(shownMilestones(me.milestones, family.games));
+  me.earned = [...new Set([...me.earned, ...grantsFor(shown)])];
+  return s;
 }

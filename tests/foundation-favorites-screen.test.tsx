@@ -1,7 +1,8 @@
 /**
  * splash p1.04 (issue #472): a favourite naming a game this build doesn't know is kept and shows nowhere, so
  * Everything's Favourites list, with nothing else, shows its usual empty state. The save is the kept-places save
- * (tests/helpers/kept-saves.ts) as this build's own parseSave reads it, at a phone's and a desktop browser's width.
+ * (tests/helpers/kept-saves.ts) as this build's own parseSave reads it, at a phone's, an iPad's (both ways) and a
+ * desktop browser's width.
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -48,7 +49,8 @@ async function favorites(save: Save, section?: string) {
 }
 
 describe('Everything with only a kept favourite', () => {
-  for (const width of [390, 1280]) for (const section of [undefined, 'favorites']) {
+  // A phone, the iPad in portrait and landscape (1133 × 744), and the desktop browser.
+  for (const width of [390, 744, 1133, 1280]) for (const section of [undefined, 'favorites']) {
     it(`shows the empty state at ${width} px${section ? ', opened at Favorites' : ''}`, async () => {
       fixture.width = width;
       const save = saveWith([KEPT]);

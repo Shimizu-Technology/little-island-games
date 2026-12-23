@@ -17,7 +17,7 @@ import React, { createContext, useLayoutEffect } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as previous from './fixtures/crossing-saves/previous-rules.mjs';
-import { KEPT, clone, crossingTestBuild, fiftyOneStars, keptEntries, keptPlaces, progress, type RawSave } from './helpers/kept-saves';
+import { KEPT, clone, crossingTestBuild, fiftyOneStars, keptEntries, keptPlaces, progress, saturated, shellSong29, type RawSave } from './helpers/kept-saves';
 import { exportedTree } from './helpers/exported-tree';
 import { arcadeIds, arcadeOffIds, keptArcadeId, playableArcade, playableArcadeIds } from '../src/arcade/types';
 import { arcadeLearner, arcadeTransition, migrateArcade, validArcade, MAX_ARCADE_SCORES, type ArcadeAction } from '../src/arcade/progress';
@@ -25,7 +25,9 @@ import { applyArcadeAction, dareMarked } from '../src/arcade/saveAction';
 import { arcadeDares } from '../src/arcade/dares';
 import { badgesFor, grantsFor, milestoneCatalog, MAX_MILESTONES, shownMilestones, validMilestone } from '../src/badges/engine';
 import { rewardTransitions } from '../src/badges/transitions';
-import { homeContinue, toggleShelfFavorite } from '../src/learn/home';
+import { homeContinue, ongoing, toggleShelfFavorite } from '../src/learn/home';
+import { createGame } from '../src/games';
+import { defaultOptions } from '../src/games/types';
 import { personFor } from '../src/personalization/model';
 import { applyArcadeLearning } from '../src/state/arcadeLearningAction';
 import { defaultPracticeSettings } from '../src/practice/types';
@@ -201,6 +203,41 @@ describe('the six places', () => {
       expect(arcadeTransition(save.arcade, 'nova', action as ArcadeAction)).toBe(save.arcade);
   });
 
+  it('a kept game\'s waiting chest can be neither skipped nor claimed', async () => {
+    const save = await launch(raw), chest = save.arcade!.people.nova.chest!;
+    expect(chest.game).toBe(KEPT);
+    const claim = { type: 'claim-chest', round: chest.round, result: { skill: 'num.add-10', helped: false }, config: defaultPracticeSettings } as const;
+    for (const action of [{ type: 'skip-chest', round: chest.round } as const, claim]) {
+      expect(arcadeTransition(save.arcade, 'nova', action), action.type).toBe(save.arcade);
+      expect(await play(action), action.type).toBe(false);
+    }
+    expect(store.save).toBe(save);
+    expect(keptEntries(written())).toEqual(keptEntries(raw));
+    // A known game's chest still can be.
+    const known = keptPlaces();
+    known.arcade.people.nova.chest.game = 'crab-crossing';
+    const s = parseSave(json(known));
+    expect(arcadeTransition(s.arcade, 'nova', { type: 'skip-chest', round: chest.round }).people.nova.chest).toBeNull();
+  });
+
+  it('Continue shows nothing for a kept recent mark, even one that names another kind of game', () => {
+    const save = parseSave(json(keptPlaces()));
+    const at = (recent: string, over: Partial<Save> = {}) => homeContinue({ ...save, recent: null, recentBoard: null, recentLearn: null, recentActivity: null, ...over, arcade: { ...save.arcade!, recent: recent as never } });
+    const memory = createGame('memory', defaultOptions), goFish = { game: 'go-fish', result: null } as never;
+    expect(at(KEPT)).toBeNull();
+    expect(at('memory', { sessions: { memory } })).toBeNull();
+    expect(at('go-fish', { activities: { 'go-fish': goFish } })).toBeNull();
+    expect(at('constructor', { activities: {} })).toBeNull();
+    // A playable recent mark still continues, and another island's marker still wins.
+    expect(at('reef-builder')).toBe('reef-builder');
+    expect(at(KEPT, { recent: 'memory', sessions: { memory } })).toBe('memory');
+    // The activities are read only for an activity id: an unfinished round reached through the prototype isn't one.
+    const inherited = Object.create({ constructor: goFish });
+    expect(ongoing({ ...save, activities: inherited }, 'constructor' as never)).toBe(false);
+    expect(at('constructor', { activities: inherited })).toBeNull();
+    expect(ongoing({ ...save, activities: { 'go-fish': goFish } }, 'go-fish')).toBe(true);
+  });
+
   it('a learning credit for the kept game leaves the save unchanged', async () => {
     const s = keptPlaces();
     s.arcade.people.nova.games[KEPT] = progress({ 'w1-1': 3, 'w1-2': 2, 'learn-1': 1 }, { best: 120 });
@@ -240,8 +277,6 @@ describe('the six places', () => {
     const save = await launch(json(s));
     expect(JSON.parse(written()).profiles.people.family.recentArcade).toBe('unknown');
     expect(homeContinue(save)).toBeNull();
-    // A kept mark that names an object property gives no Continue either.
-    expect(homeContinue({ ...save, recent: null, recentBoard: null, recentLearn: null, recentActivity: null, activities: {}, arcade: { ...save.arcade!, recent: 'constructor' as never } })).toBeNull();
   });
 });
 
@@ -366,26 +401,6 @@ describe('refusals keep the original bytes', () => {
 });
 
 describe('badges', () => {
-  const kiteWorld3 = () => progress(Object.fromEntries([...Array.from({ length: 8 }, (_, i) => `w1-${i + 1}`), ...Array.from({ length: 2 }, (_, i) => `w2-${i + 1}`)].map(id => [id, 3])));
-  /** Twenty-nine Shell Song stars, no world full: one more opens its World 3. */
-  const shellSong29 = () => progress({ ...Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`w1-${i + 1}`, 3])), 'w2-1': 3, 'w2-2': 3, 'w2-3': 2 });
-  /**
-   * The family learner shows Arcade 1, 2 and 4 from known games (43 levels, none a whole world) and holds the World 3
-   * marker only through the kept game, which has World 3 open. Its earned rewards are those of the badges it shows.
-   */
-  function saturated(marker = true) {
-    const s = keptPlaces();
-    s.learning.active = 'family';
-    const family = s.arcade.people.family;
-    family.games[KEPT] = kiteWorld3();
-    family.games['shell-song'] = shellSong29();
-    const me = s.personalization.people.family;
-    const levels = ['rail-parade', 'palm-patrol', 'beach-ball', 'fruit-bat-flight', 'lagoon-run', 'canoe-cargo'].flatMap(game => Array.from({ length: 7 }, (_, i) => `arcade:${game}:w1-${i + 1}`));
-    me.milestones = [...me.milestones, ...levels, `arcade:${KEPT}:w1-1`, ...(marker ? ['world:open-3'] : [])];
-    const shown = badgesFor(shownMilestones(me.milestones, family.games));
-    me.earned = [...new Set([...me.earned, ...grantsFor(shown)])];
-    return s;
-  }
   const arcadeBadges = (save: Save) => badgesFor(shownMilestones(personFor(save).milestones, arcadeLearner(save.arcade, save.learning?.active ?? 'family').games)).filter(id => id.startsWith('arcade-'));
 
   it('a kept game\'s milestones count toward no badge', () => {

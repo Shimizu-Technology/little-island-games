@@ -1,6 +1,6 @@
 import { validReef, type ReefState } from "./games/reef-builder/engine";
 import { type PracticeResult, type PracticeSettings, validPracticeSettings } from "../practice/types";
-import { arcadeIds, allLevelIds, keptArcadeId, playableArcade, playableArcadeIds, type ArcadeFacts, type ArcadeId, type LevelId, type Stars, type WorldId, validLevelId, worldIds, worldStars, starCount } from "./types";
+import { arcadeIds, allLevelIds, keptArcadeId, MAX_KEPT_ARCADE, playableArcade, playableArcadeIds, type ArcadeFacts, type ArcadeId, type LevelId, type Stars, type WorldId, validLevelId, worldIds, worldStars, starCount } from "./types";
 import { arcadeDare } from "./dares";
 import { validFacts } from "./terminal";
 export const stickerIds = ["reef-fish", "singing-shell", "little-crab", "sea-turtle", "moon-canoe", "sun-coral", "rainbow-fish", "star-shell", "coconut", "flying-fox", "lagoon-ray", "island-flower", "tiny-rail", "hermit-home", "sea-star", "jelly-light"] as const;
@@ -60,7 +60,7 @@ const gameId = (v: unknown): v is ArcadeId => playableArcade(v);
 /** A save may name a playable game or a kept one; both get the same shape checks. */
 const savedGameId = (v: unknown): v is ArcadeId => playableArcade(v) || keptArcadeId(v);
 /** Room for five Free Play names in every known game and in 15 kept ones, the same with any game switched off. */
-export const MAX_ARCADE_SCORES = (arcadeIds.length + 15) * 5;
+export const MAX_ARCADE_SCORES = (arcadeIds.length + MAX_KEPT_ARCADE) * 5;
 const uniqueList = <T extends string>(v: unknown, ids: readonly T[]): v is T[] => Array.isArray(v) && v.length <= ids.length && new Set(v).size === v.length && v.every(id => ids.includes(id));
 const roundId = (v: unknown): v is string => typeof v === "string" && /^[a-zA-Z0-9-]{1,80}$/.test(v);
 function validGame(v: unknown, legacy = false): v is GameProgress {
@@ -93,7 +93,8 @@ export function arcadeTransition(before: ArcadeSave | undefined, owner: string, 
   }
   else if (action.type === "helper") p = { ...person, helper: action.value };
   else if (action.type === "skip-chest" || action.type === "claim-chest") {
-    if (!person.chest || person.chest.round !== action.round) return a;
+    // Only a playable game's chest can be skipped or claimed: a kept game's waiting chest stays exactly as saved.
+    if (!person.chest || !gameId(person.chest.game) || person.chest.round !== action.round) return a;
     if (action.type === "claim-chest" && (!validPracticeSettings(action.config) || !/^(num|read)\.[a-z0-9-]{1,40}$/.test(action.result.skill) || typeof action.result.helped !== "boolean")) return a;
     p = { ...person, chest: null, stickers: action.type === "claim-chest" ? [...new Set([...person.stickers, person.chest.sticker])] : person.stickers };
   } else {
