@@ -11,7 +11,8 @@
  * World 1 has no puffer fish, so its rounds pass the puffer checks trivially; the checks still run on every seed.
  */
 import { objectAt, type SplashObject } from './arc';
-import { BAND_HALF, CHAIN_TICKS, CUT_MARGIN, TICKS_PER_SECOND } from './tuning';
+import { distance, segmentHits } from './cut';
+import { BAND_HALF, CHAIN_TICKS, CUT_MARGIN, REST_DISTANCE, TICKS_PER_SECOND } from './tuning';
 
 /** The shape the checks read: any object a toss can carry, a puffer fish included. */
 export type Tossed = Pick<SplashObject, 'id' | 'launch' | 'land' | 'x0' | 'vx' | 'vy' | 'pull' | 'r'> & { readonly kind: string };
@@ -27,12 +28,12 @@ export const CLUSTER_APEX_SPREAD = 0.1;
 export const MIN_TOSS_GAP_TICKS = Math.round(1.8 * TICKS_PER_SECOND);
 /** A straight stroke this fast, in H/s, takes every fruit of a cluster within the big-splash window. */
 export const REACH_SPEED = 0.8;
-/**
- * The reach is proved with room to spare, so the engine replay of the found stroke (sampled every tick) makes the
- * same big splash: each cut circle is taken this much smaller, and the stroke has this many ticks less than 0.3 s.
- */
-export const REACH_INSET = 0.005;
-export const REACH_SLACK_TICKS = 8;
+/** The stroke's finger touches down this many ticks (0.125 s) before it reaches its first fruit. */
+export const LEAD_TICKS = 30;
+/** Start ticks tried: every third tick, from the first fruit's highest point outward, where the circles' gap can close in time; at most this many. */
+const STARTS = 16, START_STEP = 3;
+/** Directions tried either side of the line between the two fruit, every 5°, and places across the first fruit. */
+const TURNS = 12, ACROSS = [-0.9, -0.75, -0.6, -0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9];
 /** A puffer fish's cut circle stays this far from every fruit's cut circle while both are in the air. */
 export const PUFFER_ROOM = 0.08;
 /** No puffer fish in a round's first 10 s, and at most one in ten objects. */
@@ -43,40 +44,82 @@ const apexOf = (o: Pick<Tossed, 'vy' | 'pull'>) => (o.vy * o.vy) / (2 * o.pull);
 const isPuffer = (o: Tossed) => o.kind === 'puffer';
 
 /**
- * Where one straight stroke at 0.8 H/s takes `a` on tick `t0` and `b` on tick `t1`, within the big-splash window,
- * found exactly over every pair of ticks both are in the air. The stroke runs from `from`, on a's cut circle, to `to`,
- * on b's, at no more than 0.8 H/s; when the two circles meet on the same tick, `from` and `to` are both in each.
+ * One straight stroke at a steady 0.8 H/s that takes `first` and `second` within the big-splash window: the finger is
+ * at `from` on tick `t0` and moves by `step` each tick. It touches down `LEAD_TICKS` before `t0`, and the cuts are
+ * worked out exactly as the engine makes them from a sample every tick (see `strokeCuts`).
  */
-export type ReachWitness = { first: Tossed; second: Tossed; t0: number; t1: number; from: { x: number; y: number }; to: { x: number; y: number } };
+export type ReachWitness = { first: Tossed; second: Tossed; t0: number; from: { x: number; y: number }; step: { x: number; y: number }; cuts: [number, number] };
+
+/** Where the stroke's finger is on `tick`. */
+export const strokeAt = (w: Pick<ReachWitness, 't0' | 'from' | 'step'>, tick: number) => ({ x: w.from.x + w.step.x * (tick - w.t0), y: w.from.y + w.step.y * (tick - w.t0) });
+
+/**
+ * The ticks a stroke first cuts `a` and `b`, as the engine cuts them: the finger touches down `LEAD_TICKS` before
+ * `t0`, starts cutting once 0.02 H from there along a first segment from the touchdown, then cuts along each tick's
+ * segment against each fruit's circle plus 0.02 H where it is on that tick, while it is in the air.
+ */
+export function strokeCuts(w: Pick<ReachWitness, 't0' | 'from' | 'step'>, a: Tossed, b: Tossed, until: number): [number, number] {
+  const start = w.t0 - LEAD_TICKS, down = strokeAt(w, start);
+  // The first sample 0.02 H from the touchdown, measured as the engine measures it.
+  let gate = start + 1;
+  while (distance(strokeAt(w, gate), down) < REST_DISTANCE) gate++;
+  const cuts: [number, number] = [-1, -1];
+  let prev = down;
+  for (let t = gate; t <= until && (cuts[0] < 0 || cuts[1] < 0); t++) {
+    // Past the window after one cut, the other can no longer join it.
+    if ((cuts[0] >= 0 && t > cuts[0] + CHAIN_TICKS) || (cuts[1] >= 0 && t > cuts[1] + CHAIN_TICKS)) break;
+    const here = strokeAt(w, t);
+    [a, b].forEach((o, i) => {
+      if (cuts[i] >= 0 || t < o.launch || t >= o.land) return;
+      if (segmentHits(prev, here, objectAt(o, t), o.r + CUT_MARGIN) !== null) cuts[i] = t;
+    });
+    prev = here;
+  }
+  return cuts;
+}
 
 function witness(a: Tossed, b: Tossed): ReachWitness | null {
-  const ra = a.r + CUT_MARGIN - REACH_INSET, rb = b.r + CUT_MARGIN - REACH_INSET, window = CHAIN_TICKS - REACH_SLACK_TICKS;
-  for (let t0 = a.launch; t0 < a.land; t0++) {
+  const ra = a.r + CUT_MARGIN, rb = b.r + CUT_MARGIN, speed = REACH_SPEED / TICKS_PER_SECOND;
+  // Start ticks from the first fruit's highest point outward, where the two hang slowest beside each other.
+  const top = a.launch + Math.round((a.vy / a.pull) * TICKS_PER_SECOND), starts: number[] = [];
+  for (let k = 0; top - k >= a.launch || top + k < a.land; k += START_STEP) {
+    if (top + k < a.land) starts.push(top + k);
+    if (k && top - k >= a.launch) starts.push(top - k);
+  }
+  let tried = 0;
+  for (const t0 of starts) {
+    if (tried >= STARTS) break;
     const p = objectAt(a, t0);
-    for (let tau = 0; tau <= window; tau++) {
+    // The circles' gap closes within 0.3 s at 0.8 H/s: only then can any stroke from here take both.
+    let near: { x: number; y: number } | null = null;
+    for (let tau = 0; tau <= CHAIN_TICKS && !near; tau++) {
       const t1 = t0 + tau;
       if (t1 < b.launch) continue;
       if (t1 >= b.land) break;
-      const q = objectAt(b, t1), d = Math.hypot(q.x - p.x, q.y - p.y), gap = d - ra - rb;
-      if (gap > (REACH_SPEED * tau) / TICKS_PER_SECOND) continue;
-      const ux = d ? (q.x - p.x) / d : 1, uy = d ? (q.y - p.y) / d : 0;
-      const from = { x: p.x + ux * ra, y: p.y + uy * ra }, to = { x: q.x - ux * rb, y: q.y - uy * rb };
-      // Overlapping circles on one tick: a point inside both is where the stroke passes.
-      if (gap <= 0 && tau === 0) {
-        const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-        return { first: a, second: b, t0, t1, from: mid, to: mid };
+      const q = objectAt(b, t1);
+      if (Math.hypot(q.x - p.x, q.y - p.y) - ra - rb <= speed * tau) near = q;
+    }
+    if (!near) continue;
+    tried++;
+    const toward = Math.atan2(near.y - p.y, near.x - p.x);
+    for (let k = 0; k <= 2 * TURNS; k++) {
+      const turn = toward + (((k % 2 ? 1 : -1) * Math.ceil(k / 2) * 5) * Math.PI) / 180;
+      const ux = Math.cos(turn), uy = Math.sin(turn);
+      for (const h of ACROSS) {
+        // The line crosses the first fruit's circle `h` of its radius off centre; the finger enters it on tick t0.
+        const back = Math.sqrt(1 - h * h) * ra, from = { x: p.x - uy * h * ra - ux * back, y: p.y + ux * h * ra - uy * back };
+        const stroke = { t0, from, step: { x: ux * speed, y: uy * speed } };
+        const cuts = strokeCuts(stroke, a, b, t0 + CHAIN_TICKS + 8);
+        if (cuts[0] >= 0 && cuts[1] >= 0 && Math.abs(cuts[1] - cuts[0]) <= CHAIN_TICKS) return { first: a, second: b, ...stroke, cuts };
       }
-      return { first: a, second: b, t0, t1, from, to };
     }
   }
   return null;
 }
 
-/** The earliest way one straight 0.8 H/s stroke takes both fruit within 0.3 s, either one first, or null. */
+/** The earliest straight 0.8 H/s stroke found that takes both fruit within 0.3 s, either one first, or null. */
 export function reachWitness(a: Tossed, b: Tossed): ReachWitness | null {
-  const ab = witness(a, b), ba = witness(b, a);
-  if (!ab || !ba) return ab ?? ba;
-  return ab.t0 <= ba.t0 ? ab : ba;
+  return witness(a, b) ?? witness(b, a);
 }
 export const reaches = (a: Tossed, b: Tossed) => reachWitness(a, b) !== null;
 

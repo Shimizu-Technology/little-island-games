@@ -7,9 +7,9 @@
 import { describe, expect, it } from 'vitest';
 import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
 import { createSplash, splashEngine, splashReduce, splashResult, validSplash, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
-import { roundTosses, splashLevel, splashLevels, TRACER_TOSS_TICKS } from '../src/arcade/games/fruit-splash/splash/levels';
-import { tossFruit } from '../src/arcade/games/fruit-splash/splash/tosses';
-import { BAND_HALF, FIRST_TOSS_TICKS, ROUND_TICKS, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
+import { splashLevel, splashLevels } from '../src/arcade/games/fruit-splash/splash/levels';
+import { roundPlan } from '../src/arcade/games/fruit-splash/splash/tosses';
+import { BAND_HALF, ROUND_TICKS, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { down, fixed, move, play, randomCuts, round, runTo, sweepScript, tossesOf, up, type Cue } from './fixtures/splash';
 
 const SEEDS = Array.from({ length: 24 }, (_, i) => i * 7919 + 3);
@@ -51,14 +51,10 @@ describe('fruit fly in plain arcs inside the band', () => {
   });
 
   it('keeps every body inside the band on every tick from launch to its landing tick, over 600 rounds', () => {
-    // The same toss sequence the engine draws (its generator starts at the seed), without playing each round through.
+    // The same plan the engine tosses from, without playing each round through.
     let checked = 0, worst = 0;
     for (let seed = 0; seed < 600; seed++) {
-      let rng = seed >>> 0;
-      for (let i = 0; i < roundTosses(TRACER_TOSS_TICKS); i++) {
-        const toss = tossFruit(rng, i + 1, FIRST_TOSS_TICKS + i * TRACER_TOSS_TICKS);
-        rng = toss.rng;
-        const o = toss.fruit;
+      for (const [i, toss] of roundPlan(splashLevel('w1-1'), seed).entries()) for (const o of toss.objects) {
         for (let t = o.launch; t <= o.land; t++) worst = Math.max(worst, Math.abs(objectAt(o, t).x) + o.r);
         if (Math.abs(objectAt(o, o.land).x) + o.r > BAND_HALF) throw new Error(`seed ${seed} toss ${i + 1} leaves the band at land`);
         checked++;
@@ -218,6 +214,11 @@ describe('validation', () => {
       x => ({ ...x, hands: { ...x.hands, fingers: [...x.hands.fingers, ...[2, 3, 4, 5].map(id => ({ ...x.hands.fingers[0], id, swipe: x.hands.nextSwipe + id }))] } }),
       x => ({ ...x, hands: { ...x.hands, fingers: x.hands.fingers.map(f => ({ ...f, stale: true, cutting: true })) } }),
       x => ({ ...x, nextToss: x.nextToss + 1 }),
+      x => ({ ...x, tossed: x.tossed + 1 }),
+      x => ({ ...x, toss: x.toss.map(o => ({ ...o, x0: o.x0 + 0.01 })) }),
+      x => ({ ...x, bonus: 2, bigSplashes: 1 }),
+      x => ({ ...x, score: x.score + 2, bonus: 2, bigSplashes: 1 }),
+      x => ({ ...x, chains: [{ finger: 9, swipe: 0, fruit: 1, last: x.tick, x: 0, y: 0.5 }] }),
       x => ({ ...x, extra: 1 }),
       () => null,
     ];
