@@ -148,6 +148,23 @@ describe('the same swipes give the same round however time is cut', () => {
     expect(ends[0].score).toBeGreaterThan(5);
     for (const end of ends.slice(1)) expect(end).toEqual(ends[0]);
   });
+
+  it('runs exactly the time it is given, however that time is cut', () => {
+    // 10 s of a round with no input, cut into frames of each size, the last frame taking what is left.
+    const elapse = (seconds: number, frame: (k: number) => number) => {
+      let s = round(17), left = seconds;
+      for (let k = 0; left > 1e-12; k++) {
+        const dt = Math.min(frame(k), left);
+        s = splashEngine.step!(s, { type: 'tick' }, dt);
+        left -= dt;
+      }
+      return s;
+    };
+    const ends = [1 / 30, 1 / 60, 1 / 144, 0.017].map(dt => elapse(10, () => dt));
+    ends.push(elapse(10, k => 0.004 + ((k * 7919) % 97) / 2000));
+    for (const end of ends) expect(end.tick).toBe(10 * TICKS_PER_SECOND);
+    for (const end of ends) expect({ ...end, carry: 0 }).toEqual({ ...ends[0], carry: 0 });
+  });
 });
 
 describe('validation', () => {
