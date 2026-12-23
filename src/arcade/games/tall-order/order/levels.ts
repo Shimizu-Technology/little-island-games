@@ -3,8 +3,9 @@
  * and only that kind falls. The drop pace is the time between drops within an order, from 1.6 s at W1-1 to 1.2 s at
  * W1-8; orders grow from 2 to 5 fruit.
  *
- * Provisional for the tracer: the paces, the order lengths and the star targets are tuned and proved later
- * (`order p1.04`, `order p1.06`). Free Play plays W1-1's pace without a clock until it gets its own rules.
+ * The pace falls in seven even steps (384, 370, 357, 343, 329, 315, 302 and 288 ticks), and orders are 2, 2, 3, 3, 4,
+ * 4, 5 and 5 fruit, so each takes about 3 to 8 s. The star targets are provisional until they are proved (`order
+ * p1.06`). Free Play plays W1-1's pace without a clock until it gets its own rules.
  */
 import type { ArcadeLevel, LevelId } from '../../../types';
 import { ticks } from './tuning';
