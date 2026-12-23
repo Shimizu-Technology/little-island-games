@@ -181,7 +181,9 @@ describe("every game's closet", () => {
     for (const game of arcadeGames) expect(closetTitle(game), game.id).toBe(game.id === "fruit-bat-flight" ? "Saddles" : oldTitle(game));
     // Fruit Bat's is program/4.0's with its switches emptied; as it ships (step 2) it is "Saddles".
     const flight = arcadeGames.find(g => g.id === "fruit-bat-flight")!;
-    expect(await flightOff(() => closetTitle(flight))).toBe(oldTitle(flight));
+    const off = await flightOff(() => ({ title: closetTitle(flight), old: oldTitle(flight) }));
+    expect(off.title).toBe(off.old);
+    expect(off.title).toBe("Dress Tavi");
   });
 
   it("has a row only for games with their own words, and Fruit Bat Flight's row is empty", async () => {
