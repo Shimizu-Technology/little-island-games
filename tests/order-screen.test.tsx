@@ -1,0 +1,197 @@
+/**
+ * order p1.02 (issue #498): Tall Order switched on in this test only (the build keeps it in `arcadeOffIds`). The map
+ * shows World 1 and Free Play only, W1-1 starts from its level card in one tap, a round's real result is saved as
+ * stars and best under the usual level ids with nothing of the round itself saved, the result offers its usual
+ * buttons (Play again and the map after W1-8, never a hidden level), and the map's Back returns to the shelf.
+ * The screen, the store and the play table are the app's own; Tall Order's board is a stand-in this file finishes
+ * with a result from the real engine. The board's own drags are tests/order-board.test.tsx.
+ */
+import React, { createContext } from 'react';
+import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StoreProvider } from '../src/state/Store';
+import { ArcadeGameScreen, ArcadeLobby } from '../src/arcade/ArcadeScreen';
+import { arcadeGames, arcadeShelfGames } from '../src/arcade/registry';
+import { emptySave } from '../src/state/validation';
+import { addLearner, selectLearner } from '../src/learn/learners';
+import { orderResult } from '../src/arcade/games/tall-order/order/engine';
+import { play as playRound } from './helpers/order-driver';
+import type { ArcadeGame, ArcadeId } from '../src/arcade/types';
+
+// Tall Order switched on, as a local dev setup may: deleted from the off list. Fruit Splash stays off.
+vi.mock('../src/arcade/types', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/types')>();
+  const off = ['fruit-splash'];
+  const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
+  return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId: (id: unknown) => actual.keptArcadeId(id) && !playableArcade(id) };
+});
+const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
+const db = vi.hoisted(() => ({ raw: null as string | null }));
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
+vi.mock('react-native', () => ({
+  View: 'View', TextInput: 'TextInput', ScrollView: 'ScrollView',
+  useWindowDimensions: () => viewport,
+  AppState: { addEventListener: () => ({ remove() {} }) },
+  Platform: { OS: 'ios', isPad: false, select: (o: Record<string, unknown>) => o.ios ?? o.default },
+  Dimensions: { get: () => ({ width: 390, height: 844 }) },
+}));
+vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
+vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
+vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+vi.mock('react-native-svg', () => ({ default: 'Svg', Rect: 'Rect' }));
+const nav = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace: nav.replace }, useNavigation: () => navigation }; });
+vi.mock('../src/components/readerFocus', () => ({ sendReaderTo() {} }));
+// The shared 2D weather layer and the scene behind a round are drawn as markers, so a test sees where each is drawn.
+vi.mock('../src/atmosphere/GlobalWeatherLayer', () => ({ GlobalWeatherLayer: () => React.createElement('weather-layer') }));
+vi.mock('../src/atmosphere/AtmosphereHeader', () => ({ AtmosphereHeader: () => null }));
+vi.mock('../src/components/Audio', () => ({ AudioPreferences: createContext({}) }));
+vi.mock('../src/components/ui', () => ({ Button: 'Button', Chip: 'Chip', Copy: 'Copy', Heading: 'Heading', IconButton: 'IconButton', PressableScale: 'PressableScale', ToggleRow: 'ToggleRow', styles: {}, Sheet: ({ visible, title, children }: { visible: boolean; title?: string; children: React.ReactNode }) => visible ? React.createElement('sheet', { title }, children) : null }));
+// W1-8 has dares in several games; their cards are not what this file reads.
+vi.mock('../src/arcade/DareCard', () => ({ DareChoice: () => null, DareResult: () => null }));
+vi.mock('../src/badges/ResultCard', () => ({ BadgeResultCard: () => null }));
+vi.mock('../src/islander/Companion', () => ({ Companion: () => null }));
+vi.mock('../src/personalization/LearnerChip', () => ({ LearnerChip: () => null }));
+vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ ShellMedal: () => null }));
+vi.mock('../src/arcade/FamilySetup', () => ({ FamilySetup: () => null }));
+vi.mock('../src/arcade/PlayScene', () => ({ PlayScene: () => React.createElement('play-scene') }));
+vi.mock('../src/arcade/PlayTeaching', () => ({ PlayTeaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
+vi.mock('../src/components/Settings', () => ({ Settings: () => null }));
+vi.mock('../src/components/SaveStatus', () => ({ SaveStatus: () => null }));
+vi.mock('../src/components/Icon', () => ({ Icon: () => null }));
+vi.mock('../src/components/GameIcon', () => ({ GameIcon: () => null }));
+vi.mock('../src/arcade/Scene', () => ({ ArcadeScene: () => null }));
+vi.mock('../src/arcade/Juice', () => ({ Hero: () => null, StarReveal: () => null }));
+vi.mock('../src/arcade/TreasureArt', () => ({ ChestArt: () => null }));
+vi.mock('../src/arcade/Art', () => ({ ArcadeIsland: () => null, StarDisplay: () => null }));
+vi.mock('../src/arcade/Chest', () => ({ TreasureChest: () => null }));
+vi.mock('../src/arcade/Collection', () => ({ OutfitCloset: () => null, StickerBook: () => null }));
+vi.mock('../src/arcade/Teaching', () => ({ Teaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
+vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
+vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
+vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => true }));
+// The map is a button per level this test plays; tests/arcade-world-one-first-map.test.tsx draws the real one.
+vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <>
+  {['w1-1', 'w1-2', 'w1-8', 'w2-1', 'endless'].map(id => <button key={id} onClick={() => onLevel(id)}>{`Choose ${id}`}</button>)}
+</> }));
+// The real play table, with its boards and pictures stubbed so Node never loads a renderer.
+vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
+vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
+vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
+vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
+vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
+vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => React.createElement('parade-board') }));
+vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
+vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
+vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
+
+// Every real entry keeps all its own fields; only its board is a stand-in this file finishes.
+vi.mock('../src/arcade/plays', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/plays')>();
+  const board = (props: object) => React.createElement('audit-board', props);
+  return { ...actual, arcadePlays: Object.fromEntries(Object.entries(actual.arcadePlays).map(([id, play]) => [id, { ...play, Board: board }])) };
+});
+
+const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+const textOf = (n: ReactTestInstance): string => n.children.map(c => typeof c === 'string' ? c : textOf(c)).join('');
+
+let root: TestRenderer.ReactTestRenderer | undefined;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
+  db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
+  nav.replace.mockReset();
+});
+afterEach(async () => {
+  if (root) await act(async () => { root!.unmount(); });
+  root = undefined;
+  vi.unstubAllGlobals();
+});
+
+const order = () => arcadeGames.find(g => (g.id as ArcadeId) === 'tall-order') as ArcadeGame;
+const press = (label: string) => root!.root.findAllByType('button').find(n => n.children.includes(label))!.props.onClick();
+const labelled = (label: string) => root!.root.findAll(n => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === label)[0] as ReactTestInstance | undefined;
+const buttons = () => root!.root.findAll(n => String(n.type) === 'Button').map(textOf).filter(b => b !== 'Settings');
+const buttonText = (text: string) => root!.root.findAll(n => String(n.type) === 'Button' && textOf(n) === text)[0] as ReactTestInstance | undefined;
+const boards = () => root!.root.findAll(n => String(n.type) === 'audit-board');
+const saved = () => JSON.parse(db.raw!);
+const tester = () => saved().arcade.people.tester;
+
+async function open() {
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={order()}/></StoreProvider>); });
+  await settle();
+}
+/** From the level map to the level card, then one tap on its start button (through "Show me" on a first round). */
+async function start(id: 'w1-1' | 'w1-8' | 'endless') {
+  await act(async () => { press(`Choose ${id}`); });
+  const go = buttonText('Show me & play') ?? buttonText('Let’s play');
+  await act(async () => { go!.props.onPress(); });
+  if (root!.root.findAllByType('button').some(n => n.children.includes('Teach play'))) await act(async () => { press('Teach play'); });
+  await settle();
+  expect(boards(), id).toHaveLength(1);
+}
+/** Plays the round on the real engine, every fruit caught, and reports its result as the board does. */
+async function finish(id: 'w1-1' | 'w1-8' | 'endless') {
+  const board = boards()[0];
+  const result = id === 'endless' ? { cleared: false, outcome: 'stopped' as const, stars: 0 as const, score: 9, detail: '1 order · 5 fruit tall', helped: false } : orderResult(playRound(id, board.props.seed).state)!;
+  await act(async () => { board.props.onEnd?.({ result, helped: result.helped }); board.props.onResult(result, result.helped); });
+  await settle();
+  return result;
+}
+
+describe('Tall Order, switched on in this test', () => {
+  it('lists on the shelf only while switched on, counting only World 1', async () => {
+    expect(arcadeShelfGames().map(g => g.id)).toContain('tall-order');
+    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeLobby/></StoreProvider>); });
+    await settle();
+    const cards = root!.root.findAll(n => String(n.type) === 'Copy' && /worlds explored$/.test(textOf(n))).map(textOf);
+    expect(cards[arcadeShelfGames().findIndex(g => (g.id as ArcadeId) === 'tall-order')]).toBe('0 stars · 0/1 worlds explored');
+  });
+
+  it('W1-1 starts from its level card in one tap, and its real result is saved as stars and best, with no round saved', async () => {
+    await open();
+    await start('w1-1');
+    const board = boards()[0];
+    expect(board.props.level.id).toBe('w1-1');
+    // Nothing of the round in progress is in the save.
+    expect(JSON.stringify(tester())).not.toContain('session');
+    const result = await finish('w1-1');
+    expect(result).toMatchObject({ cleared: true, stars: 3 });
+    expect(tester().games['tall-order'].stars).toEqual({ 'w1-1': 3 });
+    expect(tester().games['tall-order'].best).toBe(result.score);
+    expect(buttons()).toEqual(['Next level', 'Play again', 'Map']);
+  });
+
+  it('after W1-8 offers Play again and the map, never a hidden level', async () => {
+    await open();
+    await start('w1-8');
+    await finish('w1-8');
+    expect(buttonText('Next level')).toBeUndefined();
+    expect(buttons()).toEqual(['Play again', 'Map']);
+    await act(async () => { buttonText('Play again')!.props.onPress(); });
+    await settle();
+    expect(boards()[0].props.level.id).toBe('w1-8');
+  });
+
+  it('Free Play keeps its score on the family board and gives no level stars', async () => {
+    await open();
+    await start('endless');
+    await finish('endless');
+    expect(saved().arcade.scores).toEqual([expect.objectContaining({ game: 'tall-order', score: 9 })]);
+    expect(tester().games['tall-order'].stars).toEqual({});
+  });
+
+  it('Back returns to where the child came from: the card to the map, the map to the arcade', async () => {
+    await open();
+    await act(async () => { press('Choose w1-1'); });
+    expect(buttonText('Show me & play') ?? buttonText('Let’s play')).toBeDefined();
+    await act(async () => { labelled('Map')!.props.onPress(); });
+    await settle();
+    expect(root!.root.findAllByType('button').some(n => n.children.includes('Choose w1-1'))).toBe(true);
+    await act(async () => { labelled('Arcade')!.props.onPress(); });
+    expect(nav.replace).toHaveBeenCalledWith('/arcade');
+  });
+});
