@@ -7,6 +7,7 @@
  * The snapshot is `tests/fixtures/foundation-off-switch-6854d2d8.json`. It was written by this same file run on that
  * head (LITTLE_ISLAND_WRITE_OFF_SWITCH=1), so this file reads nothing the head didn't have.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -71,10 +72,17 @@ function saves(): Record<string, string> {
   return out;
 }
 
-/** Everything a screen draws as text, in order: each button's label and each line of copy. */
+/** Everything a screen draws as text, in order: each heading (`# `), each button's label and each line of copy. */
 function drawn(node: ReactTestInstance): string[] {
-  const own = node.type === 'button' && typeof node.props.accessibilityLabel === 'string' ? [`[${node.props.accessibilityLabel as string}]`] : node.type === 'p' || node.type === 'h2' ? [String(node.props.children)] : [];
+  const own = node.type === 'button' && typeof node.props.accessibilityLabel === 'string' ? [`[${node.props.accessibilityLabel as string}]`] : node.type === 'h2' ? [`# ${String(node.props.children)}`] : node.type === 'p' ? [String(node.props.children)] : [];
   return [...own, ...node.children.flatMap(c => (typeof c === 'string' ? [] : drawn(c)))];
+}
+/** One part of a screen: the lines under its heading, up to the next heading. */
+function part(lines: string[], heading: string) {
+  const at = lines.indexOf(`# ${heading}`);
+  if (at < 0) return null;
+  const next = lines.findIndex((line, i) => i > at && line.startsWith('# ') && !line.startsWith('# Play '));
+  return lines.slice(at + 1, next < 0 ? undefined : next);
 }
 async function everything(save: Save, section?: string) {
   fixture.store.save = save; fixture.params = section ? { section } : {};
@@ -82,7 +90,8 @@ async function everything(save: Save, section?: string) {
   await act(() => { screen = create(<Everything/>); });
   const text = drawn(screen.root);
   await act(() => screen.unmount());
-  return text;
+  // The parts the off switch touches in full, and the whole screen, every game row included, by its hash.
+  return { continue: part(text, 'Continue'), favorites: part(text, 'Favorites'), whole: createHash('sha256').update(text.join('\n')).digest('hex') };
 }
 async function route(game: string | undefined) {
   fixture.params = game === undefined ? {} : { game };
@@ -100,7 +109,7 @@ async function snapshot() {
   const catalog = arcadeDareCatalog();
   const learner = emptyArcadeLearner(), collected = { ...learner, stickers: [...stickerIds.slice(0, 5)] };
   const parsed = Object.fromEntries(Object.entries(saves()).map(([name, raw]) => [name, parseSave(raw)]));
-  const screens: Record<string, Record<string, string[]>> = {};
+  const screens: Record<string, Record<string, Awaited<ReturnType<typeof everything>>>> = {};
   for (const [name, save] of Object.entries(parsed)) {
     screens[name] = {};
     for (const width of [390, 1280]) for (const section of [undefined, 'favorites']) {
@@ -146,15 +155,17 @@ describe('with both new games switched off, every list is what it was at the pro
     const then = JSON.parse(readFileSync(file, 'utf8'));
     for (const id of NEW) {
       // Favourites with only the new game shows its usual empty state, and Continue shows nothing for its recent mark.
-      expect(then.everything[`${id} the only favourite`]['390 favorites']).toContain('Tap a star beside a game to keep it here.');
+      const favorites: string[] = then.everything[`${id} the only favourite`]['390 favorites'].favorites;
+      expect(favorites).toContain('Tap a star beside a game to keep it here.');
+      expect(favorites.filter(line => line.startsWith('[Play '))).toEqual([]);
       expect(then.continue[`${id} the only recent mark`]).toBeNull();
-      expect(then.everything[`${id} the only recent mark`]['390']).toContain('Saved games will be here when you’re ready.');
+      expect(then.everything[`${id} the only recent mark`]['390'].continue).toEqual(['Saved games will be here when you’re ready.']);
       // A link to it opens the arcade shelf, and the Library may not name it.
       expect(then.routes[id]).toEqual(['arcade shelf']);
       expect(then.library).toContain(`probe: dangling game destination ${id}`);
     }
     expect(then.continue['a playable recent mark']).toBe('reef-builder');
-    expect(then.everything['a playable recent mark']['390']).toEqual(expect.arrayContaining(['Back to', '[Play Reef Builder]']));
+    expect(then.everything['a playable recent mark']['390'].continue).toEqual(expect.arrayContaining(['Back to', '[Play Reef Builder]']));
     expect(then.arcadeShelf).toHaveLength(9);
     expect(then.stickers).toHaveLength(9);
     expect(then.stickers[0].split(',')).toHaveLength(56);
