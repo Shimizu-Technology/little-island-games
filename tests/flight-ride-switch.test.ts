@@ -1,6 +1,8 @@
 /**
  * Amendment 2, #463: the switches as the app ships them, read from the real play/switch.ts and play/choose.ts (no
- * mocks). RIDE_LOOK must be empty or hold exactly the modes FLIGHT_3D holds.
+ * mocks). RIDE_LOOK must be empty or hold exactly the modes FLIGHT_3D holds. Since the look checkpoint (#464) it ships
+ * on: this is the one place its shipped value, Sunset Forest and Endless, is pinned. Every other test that needs it
+ * off empties it (tests/helpers/ride-switch.ts).
  *
  * Why: the medallion's pictures (level card, map, Pause sheet and result) are drawn without their world, so they
  * switch to the ride together (play/rideLook.ts `pictureRides`). That is exact only while RIDE_LOOK is empty or equal
@@ -17,6 +19,12 @@ import { FLIGHT_3D, RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/
 describe('the switches as shipped', () => {
   it('reads one FLIGHT_3D: choose.ts hands on the switch\'s own set', () => {
     expect(CHOSEN).toBe(FLIGHT_3D);
+  });
+
+  it('ships the look checkpoint: Sunset Forest and Endless on the new flight, and riding Tavi', () => {
+    expect([...FLIGHT_3D].sort()).toEqual(['endless', 'w1']);
+    expect([...RIDE_LOOK].sort()).toEqual(['endless', 'w1']);
+    expect(pictureRides()).toBe(true);
   });
 
   it('ships RIDE_LOOK empty or exactly equal to FLIGHT_3D, never mixed', () => {

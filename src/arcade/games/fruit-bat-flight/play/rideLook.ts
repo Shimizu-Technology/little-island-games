@@ -1,9 +1,10 @@
 /**
- * Which surfaces show the ride (amendment 2, #463): the Islander riding Tavi, in the words, the spoken intro, the
- * Show me lesson and the pictures around the game. A mode rides when it plays the new flight (`FLIGHT_3D`) and is in
- * `RIDE_LOOK` (play/switch.ts), read by its own id: the world for a level, 'endless' for Endless and 'learn' for
- * Number Canopy. With `RIDE_LOOK` empty nothing rides, so every surface is today's, word for word and picture for
- * picture. The whole game's own surfaces (the closet, the shelf and Home icon, the tagline and the hero line) never
+ * Which surfaces show the ride (amendment 2, #463): the Islander riding Tavi, in the words, the Show me lesson and the
+ * pictures around the game. A mode rides when it plays the new flight (`FLIGHT_3D`) and is in `RIDE_LOOK`
+ * (play/switch.ts), read by its own id: the world for a level, 'endless' for Endless and 'learn' for Number Canopy.
+ * With `RIDE_LOOK` empty nothing rides, so these surfaces are the checkpoint's glider, word for word and picture for
+ * picture. The spoken intro doesn't read this: since #464 a mode on the new flight always speaks the ride's
+ * (play/lessonWords.ts `flightSpeech`). The whole game's own surfaces (the closet, the shelf and Home icon, the tagline and the hero line) never
  * read this: they switch at step 2 (#466).
  *
  * Reads only the switch, which imports nothing, so the medallion's pictures may load it
