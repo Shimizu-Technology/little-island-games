@@ -58,6 +58,11 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   useEffect(() => {
     if (active && state.current.helper !== helper) dispatch({ type: 'helper', on: helper });
   }, [active, helper, dispatch, state]);
+  // While the round is paused, covered or in the background, the loop drops every touch, a lift or a cancel included.
+  // So whenever it plays again, no finger from before steers: only a new touch takes the tray.
+  useEffect(() => {
+    if (active) dispatch({ type: 'cancel' });
+  }, [active, dispatch]);
   useEffect(() => {
     const result = orderResult(s);
     if (result) onEnd?.({ result, helped: result.helped });
@@ -81,9 +86,9 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   // The system took the touch: the steering finger lets go.
   const lift = () => { dispatch({ type: 'cancel' }); };
 
-  const rules = roundRules(s.level), cam = followBottom(s.tower.length), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
+  const rules = roundRules(s.level), cam = followBottom(s.height), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
   const fruit = FRUIT_SIZE * frame.h, need = rules.orderLength;
-  const shownTower = s.tower.map((kind, i) => ({ kind, i, y: (i + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
+  const below = s.height - s.tower.length, shownTower = s.tower.map((kind, k) => ({ kind, i: below + k, y: (below + k + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
   const ended = s.phase !== 'play';
   return (
     <View testID="order-board" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}

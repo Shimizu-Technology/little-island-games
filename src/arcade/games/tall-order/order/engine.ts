@@ -22,7 +22,10 @@ export type OrderTray = { x: number; finger: { id: number; x: number } | null; g
 export const SAND_KEPT = 12;
 /** The most fruit ever falling at once: a fall takes at most a few seconds and drops are at least 0.8 s apart. */
 export const MOST_FALLING = 8;
-/** The most fruit the tower keeps, then it counts on. */
+/**
+ * The most fruit the tower keeps by kind (spec L119: up to 2,000 fruit, then counts). Below the kept fruit the tower is
+ * only its height, so a round's state stays small however long Free Play runs, and every state it reaches validates.
+ */
 export const MOST_TOWER = 2000;
 
 export type OrderState = {
@@ -38,9 +41,11 @@ export type OrderState = {
   carry: number;
   tray: OrderTray;
   fruit: OrderFruit[];
-  /** Every fruit caught, bottom first, by kind. */
+  /** How many fruit the tower stands: every fruit caught. */
+  height: number;
+  /** The top MOST_TOWER fruit of the tower, bottom first, by kind; below them the tower is only its height. */
   tower: FruitKind[];
-  /** The tower's height in fruit where each finished order was tied off with a leaf ribbon. */
+  /** The tower's height in fruit where each finished order was tied off with a leaf ribbon, among the kept fruit. */
   ribbons: number[];
   /** The order card on screen. */
   card: OrderCard;
@@ -77,7 +82,7 @@ export function createOrder(level: Pick<OrderLevel, 'id'> | 'endless', seed: num
   const s = seed >>> 0, plan = createPlan(s);
   return {
     version: 1, level: id, seed: s, helper, helped: helper, phase: 'play', tick: 0, carry: 0,
-    tray: { x: 0, finger: null, glide: false }, fruit: [], tower: [], ribbons: [], card: { ...plan.card }, orders: 0, score: 0,
+    tray: { x: 0, finger: null, glide: false }, fruit: [], height: 0, tower: [], ribbons: [], card: { ...plan.card }, orders: 0, score: 0,
     outcomes: [], drops: 0, last: -1, plan, missed: 0, sand: [], event: 0,
   };
 }
@@ -99,10 +104,10 @@ function tick(s: OrderState) {
   // 3. Fruit moving, and 4. judging, in order of each crossing's moment.
   const falling = s.fruit.map(f => ({ n: f.n, b0: bottomAt(f.from, f.at, t - 1, FALL_SPEED), b1: bottomAt(f.from, f.at, t, FALL_SPEED) }));
   const judged = new Set<number>();
-  crossingsInTick(falling, catchLine(s.tower.length), STEP_HEIGHT, (n, f) => {
+  crossingsInTick(falling, catchLine(s.height), STEP_HEIGHT, (n, f) => {
     judged.add(n);
     const fruit = s.fruit.find(item => item.n === n)!;
-    const caught = judge(fruit.x, tray0, tray1, tray0, tray1, f, s.tower.length, TRAY_WIDTH);
+    const caught = judge(fruit.x, tray0, tray1, tray0, tray1, f, s.height, TRAY_WIDTH);
     s.outcomes[n] = caught ? 1 : 0;
     s.event++;
     if (!caught) {
@@ -110,14 +115,19 @@ function tick(s: OrderState) {
       s.sand = [...s.sand, { kind: fruit.kind, x: fruit.x }].slice(-SAND_KEPT);
       return false;
     }
+    s.height++;
     s.tower.push(fruit.kind);
+    if (s.tower.length > MOST_TOWER) {
+      s.tower.shift();
+      s.ribbons = s.ribbons.filter(r => r > s.height - MOST_TOWER);
+    }
     s.score++;
     if (fruit.kind === s.card.kind) {
       s.card.got++;
       if (s.card.got >= rules.orderLength) {
         s.score += rules.orderLength;
         s.orders++;
-        s.ribbons.push(s.tower.length);
+        s.ribbons.push(s.height);
         s.card = { index: s.card.index + 1, kind: orderKind(s.seed, s.card.index + 1, s.card.kind), got: 0 };
       }
     }
@@ -128,7 +138,7 @@ function tick(s: OrderState) {
   s.plan = advancePlan(s.plan, planRules(s.level, rules), s.seed, s.outcomes, t);
   const pending = s.plan.pending;
   if (pending && t >= earliestDrop(s.drops, s.last, rules.paceTicks)) {
-    s.fruit.push({ n: pending.n, kind: pending.kind, order: pending.order, x: pending.x, at: t, from: spawnBottom(s.tower.length) });
+    s.fruit.push({ n: pending.n, kind: pending.kind, order: pending.order, x: pending.x, at: t, from: spawnBottom(s.height) });
     s.drops++;
     s.last = t;
     s.plan = takeDrop(s.plan);
@@ -190,7 +200,7 @@ export function orderStars(s: Pick<OrderState, 'level' | 'score'>): 1 | 2 | 3 {
 
 export function orderResult(s: OrderState): (ArcadeResult & { helped: boolean }) | null {
   if (s.phase === 'play') return null;
-  const tall = `${s.tower.length} fruit tall`, orders = `${s.orders} order${s.orders === 1 ? '' : 's'}`;
+  const tall = `${s.height} fruit tall`, orders = `${s.orders} order${s.orders === 1 ? '' : 's'}`;
   if (s.phase === 'finished') return { cleared: false, outcome: 'stopped', stars: 0, score: s.score, detail: `${orders} · ${tall}`, helped: s.helped };
   return { cleared: true, outcome: 'cleared', stars: orderStars(s), score: s.score, detail: `${orders} · ${tall}`, helped: s.helped };
 }
@@ -202,11 +212,11 @@ const real = (v: unknown): v is number => typeof v === 'number' && Number.isFini
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const keys = (v: Record<string, unknown>, names: readonly string[]) => Object.keys(v).length === names.length && names.every(k => k in v);
 
-function validFruit(v: unknown, tick: number, drops: number): v is OrderFruit {
-  return record(v) && keys(v, ['n', 'kind', 'order', 'x', 'at', 'from']) && whole(v.n) && v.n < drops && kind(v.kind) && whole(v.order) && real(v.x) && Math.abs(v.x) <= LANDING_RANGE && whole(v.at) && v.at <= tick && real(v.from) && v.from >= 1 && v.from <= 1 + MOST_TOWER;
+function validFruit(v: unknown, tick: number, drops: number, height: number): v is OrderFruit {
+  return record(v) && keys(v, ['n', 'kind', 'order', 'x', 'at', 'from']) && whole(v.n) && v.n < drops && kind(v.kind) && whole(v.order) && real(v.x) && Math.abs(v.x) <= LANDING_RANGE && whole(v.at) && v.at <= tick && real(v.from) && v.from >= 1 && v.from <= spawnBottom(height) + 1e-9;
 }
 
-function validPlan(v: unknown, s: { tick: number; drops: number; outcomes: readonly unknown[] }): v is PlanState {
+function validPlan(v: unknown, s: { tick: number; drops: number }): v is PlanState {
   if (!record(v) || !keys(v, ['tick', 'caught', 'card', 'air', 'drops', 'last', 'pending', 'closed'])) return false;
   const card = v.card;
   if (!whole(v.tick) || v.tick > s.tick || !whole(v.caught) || !whole(v.drops) || v.drops < s.drops || v.drops > s.drops + 1 || typeof v.closed !== 'boolean') return false;
@@ -230,24 +240,26 @@ export function validateOrder(v: unknown): v is OrderState {
   if (!record(tray) || !keys(tray, ['x', 'finger', 'glide']) || !real(tray.x) || Math.abs(tray.x) > TRAY_RANGE || typeof tray.glide !== 'boolean') return false;
   if (!(tray.finger === null || (record(tray.finger) && keys(tray.finger, ['id', 'x']) && real(tray.finger.id) && real(tray.finger.x))) || (tray.glide && tray.finger === null)) return false;
   if (!whole(v.drops) || !(v.last === -1 || (whole(v.last) && v.last <= v.tick)) || (v.drops === 0) !== (v.last === -1)) return false;
-  if (!Array.isArray(v.fruit) || v.fruit.length > MOST_FALLING || !v.fruit.every(f => validFruit(f, v.tick as number, v.drops as number))) return false;
+  if (!whole(v.height) || !Array.isArray(v.tower) || v.tower.length !== Math.min(v.height, MOST_TOWER) || !v.tower.every(kind)) return false;
+  if (!Array.isArray(v.fruit) || v.fruit.length > MOST_FALLING || !v.fruit.every(f => validFruit(f, v.tick as number, v.drops as number, v.height as number))) return false;
   if (!Array.isArray(v.outcomes) || v.outcomes.length > v.drops || !v.outcomes.every(o => o === 0 || o === 1)) return false;
   // Every dropped fruit is either falling or judged, never both.
   const falling = new Set(v.fruit.map(f => f.n));
   if (falling.size !== v.fruit.length || v.outcomes.length + v.fruit.length < v.drops) return false;
   for (let n = 0; n < v.drops; n++) if (falling.has(n) === (v.outcomes[n] !== undefined)) return false;
-  if (!Array.isArray(v.tower) || v.tower.length > MOST_TOWER || !v.tower.every(kind)) return false;
   const caught = v.outcomes.filter(o => o === 1).length, missed = v.outcomes.length - caught;
-  if (caught !== v.tower.length || v.missed !== missed) return false;
-  if (!Array.isArray(v.ribbons) || !v.ribbons.every((r, i, all) => whole(r) && r >= 1 && r <= caught && (i === 0 || r > (all[i - 1] as number)))) return false;
-  if (!whole(v.orders) || v.orders !== v.ribbons.length) return false;
+  if (caught !== v.height || v.missed !== missed) return false;
+  // Ribbons are kept only among the kept fruit; while every fruit is kept, every finished order has its ribbon.
+  const lowest = Math.max(1, caught - MOST_TOWER + 1);
+  if (!Array.isArray(v.ribbons) || !v.ribbons.every((r, i, all) => whole(r) && r >= lowest && r <= caught && (i === 0 || r > (all[i - 1] as number)))) return false;
+  if (!whole(v.orders) || v.ribbons.length > v.orders || (caught <= MOST_TOWER && v.orders !== v.ribbons.length)) return false;
   const rules = roundRules(level as LevelId | 'endless'), card = v.card;
   if (!record(card) || !keys(card, ['index', 'kind', 'got']) || card.index !== v.orders || !kind(card.kind) || !whole(card.got, rules.orderLength - 1)) return false;
   if (!whole(v.score) || v.score !== caught + v.orders * rules.orderLength) return false;
   if (!Array.isArray(v.sand) || v.sand.length > Math.min(SAND_KEPT, missed) || !v.sand.every(f => record(f) && keys(f, ['kind', 'x']) && kind(f.kind) && real(f.x))) return false;
-  if (!whole(v.event) || !validPlan(v.plan, { tick: v.tick, drops: v.drops, outcomes: v.outcomes })) return false;
+  if (!whole(v.event) || !validPlan(v.plan, { tick: v.tick, drops: v.drops })) return false;
   if (v.phase === 'end' && (v.fruit.length || !v.plan.closed)) return false;
-  return keys(v, ['version', 'level', 'seed', 'helper', 'helped', 'phase', 'tick', 'carry', 'tray', 'fruit', 'tower', 'ribbons', 'card', 'orders', 'score', 'outcomes', 'drops', 'last', 'plan', 'missed', 'sand', 'event']);
+  return keys(v, ['version', 'level', 'seed', 'helper', 'helped', 'phase', 'tick', 'carry', 'tray', 'fruit', 'height', 'tower', 'ribbons', 'card', 'orders', 'score', 'outcomes', 'drops', 'last', 'plan', 'missed', 'sand', 'event']);
 }
 
 export const orderEngine: ArcadeEngine<OrderState, OrderInput> = {

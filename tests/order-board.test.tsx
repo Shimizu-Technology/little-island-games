@@ -18,11 +18,12 @@ beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGloba
 afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.unstubAllGlobals(); });
 
 const W = 390, H = 700, frame = orderBoardFrame(W, H);
-async function board(level: 'w1-1' | 'endless' = 'w1-1', onResult = vi.fn()) {
+async function board(level: 'w1-1' | 'endless' = 'w1-1', onResult = vi.fn(), active = true) {
   const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
-  await act(async () => {
-    root = TestRenderer.create(<OrderBoard level={level === 'endless' ? level : orderLevel(level)!} seed={3} helper={false} active width={W} height={H} onResult={onResult}/>);
-  });
+  const at = level === 'endless' ? level : orderLevel(level)!;
+  const element = (on: boolean) => <OrderBoard level={at} seed={3} helper={false} active={on} width={W} height={H} onResult={onResult}/>;
+  if (root) await act(async () => { root!.update(element(active)); });
+  else await act(async () => { root = TestRenderer.create(element(active)); });
   return root!.root.findByProps({ testID: 'order-board' });
 }
 /** A touch at a point, as React Native's responder hands it over: a changed touch with its identifier, or a mouse with none. */
@@ -64,6 +65,32 @@ describe('the stand-in board', () => {
     expect(trayLeft() - start).toBeCloseTo(0.02 * frame.h, 6);
     await send(surface, 'onResponderEnd', touch(pointAt(0.02), 300, 1));
     await send(surface, 'onResponderStart', touch(pointAt(-0.03), 300, 2));
+    expect(trayLeft() - start).toBeCloseTo(-0.03 * frame.h, 6);
+  });
+
+  it('a touch the system takes away lets go of the tray, so the next touch steers', async () => {
+    const surface = await board();
+    const start = trayLeft();
+    await send(surface, 'onResponderGrant', touch(pointAt(0.05), 300, 1));
+    await act(async () => { surface.props.onResponderTerminate(); });
+    await send(surface, 'onResponderGrant', touch(pointAt(-0.04), 300, 2));
+    expect(trayLeft() - start).toBeCloseTo(-0.04 * frame.h, 6);
+  });
+
+  it('a pause with a finger down drops that finger: after it, a new touch with a new id steers', async () => {
+    let surface = await board();
+    const start = trayLeft();
+    await send(surface, 'onResponderGrant', touch(pointAt(0.05), 300, 101));
+    expect(trayLeft() - start).toBeCloseTo(0.05 * frame.h, 6);
+    // Paused: the lift (or the system's cancel) arrives while the round is still, and the loop drops it.
+    surface = await board('w1-1', vi.fn(), false);
+    await act(async () => { surface.props.onResponderTerminate(); });
+    await send(surface, 'onResponderRelease', touch(pointAt(0.05), 300, 101));
+    surface = await board('w1-1', vi.fn(), true);
+    await send(surface, 'onResponderGrant', touch(pointAt(-0.03), 300, 102));
+    expect(trayLeft() - start).toBeCloseTo(-0.03 * frame.h, 6);
+    // And the old finger, still down from before, no longer steers.
+    await send(surface, 'onResponderMove', touch(pointAt(0.1), 300, 101));
     expect(trayLeft() - start).toBeCloseTo(-0.03 * frame.h, 6);
   });
 

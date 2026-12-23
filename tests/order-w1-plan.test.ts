@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 import type { OrderFruit } from '../src/arcade/games/tall-order/order/engine';
 import { orderLevels } from '../src/arcade/games/tall-order/order/levels';
 import { planWorld1 } from '../src/arcade/games/tall-order/order/plan';
-import { ROUND_TICKS } from '../src/arcade/games/tall-order/order/tuning';
 import { play } from './helpers/order-driver';
 
 type Pattern = (f: OrderFruit) => boolean;
@@ -24,7 +23,7 @@ const patterns = (length: number): Record<string, Pattern> => ({
 
 describe('World 1\'s plan, Helper off', () => {
   for (const level of orderLevels) it(`${level.id}: the round drops exactly the plan's fruit, on the plan's ticks`, () => {
-    const rules = { paceTicks: level.paceTicks, orderLength: level.orderLength, windowTicks: ROUND_TICKS };
+    const rules = { paceTicks: level.paceTicks, orderLength: level.orderLength, windowTicks: 90 * 240 };
     for (const seed of [1, 2]) for (const [name, catches] of Object.entries(patterns(level.orderLength))) {
       const run = play(level.id, seed, catches);
       expect(run.state.phase, name).toBe('end');

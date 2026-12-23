@@ -9,7 +9,10 @@ import { crossing, crossingsInTick, judge } from '../src/arcade/games/tall-order
 import { createOrder, orderStep, validateOrder, type OrderState } from '../src/arcade/games/tall-order/order/engine';
 import { orderLevel } from '../src/arcade/games/tall-order/order/levels';
 import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
-import { DT, FALL_SPEED, GLIDE_STEP, STEP_HEIGHT, TOWER_REACH, TRAY_SLACK, TRAY_WIDTH } from '../src/arcade/games/tall-order/order/tuning';
+import { FALL_SPEED } from '../src/arcade/games/tall-order/order/tuning';
+
+/** The issue's numbers, written out: the tray 0.18 H wide, its zone 0.02 H more each side, the tower's 0.08 H, a 3 H/s glide. */
+const DT = 1 / 240, TRAY = 0.18, EMPTY_ZONE = 0.18 / 2 + 0.02, TOWER_ZONE = 0.08, GLIDE_STEP = 3 / 240, STEP = 0.05;
 import { CUTS, lowest, play, settled } from './helpers/order-driver';
 
 const tick = (s: OrderState) => orderStep(s, { type: 'tick' }, DT);
@@ -19,7 +22,7 @@ function beforeLanding(seed: number, n: number) {
   let s = orderStep(createOrder(orderLevel('w1-1')!, seed, false), { type: 'down', id: 1, x: 0 }, 0);
   for (;;) {
     const f = s.fruit.find(item => item.n === n);
-    if (f && bottomAt(f.from, f.at, s.tick + 1, FALL_SPEED) <= catchLine(s.tower.length)) return { s, f };
+    if (f && bottomAt(f.from, f.at, s.tick + 1, FALL_SPEED) <= catchLine(s.height)) return { s, f };
     const next = lowest(s);
     if (next) s = move(s, next.x);
     s = tick(s);
@@ -29,18 +32,18 @@ function beforeLanding(seed: number, n: number) {
 describe('the catch, judged by crossing', () => {
   it('1. cuts: a round with every catch at a zone\'s edge ends the same under one tick, 1/60, 1/120, 1/6000 and a mix', () => {
     // The tray 0.001 H inside the zone's edge: half the tray width plus 0.02 H on the empty tray, 0.08 H on the tower.
-    const edge = (f: { x: number }, s: OrderState) => -Math.sign(f.x || 1) * ((s.tower.length ? TOWER_REACH : TRAY_WIDTH / 2 + TRAY_SLACK) - 0.001);
+    const edge = (f: { x: number }, s: OrderState) => -Math.sign(f.x || 1) * ((s.height ? TOWER_ZONE : EMPTY_ZONE) - 0.001);
     const runs = Object.entries(CUTS).map(([name, cuts]) => [name, settled(play('w1-1', 21, edge, { cuts }).state)] as const);
     for (const [name, state] of runs) expect(state, name).toEqual(runs[0][1]);
     expect(runs[0][1].missed).toBe(0);
-    expect(runs[0][1].tower.length).toBeGreaterThan(30);
+    expect(runs[0][1].height).toBeGreaterThan(30);
     // Planted fault: a step that runs one tick whatever its length (judging once per caller step) fails here.
   });
 
   it('2. motion inside the tick: a tray gliding at 3 H/s is judged where it stands at the crossing moment', () => {
     // Drop 1 lands on the tower (line 0.05 H) mid-tick: 1 − 0.32 k / 240 = 0.05 at k = 712.5.
     const { s, f } = beforeLanding(3, 1);
-    const line = catchLine(s.tower.length), at = crossing(bottomAt(f.from, f.at, s.tick, FALL_SPEED), bottomAt(f.from, f.at, s.tick + 1, FALL_SPEED), line)!;
+    const line = catchLine(s.height), at = crossing(bottomAt(f.from, f.at, s.tick, FALL_SPEED), bottomAt(f.from, f.at, s.tick + 1, FALL_SPEED), line)!;
     expect(s.tower).toHaveLength(1);
     expect(at).toBeGreaterThan(0.2);
     expect(at).toBeLessThan(0.8);
@@ -52,10 +55,10 @@ describe('the catch, judged by crossing', () => {
       expect(validateOrder(set)).toBe(true);
       return tick(set);
     };
-    expect(glide(TOWER_REACH - 0.0005).outcomes[1]).toBe(1);
-    expect(glide(TOWER_REACH + 0.0005).outcomes[1]).toBe(0);
+    expect(glide(TOWER_ZONE - 0.0005).outcomes[1]).toBe(1);
+    expect(glide(TOWER_ZONE + 0.0005).outcomes[1]).toBe(0);
     // Planted fault: judging with the tick-end positions catches the second one, since the tray glides 0.0125 H a tick.
-    expect(judge(f.x, 0, 0, f.x - dir * (TOWER_REACH + 0.0005) - dir * GLIDE_STEP * at + dir * GLIDE_STEP, f.x - dir * (TOWER_REACH + 0.0005) - dir * GLIDE_STEP * at + dir * GLIDE_STEP, 1, 1, TRAY_WIDTH)).toBe(true);
+    expect(judge(f.x, 0, 0, f.x - dir * (TOWER_ZONE + 0.0005) - dir * GLIDE_STEP * at + dir * GLIDE_STEP, f.x - dir * (TOWER_ZONE + 0.0005) - dir * GLIDE_STEP * at + dir * GLIDE_STEP, 1, 1, TRAY)).toBe(true);
   });
 
   it('3. a crossing on a tick boundary (b1 = L) is judged in that tick, once', () => {
@@ -73,7 +76,7 @@ describe('the catch, judged by crossing', () => {
 
   it('judges several crossings in one tick in order of their moments, a catch raising the line from that moment on', () => {
     const order: number[] = [];
-    const end = crossingsInTick([{ n: 0, b0: 0.12, b1: 0.04 }, { n: 1, b0: 0.06, b1: 0.02 }, { n: 2, b0: 0.2, b1: 0.14 }], 0.05, STEP_HEIGHT, n => { order.push(n); return true; });
+    const end = crossingsInTick([{ n: 0, b0: 0.12, b1: 0.04 }, { n: 1, b0: 0.06, b1: 0.02 }, { n: 2, b0: 0.2, b1: 0.14 }], 0.05, STEP, n => { order.push(n); return true; });
     // Fruit 1 crosses at 0.25 and raises the line to 0.10; fruit 0 is then judged at once, raising it to 0.15; fruit 2 then crosses it at 0.83.
     expect(order).toEqual([1, 0, 2]);
     expect(end).toBeCloseTo(0.2, 12);

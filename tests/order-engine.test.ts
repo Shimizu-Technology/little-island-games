@@ -5,10 +5,17 @@
  */
 import { describe, expect, it } from 'vitest';
 import { catchLine, spawnBottom } from '../src/arcade/games/tall-order/order/camera';
-import { createOrder, orderEngine, orderReduce, orderResult, orderStep, validateOrder, type OrderInput, type OrderState } from '../src/arcade/games/tall-order/order/engine';
+import { createOrder, MOST_TOWER, orderEngine, orderReduce, orderResult, orderStep, validateOrder, type OrderInput, type OrderState } from '../src/arcade/games/tall-order/order/engine';
 import { orderLevel, orderLevels } from '../src/arcade/games/tall-order/order/levels';
 import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
-import { DT, FALL_SPEED, FIRST_DROP_TICKS, FRUIT_SIZE, GLIDE_SPEED, ROUND_TICKS, STEP_HEIGHT, TRAY_WIDTH } from '../src/arcade/games/tall-order/order/tuning';
+import * as tuning from '../src/arcade/games/tall-order/order/tuning';
+
+/**
+ * The issue's and the spec's own numbers, written out: every rule below is checked against these, never against the
+ * engine's constants, so a constant that drifts fails here.
+ */
+const SPEC = { fall: 0.32, fruit: 0.11, tray: 0.18, slack: 0.02, tower: 0.08, step: 0.05, range: 0.12, reach: 0.1, glide: 3, first: 1.5, round: 90 };
+const DT = 1 / 240;
 import { CUTS, lowest, play, settled } from './helpers/order-driver';
 
 const W1_1 = orderLevel('w1-1')!;
@@ -56,6 +63,7 @@ describe('the seam', () => {
       { ...mid, score: mid.score + 1 },
       { ...mid, tray: { ...mid.tray, x: 0.2 } },
       { ...mid, tower: [...mid.tower, 'mango'] },
+      { ...mid, height: mid.height + 1 },
       { ...mid, outcomes: [...mid.outcomes, 1] },
       { ...mid, phase: 'finished' },
       { ...mid, helper: true, helped: false },
@@ -67,6 +75,14 @@ describe('the seam', () => {
     ];
     expect(mid.fruit.length).toBeGreaterThan(0);
     for (const v of bad) expect(validateOrder(v)).toBe(false);
+  });
+});
+
+describe('the numbers', () => {
+  it('are the issue\'s, each written out', () => {
+    expect({ fall: tuning.FALL_SPEED, fruit: tuning.FRUIT_SIZE, tray: tuning.TRAY_WIDTH, slack: tuning.TRAY_SLACK, tower: tuning.TOWER_REACH, step: tuning.STEP_HEIGHT, range: tuning.TRAY_RANGE, reach: tuning.TRAY_REACH, glide: tuning.GLIDE_SPEED, first: tuning.FIRST_DROP_SECONDS, round: tuning.ROUND_SECONDS }).toEqual(SPEC);
+    expect(tuning.LANDING_RANGE).toBe(SPEC.range);
+    expect(tuning.TICKS_PER_SECOND).toBe(240);
   });
 });
 
@@ -85,7 +101,7 @@ describe('dragging', () => {
     expect(s.tray.glide).toBe(true);
     s = ticks(s, 4);
     // Planted fault, glide: a glide at any other speed, or a jump, fails here.
-    expect(s.tray.x).toBeCloseTo(4 * GLIDE_SPEED * DT, 12);
+    expect(s.tray.x).toBeCloseTo((4 * SPEC.glide) / 240, 12);
     s = ticks(s, 6);
     expect(s.tray).toEqual({ x: 0.11, finger: { id: 1, x: 0.11 }, glide: false });
     s = send(s, { type: 'move', id: 1, x: 0.5 });
@@ -121,24 +137,23 @@ describe('dragging', () => {
 
 describe('falling', () => {
   it('fruit fall straight down at a constant 0.32 H/s; fruit are 0.11 H across and the tray 0.18 H wide', () => {
-    expect([FALL_SPEED, FRUIT_SIZE, TRAY_WIDTH]).toEqual([0.32, 0.11, 0.18]);
-    let s = ticks(fresh(), FIRST_DROP_TICKS);
+    expect([tuning.FALL_SPEED, tuning.FRUIT_SIZE, tuning.TRAY_WIDTH]).toEqual([SPEC.fall, SPEC.fruit, SPEC.tray]);
+    let s = ticks(fresh(), SPEC.first * 240);
     const f = s.fruit[0];
     expect(f.from).toBe(spawnBottom(0));
     for (const k of [1, 60, 240, 400]) {
       s = ticks(s, k);
       const g = s.fruit.find(item => item.n === f.n)!;
       expect(g.x).toBe(f.x);
-      expect(bottomAt(g.from, g.at, s.tick, FALL_SPEED)).toBeCloseTo(f.from - FALL_SPEED * (s.tick - f.at) * DT, 12);
+      expect(bottomAt(g.from, g.at, s.tick, tuning.FALL_SPEED)).toBeCloseTo(f.from - (SPEC.fall * (s.tick - f.at)) / 240, 12);
     }
   });
 
   it('a calm start: the first card shows at once, and the first fruit drops 1.5 s after it', () => {
     const s = fresh();
     expect(s.card).toMatchObject({ index: 0, got: 0 });
-    expect(ticks(s, FIRST_DROP_TICKS - 1).fruit).toEqual([]);
-    expect(ticks(s, FIRST_DROP_TICKS).fruit).toHaveLength(1);
-    expect(FIRST_DROP_TICKS * DT).toBe(1.5);
+    expect(ticks(s, SPEC.first * 240 - 1).fruit).toEqual([]);
+    expect(ticks(s, SPEC.first * 240).fruit).toHaveLength(1);
   });
 });
 
@@ -154,7 +169,7 @@ describe('catching, judged once when the fruit\'s bottom crosses the catch line'
     const second = (d: number) => {
       let s = firstLanding(s0 => lowest(s0).x);
       expect(s.tower).toHaveLength(1);
-      expect(catchLine(s.tower.length)).toBe(STEP_HEIGHT);
+      expect(catchLine(s.height)).toBe(SPEC.step);
       while (s.outcomes.length < 2) { const f = lowest(s); if (f) s = send(s, { type: 'move', id: 1, x: f.x - Math.sign(f.x || 1) * d }); s = ticks(s, 1); }
       return s.outcomes[1];
     };
@@ -178,7 +193,7 @@ describe('orders', () => {
       if (f) s = send(s, { type: 'move', id: 1, x: f.x });
       const before = s;
       s = ticks(s, 1);
-      if (s.tower.length > before.tower.length && s.orders === 0) expect(s.card.got).toBe(before.card.got + 1);
+      if (s.height > before.height && s.orders === 0) expect(s.card.got).toBe(before.card.got + 1);
       if (s.orders) {
         expect(s.ribbons).toEqual([level.orderLength]);
         expect(s.card).toMatchObject({ index: 1, got: 0 });
@@ -194,8 +209,8 @@ describe('the round', () => {
   it('drops fruit for 90 s, then ends with the celebration and at least 1 star, every fruit caught or none', () => {
     for (const all of [true, false]) {
       const { state, drops } = play('w1-1', 4, () => all);
-      expect(Math.max(...drops.map(d => d.tick))).toBeLessThanOrEqual(ROUND_TICKS);
-      expect(Math.max(...drops.map(d => d.tick))).toBeGreaterThan(ROUND_TICKS - 4 * 240);
+      expect(Math.max(...drops.map(d => d.tick))).toBeLessThanOrEqual(SPEC.round * 240);
+      expect(Math.max(...drops.map(d => d.tick))).toBeGreaterThan((SPEC.round - 4) * 240);
       expect(state.phase).toBe('end');
       expect(state.fruit).toEqual([]);
       const result = orderResult(state)!;
@@ -207,12 +222,30 @@ describe('the round', () => {
 
   it('Free Play has no clock and ends when finished, keeping its score with no level stars', () => {
     let s = createOrder('endless', 3, false);
-    s = ticks(s, ROUND_TICKS + 2000);
+    s = ticks(s, SPEC.round * 240 + 2000);
     expect(s.phase).toBe('play');
     s = orderReduce(s, { type: 'finish' });
     expect(orderResult(s)).toMatchObject({ cleared: false, outcome: 'stopped', stars: 0 });
     expect(orderReduce(fresh(), { type: 'finish' }).phase).toBe('play');
   });
+
+  it('a very long Free Play keeps only the top 2,000 fruit by kind, counts on, and every state it reaches validates', () => {
+    expect(MOST_TOWER).toBe(2000);
+    let s = send(createOrder('endless', 6, false), { type: 'down', id: 1, x: 0 }), checked = 0;
+    while (s.height < MOST_TOWER + 30) {
+      const f = lowest(s);
+      if (f) s = send(s, { type: 'move', id: 1, x: f.x });
+      s = orderStep(s, { type: 'tick' }, 1 / 20);
+      if (s.height > MOST_TOWER - 3 && s.height % 7 === 0) { expect(validateOrder(JSON.parse(JSON.stringify(s)))).toBe(true); checked++; }
+    }
+    expect(validateOrder(s)).toBe(true);
+    expect(checked).toBeGreaterThan(0);
+    expect(s.tower).toHaveLength(MOST_TOWER);
+    expect(s.missed).toBe(0);
+    expect(catchLine(s.height)).toBeCloseTo((MOST_TOWER + 30) * SPEC.step, 9);
+    expect(Math.min(...s.ribbons)).toBeGreaterThan(s.height - MOST_TOWER);
+    expect(s.score).toBe(s.height + s.orders * 2);
+  }, 120_000);
 
   it('a Helper switch marks the round helped, even switched off again', () => {
     const s = send(fresh(), { type: 'helper', on: true }, { type: 'helper', on: false });
