@@ -115,6 +115,19 @@ function projectedPoint(world: FlightWorld, xH: number, yH: number): { x: number
   return { x: ((_v.x + 1) / 2) * view.visibleWidthH, y: ((_v.y + 1) / 2) * view.visibleHeightH };
 }
 
+/** Turn the shipped switch on for `modes` until `restore` (it ships empty; #464 fills it). */
+function switchOn(...modes: string[]): { restore(): void } {
+  const set = RIDE_LOOK as Set<string>;
+  const before = [...set];
+  for (const m of modes) set.add(m);
+  return {
+    restore() {
+      set.clear();
+      for (const m of before) set.add(m);
+    },
+  };
+}
+
 /**
  * How far each fringe reaches past its own trunk (H), as drawn: its collar and its skirt sideways past the
  * trunk's counted sides, and every part up (lower edge) or down (upper edge) into the opening. Collars are
@@ -262,53 +275,60 @@ describe('the switch', () => {
 });
 
 describe('the raised forest', () => {
-  it('draws trunk edges within 1% of H, every fringe within 0.02 H into the opening and its skirt within 0.04 H past the trunk\'s side, for every opening a W1 seed and an Endless run serve', () => {
+  it('draws trunk edges within 1% of H, every fringe within 0.02 H into the opening and its skirt within 0.04 H past the trunk\'s side, for every opening a W1 seed and an Endless run serve, with the ride', () => {
     const worst = { side: 0, edge: 0, fringeSide: 0, skirtSide: 0, fringeInto: 0, fringes: 0, skirts: 0, flicked: 0, openings: 0 };
-    for (const size of [SIZES[0], SIZES[3], SIZES[5]]) {
-      for (const [level, frames] of [[W11, 60 * 40], [W18, 60 * 60], ['endless', 60 * 95]] as const) {
-        const stage = new FlightStage({ world: 'w1', look: defaultLook, raised: true, scenery: level === 'endless' ? endlessScenery() : undefined });
-        stage.setClearTop(size.clear);
-        const seen = new Set<number>();
-        let frame = 0,
-          flickFrame = -1e9,
-          started = 0;
-        for (const run of botFlight(level, frames)) {
-          const v = run.view();
-          stage.update(v, FRAME, size.w, size.h, false);
-          for (const t of v.trees) seen.add(t.index);
-          // Every frame while a fringe flicks (its widest moments), else every ninth.
-          if (layer(stage.world).flicksStarted !== started) {
-            started = layer(stage.world).flicksStarted;
-            flickFrame = frame;
+    // The switch on, as at the look checkpoint: the board's stage rides (#468) and the leaf flick reads the ride's own discs.
+    const on = switchOn('w1', 'endless');
+    try {
+      for (const size of [SIZES[0], SIZES[3], SIZES[5]]) {
+        for (const [level, frames] of [[W11, 60 * 40], [W18, 60 * 60], ['endless', 60 * 95]] as const) {
+          const stage = new FlightStage({ world: 'w1', look: defaultLook, raised: true, scenery: level === 'endless' ? endlessScenery() : undefined });
+          expect(stage.world.riderSoftParts, 'the stage rides').not.toBeNull();
+          stage.setClearTop(size.clear);
+          const seen = new Set<number>();
+          let frame = 0,
+            flickFrame = -1e9,
+            started = 0;
+          for (const run of botFlight(level, frames)) {
+            const v = run.view();
+            stage.update(v, FRAME, size.w, size.h, false);
+            for (const t of v.trees) seen.add(t.index);
+            // Every frame while a fringe flicks (its widest moments), else every ninth.
+            if (layer(stage.world).flicksStarted !== started) {
+              started = layer(stage.world).flicksStarted;
+              flickFrame = frame;
+            }
+            const flicking = frame - flickFrame <= FLICK_SECONDS * 60 + 1;
+            if (frame++ % 9 && !flicking) continue;
+            const lastTrees = v.trees.map(t => ({ x: t.x, width: t.width, openingY: t.mid, openingHeight: t.open }));
+            const e = trunkError(stage.world, lastTrees);
+            const f = fringeOverreach(stage.world, lastTrees);
+            worst.side = Math.max(worst.side, e.side);
+            worst.edge = Math.max(worst.edge, e.edge);
+            worst.fringeSide = Math.max(worst.fringeSide, f.side);
+            worst.skirtSide = Math.max(worst.skirtSide, f.skirtSide);
+            worst.fringeInto = Math.max(worst.fringeInto, f.into);
+            worst.fringes += f.count;
+            worst.skirts += f.skirts;
+            const tag = `${size.label} ${level === 'endless' ? 'Endless' : level.id} frame ${frame}`;
+            expect(e.side, `${tag} trunk side`).toBeLessThan(0.01);
+            expect(e.edge, `${tag} opening edge`).toBeLessThan(0.01);
+            expect(f.side, `${tag} collar past the trunk's side`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
+            expect(f.skirtSide, `${tag} skirt past the trunk's side`).toBeLessThanOrEqual(SKIRT_LIMIT_H);
+            expect(f.into, `${tag} fringe into the opening`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
+            expect(f.skirts, `${tag} a skirt spray each side of each edge`).toBe(f.count * 2);
           }
-          const flicking = frame - flickFrame <= FLICK_SECONDS * 60 + 1;
-          if (frame++ % 9 && !flicking) continue;
-          const lastTrees = v.trees.map(t => ({ x: t.x, width: t.width, openingY: t.mid, openingHeight: t.open }));
-          const e = trunkError(stage.world, lastTrees);
-          const f = fringeOverreach(stage.world, lastTrees);
-          worst.side = Math.max(worst.side, e.side);
-          worst.edge = Math.max(worst.edge, e.edge);
-          worst.fringeSide = Math.max(worst.fringeSide, f.side);
-          worst.skirtSide = Math.max(worst.skirtSide, f.skirtSide);
-          worst.fringeInto = Math.max(worst.fringeInto, f.into);
-          worst.fringes += f.count;
-          worst.skirts += f.skirts;
-          const tag = `${size.label} ${level === 'endless' ? 'Endless' : level.id} frame ${frame}`;
-          expect(e.side, `${tag} trunk side`).toBeLessThan(0.01);
-          expect(e.edge, `${tag} opening edge`).toBeLessThan(0.01);
-          expect(f.side, `${tag} collar past the trunk's side`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
-          expect(f.skirtSide, `${tag} skirt past the trunk's side`).toBeLessThanOrEqual(SKIRT_LIMIT_H);
-          expect(f.into, `${tag} fringe into the opening`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
-          expect(f.skirts, `${tag} a skirt spray each side of each edge`).toBe(f.count * 2);
+          worst.flicked += layer(stage.world).flicksStarted;
+          worst.openings += seen.size;
+          if (level === 'endless') expect(seen.size, `${size.label} Endless reaches past tree 60`).toBeGreaterThan(60);
+          else expect(seen.size, `${size.label} ${level.id} serves its trees`).toBeGreaterThanOrEqual(12);
+          stage.dispose();
         }
-        worst.flicked += layer(stage.world).flicksStarted;
-        worst.openings += seen.size;
-        if (level === 'endless') expect(seen.size, `${size.label} Endless reaches past tree 60`).toBeGreaterThan(60);
-        else expect(seen.size, `${size.label} ${level.id} serves its trees`).toBeGreaterThanOrEqual(12);
-        stage.dispose();
       }
+    } finally {
+      on.restore();
     }
-    console.log('raised forest: worst drawn-versus-counted (H) over W1-1, W1-8 and Endless, and flicks per opening', { ...worst, flicksPerOpening: +(worst.flicked / worst.openings).toFixed(3) });
+    console.log('raised forest with the ride: worst drawn-versus-counted (H) over W1-1, W1-8 and Endless, and flicks per opening', { ...worst, flicksPerOpening: +(worst.flicked / worst.openings).toFixed(3) });
   });
 
   it('keeps the canopy and its vines above the cloud layer and the bushes and ferns below the leaf line, as drawn, at every size; nothing else enters the playfield', () => {
@@ -574,6 +594,44 @@ describe('the raised forest', () => {
     }
   });
 
+  it('with the ride, flicks an edge on the same frame a wing disc of the ride first comes within 0.02 H of its fringe', () => {
+    const tree: FlightTreeData = { x: 2, width: 0.08, openingY: 0.5, openingHeight: 0.34 };
+    const low = tree.openingY - tree.openingHeight / 2;
+    const wx = tree.x * WORLD_H,
+      w = tree.width * WORLD_H,
+      lowY = low * WORLD_H;
+    const x0 = wx - w / 2 - SKIRT_REACH,
+      x1 = wx + w / 2 + SKIRT_REACH;
+    const near = FLICK_REACH_H * WORLD_H;
+    const gap = (d: { x: number; y: number; r: number }) => shapeGap({ ...d, hw: 0, hh: 0 }, x0, x1, lowY - FRINGE_DEPTH, lowY);
+    const world = new FlightWorld('w1', defaultLook, { raised: true, ride: true, effects: createFlightEffectsSlot });
+    // The ride's discs: Tavi's head, the rider's head, then each wing's arm and hand.
+    let before: { x: number; y: number; r: number }[] = [];
+    let found = false;
+    // Sink slowly through the opening straight over the trunk until the lower edge flicks.
+    for (let n = 0; n < 600 && !found; n++) {
+      const clock = 1 + n * FRAME;
+      world.update(sceneFrame({ islander: { x: tree.x, y: tree.openingY - n * 0.0015, secondsSinceLift: 0.3, hovering: false, protected: true }, trees: [tree], clock }), FRAME);
+      const discs = world.riderSoftParts!.map(d => ({ ...d }));
+      expect(discs.length).toBe(6);
+      if (layer(world).flicksStarted > 0) {
+        found = true;
+        // It flicks this very frame, from this frame's discs: one of them is within reach now, none was a frame ago.
+        expect(layer(world).flickAge(tree.x, clock).low).toBe(0);
+        const reached = discs.map(gap);
+        const first = reached.indexOf(Math.min(...reached));
+        expect(reached[first], 'a disc within 0.02 H of the fringe').toBeLessThanOrEqual(near);
+        expect(first, 'the disc that reached it is a wing\'s (arm or hand)').toBeGreaterThanOrEqual(2);
+        for (const g of before.map(gap)) expect(g, 'no disc was within reach the frame before').toBeGreaterThan(near);
+        // Not the body: the hit oval is still clear of the fringe.
+        expect(ovalInFringe(riderSoftReach(world.riderPlacementNow, softReach(), []), x0, x1, lowY - FRINGE_DEPTH, lowY)).toBe(false);
+      }
+      before = discs;
+    }
+    expect(found, 'the edge flicked').toBe(true);
+    world.dispose();
+  });
+
   it('Reduce Motion removes drifting decoration, moving light shafts, the flick and the bursts, and keeps the flying', () => {
     const trees: FlightTreeData[] = Array.from({ length: 8 }, (_, i) => ({ x: 1 + i * 0.4, width: 0.08, openingY: 0.5, openingHeight: 0.3 }));
     const fruit: FlightFruitData[] = trees.map(t => ({ x: t.x, y: t.openingY, kind: 'golden' as const }));
@@ -754,7 +812,8 @@ describe('the raised forest', () => {
       fruit.push({ x, y, kind: 'golden' });
       for (let k = 1; k <= 5; k++) fruit.push({ x: x + (spacing * k) / 6, y: y + Math.sin(k) * 0.03, kind: 'trail' });
     }
-    const peaks: Record<string, { drawCalls: number; triangles: number; today: { drawCalls: number; triangles: number } }> = {};
+    type Peak = { drawCalls: number; triangles: number };
+    const peaks: Record<string, Peak & { today: Peak; withRide: Peak }> = {};
     for (const vp of [
       { label: '390x844 portrait', width: 390, height: 844 },
       { label: '844x390 landscape', width: 844, height: 390 },
@@ -763,8 +822,9 @@ describe('the raised forest', () => {
       { label: '1366x768', width: 1366, height: 768 },
       { label: '2400x1000 wider than any device', width: 2400, height: 1000 },
     ]) {
-      const counts = [true, false].map(raised => {
-        const world = new FlightWorld('w1', look, { raised, effects: createFlightEffectsSlot, atmosphere: { timeOfDay: 'sunset', weather: 'rain' } });
+      // The raised forest with today's glider, today's scene, and the switch on: the forest and the ride (#468).
+      const counts = [{ raised: true }, { raised: false }, { raised: true, ride: true }].map(on => {
+        const world = new FlightWorld('w1', look, { ...on, effects: createFlightEffectsSlot, atmosphere: { timeOfDay: 'sunset', weather: 'rain' } });
         let peak = { drawCalls: 0, triangles: 0 };
         for (let s = 0; s <= 48; s++) {
           const clock = 4 + s / 60;
@@ -789,13 +849,16 @@ describe('the raised forest', () => {
         world.dispose();
         return peak;
       });
-      peaks[vp.label] = { ...counts[0], today: counts[1] };
+      peaks[vp.label] = { ...counts[0], today: counts[1], withRide: counts[2] };
       expect(counts[0].drawCalls, `${vp.label} draw calls`).toBeLessThanOrEqual(120);
       expect(counts[0].triangles, `${vp.label} triangles`).toBeLessThanOrEqual(120_000);
       // The ride (#461, about 11,000) still has to fit under 120,000: on every phone the raised forest alone stays at or under 90,000.
       if (vp.width <= 932) expect(counts[0].triangles, `${vp.label} triangles, room for the ride`).toBeLessThanOrEqual(90_000);
+      // And with the ride itself, the whole scene stays inside the budget everywhere.
+      expect(counts[2].drawCalls, `${vp.label} draw calls with the ride`).toBeLessThanOrEqual(120);
+      expect(counts[2].triangles, `${vp.label} triangles with the ride`).toBeLessThanOrEqual(120_000);
     }
-    console.log('raised forest peak while scrolling the densest forest (heaviest Islander, effects busy), with today\'s for comparison', peaks);
+    console.log('raised forest peak while scrolling the densest forest (heaviest Islander, effects busy), with today\'s and with the ride', peaks);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });

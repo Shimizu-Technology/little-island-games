@@ -484,9 +484,9 @@ export class FlightWorld {
   /**
    * Where the ride's soft parts reached on the last update, null without the ride: up to 8 discs `{ x, y, r }` in
    * world units (x along the flight, y up), now 6 (Tavi's head, the rider's head, and each wing's arm and hand),
-   * the same array each frame. They are posed that frame, hit wobble included: `update` fills them last, after
-   * the slots and the scene's matrix update, so read them after `update` returns (the leaf flick, #462, flicks
-   * the leaves they brush on the next frame's forest pass, or in a pass run after `update`).
+   * the same array each frame. They are posed that frame, hit wobble included: `update` fills them after the
+   * slots and hands them to the raised forest the same frame, so the leaves they brush flick that frame (#462).
+   * Read them after `update` returns.
    */
   get riderSoftParts(): readonly RideSoftDisc[] | null {
     return this.ride ? this.softDiscs : null;
@@ -755,23 +755,14 @@ export class FlightWorld {
     placement.hovering = frame.islander.hovering;
     placement.visible = rp.visible ?? true;
     placement.protected = frame.islander.protected ?? false;
-    // The raised look draws the landing where the rider is drawn; the ride (#468) hands its own settled x here.
-    // Off, nothing is given and landing bursts start at the rules' x, as today.
-    placement.landingWorldX = this.raised ? placement.worldX : null;
+    // With the ride or the raised look, landing bursts start where the rider is drawn (the ride's drifted x, which
+    // settles clear of the trunk). Off, nothing is given and they start at the rules' x, as today.
+    placement.landingWorldX = this.ride || this.raised ? placement.worldX : null;
 
     this.placeWind(frame.wind ?? null, camX, view, placement.worldX, frame.reducedMotion, step);
     this.placeTailwind(frame.tailwind ?? null, camX, view, frame.reducedMotion, step);
     this.placeDecor(camX, view, clock, frame.reducedMotion);
     if (this.atmosphere.weather !== 'clear') this.placeWeather(this.atmosphere.weather, camX, view.visibleWorldWidth, clock, frame.reducedMotion);
-    if (this.raised) {
-      const r = this.raisedInput;
-      r.frame = frame;
-      r.view = view;
-      r.camX = camX;
-      r.bounds = bounds;
-      r.rider = placement;
-      this.raised.update(r);
-    }
 
     for (let i = 0; i < this.allBatches.length; i++) {
       const batch = this.allBatches[i];
@@ -786,11 +777,28 @@ export class FlightWorld {
     this.stepSlot(this.effects, this.effectsContext, frame, step, frame.effects);
     this.stepSlot(this.rings, this.ringsContext, frame, step, frame.rings);
 
+    // The ride's soft discs as drawn this frame, after the effects slot's hit wobble; the rider rig is a child of
+    // the scene, so its own matrix update is enough.
+    if (this.ride) {
+      this.rider.root.updateMatrixWorld(true);
+      rideSoftDiscs(this.ride, this.softDiscs);
+    }
+    // The raised forest last, so its leaf flick reads this frame's discs. Without the ride `softParts` is never
+    // set, and the flick poses its stand-in.
+    if (this.raised) {
+      const r = this.raisedInput;
+      r.frame = frame;
+      r.view = view;
+      r.camX = camX;
+      r.bounds = bounds;
+      r.rider = placement;
+      if (this.ride) r.softParts = this.softDiscs;
+      this.raised.update(r);
+    }
 
     this.prevClock = clock;
     this.hasUpdated = true;
     this.scene.updateMatrixWorld(true);
-    if (this.ride) rideSoftDiscs(this.ride, this.softDiscs);
     // A world being prepared ahead gets one more piece built, after this frame's own work.
     this.advancePending();
   }

@@ -105,7 +105,7 @@ export const SOFT_PARTS_MAX = 8;
 const OVAL_R = (ISLANDER_OVAL_W * WORLD_H) / 2;
 
 /**
- * The stand-in's soft parts, at a level nose, relative to the oval centre (world units, x forward, y up),
+ * The stand-in's soft parts (for a flight without the ride: today's glider), at a level nose, relative to the oval centre (world units, x forward, y up),
  * from the ride prototype's measurements (fruit-bat-ride-proto NOTES.md): the two heads about 0.25 u outside
  * the oval (the oval's semi-axes are 0.3 u), forward and above, and the wing tips, which reach at most 1.25 u
  * from the oval centre (the drawing's extent there: 0.70 back, 1.23 front, 0.83 below and 1.19 above).
@@ -122,12 +122,12 @@ export const STAND_IN_SOFT_PARTS: readonly SoftPart[] = [
  * Where the rider's soft parts (heads and wing tips) and its hit oval are this frame, in world units: the
  * leaf flick's one seam with the ride.
  *
- * The ride (#461 / #468) hands its own through `RaisedFrameInput.softParts` (FlightWorld's rider section fills
- * it), posed as drawn this frame (wingbeat, nose angle and hover bob included), in either shape:
- * - a few discs (`SoftPart`: centre and radius), at most `SOFT_PARTS_MAX`; or
+ * With the ride (#468), FlightWorld hands its discs through `RaisedFrameInput.softParts` after the slots, posed
+ * as drawn this frame (wingbeat, nose angle, hover bob and hit wobble included). It takes either shape:
+ * - a few discs (`SoftPart`: centre and radius), at most `SOFT_PARTS_MAX` (the ride's are 6); or
  * - one box round the heads and wings (`SoftBox`: left, right, bottom, top).
- * Either is taken as given. Until the ride hands its own, this stand-in poses `STAND_IN_SOFT_PARTS` about the
- * drawn oval centre by the nose angle. The oval is always the rider's own drawn centre.
+ * Either is taken as given. Without the ride, the stand-in poses `STAND_IN_SOFT_PARTS` about the drawn oval
+ * centre by the nose angle. The oval is always the rider's own drawn centre.
  */
 export function riderSoftReach(rider: FlightRiderPlacement, out: SoftReach, posed?: readonly SoftPart[] | SoftBox | null): SoftReach {
   out.count = 0;
@@ -296,7 +296,7 @@ export type RaisedFrameInput = {
   readonly camX: number;
   readonly bounds: VisibleFlightXBounds;
   readonly rider: FlightRiderPlacement;
-  /** The ride's own soft parts this frame (#461), posed and in world units; absent, the stand-in's. */
+  /** The ride's own soft parts this frame (#468), posed and in world units; absent (no ride), the stand-in's. */
   readonly softParts?: readonly SoftPart[] | SoftBox | null;
 };
 
