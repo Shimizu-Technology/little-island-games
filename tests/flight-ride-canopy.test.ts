@@ -21,7 +21,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Box3, Color, Matrix4, Vector3, type BufferGeometry, type DirectionalLight, type InstancedMesh, type Light, type Material, type Mesh, type Object3D, type Texture } from 'three';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import type { Atmosphere } from '../src/atmosphere/palette';
-import { accessories, defaultLook, hairStyles, hats, outfitDefaults, outfits, skinTones, type IslanderLook } from '../src/islander/look';
+import { accessories, defaultLook, hairStyles, hats, outfitDefaults, outfitPalettes, outfits, skinTones, type IslanderLook } from '../src/islander/look';
 import type { OutfitId } from '../src/arcade/progress';
 import { canopyLevels, hoverX, ringX, RINGS, type CanopyLevel, type RingIndex } from '../src/arcade/games/fruit-bat-flight/flight/canopy';
 import { CanopyRun } from '../src/arcade/games/fruit-bat-flight/play/canopyRun';
@@ -66,6 +66,8 @@ const BACKDROP = ['skyTop', 'skyMid', 'skyHorizon', 'ridgeFar', 'ridgeFarHaze', 
  * Tavi's brown body, the Islander's and Tavi's clearest colours against each colour behind the playfield. Today's rider
  * keeps them too (least today 1.62, 1.45 and 2.13); the ink outline does the rest.
  */
+/** Every set of outfit colours the Islander can wear: each outfit's own, and each palette chosen over it (kit3d/islander.ts). */
+const OUTFIT_COLOURS = [...Object.values(outfitDefaults), ...Object.values(outfitPalettes)];
 const RIDER_CONTRAST = { islanderOnTavi: 1.5, islanderOnForest: 1.4, taviOnForest: 2 } as const;
 const SLOW = process.env.LITTLE_ISLAND_SLOW_HOST === '1' ? 1_800_000 : 600_000;
 
@@ -554,7 +556,7 @@ describe('the rider stays readable', () => {
 
   it("under every Home sky and weather: the Islander's colours stand apart from Tavi's brown, and both from the forest behind, as clearly as today", () => {
     /**
-     * WCAG contrast as drawn, for every skin tone with every outfit. Each part is ringed in dark ink as well (checked
+     * WCAG contrast as drawn, for every skin tone with every outfit's colours and every palette a child can pick. Each part is ringed in dark ink as well (checked
      * above); this measures the colours themselves. A rider stands apart by its clearest colour: the Islander by the
      * skin or one of the outfit's colours, Tavi by his wings, body or golden mantle.
      */
@@ -562,14 +564,15 @@ describe('the rider stays readable', () => {
       const light = lightOn(stage, TOWARD_CAMERA), lit = (hex: string) => new Color(hex).multiply(light);
       const clearest = (colours: Color[], against: Color) => Math.max(...colours.map(c => contrast(c, against)));
       // Behind the playfield: the sky top to horizon, the far and near hills and the far trees (unlit, drawn as painted),
-      // and in the raised look the same seen through its haze at its thickest.
+      // and, where this stage draws the raised forest, the same seen through its haze at its thickest. The world's look
+      // holds the raised palette whether or not the layer is on, so the layer decides (as FlightWorld.ts does).
       const { sky, raised, atmosphere } = inside(stage).look;
       const behind = BACKDROP.map(k => new Color(sky[k]));
-      const haze = raised ? (raised.skies[atmosphere.timeOfDay] ?? raised.skies.day) : null;
+      const haze = inside(stage).raised?.active && raised ? (raised.skies[atmosphere.timeOfDay] ?? raised.skies.day) : null;
       if (haze) behind.push(...behind.map(c => c.clone().lerp(new Color(haze.haze), Math.max(...haze.hazeStrength))));
       const tavi = [TAVI_COLOURS.wing, TAVI_COLOURS.body, TAVI_COLOURS.mantle].map(lit), brown = lit(TAVI_COLOURS.body);
       let islanderOnTavi = Infinity, islanderOnForest = Infinity;
-      for (const skin of Object.values(skinTones)) for (const outfit of Object.values(outfitDefaults)) {
+      for (const skin of Object.values(skinTones)) for (const outfit of OUTFIT_COLOURS) {
         const islander = [skin, outfit.primary, outfit.secondary, outfit.trim].map(lit);
         islanderOnTavi = Math.min(islanderOnTavi, clearest(islander, brown));
         for (const b of behind) islanderOnForest = Math.min(islanderOnForest, clearest(islander, b));
