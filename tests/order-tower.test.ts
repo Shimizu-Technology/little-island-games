@@ -6,17 +6,18 @@
  * its top 120 fruit as pieces and only kinds and ribbons below.
  */
 import { describe, expect, it } from 'vitest';
-import { CAMERA_EASE_SECONDS, cameraBottom, catchLine, createCamera, followBottom, followCamera, spawnBottom } from '../src/arcade/games/tall-order/order/camera';
+import { CAMERA_EASE_SECONDS, cameraBottom, catchLine, createCamera, followBottom, followCamera, spawnBottom, validCamera } from '../src/arcade/games/tall-order/order/camera';
 import { crossingsInTick } from '../src/arcade/games/tall-order/order/catch';
 import { createOrder, MOST_TOWER, orderStep, validateOrder, type OrderState } from '../src/arcade/games/tall-order/order/engine';
 import { orderLevel, orderLevels } from '../src/arcade/games/tall-order/order/levels';
 import { bottomAt, planWorld1 } from '../src/arcade/games/tall-order/order/plan';
-import { bendStep, catchPiece, createBend, faceLean, KEPT_PIECES, pieceOffsets, settleBounce, settleSlide, topLean, topOffset, type TowerBend } from '../src/arcade/games/tall-order/order/tower';
+import { bendStep, catchPiece, createBend, faceLean, KEPT_PIECES, pieceOffsets, SETTLE_SECONDS, settleBounce, topLean, topOffset, type TowerBend } from '../src/arcade/games/tall-order/order/tower';
 import { FALL_SPEED } from '../src/arcade/games/tall-order/order/tuning';
 import { lowest, play } from './helpers/order-driver';
 
 /** The issue's numbers, written out. */
 const DT = 1 / 240, LEAN_PER_FRUIT = 0.01, LEAN_CAP = 0.05, STRAIGHT_BY = 0.6, SETTLE = 0.17, BOUNCE = 0.01;
+const HALF_FRUIT = 0.055, ENVELOPE = 0.52, TOWER_ZONE = 0.08, EMPTY_ZONE = 0.18 / 2 + 0.02;
 const HOLD = 0.35, RISE = 0.05, EASE = 0.5, SEE = 1.5, SEE_HELPER = 1.9, HELPER_FALL = 0.26, PIECES = 120, KINDS = 2000;
 /** "Straight": the top within 2% of the lean cap of the tray's middle. */
 const STRAIGHT = 0.001;
@@ -27,11 +28,30 @@ function tower(n: number, x = 0): TowerBend {
   for (let i = 0; i < n; i++) b = catchPiece(b, 0, 0);
   return { ...b, settle: null };
 }
-/** Moves the tray at `speed` H/s for `seconds`, tick by tick; returns the tower, the tray and the greatest top lean on the way. */
-function sweep(b: TowerBend, x: number, speed: number, seconds: number) {
-  let most = 0;
-  for (let i = 0; i < Math.round(seconds * 240); i++) { x += speed * DT; b = bendStep(b, x); most = Math.max(most, Math.abs(topLean(b))); }
-  return { b, x, most };
+/** The input rates a drag arrives at: a 60 Hz screen, a 120 Hz one, and every engine tick (keys, a glide). */
+const RATES = [60, 120, 240] as const;
+/**
+ * Moves the tray at `speed` H/s for `seconds`, the finger's place arriving `hz` times a second (the tray then holds
+ * still between moves, as the engine's 1:1 drag does); returns the tower, the tray and the greatest top lean on the way.
+ */
+function sweep(b: TowerBend, x: number, speed: number, seconds: number, hz = 240) {
+  let most = 0, mostFace = 0;
+  const every = 240 / hz;
+  for (let i = 0; i < Math.round(seconds * 240); i++) {
+    if (i % every === 0) x += speed * every * DT;
+    b = bendStep(b, x);
+    most = Math.max(most, Math.abs(topLean(b)));
+    mostFace = Math.max(mostFace, faceLean(b));
+  }
+  return { b, x, most, mostFace };
+}
+/** The top's lean after a second's steady drag, averaged over its last 1/60 s, so a 60 Hz drag's in-frame ripple doesn't count. */
+function steadyLean(b: TowerBend, x: number, speed: number, hz: number) {
+  const r = sweep(b, x, speed, 1 - 1 / 60, hz);
+  let sum = 0;
+  ({ b, x } = r);
+  for (let i = 0; i < 4; i++) { if (i % (240 / hz) === 0) x += speed * (240 / hz) * DT; b = bendStep(b, x); sum += topLean(b); }
+  return sum / 4;
 }
 /** After the tray stops: the last moment the top was not straight, and how far it swung back past straight. */
 function stop(b: TowerBend, x: number, seconds = 2) {
@@ -42,7 +62,24 @@ function stop(b: TowerBend, x: number, seconds = 2) {
 }
 
 describe('the bend', () => {
-  it('while the tray moves at 1 H/s, a tower of n fruit leans about min(0.01 × n, 0.05) H behind it', () => {
+  it('at 60, 120 and 240 Hz input, a drag at 0.5, 1 and 2 H/s leans the same: min(0.01 × n, 0.05) H at 1 H/s, half at 0.5', () => {
+    for (const hz of RATES) for (const speed of [0.5, 1, 2]) for (const n of [1, 2, 3, 5, 6, 12, 50, 120]) {
+      const want = Math.min(LEAN_PER_FRUIT * n, LEAN_CAP) * Math.min(speed, 1), label = `${hz} Hz, ${speed} H/s, n ${n}`;
+      // Behind: the tray moves right, so the top leans left.
+      const lean = steadyLean(tower(n, -2), -2, speed, hz);
+      expect(lean, label).toBeLessThan(0);
+      expect(Math.abs(Math.abs(lean) - want), label).toBeLessThanOrEqual(0.0015);
+      // And never past the 0.05 H cap, nor 0.02 H for the fruit beside the face, on the way.
+      const way = sweep(tower(n, -2), -2, speed, 1, hz);
+      expect(way.most, label).toBeLessThanOrEqual(LEAN_CAP + 1e-9);
+      expect(way.mostFace, label).toBeLessThanOrEqual(0.02 + 1e-12);
+      // Across the tray's range, -0.12 to 0.12 H, a 1 H/s drag reaches at least 90% of it at every rate.
+      if (speed === 1) expect(Math.abs(topLean(sweep(tower(n, -0.12), -0.12, 1, 0.24, hz).b)), label).toBeGreaterThan(0.9 * want);
+      // Planted fault, input rate: clipping the spring's pull leans a 60 Hz drag a quarter as far, and this fails.
+    }
+  });
+
+  it('at 240 Hz, a tower of n fruit leans min(0.01 × n, 0.05) H behind a 1 H/s drag, whatever its height', () => {
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 12, 30, 60, 119, 120]) {
       const want = Math.min(LEAN_PER_FRUIT * n, LEAN_CAP);
       // Behind: the tray moves right, so the top leans left.
@@ -58,14 +95,14 @@ describe('the bend', () => {
     }
   });
 
-  it('straightens within about 0.6 s of the tray stopping, with a small wobble', () => {
-    for (const n of [1, 2, 3, 5, 8, 30, 120]) {
-      const moved = sweep(tower(n, -0.5), -0.5, 1, 1), { b, last, back } = stop(moved.b, moved.x);
-      expect(last, `n ${n}`).toBeLessThanOrEqual(STRAIGHT_BY);
-      expect(back, `n ${n}`).toBeGreaterThan(0);
-      expect(back, `n ${n}`).toBeLessThan(0.1 * LEAN_CAP);
+  it('straightens within about 0.6 s of the tray stopping, with a small wobble, at every input rate and speed', () => {
+    for (const hz of RATES) for (const speed of [0.5, 1, 2]) for (const n of [1, 2, 3, 5, 8, 30, 120]) {
+      const label = `${hz} Hz, ${speed} H/s, n ${n}`, moved = sweep(tower(n, -2), -2, speed, 1, hz), { b, last, back } = stop(moved.b, moved.x);
+      expect(last, label).toBeLessThanOrEqual(STRAIGHT_BY);
+      expect(back, label).toBeGreaterThan(0);
+      expect(back, label).toBeLessThan(0.1 * LEAN_CAP);
       // Then it stands exactly straight: every piece at the tray's middle.
-      expect(pieceOffsets(b, 0).every(x => x === 0), `n ${n}`).toBe(true);
+      expect(pieceOffsets(b, 0, moved.x).every(x => x === 0), label).toBe(true);
       // Planted fault, damping: a damping ratio of 0.2 still swings past 0.001 H after 0.6 s, and this fails.
     }
   });
@@ -73,13 +110,16 @@ describe('the bend', () => {
   it('the top\'s lean never passes 0.05 H however the tray moves, and the fruit beside the face lean at most 0.02 H', () => {
     let seed = 7, mostTop = 0, mostFace = 0;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (const n of [1, 2, 3, 5, 6, 10, 40, 120]) {
+    for (const hz of RATES) for (const n of [1, 2, 3, 5, 6, 10, 40, 120]) {
       let b = tower(n), x = 0, speed = 0;
-      for (let i = 0; i < 240 * 40; i++) {
+      const every = 240 / hz;
+      for (let i = 0; i < 240 * 20; i++) {
         // Drags of up to 3 H/s turning back at the range's ends, stops, and jumps (a finger put down far away), changing every 1/8 s.
         if (i % 30 === 0) { const r = random(); speed = r < 0.2 ? 0 : (random() * 2 - 1) * 3; if (r > 0.9) x = (random() * 2 - 1) * 0.12; }
-        if (Math.abs(x + speed * DT) > 0.12) speed = -speed;
-        x += speed * DT;
+        if (i % every === 0) {
+          if (Math.abs(x + speed * every * DT) > 0.12) speed = -speed;
+          x += speed * every * DT;
+        }
         b = bendStep(b, x);
         mostTop = Math.max(mostTop, Math.abs(topLean(b)));
         mostFace = Math.max(mostFace, faceLean(b));
@@ -88,7 +128,24 @@ describe('the bend', () => {
     expect(mostTop).toBeLessThanOrEqual(LEAN_CAP + 1e-12);
     expect(mostTop).toBeGreaterThan(0.045);
     expect(mostFace).toBeLessThanOrEqual(0.02 + 1e-12);
-    // Planted fault, cap: without the per-fruit hold, a ten-fruit tower dragged at 3 H/s leans past 0.05 H, and this fails.
+    // Planted fault, cap: without the hold on the top, a ten-fruit tower dragged at 3 H/s leans past 0.05 H, and this fails.
+  });
+
+  it('a new fruit on a leaning tower changes the top\'s lean smoothly, never in a jump', () => {
+    for (const hz of RATES) {
+      // Five fruit leaning their most behind a 2 H/s drag; the sixth and seventh are caught mid-drag.
+      let { b, x } = sweep(tower(5, -2), -2, 2, 1, hz);
+      for (const k of [6, 7]) {
+        let before = topLean(b);
+        b = catchPiece(b, x, 0);
+        for (let i = 0; i < 24; i++) {
+          ({ b, x } = sweep(b, x, 2, 1 / 240, i % (240 / hz) ? 240 : hz));
+          expect(Math.abs(topLean(b) - before), `${hz} Hz, fruit ${k}`).toBeLessThan(0.002);
+          before = topLean(b);
+        }
+      }
+    }
+    // Planted fault: holding each fruit to 0.05 ÷ n H snaps the top 0.008 H in one tick as the sixth lands, and this fails.
   });
 
   it('is computed by the engine, tick by tick, from the tray\'s motion, and the catch meets the bent top', () => {
@@ -116,7 +173,7 @@ describe('the bend', () => {
       const f = r.fruit[0], dir = f.x >= 0 ? 1 : -1, tray = f.x - dir * (gap - 0.03);
       const set: OrderState = { ...r, tray: { x: tray, finger: null, glide: false }, bend: { ...r.bend, base: tray, lean: [-0.01 * dir, -0.01 * dir, -0.01 * dir], sway: [0, 0, 0] } };
       expect(validateOrder(set)).toBe(true);
-      expect(set.tray.x + topOffset(set.bend, set.tick)).toBeCloseTo(f.x - dir * gap, 9);
+      expect(set.tray.x + topOffset(set.bend, set.tick, set.tray.x)).toBeCloseTo(f.x - dir * gap, 9);
       return orderStep(set, { type: 'tick' }, DT).outcomes[f.n];
     };
     expect(atTop(0.079)).toBe(1);
@@ -131,28 +188,63 @@ describe('settling', () => {
     const { state } = play('w1-1', 9, (f, s) => (s.height ? -0.07 * Math.sign(f.x || 1) : 0));
     expect(state.missed).toBe(0);
     expect(state.height).toBeGreaterThan(30);
-    expect(state.bend.settle!.x).toBeCloseTo(0.07 * Math.sign(state.bend.settle!.x), 6);
+    expect(Math.abs(state.bend.settle!.x - state.tray.x)).toBeCloseTo(0.07, 6);
     // The tray stood still under the last fruit: every kept piece below it stands on the tray's middle, and the last
     // fruit, caught as the round ended, has only its settle's slide left, which is gone 0.17 s later.
-    const offsets = pieceOffsets(state.bend, state.tick);
+    const offsets = pieceOffsets(state.bend, state.tick, state.tray.x);
     expect(offsets.slice(0, -1)).toEqual(offsets.slice(0, -1).map(() => 0));
     expect(Math.abs(offsets.at(-1)!)).toBeCloseTo(0.07, 6);
-    expect(topOffset(state.bend, state.tick + Math.floor(SETTLE * 240))).toBe(0);
+    expect(topOffset(state.bend, state.tick + Math.floor(SETTLE * 240), state.tray.x)).toBe(0);
     // Planted fault: keeping each fruit where it landed leaves the top 0.07 H off (or n × 0.07 H, stacked), and this fails.
   });
 
-  it('slides over 0.17 s, with a bounce of at most 0.01 H that is over by then', () => {
-    const b = catchPiece(tower(3), 0.08, 1000);
+  it('settles over 0.17 s, with a bounce of at most 0.01 H that is over by then', () => {
+    expect(SETTLE_SECONDS).toBe(SETTLE);
+    // A fruit caught 0.08 H right of a still, straight tower on a tray at the middle.
+    const b = catchPiece(tower(3), 0.08, 1000), end = 1000 + Math.floor(SETTLE * 240), half = 1000 + Math.floor((SETTLE * 240) / 2);
     let most = 0;
-    for (let t = 1000; t <= 1000 + SETTLE * 240; t++) most = Math.max(most, settleBounce(b, t));
-    expect(settleSlide(b.settle, 1000)).toBeCloseTo(0.08, 12);
-    expect(settleSlide(b.settle, 1000 + Math.floor(SETTLE * 240))).toBe(0);
-    expect(settleBounce(b, 1000 + Math.floor(SETTLE * 240))).toBe(0);
+    for (let t = 1000; t <= end; t++) most = Math.max(most, settleBounce(b, t));
+    expect(topOffset(b, 1000, 0)).toBeCloseTo(0.08, 12);
+    // Halfway through it is halfway there, at the bounce's height; just before the end it is still on its way.
+    expect(topOffset(b, half, 0)).toBeCloseTo(0.04, 3);
+    expect(settleBounce(b, half)).toBeCloseTo(BOUNCE, 4);
+    expect(topOffset(b, end - 1, 0)).toBeGreaterThan(0);
+    expect(topOffset(b, end, 0)).toBe(0);
+    expect(settleBounce(b, end)).toBe(0);
     expect(most).toBeLessThanOrEqual(BOUNCE);
-    expect(most).toBeGreaterThan(0.009);
-    // The slide only ever moves toward the middle.
-    for (let t = 1001; t <= 1041; t++) expect(settleSlide(b.settle, t)).toBeLessThanOrEqual(settleSlide(b.settle, t - 1));
-    // Planted faults: a 0.02 H bounce, or a 0.3 s settle, fails here.
+    // It only ever moves toward the middle.
+    for (let t = 1001; t <= end; t++) expect(topOffset(b, t, 0)).toBeLessThanOrEqual(topOffset(b, t - 1, 0));
+    // Planted faults: a 0.02 H bounce, a 0.3 s settle, or a 0.01 s one, fails here.
+  });
+
+  it('no fruit ever leaves the play envelope, a settling one included, after an edge catch and a fast drag', () => {
+    const edge = (x: number) => Math.abs(x) + HALF_FRUIT;
+    let worst = 0;
+    for (const hz of RATES) for (const seed of [1, 2, 3, 7, 11]) for (const catchNo of [0, 1, 2, 3]) {
+      // Catch fruit number `catchNo` at its zone's edge, from the middle's side, then drag the tray to the range's end on the fruit's side.
+      let s = orderStep(createOrder(orderLevel('w1-1')!, seed, false), { type: 'down', id: 1, x: 0 }, 0), frame = 0;
+      const every = 240 / hz;
+      while (s.height <= catchNo) {
+        const f = lowest(s);
+        if (f) {
+          const dir = Math.sign(f.x || 1), top = s.height ? topOffset(s.bend, s.tick, s.tray.x) : 0;
+          s = orderStep(s, { type: 'move', id: 1, x: Math.max(-0.12, Math.min(0.12, s.height === catchNo ? f.x - dir * ((s.height ? TOWER_ZONE : EMPTY_ZONE) - 0.001) - top : f.x)) }, 0);
+        }
+        s = orderStep(s, { type: 'tick' }, DT);
+      }
+      expect(s.missed, `seed ${seed}`).toBe(0);
+      const dir = Math.sign(s.bend.settle!.x || 1);
+      for (let i = 0; i < 120; i++) {
+        if (i % every === 0) s = orderStep(s, { type: 'move', id: 1, x: Math.max(-0.12, Math.min(0.12, s.tray.x + dir * 6 * every * DT)) }, 0);
+        s = orderStep(s, { type: 'tick' }, DT);
+        frame++;
+        const tower = pieceOffsets(s.bend, s.tick, s.tray.x).map(x => edge(s.tray.x + x)), falling = s.fruit.map(f => edge(f.x));
+        worst = Math.max(worst, ...tower, ...falling, Math.abs(s.tray.x) + 0.18 / 2);
+      }
+      expect(frame).toBe(120);
+    }
+    expect(worst).toBeLessThanOrEqual(ENVELOPE / 2 + 1e-12);
+    // Planted fault: carrying the settle's offset with the tray puts the settling fruit's edge 0.28 H out, and this fails.
   });
 });
 
@@ -270,11 +362,13 @@ describe('a very tall tower', () => {
   it('keeps its top 120 fruit as pieces, and below them only kinds and ribbons up to 2,000 fruit, then counts', () => {
     expect([KEPT_PIECES, MOST_TOWER]).toEqual([PIECES, KINDS]);
     // A tower past 120, leaning: the lowest kept piece joins the straight column, and no fruit moves.
-    let b = sweep(tower(PIECES, -0.5), -0.5, 1, 0.3).b;
-    const before = pieceOffsets(b, 0);
-    b = catchPiece(b, 0, 0);
+    const swept = sweep(tower(PIECES, -0.5), -0.5, 1, 0.3), tray = swept.x;
+    let b = swept.b;
+    const before = pieceOffsets(b, 0, tray);
+    // The new fruit lands right on the old top.
+    b = catchPiece(b, tray + before.at(-1)!, 0);
     expect(b.lean).toHaveLength(PIECES);
-    const after = pieceOffsets(b, 0);
+    const after = pieceOffsets(b, 0, tray);
     // The new top stands where the old top stood; every other kept fruit is where it was.
     [...before.slice(1), before.at(-1)!].forEach((x, i) => expect(after[i]).toBeCloseTo(x, 12));
     // In a real Free Play round, every state on the way past 120 validates, and the pieces stay 120.
@@ -310,5 +404,10 @@ describe('a very tall tower', () => {
       { ...mid, bend: undefined },
     ];
     for (const v of bad) expect(validateOrder(v)).toBe(false);
+    // Before the camera has ever climbed (7 fruit or fewer), no ease can have started.
+    expect(validCamera({ from: 0, at: 0 }, 3, 100)).toBe(false);
+    expect(validCamera({ from: 0, at: -1 }, 3, 100)).toBe(true);
+    expect(validCamera({ from: 0, at: 90 }, 8, 100)).toBe(true);
+    // Planted fault: without the guard, an ease at tick 0 with three fruit caught validates, and this fails.
   });
 });

@@ -10,6 +10,7 @@
  * camera, `cameraBottom`.
  */
 import { CAMERA_HOLD, STEP_HEIGHT, ticks } from './tuning';
+import { keys, real, record } from './valid';
 
 /** The catch line after this many catches: the empty tray's top is 0, and each catch raises it one step. */
 export const catchLine = (caught: number) => caught * STEP_HEIGHT;
@@ -48,9 +49,9 @@ export function followCamera(c: CameraEase, before: number, after: number, tick:
 
 /** Refuses an ease no round reaches, `caught` fruit caught on tick `tick`. */
 export function validCamera(v: unknown, caught: number, tick: number): v is CameraEase {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
-  const c = v as Record<string, unknown>;
-  if (Object.keys(c).length !== 2 || typeof c.from !== 'number' || !Number.isFinite(c.from) || typeof c.at !== 'number' || !Number.isInteger(c.at)) return false;
+  if (!record(v) || !keys(v, ['from', 'at']) || !real(v.from) || !Number.isInteger(v.at)) return false;
+  const c = v as CameraEase;
   if (c.at === -1) return c.from === 0 && followBottom(caught) === 0;
-  return c.at >= 0 && c.at <= tick && c.from >= 0 && c.from <= followBottom(caught) + 1e-9;
+  // An ease starts only once the follow target has risen.
+  return followBottom(caught) > 0 && c.at >= 0 && c.at <= tick && c.from >= 0 && c.from <= followBottom(caught) + 1e-9;
 }

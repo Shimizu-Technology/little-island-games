@@ -14,6 +14,7 @@ import { createOrder, orderReduce, orderResult, orderStep, type OrderInput, type
 import { roundRules, type FruitKind, type OrderLevel } from '../order/levels';
 import { bottomAt } from '../order/plan';
 import { pieceOffsets, settleBounce } from '../order/tower';
+import { ENVELOPE_WIDTH } from '../three/view';
 import { FALL_SPEED, FRUIT_SIZE, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import { touchInput, type OrderField, type TouchKind } from './touch';
 
@@ -28,7 +29,7 @@ export const FRUIT_NAMES: Record<FruitKind, string> = {
 const CARD_ROOM = 78;
 const SAND_SHARE = 0.1;
 /** The play envelope is 0.52 H wide; a narrow board scales down to keep it whole. */
-const ENVELOPE = 0.52;
+const ENVELOPE = ENVELOPE_WIDTH;
 
 /** The stand-in board's framing: the playfield's height, where its top and the tray's line sit, and its middle. */
 export function orderBoardFrame(width: number, height: number, top = 0) {
@@ -91,7 +92,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const rules = roundRules(s.level), cam = cameraBottom(s.camera, s.height, s.tick), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
   const fruit = FRUIT_SIZE * frame.h, need = rules.orderLength;
   // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit bounces as it settles.
-  const bent = pieceOffsets(s.bend, s.tick), straight = s.height - bent.length, bounce = settleBounce(s.bend, s.tick);
+  const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = settleBounce(s.bend, s.tick);
   const towerX = (i: number) => s.tray.x + (i >= straight ? bent[i - straight] : 0);
   const below = s.height - s.tower.length, shownTower = s.tower.map((kind, k) => ({ kind, i: below + k, y: (below + k + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 + (below + k === s.height - 1 ? bounce : 0) })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
   const ended = s.phase !== 'play';
