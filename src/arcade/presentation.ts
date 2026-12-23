@@ -1,4 +1,4 @@
-import { arcadeIds, type ArcadeId, type ArcadeLevel } from "./types";
+import { arcadeIds, worldRank, type ArcadeGame, type ArcadeId, type ArcadeLevel, type ArcadeWorld } from "./types";
 import { arcadeGames } from "./registry";
 import { gameProgress, levelOpen, outfitNames, stickerIds, type ArcadeLearner, type ArcadeSave, type OutfitId } from "./progress";
 import { KITES } from "./games/lagoon-run/kites";
@@ -16,6 +16,23 @@ export const stickerSections = (person: ArcadeLearner) => [
   { name: "Collected · latest first", stickers: [...person.stickers].reverse() },
   { name: "Still to find", stickers: stickerIds.filter(id => !person.stickers.includes(id)) },
 ].filter(section => section.stickers.length);
+/**
+ * The worlds a game shows: those with at least one level in its own level list, in the game's order. Today's games
+ * list every level, so they show all seven worlds; a game that ships World 1 first shows World 1 alone.
+ */
+export const shownWorlds = (game: Pick<ArcadeGame, "worlds">, levels: readonly Pick<ArcadeLevel, "world">[]): ArcadeGame["worlds"] =>
+  game.worlds.filter(world => levels.some(level => level.world === world.id));
+/**
+ * The level after this one in a game's own level list, or nothing after its last level. A level missing from the
+ * list has no next level, never the list's first. For today's games, which list all 56 levels in order, this is the
+ * next id in `allLevelIds` (tests/arcade-next-level.test.ts).
+ */
+export function nextLevelId(levels: readonly Pick<ArcadeLevel, "id">[], id: ArcadeLevel["id"]): ArcadeLevel["id"] | undefined {
+  const index = levels.findIndex(level => level.id === id);
+  return index >= 0 ? levels[index + 1]?.id : undefined;
+}
+/** A world's label on the map, numbered by the world's own number (`w3` is World 3), whichever worlds are shown. */
+export const worldNumber = (world: ArcadeWorld) => worldRank(world.id) + 1;
 export const currentLevel = (person: ArcadeLearner, game: ArcadeId, levels: readonly ArcadeLevel[]) => levels.find(l => levelOpen(gameProgress(person, game), l.id) && !gameProgress(person, game).stars[l.id]);
 
 export function nextStarGoal(goals: readonly [string, string, string], earned: number): string {
