@@ -5,7 +5,7 @@ import { emptyCove } from './covePeople';
 import { engines as learningEngines } from "../learn/engines";
 import { games } from "../games";
 import { catalog as boardCatalog } from "../board";
-import { parseSave, type Save } from './validation';
+import { parseSave, withinKeptLimit, type Save } from './validation';
 import { familyLearners, type Learners } from '../learn/learners';
 import { backfillSchool, validSchool, validSchoolTogether, type SchoolProgress, type SchoolTogetherProgress } from '../learn/schoolProgress';
 import { finished } from '../learn/session';
@@ -14,7 +14,7 @@ import { validSkills } from '../learn/skills';
 import { validWordRecords } from './wordRecords';
 import { validActivityRecords } from './activities';
 import type { LearnId, SkillProgress } from '../learn/types';
-import { arcadeIds } from '../arcade/types';
+import { keptArcadeId, playableArcade } from '../arcade/types';
 
 /** Top-level game fields are the active learner's view. Only these canonical slots are encoded. */
 export type ProfileProgress = Pick<Save, 'sessions' | 'recent' | 'learn' | 'board' | 'activities' | 'recentLearn' | 'recentBoard' | 'recentActivity' | 'favoriteGames' | 'coached' | 'wordRecords' | 'raceRecords' | 'numberRecords'> & { challenge?: ChallengeProgress; recentArcade?: import('../arcade').ArcadeId | null; school?: SchoolProgress; schoolTogether?: SchoolTogetherProgress };
@@ -117,7 +117,7 @@ export function migrateProfiles(save: Save): Save {
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
 /** Reuse every real engine validator through a legacy envelope, without recursive profile data. */
 function validProgress(v: unknown, learning: Learners, owner?: string, challenge = false): v is ProfileProgress {
-  if (!object(v) || Object.keys(v).some(k => ![...fields,'recentArcade'].includes(k as typeof fields[number])) || !Object.hasOwn(v,'sessions') || !Object.hasOwn(v,'recent') || (v.school !== undefined && !validSchool(v.school)) || (v.recentArcade !== undefined && v.recentArcade !== null && !arcadeIds.includes(v.recentArcade as import('../arcade').ArcadeId))) return false;
+  if (!object(v) || Object.keys(v).some(k => ![...fields,'recentArcade'].includes(k as typeof fields[number])) || !Object.hasOwn(v,'sessions') || !Object.hasOwn(v,'recent') || (v.school !== undefined && !validSchool(v.school)) || (v.recentArcade !== undefined && v.recentArcade !== null && !playableArcade(v.recentArcade) && !keptArcadeId(v.recentArcade))) return false;
   if (v.numberRecords !== undefined && (!challenge || !validNumberRecords(v.numberRecords))) return false;
   if (v.schoolTogether !== undefined && (!challenge || !validSchoolTogether(v.schoolTogether))) return false;
   if (challenge ? !owner || !validChallengeProgress(v.challenge, owner) : v.challenge !== undefined) return false;
@@ -197,6 +197,8 @@ export function assignEarlier(save: Save, key: string, owner: string | null): Sa
     // First-time coaching always starts fresh; history is not evidence that this child saw it.
     for (const field of ['recent','recentLearn','recentBoard','recentActivity','recentArcade'] as const) if (target[field] == null && prefs[field] != null) Object.assign(target,{[field]:prefs[field]});
     delete u.preferences;
+    // Merged, the learner may name more kept games than this build keeps: then nothing moves, so nothing is dropped.
+    if (!withinKeptLimit(JSON.parse(encodeSave(projectProfile(next))) as Record<string, unknown>)) return save;
   }
   return projectProfile(migrateNumberRecords(next));
 }
