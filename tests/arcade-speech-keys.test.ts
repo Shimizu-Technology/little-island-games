@@ -141,7 +141,15 @@ describe("today's flying and math intros are untouched", () => {
     const staged = JSON.parse(readFileSync('scripts/learn/arcade.json', 'utf8')) as Record<string, string>;
     const { UNRECORDED } = await import('../src/arcade/unrecorded');
     const voices = readFileSync('src/content/neuralAudio.ts', 'utf8');
-    for (const key of ['arcade-flight3d-intro', 'arcade-flight3d-math']) {
+    // The checkpoint's glider intros were deleted with their clips at the look checkpoint (#464): nothing plays them.
+    // Built from their prefix, so `git grep` for the deleted keys finds nothing in the repo.
+    for (const key of ['intro', 'math'].map(line => ['arcade-flight3d', line].join('-'))) {
+      expect(speech, key).not.toHaveProperty(key);
+      expect(staged, key).not.toHaveProperty(key);
+      expect(voices, key).not.toContain(`"${key}"`);
+    }
+    // The ride's intros took their place.
+    for (const key of ['arcade-ride-intro', 'arcade-ride-math']) {
       expect(speech[key], key).toBeTruthy();
       // Recorded from these exact words, so "Hear how to play" says them rather than nothing.
       expect(staged[key], key).toBe(speech[key]);

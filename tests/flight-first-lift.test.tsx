@@ -287,9 +287,9 @@ describe("the intro each place speaks (issue #196: the screen passes the level t
     return { teach: spoken.slice(0, taught), hear: spoken.slice(taught, heard), start: spoken.slice(heard) };
   };
 
-  it("a Sunset Forest round, with its world switched on, asks for the new intro at the sheet, Hear how to play and the start", async () => {
+  it("a Sunset Forest round, with its world switched on and riding Tavi, asks for the ride's intro at the sheet, Hear how to play and the start", async () => {
     const said = await walk("w1-1", true);
-    expect(said).toEqual({ teach: ["arcade-flight3d-intro"], hear: ["arcade-flight3d-intro"], start: ["arcade-flight3d-intro"] });
+    expect(said).toEqual({ teach: ["arcade-ride-intro"], hear: ["arcade-ride-intro"], start: ["arcade-ride-intro"] });
   });
 
   it("a round in a world still in 2D (W2 at the checkpoint) asks for today's intro at all three", async () => {

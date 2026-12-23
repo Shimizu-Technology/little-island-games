@@ -1,6 +1,6 @@
 /**
  * Amendment 2 (#461): the child's Islander rides Tavi, on the scene seam, without a screen. Fruit Bat's
- * `RIDE_LOOK` switch is held on for this file (Sunset Forest, Endless and Number Canopy) (it ships off; tests/flight-ride-off.test.ts pins today's glider).
+ * `RIDE_LOOK` switch is held on for this file (Sunset Forest, Endless and Number Canopy) (it ships on for Sunset Forest and Endless since #464; tests/flight-ride-off.test.ts empties it to pin the glider).
  *
  * Measured from the drawn geometry projected to the screen through the scene's own camera, filled into a
  * grid of quarter-pixel cells (tests/helpers/ride.ts), over whole bot flights: W1-1 from its first hover to

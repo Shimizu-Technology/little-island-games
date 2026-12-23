@@ -7,7 +7,7 @@
  * changes nothing in the rules, and the forest with him, the effects and the heaviest Islander stays
  * inside the drawing limits.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { Box3, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
 import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook } from '../src/islander/look';
 import { createMaterials } from '../src/arcade/kit3d/paint';
@@ -38,6 +38,13 @@ import {
   type TaviBox, type TaviPlace,
 } from '../src/arcade/games/fruit-bat-flight/three/tavi';
 import { wantsTap } from './helpers/flight';
+import { restoreRideSwitch } from './helpers/ride-switch';
+
+// The glider era's Tavi, flying alongside: the ride's switch is emptied for this file (tests/helpers/ride-switch.ts;
+// it ships on since #464, and tests/flight-ride.test.ts holds the ride itself).
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal =>
+  (await import('./helpers/ride-switch')).emptyRideSwitch(await importOriginal()));
+afterAll(restoreRideSwitch);
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 

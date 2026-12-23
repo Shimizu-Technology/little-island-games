@@ -1,8 +1,9 @@
 /**
- * Amendment 2 (#461) ships switched off: with `RIDE_LOOK` off, every stage draws today's Islander under the
- * woven glider with Tavi alongside, exactly as before the ride existed (tests/flight-ride.test.ts holds it on).
+ * Amendment 2 (#461), the switch-off proof: with `RIDE_LOOK` emptied (tests/helpers/ride-switch.ts), every stage draws
+ * today's Islander under the woven glider with Tavi alongside, exactly as before the ride existed. The app ships it on
+ * since the look checkpoint (#464; pinned in tests/flight-ride-switch.test.ts); tests/flight-ride.test.ts holds it on.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { Mesh } from 'three';
 import { defaultLook } from '../src/islander/look';
 import { createMaterials } from '../src/arcade/kit3d/paint';
@@ -15,7 +16,11 @@ import { flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders
 import { createRingsSlot } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import { createTaviSlot } from '../src/arcade/games/fruit-bat-flight/three/tavi';
 import { wantsTap } from './helpers/flight';
+import { restoreRideSwitch } from './helpers/ride-switch';
 
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal =>
+  (await import('./helpers/ride-switch')).emptyRideSwitch(await importOriginal()));
+afterAll(restoreRideSwitch);
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 const FRAME = 1 / 60;
@@ -32,7 +37,7 @@ function drawn(root: import('three').Object3D) {
   return out;
 }
 
-describe('the ride ships switched off', () => {
+describe('the ride switched off', () => {
   it('is off in every mode', () => expect(RIDE_LOOK.size).toBe(0));
 
   it('builds the glider for a level, for Endless and for Number Canopy', () => {
