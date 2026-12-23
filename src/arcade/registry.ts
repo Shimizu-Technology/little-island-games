@@ -1,6 +1,7 @@
 import { playableArcade, type ArcadeGame, type ArcadeId, type ArcadeWorld } from "./types";
 import { withFlightWholeGame } from "./games/fruit-bat-flight/play/whole";
 import { BEACH_3D } from "./games/beach-ball/play/choose";
+import { tallOrderGame } from "./games/tall-order/play/game";
 export const reefWorlds: readonly ArcadeWorld[] = [
   { id: "w1", name: "Little Lagoon", detail: "Make room for the first little fish.", stars: 0 },
   { id: "w2", name: "Coral Gardens", detail: "Turn corners. Open new channels.", stars: 12 },
@@ -97,6 +98,8 @@ export const allArcadeGames: readonly ArcadeGame<ArcadeId>[] = [
   { id: "reef-builder", name: "Reef Builder", tagline: "A little coral. A whole ocean of possibilities.", color: "#246858", surface: "#DAEEE7", subject: "math", twoPlayer: false, worlds: reefWorlds, hero: "Pip the reef fish" },
   { id: "canoe-cargo", name: "Canoe Cargo", tagline: "Pack the hold. Catch the tide!", color: "#315D73", surface: "#D6E5DF", subject: "math", twoPlayer: false, worlds: cargoWorlds, hero: "Poko the cargo captain" },
   { id: "shell-song", name: "Shell Song", tagline: "Listen to the lagoon. Play its song back.", color: "#53568B", surface: "#E9E6F5", subject: "reading", twoPlayer: false, worlds: songWorlds, hero: "Mina the singing shell" },
+  // Switched off in arcadeOffIds: listed nowhere until the switch turns it on.
+  tallOrderGame,
 ];
 /** The shelf list: playable games only, so a switched-off game lists, routes and counts nowhere. */
 export const arcadeGames: readonly ArcadeGame[] = allArcadeGames.filter((g): g is ArcadeGame => playableArcade(g.id));

@@ -47,6 +47,7 @@ import { SongBoard } from "./games/shell-song/View";
 import { voyageSkill } from "./games/canoe-cargo/cargo/pace";
 import { CargoScene } from "./games/canoe-cargo/play/Backdrop";
 import { cargoPlay } from "./games/canoe-cargo/play/entry";
+import { orderPlay } from "./games/tall-order/play/entry";
 
 /** A round's result as its board fixed it when play ended: what `onResult` will report, and the save the screen makes. */
 export type ArcadeFixedResult = { result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null };
@@ -386,4 +387,6 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     // A level the 3D switch plays draws the 3D board; every other level, as every level today, draws today's 2D board.
     Board: p => beach3DBoard(p) ?? <BeachBoard initial={createBeach(p.level === "endless" ? p.level : beachLevel(p.level.id), p.seed, p.helper, p.family.mode, p.family.strength)} {...p} names={p.family.names} onResult={(result, winner) => p.onResult(result, undefined, winner)}/>,
   },
+  // Switched off in arcadeOffIds; its own entry is play/entry.tsx.
+  "tall-order": orderPlay,
 };
