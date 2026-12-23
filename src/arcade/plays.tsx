@@ -45,6 +45,7 @@ import { voyageSkill } from "./games/canoe-cargo/cargo/pace";
 import { CargoScene } from "./games/canoe-cargo/play/Backdrop";
 import { cargoPlay } from "./games/canoe-cargo/play/entry";
 import { splashPlay } from "./games/fruit-splash/play/entry";
+import { orderPlay } from "./games/tall-order/play/entry";
 
 /** A round's result as its board fixed it when play ended: what `onResult` will report, and the save the screen makes. */
 export type ArcadeFixedResult = { result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null };
@@ -386,4 +387,6 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
   },
   // Switched off in arcadeOffIds; its own entry is play/entry.tsx.
   "fruit-splash": splashPlay(),
+  // Switched off in arcadeOffIds; its own entry is play/entry.tsx.
+  "tall-order": orderPlay,
 };
