@@ -21,7 +21,7 @@ import { ballAt } from '../src/arcade/games/beach-ball/play/shape';
 import { courtOf } from '../src/arcade/games/beach-ball/play/state';
 import { BALL_R, BeachWorld, PADDLE_DESIGN_IDS, type BeachEffectKind } from '../src/arcade/games/beach-ball/three';
 import { BEACH_DEVICES } from './helpers/beach-devices';
-import { ALL_3D, childAt, midRally, MODES, ROUNDS, type BeachRound } from './helpers/beach-rounds';
+import { childAt, midRally, MODES, ROUNDS, type BeachRound } from './helpers/beach-rounds';
 import { topTones } from './helpers/beach-tones';
 import { contrast, laid, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
 
@@ -44,7 +44,7 @@ const PHONE = BEACH_DEVICES[1];
 const SKIES: readonly Atmosphere[] = timesOfDay.flatMap(timeOfDay => weatherKinds.map(weather => ({ timeOfDay, weather })));
 type Design = (typeof PADDLE_DESIGN_IDS)[number];
 const sceneOf = (round: BeachRound, s: BeachPlayState, fx: EffectsFrame, clock: number, reducedMotion: boolean, extra: { atmosphere?: Atmosphere; design?: Design } = {}) =>
-  beachScene(s, { width: PHONE.w, height: PHONE.h, insets: { top: PHONE.top, bottom: PHONE.bottom }, clock, reducedMotion, design: 'island', scenery: beachScenery(round.level, ALL_3D), fx, ...extra });
+  beachScene(s, { width: PHONE.w, height: PHONE.h, insets: { top: PHONE.top, bottom: PHONE.bottom }, clock, reducedMotion, design: 'island', scenery: beachScenery(round.level), fx, ...extra });
 const of = (f: EffectsFrame, kind: BeachEffectKind) => f.pieces.filter(p => p.kind === kind);
 
 describe('every Home sky and weather', () => {
@@ -66,7 +66,7 @@ describe('every Home sky and weather', () => {
         for (const [k, wait] of [SERVE_WAIT_TICKS, SERVE_WAIT_TICKS / 2, 1].entries()) for (const reduced of [false, true]) {
           const s = ringAtTick(wait), f = fx.frame(s, reduced);
           world.update(sceneOf(round, s, f, 1, reduced, { atmosphere }));
-          expect(world.currentLook.id).toBe(sceneryAt(beachScenery(round.level, ALL_3D), tier));
+          expect(world.currentLook.id).toBe(sceneryAt(beachScenery(round.level), tier));
           const light = lightOn(world.scene), sand = lit(world.currentLook.sky.sand, light);
           // The ring is drawn unlit, at its own alpha times the opacity this very piece was drawn with.
           const pool = world.effectPools['drop-ring'], colour = pool.mesh.geometry.getAttribute('color');

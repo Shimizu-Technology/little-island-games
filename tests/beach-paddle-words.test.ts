@@ -1,23 +1,24 @@
 /**
- * BB1.16 (issue #284): Beach Ball's goal, "Show me" and Helper words, its closet title and its hero text, in three
- * states of its 3D switch: empty, World 1 with Free Play, and all eight entries. World 1 and Free Play have their own
- * words while they play in 3D (BB1.23, issue #291, has the final ones), and with the switch empty every word is today's. Today's words are written
- * out here, never read back from the code.
+ * BB1.16 (issue #284): Beach Ball's goal, "Show me" and Helper words, its closet title and its hero text. World 1
+ * and Free Play have their own words (BB1.23, issue #291, has the final ones), written out here, never read back from
+ * the code.
  *
- * BB1.20 (issue #288): Worlds 2 to 6 have their own words while they play in 3D, also written out here, and the
- * level map's note under each. The 48 levels, their names, their point targets and the world names stay as they were.
+ * BB1.20 (issue #288): Worlds 2 to 6 have their own words, also written out here, and the level map's note under each.
+ * The 48 levels, their names, their point targets and the world names stay as they were.
  *
- * BB1.21 (issue #289): Counting Coast has its own goal, "Show me" and Helper words while "learn" plays in 3D, also
- * written out here, and still records no practice credit.
+ * BB1.21 (issue #289): Counting Coast has its own goal, "Show me" and Helper words, also written out here, and still
+ * records no practice credit.
+ *
+ * BB1.25 retired the 2D game and its switch, so every level has these words. Before then this file also checked
+ * the 2D game's words with the switch empty and at the checkpoint.
  */
 import { createHash } from "node:crypto";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { arcadePlays } from "../src/arcade/plays";
 import { closetCopy, closetTitle } from "../src/arcade/presentation";
 import { arcadeGames, beachWorlds } from "../src/arcade/registry";
-import { beachLevels } from "../src/arcade/games/beach-ball/engine";
-import { BEACH_COUNT_HELPER, BEACH_FREE_PLAY_HELPER, BEACH_GOAL, BEACH_GOAL_TOGETHER, BEACH_HELPER, BEACH_HELPER_LATER, BEACH_HELPER_TWO_BALLS, BEACH_TEACHING, BEACH_TEACHING_TOGETHER, BEACH_FREE_PLAY_TEACHING_TOGETHER, beachFreePlayHelper, beachGoal, beachHelper, beachTeaching, beachWorldNote } from "../src/arcade/games/beach-ball/play/cardWords";
-import { BEACH_3D } from "../src/arcade/games/beach-ball/play/choose";
+import { beachLevels } from "../src/arcade/games/beach-ball/play/levels";
+import { BEACH_COUNT_HELPER, BEACH_FREE_PLAY_HELPER, BEACH_GOAL, BEACH_GOAL_TOGETHER, BEACH_HELPER, BEACH_HELPER_LATER, BEACH_HELPER_TWO_BALLS, BEACH_TEACHING, BEACH_TEACHING_TOGETHER, BEACH_FREE_PLAY_TEACHING_TOGETHER, beachGoal, beachHelper, beachTeaching, beachWorldNote } from "../src/arcade/games/beach-ball/play/cardWords";
 import { allLevelIds, worldIds, type ArcadeLevel, type WorldId } from "../src/arcade/types";
 
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
@@ -35,20 +36,14 @@ vi.mock("../src/arcade/games/crab-crossing/play/PauseExtra", () => ({ CrossingPa
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: function Scene() { return null; } }));
-vi.mock("../src/arcade/action/Teaching", () => ({ Demo: function Demo() { return null; }, actionInstruction: (palm: boolean, learning: boolean, together?: boolean) => `goal ${palm} ${learning} ${together}` }));
-vi.mock("../src/arcade/action/Playfield", () => ({ BeachBoard: function BeachBoard() { return null; } }));
 
 type Mode = WorldId | "endless";
-const ALL: readonly Mode[] = [...worldIds, "endless"];
-const STATES: readonly (readonly [string, readonly Mode[]])[] = [["empty", []], ["World 1 and Free Play", ["w1", "endless"]], ["all eight entries", ALL]];
-const served = BEACH_3D as Set<Mode>, shipped = [...served];
 const play = arcadePlays["beach-ball"];
 const beach = arcadeGames.find(g => g.id === "beach-ball")!;
 const levels: readonly (ArcadeLevel | "endless")[] = [...beachLevels, "endless"];
 const modeOf = (level: ArcadeLevel | "endless"): Mode => (level === "endless" ? level : level.world);
 
-const TODAY_SOLO = "You are ● at the bottom. Drag in your half to return the ball. Hit with the paddle’s edge to angle the ball.";
-const TODAY_TOGETHER = "Player 1 is ● at the bottom. Player 2 is ◆ at the top. Drag in your own half. First to the star goal wins!";
+/** This is Helper's line when the screen has no level yet, kept from before the 3D game. */
 const TODAY_HELPER = "A bigger paddle and a slower ball. Same stars.";
 /** Worlds 2 to 6 in 3D: the goal line alone and together, the sentence that opens "Show me", Helper's line and the map's note. */
 const LATER: Partial<Record<Mode, { goal: readonly [string, string]; twist: string; helper: string; note: string }>> = {
@@ -97,61 +92,50 @@ function helperOnScreen(level: ArcadeLevel | "endless") {
   return typeof own === "function" ? own(modeOf(level) === "learn", level) : own;
 }
 
-// Every test here starts from an empty switch and turns on only the modes it names, so each one passes on its own.
-// The shipped worlds go back once the file is done.
-beforeEach(() => served.clear());
-afterAll(() => { served.clear(); for (const m of shipped) served.add(m); });
-
-// The app ships every world, Counting Coast and Free Play on for the gate build (BB1.24), as the set read when this file loaded shows.
-it("ships with every world, Counting Coast and Free Play on for the gate build", () => expect(shipped).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]));
-
-describe.each(STATES)("with the switch holding %s", (_, modes) => {
-  beforeEach(() => { served.clear(); for (const m of modes) served.add(m); });
-
-  it("gives every level its 3D words where it holds that level, and every other level today's", () => {
+describe("every level and Free Play", () => {
+  it("gives every level its 3D words", () => {
     let own = 0;
     for (const level of levels) for (const together of [false, true]) {
       const mode = modeOf(level), where = `${level === "endless" ? level : level.id} ${together ? "together" : "alone"}`;
-      const in3D = modes.includes(mode), later = LATER[mode], count = countOf(level), seat = together ? 1 : 0;
-      if (in3D) own++;
+      const later = LATER[mode], count = countOf(level), seat = together ? 1 : 0;
+      own++;
       const plain = together ? (mode === "endless" ? BEACH_FREE_PLAY_TEACHING_TOGETHER : BEACH_TEACHING_TOGETHER) : BEACH_TEACHING, opens = count?.opens ?? later?.twist;
-      expect(play.goal!(level, together), where).toBe(!in3D ? `goal false ${mode === "learn"} ${together}` : (count ?? later)?.goal[seat] ?? (together ? BEACH_GOAL_TOGETHER : BEACH_GOAL));
-      expect(play.teachingDetail!(mode === "learn", together, level), where).toBe(!in3D ? (together ? TODAY_TOGETHER : TODAY_SOLO) : opens ? `${opens} ${plain}` : plain);
-      expect(helperOnScreen(level), where).toBe(in3D ? (level === "endless" ? BEACH_FREE_PLAY_HELPER : count ? BEACH_COUNT_HELPER : later?.helper ?? BEACH_HELPER) : level === "endless" ? "the screen's own line" : TODAY_HELPER);
+      expect(play.goal!(level, together), where).toBe((count ?? later)?.goal[seat] ?? (together ? BEACH_GOAL_TOGETHER : BEACH_GOAL));
+      expect(play.teachingDetail!(mode === "learn", together, level), where).toBe(opens ? `${opens} ${plain}` : plain);
+      expect(helperOnScreen(level), where).toBe(level === "endless" ? BEACH_FREE_PLAY_HELPER : count ? BEACH_COUNT_HELPER : later?.helper ?? BEACH_HELPER);
     }
-    // Alone and together: World 1's eight levels and Free Play, then all 56 levels and Free Play.
-    expect(own).toBe(modes.length === 0 ? 0 : modes.length === 2 ? 18 : 114);
+    // Every one of the 56 levels and Free Play is checked alone and together.
+    expect(own).toBe(114);
   });
 
-  it("puts each later world's own note under its name on the level map only while it plays in 3D", () => {
-    for (const world of worldIds) expect(play.worldNote!(world), world).toBe(modes.includes(world) ? LATER[world]?.note : undefined);
+  it("puts each later world's own note under its name on the level map", () => {
+    for (const world of worldIds) expect(play.worldNote!(world), world).toBe(LATER[world]?.note);
   });
 
   it("records no practice credit for any Counting Coast level", () => {
     for (const level of beachLevels.filter(l => l.world === "learn")) expect(play.learningSkill(level), level.id).toBeNull();
   });
 
-  it("gives today's words when the screen has no level yet", () => {
+  // Before BB1.25 the "Show me" words with no level were the 2D game's; the lesson shown then is now World 1's 3D one.
+  it("gives the 3D game's plain words, and Helper's line from before, when the screen has no level yet", () => {
     for (const learning of [false, true]) {
-      expect(play.teachingDetail!(learning, false)).toBe(TODAY_SOLO);
-      expect(play.teachingDetail!(learning, true)).toBe(TODAY_TOGETHER);
+      expect(play.teachingDetail!(learning, false)).toBe(BEACH_TEACHING);
+      expect(play.teachingDetail!(learning, true)).toBe(BEACH_TEACHING_TOGETHER);
       expect(typeof play.helperDetail === "function" ? play.helperDetail(learning) : play.helperDetail).toBe(TODAY_HELPER);
     }
   });
 
   it("titles the closet, and names Bibi's part in the registry", () => {
-    const on = modes.length > 0;
-    expect(closetTitle(beach)).toBe(on ? "Paddles" : "Dress Bibi");
-    expect(closetCopy(beach).verb).toBe(on ? "use" : "wear");
-    expect(beach.hero).toBe(on ? "Bibi, the beach-paddle opponent" : "Bibi the beach ball");
+    expect(closetTitle(beach)).toBe("Paddles");
+    expect(closetCopy(beach).verb).toBe("use");
+    expect(beach.hero).toBe("Bibi, the beach-paddle opponent");
   });
 
   it("keeps the closet's title whatever the registry calls the hero", () => {
-    const today = closetCopy(beach);
     for (const hero of ["Bibi the beach ball", "Bibi, the beach-paddle opponent", "Someone else"]) {
       const words = closetCopy({ id: "beach-ball", hero });
-      expect(words.title, hero).toBe(modes.length ? "Paddles" : "Dress Bibi");
-      expect(words.name("sunhat"), hero).toBe(modes.length ? "Sun-hat paddle" : today.name("sunhat"));
+      expect(words.title, hero).toBe("Paddles");
+      expect(words.name("sunhat"), hero).toBe("Sun-hat paddle");
     }
   });
 });
@@ -176,24 +160,20 @@ describe("the words themselves", () => {
   it("say Counting Coast's in full sentences, and keep its Helper line true to the stars", () => {
     expect(BEACH_COUNT_HELPER).toBe("A bigger paddle, a slower ball and an easier Bibi. Same counting and same stars.");
     for (const line of [BEACH_COUNT_HELPER, ...Object.values(COUNT).flatMap(c => [...c.goal, c.opens])]) expect(line).toMatch(/^[A-Z].*[.!]$/);
-    const l1 = beachLevels.find(l => l.id === "learn-1")!, only = new Set<Mode>(["learn"]);
-    expect([beachGoal(l1, false, only), beachGoal(l1, false), beachGoal(l1, false, new Set<Mode>(["w1", "endless"]))]).toEqual([COUNT.twos.goal[0], undefined, undefined]);
-    expect((beachHelper("today", only) as (learning: boolean, level?: ArcadeLevel) => string)(true, l1)).toBe(BEACH_COUNT_HELPER);
+    const l1 = beachLevels.find(l => l.id === "learn-1")!;
+    expect(beachGoal(l1, false)).toBe(COUNT.twos.goal[0]);
+    expect(beachHelper("today")(true, l1)).toBe(BEACH_COUNT_HELPER);
   });
 
-  it("follow a set handed to them, one world at a time, without reading the shipped one", () => {
+  it("are the same read straight from cardWords.ts as through the play entry", () => {
     const w1 = beachLevels.find(l => l.id === "w1-1")!, w2 = beachLevels.find(l => l.id === "w2-1")!;
-    const onlyW1 = new Set<Mode>(["w1"]), onlyFree = new Set<Mode>(["endless"]);
-    expect(beachGoal(w1, false, onlyW1)).toBe(BEACH_GOAL);
-    expect(beachGoal("endless", false, onlyW1)).toBeUndefined();
-    expect(beachTeaching("endless", true, onlyFree)).toBe(BEACH_FREE_PLAY_TEACHING_TOGETHER);
-    expect(beachTeaching(w1, true, onlyFree)).toBeUndefined();
-    expect(beachTeaching(w2, false, new Set<Mode>(["w2"]))).toBe(`${LATER.w2!.twist} ${BEACH_TEACHING}`);
-    expect(beachTeaching(w2, false, onlyW1)).toBeUndefined();
-    expect([beachWorldNote("w2", onlyW1), beachWorldNote("w2", new Set<Mode>(["w2"])), beachWorldNote("w2")]).toEqual([undefined, LATER.w2!.note, undefined]);
-    expect([beachFreePlayHelper(onlyW1), beachFreePlayHelper(onlyFree), beachFreePlayHelper()]).toEqual([undefined, true, undefined]);
-    expect(beachHelper("today")).toBe("today");
-    expect((beachHelper("today", onlyW1) as (learning: boolean, level?: ArcadeLevel) => string)(false, w2)).toBe("today");
+    expect(beachGoal(w1, false)).toBe(BEACH_GOAL);
+    expect(beachGoal("endless", true)).toBe(BEACH_GOAL_TOGETHER);
+    expect(beachTeaching("endless", true)).toBe(BEACH_FREE_PLAY_TEACHING_TOGETHER);
+    expect(beachTeaching(w1, true)).toBe(BEACH_TEACHING_TOGETHER);
+    expect(beachTeaching(w2, false)).toBe(`${LATER.w2!.twist} ${BEACH_TEACHING}`);
+    expect([beachWorldNote("w1"), beachWorldNote("w2")]).toEqual([undefined, LATER.w2!.note]);
+    expect([beachHelper("today")(false), beachHelper("today")(false, w1), beachHelper("today")(false, w2)]).toEqual(["today", BEACH_HELPER, BEACH_HELPER_LATER]);
   });
 });
 

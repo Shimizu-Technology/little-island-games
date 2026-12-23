@@ -40,8 +40,6 @@ vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMet
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
 
 // Beach Ball's 3D board loads lazily, so its module is loaded once here and every round below then draws it.
 await import('../src/arcade/games/beach-ball/play/Board');

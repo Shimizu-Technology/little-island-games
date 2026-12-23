@@ -1,0 +1,50 @@
+{
+  "gentle, Helper off": {
+    "wins": 30,
+    "timeouts": 0,
+    "scored": 181,
+    "conceded": 138,
+    "longestRally": 14,
+    "longestMatch": 87.6
+  },
+  "steady, Helper off": {
+    "wins": 1,
+    "timeouts": 0,
+    "scored": 27,
+    "conceded": 198,
+    "longestRally": 39,
+    "longestMatch": 133.3167
+  },
+  "zippy, Helper off": {
+    "wins": 0,
+    "timeouts": 0,
+    "scored": 19,
+    "conceded": 200,
+    "longestRally": 35,
+    "longestMatch": 133.3
+  },
+  "gentle, Helper on": {
+    "wins": 40,
+    "timeouts": 0,
+    "scored": 200,
+    "conceded": 50,
+    "longestRally": 15,
+    "longestMatch": 113.8
+  },
+  "steady, Helper on": {
+    "wins": 2,
+    "timeouts": 0,
+    "scored": 82,
+    "conceded": 194,
+    "longestRally": 48,
+    "longestMatch": 229.05
+  },
+  "zippy, Helper on": {
+    "wins": 0,
+    "timeouts": 0,
+    "scored": 64,
+    "conceded": 200,
+    "longestRally": 43,
+    "longestMatch": 237.25
+  }
+}

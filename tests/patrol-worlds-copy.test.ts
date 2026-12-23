@@ -24,8 +24,6 @@ vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPa
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: function Scene() { return null; } }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: function Demo() { return null; }, actionInstruction: () => 'Beach' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: function BeachBoard() { return null; } }));
 vi.mock('../src/arcade/games/palm-patrol/play/Board', () => ({ PatrolBoard: function PatrolBoard() { return null; } }));
 vi.mock('../src/arcade/games/palm-patrol/play/PauseMeter', () => ({ PalmPauseMeter: function PalmPauseMeter() { return null; } }));
 

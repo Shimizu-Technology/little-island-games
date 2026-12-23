@@ -6,8 +6,8 @@
  * Number Voyage), so tests/cargo-play.test.ts and tests/cargo-lesson-text.test.ts hold the keys it speaks.
  * Fruit Bat Flight is read with its switch emptied since p1.17 ships its checkpoint
  * (World 1 and Endless): tests/flight-lesson-switch.test.ts and tests/flight-checkpoint.test.tsx hold its 3D keys.
- * Beach Ball is read the same way since its checkpoint (BB1.19), and the gate build (BB1.24) ships every world,
- * Counting Coast and Free Play on: tests/beach-lesson-text.test.ts and tests/beach-play-switch.test.ts hold the keys its 3D levels speak.
+ * Beach Ball has only its 3D game since BB1.25, so its rows are the 3D keys at every level, as Palm Patrol's are;
+ * tests/beach-lesson-text.test.ts holds them too.
  */
 /**
  * Issue #196: `ArcadePlay.speech` takes the level as an optional third argument, so Fruit Bat Flight can
@@ -43,18 +43,7 @@ vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPa
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-vi.mock('../src/arcade/action/Teaching', () => ({ Demo: () => null, actionInstruction: () => 'Goal' }));
-vi.mock('../src/arcade/action/Playfield', () => ({ BeachBoard: () => null }));
-// Beach Ball's switch is emptied the same way before the play entries are built, and its shipped modes go back afterwards.
-const beachShipped = vi.hoisted(() => ({ worlds: [] as string[], set: undefined as Set<string> | undefined }));
-vi.mock('../src/arcade/games/beach-ball/play/choose', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/arcade/games/beach-ball/play/choose')>();
-  const served = actual.BEACH_3D as Set<string>;
-  beachShipped.worlds = [...served]; beachShipped.set = served; served.clear();
-  return actual;
-});
-afterAll(() => { for (const w of beachShipped.worlds) beachShipped.set?.add(w); });
-// Fruit Bat's switch is emptied the same way, so its rows are today's keys at every level (tests/helpers/flight-switch.ts).
+// Fruit Bat's switch is emptied, so its rows are today's keys at every level (tests/helpers/flight-switch.ts).
 vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
 afterAll(restoreFlightSwitch);
 
@@ -72,7 +61,9 @@ const SPEECH: Record<Checked, Keys> = {
   'crab-crossing': same('arcade-crab-intro', 'arcade-crab-learn'),
   // Palm Patrol is 3D only (PP1.17), so every level, Endless and no level hear the 3D intros.
   'palm-patrol': same('arcade-palm-intro-3d', 'arcade-palm-math-3d'),
-  'beach-ball': { 'false,false': 'arcade-beach-intro', 'true,false': 'arcade-beach-count', 'false,true': 'arcade-beach-together', 'true,true': 'arcade-beach-together' },
+  // Beach Ball is 3D only (BB1.25), so every level, Endless and no level hear the 3D intros, as program/4.0 resolved
+  // them with every world on.
+  'beach-ball': { 'false,false': 'arcade-beach-intro-3d', 'true,false': 'arcade-beach-count-3d', 'false,true': 'arcade-beach-together-3d', 'true,true': 'arcade-beach-together-3d' },
   'fruit-bat-flight': same('arcade-flight-intro', 'arcade-flight-math'),
   'lagoon-run': same('arcade-run-intro', 'arcade-run-math'),
 };
@@ -82,10 +73,9 @@ const START: Record<Checked, Keys> = SPEECH;
 const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
 describe('every game resolves the speech keys it did before the level argument', () => {
-  it('reads Fruit Bat and Beach Ball with their switches emptied here, though Fruit Bat ships World 1 and Endless on and Beach Ball all eight', () => {
+  it('reads Fruit Bat with its switch emptied here, though it ships World 1 and Endless on', () => {
     expect(flightShipped.modes).toEqual(['w1', 'endless']);
     expect([...FLIGHT_3D]).toEqual([]);
-    expect(beachShipped.worlds).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
   });
 
   it('for every level and Endless, learning or not, together or not, at the sheet, Hear and the start', () => {
