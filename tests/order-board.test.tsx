@@ -427,4 +427,28 @@ describe('the stand-in board', () => {
     expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'stopped' }), false);
     // Planted faults: Finish without onAccessibilityTap, or the card left in the screen reader's path, each fail here.
   });
+
+  it('with VoiceOver, a double-tap on the board starts the count; the count is a live region in the playfield, never hidden with the card', async () => {
+    let surface = await board();
+    surface = await board('w1-1', vi.fn(), false);
+    surface = await board('w1-1', vi.fn(), true);
+    // Coming back from Pause: "Tap to continue" stands in the playfield.
+    const tap = root!.root.findByProps({ testID: 'order-tap' }).props.style;
+    expect(tap.top).toBeGreaterThanOrEqual(frame.fieldTop);
+    expect(tap.top).toBeLessThanOrEqual(frame.line);
+    await act(async () => { surface.props.onAccessibilityTap(); });
+    const count = root!.root.findByProps({ testID: 'order-count' });
+    expect(count.props.accessibilityLiveRegion).toBe('polite');
+    expect(count.props.accessibilityLabel).toBe('3');
+    expect(count.props.style.top).toBeGreaterThanOrEqual(frame.fieldTop);
+    expect(count.props.style.top).toBeLessThanOrEqual(frame.line);
+    // Nothing around the count hides it from a screen reader, and it is no part of the hidden card.
+    for (let n: ReactTestInstance | null = count; n; n = n.parent) {
+      expect(n.props.testID).not.toBe('order-card');
+      expect(n.props.accessibilityElementsHidden).toBeUndefined();
+      expect(n.props.importantForAccessibility).toBeUndefined();
+    }
+    // Planted faults: the board without its accessibility tap, the count without its live region, or the count drawn
+    // inside the hidden card, each fail here.
+  });
 });
