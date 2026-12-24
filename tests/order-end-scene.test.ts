@@ -14,8 +14,8 @@ import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/orde
 import { STEP_HEIGHT, TRAY_WIDTH, HELPER_TRAY_WIDTH } from '../src/arcade/games/tall-order/order/tuning';
 import { controls, overlaps, type Box, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { endSceneAt, endSeconds, PICNIC_SECONDS } from '../src/arcade/games/tall-order/three/endView';
-import { PICNIC_AT, RIO_AT, RIO_GREY, STAND_AT } from '../src/arcade/games/tall-order/three/pieces';
-import { StandWorld, type OrderEndFrame } from '../src/arcade/games/tall-order/three/StandWorld';
+import { PICNIC_AT, RIO_AT, RIO_GREY, RIO_ROCK_TOP, STAND_AT } from '../src/arcade/games/tall-order/three/pieces';
+import { RIO_HOP_HEIGHT, RIO_HOP_SECONDS, StandWorld, type OrderEndFrame } from '../src/arcade/games/tall-order/three/StandWorld';
 import { ENVELOPE_WIDTH, MID_SKY } from '../src/arcade/games/tall-order/three/view';
 import { EYEWEAR, everyLook, faceBox, framingOf, ORDER_VIEWS, roundAt, toScreen, towerOf, viewNamed, widestFaces } from './helpers/order-3d';
 import { heaviestLook } from './helpers/order-heaviest';
@@ -167,6 +167,32 @@ describe('Rio', () => {
     expect(hsl.l).toBeLessThan(0.5);
     world.dispose();
     // Planted fault: Rio's rock at x −0.3 (drawn inside the envelope's edge) fails `rio.x1 < envelope.x0`.
+  });
+
+  it('hops once, frame by frame, as the picnic\'s cheer begins, and never under Reduce Motion', () => {
+    const world = new StandWorld(defaultLook), f = framingOf(ORDER_VIEWS[0]), n = 12;
+    const heights = (rm: boolean) => {
+      const out: { t: number; y: number }[] = [];
+      for (let t = 0; t <= shownAt(n, rm) + PICNIC_SECONDS + 0.2; t += 1 / 60) {
+        world.update({ state: roundAt(0.12, towerOf(n)), framing: f, reducedMotion: rm, dt: 1 / 60, end: endSceneAt(n * STEP_HEIGHT, t, rm).scene });
+        out.push({ t: t - shownAt(n, rm), y: world.rioBird.position.y - RIO_ROCK_TOP });
+      }
+      return out;
+    };
+    const moving = heights(false);
+    // On the rock until the cheer, back on it after RIO_HOP_SECONDS, and up within RIO_HOP_HEIGHT between.
+    expect(moving.filter(x => x.t < 0 || x.t >= RIO_HOP_SECONDS).every(x => x.y === 0)).toBe(true);
+    const up = moving.filter(x => x.y > 0);
+    expect(Math.max(...up.map(x => x.y))).toBeGreaterThan(RIO_HOP_HEIGHT * 0.95);
+    expect(Math.max(...up.map(x => x.y))).toBeLessThanOrEqual(RIO_HOP_HEIGHT + 1e-9);
+    // Once: one unbroken run of frames off the rock, rising then falling, with a single top.
+    const first = moving.indexOf(up[0]), last = moving.indexOf(up[up.length - 1]);
+    expect(last - first + 1).toBe(up.length);
+    const tops = up.filter((x, i) => i > 0 && i < up.length - 1 && x.y >= up[i - 1].y && x.y > up[i + 1].y);
+    expect(tops).toHaveLength(1);
+    expect(heights(true).every(x => x.y === 0)).toBe(true);
+    world.dispose();
+    // Planted faults: a hop kept under Reduce Motion fails the last check; a bounce (|sin| over twice the beat) fails `tops` length 1.
   });
 
   it('is never touched, dressed or fed: the fruit go to the picnic, away from Rio, and no fruit falls in the end view', () => {

@@ -13,9 +13,15 @@ import { defaultLook } from '../src/islander/look';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import { orderLevel } from '../src/arcade/games/tall-order/order/levels';
 import { endSeconds, PICNIC_SECONDS } from '../src/arcade/games/tall-order/three/endView';
+import type { OrderState } from '../src/arcade/games/tall-order/order/engine';
+import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
+import { CARD, orderFraming } from '../src/arcade/games/tall-order/play/framing';
+import { RIO_CHEER_SECONDS, RIO_HOP, RIO_HOP_SECONDS, rioPose } from '../src/arcade/games/tall-order/play/Rio';
+import { RIO_GREY } from '../src/arcade/games/tall-order/three/pieces';
+import { ticks } from '../src/arcade/games/tall-order/order/tuning';
 
-const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, reduced: false }));
-vi.mock('react-native', () => ({ View: 'View', Text: 'Text', useWindowDimensions: () => ({ width: 390, height: 700, fontScale: 1 }), AppState: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'ios' } }));
+const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, reduced: false, platform: { OS: 'ios' } }));
+vi.mock('react-native', () => ({ View: 'View', Text: 'Text', useWindowDimensions: () => ({ width: 390, height: 700, fontScale: 3.12 }), AppState: { addEventListener: () => ({ remove() {} }) }, Platform: runtime.platform }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
@@ -31,7 +37,7 @@ let root: TestRenderer.ReactTestRenderer | undefined;
 let frames = new Map<number, FrameRequestCallback>(), nextFrame = 0, now = 1000;
 const renderer = { render: vi.fn(), localClippingEnabled: false };
 beforeEach(() => {
-  frames = new Map(); runtime.gl = null; runtime.reduced = false; now = 1000;
+  frames = new Map(); runtime.gl = null; runtime.reduced = false; runtime.platform.OS = 'ios'; now = 1000;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.set(++nextFrame, cb); return nextFrame; });
@@ -205,4 +211,118 @@ describe('the end of a round on the 3D beach', () => {
     expect(onResult.mock.calls[0][0]).toMatchObject({ cleared: true, detail: expect.stringContaining('fruit tall') });
     expect(onTone).toHaveBeenCalledWith('flight3d-cheer');
   });
+
+  it('the end\'s words grow with the text size only up to the HUD cap (1.3), and wrap on a narrow screen, at the largest text size', async () => {
+    const { onResult, onTone } = calls();
+    await mount({ onResult, onTone });
+    await finish();
+    await run(endSeconds(0) + 0.1);
+    for (const id of ['order-tall', 'order-picnic-time']) {
+      const t = root!.root.findByProps({ testID: id });
+      expect(t.props.maxFontSizeMultiplier, id).toBe(1.3);
+      expect(t.props.style).toMatchObject({ textAlign: 'center', paddingHorizontal: 12 });
+    }
+    // Planted fault: either line without its cap grows to 3.12x at the largest text size: this fails.
+  });
+
+  it('on the web, Space and Enter skip an ended round\'s celebration, as a tap does', async () => {
+    runtime.platform.OS = 'web';
+    for (const code of ['Space', 'Enter']) {
+      const listeners: Record<string, ((e: object) => void)[]> = {};
+      vi.stubGlobal('window', { addEventListener: (t: string, fn: (e: object) => void) => { (listeners[t] ??= []).push(fn); }, removeEventListener: (t: string, fn: (e: object) => void) => { listeners[t] = (listeners[t] ?? []).filter(f => f !== fn); } });
+      vi.stubGlobal('document', { hidden: false, addEventListener() {}, removeEventListener() {} });
+      const { onResult, onTone } = calls();
+      await mount({ onResult, onTone, seed: code === 'Space' ? 21 : 22 });
+      await finish();
+      await run(0.3);
+      expect(onResult, code).not.toHaveBeenCalled();
+      await act(async () => { for (const fn of listeners.keydown ?? []) fn({ type: 'keydown', code, key: code === 'Space' ? ' ' : 'Enter', repeat: false, preventDefault() {} }); });
+      expect(onResult, code).toHaveBeenCalledTimes(1);
+    }
+    // Planted fault: Space and Enter only tapping the engine (which ignores a tap once the round has ended): this fails.
+  });
 });
+
+/** The board's round, state by state, read from the 3D beach's frames. */
+async function watchRio(reduced: boolean) {
+  runtime.reduced = reduced;
+  const { StandWorld } = await import('../src/arcade/games/tall-order/three/StandWorld');
+  const update = vi.spyOn(StandWorld.prototype, 'update');
+  const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
+  const frame = orderFraming(390, 700, {}, 3.12, false);
+  const { onResult, onTone } = calls();
+  await act(async () => { root = TestRenderer.create(<OrderBoard level={orderLevel('w1-1')!} seed={3} helper={false} active width={390} height={700} onResult={onResult} onTone={onTone} stage="beach"/>); });
+  const surface = root!.root.findByProps({ testID: 'order-board' });
+  const at = (x: number) => ({ nativeEvent: { changedTouches: [{ identifier: 1, locationX: frame.middle + x * frame.H, locationY: 400 }] } });
+  await act(async () => { surface.props.onResponderGrant(at(0)); });
+  const seen: { orders: number; tick: number; cheering: boolean; lift: number }[] = [];
+  for (let i = 0; i < 60 * 40; i++) {
+    await run(1 / 60);
+    const s = update.mock.calls[update.mock.calls.length - 1]?.[0].state as OrderState | undefined;
+    if (!s) continue;
+    // A finger under the lowest falling fruit, so orders get finished.
+    const low = [...s.fruit].sort((a, b) => bottomAt(a.from, a.at, s.tick, a.fall) - bottomAt(b.from, b.at, s.tick, b.fall))[0];
+    if (low) await act(async () => { surface.props.onResponderMove(at(low.x)); });
+    const picture = root!.root.findByProps({ testID: 'order-card-rio' }).findAll(n => n.props.testID === 'order-card-rio-cheer' || n.props.testID === 'order-card-rio-still')[0];
+    const lift = -(picture.props.style.transform[0].translateY as number);
+    seen.push({ orders: s.orders, tick: s.tick, cheering: picture.props.testID === 'order-card-rio-cheer', lift });
+    if (s.orders >= 2 && seen.length > 1 && s.tick - seen.find(x => x.orders === 2)!.tick > ticks(1)) break;
+  }
+  update.mockRestore();
+  return seen;
+}
+
+describe('Rio on the order card', () => {
+  it('is our own slate-grey heron picture, never a word badge, and stays inside the card, which never meets the play envelope', async () => {
+    const { onResult, onTone } = calls();
+    await mount({ onResult, onTone });
+    const rio = root!.root.findByProps({ testID: 'order-card-rio' });
+    expect(rio.findAll(n => String(n.type) === 'Text')).toHaveLength(0);
+    const colours = rio.findAll(n => String(n.type) === 'View' && typeof n.props.style?.backgroundColor === 'string').map(n => n.props.style.backgroundColor);
+    expect(colours.filter(c => c === RIO_GREY).length).toBeGreaterThanOrEqual(3);
+    expect(rio.props.style).toMatchObject({ width: CARD.rio, height: CARD.rio });
+    // The hop stays inside the card's top padding, so Rio never leaves the card.
+    expect(RIO_HOP).toBeLessThanOrEqual(CARD.pad);
+    for (const v of [[390, 700], [320, 800], [1133, 744], [744, 1133]] as const) {
+      const f = orderFraming(v[0], v[1], {}, 1, false);
+      const rioBox = { x0: f.card.x0 + CARD.pad, x1: f.card.x0 + CARD.pad + CARD.rio, y0: f.card.y0 + CARD.pad - RIO_HOP, y1: f.card.y0 + CARD.pad + CARD.rio };
+      expect(rioBox.x1 <= f.envelope.x0 || rioBox.x0 >= f.envelope.x1 || rioBox.y1 <= f.envelope.y0 || rioBox.y0 >= f.envelope.y1, `${v}`).toBe(true);
+      expect(rioBox.y0).toBeGreaterThanOrEqual(f.card.y0);
+    }
+    // Planted fault: the stand-in circle with the word "Rio" back on the card fails the first check.
+  });
+
+  it('cheers when the engine finishes an order, with one hop, then stands still again', async () => {
+    const seen = await watchRio(false);
+    const firsts = seen.filter((x, i) => i > 0 && x.orders > seen[i - 1].orders);
+    expect(firsts.length).toBeGreaterThanOrEqual(2);
+    for (const f of firsts) {
+      const i = seen.indexOf(f), during = seen.filter(x => x.tick >= f.tick && x.tick - f.tick < ticks(RIO_CHEER_SECONDS) && x.orders === f.orders);
+      expect(seen[i].cheering).toBe(true);
+      expect(seen[i - 1].cheering).toBe(false);
+      expect(during.every(x => x.cheering)).toBe(true);
+      // One hop: up and down once, at most RIO_HOP high, over its first 0.4 s.
+      const lifts = during.filter(x => x.tick - f.tick < ticks(RIO_HOP_SECONDS)).map(x => x.lift);
+      expect(Math.max(...lifts)).toBeGreaterThan(RIO_HOP * 0.8);
+      expect(Math.max(...lifts)).toBeLessThanOrEqual(RIO_HOP + 1e-9);
+      expect(during.filter(x => x.tick - f.tick >= ticks(RIO_HOP_SECONDS)).every(x => x.lift === 0)).toBe(true);
+      const after = seen.find(x => x.tick - f.tick >= ticks(RIO_CHEER_SECONDS) + 2 && x.orders === f.orders);
+      if (after) expect(after.cheering).toBe(false);
+    }
+    // Before any order is finished, Rio stands still.
+    expect(seen.filter(x => x.orders === 0).every(x => !x.cheering && x.lift === 0)).toBe(true);
+    // Planted fault: a cheer on every catch instead of on finished orders (keyed to the height) cheers before the first order is done: this fails.
+  });
+
+  it('with Reduce Motion the cheer is a still change: wings up and the beak raised, never a hop', async () => {
+    const seen = await watchRio(true);
+    expect(seen.some(x => x.cheering)).toBe(true);
+    expect(seen.every(x => x.lift === 0)).toBe(true);
+    expect(rioPose(0, false, true)).toEqual({ cheering: true, lift: 0 });
+    expect(rioPose(ticks(0.2), false, false).lift).toBeCloseTo(RIO_HOP, 6);
+    expect(rioPose(-1, false, false)).toEqual({ cheering: false, lift: 0 });
+    expect(rioPose(-1, true, false)).toEqual({ cheering: true, lift: 0 });
+    // Planted fault: the hop kept under Reduce Motion fails `lift === 0`.
+  });
+});
+

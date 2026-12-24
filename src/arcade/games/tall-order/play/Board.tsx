@@ -29,7 +29,9 @@ import { pieceOffsets, settleBounce } from '../order/tower';
 import { ENVELOPE_WIDTH } from '../three/view';
 import { FRUIT_COLOURS } from '../three/pieces';
 import { COUNT_TICKS, FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
-import { CARD, controls, fruitShown, inside, orderFraming, type Insets, type OrderFraming } from './framing';
+import { CARD, controls, FINISH_TEXT_MAX, fruitShown, inside, orderFraming, type Insets, type OrderFraming } from './framing';
+import { useReducedMotion } from '../../../../components/motion';
+import { RioPicture, rioPose, type RioPose } from './Rio';
 import { heldDirection, orderKeyAction } from './keys';
 import { touchInput, type OrderField, type TouchKind } from './touch';
 import { OrderBeach, type EndBeat } from './Beach';
@@ -47,6 +49,8 @@ export const PICNIC_TIME = 'Picnic time!';
 export const fruitTall = (n: number) => `${n} fruit tall!`;
 /** The picnic's cheer: one of the arcade's existing cheers (Tall Order's own sounds come later). */
 export const PICNIC_CHEER = 'flight3d-cheer';
+/** The end's words grow with the text size up to the game's HUD cap, as Finish does, and wrap rather than run off a narrow screen. */
+export const END_TEXT_MAX = FINISH_TEXT_MAX;
 /** On the 3D beach, the result shows by then at the latest, even if no frame has drawn the end view: the longest end and a second more. */
 export const END_BACKSTOP_MS = (END_MOST_SECONDS + 1) * 1000;
 /** The number the 3, 2, 1 count shows, or null when it isn't counting. */
@@ -91,6 +95,16 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   // Where the board sits on the page: a touch's page point less this is its point on the board, whatever view it started on.
   const origin = useRef<{ x: number; y: number } | null>(null);
 
+  // The result, once: after the celebration, or at once when a tap skips it.
+  const report = useRef(() => {});
+  useEffect(() => {
+    report.current = () => {
+      const result = orderResult(state.current);
+      if (!result || reported.current) return;
+      reported.current = true;
+      onResult(result, result.helped);
+    };
+  }, [state, onResult]);
   useEffect(() => {
     if (active && state.current.helper !== helper) dispatch({ type: 'helper', on: helper });
   }, [active, helper, dispatch, state]);
@@ -136,7 +150,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
       e.preventDefault();
       if (action === 'pause') { escape = true; return; }
       if (e.repeat) return;
-      if (action === 'tap') { dispatch({ type: 'tap' }); return; }
+      // Space and Enter tap; once the round has ended, they skip the celebration as a tap does.
+      if (action === 'tap') { if (state.current.phase !== 'play') report.current(); else dispatch({ type: 'tap' }); return; }
       if (playing() && !keys.includes(action)) { keys.push(action); steer(); }
     };
     const up = (e: KeyboardEvent) => {
@@ -169,16 +184,6 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
     const result = orderResult(s);
     if (result) onEnd?.({ result, helped: result.helped });
   }, [s, onEnd]);
-  // The result, once: after the celebration, or at once when a tap skips it.
-  const report = useRef(() => {});
-  useEffect(() => {
-    report.current = () => {
-      const result = orderResult(state.current);
-      if (!result || reported.current) return;
-      reported.current = true;
-      onResult(result, result.helped);
-    };
-  }, [state, onResult]);
   // The 3D beach's end beats: the picnic's cheer, then the result.
   const [beat, setBeat] = useState<EndBeat | null>(null);
   const toneRef = useRef(onTone);
@@ -234,6 +239,12 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const towerX = (i: number) => s.tray.x + (i >= straight ? bent[i - straight] : 0);
   const below = s.height - s.tower.length, shownTower = s.tower.map((kind, k) => ({ kind, i: below + k, y: (below + k + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 + (below + k === s.height - 1 ? bounce : 0) })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
   const ended = s.phase !== 'play';
+  // Rio cheers on the card each time the engine finishes an order (its count of finished orders goes up), and at the
+  // end. The tick of the last finish is kept beside the count it was seen at, updated as the count changes.
+  const reduced = useReducedMotion();
+  const [cheer, setCheer] = useState({ orders: s.orders, at: -1 });
+  if (s.orders !== cheer.orders) setCheer({ orders: s.orders, at: s.orders > cheer.orders ? s.tick : -1 });
+  const rio = rioPose(cheer.at < 0 ? -1 : s.tick - cheer.at, ended, reduced);
   return (
     <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>
       {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat}/> : null}
@@ -256,7 +267,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
           })}
         </View>
         </> : null}
-        <OrderCard frame={frame} kind={s.card.kind} got={s.card.got} need={need} score={s.score}/>
+        <OrderCard frame={frame} kind={s.card.kind} got={s.card.got} need={need} score={s.score} rio={rio}/>
         {/* The tap and the 3, 2, 1 count stand in the playfield. The count is a live region beside the hidden card, so a
             screen reader hears each number. */}
         {s.hold === 'tap' && !ended ? <View testID="order-tap" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.35, alignItems: 'center' }}><Text style={{ fontSize: 24, color: '#24414A' }}>{TAP_TO_CONTINUE}</Text></View> : null}
@@ -264,8 +275,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         {/* The end says how many fruit tall the tower was; on the 3D beach, the picnic's words come once the end view
             has shown the tower. A live region, so a screen reader hears it. */}
         {ended ? <View testID="order-picnic" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.12, alignItems: 'center' }}>
-          <Text testID="order-tall" style={{ fontSize: 30, fontWeight: '900', color: '#24414A' }}>{fruitTall(s.height)}</Text>
-          {stage === 'stand-in' || beat !== null ? <Text style={{ fontSize: 24, color: '#24414A' }}>{PICNIC_TIME}</Text> : null}
+          <Text testID="order-tall" maxFontSizeMultiplier={END_TEXT_MAX} style={{ fontSize: 30, fontWeight: '900', color: '#24414A', textAlign: 'center', paddingHorizontal: 12 }}>{fruitTall(s.height)}</Text>
+          {stage === 'stand-in' || beat !== null ? <Text testID="order-picnic-time" maxFontSizeMultiplier={END_TEXT_MAX} style={{ fontSize: 24, color: '#24414A', textAlign: 'center', paddingHorizontal: 12 }}>{PICNIC_TIME}</Text> : null}
         </View> : null}
       </View>
       {/* The steering surface lies under the controls, never around them: a touch that starts on Finish is Finish's
@@ -284,18 +295,19 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
 }
 
 /**
- * The order card, where the view seam places it: Rio's picture, the kind's picture with its count on it, and the score
- * under them. The pictures keep their size at every text size; only the numbers grow, up to 2x.
+ * The order card, where the view seam places it: Rio's picture (Rio.tsx), cheering when an order is finished, the
+ * kind's picture with its count on it, and the score under them. The pictures keep their size at every text size;
+ * only the numbers grow, up to 2x.
  */
-function OrderCard({ frame, kind, got, need, score }: { frame: OrderFraming; kind: FruitKind; got: number; need: number; score: number }) {
+function OrderCard({ frame, kind, got, need, score, rio }: { frame: OrderFraming; kind: FruitKind; got: number; need: number; score: number; rio: RioPose }) {
   const c = frame.card;
   return (
     // Hidden from screen readers: the board's own label carries the order. Only the card is hidden, so a live region
     // beside it (the order count) is still heard.
     <View testID="order-card" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', left: c.x0, top: c.y0, width: c.x1 - c.x0, height: c.y1 - c.y0, borderRadius: 14, backgroundColor: '#FFF8E4', paddingHorizontal: CARD.pad, paddingTop: CARD.pad }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: CARD.gap, height: CARD.picture }}>
-        <View testID="order-card-rio" style={{ width: CARD.rio, height: CARD.rio, borderRadius: CARD.rio / 2, backgroundColor: '#6B7B86', alignItems: 'center', justifyContent: 'center' }}>
-          <Text maxFontSizeMultiplier={1} style={{ fontSize: 11, color: '#FFFDF8' }}>Rio</Text>
+        <View testID="order-card-rio" style={{ width: CARD.rio, height: CARD.rio }}>
+          <RioPicture size={CARD.rio} pose={rio}/>
         </View>
         <View testID="order-card-picture" style={{ width: CARD.picture, height: CARD.picture, alignItems: 'center', justifyContent: 'center' }}>
           <Fruit kind={kind} size={CARD.picture}/>

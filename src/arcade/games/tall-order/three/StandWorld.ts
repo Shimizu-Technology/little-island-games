@@ -47,6 +47,8 @@ export const FRUIT_SLOTS = KEPT_PIECES + MOST_FALLING + SAND_KEPT;
 export const CLOUD_SLOTS = 40;
 /** Clouds sit in rows this far apart, from CLOUDS_FROM up, three to a row, this far behind the fruit plane. */
 export const CLOUD_ROW = 0.45, CLOUD_DEPTH = -1.6;
+/** Rio's one hop as the picnic's cheer begins (none under Reduce Motion): how long it takes, and how high, in H. */
+export const RIO_HOP_SECONDS = 0.3, RIO_HOP_HEIGHT = 0.025;
 /** Missed fruit lie in the sand this far behind the fruit plane, between the tray and the stand. */
 export const SAND_FRUIT_DEPTH = -0.5;
 /** The tray's hand: where it holds the tray from under its inner side, in the rig's metres from the spine. */
@@ -307,8 +309,8 @@ export class StandWorld {
 
   /**
    * The end view's beach: the sand, the stand, the palms, Rio's rock and the picnic follow the Islander's feet as the
-   * camera moves (the Islander is drawn as if in the fruit plane, so their root moves with the camera). Rio hops as the
-   * picnic's cheer begins, never under Reduce Motion. The veil dips the picture to the mid-sky tint.
+   * camera moves (the Islander is drawn as if in the fruit plane, so their root moves with the camera). Rio hops once as
+   * the picnic's cheer begins, never under Reduce Motion. The veil dips the picture to the mid-sky tint.
    */
   private placeEnd(pose: CameraPose, end: OrderEndFrame | undefined, rm: boolean) {
     const lift = end ? islanderPlace(pose, 0).y - this.ground : 0;
@@ -318,7 +320,7 @@ export class StandWorld {
     this.rio.visible = this.picnic.visible = end !== undefined;
     this.rio.position.set(RIO_AT[0], this.ground + lift, RIO_AT[1]);
     this.picnic.position.set(PICNIC_AT[0], this.ground + lift, PICNIC_AT[1]);
-    const hop = end && !rm && end.cheer >= 0 && end.cheer < 0.9 ? Math.abs(Math.sin((end.cheer / 0.3) * Math.PI)) * 0.025 : 0;
+    const hop = end && !rm && end.cheer >= 0 && end.cheer < RIO_HOP_SECONDS ? Math.sin((end.cheer / RIO_HOP_SECONDS) * Math.PI) * RIO_HOP_HEIGHT : 0;
     this.rioBird.position.y = RIO_ROCK_TOP + hop;
     const dip = end?.dip ?? 0, veil = this.veil, mat = veil.material as MeshBasicMaterial;
     veil.visible = dip > 0;
