@@ -162,7 +162,7 @@ describe('the generator', () => {
     try {
       const real = readFileSync(RECEIPT, 'utf8'), parsed = JSON.parse(real) as { sha256: Record<string, string> };
       // A receipt with a stale order-sfx entry, one of ours missing, and everything else as it is.
-      const stale = { ...parsed, sha256: { ...parsed.sha256, 'arcade/order-sfx/stale-old.wav': '0'.repeat(64) } };
+      const stale: { sha256: Record<string, string> } = { ...parsed, sha256: { ...parsed.sha256, 'arcade/order-sfx/stale-old.wav': '0'.repeat(64) } };
       delete stale.sha256['arcade/order-sfx/rio.wav'];
       const path = join(scratch, 'receipt.json');
       writeFileSync(path, `${JSON.stringify(stale, null, 2)}\n`);
