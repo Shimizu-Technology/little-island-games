@@ -8,13 +8,14 @@ import type { LevelId } from '../../../types';
 import { orderLevel, orderLevels } from '../order/levels';
 import { orderRoundHeaderMode } from './framing';
 import { resetOrderTally } from './meter';
-import { OrderPauseMeter } from './PauseMeter';
 import { lockOrderUpright } from './upright';
 
 /**
  * The board loads the first time a round shows it, never with the arcade, so the play table loads no renderer.
  */
 export const OrderBoard = React.lazy(() => import('./Board').then(m => ({ default: m.OrderBoard })));
+/** The Pause sheet's frame meter loads the first time a Pause sheet shows it, as the board does. */
+export const OrderPauseMeter = React.lazy(() => import('./PauseMeter').then(m => ({ default: m.OrderPauseMeter })));
 
 export const ORDER_GOAL = 'Slide the tray. Catch the fruit on the card.';
 export const ORDER_TEACHING = 'Drag to slide the tray under the falling fruit. Catch the fruit Rio’s card asks for. A miss just drops in the sand.';
@@ -38,7 +39,7 @@ export const orderPlay: ArcadePlay = {
   headerMode: (_level, view) => orderRoundHeaderMode(view),
   edgeToEdge: () => true,
   // Little Island Dev's frame meter, counted across a visit to the level map (play/meter.ts).
-  PauseExtra: OrderPauseMeter,
+  PauseExtra: () => <Suspense fallback={null}><OrderPauseMeter/></Suspense>,
   onMap: resetOrderTally,
   Board: p => {
     const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? orderLevels[0];
