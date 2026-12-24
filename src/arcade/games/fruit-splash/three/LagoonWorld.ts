@@ -108,7 +108,7 @@ export class LagoonWorld implements SplashWorld {
   readonly puffs: Slot[] = [];
   readonly seaLit: MeshLambertMaterial;
   readonly seaInk: MeshBasicMaterial;
-  /** Juice drops, coloured by each fruit's inside. */
+  /** The spray after a slice, in the colour of the cut fruit's inside. */
   readonly juice: InstancedMesh;
   /** Home's weather: every piece in one instanced draw, its geometry the weather's and its colour the sky's. */
   readonly weather: InstancedMesh;
