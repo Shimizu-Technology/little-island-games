@@ -75,8 +75,13 @@ export const stepPuffers = (step: number) => (step ? 1 : 0);
 /** Two-fruit tosses in each of a step's stretches: the rest are one fruit, or one fruit and the puffer fish. */
 export const stepPairs = (step: number) => stepObjects(step) - stepPuffers(step) - SCHEDULE[step].length;
 
-/** A stretch: its step, the seed it was planned from, and its tosses, ticks from the stretch's start. */
-export type Stretch = { readonly step: number; readonly seed: number; readonly tosses: TossList };
+/**
+ * How each toss of a stretch was drawn: one fruit, two, or one fruit and the puffer fish, and the generator's value
+ * the draw started from. Stored with the proved stretches, they rebuild a stretch exactly without planning it again.
+ */
+export type Draw = { readonly shape: 1 | 2 | 'puffer'; readonly rng: number };
+/** A stretch: its step, the seed it was planned from, its tosses (ticks from the stretch's start) and their draws. */
+export type Stretch = { readonly step: number; readonly seed: number; readonly tosses: TossList; readonly draws: readonly Draw[] };
 type Planned = { tick: number; objects: PlannedObject[] };
 
 const isPuffer = (o: { kind: string }) => o.kind === 'puffer';
@@ -112,6 +117,26 @@ function pufferToss(rng: number, firstId: number, tick: number): { rng: number; 
   return { rng, objects: [fruit, { id: firstId + 1, kind: 'puffer', look: 0, launch, x0: lerp(a, b, at), vx: fruit.vx, u, r }] };
 }
 
+const drawOf = (shape: Draw['shape'], rng: number, firstId: number, tick: number) => (shape === 'puffer' ? pufferToss(rng, firstId, tick) : drawStretchToss(rng, firstId, tick, shape));
+
+/** A stretch rebuilt from its stored draws, with no checks: the same tosses its planning gave. */
+export function rebuildStretch(step: number, seed: number, draws: readonly Draw[]): Stretch {
+  const ticks = SCHEDULE[step];
+  if (draws.length !== ticks.length) throw new Error(`Free Play step ${step} seed ${seed}: ${draws.length} draws for ${ticks.length} tosses`);
+  let id = 0;
+  const tosses = draws.map((d, i) => {
+    const objects = drawOf(d.shape, d.rng, id, ticks[i]).objects;
+    if (!objects) throw new Error(`Free Play step ${step} seed ${seed}: toss ${i} does not rebuild`);
+    id += objects.length;
+    return { tick: ticks[i], objects };
+  });
+  return { step, seed: seed >>> 0, tosses, draws };
+}
+
+/** Draws as stored: each toss's shape (1, 2 or p) and its generator value, comma separated. */
+export const encodeDraws = (draws: readonly Draw[]) => draws.map(d => `${d.shape === 'puffer' ? 'p' : d.shape}${d.rng}`).join(',');
+export const decodeDraws = (text: string): Draw[] => text.split(',').map(part => ({ shape: part[0] === 'p' ? 'puffer' : (Number(part[0]) as 1 | 2), rng: Number(part.slice(1)) }));
+
 /** Plans one stretch of `step` from `seed`, or throws when no draw of it fits. */
 export function planStretch(step: number, seed: number): Stretch {
   const ticks = SCHEDULE[step], n = ticks.length, pairs = stepPairs(step), puffers = stepPuffers(step);
@@ -129,15 +154,19 @@ export function planStretch(step: number, seed: number): Stretch {
     const singles = order.slice(pairs).filter(i => i > 0 && i < n - 1 && ticks[i] >= PUFFER_WINDOW[0] && ticks[i] <= PUFFER_WINDOW[1]);
     if (puffers && !singles.length) continue;
     const pufferAt = puffers ? singles[0] : -1;
-    const out: Planned[] = [];
+    const out: Planned[] = [], draws: Draw[] = [];
     let id = 0, ok = true;
     for (let i = 0; i < n && ok; i++) {
+      const shape: Draw['shape'] = i === pufferAt ? 'puffer' : pairAt.has(i) ? 2 : 1;
       let fitted: PlannedObject[] | null = null;
       for (let k = 0; k < 24 && !fitted; k++) {
-        const d = i === pufferAt ? pufferToss(rng, id, ticks[i]) : drawStretchToss(rng, id, ticks[i], pairAt.has(i) ? 2 : 1);
+        const from = rng, d = drawOf(shape, rng, id, ticks[i]);
         rng = d.rng;
         // Every check the stretch must pass that this toss and the one before can break together.
-        if (d.objects && !tossProblems([...out.slice(-1), { tick: ticks[i], objects: d.objects }], { perMinute: Infinity }).length) fitted = d.objects;
+        if (d.objects && !tossProblems([...out.slice(-1), { tick: ticks[i], objects: d.objects }], { perMinute: Infinity }).length) {
+          fitted = d.objects;
+          draws.push({ shape, rng: from });
+        }
       }
       if (!fitted) ok = false;
       else {
@@ -145,7 +174,7 @@ export function planStretch(step: number, seed: number): Stretch {
         id += fitted.length;
       }
     }
-    if (ok) return { step, seed: seed >>> 0, tosses: out };
+    if (ok) return { step, seed: seed >>> 0, tosses: out, draws };
   }
   throw new Error(`Free Play step ${step} seed ${seed}: no stretch fits`);
 }
@@ -154,18 +183,22 @@ export function planStretch(step: number, seed: number): Stretch {
 export const stretchCandidate = (step: number, k: number) => ((step + 11) * 0x2545f491 + k * 0x9e3779b1) >>> 0;
 
 const planned = new Map<string, Stretch>();
-/** The stretch `step` plans from `seed`, kept: Free Play replans each served stretch once. */
+/**
+ * The stretch `step` plans from `seed`, kept. A served stretch is rebuilt from its stored draws, cheaply, as Free
+ * Play reaches it; any other seed (the prover's candidates) is planned in full.
+ */
 export function stretchOf(step: number, seed: number): Stretch {
   const key = `${step} ${seed >>> 0}`;
   let st = planned.get(key);
   if (!st) {
-    st = planStretch(step, seed);
+    const served = provedFree[step]?.find(p => p.seed === seed >>> 0);
+    st = served ? rebuildStretch(step, served.seed, decodeDraws(served.draws)) : planStretch(step, seed);
     planned.set(key, st);
   }
   return st;
 }
 /** The seeds `step`'s library serves. */
-export const librarySeeds = (step: number): readonly number[] => provedFree[step] ?? [];
+export const librarySeeds = (step: number): readonly number[] => (provedFree[step] ?? []).map(p => p.seed);
 /** Every proved stretch of `step`. */
 export const freeLibrary = (step: number): Stretch[] => librarySeeds(step).map(seed => stretchOf(step, seed));
 
