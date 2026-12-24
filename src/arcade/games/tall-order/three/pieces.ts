@@ -50,13 +50,13 @@ function starPrism(color: string): BufferGeometry {
   return paint(g, color);
 }
 
-/** A ball whose every vertex is pushed in or out a little by a fixed pattern: breadfruit's knobbly skin. */
+/** A ball whose every vertex is pushed in or out by a fixed pattern: breadfruit's knobbly skin, lumpy all round its outline. */
 function knobbly(color: string): BufferGeometry {
   const g = ball(1, [0, 0, 0], color, 9);
   const p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const k = 1 + 0.07 * Math.sin(x * 9.1 + y * 5.3) * Math.cos(z * 7.7 - y * 3.1);
+    const k = 1 + 0.07 * Math.sin(x * 9.1 + y * 5.3) * Math.cos(z * 7.7 - y * 3.1) + 0.16 * Math.cos(5 * Math.atan2(y, x));
     p.setXYZ(i, x * k, y * k, z * k);
   }
   return g;
@@ -74,13 +74,13 @@ export function fruitGeometry(kind: FruitKind): BufferGeometry {
   const c = FRUIT_COLOURS[kind];
   let parts: BufferGeometry[];
   switch (kind) {
-    // A plump tilted oval with a leaf at its shoulder.
-    case 'mango': parts = [ball(1, [0, 0, 0], c, 10, [0.86, 1.06, 0.8]).rotateZ(-0.35), capsule(0.12, 0.34, [0.42, 0.98, 0], LEAF, [0, 0, -1.1], 6)]; break;
+    // A plump tilted oval drawn to a point at its foot, with a leaf at its shoulder.
+    case 'mango': parts = [ball(1, [0, 0, 0], c, 10, [0.86, 1.06, 0.8]).rotateZ(-0.35), cone(0.34, 0.6, [-0.5, -0.95, 0], c, 8, [0, 0, 2.6]), capsule(0.12, 0.34, [0.42, 0.98, 0], LEAF, [0, 0, -1.1], 6)]; break;
     // Three curved fingers held at the top: a bunch.
     case 'banana': parts = [-1, 0, 1].map(k => curved(capsule(0.24, 1.5, [0, 0, 0], c, undefined, 6), 0.42).rotateZ(-0.5 + k * 0.32).translate(k * 0.3, 0, k * 0.2))
       .concat([cyl(0.1, 0.12, 0.3, [-0.2, 0.95, 0], STEM, 6)]); break;
-    // A pear shape: a wide bottom and a narrower top.
-    case 'papaya': parts = [ball(1, [0, -0.25, 0], c, 10, [0.78, 0.82, 0.76]), ball(0.62, [0, 0.55, 0], c, 9), cyl(0.07, 0.09, 0.3, [0, 1.25, 0], STEM, 6)]; break;
+    // A pear shape: a wide bottom and a small, narrow top.
+    case 'papaya': parts = [ball(1, [0, -0.3, 0], c, 10, [0.8, 0.78, 0.76]), ball(0.4, [0, 0.66, 0], c, 9), cyl(0.07, 0.09, 0.3, [0, 1.15, 0], STEM, 6)]; break;
     // A five-pointed star, end on.
     case 'starfruit': parts = [starPrism(c)]; break;
     // A knobbly round with a short stalk.

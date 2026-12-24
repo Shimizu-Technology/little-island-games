@@ -46,8 +46,8 @@ export const SKY_LOOKS: Readonly<Record<SkyId, SkyLook>> = {
     hemi: { sky: '#FFD8C4', ground: '#A9785C', intensity: 1.05 }, ambient: 0.12, sun: { color: '#FFB27A', intensity: 2.3 },
   },
   night: {
-    beach: '#27365F', mid: '#1B2649', cloud: '#56638C', scenery: '#6A73A0', ink: '#FFF1CC', words: '#FFF8E4',
-    hemi: { sky: '#9FB2E6', ground: '#4A4560', intensity: 0.95 }, ambient: 0.14, sun: { color: '#C8D4FF', intensity: 1.4 },
+    beach: '#27365F', mid: '#1B2649', cloud: '#56638C', scenery: '#5A6290', ink: '#FFF1CC', words: '#FFF8E4',
+    hemi: { sky: '#C9D2EE', ground: '#5A5468', intensity: 1.05 }, ambient: 0.14, sun: { color: '#E6E9FF', intensity: 1.9 },
   },
 };
 
@@ -67,7 +67,7 @@ export type WeatherLook = {
 export const WEATHER_LOOKS: Readonly<Record<Exclude<WeatherId, 'clear'>, WeatherLook>> = {
   rain: { shape: 'streak', size: [0.004, 0.05], fall: 1.6, colour: { day: '#A9C4D6', sunset: '#A9C4D6', night: '#5D6E92' }, removedByReduceMotion: true },
   snow: { shape: 'flake', size: [0.014, 0.014], fall: 0.12, colour: { day: '#FFFFFF', sunset: '#FFFFFF', night: '#6C79A0' }, removedByReduceMotion: true },
-  leaves: { shape: 'sliver', size: [0.026, 0.009], fall: 0.16, colour: { day: '#B5835A', sunset: '#B5835A', night: '#6B5A4A' }, removedByReduceMotion: true },
+  leaves: { shape: 'sliver', size: [0.026, 0.009], fall: 0.16, colour: { day: '#9C8670', sunset: '#9C8670', night: '#6B5A4A' }, removedByReduceMotion: true },
   fireflies: { shape: 'dot', size: [0.009, 0.009], fall: 0, colour: { day: '#FFF8C8', sunset: '#FFF8C8', night: '#8A7A32' }, removedByReduceMotion: false },
 };
 

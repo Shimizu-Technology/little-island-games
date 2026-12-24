@@ -266,6 +266,17 @@ describe('Reduce Motion on the board', () => {
   });
 });
 
+describe('Home\'s weather through the play entry', () => {
+  it('turns the shared 2D weather layer off for every round drawn in 3D, never by the game\'s name', async () => {
+    const { orderPlay, orderOwnWeather } = await import('../src/arcade/games/tall-order/play/entry');
+    expect(orderPlay.ownWeather).toBe(orderOwnWeather);
+    for (const level of [...orderPlay.levels, 'endless' as const]) expect(orderPlay.ownWeather?.(level)).toBe(true);
+    // A mode the 3D switch leaves out keeps the stand-in board, so it keeps the shared layer.
+    expect(orderOwnWeather({ world: 'w9' })).toBe(false);
+    // Planted fault: `ownWeather: () => false` fails the loop.
+  });
+});
+
 describe('carried from #550', () => {
   it('the tower and the outcomes are read-only to callers, since steps share them', () => {
     const s = {} as OrderState;
