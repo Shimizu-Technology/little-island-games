@@ -246,7 +246,11 @@ describe('the round', () => {
     expect(s.missed).toBe(0);
     expect(catchLine(s.height)).toBeCloseTo((MOST_TOWER + 30) * SPEC.step, 9);
     expect(Math.min(...s.ribbons)).toBeGreaterThan(s.height - MOST_TOWER);
-    expect(s.score).toBe(s.height + s.orders * 2);
+    // Free Play's orders are 3 to 6 fruit (tests/order-free.test.ts), each earning its length, and an unneeded fruit
+    // caught bounces off for -2 instead of stacking: every fruit dropped is stacked, missed, bounced or still falling.
+    expect(s.score).toBeGreaterThanOrEqual(s.height + s.orders * 3 - 2 * s.free!.bounced);
+    expect(s.score).toBeLessThanOrEqual(s.height + s.orders * 6);
+    expect(s.height + s.missed + s.free!.bounced + s.fruit.length).toBe(s.drops);
   }, 120_000);
 
   it('a Helper switch marks the round helped, even switched off again', () => {

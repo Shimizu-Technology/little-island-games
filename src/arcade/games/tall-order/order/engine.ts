@@ -403,7 +403,7 @@ export function validateOrder(v: unknown): v is OrderState {
   if (!validRibbons(v, caught) || !whole(v.orders)) return false;
   const rules = roundRules(level as LevelId | 'endless'), card = v.card;
   const full = rules.orderLength, short = Math.min(full, END_CAP_LENGTH);
-  if (!record(card) || !keys(card, ['index', 'kind', 'need', 'got']) || card.index !== v.orders || !kind(card.kind) || (card.need !== full && card.need !== short) || !whole(card.got, (card.need as number) - 1)) return false;
+  if (!record(card) || !keys(card, ['index', 'kind', 'need', 'got', 'more']) || !Array.isArray(card.more) || card.more.length || card.index !== v.orders || !kind(card.kind) || (card.need !== full && card.need !== short) || !whole(card.got, (card.need as number) - 1)) return false;
   // Points: one per catch, and each finished order's length. Orders cut at the end are all after the full ones.
   if (!whole(v.score)) return false;
   const bonus = v.score - caught - v.orders * short;

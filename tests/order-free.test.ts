@@ -12,7 +12,7 @@ import { cameraBottom, followBottom } from '../src/arcade/games/tall-order/order
 import { createOrder, MOST_FALLING, orderReduce, orderResult, orderStep, validateOrder, type OrderFruit, type OrderInput, type OrderState } from '../src/arcade/games/tall-order/order/engine';
 import {
   BOUNCE_COST, FREE_FIRST_PACE_TICKS, FREE_KINDS_LEFT, FREE_LAST_PACE_SECONDS, FREE_LONGEST, FREE_PAIRS_FROM_SECONDS, FREE_PAIRS_MOST, FREE_STEP_SECONDS, FREE_STEPS, FREE_UNNEEDED_FROM_SECONDS,
-  FREE_UNNEEDED_MOST, freeLanding, freePaceTicks, HELPER_SPLIT_TICKS, MOST_KINDS, PAIR_GAP_SECONDS, PAIR_SIDE, validFreeCard,
+  FREE_UNNEEDED_MOST, bounceShown, freeLanding, freePaceTicks, HELPER_SPLIT_TICKS, MOST_KINDS, PAIR_GAP_SECONDS, PAIR_SIDE, validFreeCard,
 } from '../src/arcade/games/tall-order/order/free';
 import { FRUIT_KINDS, orderLevels, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { cardParts, type Card } from '../src/arcade/games/tall-order/order/orders';
@@ -224,7 +224,11 @@ describe('unneeded fruit', () => {
     expect(orderResult(orderReduce(run.s, { type: 'finish' }))!.helped).toBe(true);
     // Helper on throughout: every fruit is needed, the same fruit count a drop at a time.
     for (const s of SEEDS) expect(onRun(s).drops.filter(d => d.tag === 'unneeded'), `${s}`).toEqual([]);
-    // Planted fault: charging the bounce whatever Helper says fails the 0 above.
+    // The board's "−2" shows only for a bounce that cost points, for 0.8 s.
+    expect(bounceShown({ at: 100, x: 0, cost: ISSUE.cost }, 100 + sec(0.8) - 1)).toBe(true);
+    expect(bounceShown({ at: 100, x: 0, cost: ISSUE.cost }, 100 + sec(0.8))).toBe(false);
+    expect(bounceShown({ at: 100, x: 0, cost: 0 }, 101)).toBe(false);
+    // Planted faults: charging the bounce whatever Helper says fails the 0 above; a "−2" for a free bounce fails the last line.
   });
 });
 
