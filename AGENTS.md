@@ -10,6 +10,7 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
 - Before a checkpoint, gate or TestFlight build, check the game on screen with `.claude/skills/verify-little-island/SKILL.md`. Every 3D game must answer an input on the next drawn frame: `node scripts/verify-game/latency.mjs`.
 - Node `^22.18.0 || >=24.0.0` (the W1 reading validator loads TypeScript through Node's default type stripping, which Node 23.0-23.5 lack). Use the lockfile and `npm ci`.
 - Rules and hints must share the same pure engines. Store only validated, versioned sessions; preserve original data during recovery/restore.
+- Long runs: `npm run puzzles:verify` takes about 24 minutes on a loaded Mac, so give it and `npm run check` a 30-minute timeout or more, never 10. On the smaller ASUS machine, keep Vitest at `--maxWorkers=2` or fewer: above that it ran out of memory and rebooted (23 Dec 2026).
 - CodeRabbit is advisory unless repository protection says otherwise. A skipped/unavailable review is not approval; use completed independent final-code review when advisory review is unavailable.
 - Do not publish the family preview to a public store. Clear speech distribution rights, child-facing metadata/privacy, and real-device acceptance first. Family device builds are authorized; interactive account/device registration may still be required.
 
