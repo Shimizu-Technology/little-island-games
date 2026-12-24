@@ -24,6 +24,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Platform, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useArcadeLoop } from '../../../loop';
 import type { ArcadeResult } from '../../../types';
+import type { OutfitId } from '../../../progress';
 import { cameraBottom, catchLine } from '../order/camera';
 import { bounceShown } from '../order/free';
 import { cardParts, type CardPart } from '../order/orders';
@@ -102,12 +103,14 @@ export type OrderBoardProps = {
    * catch's light tap and a finished order's vibration. Absent, nothing vibrates.
    */
   onFeel?: (kind: Feel) => void;
+  /** The tray design chosen in the Trays closet, saved as the game's outfit (three/trayLook.ts). */
+  outfit?: OutfitId;
 };
 export type OrderStage = 'beach' | 'stand-in';
 
 type Touch = { identifier?: number | string; locationX: number; locationY: number; pageX?: number; pageY?: number };
 
-export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, onTone, atmosphere, onFeel, stage = ORDER_3D.has(level === 'endless' ? level : level.world) ? 'beach' : 'stand-in' }: OrderBoardProps) {
+export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, onTone, atmosphere, onFeel, outfit = 'island', stage = ORDER_3D.has(level === 'endless' ? level : level.world) ? 'beach' : 'stand-in' }: OrderBoardProps) {
   const initial = useMemo(() => createOrder(level, seed, helper), [level, seed]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each frame plays the sounds its ticks made and says their words (play/cues.ts); the loop's steps collect them.
   const cues = useOrderCues(onTone);
@@ -285,7 +288,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const words = (stage === 'beach' ? SKY_LOOKS[atmosphere?.timeOfDay ?? 'day'] : SKY_LOOKS.day).words;
   return (
     <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>
-      {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat} atmosphere={atmosphere}/> : null}
+      {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat} atmosphere={atmosphere} design={outfit}/> : null}
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height }}>
         {stage === 'stand-in' ? <>
         {/* The sand reaches the screen's edges, below the tray's line. */}

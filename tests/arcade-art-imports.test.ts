@@ -40,6 +40,8 @@ const constantFiles = new Set([
   "src/arcade/games/fruit-bat-flight/play/drawing.ts",
   // Beach Ball's paddle designs (#284).
   "src/arcade/games/beach-ball/three/paddleLook.ts",
+  // Tall Order's tray designs (#508).
+  "src/arcade/games/tall-order/three/trayLook.ts",
 ]);
 
 const relative = (file: string) => path.relative(root, file).split(path.sep).join("/");

@@ -4,6 +4,8 @@
  * engine result, tick for tick, because both draw the same engine on the same loop. The beach draws every frame from the
  * round's state, is freed when the round goes, and in Little Island Dev counts its frames into the Pause sheet's frame
  * meter; a family build shows no meter.
+ *
+ * order p1.12 (issue #508): the tray chosen in the Trays closet reaches the beach through the game's entry and the board.
  */
 import React from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
@@ -64,10 +66,10 @@ const pointAt = (x: number) => frame.middle + x * frame.H;
 const touch = (x: number, id: number) => ({ nativeEvent: { changedTouches: [{ identifier: id, locationX: x, locationY: 400 }] } });
 const key = async (type: 'keydown' | 'keyup', code: string) => { await act(async () => { for (const fn of listeners[type] ?? []) fn({ type, code, key: code, repeat: false, preventDefault() {} }); }); };
 
-async function mount(stage: 'beach' | 'stand-in' | undefined, onResult = vi.fn(), level: 'w1-1' | 'endless' = 'endless') {
+async function mount(stage: 'beach' | 'stand-in' | undefined, onResult = vi.fn(), level: 'w1-1' | 'endless' = 'endless', outfit?: 'island' | 'sunhat' | 'explorer' | 'starlight') {
   const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
   const at = level === 'endless' ? level : orderLevel(level)!;
-  await act(async () => { root = TestRenderer.create(<OrderBoard level={at} seed={9} helper={false} active width={W} height={H} onResult={onResult} {...(stage ? { stage } : {})}/>); });
+  await act(async () => { root = TestRenderer.create(<OrderBoard level={at} seed={9} helper={false} active width={W} height={H} onResult={onResult} {...(stage ? { stage } : {})} {...(outfit ? { outfit } : {})}/>); });
   return root!.root.findByProps({ testID: 'order-board' });
 }
 const send = async (surface: ReactTestInstance, handler: string, event: object) => { await act(async () => { surface.props[handler](event); }); };
@@ -154,6 +156,24 @@ describe('the 3D beach on the board', () => {
     root = undefined;
     expect(dispose).toHaveBeenCalledTimes(1);
     update.mockRestore(); dispose.mockRestore();
+  });
+
+  it('draws the tray chosen in the Trays closet: the entry hands the saved outfit to the board, and the board to the beach', async () => {
+    const { orderPlay } = await import('../src/arcade/games/tall-order/play/entry');
+    const board = orderPlay.Board({ level: 'endless', seed: 9, outfit: 'explorer' } as unknown as Parameters<typeof orderPlay.Board>[0]) as React.ReactElement<{ children: React.ReactElement<{ outfit?: string }> }>;
+    expect(board.props.children.props.outfit).toBe('explorer');
+    const { StandWorld } = await import('../src/arcade/games/tall-order/three/StandWorld');
+    const update = vi.spyOn(StandWorld.prototype, 'update');
+    for (const outfit of [undefined, 'starlight'] as const) {
+      update.mockClear();
+      await mount('beach', vi.fn(), 'endless', outfit);
+      await run(0.2);
+      expect((update.mock.contexts[0] as InstanceType<typeof StandWorld>).design.id).toBe(outfit ?? 'island');
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+    update.mockRestore();
+    // Planted fault: an entry that leaves out outfit={p.outfit} fails the first check.
   });
 
   it('in Little Island Dev the Pause sheet shows the frame meter, counted while the round plays; a family build shows none', async () => {
