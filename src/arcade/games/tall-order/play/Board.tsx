@@ -27,7 +27,7 @@ import type { ArcadeResult } from '../../../types';
 import { cameraBottom, catchLine } from '../order/camera';
 import { bounceShown } from '../order/free';
 import { cardParts, type CardPart } from '../order/orders';
-import { createOrder, orderReduce, orderResult, orderStep, type OrderInput, type OrderState } from '../order/engine';
+import { createOrder, orderReduce, orderResult, type OrderInput, type OrderState } from '../order/engine';
 import type { FruitKind, OrderLevel } from '../order/levels';
 import { bottomAt } from '../order/plan';
 import { pieceOffsets, settleBounce } from '../order/tower';
@@ -46,18 +46,19 @@ import { touchInput, type OrderField, type TouchKind } from './touch';
 import { OrderBeach, type EndBeat } from './Beach';
 import { END_MOST_SECONDS } from '../three/endView';
 import { ORDER_3D } from './switch';
+import { useOrderCues } from './cues';
+import { PICNIC_TONE } from './sounds';
+import { FRUIT_NAMES } from './voice';
 
 export { FRUIT_COLOURS };
-export const FRUIT_NAMES: Record<FruitKind, string> = {
-  mango: 'mango', banana: 'banana', papaya: 'papaya', starfruit: 'starfruit', breadfruit: 'breadfruit', lime: 'lime',
-};
+export { FRUIT_NAMES };
 
 export const TAP_TO_CONTINUE = 'Tap to continue';
 export const PICNIC_TIME = 'Picnic time!';
 /** What the end says of the tower. */
 export const fruitTall = (n: number) => `${n} fruit tall!`;
-/** The picnic's cheer: one of the arcade's existing cheers (Tall Order's own sounds come later). */
-export const PICNIC_CHEER = 'flight3d-cheer';
+/** The picnic's cheer: Tall Order's own (play/sounds.ts). */
+export const PICNIC_CHEER = PICNIC_TONE;
 /** The end's words grow with the text size up to the game's HUD cap, as Finish does, and wrap rather than run off a narrow screen. */
 export const END_TEXT_MAX = FINISH_TEXT_MAX;
 /** On the 3D beach, the result shows by then at the latest, even if no frame has drawn the end view: the longest end and a second more. */
@@ -92,7 +93,7 @@ export type OrderBoardProps = {
   onPause?: () => void;
   /** Which picture draws the round: the 3D beach, or the stand-in board (switch.ts, `ORDER_3D`). */
   stage?: OrderStage;
-  /** The arcade's sounds, for the picnic's cheer. */
+  /** The arcade's sounds: each catch, settle, bounce-off and ribbon as the engine hears it (play/cues.ts), and the picnic's cheer. */
   onTone?: (tone: string, haptic?: boolean) => void;
   /** Home's sky and weather, drawn on the 3D beach (order p1.11). */
   atmosphere?: Atmosphere;
@@ -108,7 +109,9 @@ type Touch = { identifier?: number | string; locationX: number; locationY: numbe
 
 export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, onTone, atmosphere, onFeel, stage = ORDER_3D.has(level === 'endless' ? level : level.world) ? 'beach' : 'stand-in' }: OrderBoardProps) {
   const initial = useMemo(() => createOrder(level, seed, helper), [level, seed]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { snapshot: s, dispatch, state } = useArcadeLoop<OrderState, OrderInput>({ initial, step: orderStep, reduce: orderReduce, input: TICK, active, measureBudget: false });
+  // Each frame plays the sounds its ticks made and says their words (play/cues.ts); the loop's steps collect them.
+  const cues = useOrderCues(onTone);
+  const { snapshot: s, dispatch, state } = useArcadeLoop<OrderState, OrderInput>({ initial, step: cues.step, reduce: orderReduce, input: TICK, active, onFrame: cues.onFrame, measureBudget: false });
   const { fontScale } = useWindowDimensions();
   const { top = 0, bottom = 0, left = 0, right = 0 } = overlayInsets ?? {};
   const frame = useMemo(() => orderFraming(width, height, { top, bottom, left, right }, fontScale ?? 1, level === 'endless', overlayTop), [width, height, top, bottom, left, right, fontScale, level, overlayTop]);

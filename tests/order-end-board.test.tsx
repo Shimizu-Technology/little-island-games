@@ -21,7 +21,9 @@ import { RIO_GREY } from '../src/arcade/games/tall-order/three/pieces';
 import { ticks } from '../src/arcade/games/tall-order/order/tuning';
 
 const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, reduced: false, platform: { OS: 'ios' } }));
-vi.mock('react-native', () => ({ View: 'View', Text: 'Text', useWindowDimensions: () => ({ width: 390, height: 700, fontScale: 3.12 }), AppState: { addEventListener: () => ({ remove() {} }) }, Platform: runtime.platform }));
+vi.mock('react-native', () => ({ View: 'View', Text: 'Text', useWindowDimensions: () => ({ width: 390, height: 700, fontScale: 3.12 }), AppState: { addEventListener: () => ({ remove() {} }) }, Platform: runtime.platform,
+  // No screen reader is running here; tests/order-voice.test.tsx turns one on.
+  AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(false), addEventListener: () => ({ remove() {} }) } }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
@@ -90,7 +92,7 @@ describe('the end of a round on the 3D beach', () => {
     await run(0.3);
     expect(texts()).toContain('Picnic time!');
     expect(onTone).toHaveBeenCalledTimes(1);
-    expect(onTone).toHaveBeenCalledWith('flight3d-cheer');
+    expect(onTone).toHaveBeenCalledWith('order-cheer');
     expect(onResult).not.toHaveBeenCalled();
     await run(PICNIC_SECONDS);
     expect(onResult).toHaveBeenCalledTimes(1);
@@ -209,7 +211,7 @@ describe('the end of a round on the 3D beach', () => {
     expect(shown('order-picnic')).toBe(true);
     expect(onResult).toHaveBeenCalledTimes(1);
     expect(onResult.mock.calls[0][0]).toMatchObject({ cleared: true, detail: expect.stringContaining('fruit tall') });
-    expect(onTone).toHaveBeenCalledWith('flight3d-cheer');
+    expect(onTone).toHaveBeenCalledWith('order-cheer');
   });
 
   it('the end\'s words grow with the text size only up to the HUD cap (1.3), and wrap on a narrow screen, at the largest text size', async () => {

@@ -29,7 +29,7 @@ import { FRUIT_KINDS, orderLevel, roundRules, type FruitKind, type OrderLevel } 
 import { afterBounce, bounceCost, createFree, freeDue, freeLanding, FREE_LONGEST, nextCard, validFree, validFreeCard, type FreePlan, type FruitTag } from './free';
 import { cardDone, cardNeed, END_CAP_LENGTH, END_CAP_TICKS, landing, longestDropGap, orderNeed, tickCard, type Card } from './orders';
 import { advancePlan, bottomAt, createPlan, earliestDrop, orderKind, takeDrop, type PlanRules, type PlanState } from './plan';
-import { bendStep, catchPiece, createBend, topOffset, validBend, type TowerBend } from './tower';
+import { bendStep, catchPiece, createBend, SETTLE_TICKS, topOffset, validBend, type TowerBend } from './tower';
 import { COUNT_TICKS, FALL_SPEED, FEEL_EASE_SECONDS, FEEL_FALL_SPEED, GLIDE_STEP, HELPER_FALL_SPEED, HELPER_TOWER_REACH, HELPER_TRAY_WIDTH, KEY_STEP, LANDING_RANGE, MAX_STEP_SECONDS, ROUND_TICKS, STEP_HEIGHT, TICK_SLACK, TICKS_PER_SECOND, TOWER_REACH, TRAY_RANGE, TRAY_REACH, TRAY_WIDTH, ticks as toTicks } from './tuning';
 import { keys, real, record } from './valid';
 
@@ -113,6 +113,18 @@ export type OrderState = {
   event: number;
 };
 
+/**
+ * What a tick made happen, for the board's sounds and screen-reader words (order p1.13). Each cue carries the tick it
+ * happened on: a catch on the tick its fruit is judged, with the fruit's kind; the settle on the tick the top fruit has
+ * settled onto the one below; a bounce on the tick an unneeded fruit bounces off; a ribbon on the tick an order is tied
+ * off, with the card shown next. A miss makes none. Listening changes nothing in the round.
+ */
+export type OrderCue =
+  | { cue: 'catch'; tick: number; kind: FruitKind }
+  | { cue: 'settle'; tick: number }
+  | { cue: 'bounce'; tick: number }
+  | { cue: 'ribbon'; tick: number; next: OrderCard };
+
 export type OrderInput =
   | { type: 'tick' }
   | { type: 'down'; id: number; x: number }
@@ -159,7 +171,7 @@ function moveTray(tray: OrderTray, key: OrderKey): OrderTray {
   return { ...tray, x: tray.x + Math.sign(gap) * GLIDE_STEP };
 }
 
-function tick(s: OrderState) {
+function tick(s: OrderState, heard: OrderCue[] | null) {
   const t = s.tick + 1, rules = roundRules(s.level), endless = s.free !== null;
   // 1. The tray. 2. The tower's spring: the top fruit's bent place at the tick's start and end, for the catch.
   const tray0 = s.tray.x;
@@ -167,6 +179,8 @@ function tick(s: OrderState) {
   const tray1 = s.tray.x, before = s.height;
   let top0 = tray0 + topOffset(s.bend, s.tick, tray0);
   s.bend = bendStep(s.bend, tray1);
+  // The top fruit has settled onto the one below on this tick (a later catch starts a new settle).
+  if (heard && s.bend.settle && t - s.bend.settle.at === SETTLE_TICKS) heard.push({ cue: 'settle', tick: t });
   let top1 = tray1 + topOffset(s.bend, t, tray1);
   // 3. Fruit moving, and 4. judging, in order of each crossing's moment.
   // Each fruit falls at the speed it dropped with; the catch zone is Helper's while Helper is on as it is judged.
@@ -192,6 +206,7 @@ function tick(s: OrderState) {
       const cost = bounceCost(s.helper);
       s.score = afterBounce(s.score, cost);
       s.free = { ...s.free!, bounced: s.free!.bounced + 1, bounce: { at: t, x: fruit.x, kind: fruit.kind, on: s.height, cost } };
+      heard?.push({ cue: 'bounce', tick: t });
       return false;
     }
     // The fruit lands where it fell, and settles onto the middle of the one below; a later crossing this tick meets it there.
@@ -207,6 +222,7 @@ function tick(s: OrderState) {
     s.tower = tower;
     s.score += 1;
     if (verdict === 'tick') s.card = tickCard(s.card, fruit.kind);
+    heard?.push({ cue: 'catch', tick: t, kind: fruit.kind });
     return true;
   });
   if (judged.size) s.fruit = s.fruit.filter(f => !judged.has(f.n));
@@ -218,6 +234,7 @@ function tick(s: OrderState) {
       const shown = nextCard(s.free!, s.seed, t);
       s.card = shown.card;
       s.free = shown.free;
+      heard?.push({ cue: 'ribbon', tick: t, next: s.card });
     }
     const due = freeDue(s.free!, s.card, s.fruit, s.seed, t, s.drops, s.last, s.helper, s.helper ? HELPER_FALL_SPEED : s.tune.fall);
     s.free = due.free;
@@ -233,6 +250,7 @@ function tick(s: OrderState) {
       s.card = s.plan.card.index === index
         ? { ...s.plan.card, got: 0, more: [] }
         : { index, kind: orderKind(s.seed, index, s.card.kind), need: orderNeed(rules.orderLength, s.plan.tick, plan.windowTicks, plan.paceTicks, plan.fall), got: 0, more: [] };
+      heard?.push({ cue: 'ribbon', tick: t, next: s.card });
     }
     const pending = s.plan.pending;
     if (pending && t >= earliestDrop(s.drops, s.last, rules.paceTicks)) {
@@ -310,11 +328,13 @@ export function orderReduce(s: OrderState, input: OrderInput): OrderState {
 }
 
 /**
- * `dt` seconds of play, in whole ticks with the remainder carried. Paused or waiting for the tap, the round takes no
+ * `dt` seconds of play, in whole ticks with the remainder carried. When `listen` is given, every cue those ticks make is
+ * added to it in order, each with its own tick, so none is lost when one step covers several ticks (as Beach Ball's
+ * `listen` does). Listening changes nothing in the round. Paused or waiting for the tap, the round takes no
  * time. During the 3, 2, 1 count each tick counts down, and the round's own clock and every fruit stand still, so a
  * round paused at any moment ends exactly like one never paused.
  */
-export function orderStep(s: OrderState, input: OrderInput, dt: number): OrderState {
+export function orderStep(s: OrderState, input: OrderInput, dt: number, listen?: OrderCue[]): OrderState {
   if (!input || input.type !== 'tick') return orderReduce(s, input);
   if (s.phase !== 'play' || s.hold === 'paused' || s.hold === 'tap' || !Number.isFinite(dt) || dt <= 0) return s;
   if (s.hold === 'count') {
@@ -329,7 +349,7 @@ export function orderStep(s: OrderState, input: OrderInput, dt: number): OrderSt
     count = Math.max(0, Math.floor(total * TICKS_PER_SECOND + TICK_SLACK)),
     next = copy(s);
   next.carry = total - count / TICKS_PER_SECOND;
-  for (let i = 0; i < count && next.phase === 'play'; i++) tick(next);
+  for (let i = 0; i < count && next.phase === 'play'; i++) tick(next, listen ?? null);
   if (next.phase !== 'play') next.carry = 0;
   return next;
 }
