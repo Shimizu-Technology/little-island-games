@@ -15,8 +15,9 @@
  * - the bot plays every stretch after every stretch that can come before it, Helper off and on, slicing no puffer fish
  *   and at least seven tenths of the stretch's fruit.
  *
- * Normal CI runs every structural check in full, replays every stored bot run through the real engine, and re-proves
- * one stretch of every step with all its joins. LITTLE_ISLAND_SLOW_QA=1 re-proves every pair.
+ * Normal CI runs every structural check in full, replays every stored pair through the real engine (Helper alternating
+ * pair by pair), and re-proves one stretch of every step with all its joins. LITTLE_ISLAND_SLOW_QA=1 replays and
+ * re-proves every pair with Helper off and on.
  */
 import { describe, expect, it } from 'vitest';
 import { landTick, launchSpeed, type SplashObject } from '../src/arcade/games/fruit-splash/splash/arc';
@@ -314,9 +315,10 @@ describe('the bot on every stretch', () => {
   });
 
   /** Why a stored run no longer replays to what is stored. */
-  function replayProblems(p: StoredPair): string[] {
+  function replayProblems(p: StoredPair, helpers: readonly boolean[]): string[] {
     const out: string[] = [];
-    for (const [helper, r] of [[false, p.off], [true, p.on]] as const) {
+    for (const helper of helpers) {
+      const r = helper ? p.on : p.off;
       const { start, stretches, until, from } = pairStart(p, helper), strokes = decodeStrokes(r.strokes);
       for (const q of strokeProblems(strokes)) out.push(`${key(p)}: ${q}`);
       const seen = new Map<number, SplashObject>(), sliced = new Set<number>();
@@ -333,8 +335,10 @@ describe('the bot on every stretch', () => {
     return out;
   }
 
-  it('replays every stored run through the real engine to what is stored, its strokes inside the bot\'s limits', () => {
-    for (const p of stored) expect(replayProblems(p)).toEqual([]);
+  // Normal CI replays every pair once, Helper alternating pair by pair; slow QA replays both.
+  it('replays every stored pair through the real engine to what is stored, its strokes inside the bot\'s limits', () => {
+    stored.forEach((p, i) => expect(replayProblems(p, SLOW_QA ? [false, true] : [i % 2 === 1])).toEqual([]));
+    expect(stored).toHaveLength(258);
   }, 120000);
 
   it('re-proves a fixed sample in full, one stretch of every step with every join into it, and matches what is stored', () => {
