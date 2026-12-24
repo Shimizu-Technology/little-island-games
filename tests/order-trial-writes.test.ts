@@ -120,6 +120,10 @@ describe('Tall Order switched on: the writes that can\'t happen', () => {
     const claimed = on.applyArcadeAction(before, { type: 'finish', game: ID as ArcadeId, level: 'endless', stars: 3, score: 5, round: 'order-4', name: 'Nova' }, { epoch: 0, learner: ISSUE.owner }, 0);
     expect((claimed.arcade!.people[ISSUE.owner].games[ID as never] as unknown as { stars: object }).stars).toEqual(stars());
     expect(saves[2].arcade!.people[ISSUE.owner].games[ID as never]).toMatchObject({ stars: (saves[3].arcade!.people[ISSUE.owner].games[ID as never] as unknown as { stars: object }).stars });
+    // And before any level has stars, so a claimed star could land anywhere without hiding behind an earlier best.
+    const fresh = on.applyArcadeAction(saves[0], { type: 'finish', game: ID as ArcadeId, level: 'endless', stars: 3, score: 5, round: 'order-5', name: 'Nova' }, { epoch: 0, learner: ISSUE.owner }, 0);
+    expect(fresh, 'the Free Play finish was refused').not.toBe(saves[0]);
+    expect((fresh.arcade!.people[ISSUE.owner].games[ID as never] as unknown as { stars: object }).stars).toEqual({});
   });
 
   it('never counts a helped round as independent: no dare, no learning level, and every help record unchanged', async () => {
