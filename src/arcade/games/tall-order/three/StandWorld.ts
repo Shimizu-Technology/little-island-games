@@ -18,11 +18,17 @@
  *   falling-fruit window off. A tall tower's dip draws one mid-sky veil over the scene, never the scene twice. Rio
  *   stands on a rock beside the stand and the picnic's cloth lies on the sand, both only in the end view, outside the
  *   play envelope; then the Islander carries the tower off to the picnic.
+ * - **Home's sky and weather** (order p1.11; three/sky.ts): the sky's tints, lights and the fruit's ink outline, and
+ *   the weather falling straight down behind the fruit, the tower and the Islander, all in one more draw. Reduce Motion
+ *   removes the rain, snow and leaves and holds the fireflies still.
+ * - **The catch feel** (order p1.11; three/feel.ts): the top fruit's settle bounce (none under Reduce Motion), and an
+ *   unneeded fruit hopping off the tower top through the fruit's own clipped materials as the top wobbles.
  */
 import {
   BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Scene, Vector3,
-  type Material, type MeshLambertMaterial, type WebGLRenderer,
+  type AmbientLight, type DirectionalLight, type HemisphereLight, type Material, type MeshLambertMaterial, type WebGLRenderer,
 } from 'three';
+import type { Atmosphere } from '../../../../home/atmosphere';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
 import { addLights } from '../../../kit3d/scene';
@@ -35,8 +41,10 @@ import { KEPT_PIECES, pieceOffsets, settleBounce } from '../order/tower';
 import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import {
   cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, INK, PICNIC_AT, picnicGeometry, ribbonGeometry, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
-  shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry,
+  shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry,
 } from './pieces';
+import { bounceHop, towerWobble } from './feel';
+import { SKY_LOOKS, WEATHER_LOOKS, WEATHER_PIECES, weatherPieces, type SkyId, type SkyLook, type WeatherId } from './sky';
 import { PICNIC_WALK, type EndScene } from './endView';
 import { BEACH_SKY, cameraPose, CLOUDS_FROM, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
 import { fruitWindow } from './window';
@@ -65,6 +73,8 @@ export type OrderSceneFrame = {
   readonly dt: number;
   /** The end view (order p1.10): its camera in place of the engine's, with the falling-fruit window off. */
   readonly end?: OrderEndFrame;
+  /** Home's sky and weather (order p1.11). Absent: the day sky, clear. */
+  readonly atmosphere?: Atmosphere;
 };
 
 /** The end view's frame (three/endView.ts, `endSceneAt`): the camera, the dip, the walk to the picnic and its cheer. */
@@ -76,11 +86,11 @@ type Pair = { lit: InstancedMesh; ink: InstancedMesh };
 
 const hash01 = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
-/** Lerps two hex colours. */
-const sky = new Color(), skyTop = new Color(MID_SKY);
-function skyAt(bottom: number, out: Color) {
+/** The sky behind the camera's view: the sky's tint at the sand, turning to its mid-sky tint as the camera climbs into the clouds. */
+const sky = new Color(), skyTop = new Color();
+export function skyAt(bottom: number, look: Pick<SkyLook, 'beach' | 'mid'>, out: Color) {
   const u = Math.max(0, Math.min(1, (bottom - 0.5) / (CLOUDS_FROM - 0.5)));
-  return out.set(BEACH_SKY).lerp(skyTop, u);
+  return out.set(look.beach).lerp(skyTop.set(look.mid), u);
 }
 
 export class StandWorld {
@@ -110,6 +120,17 @@ export class StandWorld {
   readonly picnic: Group = new Group();
   /** The dip's mid-sky veil, just in front of the camera: one draw over the scene, shown only while it dips. */
   readonly veil: Mesh;
+  /** The sand, sea, palms and stand's own lit material, tinted for the sky; the clouds' own, tinted too. */
+  readonly sceneryLit: MeshLambertMaterial;
+  readonly cloudGlow: MeshBasicMaterial;
+  /** Home's weather: every piece in one instanced draw, its geometry the weather's and its colour the sky's. */
+  readonly weather: InstancedMesh;
+  readonly weatherMat: MeshBasicMaterial;
+  /** The sky and weather last drawn. */
+  skyId: SkyId = 'day';
+  weatherId: WeatherId = 'clear';
+  /** Seconds of play drawn so far (0 while held), for the weather. */
+  clock = 0;
   /** The camera as last placed. */
   pose: CameraPose = cameraPose({ width: 393, height: 852, H: 639, middle: 196.5, line: 780 }, 0);
   /** The camera's bottom edge last drawn, in H above the tray's line. */
@@ -132,6 +153,9 @@ export class StandWorld {
   private trunksInk: Mesh | null = null;
   private trunkGeometry: BufferGeometry | null = null;
   private trunkInkGeometry: BufferGeometry | null = null;
+  private readonly hemi: HemisphereLight;
+  private readonly ambient: AmbientLight;
+  private readonly sun: DirectionalLight;
 
   constructor(look: IslanderLook) {
     const m = this.materials;
@@ -142,19 +166,27 @@ export class StandWorld {
     this.extraMaterials.push(this.fruitLit, this.fruitInk);
     this.scene.background = new Color(BEACH_SKY);
     addLights(this.scene);
+    const light = <T>(is: string) => this.scene.children.find(o => (o as unknown as Record<string, boolean>)[is]) as T;
+    this.hemi = light<HemisphereLight>('isHemisphereLight');
+    this.ambient = light<AmbientLight>('isAmbientLight');
+    this.sun = light<DirectionalLight>('isDirectionalLight');
+    this.sceneryLit = m.lit.clone();
+    this.cloudGlow = m.glow.clone();
+    this.weatherMat = new MeshBasicMaterial({ color: '#FFFFFF' });
+    this.extraMaterials.push(this.sceneryLit, this.cloudGlow, this.weatherMat);
     const own = (g: BufferGeometry) => { this.fixedGeometries.push(g); return g; };
 
     // The beach: sand and sea, the stand, the palms, and the cloud sky above.
-    this.sand = new Mesh(own(sandGeometry()), m.lit);
+    this.sand = new Mesh(own(sandGeometry()), this.sceneryLit);
     this.sand.renderOrder = -2;
     this.scene.add(this.sand);
     const standGeo = own(standGeometry());
-    this.stand.add(new Mesh(standGeo, m.lit), new Mesh(own(inflate(standGeo, INK)), m.ink));
+    this.stand.add(new Mesh(standGeo, this.sceneryLit), new Mesh(own(inflate(standGeo, INK)), m.ink));
     this.scene.add(this.stand);
     const crowns = own(crownsGeometry());
-    this.palms.add(new Mesh(crowns, m.lit), new Mesh(own(inflate(crowns, INK)), m.ink));
+    this.palms.add(new Mesh(crowns, this.sceneryLit), new Mesh(own(inflate(crowns, INK)), m.ink));
     this.scene.add(this.palms);
-    this.clouds = new InstancedMesh(own(cloudGeometry()), m.glow, CLOUD_SLOTS);
+    this.clouds = new InstancedMesh(own(cloudGeometry()), this.cloudGlow, CLOUD_SLOTS);
     this.clouds.count = 0;
     this.clouds.frustumCulled = false;
     this.scene.add(this.clouds);
@@ -211,6 +243,41 @@ export class StandWorld {
     this.veil.renderOrder = 10;
     this.veil.frustumCulled = false;
     this.scene.add(this.veil);
+
+    // Home's weather, behind the fruit, the tower and the Islander. Its geometry follows the weather (applyAtmosphere),
+    // so it is held only as the mesh's own, never in fixedGeometries, as the column's is.
+    this.weather = new InstancedMesh(new BufferGeometry(), this.weatherMat, WEATHER_PIECES);
+    this.weather.count = 0;
+    this.weather.frustumCulled = false;
+    this.scene.add(this.weather);
+    this.applyAtmosphere(undefined, true);
+  }
+
+  /** Home's sky and weather: the lights, tints, ink and veil for the sky, and the weather's piece and colour. */
+  private applyAtmosphere(a: Atmosphere | undefined, force = false) {
+    const skyId = a?.timeOfDay ?? 'day', weatherId = a?.weather ?? 'clear';
+    if (force || skyId !== this.skyId) {
+      const L = SKY_LOOKS[skyId];
+      this.hemi.color.set(L.hemi.sky);
+      this.hemi.groundColor.set(L.hemi.ground);
+      this.hemi.intensity = L.hemi.intensity;
+      this.ambient.intensity = L.ambient;
+      this.sun.color.set(L.sun.color);
+      this.sun.intensity = L.sun.intensity;
+      this.sceneryLit.color.set(L.scenery);
+      this.cloudGlow.color.set(L.cloud);
+      this.fruitInk.color.set(L.ink);
+      (this.veil.material as MeshBasicMaterial).color.set(L.mid);
+      this.skyId = skyId;
+    }
+    if (weatherId !== this.weatherId) {
+      // The piece it replaces is freed here, once.
+      const old = this.weather.geometry;
+      this.weather.geometry = weatherId === 'clear' ? new BufferGeometry() : weatherGeometry(weatherId);
+      old.dispose();
+      this.weatherId = weatherId;
+    }
+    if (weatherId !== 'clear') this.weatherMat.color.set(WEATHER_LOOKS[weatherId].colour[skyId]);
   }
 
   private buildRig(look: IslanderLook): IslanderRig {
@@ -258,13 +325,15 @@ export class StandWorld {
     if (this.trunks && this.trunksInk) { this.palms.remove(this.trunks, this.trunksInk); this.trunkGeometry?.dispose(); this.trunkInkGeometry?.dispose(); }
     this.trunkGeometry = trunksGeometry(this.ground);
     this.trunkInkGeometry = inflate(this.trunkGeometry, INK);
-    this.trunks = new Mesh(this.trunkGeometry, this.materials.lit);
+    this.trunks = new Mesh(this.trunkGeometry, this.sceneryLit);
     this.trunksInk = new Mesh(this.trunkInkGeometry, this.materials.ink);
     this.palms.add(this.trunks, this.trunksInk);
   }
 
   update(frame: OrderSceneFrame): void {
     const { state: s, framing: f0, reducedMotion: rm, end } = frame;
+    this.applyAtmosphere(frame.atmosphere);
+    this.clock += Math.max(0, frame.dt);
     this.placeGround(f0);
     // The end view zooms out about the tray's line: the playfield then shows `zoom` H, its line where it always is.
     const f: ViewFrame = end && end.zoom !== 1 ? { ...f0, H: f0.H / end.zoom } : f0;
@@ -288,7 +357,7 @@ export class StandWorld {
     const clip = end === undefined ? [this.window] : [];
     if (this.fruitLit.clippingPlanes?.length !== clip.length) { this.fruitLit.clippingPlanes = clip; this.fruitInk.clippingPlanes = [...clip]; }
 
-    (this.scene.background as Color).copy(skyAt(cam, sky));
+    (this.scene.background as Color).copy(skyAt(cam, SKY_LOOKS[this.skyId], sky));
 
     // The tray and the Islander holding it; at the end the Islander carries the tower off toward the picnic.
     const walk = end ? PICNIC_WALK * end.walk : 0, tray = s.tray.x + walk, width = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH;
@@ -305,6 +374,19 @@ export class StandWorld {
     this.placeFruit(s, rm, pose, f, walk, end !== undefined);
     this.placeColumn(s, walk);
     this.placeClouds(pose, f);
+    this.placeWeather(pose, f, rm);
+  }
+
+  /** Home's weather over the camera's whole view, falling straight down; none of the rain, snow or leaves under Reduce Motion. */
+  private placeWeather(pose: CameraPose, f: ViewFrame, rm: boolean) {
+    const pieces = weatherPieces(this.weatherId, this.clock, pose, f, rm);
+    pieces.forEach((p, i) => {
+      this.q.setFromAxisAngle(this.v.set(0, 0, 1), p.turn);
+      this.m.compose(this.v.set(p.x, p.y, p.z), this.q, this.s.set(p.scale, p.scale, 1));
+      this.weather.setMatrixAt(i, this.m);
+    });
+    this.weather.count = pieces.length;
+    this.weather.instanceMatrix.needsUpdate = true;
   }
 
   /**
@@ -369,12 +451,15 @@ export class StandWorld {
     // The tower's kept fruit, each at its bent place; the top one bounces as it settles (drawing only; none under Reduce Motion).
     const trayX = s.tray.x + walk;
     const bent = pieceOffsets(s.bend, s.tick, s.tray.x), kept = bent.length, straight = s.height - kept, base = s.height - s.tower.length;
-    const bounce = rm ? 0 : settleBounce(s.bend, s.tick);
+    const bounce = rm ? 0 : settleBounce(s.bend, s.tick), bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick);
     for (let k = 0; k < kept; k++) {
-      const i = straight + k, kind = s.tower[i - base];
-      const y = (i + 1) * STEP_HEIGHT - r + (i === s.height - 1 ? bounce : 0);
-      if (kind && seen(y)) put(kind, trayX + bent[k], y, 0);
+      const i = straight + k, kind = s.tower[i - base], top = i === s.height - 1;
+      const y = (i + 1) * STEP_HEIGHT - r + (top ? bounce : 0);
+      if (kind && seen(y)) put(kind, trayX + bent[k] + (top ? wobble : 0), y, 0);
     }
+    // An unneeded fruit hops off the tower top and away, drawn with the fruit's own clipped materials (drawing only).
+    const hop = ended ? null : bounceHop(bounced, s.tick);
+    if (hop && bounced) put(bounced.kind, hop.x, hop.y, 0);
     // The falling fruit, straight down at the engine's places. A Free Play round finished with fruit in the air leaves
     // them out of its end view: only the tower goes to the picnic.
     if (!ended) for (const f of s.fruit) put(f.kind, f.x, bottomAt(f.from, f.at, s.tick, f.fall) + r, 0);
@@ -460,7 +545,7 @@ export class StandWorld {
   ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } {
     const m = this.materials;
     return {
-      geometries: [...this.fixedGeometries, this.column.geometry, ...(this.trunkGeometry ? [this.trunkGeometry] : []), ...(this.trunkInkGeometry ? [this.trunkInkGeometry] : [])],
+      geometries: [...this.fixedGeometries, this.column.geometry, this.weather.geometry, ...(this.trunkGeometry ? [this.trunkGeometry] : []), ...(this.trunkInkGeometry ? [this.trunkInkGeometry] : [])],
       materials: [...this.extraMaterials, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
     };
   }

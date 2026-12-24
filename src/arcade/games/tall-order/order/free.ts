@@ -76,8 +76,11 @@ export type FruitTag = 'needed' | 'unneeded';
 
 /** A pair's second fruit, set as its first drops: the tick it drops on and everything it falls with. */
 export type FreeQueued = { at: number; kind: FruitKind; order: number; x: number; tag: FruitTag; fall: number };
-/** The last bounce, for drawing: the tick, where, and its cost: 2 with Helper off as it landed, 0 with Helper on. */
-export type FreeBounce = { at: number; x: number; cost: number };
+/**
+ * The last bounce, for drawing: the tick, where, the fruit's kind, the tower's height in fruit it bounced off, and its
+ * cost: 2 with Helper off as it landed, 0 with Helper on.
+ */
+export type FreeBounce = { at: number; x: number; kind: FruitKind; on: number; cost: number };
 
 export type FreePlan = {
   /** The next card, planned when the card before it showed. */
@@ -228,6 +231,12 @@ export function validFreeCard(v: unknown, index: number): v is Card {
   return parts.length === 1 || (v.need as number) - (parts[1].need as number) === length % 2;
 }
 
+/**
+ * A pair's second fruit is set to fall 0.4-0.6 s after its first, or, with Helper on as the first dropped, 0.8 s after
+ * it as a single: no other gap is reachable, and only a round Helper was on in can have the second.
+ */
+export const pairGap = (gap: number, helped: boolean) => (gap >= PAIR_GAP_TICKS[0] && gap <= PAIR_GAP_TICKS[1]) || (helped && gap === HELPER_SPLIT_TICKS);
+
 /** Refuses a Free Play plan no round reaches, beside the round's own counts. */
 export function validFree(v: unknown, s: { card: Card; tick: number; drops: number; last: number; helped: boolean; fall: number; height: number; missed: number; falling: number }): v is FreePlan {
   if (!record(v) || !keys(v, ['next', 'drops', 'pairs', 'sincePair', 'unneeded', 'sinceUnneeded', 'queued', 'bounced', 'bounce'])) return false;
@@ -239,10 +248,10 @@ export function validFree(v: unknown, s: { card: Card; tick: number; drops: numb
   // Each fruit of a drop is one of the round's; a pair's second counts once it drops.
   const queued = v.queued, fruit = s.drops + (queued ? 1 : 0);
   if (fruit !== v.drops + v.pairs || 3 * v.pairs > v.drops || 4 * v.unneeded > fruit || (queued !== null && v.sincePair !== 0)) return false;
-  if (queued !== null && !(record(queued) && keys(queued, ['at', 'kind', 'order', 'x', 'tag', 'fall']) && whole(queued.at) && queued.at > s.tick && s.last >= 0 && queued.at <= s.last + HELPER_SPLIT_TICKS && kind(queued.kind) && whole(queued.order) && real(queued.x) && Math.abs(queued.x) <= LANDING_RANGE && (queued.tag === 'needed' || queued.tag === 'unneeded') && (queued.fall === s.fall || (s.helped && queued.fall === HELPER_FALL_SPEED)))) return false;
+  if (queued !== null && !(record(queued) && keys(queued, ['at', 'kind', 'order', 'x', 'tag', 'fall']) && whole(queued.at) && queued.at > s.tick && s.last >= 0 && pairGap(queued.at - s.last, s.helped) && kind(queued.kind) && whole(queued.order) && real(queued.x) && Math.abs(queued.x) <= LANDING_RANGE && (queued.tag === 'needed' || queued.tag === 'unneeded') && (queued.fall === s.fall || (s.helped && queued.fall === HELPER_FALL_SPEED)))) return false;
   // Every fruit dropped and judged is caught, missed or bounced.
   if (s.drops - s.falling !== s.height + s.missed + v.bounced) return false;
   const bounce = v.bounce;
   if (bounce === null) return v.bounced === 0;
-  return v.bounced > 0 && record(bounce) && keys(bounce, ['at', 'x', 'cost']) && whole(bounce.at) && bounce.at <= s.tick && real(bounce.x) && Math.abs(bounce.x) <= LANDING_RANGE && (bounce.cost === BOUNCE_COST || (bounce.cost === 0 && s.helped));
+  return v.bounced > 0 && record(bounce) && keys(bounce, ['at', 'x', 'kind', 'on', 'cost']) && whole(bounce.at) && bounce.at <= s.tick && real(bounce.x) && Math.abs(bounce.x) <= LANDING_RANGE && kind(bounce.kind) && whole(bounce.on) && bounce.on <= s.height && (bounce.cost === BOUNCE_COST || (bounce.cost === 0 && s.helped));
 }
