@@ -118,7 +118,7 @@ describe('the end view on the 3D beach', () => {
     for (const look of widestFaces()) for (const n of [2, 79]) check(look, n, [false, true], [false, true], [-RANGE, RANGE]);
     console.log('end view face and tray figures:\n' + figures.join('\n'));
     world.dispose(); bare.dispose();
-    // Planted fault: an end zoom that pivots about the screen's middle (camera x and the line not kept) moves the face off the envelope: this fails.
+    // Planted fault: the walk to the picnic applied from the end view's first frame moves the tray and the face out of the envelope: this fails.
   });
 });
 

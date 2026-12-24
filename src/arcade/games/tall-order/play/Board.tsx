@@ -183,9 +183,10 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const [beat, setBeat] = useState<EndBeat | null>(null);
   const toneRef = useRef(onTone);
   useEffect(() => { toneRef.current = onTone; }, [onTone]);
+  // A tap that skipped the celebration skips its cheer too.
   const onBeat = useCallback((b: EndBeat) => {
     setBeat(b);
-    if (b === 'picnic') toneRef.current?.(PICNIC_CHEER);
+    if (b === 'picnic' && !reported.current) toneRef.current?.(PICNIC_CHEER);
   }, []);
   useEffect(() => {
     const result = orderResult(s);
