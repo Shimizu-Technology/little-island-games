@@ -80,21 +80,21 @@ export function fruitGeometry(look: number): BufferGeometry {
 
 /** The sleepy puffer fish, radius 1: a round grey-blue body with a pale belly, soft spikes, closed eyes and a fin. */
 export function pufferGeometry(): BufferGeometry {
-  const parts: BufferGeometry[] = [facets(new SphereGeometry(0.84, 16, 12), (_x, y) => (y < -0.3 ? '#C9D8E2' : '#6F8FA6'))];
-  // Spikes in rings, base at 0.8, tip at 0.99.
+  const parts: BufferGeometry[] = [facets(new SphereGeometry(0.92, 16, 12), (_x, y) => (y < -0.3 ? '#C9D8E2' : '#6F8FA6'))];
+  // Short soft spikes in rings, base inside the body, tip at 0.99.
   const up = new Vector3(0, 1, 0), dir = new Vector3(), turn = new Quaternion();
   for (const [lat, n] of [[-0.45, 6], [0.1, 8], [0.6, 6]] as const) {
     for (let k = 0; k < n; k++) {
       const a = (k / n) * Math.PI * 2 + lat;
       dir.set(Math.cos(a) * Math.cos(lat), Math.sin(lat), Math.sin(a) * Math.cos(lat)).normalize();
-      parts.push(facets(new ConeGeometry(0.09, 0.2, 5).translate(0, 0.89, 0).applyQuaternion(turn.setFromUnitVectors(up, dir)), () => '#4E6E86'));
+      parts.push(facets(new ConeGeometry(0.07, 0.12, 5).translate(0, 0.93, 0).applyQuaternion(turn.setFromUnitVectors(up, dir)), () => '#4E6E86'));
     }
   }
   // Closed, sleepy eyes on the front, and a small mouth.
-  for (const x of [-0.3, 0.3]) parts.push(facets(new TorusGeometry(0.11, 0.025, 4, 8, Math.PI).rotateZ(Math.PI).translate(x, 0.22, 0.8), () => '#22323D'));
-  parts.push(facets(new SphereGeometry(0.07, 6, 4).scale(1.4, 0.7, 0.6).translate(0, -0.08, 0.82), () => '#E58E8E'));
+  for (const x of [-0.3, 0.3]) parts.push(facets(new TorusGeometry(0.11, 0.025, 4, 8, Math.PI).rotateZ(Math.PI).translate(x, 0.22, 0.85), () => '#22323D'));
+  parts.push(facets(new SphereGeometry(0.07, 6, 4).scale(1.4, 0.7, 0.6).translate(0, -0.08, 0.9), () => '#E58E8E'));
   // A tail fin at the back, inside the radius.
-  parts.push(facets(new ConeGeometry(0.22, 0.2, 4).rotateZ(Math.PI / 2).translate(-0.86, 0, 0), () => '#5A7B93'));
+  parts.push(facets(new ConeGeometry(0.2, 0.12, 4).rotateZ(Math.PI / 2).translate(-0.92, 0, 0), () => '#5A7B93'));
   return merge(parts);
 }
 

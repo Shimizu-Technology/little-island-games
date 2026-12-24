@@ -37,7 +37,7 @@ import { DEPTH, TRAIL_SLOTS, TRAIL_TICKS, type SplashFrame } from '../play/frame
 import { TRAIL_SECONDS, trailRibbon } from '../play/trail';
 import { TICKS_PER_SECOND } from '../splash/tuning';
 import type { SplashWorld } from '../play/world';
-import { atDepth, CAMERA_DISTANCE, FAR, NEAR, splashCamera, waterlinePlane } from './camera';
+import { atDepth, CAMERA_DISTANCE, FAR, NEAR, onLaunchPlane, splashCamera, waterlinePlane } from './camera';
 import {
   BASKET_HANDLE, basketGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonGeometry, INK, pufferGeometry, shoreGeometry, skyGeometry, sprayGeometry, waterGeometry,
 } from './pieces';
@@ -49,7 +49,7 @@ export const HALF_SLOTS = 16;
 /** The trail's own layer, after every whole-object layer. Whole-object groups use layers 0 to WHOLE_SLOTS − 1. */
 export const TRAIL_LAYER = 31;
 /** The Islander and basket fill this share of the view's Islander place, so they never touch its edges. */
-export const ISLANDER_FIT = 0.975;
+export const ISLANDER_FIT = 0.985;
 /** In front of the launch plane: the sandbar and the Islander, and the basket in their hand, nearer still. */
 const ISLANDER_Z = DEPTH.shore + 0.04, BASKET_Z = DEPTH.shore + 0.1;
 /** The view's sideways Islander place is 0.30 H tall: the basket is drawn at its size there and scaled with the place. */
@@ -240,17 +240,14 @@ export class LagoonWorld implements SplashWorld {
   /**
    * The Islander, standing in the view's place (feet at its foot, centred), scaled to fit it whatever they wear, and the
    * basket in the hand on the band's side with its mouth at the view's basket point, where the halves glide. Both are in
-   * front of the band, drawn as if on the launch plane.
+   * front of the band. The fit is measured as drawn: the posed rig's every mesh box seen through the camera (shoes below
+   * the rig's origin and nearer parts drawn larger and lower included), corrected until it sits inside the place.
    */
   private placeIslander(f: SplashFrame) {
     const p = f.islander, b = f.basket;
     const key = `${p.x}|${p.y}|${p.width}|${p.height}|${b.x}|${b.y}`;
     if (key === this.placeKey) return;
     this.placeKey = key;
-    const fit = ISLANDER_FIT * Math.min(p.height / this.rigSize.height, p.width / 2 / Math.max(this.rigSize.half, 1e-6));
-    const at = atDepth(p.x, p.y, ISLANDER_Z), root = this.islanderRoot;
-    root.position.set(at.x, at.y, at.z);
-    root.scale.setScalar(fit * at.scale);
     // The sandbar under the feet, as wide as the place.
     const sand = atDepth(p.x, p.y, ISLANDER_Z - 0.02);
     this.shore.position.set(sand.x, sand.y, sand.z);
@@ -259,20 +256,62 @@ export class LagoonWorld implements SplashWorld {
     const size = p.height / SIDE_PLACE, mouth = atDepth(b.x, b.y, BASKET_Z);
     this.basket.position.set(mouth.x, mouth.y, mouth.z);
     this.basket.scale.setScalar(size * mouth.scale);
-    this.holdBasket(f, fit, size);
+    // A first fit from the rest pose, then measured and corrected as drawn: a few rounds settle it.
+    const root = this.islanderRoot, at = atDepth(p.x, p.y, ISLANDER_Z);
+    let fit = ISLANDER_FIT * Math.min(p.height / this.rigSize.height, p.width / 2 / Math.max(this.rigSize.half, 1e-6));
+    let foot = { x: p.x, y: p.y };
+    for (let round = 0; round < 4; round++) {
+      const place = atDepth(foot.x, foot.y, ISLANDER_Z);
+      root.position.set(place.x, place.y, place.z);
+      root.scale.setScalar(fit * at.scale);
+      this.holdBasket(f, foot, fit, size);
+      const box = this.drawnBox();
+      const tall = box.maxY - box.minY, half = Math.max(box.maxX - foot.x, foot.x - box.minX);
+      const c = Math.min(1, ISLANDER_FIT * Math.min(p.height / tall, p.width / 2 / half) / (round === 0 ? 1 : 0.999));
+      fit *= c;
+      // After scaling about the feet, lift the lowest drawn point to just above the place's foot and centre the body.
+      const low = foot.y + c * (box.minY - foot.y), mid = foot.x + c * ((box.minX + box.maxX) / 2 - foot.x);
+      foot = { x: foot.x + (p.x - mid), y: foot.y + (p.y + p.height * (1 - ISLANDER_FIT) * 0.5 - low) };
+    }
+    const place = atDepth(foot.x, foot.y, ISLANDER_Z);
+    root.position.set(place.x, place.y, place.z);
+    root.scale.setScalar(fit * at.scale);
+    this.holdBasket(f, foot, fit, size);
+  }
+
+  /** The posed rig as drawn, its contact shadow left out, in lagoon units: every mesh's box corners seen through the camera. */
+  private drawnBox() {
+    const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }, c = this.v, rig = this.islander;
+    rig.root.updateMatrixWorld(true);
+    this.islanderRoot.updateMatrixWorld(true);
+    rig.root.traverse(o => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh || mesh === rig.shadow || !mesh.visible) return;
+      const g = mesh.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const bb = g.boundingBox!;
+      for (let i = 0; i < 8; i++) {
+        c.set(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z).applyMatrix4(mesh.matrixWorld);
+        const q = onLaunchPlane(c.x, c.y, c.z);
+        box.minX = Math.min(box.minX, q.x); box.maxX = Math.max(box.maxX, q.x);
+        box.minY = Math.min(box.minY, q.y); box.maxY = Math.max(box.maxY, q.y);
+      }
+    });
+    return box;
   }
 
   /**
    * The basket arm's pose: the hand on the basket's handle, the elbow out. The rig faces the camera, so its right arm
-   * (its +x) is on the screen's left. The arm on the basket's side reaches, the other hangs at the side.
+   * (its +x) is on the screen's left. The arm on the basket's side reaches, the other hangs at the side. `foot` is the
+   * lagoon point the rig's feet stand on and `fit` the lagoon units per rig metre there.
    */
-  private holdBasket(f: SplashFrame, fit: number, size: number) {
-    const r = this.islander, right = f.basket.x < f.islander.x;
+  private holdBasket(f: SplashFrame, foot: { x: number; y: number }, fit: number, size: number) {
+    const r = this.islander, right = f.basket.x < foot.x;
     const [arm, fore, other, otherFore] = right ? [r.armR, r.foreR, r.armL, r.foreL] : [r.armL, r.foreL, r.armR, r.foreR];
     // The rig's +x side for this arm (the rig is turned to face the camera, so its +x is the screen's −x).
     const out = right ? 1 : -1;
     // The handle's top in the rig's own metres from its feet, and the shoulder: the spine's joints up from the hips.
-    const tx = -(f.basket.x - f.islander.x) / fit, ty = (f.basket.y + BASKET_HANDLE * size - f.islander.y) / fit;
+    const tx = -(f.basket.x - foot.x) / fit, ty = (f.basket.y + BASKET_HANDLE * size - foot.y) / fit;
     const sx = arm.position.x, sy = r.hips.position.y + r.spine.position.y + arm.position.y;
     // Two bones: the upper arm (0.25 m) and the forearm to the hand (0.28 m), the elbow bent outward.
     const a = 0.25, b = 0.28, dx = tx - sx, dy = ty - sy;

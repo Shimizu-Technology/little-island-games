@@ -123,8 +123,8 @@ function sideView(width: number, height: number, insets: Insets, fontScale: numb
     score: { x: left + PAD, y: top + PAD, ...score },
     finish: { x: left + PAD, y: top + PAD + score.height + PAD, ...finish },
     pause: { x: marginRight - PAUSE_SIZE, y: top + PAD, width: PAUSE_SIZE, height: PAUSE_SIZE },
-    // The basket hangs at the Islander's band side, at the waist.
-    basket: { x: (islander.x + 0.25 * wide - origin.x) / H, y: 0.1 },
+    // The basket hangs at the Islander's band side, at the waist, its rim inside the Islander's place.
+    basket: { x: (islander.x + 0.28 * wide - origin.x) / H, y: 0.1 },
     camera: cameraOf(width, height, origin, H),
   };
 }

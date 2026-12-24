@@ -49,6 +49,12 @@ export function atDepth(x: number, y: number, z: number): { x: number; y: number
   return { x: x * k, y: EYE_Y + (y - EYE_Y) * k, z, scale: k };
 }
 
+/** Where a world point is drawn, as a lagoon point: the eye's line through it meets the launch plane there. `atDepth`'s inverse. */
+export function onLaunchPlane(x: number, y: number, z: number): { x: number; y: number } {
+  const k = CAMERA_DISTANCE / (CAMERA_DISTANCE - z);
+  return { x: x * k, y: EYE_Y + (y - EYE_Y) * k };
+}
+
 /**
  * The waterline plane (Amendment 1): through the waterline on the launch plane (y = 0, z = 0) and the camera's eye
  * (0, `EYE_Y`, `CAMERA_DISTANCE`), so it holds every point drawn on the screen's waterline. three keeps the side its
