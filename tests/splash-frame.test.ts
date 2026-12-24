@@ -7,6 +7,7 @@
  * discs in that order (`renderOrder` 1 + slot, after the halves at 0, writing no depth).
  */
 import { describe, expect, it } from 'vitest';
+import { FLIP_Z } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { DEPTH, splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { GLIDE_END, halfAt } from '../src/arcade/games/fruit-splash/play/halves';
 import { StandInWorld } from '../src/arcade/games/fruit-splash/play/StandInWorld';
@@ -53,7 +54,9 @@ describe('a frame from a real round', () => {
     expect(after.objects).toEqual([]);
     expect(after.halves).toHaveLength(2);
     expect(after.trails).toEqual([expect.objectContaining({ finger: 1 })]);
-    expect(after.flip).toBeNull();
+    // splash p1.15: Flip is in every frame, out in the waves behind the band, behind the halves.
+    expect(after.flip).toEqual(expect.objectContaining({ z: FLIP_Z }));
+    expect(after.flip.z).toBeLessThan(DEPTH.flip);
     // The stand-in world builds and draws the frame with no screen, and frees what it made.
     const world = new StandInWorld();
     world.update(after);

@@ -22,7 +22,10 @@ import { defaultLook, type IslanderLook } from '../src/islander/look';
 import { splashFrame, TRAIL_SLOTS } from '../src/arcade/games/fruit-splash/play/frame';
 import { GLIDE_END, halfAt } from '../src/arcade/games/fruit-splash/play/halves';
 import { lagoonToScreen } from '../src/arcade/games/fruit-splash/play/view';
-import { HALF_SLOTS, LagoonWorld, WHOLE_SLOTS } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
+import { HALF_SLOTS, JUICE_DROPS, JUICE_SLOTS, LagoonWorld, PUFF_SLOTS, WHOLE_SLOTS } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
+import { FLIP_Z } from '../src/arcade/games/fruit-splash/play/dolphin';
+import { WEATHER_PIECES, weatherPieces } from '../src/arcade/games/fruit-splash/three/sky';
+import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { BASKET_HANDLE, FRUIT_LOOKS, halfGeometry, INSIDE_COLOURS } from '../src/arcade/games/fruit-splash/three/pieces';
 import { createSplash, splashReduce } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
@@ -38,13 +41,19 @@ const MOST_DRAWS = 120, MOST_TRIANGLES = 120_000, TALL = 0.22, ROUNDS = 10;
 /** Points per pixel on each family device, for the face's size in pixels. */
 const scaleOf = (label: string) => (/iPhone 15|cutout/.test(label) ? 3 : /iPad|small phone/.test(label) ? 2 : 1);
 
-/** The most a round's frame can hold: every whole slot in two tosses, every half of every look, every trail, every spray. */
-function fullFrame(v: ReturnType<typeof viewOf>) {
+/**
+ * The most a round's frame can hold: every whole slot in two tosses, every half of every look, every trail, every spray,
+ * and (splash p1.15) Flip mid-leap, every puffed puffer fish slot, every juice drop and a full sky of weather.
+ */
+function fullFrame(v: ReturnType<typeof viewOf>, atmosphere: Atmosphere = { timeOfDay: 'night', weather: 'rain' }) {
   const objects = Array.from({ length: WHOLE_SLOTS }, (_, i) => whole(i, i < WHOLE_SLOTS / 2 ? 3 : 4, -0.3 + (0.6 * i) / WHOLE_SLOTS, 0.2 + 0.08 * i, LARGEST_R, i % 4 === 3 ? 'puffer' : 'fruit', i % FRUIT_LOOKS));
   const halves = Array.from({ length: HALF_SLOTS * FRUIT_LOOKS }, (_, i) => ({ x: -0.3 + (i % 8) * 0.08, y: 0.1 + Math.floor(i / 8) * 0.1, r: LARGEST_R, angle: i, side: (i % 2) as 0 | 1, look: i % FRUIT_LOOKS }));
   const trails = Array.from({ length: TRAIL_SLOTS }, (_, f) => ({ finger: f, points: Array.from({ length: 60 }, (_, k) => ({ x: -0.4 + k * 0.013, y: 0.2 + 0.05 * f + 0.1 * Math.sin(k / 5), age: (59 - k) / 240 })) }));
   const splashes = Array.from({ length: WHOLE_SLOTS }, (_, i) => ({ x: -0.35 + 0.1 * i, age: 0.1 }));
-  return frameOn(v, { objects, halves, trails, splashes });
+  const puffs = Array.from({ length: PUFF_SLOTS }, (_, i) => ({ x: -0.3 + 0.2 * i, y: 0.4, age: 0.3 }));
+  const juice = Array.from({ length: Math.ceil(JUICE_SLOTS / JUICE_DROPS) }, (_, i) => ({ id: i, x: -0.3 + 0.1 * i, y: 0.5, look: i % FRUIT_LOOKS, dx: 1, dy: 0, age: 0.1 }));
+  const flip = { x: 0.1, y: 0.2, z: FLIP_Z, pitch: 0.3, roll: 1, pose: 'flip' as const };
+  return { ...frameOn(v, { objects, halves, trails, splashes }), puffs, juice, flip, sky: atmosphere.timeOfDay, weather: atmosphere.weather, weatherPieces: weatherPieces(atmosphere.weather, 1, v.camera, false) };
 }
 
 type Disposable = { addEventListener(type: 'dispose', listener: () => void): void };
@@ -71,24 +80,33 @@ function watcher(world: LagoonWorld) {
   return { scan, freed, all, live: () => [...all].filter(r => !freed.get(r)), held: () => [...resourcesOf(world)].filter(r => freed.get(r)) };
 }
 const nameOf = (r: object) => (r as { type?: string }).type ?? 'resource';
+/** A round per Home sky and weather, for the ten rounds in a row. */
+const ATMOS: Atmosphere[] = timesOfDay.flatMap(timeOfDay => weatherKinds.map(weather => ({ timeOfDay, weather })));
 
 describe('the 3D lagoon: budget and disposal', () => {
   it('stays within 120 draw calls and 120,000 triangles at the most a round can draw, on every screen, with the heaviest Islander', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const world = new LagoonWorld(defaultLook), look = heaviestLook(world);
     world.setLook(look);
-    const peak = { drawCalls: 0, triangles: 0, where: '' };
-    for (const d of devices) {
-      world.update(fullFrame(viewOf(d)));
-      const st = world.measureFrameStats();
-      if (st.triangles > peak.triangles) Object.assign(peak, st, { where: d.label });
-      expect(st.drawCalls, `${d.label} draw calls`).toBeLessThanOrEqual(120);
-      expect(st.triangles, `${d.label} triangles`).toBeLessThanOrEqual(120_000);
+    const peak = { drawCalls: 0, triangles: 0, where: '' }, byWeather: Record<string, number> = {};
+    // splash p1.15: every sky and weather, with Flip, every puffed puffer fish and every juice drop.
+    for (const d of devices) for (const timeOfDay of timesOfDay) for (const weather of weatherKinds) {
+      world.update(fullFrame(viewOf(d), { timeOfDay, weather }));
+      const st = world.measureFrameStats(), where = `${d.label}, ${timeOfDay} ${weather}`;
+      byWeather[weather] = Math.max(byWeather[weather] ?? 0, st.triangles);
+      if (st.triangles > peak.triangles || (st.triangles === peak.triangles && st.drawCalls > peak.drawCalls)) Object.assign(peak, st, { where });
+      expect(st.drawCalls, `${where} draw calls`).toBeLessThanOrEqual(120);
+      expect(st.triangles, `${where} triangles`).toBeLessThanOrEqual(120_000);
       // Everything the frame asks for is drawn.
       expect(world.whole.every(s => s.lit.visible && s.ink.visible)).toBe(true);
       expect(world.halves.map(h => h.count)).toEqual(Array(FRUIT_LOOKS).fill(HALF_SLOTS));
       expect(world.trails.every(t => t.visible)).toBe(true);
+      expect(world.puffs.every(s => s.lit.visible && s.ink.visible)).toBe(true);
+      expect(world.juice.count).toBe(JUICE_SLOTS);
+      expect(world.weather.count).toBe(weather === 'clear' ? 0 : WEATHER_PIECES);
+      expect(world.flip.visible).toBe(true);
     }
+    console.log('triangles at the most a round draws, by weather (all skies and devices):', byWeather);
     expect(MOST_DRAWS).toBe(120);
     expect(MOST_TRIANGLES).toBe(120_000);
     console.log('heaviest look', look, 'peak at the most a round draws', peak);
@@ -106,6 +124,11 @@ describe('the 3D lagoon: budget and disposal', () => {
       () => world.update(fullFrame(viewOf(devices[2]))),
       () => world.setLook(defaultLook),
       () => world.update(frameOn(viewOf(devices[10]), { objects: [whole(1, 0, 0, 0.5)] })),
+      // splash p1.15: a new weather replaces its piece; a new sky repaints in place.
+      () => world.update(fullFrame(viewOf(devices[2]), { timeOfDay: 'sunset', weather: 'snow' })),
+      () => world.update(fullFrame(viewOf(devices[2]), { timeOfDay: 'day', weather: 'fireflies' })),
+      () => world.update(fullFrame(viewOf(devices[2]), { timeOfDay: 'night', weather: 'clear' })),
+      () => world.update(fullFrame(viewOf(devices[2]), { timeOfDay: 'day', weather: 'leaves' })),
     ];
     steps.forEach((step, i) => {
       step();
@@ -141,6 +164,9 @@ describe('the 3D lagoon: budget and disposal', () => {
       const look: IslanderLook = { ...defaultLook, hairStyle: everyLook()[k * 7 % everyLook().length].hairStyle, hat: k % 2 ? 'captain-cap' : 'none' };
       const world = new LagoonWorld(look), w = watcher(world), v = viewOf(devices[k % devices.length]);
       let s = runTo(createSplash(k % 3 ? splashLevel('w1-4') : 'endless', 11 + k, k % 2 === 0), 0, fixed(1 / 60));
+      // The round's first frame takes Home's sky and weather (splash p1.15): a weather's piece is made then, once.
+      world.update(splashFrame(s, v, 0, k % 2 === 1, [], ATMOS[k % ATMOS.length]));
+      w.scan();
       const made = new Set(w.all);
       // A round's worth of frames, slicing as it goes: every frame reuses what the world built.
       for (let t = 0; t < 40 * TICKS_PER_SECOND && s.phase === 'play'; t += 48) {
@@ -148,7 +174,7 @@ describe('the 3D lagoon: budget and disposal', () => {
         const o = s.objects[0];
         if (o && t % 96 === 0) { s = splashReduce(s, { type: 'down', id: 1, x: -0.45, y: 0.5 }); s = splashReduce(s, { type: 'move', id: 1, x: 0.45, y: 0.5 }); }
         else s = splashReduce(s, { type: 'up', id: 1 });
-        world.update(splashFrame(s, v, 0, false));
+        world.update(splashFrame(s, v, t / TICKS_PER_SECOND, k % 2 === 1, [], ATMOS[k % ATMOS.length]));
         w.scan();
       }
       expect([...w.all].filter(r => !made.has(r)).map(nameOf), `round ${k}: made during play`).toEqual([]);
@@ -167,6 +193,7 @@ describe('the Islander with the basket', () => {
   it('stands at least 0.22 H tall with the face and basket in view, in the view\'s place, never covering the band, for every wardrobe choice on every device', () => {
     const world = new LagoonWorld(defaultLook), bare = new LagoonWorld(defaultLook);
     const report: Record<string, { facePt: string; facePx: string; band: number; tallH: number }> = {};
+    const faceArea = new Map<string, number>();
     // What the Islander looks like depends only on the frame, so devices with the same frame are swept once (the four
     // iPhone 15 cases are one view) and reported under the first of them.
     const seen = new Set<string>(), views = devices.filter(d => {
@@ -198,10 +225,12 @@ describe('the Islander with the basket', () => {
         expect(clear, tag).toBeGreaterThanOrEqual(0);
         if (v.layout === 'stack') expect(Math.min(all.minY, basket.minY), tag).toBeGreaterThanOrEqual(v.origin.y);
         else expect(Math.min(all.minX, basket.minX), tag).toBeGreaterThanOrEqual(v.band.x + v.band.width);
-        const r = report[d.label], w = face.maxX - face.minX, h = face.maxY - face.minY, s = scaleOf(d.label);
-        if (!r || clear < r.band || w * h < parseFloat(r.facePt) * parseFloat(r.facePt.split('×')[1])) {
-          report[d.label] = { facePt: `${w.toFixed(1)}×${h.toFixed(1)}`, facePx: `${(w * s).toFixed(0)}×${(h * s).toFixed(0)}`, band: Math.min(clear, r?.band ?? Infinity), tallH: Math.min(tall, r?.tallH ?? Infinity) };
-        }
+        // Each figure is the least of its own over every look: the smallest face, the worst clearance, the shortest Islander.
+        const r = report[d.label] ??= { facePt: '', facePx: '', band: Infinity, tallH: Infinity }, w = face.maxX - face.minX, h = face.maxY - face.minY, s = scaleOf(d.label);
+        const least = faceArea.get(d.label);
+        if (least === undefined || w * h < least) { faceArea.set(d.label, w * h); r.facePt = `${w.toFixed(1)}×${h.toFixed(1)}`; r.facePx = `${(w * s).toFixed(0)}×${(h * s).toFixed(0)}`; }
+        r.band = Math.min(r.band, clear);
+        r.tallH = Math.min(r.tallH, tall);
       }
     }
     console.log('Islander per view: smallest face (pt, px), worst clearance against the band (pt), shortest height (H)', report);

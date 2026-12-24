@@ -11,6 +11,7 @@ import {
   BufferGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, PlaneGeometry, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3,
 } from 'three';
 import { merge } from '../../../kit3d/paint';
+import { LAGOON_SKIES, stepAt, WEATHER_LOOKS, type LagoonSky, type WeatherShape } from './sky';
 
 /** The cartoon ink outline's thickness on a whole fruit, at radius 1: 4% of its radius. */
 export const INK = 0.04;
@@ -39,6 +40,20 @@ function shaded(g: BufferGeometry, at: ColourAt): BufferGeometry {
   for (let i = 0; i < p.count; i++) { tmp.set(at(p.getX(i), p.getY(i), p.getZ(i))); c[i * 3] = tmp.r; c[i * 3 + 1] = tmp.g; c[i * 3 + 2] = tmp.b; }
   g.setAttribute('color', new Float32BufferAttribute(c, 3));
   return g;
+}
+/**
+ * Paints `g`'s own colour attribute again, in place, for a new sky: each face by its middle (`faces`) or each vertex.
+ * The geometry and its buffers stay the same objects, so a sky change makes and frees nothing.
+ */
+export function repaint(g: BufferGeometry, at: ColourAt, faces: boolean): void {
+  const p = g.getAttribute('position'), c = g.getAttribute('color');
+  if (faces) {
+    for (let i = 0; i + 2 < p.count; i += 3) {
+      tmp.set(at((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3, (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3));
+      for (let k = 0; k < 3; k++) c.setXYZ(i + k, tmp.r, tmp.g, tmp.b);
+    }
+  } else for (let i = 0; i < p.count; i++) { tmp.set(at(p.getX(i), p.getY(i), p.getZ(i))); c.setXYZ(i, tmp.r, tmp.g, tmp.b); }
+  c.needsUpdate = true;
 }
 const sector = (x: number, y: number, n: number) => Math.floor(((Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI)) / ((2 * Math.PI) / n));
 
@@ -131,23 +146,28 @@ export function basketGeometry(): BufferGeometry {
 
 /** How far back the lagoon's water and sky reach, in H. */
 export const WATER_FAR = 44, SKY_AT = -45;
+/** The water's colour at a vertex under a sky: shallow near the shore, deep far out (three/sky.ts). */
+export const waterColour = (sky: LagoonSky): ColourAt => (_x, _y, z) => stepAt(sky.water, -z);
+/** The sky's colour at a vertex: by height on its far plane. */
+export const skyColour = (sky: LagoonSky): ColourAt => (_x, y) => stepAt(sky.sky, y);
+/** The far islands' and reef's colour at a face's middle: the reef's line of foam, or an island's sunlit top or shaded side. */
+export const horizonColour = (sky: LagoonSky): ColourAt => (x, y, z) => (Math.abs(z + 12) <= 0.3 && y < 0.02 ? sky.reef : y > (x < 5 ? 0.84 : 1.2) ? sky.isle[0] : sky.isle[1]);
 /** The lagoon's water: a wide sheet on the waterline (y = 0), shallow turquoise near the shore, deep blue far out. */
-export function waterGeometry(near: number): BufferGeometry {
+export function waterGeometry(near: number, sky: LagoonSky = LAGOON_SKIES.day): BufferGeometry {
   const length = WATER_FAR + near;
   const g = new PlaneGeometry(600, length, 1, 24).rotateX(-Math.PI / 2).translate(0, 0, (near - WATER_FAR) / 2);
-  return shaded(g, (_x, _y, z) => (z > 0 ? '#3CB9C6' : z > -4 ? '#2AA3BC' : z > -16 ? '#1E86A8' : '#17698F'));
+  return shaded(g, waterColour(sky));
 }
 /** The sky behind the lagoon: pale at the horizon, bluer overhead. */
-export function skyGeometry(): BufferGeometry {
+export function skyGeometry(sky: LagoonSky = LAGOON_SKIES.day): BufferGeometry {
   const g = new PlaneGeometry(600, 170, 1, 17).translate(0, 75, SKY_AT);
-  return shaded(g, (_x, y) => (y < 4 ? '#E3F5F6' : y < 12 ? '#BFE6F2' : y < 40 ? '#9CD3EC' : '#7CC0E6'));
+  return shaded(g, skyColour(sky));
 }
 /** Two low green islands on the horizon and a line of reef foam: our own lagoon. */
-export function horizonGeometry(): BufferGeometry {
-  const isle = (x: number, z: number, w: number, h: number) => facets(new SphereGeometry(1, 12, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(w, h, 2).translate(x, 0, z),
-    (_x, y) => (y > h * 0.6 ? '#4E9A5E' : '#3B7F4D'));
-  const reef = facets(new PlaneGeometry(600, 0.5, 1, 1).rotateX(-Math.PI / 2).translate(0, 0.01, -12), () => '#E7F7F4');
-  return merge([isle(-6, -36, 7, 1.4), isle(15, -40, 9, 2), reef]);
+export function horizonGeometry(sky: LagoonSky = LAGOON_SKIES.day): BufferGeometry {
+  const isle = (x: number, z: number, w: number, h: number) => new SphereGeometry(1, 12, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(w, h, 2).translate(x, 0, z);
+  const reef = new PlaneGeometry(600, 0.5, 1, 1).rotateX(-Math.PI / 2).translate(0, 0.01, -12);
+  return merge([isle(-6, -36, 7, 1.4), isle(15, -40, 9, 2), reef].map(g => facets(g, horizonColour(sky))));
 }
 /** The sandbar under the Islander's feet: a low mound, `width` across, its top at y = 0. */
 export function shoreGeometry(): BufferGeometry {
@@ -156,4 +176,80 @@ export function shoreGeometry(): BufferGeometry {
 /** A missed fruit's splash on the water: a ring of spray, 1 across. */
 export function sprayGeometry(): BufferGeometry {
   return facets(new RingGeometry(0.3, 0.5, 14, 1, 0, Math.PI), () => '#EAFBFF');
+}
+
+/** Flip's own colours (each sky tints them, three/sky.ts): his darker back, paler flanks, pale belly, and his eye and smile. */
+export const FLIP_COLOURS = { back: '#8FB6CE', flank: '#B5D2E2', belly: '#EAF3F5', eye: '#5A7E99', glint: '#FFFFFF' } as const;
+/**
+ * Flip, our own wild spinner dolphin, 1 long nose (+x) to flukes, his back up: a long body, a slim beak, a curved
+ * dorsal fin, two flippers, flat flukes, an eye on each side with a glint, and a smile on each side that never changes.
+ * Flat-coloured facets on an unlit material, so each sky sets his colours exactly. Every point is within 0.25 of his
+ * body's line, so turned any way about it he stays within that of his middle's depth.
+ */
+export function dolphinGeometry(): BufferGeometry {
+  const c = FLIP_COLOURS;
+  const skin = (_x: number, y: number) => (y > 0.035 ? c.back : y < -0.045 ? c.belly : c.flank);
+  const parts: BufferGeometry[] = [
+    facets(new SphereGeometry(1, 18, 10).scale(0.4, 0.12, 0.1), skin),
+    // The tail stock, tapering to the flukes, and the beak.
+    facets(new CylinderGeometry(0.075, 0.025, 0.3, 10).rotateZ(Math.PI / 2).translate(-0.45, 0.005, 0), skin),
+    facets(new CylinderGeometry(0.018, 0.04, 0.16, 8).rotateZ(-Math.PI / 2).translate(0.45, -0.02, 0), (_x, y) => (y > -0.02 ? c.back : c.belly)),
+    // The flukes, flat and wide, and the curved dorsal fin.
+    facets(new SphereGeometry(1, 10, 4).scale(0.07, 0.014, 0.16).translate(-0.63, 0.005, 0), () => c.back),
+    facets(new ConeGeometry(0.07, 0.15, 4).scale(1, 1, 0.2).rotateZ(0.5).translate(-0.04, 0.17, 0), () => c.back),
+  ];
+  for (const side of [1, -1]) {
+    // A flipper, the eye with its glint, and the smile curving up toward the eye.
+    parts.push(facets(new SphereGeometry(1, 8, 4).scale(0.09, 0.02, 0.04).rotateZ(0.5).translate(0.15, -0.08, 0.075 * side), () => c.back));
+    parts.push(facets(new SphereGeometry(0.022, 8, 6).translate(0.27, 0.02, 0.088 * side), () => c.eye));
+    parts.push(facets(new SphereGeometry(0.007, 4, 3).translate(0.277, 0.028, 0.104 * side), () => c.glint));
+    parts.push(facets(new TorusGeometry(0.05, 0.006, 3, 8, Math.PI * 0.8).rotateZ(Math.PI * 1.1).translate(0.38, 0.005, 0.07 * side), () => c.eye));
+  }
+  return merge(parts);
+}
+
+/**
+ * The puffer fish puffed up and grumpy, just sliced, radius 1: round and full, its spikes standing out, its eyes open
+ * under low cross brows, and a frown. It rolls back into the sea (LagoonWorld.ts).
+ */
+export function puffedGeometry(): BufferGeometry {
+  const parts: BufferGeometry[] = [facets(new SphereGeometry(0.84, 16, 12), (_x, y) => (y < -0.25 ? '#C9D8E2' : '#7B98AE'))];
+  const up = new Vector3(0, 1, 0), dir = new Vector3(), turn = new Quaternion();
+  for (const [lat, n] of [[-0.55, 7], [-0.05, 9], [0.5, 7], [1.05, 4]] as const) {
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2 + lat;
+      dir.set(Math.cos(a) * Math.cos(lat), Math.sin(lat), Math.sin(a) * Math.cos(lat)).normalize();
+      parts.push(facets(new ConeGeometry(0.06, 0.2, 5).translate(0, 0.9, 0).applyQuaternion(turn.setFromUnitVectors(up, dir)), () => '#4E6E86'));
+    }
+  }
+  for (const side of [-1, 1]) {
+    // Open eyes, each with a dark pupil, under a brow slanting down toward the middle.
+    parts.push(facets(new SphereGeometry(0.13, 8, 6).scale(1, 1, 0.5).translate(0.27 * side, 0.2, 0.77), () => '#F4F8FA'));
+    parts.push(facets(new SphereGeometry(0.06, 6, 4).scale(1, 1, 0.5).translate(0.25 * side, 0.18, 0.83), () => '#22323D'));
+    parts.push(facets(new CylinderGeometry(0.03, 0.03, 0.26, 5).rotateZ(Math.PI / 2 - 0.45 * side).translate(0.26 * side, 0.4, 0.73), () => '#22323D'));
+  }
+  // The frown.
+  parts.push(facets(new TorusGeometry(0.12, 0.025, 4, 8, Math.PI).translate(0, -0.2, 0.8), () => '#22323D'));
+  return merge(parts);
+}
+
+/** One weather piece, flat, facing the camera, at its drawn size in H (three/sky.ts). */
+export function weatherGeometry(weather: keyof typeof WEATHER_LOOKS): BufferGeometry {
+  const { shape, size: [w, h] } = WEATHER_LOOKS[weather];
+  const byShape: Record<WeatherShape, () => BufferGeometry> = {
+    streak: () => new PlaneGeometry(w, h),
+    flake: () => new CircleGeometry(w / 2, 6),
+    sliver: () => new CircleGeometry(0.5, 8).scale(w, h, 1),
+    dot: () => new CircleGeometry(w / 2, 8),
+  };
+  const g = byShape[shape]();
+  if (g.getAttribute('uv')) g.deleteAttribute('uv');
+  return g;
+}
+
+/** A drop of juice from a sliced fruit: a small flat disc, 1 across, coloured per drop by its fruit's inside. */
+export function juiceGeometry(): BufferGeometry {
+  const g = new CircleGeometry(0.5, 6);
+  g.deleteAttribute('uv');
+  return g;
 }

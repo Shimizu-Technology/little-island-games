@@ -172,6 +172,21 @@ describe('Fruit Splash, switched on in this test', () => {
     expect(buttons()).toEqual(['Next level', 'Play again', 'Map']);
   });
 
+  // splash p1.15 (issue #483). Planted fault (fails here): `ownWeather: () => false` in play/entry.tsx.
+  it('draws no shared 2D weather layer over a round, where the lagoon draws Home\'s weather itself, and hands the board Home\'s sky and the cue player', async () => {
+    await open();
+    for (const id of ['w1-1', 'endless'] as const) {
+      await start(id);
+      expect(root!.root.findAll(n => String(n.type) === 'weather-layer'), id).toHaveLength(0);
+      const board = boards()[0];
+      expect(board.props.atmosphere, id).toEqual(expect.objectContaining({ timeOfDay: expect.any(String), weather: expect.any(String) }));
+      expect(typeof board.props.onTone, id).toBe('function');
+      await finish(id);
+      await act(async () => { buttonText('Map')!.props.onPress(); });
+      await settle();
+    }
+  });
+
   it('after W1-8 offers Play again and the map, never a hidden level', async () => {
     await open();
     await start('w1-8');

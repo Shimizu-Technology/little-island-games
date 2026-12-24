@@ -13,7 +13,8 @@
  * - Halves sit at z ≤ −0.16 H, behind every whole object's rear, so they never cover one.
  *
  * Planted faults (each fails a test here): draw every whole object in one pass (all on layer 0); drop the waterline plane
- * from the ink material (pass B's ink); return before the trail pass when there is one group; put halves on z = 0.
+ * from the ink material (pass B's ink); return before the trail pass when there is one group; put halves on z = 0; Flip on every
+ * pass's layers (`flip.layers.enableAll()`).
  */
 import { Mesh, type Material, type Object3D } from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -34,20 +35,21 @@ type Pass = { kind: 'render'; whole: number[]; trails: number; lights: number; c
 type Shown = { autoClear: boolean; localClippingEnabled: boolean; clearDepth(): void; render(): void };
 
 /** Renders the world into a stand-in renderer and records each pass. */
-function passes(world: LagoonWorld, fail?: number): { out: Pass[]; r: Shown } {
+function passes(world: LagoonWorld): { out: Pass[]; r: Shown } {
   const out: Pass[] = [];
   const on = (o: Object3D) => o.visible && o.layers.test(world.camera.layers);
   const r: Shown = {
     autoClear: true, localClippingEnabled: false,
     clearDepth: () => { out.push({ kind: 'depth' }); },
     render: () => {
-      if (fail !== undefined && out.filter(p => p.kind === 'render').length === fail) throw new Error('lost context');
       const drawn = world.whole.flatMap((s, i) => (on(s.lit) || on(s.ink) ? [i] : []));
       // Every whole-object material drawn in this pass, body and ink, carries the waterline plane.
       const mats: Material[] = world.whole.flatMap(s => [s.lit, s.ink]).filter(on).map(m => m.material as Material);
       const clipped = mats.every(m => (m.clippingPlanes ?? []).includes(world.waterline));
       let lights = 0;
       world.scene.traverse(o => { if ((o as { isLight?: boolean }).isLight && o.layers.test(world.camera.layers)) lights++; });
+      // Flip is drawn in pass A (layer 0, with the scenery) and in no later pass (splash p1.15; design note Amendment 1).
+      expect(on(world.flip), `Flip in render pass ${out.filter(x => x.kind === 'render').length}`).toBe(!out.some(x => x.kind === 'render'));
       out.push({ kind: 'render', whole: drawn, trails: world.trails.filter(on).length, lights, clipped, local: r.localClippingEnabled, sky: on(world.sky) });
     },
   };
@@ -147,14 +149,17 @@ describe('a real round', () => {
 });
 
 describe('the waterline and the halves', () => {
-  it('clips only the whole objects\' own materials, never the shared scenery, water, sky or Islander', () => {
+  it('clips only the whole objects\' own materials at the waterline, and Flip\'s and the puffed puffer fish\'s at the water\'s surface, never the shared scenery, water, sky or Islander', () => {
     const world = new LagoonWorld(defaultLook);
     const clipped = new Set<Material>();
     world.scene.traverse(o => { const m = (o as Mesh).material as Material | undefined; if ((o as Mesh).isMesh && m?.clippingPlanes?.length) clipped.add(m); });
-    expect([...clipped]).toEqual(expect.arrayContaining([world.wholeLit, world.wholeInk]));
-    expect(clipped.size).toBe(2);
+    expect([...clipped]).toEqual(expect.arrayContaining([world.wholeLit, world.wholeInk, world.seaLit, world.seaInk, world.flip.material]));
+    expect(clipped.size).toBe(5);
     expect(world.wholeLit.clippingPlanes).toEqual([world.waterline]);
     expect(world.wholeInk.clippingPlanes).toEqual([world.waterline]);
+    // splash p1.15: Flip and a sliced puffer fish rolling back into the sea show only above the water's surface (y = 0).
+    for (const m of [world.seaLit, world.seaInk, world.flip.material]) expect(m.clippingPlanes).toEqual([world.seaSurface]);
+    expect([world.seaSurface.normal.toArray(), world.seaSurface.constant]).toEqual([[0, 1, 0], 0]);
     expect(world.materials.lit.clippingPlanes).toBeNull();
     world.dispose();
   });

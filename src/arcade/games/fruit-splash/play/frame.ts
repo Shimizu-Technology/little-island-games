@@ -3,9 +3,12 @@
  * and the 3D lagoon that replaces it (splash p1.14) share it, with the touch stream and the view's mapping, and
  * nothing else. Worlds only read it: they never change the engine's state.
  */
+import type { Atmosphere } from '../../../../home/atmosphere';
 import { objectAt } from '../splash/arc';
 import type { SplashState } from '../splash/engine';
 import { TICKS_PER_SECOND } from '../splash/tuning';
+import { weatherPieces, type SkyId, type WeatherId, type WeatherPiece } from '../three/sky';
+import { dolphinAt, type Dolphin } from './dolphin';
 import { halfAt, type Half } from './halves';
 import { TRAIL_SLOTS, trailPoints } from './trail';
 import { screenToLagoon, type SplashView } from './view';
@@ -26,6 +29,8 @@ export const SPLASH_SECONDS = 0.5;
 export const CHEER_SECONDS = 1;
 /** How long a sliced puffer fish shows, with its −3, in seconds. */
 export const PUFF_SECONDS = 0.8;
+/** How long a sliced fruit's juice sprays from where it was cut, in seconds. */
+export const JUICE_SECONDS = 0.35;
 
 /**
  * A whole object as drawn. `toss` is the round-global index of the toss it came from: the frame lists whole objects
@@ -39,8 +44,8 @@ export type SplashFrame = {
   readonly objects: readonly FrameObject[];
   readonly halves: readonly Half[];
   readonly trails: readonly FrameTrail[];
-  /** Flip, out in the waves: null until splash p1.15. */
-  readonly flip: null;
+  /** Flip the dolphin, out in the waves behind the band (play/dolphin.ts): drawing only, never cut. */
+  readonly flip: Dolphin;
   readonly basket: { readonly x: number; readonly y: number };
   /** Where the Islander stands, in lagoon units: the feet's point and the place's size. Never over the band (view.ts). */
   readonly islander: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
@@ -49,14 +54,24 @@ export type SplashFrame = {
   readonly bigSplashes: readonly { readonly fruit: number; readonly x: number; readonly y: number; readonly age: number }[];
   /** Puffer fish sliced in the last `PUFF_SECONDS`, where each was cut: they puff up and roll back into the sea (splash p1.15). */
   readonly puffs: readonly { readonly x: number; readonly y: number; readonly age: number }[];
+  /** Each fruit sliced in the last `JUICE_SECONDS`: where it was cut, its look and the swipe's direction. None under Reduce Motion. */
+  readonly juice: readonly { readonly id: number; readonly x: number; readonly y: number; readonly look: number; readonly dx: number; readonly dy: number; readonly age: number }[];
+  /** Home's sky and weather (three/sky.ts), and the weather's pieces in the world on this frame. */
+  readonly sky: SkyId;
+  readonly weather: WeatherId;
+  readonly weatherPieces: readonly WeatherPiece[];
   readonly reduced: boolean;
 };
 
 /**
  * The frame for the engine's state on this view. `lifted` are the trails of fingers that have just lifted, still
- * fading (trail.ts, `TrailMemory`); they draw after the fingers still down, up to `TRAIL_SLOTS` trails in all.
+ * fading (trail.ts, `TrailMemory`); they draw after the fingers still down, up to `TRAIL_SLOTS` trails in all. `clock`
+ * is the board's seconds of play, for Flip between tosses and the weather; `atmosphere` is Home's sky and weather.
+ *
+ * Reduce Motion keeps the arcs and slicing exactly as the engine has them, and drops the juice spray and the splashes,
+ * the rain, snow and leaves (fireflies hold still), Flip's movement between tosses and the fruit's slow spin.
  */
-export function splashFrame(s: SplashState, view: SplashView, _clock: number, reduced: boolean, lifted: readonly FrameTrail[] = []): SplashFrame {
+export function splashFrame(s: SplashState, view: SplashView, clock: number, reduced: boolean, lifted: readonly FrameTrail[] = [], atmosphere?: Atmosphere): SplashFrame {
   // Oldest toss first; within a toss, in launch order (the state keeps both already, and the sort keeps them so).
   const objects = [...s.objects].sort((a, b) => a.toss - b.toss || a.id - b.id).map(o => {
     const at = objectAt(o, s.tick);
@@ -64,10 +79,13 @@ export function splashFrame(s: SplashState, view: SplashView, _clock: number, re
     return { id: o.id, kind: o.kind, look: o.look, toss: o.toss, x: at.x, y: at.y, r: o.r, spin: reduced ? 0 : ((o.id % 2 ? 1 : -1) * (s.tick - o.launch)) / TICKS_PER_SECOND };
   });
   const halves: Half[] = [], splashes: { x: number; age: number }[] = [], bigSplashes: SplashFrame['bigSplashes'][number][] = [], puffs: SplashFrame['puffs'][number][] = [];
+  const juice: SplashFrame['juice'][number][] = [];
   for (const e of s.events) {
     const t = (s.tick - e.tick) / TICKS_PER_SECOND;
-    if (e.kind === 'split') halves.push(...halfAt(e, view.basket, t));
-    else if (e.kind === 'bigSplash') {
+    if (e.kind === 'split') {
+      halves.push(...halfAt(e, view.basket, t));
+      if (!reduced && t < JUICE_SECONDS) juice.push({ id: e.id, x: e.x, y: e.y, look: e.look, dx: e.dx, dy: e.dy, age: t });
+    } else if (e.kind === 'bigSplash') {
       if (t < CHEER_SECONDS) bigSplashes.push({ fruit: e.fruit, x: e.x, y: e.y, age: t });
     } else if (e.kind === 'puff') {
       if (t < PUFF_SECONDS) puffs.push({ x: e.x, y: e.y, age: t });
@@ -77,5 +95,12 @@ export function splashFrame(s: SplashState, view: SplashView, _clock: number, re
   const trails = [...live, ...lifted].slice(0, TRAIL_SLOTS);
   const r = view.islander, feet = screenToLagoon(view, r.x + r.width / 2, r.y + r.height);
   const islander = { x: feet.x, y: feet.y, width: r.width / view.H, height: r.height / view.H };
-  return { camera: view.camera, objects, halves, trails, flip: null, basket: view.basket, islander, splashes, bigSplashes, puffs, reduced };
+  // Flip cheers the newest big splash still in the frame.
+  const cheer = bigSplashes.length ? Math.min(...bigSplashes.map(b => b.age)) : null;
+  const flip = dolphinAt(s, clock, cheer, reduced);
+  const sky = atmosphere?.timeOfDay ?? 'day', weather = atmosphere?.weather ?? 'clear';
+  return {
+    camera: view.camera, objects, halves, trails, flip, basket: view.basket, islander, splashes, bigSplashes, puffs, juice,
+    sky, weather, weatherPieces: weatherPieces(weather, clock, view.camera, reduced), reduced,
+  };
 }
