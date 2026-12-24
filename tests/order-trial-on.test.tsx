@@ -92,7 +92,8 @@ const Everything = (await import('../src/hub/EverythingScreen')).default;
 
 /** The issue's and the spec's numbers. */
 const ISSUE = { levels: 8, worlds: ['w1'], rowTotal: 9 * 56 + 8, words: 1894, badgesFromWorld1: ['arcade-1', 'arcade-2', 'arcade-3'] } as const;
-const ID = 'tall-order';
+// Typed as any arcade id: with the switch off in this build, the playable id types leave it out.
+const ID = 'tall-order' as ArcadeId;
 const W1 = ['w1-1', 'w1-2', 'w1-3', 'w1-4', 'w1-5', 'w1-6', 'w1-7', 'w1-8'];
 
 /** Everything a screen draws as text, in order (as tests/foundation-off-switch.test.tsx reads it). */
