@@ -6,14 +6,13 @@
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRendererJSON } from 'react-test-renderer';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreProvider } from '../src/state/Store';
 import { ARCADE_CONTROLS_BAR, ArcadeGameScreen, arcadeOverlayTop } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import type { ArcadeGame } from '../src/arcade/types';
-import { restoreFlightSwitch } from './helpers/flight-switch';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
@@ -79,9 +78,8 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 // Beach Ball has only its 3D game (BB1.25): its rows are the 3D beach's headers, as program/4.0 drew them at d1ed535c
 // with every world on. Its header windows are held by tests/beach-play-entry.test.ts and tests/beach-ball-screen.test.tsx.
 // Canoe Cargo's 3D header is held by tests/cargo-play.test.ts.
-// Fruit Bat Flight's switch is emptied the same way (p1.17 ships World 1 and Endless on; tests/helpers/flight-switch.ts). Its 3D header is held
-// by tests/flight-play-header.test.tsx, tests/flight-controls-header.test.ts and tests/flight-checkpoint.test.tsx.
-vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
+// Fruit Bat Flight has only its 3D game (p1.13): its rows are the 3D forest's headers. Its header windows are held by
+// tests/flight-play-header.test.tsx and tests/flight-controls-header.test.ts.
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   const { reefLevel, reefLevels } = await import('../src/arcade/games/reef-builder/engine');
@@ -123,8 +121,6 @@ afterEach(async () => {
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 }); Object.assign(safe, { top: 47, bottom: 34, left: 0, right: 0 });
   vi.unstubAllGlobals();
 });
-
-afterAll(restoreFlightSwitch);
 
 // A ref to a drawn element names its type and label, so a test can see where the screen reader was sent.
 const createNodeMock = (element: React.ReactElement<{ accessibilityLabel?: string; children?: unknown }>) => ({ type: String(element.type), label: element.props.accessibilityLabel ?? element.props.children, scrollTo() {} });

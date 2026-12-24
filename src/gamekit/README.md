@@ -7,10 +7,10 @@ const state = useSharedValue({ x: 40, y: 80 });
 const draw = useCallback((ctx: Draw2D, w: number, h: number) => {
   'worklet';
   ctx.fillRect(0, 0, w, h, '#d8f2ef');
-  ctx.drawImage('bat', state.value.x, state.value.y, 48, 32);
+  ctx.drawImage('fish', state.value.x, state.value.y, 48, 32);
 }, [state]);
 return <GameCanvas width={390} height={600} draw={draw}
-  sprites={{ bat: require('../../assets/arcade/fruit-bat/bat-up.webp') }} />;
+  sprites={{ fish: require('../../assets/arcade/reef-builder/fish.webp') }} />;
 ```
 
 Keep sprite maps and draw callbacks stable. Capture only shared values, plain data and worklet functions. Use an external `frameTick` when your game already owns a Reanimated frame loop; otherwise the canvas owns its clock. Set `active={false}` when paused. Web reads shared state each animation frame without loading CanvasKit.

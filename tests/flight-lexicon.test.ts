@@ -4,7 +4,9 @@
  *
  * - The word list a saved Word Hunt or Anagrams round is checked against (src/wordgames/lexicon.ts). A word
  *   that leaves it refuses a child's whole save, and a word that joins it makes a save an older build refuses.
- * - The registry entry, which must be program/4.0's, value for value, until the whole new game is on.
+ * - The registry entry, which is program/4.0's, value for value, but for the tagline and the hero line, which say the
+ *   ride as shipped (and the glider's words with the ride emptied). The 2D game and its switch were retired (p1.13,
+ *   issue #197).
  *
  * The numbers and the entry here were worked out from program/4.0's own files at 70244457, without this
  * branch, and written in. Never recompute them from the branch to make a test pass.
@@ -18,7 +20,7 @@ const ALL = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 const sevenOfEight = ALL.map((off) => [`all but ${off}`, ALL.filter((mode) => mode !== off)] as const);
 
 /** SHA-256 of the sorted words, one to a line, as program/4.0's own files give them with the switch empty: the
- * list every state of Fruit Bat's switch must keep, the checkpoint (p1.17) and step 2, which the app ships, included. With World 1 on, program/4.0 itself let
+ * list every state of Fruit Bat's ride switch must keep, as shipped included. With World 1 on, program/4.0 itself let
  * GOLDEN in, from the golden fruit dares' words (#343, issue #192); the frozen dares closed that.
  */
 const PROGRAM_4_WORDS = { count: 1894, sha256: '001b6ad5036673f5076bf7d234c23f72f528de700376d9fb38b181c2786aa3e7' };
@@ -29,35 +31,31 @@ afterEach(() => {
   vi.resetModules();
 });
 
-/** Fresh modules with exactly these Fruit Bat modes on, and the ride's switch as shipped unless `ride` names its modes. */
-async function withModes(on: readonly string[], ride?: readonly string[]) {
+/** Fresh modules with the ride's switch as shipped, unless `ride` names its modes. */
+async function withModes(ride?: readonly string[]) {
   vi.resetModules();
-  const { FLIGHT_3D, RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
-  const served = FLIGHT_3D as Set<string>;
-  served.clear();
-  for (const mode of on) served.add(mode);
+  const { RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
   if (ride) {
     const riding = RIDE_LOOK as Set<string>;
     riding.clear();
     for (const mode of ride) riding.add(mode);
   }
-  return { FLIGHT_3D, RIDE_LOOK };
+  return { RIDE_LOOK };
 }
-async function words(on: readonly string[]) {
-  await withModes(on);
+async function words(ride?: readonly string[]) {
+  await withModes(ride);
   return (await import('../src/wordgames/lexicon')).getWordLexicon();
 }
 const pin = (list: ReadonlySet<string>) => ({ count: list.size, sha256: createHash('sha256').update([...list].sort().join('\n')).digest('hex') });
 
 describe("the word games' list", () => {
   it.each([
-    ['empty', []],
-    ['checkpoint', ['w1', 'endless']],
-    ['mixed', ['w2', 'w3', 'w5', 'w6', 'learn', 'endless']],
-    ['step 2, every mode on', ALL],
+    ['the ride as shipped', undefined],
+    ['the ride emptied', []],
+    ['the ride in World 1 and Endless', ['w1', 'endless']],
     ...sevenOfEight,
-  ] as (readonly [string, readonly string[]])[])("is program/4.0's, word for word: %s", async (_, on) => {
-    const list = await words(on);
+  ] as (readonly [string, readonly string[] | undefined])[])("is program/4.0's, word for word: %s", async (_, ride) => {
+    const list = await words(ride);
     expect(list.has('GOLDEN')).toBe(false);
     expect(pin(list)).toEqual(PROGRAM_4_WORDS);
   });
@@ -67,22 +65,22 @@ describe("the word games' list", () => {
       const dares = await load<typeof import('../src/arcade/dares')>();
       return { ...dares, arcadeDares: dares.arcadeDares.map((d) => (d.game === 'fruit-bat-flight' ? { ...d, title: 'Zigzag', detail: 'Zigzag quokkas.' } : d)) };
     });
-    const list = await words([]);
+    const list = await words();
     expect((await import('../src/arcade/dares')).arcadeDares.filter((d) => d.title === 'Zigzag').map((d) => [d.slot, d.level])).toEqual([[4048, 'w1-6'], [4049, 'w4-4']]);
     expect(list.has('QUOKKAS')).toBe(false);
     expect(pin(list)).toEqual(PROGRAM_4_WORDS);
   });
 
-  it("reads today's tagline from its own frozen copy, whatever the shelf shows", async () => {
-    vi.doMock('../src/arcade/games/fruit-bat-flight/play/whole', () => ({ withFlightWholeGame: (today: object) => ({ ...today, tagline: 'Zigzag quokkas.' }) }));
-    const list = await words([]);
+  it("reads the tagline from its own frozen copy, whatever the shelf shows", async () => {
+    vi.doMock('../src/arcade/games/fruit-bat-flight/play/whole', () => ({ withFlightWholeGame: (game: object) => ({ ...game, tagline: 'Zigzag quokkas.' }) }));
+    const list = await words();
     expect((await import('../src/arcade/registry')).arcadeGames.find((g) => g.id === 'fruit-bat-flight')!.tagline).toBe('Zigzag quokkas.');
     expect(list.has('QUOKKAS')).toBe(false);
     expect(pin(list)).toEqual(PROGRAM_4_WORDS);
   });
 });
 
-/** Fruit Bat's entry on program/4.0, copied from its registry file. */
+/** Fruit Bat's entry on program/4.0, copied from its registry file (the 2D game's tagline and hero line). */
 const PROGRAM_4_ENTRY = {
   id: 'fruit-bat-flight', name: 'Fruit Bat Flight', tagline: 'Little wings. A glowing forest adventure.',
   color: '#51456F', surface: '#E7DCEF', subject: 'math', twoPlayer: false,
@@ -99,28 +97,22 @@ const PROGRAM_4_ENTRY = {
 };
 
 describe("Fruit Bat's entry in the registry", () => {
-  it.each([['empty', []], ['checkpoint', ['w1', 'endless']], ...ALL.map((mode) => [`only ${mode}`, [mode]] as const), ...sevenOfEight] as (readonly [string, readonly string[]])[])(
-    "is program/4.0's, value for value: %s", async (_, on) => {
-      await withModes(on);
-      const entry = (await import('../src/arcade/registry')).arcadeGames.find((g) => g.id === 'fruit-bat-flight')!;
-      expect(entry).toStrictEqual(PROGRAM_4_ENTRY);
-      expect(JSON.stringify(entry)).toBe(JSON.stringify(PROGRAM_4_ENTRY));
-    });
-
-  it('changes only the tagline and the hero line at step 2, riding Tavi as shipped', async () => {
-    const { RIDE_LOOK } = await withModes(ALL);
+  it('changes only the tagline and the hero line, riding Tavi as shipped', async () => {
+    const { RIDE_LOOK } = await withModes();
     expect([...RIDE_LOOK].sort()).toEqual([...ALL].sort());
     const entry = (await import('../src/arcade/registry')).arcadeGames.find((g) => g.id === 'fruit-bat-flight')!;
     expect({ ...entry }).toEqual({ ...PROGRAM_4_ENTRY, tagline: 'Tap to lift. Ride high through a glowing forest.', hero: 'Your Islander rides Tavi the fruit bat' });
+    expect(JSON.stringify(entry)).toBe(JSON.stringify({ ...PROGRAM_4_ENTRY, tagline: entry.tagline, hero: entry.hero }));
   });
 
-  it('changes only the tagline and the hero line at step 2 with the ride emptied (the gliders\' words)', async () => {
-    await withModes(ALL, []);
-    const entry = (await import('../src/arcade/registry')).arcadeGames.find((g) => g.id === 'fruit-bat-flight')!;
-    expect({ ...entry }).toEqual({ ...PROGRAM_4_ENTRY, tagline: 'Tap to lift. Fly high through a glowing forest.', hero: 'Your Islander, flying with Tavi the fruit bat' });
-  });
+  it.each([['the ride emptied', []], ...sevenOfEight] as (readonly [string, readonly string[]])[])(
+    'changes only the tagline and the hero line with %s (the gliders\' words)', async (_, ride) => {
+      await withModes(ride);
+      const entry = (await import('../src/arcade/registry')).arcadeGames.find((g) => g.id === 'fruit-bat-flight')!;
+      expect({ ...entry }).toEqual({ ...PROGRAM_4_ENTRY, tagline: 'Tap to lift. Fly high through a glowing forest.', hero: 'Your Islander, flying with Tavi the fruit bat' });
+    });
 
-  it('cannot make an import cycle: the registry reads play/whole.ts, which runs only play/switch.ts and play/rideLook.ts, which runs only play/switch.ts, which imports nothing', () => {
+  it('cannot make an import cycle: the registry reads play/whole.ts, which runs only play/rideLook.ts, which runs only play/switch.ts, which imports nothing', () => {
     const folder = 'src/arcade/games/fruit-bat-flight/play/';
     // Every static import, re-export, import type, require and import() in the source.
     const imports = (text: string) => ts.preProcessFile(text, true, true).importedFiles.map((f) => f.fileName);
@@ -129,7 +121,7 @@ describe("Fruit Bat's entry in the registry", () => {
     expect(sw).not.toMatch(/\brequire\b|\bimport\s*\(/);
     // What is left to run once types are taken out.
     const run = (text: string) => ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, verbatimModuleSyntax: true } }).outputText;
-    expect(imports(run(whole))).toEqual(['./rideLook', './switch']);
+    expect(imports(run(whole))).toEqual(['./rideLook']);
     // The ride's switch reader (#466) runs only the switch too.
     expect(imports(ride)).toEqual(['./switch']);
     expect(ride).not.toMatch(/\brequire\b|\bimport\s*\(/);

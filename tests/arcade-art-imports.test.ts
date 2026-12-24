@@ -269,7 +269,8 @@ describe("the arcade medallion's imports", () => {
       expect(relative(target), "a local file shelfArt.tsx loads").toMatch(/^src\/arcade\/games\/[a-z-]+\/play\/switch\.ts$/);
       expect(importsAtAll(target), relative(target)).toEqual([]);
     }
-    expect(switchFiles(shelf).length).toBeGreaterThan(0);
+    // Since Fruit Bat's 2D game went (p1.13), no shelf picture reads a switch; the rule above still holds for any that does.
+    expect(switchFiles(shelf)).toEqual([]);
   });
 
   it("let neither the shelf picture table nor the switch files it reads do anything as they load", () => {

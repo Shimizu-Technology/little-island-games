@@ -100,8 +100,8 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   const [glider] = useState(() => flightGlider(outfit));
   const [run] = useState(() => new FlightRun(level, seed, helper, best));
   const stage = useMemo(
-    // A level flies through its own world; Endless travels through every switched-on world, 25 trees each
-    // (play/choose.ts: only Sunset Forest at the checkpoint). Tavi flies alongside (three/tavi.ts).
+    // A level flies through its own world; Endless travels through all six worlds, 25 trees each
+    // (play/choose.ts). Tavi flies alongside (three/tavi.ts).
     () => {
       // The raised forest (A2, #462) follows RIDE_LOOK for this mode and shows in each world that has a raised look.
       if (level !== 'endless') return new FlightStage({ world: level.world, look, atmosphere, gliderDesign: glider, raised: RIDE_LOOK.has(level.world) });

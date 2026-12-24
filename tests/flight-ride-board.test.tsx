@@ -1,7 +1,7 @@
 /**
  * Amendment 2, #463: the board's touch and screen-reader label, as the mounted flying board hands it to its touch
- * surface (play/Board.tsx -> FlightSurface `label`). Where the mode rides it says Tavi; with RIDE_LOOK empty, and in
- * World 2 at the look checkpoint, it is today's glider label, word for word.
+ * surface (play/Board.tsx -> FlightSurface `label`). Where the mode rides it says Tavi; where it doesn't (RIDE_LOOK
+ * emptied, tests only), it is the glider's label, word for word.
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -35,18 +35,16 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/Surface', () => ({
 
 const { FlightBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/Board');
 const { flightLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/levels');
-const { FLIGHT_3D, RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
+const { RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
 
-const shipped = { flight: [...FLIGHT_3D], ride: [...RIDE_LOOK] };
-const flight = FLIGHT_3D as Set<string>, ride = RIDE_LOOK as Set<string>;
-function modes(f: readonly string[], r: readonly string[]) {
-  flight.clear();
+const shipped = [...RIDE_LOOK];
+const ride = RIDE_LOOK as Set<string>;
+function modes(r: readonly string[]) {
   ride.clear();
-  for (const m of f) flight.add(m);
   for (const m of r) ride.add(m);
 }
 
-// Today's labels, and the ride's, written out.
+// The glider's labels, and the ride's, written out.
 const GLIDER = 'Fruit Bat Flight. Double-tap to lift the glider through the openings.';
 const GLIDER_ENDLESS = 'Fruit Bat Flight, Endless. Double-tap to lift the glider.';
 const TAVI = 'Fruit Bat Flight. Double-tap to lift Tavi through the openings.';
@@ -60,7 +58,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
-  modes(shipped.flight, shipped.ride);
+  modes(shipped);
   vi.unstubAllGlobals();
 });
 
@@ -77,15 +75,15 @@ async function label(level: string) {
 }
 
 describe('the flying board\'s touch and screen-reader label', () => {
-  it('with RIDE_LOOK empty is today\'s glider label in World 1 and Endless', async () => {
-    modes(['w1', 'endless'], []);
+  it('with RIDE_LOOK empty is the glider\'s label in World 1 and Endless', async () => {
+    modes([]);
     expect(await label('w1-1')).toBe(GLIDER);
     expect(await label('w1-8')).toBe(GLIDER);
     expect(await label('endless')).toBe(GLIDER_ENDLESS);
   });
 
-  it('at the look checkpoint says Tavi in World 1 and Endless, and keeps today\'s in World 2', async () => {
-    modes(['w1', 'endless'], ['w1', 'endless']);
+  it('with World 1 and Endless riding says Tavi there, and keeps the glider\'s in World 2', async () => {
+    modes(['w1', 'endless']);
     expect(await label('w1-1')).toBe(TAVI);
     expect(await label('w1-8')).toBe(TAVI);
     expect(await label('endless')).toBe(TAVI_ENDLESS);
@@ -93,7 +91,7 @@ describe('the flying board\'s touch and screen-reader label', () => {
   });
 
   it('follows each mode\'s own id: Endless can ride while World 1 keeps the glider', async () => {
-    modes(['w1', 'endless'], ['endless']);
+    modes(['endless']);
     expect(await label('w1-1')).toBe(GLIDER);
     expect(await label('endless')).toBe(TAVI_ENDLESS);
   });

@@ -9,7 +9,6 @@ import { useIslandAtmosphere, atmosphereFlightPalette, atmosphereHeaderAccent, d
 import { GlobalWeatherLayer, AtmosphereSky } from '../src/atmosphere/GlobalWeatherLayer';
 import { AtmosphereHeader } from '../src/atmosphere/AtmosphereHeader';
 import { WeatherOverlay } from '../src/home/runtime/WeatherOverlay';
-import { FlightWideSky } from '../src/arcade/games/fruit-bat-flight/Art';
 import { IslandScene } from '../src/hub/IslandScene';
 import HubScreen from '../src/hub/HubScreen';
 import { PlayScene } from '../src/arcade/PlayScene';
@@ -138,11 +137,11 @@ describe('one durable island sky', () => {
     expect(nodes('atmosphere-tint-night')).toHaveLength(1); expect(nodes('island-lantern')).toHaveLength(6);
     expect(nodes('weather-particle').length).toBeGreaterThan(0);
   });
-  it.each([nightSnow, sunsetLeaves, defaultAtmosphere])('renders map and flight mood %j without changing doors or hit targets', async atmosphere => {
-    await render(<><IslandScene width={390} height={660} fontScale={1} look={defaultLook} reduced={false} active door={null} onArrive={vi.fn()} atmosphere={atmosphere}/><FlightWideSky atmosphere={atmosphere}/><GlobalWeatherLayer atmosphere={atmosphere} width={390} height={660} tint={false}/></>);
+  it.each([nightSnow, sunsetLeaves, defaultAtmosphere])('renders map mood %j without changing doors or hit targets', async atmosphere => {
+    await render(<><IslandScene width={390} height={660} fontScale={1} look={defaultLook} reduced={false} active door={null} onArrive={vi.fn()} atmosphere={atmosphere}/><GlobalWeatherLayer atmosphere={atmosphere} width={390} height={660} tint={false}/></>);
     expect(tree!.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityLabel?.startsWith('Visit '))).toHaveLength(6);
     expect(nodes('weather-particle')).toHaveLength(atmosphere.weather === 'clear' ? 0 : 36);
-    expect(nodes(`atmosphere-sky-${atmosphere.timeOfDay}`)).toHaveLength(atmosphere.timeOfDay === 'day' ? 0 : atmosphere.timeOfDay === 'night' ? 2 : 1);
+    expect(nodes(`atmosphere-sky-${atmosphere.timeOfDay}`)).toHaveLength(atmosphere.timeOfDay === 'day' ? 0 : 1); // night was 2 while Fruit Bat's 2D sky drew here (gone in p1.13)
     if (atmosphere.timeOfDay === 'day') expect(h.repeat).not.toHaveBeenCalled();
   });
   it.each(['snow', 'rain', 'leaves', 'fireflies'] as const)('uses one field for %s and cancels motion when away or reduced', async weather => {
@@ -217,17 +216,7 @@ describe('R1 atmosphere regression coverage', () => {
     await act(() => tree!.update(<GlobalWeatherLayer atmosphere={{ ...nightSnow, weather: 'clear' }} width={300} height={400} sky tint subtle/>));
     expect(tree!.toJSON()).toBeNull();
   });
-  it.each([[390, 660], [900, 440]])('R1-02: preserves the sunset illustration and omits hidden night bitmaps at %sx%s', async (width, height) => {
-    await render(<FlightWideSky atmosphere={sunsetLeaves} width={width} height={height}/>);
-    const images = tree!.root.findAll(n => typeof n.type === 'string' && (n.props.source || n.props.href));
-    expect(images).toHaveLength(1);
-    expect(String(images[0].props.source ?? images[0].props.href)).toContain('backdrop-sunset.webp');
-    expect(tree!.root.findAllByType(AtmosphereSky)).toHaveLength(0);
-    expect(nodes('flight-sunset-glow')).toHaveLength(1);
-    await act(() => tree!.update(<FlightWideSky atmosphere={nightSnow} width={width} height={height}/>));
-    expect(tree!.root.findAll(n => typeof n.type === 'string' && (n.props.source || n.props.href))).toHaveLength(0);
-    expect(tree!.root.findByType(AtmosphereSky).props.gradient).toBe(true);
-  });
+  // Fruit Bat's 2D sky (and its sunset illustration) went in p1.13; the 3D ride draws its own sky.
   it('R1-02: multiple gradient skies reference their own unique SVG definitions', async () => {
     await render(<><AtmosphereSky atmosphere={nightSnow} width={390} height={660} gradient/><AtmosphereSky atmosphere={sunsetLeaves} width={390} height={660} gradient/></>);
     const ids = tree!.root.findAll(n => String(n.type) === 'LinearGradient').map(n => n.props.id);

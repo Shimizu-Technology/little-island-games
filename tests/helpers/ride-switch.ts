@@ -1,18 +1,17 @@
 /**
  * Fruit Bat Flight's ride switch (`RIDE_LOOK`, amendment 2) held empty for one test file: the switch-off proof. With
- * it emptied, World 1 and Endless show the checkpoint's glider and forest (build 30's look), whatever the app ships.
+ * it emptied, every mode shows the glider and its forest (build 30's look), whatever the app ships.
  * Since the look checkpoint (#464) the app ships it on and never empty (tests/flight-ride-switch.test.ts pins it once):
  * emptying it is for tests only. To roll the look back, revert the merge commit, not the switch.
  *
- * The switch has to be emptied as its module first loads, as tests/helpers/flight-switch.ts does for FLIGHT_3D. A test
- * file therefore uses both lines:
+ * The switch has to be emptied as its module first loads. A test file therefore uses both lines:
  *
  *   vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal =>
  *     (await import('./helpers/ride-switch')).emptyRideSwitch(await importOriginal()));
  *   afterAll(restoreRideSwitch);
  *
- * Only RIDE_LOOK is emptied: FLIGHT_3D stays as shipped. A file that calls vi.resetModules() must call vi.doUnmock on
- * play/switch first, so a reload doesn't empty a second switch this file's restore never sees.
+ * A file that calls vi.resetModules() must call vi.doUnmock on play/switch first, so a reload doesn't empty a second
+ * switch this file's restore never sees.
  */
 type SwitchModule = typeof import('../../src/arcade/games/fruit-bat-flight/play/switch');
 

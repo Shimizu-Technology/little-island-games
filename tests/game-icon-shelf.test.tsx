@@ -7,7 +7,8 @@
  * it with every world on. The frond stays inside the tile's rounded corners.
  * Rail Parade's icon shows the Islander leading Rilla and her chicks, byte for byte as build 26 drew it.
  * Fruit Bat Flight ships its step 2 (every mode on and riding Tavi), so its icon is its own, the Islander riding Tavi
- * (tests/flight-saddles.test.tsx); with its switches emptied it draws its illustrated picture as program/4.0 did.
+ * (tests/flight-saddles.test.tsx). Since its 2D game went (p1.13) it never draws its illustrated picture: with the ride
+ * emptied (tests only) its icon is the glider era's own (tests/flight-gliders.test.tsx).
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -20,16 +21,16 @@ import { hasArcadeArt } from "../src/art/illustrated";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeIds, playableArcadeIds, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
 import { FROND_SHAPE } from "../src/arcade/games/palm-patrol/play/pictures";
-import { FLIGHT_3D, RIDE_LOOK } from "../src/arcade/games/fruit-bat-flight/play/switch";
+import { RIDE_LOOK } from "../src/arcade/games/fruit-bat-flight/play/switch";
 
-/** Fruit Bat's two switches, emptied for `fn` and put back as shipped after: its icon as program/4.0 drew it. */
-async function flightOff<T>(fn: () => Promise<T>): Promise<T> {
-  const sets = [FLIGHT_3D, RIDE_LOOK] as Set<string>[], shipped = sets.map(set => [...set]);
-  for (const set of sets) set.clear();
+/** Fruit Bat's ride, emptied for `fn` and put back as shipped after: the glider era (tests only). */
+async function rideOff<T>(fn: () => Promise<T>): Promise<T> {
+  const ride = RIDE_LOOK as Set<string>, shipped = [...ride];
+  ride.clear();
   try {
     return await fn();
   } finally {
-    sets.forEach((set, i) => { for (const mode of shipped[i]) set.add(mode); });
+    for (const mode of shipped) ride.add(mode);
   }
 }
 
@@ -107,19 +108,18 @@ describe("every game's icon", () => {
     // Art for every playable game; a switched-off game draws none of its own.
     expect(shelfIds().sort()).toEqual([...playableArcadeIds].sort());
     const now: Record<string, string> = { "rail-parade": await iconHash("rail-parade"), "palm-patrol": await iconHash("palm-patrol") };
-    for (const id of shelfIds().filter(id => id !== "rail-parade" && id !== "palm-patrol")) {
-      // Fruit Bat's illustrated picture is drawn with its switches emptied; it ships its own (below).
-      const drawIt = async () => {
-        for (const size of SIZES) for (const bare of [false, true]) {
-          const drawn = await icon(id, size, bare);
-          expect(drawn.images, `${id} ${size} ${bare}`).toEqual([`assets/art/arcade/${id}.webp`]);
-          expect(drawn.shelf, `${id} ${size}`).toBe(0);
-        }
-        now[id] = await iconHash(id);
-      };
-      await (id === "fruit-bat-flight" ? flightOff(drawIt) : drawIt());
+    // Fruit Bat draws its own (below), so only its program/4.0 hash is left out here.
+    for (const id of shelfIds().filter(id => id !== "rail-parade" && id !== "palm-patrol" && id !== "fruit-bat-flight")) {
+      for (const size of SIZES) for (const bare of [false, true]) {
+        const drawn = await icon(id, size, bare);
+        expect(drawn.images, `${id} ${size} ${bare}`).toEqual([`assets/art/arcade/${id}.webp`]);
+        expect(drawn.shelf, `${id} ${size}`).toBe(0);
+      }
+      now[id] = await iconHash(id);
     }
-    expect(now).toEqual(PROGRAM_4_0);
+    const { "fruit-bat-flight": batBefore, ...before } = PROGRAM_4_0;
+    expect(now).toEqual(before);
+    expect(await iconHash("fruit-bat-flight")).not.toBe(batBefore);
   });
 
   it("draws Fruit Bat's own picture as it ships (step 2), the Islander riding Tavi, and no illustrated one", async () => {
@@ -130,6 +130,15 @@ describe("every game's icon", () => {
       expect(root!.root.findAll(n => n.props.testID === "flight-shelf-ride" && typeof n.type === "string"), `${size} ${bare}`).toHaveLength(1);
       await act(async () => root!.unmount());
     }
+  });
+
+  it("draws Fruit Bat's own picture with the ride emptied too (tests only), never the illustrated one", async () => {
+    await rideOff(async () => {
+      for (const size of SIZES) for (const bare of [false, true]) {
+        const drawn = await icon("fruit-bat-flight", size, bare);
+        expect(drawn.images, `${size} ${bare}`).toEqual([]);
+      }
+    });
   });
 });
 

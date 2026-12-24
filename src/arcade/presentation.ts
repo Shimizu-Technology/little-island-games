@@ -3,7 +3,6 @@ import { arcadeGames } from "./registry";
 import { gameProgress, levelOpen, outfitNames, stickerIds, type ArcadeLearner, type ArcadeSave, type OutfitId } from "./progress";
 import { KITES } from "./games/lagoon-run/kites";
 import { LAUNCHER_DESIGNS } from "./games/palm-patrol/three/launcherLook";
-import { flightWholeGame } from "./games/fruit-bat-flight/play/switch";
 import { wholeGameRides } from "./games/fruit-bat-flight/play/rideLook";
 import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
 import { PADDLE_DESIGNS } from "./games/beach-ball/three/paddleLook";
@@ -64,8 +63,7 @@ export type ClosetWords = {
  * outfit closet below. Lagoon Run's runner is the child's own Islander, so its unlocks are kites instead
  * of outfits for a stock hero. Palm Patrol's unlocks are Coco's launcher and basket designs, which the
  * child's Islander uses (spec decision Q1). Fruit Bat Flight's unlocks are saddles for Tavi, which the child's Islander
- * rides on, once every mode plays the new flight and rides (its step 2, #466); with every mode on and no ride they are
- * gliders; until step 2 its closet is today's. Each saddle keeps its outfit's id.
+ * rides on (#466); with the ride off (RIDE_LOOK emptied, tests only) they are gliders. Each saddle keeps its outfit's id.
  * A row is handed the game the closet is for, when there is one.
  * Canoe Cargo's closet keeps today's words ("Dress Poko", from the registry's hero)
  * and pictures Poko himself in each outfit in place of the canoe picture and its outfit badge. Rail Parade's closet keeps
@@ -85,10 +83,10 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
   "fruit-bat-flight": () => wholeGameRides() ? {
     title: "Saddles", verb: "ride", intro: "Saddles open with your stars. Your Islander rides Tavi on the one you choose.",
     name: id => FLIGHT_GLIDERS[id].saddle, choose: "Ride on it", chosen: "Riding", chooseLabel: "choose saddle", chosenLabel: "riding", picture: "pair",
-  } : flightWholeGame() ? {
+  } : {
     title: "Gliders", verb: "fly", intro: "Gliders open with your stars. Your Islander flies the one you choose, with Tavi beside them.",
     name: id => FLIGHT_GLIDERS[id].name, choose: "Fly it", chosen: "Flying", chooseLabel: "choose glider", chosenLabel: "flying", picture: "pair",
-  } : undefined,
+  },
   "canoe-cargo": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "canoe-cargo")!), picture: "alone" }),
   "beach-ball": () => ({
     title: "Paddles", verb: "use", intro: "Paddles open with your stars. Your Islander uses the one you choose.", name: id => PADDLE_DESIGNS[id].name,

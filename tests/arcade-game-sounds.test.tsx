@@ -100,7 +100,9 @@ const TODAY_NINE: Partial<Record<ArcadeId, { voices: number; sha256: string }>> 
   'crab-crossing': { voices: 34, sha256: 'bb82a297eaa609a76592636c09dbb53738e4600a5ef293912d09f7c0f6f1b4c4' },
   'palm-patrol': { voices: 25, sha256: 'ae5133f00816fd4cbb9de827ee41928060dcfe5adf9d8347be7562c30c6cf2bc' },
   'beach-ball': { voices: 30, sha256: '017976ff5ffc8d0ebb489506e065c63ef3d0bd02e3454a180729fd92921de877' },
-  'fruit-bat-flight': { voices: 46, sha256: '9e2cf73c34856c03590e1c0490799c788d8e8a3c3d31979c4dc1e0aaf636d945' },
+  // p1.13 retired the 2D flight: its flap and fruit (four voices each), its bump and the eight combo chimes went (46 before,
+  // 9e2cf73c…). The 3D flight's clips and the clear chime are as they were, in the same order.
+  'fruit-bat-flight': { voices: 29, sha256: '844251a6847f9d6490857f00ae81a6e734090556ad4da79682bba0446ca89b1d' },
   'lagoon-run': { voices: 41, sha256: '86ba7fc2a3f021e14fe6eb88d18cdcb16359b7fb3452732d69ce8c5eb2c0f72c' },
   'canoe-cargo': { voices: 30, sha256: '14eae9b21e3304bd97f932da2be88e88409ede09d9aca43566181ff922c80e4d' },
 };
