@@ -1,16 +1,16 @@
 /**
  * Which Fruit Bat Flight a level plays (spec: "The off switch", "Two steps on"). A world in this set
  * plays the new 3D flight, with its own cards, goals, words and Pause meter; every other world keeps
- * today's 2D flight and everything around it. The set is the only switch and it ships at step 1 (the
- * family checkpoint), with 'w1' and 'endless' in it (play/switch.ts); emptying it switches all off. Tests
- * switch worlds on through the set itself, as Crab Crossing's and Rail Parade's do.
+ * today's 2D flight and everything around it. The set is the only switch and it ships at step 2 (the
+ * gate build), with every world, 'learn' and 'endless' in it (play/switch.ts); emptying it switches all
+ * off. Tests switch worlds on through the set itself, as Crab Crossing's and Rail Parade's do.
  *
  * The new rules describe every world (flight/levels.ts, #189), so listing a world is what turns it on. Its
  * levels and proved data load on the first 3D level asked for, never while the set leaves the world out.
  *
- * The whole game (the closet and its gliders, the shelf and Home icon, the tagline and the hero line)
+ * The whole game (the closet and its saddles, the shelf and Home icon, the tagline and the hero line)
  * follows the same set: it changes only at step 2 (the gate build), when every world, Number Canopy
- * and Endless are listed (`flightWholeGame`). There is still one set to turn on.
+ * and Endless are listed (`flightWholeGame`), as they are as shipped. There is still one set to turn on.
  */
 import { worldIds, type ArcadeLevel, type WorldId } from '../../../types';
 import { canopyLevel, type CanopyLevel } from '../flight/canopy';
@@ -43,8 +43,9 @@ export const playsFlight3D = (level: Pick<ArcadeLevel, 'id' | 'world'> | 'endles
 
 /**
  * The worlds Endless flies through, 25 trees each, in order from Sunset Forest (spec: Endless). Each
- * world's scenery follows that world's own switch: at the checkpoint only Sunset Forest is on, so
- * Endless stays in Sunset Forest; with every world on it travels through all six, then starts again.
+ * world's scenery follows that world's own switch: as shipped at step 2 every world is on, so Endless
+ * travels through all six, then starts again; at the checkpoint only Sunset Forest was on, so Endless
+ * stayed in Sunset Forest.
  */
 export function endlessScenery(): readonly WorldId[] {
   const on = FLYING_WORLDS.filter(w => FLIGHT_3D.has(w));

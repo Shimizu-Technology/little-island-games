@@ -8,6 +8,7 @@ Produced on 19 December 2026, and again the same day with a fourth learner (the 
 | `family-3.0.0-28.json` | 3.0.0 (28) family build, `0f428c2f`. Envelope 2, from before dares existed | 25,795 | `77ddd0f99cd50c900cef335a5dab0d8fd8a0622685dacaacd37127bab107726a` |
 | `chose-starlight-3.0.0-28.json` | `family-3.0.0-28.json` with Nova choosing Starlight (#466) | 25,796 | `5612143e561ebb20fdd412067dc4b600c23fdb957927822f9b9a564c4a3ab32b` |
 | `chose-starlight-4.0.0-21.json` | `test-4.0.0-21.json` with Nova choosing Starlight (#466) | 31,870 | `95c6da4d2de43890edbd5762d430bfc4bb84707a37f38c64f524e7bb85005b2f` |
+| `mid-worlds-4.0.0-21.json` | `test-4.0.0-21.json` with more 2D-era rounds in Worlds 4 to 6 and Number Canopy (step 2) | 32,572 | `bfa0c7da926b1d8789f1b0bde75dcf57cc68bb7c8ab1b11a13b8054895619e20` |
 
 What they hold:
 
@@ -17,6 +18,8 @@ What they hold:
 - Family clears four levels (two outfits open) and keeps Island friend. In 4.0.0 (21) it also posts a small Endless score under the name Tala; 3.0.0's own rules refuse that one, so its save has none.
 
 The two `chose-starlight` saves (23 December 2026) are the frozen saves with one more choice: 4.0.0 (21)'s own outfit rule (`arcadeTransition` in `../crossing-saves/previous-rules.mjs`; 3.0.0 (28)'s `src/arcade/progress.ts` has the same line) applied to Nova, who has all four outfits open, choosing Starlight, then the save written back as it was read. Only Nova's `outfit` changes. `tests/flight-saddles.test.tsx` makes each again from its frozen save and checks the bytes.
+
+The `mid-worlds` save (24 December 2026) is the frozen 4.0.0 (21) save with 24 more rounds finished by 4.0.0 (21)'s own finish rule (`arcadeTransition` in `../crossing-saves/previous-rules.mjs`), so it sits in the middle of the 2D game's later worlds and Number Canopy: Nova clears to W6-3 and Number Canopy's first three levels, Pip clears Number Canopy's first two (still in the middle of World 2), and Wren clears Number Canopy's first four, each with a sticker chest waiting. `tests/flight-step2-saves.test.ts` makes it again from the frozen save and checks the bytes, then opens it at step 2 of the off switch.
 
 So between them the saves hold one, two, three and four outfits open, every outfit chosen (Starlight only in the `chose-starlight` saves), stickers, a waiting chest, Endless bests and earned dare marks.
 

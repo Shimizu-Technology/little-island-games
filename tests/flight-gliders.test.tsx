@@ -3,12 +3,13 @@
  * states (spec: "Two steps on"):
  *
  * - empty: every surface exactly today's;
- * - the checkpoint, Sunset Forest and Endless on (as the app ships, p1.17): the pictures of those modes show the child's
+ * - the checkpoint, Sunset Forest and Endless on (step 1, p1.17): the pictures of those modes show the child's
  *   Islander on their glider with Tavi; the closet, its outfits and hats, the shelf and Home icon,
  *   the tagline and the hero line stay today's;
  * - step 2, every mode on: the closet is "Gliders", each saved outfit opening as its glider at the
  *   same stars, the shelf and Home icon are the glider and Tavi, the tagline and hero line are new,
- *   and Tavi wears no hat anywhere.
+ *   and Tavi wears no hat anywhere. The app ships step 2 with the ride on as well, so its closet is "Saddles"
+ *   (tests/flight-saddles.test.tsx); this file empties the ride's switch and holds the gliders' step 2.
  *
  * No save field is added or changed: choosing a glider saves the outfit id it always saved.
  *
@@ -235,8 +236,8 @@ afterEach(async () => {
 });
 
 describe("the whole game waits for step 2", () => {
-  it("ships at the checkpoint, and step 2 means every world, Number Canopy and Endless", () => {
-    expect(flightShipped.modes).toEqual(STATES.checkpoint);
+  it("ships at step 2, and step 2 means every world, Number Canopy and Endless", () => {
+    expect(flightShipped.modes).toEqual(STATES["all on"]);
     expect(FLIGHT_EVERY_MODE).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     for (const state of ["empty", "checkpoint"] as const) {
       switchTo(state);

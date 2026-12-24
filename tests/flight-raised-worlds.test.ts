@@ -3,9 +3,10 @@
  * updating and freeing the forest without a screen). World 1's own checks are tests/flight-raised-forest.test.ts;
  * these hold every other world to the same rules.
  *
- * The app ships the raised look in Sunset Forest and Endless only (tests/flight-ride-switch.test.ts pins it). Worlds
- * 2 to 6 show it at step 2 of the off switch, when every mode is in both FLIGHT_3D and RIDE_LOOK: each test here
- * that needs the switches turns step 2 on for itself (`stepTwo`) and puts the shipped sets back after.
+ * Worlds 2 to 6 show the raised look at step 2 of the off switch, when every mode is in both FLIGHT_3D and RIDE_LOOK,
+ * and the app ships step 2 (tests/flight-ride-switch.test.ts pins it). Each test here that needs the switches still
+ * sets them for itself (`stepTwo`, or `stepOne` for the look checkpoint's World 1 and Endless) and puts the shipped
+ * sets back after.
  *
  * - Each world has its own raised look, in its own palette and idea, under the same light rules as World 1.
  * - Over real bot flights of each world's moving and breathing levels, the drawn trunk edges stay within 1% of H of
@@ -60,9 +61,19 @@ const SIZES = [
 
 /** Step 2 of the off switch, held for one test: every mode in FLIGHT_3D and RIDE_LOOK. The shipped sets come back after. */
 function stepTwo<T>(fn: () => T): T {
+  return withModes(ALL_MODES, fn);
+}
+/** Step 1, the look checkpoint: only World 1 and Endless in both sets, until `fn` returns. */
+function stepOne<T>(fn: () => T): T {
+  return withModes(['w1', 'endless'], fn);
+}
+function withModes<T>(modes: readonly string[], fn: () => T): T {
   const sets = [FLIGHT_3D, RIDE_LOOK] as Set<string>[];
   const before = sets.map(s => [...s]);
-  for (const s of sets) for (const m of ALL_MODES) s.add(m);
+  for (const s of sets) {
+    s.clear();
+    for (const m of modes) s.add(m);
+  }
   try {
     return fn();
   } finally {
@@ -361,18 +372,32 @@ describe('each of Worlds 2 to 6 has its own raised look', () => {
 });
 
 describe('step 2 of the off switch: every world rides Tavi through its own raised forest', () => {
-  it('as shipped, Worlds 2 to 6 keep today\'s forest and no raised look, ride or new flight', () => {
+  it('as shipped (step 2), Worlds 2 to 6 ride Tavi through their own raised forest, and Endless passes through all six', () => {
     for (const w of RAISED_WORLDS) {
-      expect(RIDE_LOOK.has(w), w).toBe(false);
-      expect(ridesTavi({ world: w }), w).toBe(false);
+      expect(FLIGHT_3D.has(w), w).toBe(true);
+      expect(RIDE_LOOK.has(w), w).toBe(true);
+      expect(ridesTavi({ world: w }), w).toBe(true);
       const stage = levelStage(flightLevel(`${w}-1`)!);
-      expect(inside(stage.world).raised, `${w} as shipped`).toBeNull();
+      expect(inside(stage.world).raised, `${w} as shipped`).not.toBeNull();
       stage.dispose();
     }
-    expect(endlessScenery(), 'Endless keeps Sunset Forest\'s scenery as shipped').toEqual(['w1']);
+    expect(endlessScenery(), 'Endless passes through all six worlds as shipped').toEqual(['w1', ...RAISED_WORLDS]);
   });
 
-  it('with the look off, a world\'s raised data changes nothing: drawn as shipped, each world equals itself with its raised look taken away, under every Home sky', () => {
+  it('at step 1 (World 1 and Endless only), Worlds 2 to 6 keep today\'s forest and no raised look, ride or new flight', () => {
+    stepOne(() => {
+      for (const w of RAISED_WORLDS) {
+        expect(RIDE_LOOK.has(w), w).toBe(false);
+        expect(ridesTavi({ world: w }), w).toBe(false);
+        const stage = levelStage(flightLevel(`${w}-1`)!);
+        expect(inside(stage.world).raised, `${w} at step 1`).toBeNull();
+        stage.dispose();
+      }
+      expect(endlessScenery(), 'Endless keeps Sunset Forest\'s scenery at step 1').toEqual(['w1']);
+    });
+  });
+
+  it('with the look off, a world\'s raised data changes nothing: drawn with raised off, each world equals itself with its raised look taken away, under every Home sky', () => {
     const looks = FLIGHT_LOOKS as Record<string, FlightWorldLook>;
     const lights = (w: FlightWorld) => {
       const out: string[] = [];

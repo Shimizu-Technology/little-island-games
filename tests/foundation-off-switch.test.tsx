@@ -7,6 +7,10 @@
  * The snapshot is `tests/fixtures/foundation-off-switch-6854d2d8.json`. It was written by this same file run on that
  * head (LITTLE_ISLAND_WRITE_OFF_SWITCH=1), so this file reads nothing the head didn't have.
  *
+ * Fruit Bat Flight was at step 1 of its own off switch at that head (World 1 and Endless). It now ships step 2, which
+ * changes its own shelf tagline, hero line and closet, so this file holds Fruit Bat at step 1 as its switches load
+ * (tests/helpers/flight-step-one.ts) and puts them back after. Fruit Bat's step 2 surfaces are checked in its own tests.
+ *
  * Everything's "Try today" row is chosen by the day (`dailySuggestions` defaults to `dayNumber()`, a UTC day), so the
  * file pins Date, and only Date, to the day the snapshot was written (23 Dec 2026, UTC). Faking timers as well would
  * stall the renderer's effects.
@@ -30,6 +34,12 @@ import { parseSave, type Save } from '../src/state/validation';
 import Everything from '../src/hub/EverythingScreen';
 import ArcadeRoute from '../src/app/arcade';
 import { destinationErrors } from '../scripts/library/destinations.mjs';
+import { restoreStepOne } from './helpers/flight-step-one';
+
+// Fruit Bat as it was at 6854d2d8: step 1, World 1 and Endless only, in both of its switches.
+vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal =>
+  (await import('./helpers/flight-step-one')).stepOneSwitch(await importOriginal()));
+afterAll(restoreStepOne);
 
 vi.mock('../src/atmosphere/AtmosphereHeader', () => ({ AtmosphereHeader: () => null }));
 const fixture = vi.hoisted(() => ({ params: {} as Record<string, string | undefined>, width: 390, store: { ready: true, recovery: null as string | null, save: {} as Save, toggleGameFavorite: () => {} } }));
