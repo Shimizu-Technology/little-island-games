@@ -117,7 +117,6 @@ afterEach(async () => {
 const splash = () => arcadeGames.find(g => (g.id as ArcadeId) === 'fruit-splash') as ArcadeGame;
 const press = (label: string) => root!.root.findAllByType('button').find(n => n.children.includes(label))!.props.onClick();
 const labelled = (label: string) => root!.root.findAll(n => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === label)[0] as ReactTestInstance | undefined;
-const buttons = () => root!.root.findAll(n => String(n.type) === 'Button').map(textOf).filter(b => b !== 'Settings');
 const buttonText = (text: string) => root!.root.findAll(n => String(n.type) === 'Button' && textOf(n) === text)[0] as ReactTestInstance | undefined;
 const boards = () => root!.root.findAll(n => String(n.type) === 'audit-board');
 const saved = () => JSON.parse(db.raw!);

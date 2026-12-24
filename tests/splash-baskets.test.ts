@@ -24,9 +24,9 @@ import { encodeSave } from '../src/state/profiles';
 import { parseSave } from '../src/state/validation';
 import { splashLevels } from '../src/arcade/games/fruit-splash/splash/levels';
 import { FLIP_Z } from '../src/arcade/games/fruit-splash/play/dolphin';
-import { JUICE_SLOTS, TRAIL_SLOTS } from '../src/arcade/games/fruit-splash/play/frame';
+import { TRAIL_SLOTS } from '../src/arcade/games/fruit-splash/play/frame';
 import { createSplashWorld } from '../src/arcade/games/fruit-splash/play/choose';
-import { HALF_SLOTS, JUICE_DROPS, LagoonWorld, PUFF_SLOTS, WHOLE_SLOTS } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
+import { HALF_SLOTS, JUICE_DROPS, JUICE_SLOTS, LagoonWorld, PUFF_SLOTS, WHOLE_SLOTS } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
 import { basketGeometry, FRUIT_LOOKS, fruitGeometry, pufferGeometry, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
 import { weatherPieces } from '../src/arcade/games/fruit-splash/three/sky';
 import { BASKET_DESIGN_IDS, BASKET_DESIGNS, basketDesignFor, type BasketDesign } from '../src/arcade/games/fruit-splash/three/basketLook';
@@ -249,6 +249,9 @@ describe('the drawing budget with every basket', () => {
       for (const d of devices) for (const atmosphere of id === heaviest ? atmospheres : atmospheres.slice(0, 2)) {
         world.update(fullFrame(viewOf(d), atmosphere));
         const st = world.measureFrameStats();
+        // Everything the frame asks for is drawn, every juice drop included.
+        expect(world.juice.count).toBe(JUICE_SLOTS);
+        expect(world.halves.map(h => h.count)).toEqual(Array(FRUIT_LOOKS).fill(HALF_SLOTS));
         expect(stillHeld(world), `${id} ${d.label} ${atmosphere.timeOfDay} ${atmosphere.weather}`).toEqual([]);
         watch(world);
         peak[id] = Math.max(peak[id] ?? 0, st.triangles);

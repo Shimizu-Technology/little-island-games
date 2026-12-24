@@ -11,6 +11,7 @@ import { splashPlay } from '../src/arcade/games/fruit-splash/play/entry';
 import { allArcadeGames } from '../src/arcade/registry';
 import { emptyArcadeLearner, emptyGameProgress, type ArcadeLearner } from '../src/arcade/progress';
 import type { ArcadeGame } from '../src/arcade/types';
+import type { ArcadeBoardProps } from '../src/arcade/plays';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 vi.mock('react-native', () => ({
@@ -74,6 +75,13 @@ async function map(person: ArcadeLearner = emptyArcadeLearner()) {
 }
 
 describe('Fruit Splash\'s level map with the Baskets closet', () => {
+  it('the entry hands the round the chosen basket, the saved outfit id', () => {
+    const props = { level: play.levels[0], seed: 1, helper: false, active: true, onResult() {}, onEnd() {}, width: 844, height: 390, outfit: 'sunhat' } as unknown as ArcadeBoardProps;
+    const board = play.Board(props) as React.ReactElement<{ outfit?: string }>;
+    expect(board.props.outfit).toBe('sunhat');
+    // Planted fault: an entry that drops `outfit={p.outfit}` fails here.
+  });
+
   it('pictures the Islander holding the chosen basket, and its closet button says Baskets', async () => {
     expect(play.heroWithIslander?.('w1')).toBe(true);
     for (const outfit of ['island', 'sunhat'] as const) {
