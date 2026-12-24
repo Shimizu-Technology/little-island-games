@@ -46,6 +46,31 @@ import { FRINGE_DEPTH, SKIRT_REACH } from '../src/arcade/games/fruit-bat-flight/
 import { createFlightEffectsSlot } from '../src/arcade/games/fruit-bat-flight/three/effects';
 import { wantsTap } from './helpers/flight';
 
+/*
+ * Today's side of the "as today" checks below: what the world drew without the raised look, worked out at ae202802
+ * (p1.13's merge, build 34) from the old scene while it could still be built, and written in. Each is rounded up in
+ * its sixth decimal, so no bar is lower than it was. The scene they measured is gone (p1.13b): never recompute them.
+ */
+/** Sunset Forest's lights today under each time of day (the weather never changes them): a camera-facing face, and key to fill. */
+const TODAY_LIGHT = {
+  day: { front: 2.551249, contrast: 2.736687 },
+  sunset: { front: 2.133247, contrast: 2.6409 },
+  night: { front: 2.129852, contrast: 2.648569 },
+} as const;
+/** The Home weather each kind of sky shows: leaves, snow, rain and fireflies, as many as each batch draws. */
+const TODAY_WEATHER: Record<(typeof weatherKinds)[number], readonly number[]> = {
+  clear: [0, 0, 0, 0],
+  leaves: [20, 0, 0, 0],
+  snow: [0, 20, 0, 0],
+  rain: [0, 0, 30, 0],
+  fireflies: [0, 0, 0, 20],
+};
+/** Proof, while the old scene can still be built (p1.13b's first commit): a frozen value is the live one, rounded up. */
+const asToday = (live: number, frozen: number, what: string) => {
+  expect(live, `${what}: frozen at or above today`).toBeLessThanOrEqual(frozen);
+  expect(live, `${what}: frozen within 1e-6 of today`).toBeGreaterThan(frozen - 1e-6);
+};
+
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 const FRAME = 1 / 60;
@@ -955,14 +980,18 @@ describe('the raised forest', () => {
         const today = new FlightWorld('w1', defaultLook, { atmosphere });
         for (const w of [raised, today]) w.update(sceneFrame({ trees: [], atmosphere, clock: 3 }), FRAME);
         const r = light(raised),
-          t = light(today);
+          t = TODAY_LIGHT[timeOfDay],
+          was = light(today);
+        asToday(was.front, t.front, `${timeOfDay} ${weather} front`);
+        asToday(was.contrast, t.contrast, `${timeOfDay} ${weather} contrast`);
         report[`${timeOfDay} ${weather}`] = { front: +r.front.toFixed(3), today: +t.front.toFixed(3), contrast: +r.contrast.toFixed(3), todayContrast: +t.contrast.toFixed(3) };
         expect(r.front, `${timeOfDay} ${weather}: nearly as bright`).toBeGreaterThanOrEqual(t.front * 0.85);
         expect(r.contrast, `${timeOfDay} ${weather}: more shading`).toBeGreaterThan(t.contrast);
         expect(layer(raised).rim.intensity, `${timeOfDay} rim light`).toBeGreaterThan(0);
         // The same weather shows as today.
         const shown = (w: FlightWorld) => ['weatherLeaves', 'weatherSnow', 'weatherRain', 'weatherFireflies'].map(k => (w as unknown as Record<string, Batch>)[k].mesh.count);
-        expect(shown(raised)).toEqual(shown(today));
+        expect(shown(today)).toEqual(TODAY_WEATHER[weather]);
+        expect(shown(raised)).toEqual(TODAY_WEATHER[weather]);
         const sky = resolveFlightLook('w1', atmosphere).raised!.skies[timeOfDay];
         expect(Math.max(...sky.hazeStrength), 'haze stays soft').toBeLessThanOrEqual(0.55);
         raised.dispose();

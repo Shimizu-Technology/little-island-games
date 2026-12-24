@@ -40,6 +40,42 @@ import { RIDER_BOX, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three/v
 import { lessonBox, WIDE_LESSON } from '../src/arcade/lessonBox';
 import { allMeshes, discCover, fillMeshes, Grid, toScreen } from './helpers/ride';
 
+/*
+ * Today's side of the "as today" checks below: what the world drew without the raised look, worked out at ae202802
+ * (p1.13's merge, build 34) from the old scene while it could still be built, and written in. Each is rounded up in
+ * its sixth decimal, so no bar is lower than it was. The scene they measured is gone (p1.13b): never recompute them.
+ */
+/**
+ * Number Canopy's first round today under each time of day (the weather never changes them): the number on its face
+ * against the face, and each ring's rim against its face (WCAG contrast).
+ */
+const TODAY_RINGS = {
+  day: { digit: 9.889746, rims: [1.633579, 2.559788, 2.195761] },
+  sunset: { digit: 9.138786, rims: [1.563812, 2.344433, 2.262192] },
+  night: { digit: 8.650853, rims: [1.705831, 2.74432, 2.057862] },
+} as const;
+/** The light on a camera-facing surface of the rider today (luminance). */
+const TODAY_FRONT = { day: 0.812088, sunset: 0.679034, night: 0.677953 } as const;
+/** The rider's colours today: the Islander's against Tavi's brown, and each against the forest behind (WCAG contrast). */
+const TODAY_APART = {
+  day: { islanderOnTavi: 1.629907, islanderOnForest: 1.452954, taviOnForest: 2.597277 },
+  sunset: { islanderOnTavi: 1.61679, islanderOnForest: 1.462452, taviOnForest: 2.326975 },
+  night: { islanderOnTavi: 1.747899, islanderOnForest: 1.584466, taviOnForest: 2.132958 },
+} as const;
+/** The Home weather each kind of sky shows: leaves, snow, rain and fireflies, as many as each batch draws. */
+const TODAY_WEATHER: Record<(typeof weatherKinds)[number], readonly number[]> = {
+  clear: [0, 0, 0, 0],
+  leaves: [20, 0, 0, 0],
+  snow: [0, 20, 0, 0],
+  rain: [0, 0, 30, 0],
+  fireflies: [0, 0, 0, 20],
+};
+/** Proof, while the old scene can still be built (p1.13b's first commit): a frozen value is the live one, rounded up. */
+const asToday = (live: number, frozen: number, what: string) => {
+  expect(live, `${what}: frozen at or above today`).toBeLessThanOrEqual(frozen);
+  expect(live, `${what}: frozen within 1e-6 of today`).toBeGreaterThan(frozen - 1e-6);
+};
+
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 const FRAME = 1 / 60;
@@ -421,14 +457,16 @@ describe('the rings stay readable in the raised light', () => {
       for (const s of [raised, today]) for (const _ of playRound(s, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 3 })) void _;
       expect(inside(raised).raised!.active).toBe(true);
       expect(inside(today).raised).toBeNull();
-      const r = ringColours(raised), t = ringColours(today);
-      const cr = contrast(r.face, r.digit), ct = contrast(t.face, t.digit);
+      const r = ringColours(raised), t = TODAY_RINGS[sky.timeOfDay], was = ringColours(today);
+      const cr = contrast(r.face, r.digit), ct = t.digit;
+      asToday(contrast(was.face, was.digit), ct, `${sky.timeOfDay} ${sky.weather} digit`);
+      was.rims.forEach((rim, i) => asToday(contrast(rim, was.face), t.rims[i], `${sky.timeOfDay} ${sky.weather} ring ${i} rim`));
       report_[`${sky.timeOfDay} ${sky.weather}`] = { raised: +cr.toFixed(2), today: +ct.toFixed(2) };
       least = Math.min(least, cr);
       lower.push(...(cr < ct - 1e-9 ? [`${sky.timeOfDay} ${sky.weather}: ${cr.toFixed(2)} against today's ${ct.toFixed(2)}`] : []));
       // Each ring's rim keeps today's contrast with its face too, so its edge reads as well as today.
       r.rims.forEach((rim, i) => {
-        const now = contrast(rim, r.face), was = contrast(t.rims[i], t.face);
+        const now = contrast(rim, r.face), was = t.rims[i];
         if (now < was - 1e-9) lower.push(`${sky.timeOfDay} ${sky.weather} ring ${i} rim: ${now.toFixed(2)} against ${was.toFixed(2)}`);
       });
       raised.dispose();
@@ -513,7 +551,8 @@ describe('the rider stays readable', () => {
       for (const s of [raised, today]) for (const _ of playRound(s, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 2 })) void _;
       const lum = (c: Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
       // The rider faces the child three-quarters on: the light on a camera-facing surface, and on one turned from the key.
-      const front = lum(lightOn(raised, TOWARD_CAMERA)), todayFront = lum(lightOn(today, TOWARD_CAMERA));
+      const front = lum(lightOn(raised, TOWARD_CAMERA)), todayFront = TODAY_FRONT[sky.timeOfDay];
+      asToday(lum(lightOn(today, TOWARD_CAMERA)), todayFront, `${sky.timeOfDay} ${sky.weather} front`);
       const away = inside(raised).sunLight.position.clone().negate().normalize();
       const shade = lum(lightOn(raised, away));
       rows[`${sky.timeOfDay} ${sky.weather}`] = { front: +front.toFixed(3), today: +todayFront.toFixed(3), rim: +inside(raised).raised!.rim.intensity.toFixed(2) };
@@ -522,7 +561,8 @@ describe('the rider stays readable', () => {
       expect(inside(raised).raised!.rim.intensity, `${sky.timeOfDay} rim`).toBeGreaterThan(0);
       // The same weather shows as today: leaves, snow, rain and fireflies, each batch as many as today's.
       const weather = (s: FlightStage) => WEATHER.map(k => inside(s)[k].mesh.count);
-      expect(weather(raised), `${sky.timeOfDay} ${sky.weather}: weather`).toEqual(weather(today));
+      expect(weather(today), `${sky.timeOfDay} ${sky.weather}: today's weather`).toEqual(TODAY_WEATHER[sky.weather]);
+      expect(weather(raised), `${sky.timeOfDay} ${sky.weather}: weather`).toEqual(TODAY_WEATHER[sky.weather]);
       WEATHER.forEach((k, i) => weather(raised)[i] > 0 && shown.add(k));
       // Every lit part of the ride, as Number Canopy draws it, has its ink outline beside it (the face has its own ink features).
       const rig = raised.world.ride!, { lit, ink } = raised.world.materials;
@@ -573,7 +613,9 @@ describe('the rider stays readable', () => {
       (RIDE_LOOK as Set<string>).add('learn');
       for (const s of [raised, today]) for (const _ of playRound(s, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 2 })) void _;
       expect(inside(raised).raised!.active).toBe(true);
-      const r = measure(raised), t = measure(today), name = `${sky.timeOfDay} ${sky.weather}`;
+      const r = measure(raised), t = TODAY_APART[sky.timeOfDay], name = `${sky.timeOfDay} ${sky.weather}`;
+      const was = measure(today);
+      for (const k of Object.keys(t) as (keyof typeof t)[]) asToday(was[k], t[k], `${name} ${k}`);
       rows[name] = {};
       for (const k of Object.keys(RIDER_CONTRAST) as (keyof typeof RIDER_CONTRAST)[]) {
         rows[name][k] = `${r[k].toFixed(2)} / ${t[k].toFixed(2)}`;

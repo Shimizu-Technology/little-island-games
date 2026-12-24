@@ -17,6 +17,7 @@
  * - Every world stays inside the drawing limits at four sizes, a 2-minute Endless run is reported, and ten flights
  *   in a row grow nothing.
  */
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { BufferGeometry, Color, Matrix4, Vector3, type InstancedMesh, type Light, type Material, type Mesh, type Object3D, type Texture } from 'three';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
@@ -40,6 +41,43 @@ import { TAVI_COLOURS } from '../src/arcade/games/fruit-bat-flight/three/taviLoo
 import { toScreen } from './helpers/ride';
 import { wantsTap } from './helpers/flight';
 
+/*
+ * Today's side of the "as today" checks below: what the world drew without the raised look, worked out at ae202802
+ * (p1.13's merge, build 34) from the old scene while it could still be built, and written in. Each is rounded up in
+ * its sixth decimal, so no bar is lower than it was. The scene they measured is gone (p1.13b): never recompute them.
+ */
+/** Each world's lights today under each time of day (the weather never changes them): a camera-facing face, and key to fill. */
+const TODAY_LIGHT = {
+  w2: { day: { front: 2.602558, contrast: 2.69238 }, sunset: { front: 2.14169, contrast: 2.612003 }, night: { front: 2.246724, contrast: 2.598983 } },
+  w3: { day: { front: 2.579337, contrast: 2.899355 }, sunset: { front: 2.184654, contrast: 2.640695 }, night: { front: 2.06277, contrast: 2.596983 } },
+  w4: { day: { front: 2.634891, contrast: 2.797211 }, sunset: { front: 2.18726, contrast: 2.638338 }, night: { front: 2.190067, contrast: 2.613481 } },
+  w5: { day: { front: 2.557283, contrast: 2.894211 }, sunset: { front: 2.21507, contrast: 2.577595 }, night: { front: 2.040245, contrast: 2.538338 } },
+  w6: { day: { front: 2.501615, contrast: 2.788527 }, sunset: { front: 2.049173, contrast: 2.598785 }, night: { front: 2.094288, contrast: 2.594025 } },
+} as const;
+/** The Home weather each kind of sky shows: leaves, snow, rain and fireflies, as many as each batch draws. */
+const TODAY_WEATHER: Record<(typeof weatherKinds)[number], readonly number[]> = {
+  clear: [0, 0, 0, 0],
+  leaves: [20, 0, 0, 0],
+  snow: [0, 20, 0, 0],
+  rain: [0, 0, 30, 0],
+  fireflies: [0, 0, 0, 20],
+};
+/** Proof, while the old scene can still be built (p1.13b's first commit): a frozen value is the live one, rounded up. */
+const asToday = (live: number, frozen: number, what: string) => {
+  expect(live, `${what}: frozen at or above today`).toBeLessThanOrEqual(frozen);
+  expect(live, `${what}: frozen within 1e-6 of today`).toBeGreaterThan(frozen - 1e-6);
+};
+/**
+ * The wind streaks and tailwind dashes each windy level drew without the raised look, every fifth frame of the bot's
+ * flight: a sha256 over each frame's number, batch, count, visibility and instance matrices.
+ */
+const TODAY_WIND = {
+  'w4-1': '7ba91ab2f3d38342a6c8db79e369f1a5a2fe57045cb6168299ee40f0a2d3c5e6',
+  'w4-8': 'c12ad0bc6b0dfbb1eaa5e80f32068008dc2e047f6f49d22b76186975dcfab74b',
+  'w5-8': 'f2138b73fbd9944d0719b042e3ebb3b6e428e126b82b89ab0b3a2e60ed867497',
+  'w6-1': 'bbd04e75c16d751c2242382feb9b9b13673b2ecbba2a0dc21827b03db2952d6c',
+  'w6-8': 'cfe290efdd96c6f153d042d92f82ab12765a4537f4f6b71b26881148dcbb39ce',
+} as const;
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 const FRAME = 1 / 60;
@@ -353,13 +391,17 @@ describe('each of Worlds 2 to 6 has its own raised look', () => {
           const today = new FlightWorld(w, defaultLook, { atmosphere });
           for (const x of [raised, today]) x.update(sceneFrame({ trees: [], atmosphere, clock: 3 }), FRAME);
           const r = light(raised),
-            t = light(today);
+            t = TODAY_LIGHT[w][timeOfDay],
+            was = light(today);
+          asToday(was.front, t.front, `${w} ${timeOfDay} ${weather} front`);
+          asToday(was.contrast, t.contrast, `${w} ${timeOfDay} ${weather} contrast`);
           expect(layer(raised).active, `${w}: the raised look is drawn`).toBe(true);
           expect(r.front, `${w} ${timeOfDay} ${weather}: nearly as bright`).toBeGreaterThanOrEqual(t.front * 0.85);
           expect(r.contrast, `${w} ${timeOfDay} ${weather}: more shading`).toBeGreaterThan(t.contrast);
           expect(layer(raised).rim.intensity, `${w} ${timeOfDay} rim light`).toBeGreaterThan(0);
           const shown = (x: FlightWorld) => ['weatherLeaves', 'weatherSnow', 'weatherRain', 'weatherFireflies'].map(k => (x as unknown as Record<string, Batch>)[k].mesh.count);
-          expect(shown(raised)).toEqual(shown(today));
+          expect(shown(today)).toEqual(TODAY_WEATHER[weather]);
+          expect(shown(raised)).toEqual(TODAY_WEATHER[weather]);
           if (weather === weatherKinds[0]) report[`${w} ${timeOfDay}`] = `front ${r.front.toFixed(2)} (today ${t.front.toFixed(2)}), contrast ${r.contrast.toFixed(2)} (today ${t.contrast.toFixed(2)})`;
           raised.dispose();
           today.dispose();
@@ -558,6 +600,7 @@ describe('gusts, wind streaks and the tailwind still read clearly', () => {
         const today = new FlightStage({ world: level.world, look: defaultLook, gliderDesign: flightGlider('island'), raised: false });
         for (const s of [raised, today]) s.setClearTop(SIZES[0].clear);
         const counts = { streakFrames: 0, tailwindFrames: 0 };
+        const hashes = { raised: createHash('sha256'), today: createHash('sha256') };
         let frame = 0;
         for (const run of botFlight(level, 60 * 80)) {
           draw(raised, run, SIZES[0].w, SIZES[0].h);
@@ -569,6 +612,7 @@ describe('gusts, wind streaks and the tailwind still read clearly', () => {
             expect(a.count, `${id} frame ${frame} ${k}`).toBe(b.count);
             expect(Array.from(a.instanceMatrix.array.slice(0, a.count * 16)), `${id} frame ${frame} ${k} placed as today`).toEqual(Array.from(b.instanceMatrix.array.slice(0, b.count * 16)));
             expect(a.visible).toBe(b.visible);
+            for (const [h, m] of [[hashes.raised, a], [hashes.today, b]] as const) h.update(`${frame} ${k} ${m.count} ${m.visible}\n`).update(new Uint8Array(m.instanceMatrix.array.buffer, m.instanceMatrix.array.byteOffset, m.count * 16 * 4));
           }
           if (inside(raised.world).windStreaks.mesh.count > 0) counts.streakFrames++;
           if (inside(raised.world).tailwindStreaks.mesh.count > 0) counts.tailwindFrames++;
@@ -576,6 +620,8 @@ describe('gusts, wind streaks and the tailwind still read clearly', () => {
         expect(counts.streakFrames, `${id}: wind streaks shown`).toBeGreaterThan(0);
         if (level.world === 'w6') expect(counts.tailwindFrames, `${id}: the tailwind shown`).toBeGreaterThan(0);
         report[id] = counts;
+        expect(hashes.today.digest('hex'), `${id}: today's wind, frozen`).toBe(TODAY_WIND[id]);
+        expect(hashes.raised.digest('hex'), `${id}: wind and tailwind drawn as today`).toBe(TODAY_WIND[id]);
         raised.dispose();
         today.dispose();
       }
