@@ -20,6 +20,8 @@ import { play } from './helpers/order-driver';
 
 vi.mock('react-native', () => ({ View: 'View', Text: 'Text', useWindowDimensions: () => ({ width: 390, height: 700, fontScale: 1 }), AppState: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'web' } }));
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
+// These tests draw the stand-in board (stage "stand-in"); the 3D beach has its own (tests/order-board-3d.test.tsx).
+vi.mock('../src/arcade/games/tall-order/play/Beach', () => ({ OrderBeach: () => null }));
 // A round already under way, for the climbed-camera test: the board starts from it instead of a fresh round.
 const climbed = vi.hoisted(() => ({ state: null as unknown }));
 vi.mock('../src/arcade/games/tall-order/order/engine', async importOriginal => {
@@ -65,7 +67,7 @@ const W = 390, H = 700, frame = orderFraming(W, H, {}, 1, false);
 async function board(level: 'w1-1' | 'endless' = 'w1-1', onResult = vi.fn(), active = true, opts: { helper?: boolean; width?: number; height?: number; onPause?: () => void; insets?: { top: number; bottom: number; left: number; right: number }; overlayTop?: number } = {}) {
   const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
   const at = level === 'endless' ? level : orderLevel(level)!;
-  const element = (on: boolean) => <OrderBoard level={at} seed={3} helper={opts.helper ?? false} active={on} width={opts.width ?? W} height={opts.height ?? H} overlayInsets={opts.insets} overlayTop={opts.overlayTop} onResult={onResult} onPause={opts.onPause}/>;
+  const element = (on: boolean) => <OrderBoard level={at} seed={3} helper={opts.helper ?? false} active={on} width={opts.width ?? W} height={opts.height ?? H} overlayInsets={opts.insets} overlayTop={opts.overlayTop} onResult={onResult} onPause={opts.onPause} stage="stand-in"/>;
   if (root) await act(async () => { root!.update(element(active)); });
   else await act(async () => { root = TestRenderer.create(element(active)); });
   return root!.root.findByProps({ testID: 'order-board' });
