@@ -17,7 +17,7 @@ export const PALM_COLUMN_HEIGHT = FLIGHT_H + PALM_CAP_LIP;
 export const PALM_TILE_HEIGHT = PALM_WIDTH * 280 / 192;
 export const PALM_TILE_OVERLAP = 1.5;
 export const SHORE_TILE_OVERLAP = 2;
-export const FLIGHT_CHROME_TINT = "#A9DCD3";
+export { FLIGHT_CHROME_TINT } from "./play/chrome";
 export const FRUIT_SIZE = 48;
 export const PORTAL_SIZE = 64;
 export const PORTAL_HEIGHTS = [.24 * FLIGHT_H, .5 * FLIGHT_H, .76 * FLIGHT_H];
