@@ -19,6 +19,7 @@ import { createSplash, splashResult } from '../src/arcade/games/fruit-splash/spl
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { SPLASH_HELPER } from '../src/arcade/games/fruit-splash/play/words';
 import { fixed, play as playRound, sweepScript } from './fixtures/splash';
+import { playFrom } from '../src/arcade/games/fruit-splash/splash/bot';
 import type { ArcadeGame, ArcadeId } from '../src/arcade/types';
 
 // Fruit Splash switched on, as a local dev setup may: deleted from the off list. Tall Order stays off.
@@ -203,9 +204,8 @@ describe('Fruit Splash, switched on in this test', () => {
     expect(boards()).toHaveLength(1);
     const board = boards()[0];
     expect(board.props.level).toBe('endless');
-    // 60 s of Free Play on the real engine, every fruit sliced and every puffer fish left alone, then Finish.
-    const s0 = createSplash('endless', board.props.seed, false);
-    const end = playRound(s0, [...sweepScript(s0, 1, 0, 60 * 240).filter(c => c.tick < 60 * 240), { tick: 60 * 240, input: { type: 'finish' } }], fixed(1 / 60));
+    // 60 s of Free Play on the real engine, played by the planning bot, which leaves every puffer fish alone, then Finish.
+    const end = playFrom(createSplash('endless', board.props.seed, false), { until: 60 * 240 }).state;
     const result = splashResult(end)!;
     expect(end.puffed).toBe(0);
     expect(end.missed).toBeGreaterThan(0);

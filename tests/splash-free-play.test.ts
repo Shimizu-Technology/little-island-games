@@ -26,7 +26,7 @@ import { createSplash, splashReduce, splashResult, validSplash, type SplashState
 import { freeCheckProblems, freePairs, pairName, pairStart, proveFreePair, type FreeCheck, type FreePair } from '../src/arcade/games/fruit-splash/splash/freeProve';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import {
-  decodeDraws, freeLibrary, joinProblems, laidEnd, libraryProblems, librarySeeds, MINUTE_RUNS, minuteSteps, planStretch, rebuildStretch, runProblems, stepAt,
+  decodeDraws, freeLibrary, joinProblems, libraryProblems, librarySeeds, MINUTE_RUNS, minuteSteps, planStretch, rebuildStretch, runProblems, stepAt,
   stepGapTicks, stepObjects, stepPerToss, STEP_RUNS, stepsBefore, stretchOf, stretchProblems, stretchTicks, type Stretch,
 } from '../src/arcade/games/fruit-splash/splash/stretches';
 import { provedFree } from '../src/arcade/games/fruit-splash/splash/provedFree';
@@ -367,26 +367,30 @@ describe('the bot on every stretch', () => {
 
 describe('planted faults', () => {
   const step6 = freeLibrary(6), step1 = freeLibrary(1);
-  const copy = (st: Stretch): Stretch => structuredClone(st);
-  const withObjects = (st: Stretch, f: (os: Stretch['tosses'][number]['objects'][number][][]) => void): Stretch => {
+  /** A planted copy of a stretch, its tosses and objects open to change. */
+  type Obj = { id: number; kind: string; look: number; launch: number; x0: number; vx: number; u: number; r: number };
+  type Open = { step: number; seed: number; tosses: { tick: number; objects: Obj[] }[]; draws: Stretch['draws'] };
+  const copy = (st: Stretch): Open => structuredClone(st) as unknown as Open;
+  const withObjects = (st: Stretch, f: (os: Obj[][]) => void): Stretch => {
     const c = copy(st);
-    f(c.tosses.map(t => t.objects as never));
-    return c;
+    f(c.tosses.map(t => t.objects));
+    return c as unknown as Stretch;
   };
+  const closed = (c: Open) => c as unknown as Stretch;
 
   it('a stretch off its step\'s pace, or with the wrong number of objects, fails', () => {
     const slow = copy(step6[0]);
-    (slow.tosses as { tick: number }[]).forEach((t, i) => { if (i === 5) t.tick += 8; });
-    expect(stretchProblems(slow).some(p => /not the step's/.test(p))).toBe(true);
+    slow.tosses.forEach((t, i) => { if (i === 5) t.tick += 8; });
+    expect(stretchProblems(closed(slow)).some(p => /not the step's/.test(p))).toBe(true);
     const short = withObjects(step6[0], ts => { const pair = ts.find(t => t.length === 2 && t.every(o => o.kind === 'fruit'))!; pair.pop(); });
     expect(stretchProblems(short).some(p => /objects, not 19/.test(p))).toBe(true);
     // A toss 1.79 s after the one before.
     const close = copy(step6[0]);
-    const t5 = close.tosses[5] as { tick: number; objects: { launch: number }[] };
+    const t5 = close.tosses[5];
     const by = close.tosses[4].tick + 1.79 * S - t5.tick;
     t5.tick += by;
     for (const o of t5.objects) o.launch += by;
-    expect(stretchProblems(close).some(p => /under 1.8 s/.test(p))).toBe(true);
+    expect(stretchProblems(closed(close)).some(p => /under 1.8 s/.test(p))).toBe(true);
   });
 
   it('a coconut, a starfruit, a puffer fish before 20 s, a step-1 stretch with none, two in a toss, one alone, or one of the wrong size, fails', () => {
@@ -417,12 +421,12 @@ describe('planted faults', () => {
   it('a three-fruit toss after a puffer fish across a join fails the join, though neither stretch alone breaks the neighbours rule', () => {
     const a = copy(step6[0]), b = copy(step6[1]);
     // A's last toss gets a puffer fish, B's first becomes three small fruit, 2.0 s apart: far enough for the clearance.
-    const last = a.tosses[a.tosses.length - 1].objects as never as { id: number; kind: string; look: number; launch: number; x0: number; vx: number; u: number; r: number }[];
+    const last = a.tosses[a.tosses.length - 1].objects;
     last.splice(0, last.length, { id: 0, kind: 'fruit', look: 0, launch: a.tosses[a.tosses.length - 1].tick, x0: 0.25, vx: 0, u: 0.5, r: 0.105 }, { id: 1, kind: 'puffer', look: 0, launch: a.tosses[a.tosses.length - 1].tick, x0: -0.3, vx: 0, u: 0, r: 0.08 });
-    const first = b.tosses[0].objects as never as typeof last, t = b.tosses[0].tick;
+    const first = b.tosses[0].objects, t = b.tosses[0].tick;
     first.splice(0, first.length, ...[-0.2, 0, 0.2].map((x, i) => ({ id: i, kind: 'fruit', look: 0, launch: t, x0: x, vx: 0, u: [0, 1, 0][i], r: 0.09 })));
-    expect(stretchProblems(b).some(p => /three fruit next to a toss with a puffer fish/.test(p))).toBe(false);
-    expect(joinProblems(a, b).some(p => /three fruit next to a toss with a puffer fish/.test(p))).toBe(true);
+    expect(stretchProblems(closed(b)).some(p => /three fruit next to a toss with a puffer fish/.test(p))).toBe(false);
+    expect(joinProblems(closed(a), closed(b)).some(p => /three fruit next to a toss with a puffer fish/.test(p))).toBe(true);
   });
 
   it('a join with over 30 s between puffer fish fails, and so does a join between steps that never follow each other', () => {
