@@ -29,7 +29,7 @@ import { segmentHits, type Point } from './cut';
 import { cloneHands, emptyHands, MAX_IGNORED, MAX_TRACE, releaseAll, restTick, touchDown, touchMove, touchUp, type Hands, type Stroke } from './fingers';
 import { closeChains, joinChain, type BigSplash, type Chain } from './chains';
 import { roundTosses, splashLevel, splashLevels, type SplashLevel } from './levels';
-import { librarySeeds, pickStretch, stepOf, stretchOf, stretchTicks } from './stretches';
+import { freeTossed, librarySeeds, pickStretch, stepOf, stretchOf, stretchTicks } from './stretches';
 import { roundPlan } from './tosses';
 import {
   APEX, BAND_HALF, CHAIN_TICKS, CLUSTER_TICKS, COUNT_TICKS, CUT_MARGIN, EVENT_TICKS, FIRST_TOSS_TICKS, HELPER_APEX, HELPER_PULL, HELPER_SIZE, MAX_FINGERS,
@@ -530,8 +530,8 @@ export function validSplash(v: unknown): v is SplashState {
   const recipe = endless ? null : splashLevel(v.level as LevelId).recipe, tossTicks = recipe ? recipe.tossTicks : 0;
   if (v.tossTicks !== tossTicks || !int(v.nextId, 0, MAX_TICK) || !int(v.tossed, 0, MAX_TICK)) return false;
   const tossed = v.tossed as number, nextId = v.nextId as number, last = recipe ? roundTosses(tossTicks) : Infinity;
-  // Free Play's place in its stretches, and the tick its next toss leaves; a level has none.
-  if (endless ? !validFree(v.free) || v.nextToss !== freeNextTick(v.free) : v.free !== null) return false;
+  // Free Play's place in its stretches, the tick its next toss leaves and the tosses before it; a level has none.
+  if (endless ? !validFree(v.free) || v.nextToss !== freeNextTick(v.free) || tossed !== freeTossed(v.free.stretch, v.free.next) : v.free !== null) return false;
   // A level's tosses leave at 1.5 s and then every `tossTicks`, none after 60 s.
   if (tossed > last || (v.nextToss === -1) !== (tossed === last)) return false;
   if (recipe && v.nextToss !== -1 && v.nextToss !== FIRST_TOSS_TICKS + tossed * tossTicks) return false;

@@ -21,10 +21,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { landTick, launchSpeed, type SplashObject } from '../src/arcade/games/fruit-splash/splash/arc';
-import { decodeStrokes, replayFrom, strokeProblems } from '../src/arcade/games/fruit-splash/splash/bot';
+import { bandHolds, decodeStrokes, encodeStrokes, replayFrom, strokeProblems } from '../src/arcade/games/fruit-splash/splash/bot';
 import { room, tossProblems } from '../src/arcade/games/fruit-splash/splash/checks';
 import { createSplash, splashReduce, splashResult, validSplash, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
-import { freeCheckProblems, freePairs, pairName, pairStart, proveFreePair, type FreeCheck, type FreePair } from '../src/arcade/games/fruit-splash/splash/freeProve';
+import { freeCheckProblems, freePairs, pairMost, pairName, pairStart, proveFreePair, type FreeCheck, type FreePair } from '../src/arcade/games/fruit-splash/splash/freeProve';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import {
   decodeDraws, freeLibrary, joinProblems, libraryProblems, librarySeeds, MINUTE_RUNS, minuteSteps, planStretch, rebuildStretch, runProblems, stepAt,
@@ -303,24 +303,50 @@ describe('the bot on every stretch', () => {
   /** The stretch's fruit, Helper off. */
   const fruitOf = (p: FreePair) => stretchOf(p.step, p.seed).tosses.flatMap(t => t.objects).filter(o => o.kind === 'fruit').length;
 
+  /**
+   * The cheap checks on both stored runs of a pair, run on every pair in normal CI: the check's bounds (no puffer fish,
+   * a whole number of fruit sliced, at most the stretch's fruit and at least seven tenths of it, a whole score from 0 to
+   * the most the run can make, the band, helped), the stretch's own fruit count, and every stroke inside the bot's
+   * limits (60 Hz samples, at least 2, at most 3 H/s, a 0.15 s lift between strokes).
+   */
+  function storedProblems(p: StoredPair): string[] {
+    const out: string[] = [], most = pairMost(p);
+    for (const [helper, r] of [[false, p.off], [true, p.on]] as const) {
+      const name = `${key(p)} Helper ${helper ? 'on' : 'off'}`;
+      out.push(...freeCheckProblems(name, r, helper, most));
+      if (r.fruit !== fruitOf(p)) out.push(`${name}: ${r.fruit} fruit stored, the stretch has ${fruitOf(p)}`);
+      if (10 * r.sliced < 7 * r.fruit) out.push(`${name}: under seven tenths sliced`);
+      for (const q of strokeProblems(decodeStrokes(r.strokes))) out.push(`${name}: ${q}`);
+    }
+    return out;
+  }
+
   it('stores both runs of every pair the libraries make, each slicing no puffer fish and at least seven tenths of the stretch\'s fruit', () => {
     expect(stored.map(key).sort()).toEqual(freePairs().map(key).sort());
     expect(stored).toHaveLength(6 + 36 * 5 + 72);
-    for (const p of stored) {
-      expect(freeCheckProblems(`${key(p)} off`, p.off, false)).toEqual([]);
-      expect(freeCheckProblems(`${key(p)} on`, p.on, true)).toEqual([]);
-      expect([p.off.fruit, p.on.fruit]).toEqual([fruitOf(p), fruitOf(p)]);
-      expect(10 * p.off.sliced).toBeGreaterThanOrEqual(7 * p.off.fruit);
-    }
+    for (const p of stored) expect(storedProblems(p)).toEqual([]);
+  });
+
+  it('catches a tampered run outside the sample and the replay: sliced past its fruit, a score past the most, or strokes twice as fast', () => {
+    const p = stored[0];
+    expect(sample.some(q => key(q) === key(p))).toBe(false);
+    expect(stored.indexOf(p) % 2 === 1).toBe(false); // normal CI replays its Helper-off run only
+    const tamper = (on: Partial<StoredPair['on']>): StoredPair => ({ ...p, on: { ...p.on, ...on } });
+    const fast = encodeStrokes(decodeStrokes(p.on.strokes).map(k => ({ ...k, step: [2 * k.step[0], 2 * k.step[1]] as const })));
+    expect(storedProblems(tamper({ sliced: 999 })).join()).toMatch(/sliced 999 of 8 fruit/);
+    expect(storedProblems(tamper({ sliced: 7.5 })).join()).toMatch(/sliced 7.5 of 8 fruit/);
+    expect(storedProblems(tamper({ score: 99999 })).join()).toMatch(/99999 points, over the most/);
+    expect(storedProblems(tamper({ score: pairMost(p) + 1 })).join()).toMatch(/over the most/);
+    expect(storedProblems(tamper({ strokes: fast })).join()).toMatch(/H\/s|fast|speed/);
+    expect(storedProblems(tamper({ sliced: 999, score: 99999, strokes: fast })).length).toBeGreaterThanOrEqual(3);
   });
 
   /** Why a stored run no longer replays to what is stored. */
   function replayProblems(p: StoredPair, helpers: readonly boolean[]): string[] {
     const out: string[] = [];
     for (const helper of helpers) {
-      const r = helper ? p.on : p.off;
+      const r = helper ? p.on : p.off, name = `${key(p)} Helper ${helper ? 'on' : 'off'}`;
       const { start, stretches, until, from } = pairStart(p, helper), strokes = decodeStrokes(r.strokes);
-      for (const q of strokeProblems(strokes)) out.push(`${key(p)}: ${q}`);
       const seen = new Map<number, SplashObject>(), sliced = new Set<number>();
       const end = replayFrom(start, strokes, {
         until, stretches,
@@ -328,14 +354,17 @@ describe('the bot on every stretch', () => {
       });
       for (const e of end.events) if (e.kind === 'split' || e.kind === 'puff') sliced.add(e.id);
       const later = [...seen.values()].filter(o => o.kind === 'fruit' && o.launch >= from && o.launch < from + STEP_S * S);
-      const check: Partial<FreeCheck> = { fruit: later.length, sliced: later.filter(o => sliced.has(o.id)).length, puffers: [...sliced].filter(id => seen.get(id)?.kind === 'puffer').length, score: end.score };
-      if (end.phase !== 'done') out.push(`${key(p)}: never finished`);
-      expect(check, `${key(p)} Helper ${helper}`).toEqual({ fruit: r.fruit, sliced: r.sliced, puffers: r.puffers, score: r.score });
+      const check: Pick<FreeCheck, 'fruit' | 'sliced' | 'puffers' | 'score'> = { fruit: later.length, sliced: later.filter(o => sliced.has(o.id)).length, puffers: [...sliced].filter(id => seen.get(id)?.kind === 'puffer').length, score: end.score };
+      if (end.phase !== 'done') out.push(`${name}: never finished`);
+      for (const k of ['fruit', 'sliced', 'puffers', 'score'] as const) if (check[k] !== r[k]) out.push(`${name}: ${k} ${check[k]}, stored ${r[k]}`);
+      if (!bandHolds([...seen.values()]) || !r.band) out.push(`${name}: an object leaves the band`);
+      if (!!splashResult(end)?.helped !== helper || r.helped !== helper) out.push(`${name}: helped is wrong`);
     }
     return out;
   }
 
-  // Normal CI replays every pair once, Helper alternating pair by pair; slow QA replays both.
+  // The engine replay is the costly part: normal CI replays every pair once, Helper alternating pair by pair, and slow
+  // QA replays both. The cheap checks above run on every stored run.
   it('replays every stored pair through the real engine to what is stored, its strokes inside the bot\'s limits', () => {
     stored.forEach((p, i) => expect(replayProblems(p, SLOW_QA ? [false, true] : [i % 2 === 1])).toEqual([]));
     expect(stored).toHaveLength(258);
@@ -354,7 +383,11 @@ describe('the bot on every stretch', () => {
   }, 120000);
 
   it('with Helper switched mid-stretch, both ways, still slices no puffer fish and seven tenths of the fruit, in the band, helped', () => {
-    for (const p of sample.filter(q => q.step >= 1).slice(0, 8)) for (const from of [false, true]) {
+    // One pair of every step from 1 to 6, and a step-6 stretch after another step-6 one.
+    const picks = [1, 2, 3, 4, 5, 6].map(step => sample.find(q => q.step === step)!);
+    picks.push(sample.find(q => q.step === 6 && q.before?.step === 6)!);
+    expect(picks.map(q => `${q.step}${q.before?.step}`)).toEqual(['10', '21', '32', '43', '54', '65', '66']);
+    for (const p of picks) for (const from of [false, true]) {
       const mid = pairStart(p, from).from + 10 * S;
       const { check } = proveFreePair(p, from, { tick: mid, on: !from });
       expect(freeCheckProblems(`${key(p)} switched`, check, true)).toEqual([]);
@@ -381,6 +414,20 @@ describe('planted faults', () => {
     return c as unknown as Stretch;
   };
   const closed = (c: Open) => c as unknown as Stretch;
+
+  it('a Free Play state whose toss count is not the one its place in the stretches implies fails', () => {
+    // A fresh round moved to stretch 1's first toss: only its count, 0 where a real round has tossed 8, is wrong.
+    const s = createSplash('endless', 17, false);
+    const at1 = { ...s, free: { stretch: 1, seed: -1, before: librarySeeds(0)[0], next: 0 }, nextToss: STEP_S * S + stretchTicks(1)[0] };
+    expect(stretchTicks(0)).toHaveLength(8);
+    expect(validSplash(at1)).toBe(false);
+    // A real round on its way: the count one off either way fails, the real one passes.
+    let r = runTo(s, 0, fixed(1 / 60));
+    while (r.tossed < 12) r = runTo(r, r.tick + 30, fixed(1 / 60));
+    expect(r.free!.stretch).toBe(1);
+    expect(validSplash(r)).toBe(true);
+    expect(validSplash({ ...r, tossed: r.tossed + 1, nextId: r.nextId + 1, missed: r.missed + 1 })).toBe(false);
+  });
 
   it('a stretch off its step\'s pace, or with the wrong number of objects, fails', () => {
     const slow = copy(step6[0]);

@@ -24,10 +24,14 @@ export type FreePair = { readonly step: number; readonly seed: number; readonly 
 export type FreeCheck = { fruit: number; sliced: number; puffers: number; band: boolean; helped: boolean; score: number };
 
 /** The first candidate that plans for `step`: the stretch after a proved pair when it starts before Finish. */
+const fillers = new Map<number, number>();
 export function fillerSeed(step: number): number {
+  const known = fillers.get(step);
+  if (known !== undefined) return known;
   for (let k = 1; k < 64; k++) {
     try {
       planStretch(step, stretchCandidate(step, k));
+      fillers.set(step, stretchCandidate(step, k));
       return stretchCandidate(step, k);
     } catch { /* the next candidate */ }
   }
@@ -75,15 +79,23 @@ export function proveFreePair(p: FreePair, helper: boolean, switchAt?: { tick: n
   return { check: checkOf(run, seen, sliced, from), strokes: run.strokes.map(r => r.stroke), run };
 }
 
-/** Why a run does not prove its stretch; empty when it does. */
-export function freeCheckProblems(name: string, c: FreeCheck, helped: boolean): string[] {
+/** The most points a pair's run can score: every fruit it can toss before Finish in a big splash, 2 points each. */
+export function pairMost(p: FreePair): number {
+  const fruit = (step: number, seed: number) => stretchOf(step, seed).tosses.flatMap(t => t.objects).filter(o => o.kind === 'fruit').length;
+  const later = p.before ? firstStretch(p) + 1 : firstStretch(p);
+  return 2 * ((p.before ? fruit(p.before.step, p.before.seed) : 0) + fruit(p.step, p.seed) + fruit(stepOf(later + 1), fillerSeed(stepOf(later + 1))));
+}
+
+/** Why a run does not prove its stretch; empty when it does. `most` bounds its score (pairMost). */
+export function freeCheckProblems(name: string, c: FreeCheck, helped: boolean, most = Infinity): string[] {
   const out: string[] = [];
-  if (c.puffers) out.push(`${name}: sliced ${c.puffers} puffer fish`);
-  if (!c.fruit) out.push(`${name}: no fruit in the stretch`);
-  if (10 * c.sliced < FREE_SLICED_TENTHS * c.fruit) out.push(`${name}: sliced ${c.sliced} of ${c.fruit} fruit, under seven tenths`);
+  if (c.puffers !== 0) out.push(`${name}: sliced ${c.puffers} puffer fish`);
+  if (!Number.isInteger(c.fruit) || c.fruit <= 0) out.push(`${name}: ${c.fruit} fruit in the stretch`);
+  if (!Number.isInteger(c.sliced) || c.sliced < 0 || c.sliced > c.fruit) out.push(`${name}: sliced ${c.sliced} of ${c.fruit} fruit`);
+  else if (10 * c.sliced < FREE_SLICED_TENTHS * c.fruit) out.push(`${name}: sliced ${c.sliced} of ${c.fruit} fruit, under seven tenths`);
   if (!c.band) out.push(`${name}: an object leaves the band`);
   if (c.helped !== helped) out.push(`${name}: the round ${helped ? 'does not count' : 'counts'} as helped`);
-  if (!Number.isInteger(c.score) || c.score < 0) out.push(`${name}: ${c.score} points`);
+  if (!Number.isInteger(c.score) || c.score < 0 || c.score > most) out.push(`${name}: ${c.score} points${most < Infinity ? `, over the most, ${most}` : ''}`);
   return out;
 }
 

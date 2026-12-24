@@ -68,6 +68,12 @@ const SCHEDULE: readonly (readonly number[])[] = (() => {
 })();
 /** The ticks a step's tosses leave, from its stretch's start. */
 export const stretchTicks = (step: number): readonly number[] => SCHEDULE[step];
+/** Tosses before Free Play's toss `next` of stretch `stretch`: every earlier stretch's, then `next` of its own. */
+export function freeTossed(stretch: number, next: number): number {
+  let n = next + Math.max(0, stretch - FREE_STEPS) * SCHEDULE[FREE_STEPS].length;
+  for (let k = 0; k < Math.min(stretch, FREE_STEPS); k++) n += SCHEDULE[k].length;
+  return n;
+}
 /** Objects in each of a step's stretches, Helper off: its tosses × its objects per toss, rounded. */
 export const stepObjects = (step: number) => Math.round(stepPerToss(step) * SCHEDULE[step].length);
 /** Puffer fish in each of a step's stretches: none at step 0, one from step 1 on. */
