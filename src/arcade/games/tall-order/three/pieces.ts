@@ -153,11 +153,11 @@ export function columnGeometry(kinds: readonly (FruitKind | null)[], ribbons: re
   return g;
 }
 
-/** The tray's shadow at the playfield's bottom once the camera climbs: a soft oval, 1 H wide, facing the camera. */
 /** Half the tray shadow's height. */
 export const SHADOW_HALF = 0.007;
 /** How far the shadow's bottom sits above the playfield's bottom (the engine's line), so it keeps a margin over the floor. */
 export const SHADOW_LIFT = 0.002;
+/** The tray's shadow at the playfield's bottom once the camera climbs: a soft oval, 1 H wide, facing the camera. */
 export function shadowGeometry(): BufferGeometry {
   return new PlaneGeometry(1, SHADOW_HALF * 2);
 }
@@ -217,4 +217,51 @@ export function crownsGeometry(): BufferGeometry {
 /** One cloud: a few soft white puffs, about 0.5 H across. */
 export function cloudGeometry(): BufferGeometry {
   return merge([ball(0.12, [0, 0, 0], '#FFFFFF', 8), ball(0.09, [-0.14, -0.03, 0.02], '#F6FAFD', 8), ball(0.1, [0.14, -0.02, 0], '#F6FAFD', 8), ball(0.08, [0.05, 0.07, -0.02], '#FFFFFF', 8)]);
+}
+
+/**
+ * Rio's rock, beside the stand (order p1.10): where it stands (x, z), on the stand's near side, outside the play
+ * envelope. Rio is shown only in the end view; in play Rio is pictured on the order card instead.
+ */
+export const RIO_AT: readonly [number, number] = [-0.44, -0.5];
+/** The rock's top, where Rio's feet are, above the sand. */
+export const RIO_ROCK_TOP = 0.055;
+/** A low, rounded grey rock on the sand. */
+export function rockGeometry(): BufferGeometry {
+  return merge([ball(0.07, [0, 0.02, 0], '#8C8577', 9, [1.3, 0.55, 1]), ball(0.04, [0.06, 0.012, 0.03], '#7A7366', 7, [1.2, 0.6, 1]), ball(0.03, [-0.07, 0.008, -0.02], '#9A9384', 7, [1.2, 0.5, 1])]);
+}
+/**
+ * Rio, a wild Pacific reef heron, in our own low-poly style: slate grey, with a small pale throat, a long yellow beak
+ * and long legs, standing in profile and facing the tower. About 0.18 H tall, feet at the origin.
+ */
+export const RIO_GREY = '#5B6872';
+export function rioGeometry(): BufferGeometry {
+  const grey = RIO_GREY, dark = '#4A555E', leg = '#C2B35C', beak = '#D8B84A';
+  const parts: BufferGeometry[] = [
+    capsule(0.004, 0.06, [-0.008, 0.032, 0.008], leg, undefined, 5), capsule(0.004, 0.06, [0.006, 0.032, -0.008], leg, [0, 0, 0.12], 5),
+    ball(0.045, [0, 0, 0], grey, 10, [1.25, 0.78, 0.72]).rotateZ(0.32).translate(-0.004, 0.088, 0),
+    ball(0.036, [0, 0, 0], dark, 8, [1.15, 0.55, 0.3]).rotateZ(0.32).translate(-0.01, 0.09, 0.024),
+    cone(0.016, 0.04, [0, 0, 0], dark, 6).rotateZ(Math.PI / 2 + 0.3).translate(-0.058, 0.07, 0),
+    capsule(0.011, 0.05, [0.038, 0.126, 0], grey, [0, 0, -0.5], 7),
+    ball(0.017, [0.058, 0.158, 0], grey, 9, [1.2, 1, 0.9]),
+    ball(0.007, [0.062, 0.146, 0], '#EDEDE6', 6, [1.2, 1, 1.6]),
+    cone(0.006, 0.046, [0.093, 0.155, 0], beak, 6, [0, 0, -Math.PI / 2]),
+    ball(0.0045, [0.066, 0.163, 0.0135], '#1E2428', 6), ball(0.0045, [0.066, 0.163, -0.0135], '#1E2428', 6),
+    capsule(0.003, 0.022, [0.04, 0.166, 0], dark, [0, 0, Math.PI / 2 - 0.35], 5),
+  ];
+  return merge(parts);
+}
+
+/** The beach picnic the tower goes off to at the end: where its cloth lies on the sand (x, z). */
+export const PICNIC_AT: readonly [number, number] = [0.66, -0.42];
+/** A checked picnic cloth with a basket and a little heap of fruit, flat on the sand. */
+export function picnicGeometry(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  const cols = 6, rows = 4, w = 0.36, d = 0.24;
+  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+    parts.push(box(w / cols, 0.004, d / rows, [-w / 2 + (i + 0.5) * (w / cols), 0.002, -d / 2 + (j + 0.5) * (d / rows)], (i + j) % 2 ? '#FFF6E4' : '#E25E4C'));
+  }
+  parts.push(box(0.1, 0.06, 0.07, [0.1, 0.034, -0.04], '#B07A42'), cyl(0.004, 0.004, 0.1, [0.1, 0.07, -0.04], '#8E5D33', 6, [0, 0, Math.PI / 2]));
+  ['#F29B30', '#F2D33A', '#E8643C', '#3E8E41', '#C9D94A'].forEach((c, i) => parts.push(ball(0.028, [-0.1 + (i % 3) * 0.05, 0.03 + Math.floor(i / 3) * 0.04, 0.03], c, 7)));
+  return merge(parts);
 }

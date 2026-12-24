@@ -12,8 +12,12 @@
  *
  * Everything is placed by the view seam (framing.ts): the playfield, the card, Finish and the sand, which reaches the
  * screen's edges. A touch that starts on Back, Pause or Finish works the control and never steers.
+ *
+ * The end (order p1.10): the board says how many fruit tall the tower was. On the 3D beach the end view shows the whole
+ * tower, then the tower goes off to the picnic with a cheer, and the result shows once the picnic's beat is over. A tap
+ * skips the celebration and shows the result at once.
  */
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useArcadeLoop } from '../../../loop';
 import type { ArcadeResult } from '../../../types';
@@ -28,7 +32,8 @@ import { COUNT_TICKS, FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } f
 import { CARD, controls, fruitShown, inside, orderFraming, type Insets, type OrderFraming } from './framing';
 import { heldDirection, orderKeyAction } from './keys';
 import { touchInput, type OrderField, type TouchKind } from './touch';
-import { OrderBeach } from './Beach';
+import { OrderBeach, type EndBeat } from './Beach';
+import { END_MOST_SECONDS } from '../three/endView';
 import { ORDER_3D } from './switch';
 
 export { FRUIT_COLOURS };
@@ -37,6 +42,13 @@ export const FRUIT_NAMES: Record<FruitKind, string> = {
 };
 
 export const TAP_TO_CONTINUE = 'Tap to continue';
+export const PICNIC_TIME = 'Picnic time!';
+/** What the end says of the tower. */
+export const fruitTall = (n: number) => `${n} fruit tall!`;
+/** The picnic's cheer: one of the arcade's existing cheers (Tall Order's own sounds come later). */
+export const PICNIC_CHEER = 'flight3d-cheer';
+/** On the 3D beach, the result shows by then at the latest, even if no frame has drawn the end view: the longest end and a second more. */
+export const END_BACKSTOP_MS = (END_MOST_SECONDS + 1) * 1000;
 /** The number the 3, 2, 1 count shows, or null when it isn't counting. */
 export const countShown = (s: Pick<OrderState, 'hold' | 'count'>) => (s.hold === 'count' && s.count > 0 ? Math.ceil((s.count * 3) / COUNT_TICKS) : null);
 
@@ -61,12 +73,14 @@ export type OrderBoardProps = {
   onPause?: () => void;
   /** Which picture draws the round: the 3D beach, or the stand-in board (switch.ts, `ORDER_3D`). */
   stage?: OrderStage;
+  /** The arcade's sounds, for the picnic's cheer. */
+  onTone?: (tone: string, haptic?: boolean) => void;
 };
 export type OrderStage = 'beach' | 'stand-in';
 
 type Touch = { identifier?: number | string; locationX: number; locationY: number; pageX?: number; pageY?: number };
 
-export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, stage = ORDER_3D.has(level === 'endless' ? level : level.world) ? 'beach' : 'stand-in' }: OrderBoardProps) {
+export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, onTone, stage = ORDER_3D.has(level === 'endless' ? level : level.world) ? 'beach' : 'stand-in' }: OrderBoardProps) {
   const initial = useMemo(() => createOrder(level, seed, helper), [level, seed]); // eslint-disable-line react-hooks/exhaustive-deps
   const { snapshot: s, dispatch, state } = useArcadeLoop<OrderState, OrderInput>({ initial, step: orderStep, reduce: orderReduce, input: TICK, active, measureBudget: false });
   const { fontScale } = useWindowDimensions();
@@ -155,17 +169,32 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
     const result = orderResult(s);
     if (result) onEnd?.({ result, helped: result.helped });
   }, [s, onEnd]);
+  // The result, once: after the celebration, or at once when a tap skips it.
+  const report = useRef(() => {});
+  useEffect(() => {
+    report.current = () => {
+      const result = orderResult(state.current);
+      if (!result || reported.current) return;
+      reported.current = true;
+      onResult(result, result.helped);
+    };
+  }, [state, onResult]);
+  // The 3D beach's end beats: the picnic's cheer, then the result.
+  const [beat, setBeat] = useState<EndBeat | null>(null);
+  const toneRef = useRef(onTone);
+  useEffect(() => { toneRef.current = onTone; }, [onTone]);
+  const onBeat = useCallback((b: EndBeat) => {
+    setBeat(b);
+    if (b === 'picnic') toneRef.current?.(PICNIC_CHEER);
+  }, []);
   useEffect(() => {
     const result = orderResult(s);
     if (!result || !active || reported.current) return;
-    // The celebration plays for a short beat, then the result shows.
-    const timer = setTimeout(() => {
-      if (reported.current) return;
-      reported.current = true;
-      onResult(result, result.helped);
-    }, result.cleared ? 1500 : 0);
+    if (stage === 'beach' && beat === 'done') { report.current(); return; }
+    // On the 3D beach the end view and the picnic's beat come first; the stand-in plays a short beat, then the result.
+    const timer = setTimeout(() => report.current(), stage === 'beach' ? END_BACKSTOP_MS : result.cleared ? 1500 : 0);
     return () => clearTimeout(timer);
-  }, [s, active, onResult]);
+  }, [s, active, stage, beat]);
 
   const touchesOf = (e: GestureResponderEvent): Touch[] => (e.nativeEvent.changedTouches?.length ? e.nativeEvent.changedTouches : [e.nativeEvent]) as Touch[];
   /** A touch's point on the board. */
@@ -176,6 +205,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   /** A touch that starts on Back, Pause or Finish works that control and never steers. */
   const onControl = (t: Touch) => { const p = pointOf(t); return controls(frame).some(b => inside(b, p.x, p.y)); };
   const feed = (kind: TouchKind, e: GestureResponderEvent) => {
+    // Once the round has ended, a tap skips the celebration.
+    if (state.current.phase !== 'play') { if (kind === 'down' && active) report.current(); return; }
     for (const t of touchesOf(e)) {
       if (kind === 'down' && onControl(t)) continue;
       dispatch(touchInput(field, kind, t.identifier === undefined ? undefined : Number(t.identifier), pointOf(t).x));
@@ -204,7 +235,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const ended = s.phase !== 'play';
   return (
     <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>
-      {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active}/> : null}
+      {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat}/> : null}
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height }}>
         {stage === 'stand-in' ? <>
         {/* The sand reaches the screen's edges, below the tray's line. */}
@@ -229,7 +260,12 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
             screen reader hears each number. */}
         {s.hold === 'tap' && !ended ? <View testID="order-tap" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.35, alignItems: 'center' }}><Text style={{ fontSize: 24, color: '#24414A' }}>{TAP_TO_CONTINUE}</Text></View> : null}
         {count !== null && !ended ? <View testID="order-count" accessibilityLiveRegion="polite" accessibilityLabel={`${count}`} style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.3, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.2} style={{ fontSize: 64, fontWeight: '900', color: '#24414A' }}>{count}</Text></View> : null}
-        {ended ? <View testID="order-picnic" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.3, alignItems: 'center' }}><Text style={{ fontSize: 28, color: '#24414A' }}>Picnic time!</Text></View> : null}
+        {/* The end says how many fruit tall the tower was; on the 3D beach, the picnic's words come once the end view
+            has shown the tower. A live region, so a screen reader hears it. */}
+        {ended ? <View testID="order-picnic" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.12, alignItems: 'center' }}>
+          <Text testID="order-tall" style={{ fontSize: 30, fontWeight: '900', color: '#24414A' }}>{fruitTall(s.height)}</Text>
+          {stage === 'stand-in' || beat !== null ? <Text style={{ fontSize: 24, color: '#24414A' }}>{PICNIC_TIME}</Text> : null}
+        </View> : null}
       </View>
       {/* The steering surface lies under the controls, never around them: a touch that starts on Finish is Finish's
           alone, so a wiggle while it is pressed never passes the touch to the surface or steers. */}
@@ -238,7 +274,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         onResponderGrant={grant} onResponderStart={e => feed('down', e)} onResponderMove={e => feed('move', e)}
         onResponderRelease={e => feed('up', e)} onResponderEnd={e => feed('up', e)} onResponderTerminate={lift} onResponderTerminationRequest={letGo}
         accessible accessibilityLabel={`Tall Order. Catch ${need} ${FRUIT_NAMES[s.card.kind]}. ${s.card.got} caught. Score ${s.score}.`}
-        onAccessibilityTap={() => dispatch({ type: 'tap' })}/>
+        onAccessibilityTap={() => { if (state.current.phase !== 'play') report.current(); else dispatch({ type: 'tap' }); }}/>
       {frame.finish && !ended ? <View testID="order-finish" accessible accessibilityRole="button" accessibilityLabel="Finish" onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false} onResponderRelease={finish} onAccessibilityTap={finish}
         style={{ position: 'absolute', left: frame.finish.x0, top: frame.finish.y0, width: frame.finish.x1 - frame.finish.x0, height: frame.finish.y1 - frame.finish.y0, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 2, borderColor: '#E8D8BE', backgroundColor: '#FFF8E4' }}>
         <Text maxFontSizeMultiplier={frame.finishText} style={{ fontSize: 15, color: '#24414A' }}>Finish</Text></View> : null}
