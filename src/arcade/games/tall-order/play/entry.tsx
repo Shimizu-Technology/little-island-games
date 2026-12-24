@@ -1,12 +1,14 @@
 /**
- * Tall Order's arcade entry (plays.tsx delegates here). World 1's eight levels and Free Play, on the stand-in board,
- * with its own goal, finish title and lesson words. Later Phase 1 work changes only this entry, never plays.tsx.
+ * Tall Order's arcade entry (plays.tsx delegates here). World 1's eight levels and Free Play, on the 3D beach, with its
+ * own goal, finish title and lesson words, and its frame meter on the Pause sheet of Little Island Dev. Later Phase 1 work changes only this entry, never plays.tsx.
  */
 import React, { Suspense } from 'react';
 import type { ArcadePlay } from '../../../plays';
 import type { LevelId } from '../../../types';
 import { orderLevel, orderLevels } from '../order/levels';
 import { orderRoundHeaderMode } from './framing';
+import { resetOrderTally } from './meter';
+import { OrderPauseMeter } from './PauseMeter';
 import { lockOrderUpright } from './upright';
 
 /**
@@ -35,6 +37,9 @@ export const orderPlay: ArcadePlay = {
   // the sand reaches the screen's edges while the board keeps its own framing inside the safe areas (play/framing.ts).
   headerMode: (_level, view) => orderRoundHeaderMode(view),
   edgeToEdge: () => true,
+  // Little Island Dev's frame meter, counted across a visit to the level map (play/meter.ts).
+  PauseExtra: OrderPauseMeter,
+  onMap: resetOrderTally,
   Board: p => {
     const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? orderLevels[0];
     return <Suspense fallback={null}><OrderBoard level={level} seed={p.seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause}/></Suspense>;

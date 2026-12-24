@@ -81,7 +81,7 @@ export class StandWorld {
   readonly fruitInk: MeshBasicMaterial;
   /** The falling-fruit window, set each frame from the eased camera. */
   readonly window = new Plane(new Vector3(0, -1, 0), 1);
-  readonly islander: IslanderRig;
+  islander: IslanderRig;
   /** The Islander's root, placed and scaled by its depth each frame. */
   readonly islanderRoot = new Group();
   readonly tray = new Group();
@@ -170,11 +170,24 @@ export class StandWorld {
     this.scene.add(this.shadow);
 
     // The child's own Islander, with the front face, turned to face the beach, holding the tray out to the side.
-    this.islander = buildIslander(look, { face: true, materials: m });
-    this.islander.root.rotation.y = Math.PI;
-    this.islanderRoot.add(this.islander.root);
+    this.islander = this.buildRig(look);
     this.scene.add(this.islanderRoot);
+  }
+
+  private buildRig(look: IslanderLook): IslanderRig {
+    const rig = buildIslander(look, { face: true, materials: this.materials });
+    rig.root.rotation.y = Math.PI;
+    this.islanderRoot.add(rig.root);
+    this.islander = rig;
     this.holdTray();
+    return rig;
+  }
+
+  /** A new look: frees only the old rig's own geometry and builds the new one in its place. */
+  setLook(look: IslanderLook): void {
+    this.islanderRoot.remove(this.islander.root);
+    this.islander.dispose();
+    this.buildRig(look);
   }
 
   /**

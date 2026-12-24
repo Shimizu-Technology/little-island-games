@@ -1,7 +1,10 @@
 /**
- * Tall Order's stand-in board: plain views over the real engine, until the 3D beach comes (`order p1.09`). It draws the
- * order card, the falling fruit, the tray and its bending tower with each order's ribbon, and the missed fruit in the
- * sand, under the engine's climbing camera. The tower's bend is the engine's; only the settle's bounce is drawing. A
+ * Tall Order's board: the real engine on the arcade's shared loop, drawn as the 3D beach (Beach.tsx, `order p1.09`) or,
+ * behind the game's own switch (stage.ts, `ORDER_3D`), as the plain stand-in board the rules were first built on. Both
+ * draw the same round from the same state, and every touch, key and pause below works the same on both. The stand-in
+ * draws the falling fruit, the tray and its bending tower with each order's ribbon, and the missed fruit in the sand,
+ * under the engine's climbing camera; over either, the board draws the order card, the tap, the 3, 2, 1 count and
+ * Free Play's Finish. The tower's bend is the engine's; only the settle's bounce is drawing. A
  * finger, a mouse or a pen drags the tray; only its sideways position counts. On the web the arrow keys (and A and D)
  * move it too, and Escape pauses. The round runs on the arcade's shared loop, so pausing, a sheet or leaving the app
  * stops it exactly where it is. Coming back, and after the screen changes size (an iPad turned), the engine holds the
@@ -20,14 +23,15 @@ import type { FruitKind, OrderLevel } from '../order/levels';
 import { bottomAt } from '../order/plan';
 import { pieceOffsets, settleBounce } from '../order/tower';
 import { ENVELOPE_WIDTH } from '../three/view';
+import { FRUIT_COLOURS } from '../three/pieces';
 import { COUNT_TICKS, FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import { CARD, controls, fruitShown, inside, orderFraming, type Insets, type OrderFraming } from './framing';
 import { heldDirection, orderKeyAction } from './keys';
 import { touchInput, type OrderField, type TouchKind } from './touch';
+import { OrderBeach } from './Beach';
+import { ORDER_3D } from './stage';
 
-export const FRUIT_COLOURS: Record<FruitKind, string> = {
-  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#C9D94A', breadfruit: '#6FA94C', lime: '#3E8E41',
-};
+export { FRUIT_COLOURS };
 export const FRUIT_NAMES: Record<FruitKind, string> = {
   mango: 'mango', banana: 'banana', papaya: 'papaya', starfruit: 'starfruit', breadfruit: 'breadfruit', lime: 'lime',
 };
@@ -55,11 +59,14 @@ export type OrderBoardProps = {
   onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   /** The shared screen's Pause, for Escape on the web. */
   onPause?: () => void;
+  /** Which picture draws the round: the 3D beach, or the stand-in board (stage.ts). */
+  stage?: OrderStage;
 };
+export type OrderStage = 'beach' | 'stand-in';
 
 type Touch = { identifier?: number | string; locationX: number; locationY: number; pageX?: number; pageY?: number };
 
-export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause }: OrderBoardProps) {
+export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, stage = ORDER_3D ? 'beach' : 'stand-in' }: OrderBoardProps) {
   const initial = useMemo(() => createOrder(level, seed, helper), [level, seed]); // eslint-disable-line react-hooks/exhaustive-deps
   const { snapshot: s, dispatch, state } = useArcadeLoop<OrderState, OrderInput>({ initial, step: orderStep, reduce: orderReduce, input: TICK, active, measureBudget: false });
   const { fontScale } = useWindowDimensions();
@@ -197,7 +204,9 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const ended = s.phase !== 'play';
   return (
     <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>
+      {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active}/> : null}
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height }}>
+        {stage === 'stand-in' ? <>
         {/* The sand reaches the screen's edges, below the tray's line. */}
         <View testID="order-sand" style={{ position: 'absolute', left: 0, right: 0, top: sandTop, height: sandDepth, backgroundColor: '#EBD7A3' }}/>
         <View style={{ position: 'absolute', top: frame.fieldTop, height: frame.H, left: px(-ENVELOPE / 2), width: ENVELOPE * frame.H, borderLeftWidth: 1, borderRightWidth: 1, borderColor: '#FFFFFF66' }}/>
@@ -214,6 +223,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
             return fruitShown(frame, f.x, bottom, cam) ? <Fruit key={`fall-${f.n}`} kind={f.kind} size={fruit} x={px(f.x)} y={py(bottom + FRUIT_SIZE / 2) - frame.fieldTop}/> : null;
           })}
         </View>
+        </> : null}
         <OrderCard frame={frame} kind={s.card.kind} got={s.card.got} need={need} score={s.score}/>
         {/* The tap and the 3, 2, 1 count stand in the playfield. The count is a live region beside the hidden card, so a
             screen reader hears each number. */}
