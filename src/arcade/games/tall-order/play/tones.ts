@@ -1,8 +1,11 @@
 /**
  * Tall Order's sound clips for the arcade player, registered by the game's id in src/arcade/gameSounds.ts (order p1.13).
  * Each loader runs only when Tall Order opens, so no other game loads these clips. The files are made by
- * scripts/art/order-sounds.mjs from play/soundBank.ts and play offline from the app's own assets. One voice each: no
- * clip is longer than the gap before the same cue can come again.
+ * scripts/art/order-sounds.mjs from play/soundBank.ts and play offline from the app's own assets.
+ *
+ * Each catch has two voices (`paired`): in Free Play a pair's two fruit can be the same kind and land closer together
+ * (about 0.24 s) than a catch clip lasts (0.26 s), and a second voice starts the second catch at once instead of waiting
+ * for the first to finish and rewind. Every other cue has one voice: none comes again before its clip has ended.
  */
 import type { GameSounds } from '../../../gameSounds';
 
@@ -20,4 +23,5 @@ export const orderGameSounds: GameSounds = {
     'order-rio': () => require('../../../../../assets/arcade/order-sfx/rio.wav'),
     'order-cheer': () => require('../../../../../assets/arcade/order-sfx/cheer.wav'),
   },
+  paired: ['order-catch-mango', 'order-catch-banana', 'order-catch-papaya', 'order-catch-starfruit', 'order-catch-breadfruit', 'order-catch-lime'],
 };

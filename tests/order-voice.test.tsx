@@ -96,7 +96,9 @@ describe('one frame’s sounds and words (playFrame)', () => {
   it('plays each cue’s clip with no haptic of its own, says the start once, then each finished order, then empties the cues', () => {
     const run = frames('w1-1', 5, 200), tones: [string, boolean | undefined][] = [], said: string[] = [];
     const memory: FrameMemory = { phase: 'play', started: false };
-    for (const f of run) playFrame(memory, f.after, [...f.heard], (key, haptic) => tones.push([key, haptic]), w => { if (w) said.push(w); });
+    for (const f of run) playFrame(memory, f.after, [...f.heard], (key, haptic) => tones.push([key, haptic]), w => said.push(w));
+    // A quiet frame says nothing at all, never an empty line.
+    expect(said.every(w => w.length > 0)).toBe(true);
     expect(said[0].startsWith('Tall Order. Catch ')).toBe(true);
     expect(said.filter(w => w.startsWith('Tall Order.'))).toHaveLength(1);
     expect(said.filter(w => w.includes('Order done!')).length).toBe(run[run.length - 1].after.orders);
@@ -159,6 +161,38 @@ describe('the board', () => {
     expect(late).toBeGreaterThanOrEqual(0);
     expect(late).toBeLessThanOrEqual(CATCH_LATE_MS);
     expect(reader.said[0]).toBe(startWords(state.card));
+  });
+
+  // A fresh W1-1 on a phone and on the iPad both ways: the start is said on the round's first frame, the board's own
+  // label carries the order, and the card's pictures stay hidden from the screen reader.
+  for (const [name, width, height] of [['phone 393×852', 393, 852], ['iPad upright 744×1133', 744, 1133], ['iPad landscape 1133×744', 1133, 744]] as const) {
+    it(`says the start of a fresh W1-1 on the ${name}`, async () => {
+      const fresh = createOrder(W1, 5, false);
+      const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
+      await act(async () => { root = TestRenderer.create(<OrderBoard level={W1} seed={5} helper={false} active width={width} height={height} onResult={vi.fn()} onTone={vi.fn()} stage="stand-in"/>); });
+      await frame();
+      expect(reader.said).toEqual([startWords(fresh.card)]);
+      expect(reader.said[0]).toBe(`Tall Order. Catch ${fresh.card.need} ${fresh.card.kind}.`);
+      const board = root!.root.findByProps({ testID: 'order-board' });
+      expect(board.props.accessibilityLabel).toBe(`${startWords(fresh.card)} 0 caught. Score 0.`);
+      const card = root!.root.findByProps({ testID: 'order-card' });
+      expect(card.props.accessibilityElementsHidden).toBe(true);
+      expect(card.props.importantForAccessibility).toBe('no-hide-descendants');
+      // Nothing more is said while nothing is finished.
+      for (let f = 0; f < 30; f++) await frame();
+      expect(reader.said).toHaveLength(1);
+    });
+  }
+
+  it('Free Play’s Finish says the result through the board', async () => {
+    const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
+    await act(async () => { root = TestRenderer.create(<OrderBoard level="endless" seed={4} helper={false} active width={393} height={852} onResult={vi.fn()} onTone={vi.fn()} stage="stand-in"/>); });
+    await frame();
+    await frame();
+    expect(reader.said).toEqual([startWords(createOrder('endless', 4, false).card)]);
+    await act(async () => { root!.root.findByProps({ testID: 'order-finish' }).props.onResponderRelease(); });
+    await frame();
+    expect(reader.said.slice(1)).toEqual(['Finished! 0 fruit tall. Score 0.']);
   });
 
   it('with VoiceOver off, says nothing', async () => {

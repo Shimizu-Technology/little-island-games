@@ -48,7 +48,7 @@ import { END_MOST_SECONDS } from '../three/endView';
 import { ORDER_3D } from './switch';
 import { useOrderCues } from './cues';
 import { PICNIC_TONE } from './sounds';
-import { FRUIT_NAMES } from './voice';
+import { FRUIT_NAMES, startWords } from './voice';
 
 export { FRUIT_COLOURS };
 export { FRUIT_NAMES };
@@ -221,10 +221,10 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const [beat, setBeat] = useState<EndBeat | null>(null);
   const toneRef = useRef(onTone);
   useEffect(() => { toneRef.current = onTone; }, [onTone]);
-  // A tap that skipped the celebration skips its cheer too.
+  // A tap that skipped the celebration skips its cheer too. The cheer gives no vibration: only a catch and a ribbon do.
   const onBeat = useCallback((b: EndBeat) => {
     setBeat(b);
-    if (b === 'picnic' && !reported.current) toneRef.current?.(PICNIC_CHEER);
+    if (b === 'picnic' && !reported.current) toneRef.current?.(PICNIC_CHEER, false);
   }, []);
   useEffect(() => {
     const result = orderResult(s);
@@ -328,7 +328,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         onStartShouldSetResponder={claim} onMoveShouldSetResponder={claim}
         onResponderGrant={grant} onResponderStart={e => feed('down', e)} onResponderMove={e => feed('move', e)}
         onResponderRelease={e => feed('up', e)} onResponderEnd={e => feed('up', e)} onResponderTerminate={lift} onResponderTerminationRequest={letGo}
-        accessible accessibilityLabel={`Tall Order. Catch ${parts.map(p => `${p.need} ${FRUIT_NAMES[p.kind]}`).join(' and ')}. ${parts.reduce((sum, p) => sum + p.got, 0)} caught. Score ${s.score}.`}
+        accessible accessibilityLabel={`${startWords(s.card)} ${parts.reduce((sum, p) => sum + p.got, 0)} caught. Score ${s.score}.`}
         onAccessibilityTap={() => { if (state.current.phase !== 'play') report.current(); else dispatch({ type: 'tap' }); }}/>
       {frame.finish && !ended ? <View testID="order-finish" accessible accessibilityRole="button" accessibilityLabel="Finish" onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false} onResponderRelease={finish} onAccessibilityTap={finish}
         style={{ position: 'absolute', left: frame.finish.x0, top: frame.finish.y0, width: frame.finish.x1 - frame.finish.x0, height: frame.finish.y1 - frame.finish.y0, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 2, borderColor: '#E8D8BE', backgroundColor: '#FFF8E4' }}>

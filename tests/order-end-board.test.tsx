@@ -92,7 +92,7 @@ describe('the end of a round on the 3D beach', () => {
     await run(0.3);
     expect(texts()).toContain('Picnic time!');
     expect(onTone).toHaveBeenCalledTimes(1);
-    expect(onTone).toHaveBeenCalledWith('order-cheer');
+    expect(onTone).toHaveBeenCalledWith('order-cheer', false);
     expect(onResult).not.toHaveBeenCalled();
     await run(PICNIC_SECONDS);
     expect(onResult).toHaveBeenCalledTimes(1);
@@ -211,7 +211,7 @@ describe('the end of a round on the 3D beach', () => {
     expect(shown('order-picnic')).toBe(true);
     expect(onResult).toHaveBeenCalledTimes(1);
     expect(onResult.mock.calls[0][0]).toMatchObject({ cleared: true, detail: expect.stringContaining('fruit tall') });
-    expect(onTone).toHaveBeenCalledWith('order-cheer');
+    expect(onTone).toHaveBeenCalledWith('order-cheer', false);
   });
 
   it('the end\'s words grow with the text size only up to the HUD cap (1.3), and wrap on a narrow screen, at the largest text size', async () => {
