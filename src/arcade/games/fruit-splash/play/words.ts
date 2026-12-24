@@ -12,5 +12,7 @@ export const SPLASH_HELPER = 'Helper makes the fruit float higher and slower. Sa
 export const SURFACE_LABEL = 'Lagoon. Swipe across the fruit to slice them.';
 export const TAP_TO_CONTINUE = 'Tap to continue';
 export const FINISH = 'Finish';
+/** The board's own Pause, sideways, where the shared header is hidden: its screen reader label. */
+export const PAUSE_LABEL = 'Pause';
 export const splashGoal = (level: ArcadeLevel | 'endless') => level === 'endless' ? 'Slice as many fruit as you like. Tap Finish to stop.' : 'Swipe to slice the fruit Flip tosses up.';
 export const scoreWords = (score: number) => `${score} point${score === 1 ? '' : 's'}`;

@@ -162,7 +162,7 @@ describe('many fingers', () => {
 });
 
 describe('halves', () => {
-  const views = [splashView(1280, 700), splashView(844, 330), splashView(1133, 744), splashView(744, 1133), splashView(390, 844, 100)];
+  const views = [splashView(1280, 700), splashView(844, 330), splashView(1133, 744), splashView(744, 1133), splashView(390, 844, undefined, 100)];
   const split = (x: number, y: number, dx: number, dy: number) => ({ kind: 'split' as const, tick: 0, id: 0, look: 0, x, y, r: 0.11, dx, dy, finger: 1, swipe: 0 });
 
   it('turn to the swipe, push apart at 0.3–1.3 H/s for 0.15 s, and glide into the basket within 1.2 s of the split', () => {
