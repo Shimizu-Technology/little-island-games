@@ -8,7 +8,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Box3, Color, Matrix4, Mesh, PerspectiveCamera, Raycaster, Vector2, Vector3, type BufferGeometry, type InstancedMesh, type Material, type Object3D } from 'three';
-import { defaultLook, type IslanderLook } from '../src/islander/look';
+import { accessories, defaultLook, hairStyles, hats, outfits, shoes, type IslanderLook } from '../src/islander/look';
 import { islanderStyle } from '../src/arcade/kit3d/islander';
 import { cameraBottom, catchLine } from '../src/arcade/games/tall-order/order/camera';
 import { MOST_FALLING, SAND_KEPT, type OrderFruit, type OrderState } from '../src/arcade/games/tall-order/order/engine';
@@ -358,22 +358,64 @@ describe('a very tall tower', () => {
   });
 });
 
-/** The look whose rig has the most triangles, chosen one wardrobe item at a time. */
+describe('the tray\'s shadow once the camera climbs', () => {
+  it('shows only once the camera climbs, at the tray, at the tray\'s width, its lowest point at least the bottom safe inset plus 0.06 H above the screen\'s bottom edge, on every view', () => {
+    const world = new StandWorld(defaultLook), worst = { gap: Infinity, at: '' };
+    for (const v of ORDER_VIEWS) for (const freePlay of [false, true]) for (const helper of [false, true]) for (const tray of [-0.12, 0, 0.12]) {
+      const f = framingOf(v, freePlay), tag = `${v.label}${freePlay ? ' Free Play' : ''}${helper ? ', Helper' : ''}, tray ${tray}`;
+      world.update({ state: roundAt(tray, towerOf(3), helper), framing: f, reducedMotion: true, dt: 0 });
+      expect(world.bottom, tag).toBe(0);
+      expect(world.shadow.visible, tag).toBe(false);
+      for (const n of [24, 60, 400]) {
+        world.update({ state: roundAt(tray, towerOf(n), helper), framing: f, reducedMotion: true, dt: 0 });
+        expect(world.bottom, tag).toBeGreaterThan(0);
+        expect(world.shadow.visible, tag).toBe(true);
+        const d = drawn(world, f, world.shadow);
+        // Its width and middle are the tray's, through the real camera.
+        expect((d.minX + d.maxX) / 2, tag).toBeCloseTo(tray, 6);
+        expect(d.maxX - d.minX, tag).toBeCloseTo(helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, 6);
+        // Its lowest point on screen, in points above the bottom safe inset (spec-tall-order "View", the climbed camera).
+        world.shadow.updateWorldMatrix(true, false);
+        const p = world.shadow.geometry.getAttribute('position'), v3 = new Vector3();
+        let lowest = -Infinity;
+        for (let k = 0; k < p.count; k++) lowest = Math.max(lowest, toScreen(world, f, v3.fromBufferAttribute(p, k).applyMatrix4(world.shadow.matrixWorld)).y);
+        const gap = (f.height - f.insets.bottom - lowest) / f.H;
+        expect(gap, tag).toBeGreaterThan(0.06 + 0.001);
+        if (gap < worst.gap) Object.assign(worst, { gap, at: tag });
+      }
+    }
+    // It draws over the tower's fruit at the playfield's bottom, never hidden inside them.
+    expect((world.shadow.material as Material).depthTest).toBe(false);
+    console.log('tray shadow: least gap above the bottom safe inset (H)', worst);
+    world.dispose();
+    // Planted fault: the shadow drawn 0.04 H in front of the fruit plane falls 6.37 pt below the line on a narrow iPad window.
+  });
+});
+
+/** The heaviest Islander a child can choose: each category's heaviest option, combined (as tests/beach-3d-scene.test.ts). */
 function heaviestLook(): IslanderLook {
   const count = (world: StandWorld) => { let t = 0; world.islander.root.traverse(o => { const m = o as Mesh; if (m.isMesh) t += (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position').count) / 3; }); return t; };
   const world = new StandWorld(defaultLook);
-  let best = defaultLook, most = 0;
-  for (const look of everyLook()) { world.setLook(look); const t = count(world); if (t > most) { most = t; best = look; } }
+  let look: IslanderLook = { ...defaultLook, brows: 'bold', lashes: 'lashes', cheeks: 'rosy', freckles: 'freckles' };
+  const pick = <K extends keyof IslanderLook>(key: K, options: readonly IslanderLook[K][]) => {
+    let best = options[0], most = -1;
+    for (const option of options) { world.setLook({ ...look, [key]: option }); const t = count(world); if (t > most) { most = t; best = option; } }
+    look = { ...look, [key]: best };
+  };
+  pick('hairStyle', hairStyles); pick('hat', hats); pick('outfit', outfits); pick('accessory', accessories); pick('shoes', shoes);
   world.dispose();
-  return best;
+  return look;
 }
+/** A 600-fruit tower whose kinds change every fruit: the merged column's most colour bands. */
+const alternating = (n: number): FruitKind[] => Array.from({ length: n }, (_, i) => FRUIT_KINDS[i % FRUIT_KINDS.length]);
 
 describe('the drawing budget and GPU memory', () => {
   it('stays within 120 draw calls and 120,000 triangles with a 600-fruit tower, on every view, with fruit of a kind and the ribbons each drawn together', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const look = heaviestLook(), world = new StandWorld(look), peak = { drawCalls: 0, triangles: 0, at: '' };
     for (const v of ORDER_VIEWS) for (const helper of [false, true]) for (const rm of [false, true]) {
       const f = framingOf(v, true);
-      const base = roundAt(0.1, towerOf(600), helper, { ribbons: Array.from({ length: 200 }, (_, i) => (i + 1) * 3) });
+      const base = roundAt(0.1, rm ? towerOf(600) : alternating(600), helper, { ribbons: Array.from({ length: 200 }, (_, i) => (i + 1) * 3) });
       const cam = cameraBottom(base.camera, base.height, base.tick, base.tune.easeTicks);
       const fruit = Array.from({ length: MOST_FALLING }, (_, i) => falling(i, FRUIT_KINDS[i % 6], -0.12 + i * 0.03, cam + 0.2 + i * 0.1, base.tick));
       const sand = Array.from({ length: SAND_KEPT }, (_, i) => ({ kind: FRUIT_KINDS[i % 6], x: -0.12 + i * 0.02 }));
@@ -398,20 +440,62 @@ describe('the drawing budget and GPU memory', () => {
     expect(fruitMeshes).toBe(FRUIT_KINDS.length * 2 + 2 + 1);
     console.log('heaviest look', JSON.stringify(look), 'peak with a 600-fruit tower', peak);
     world.dispose();
+    // three warns of a bad geometry, material or shader rather than failing: nothing here may warn.
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
-  it('frees every geometry, instance buffer and material it made, each exactly once', () => {
+  it('frees every geometry, instance buffer and material it ever made, each exactly once, and never holds a freed one', () => {
+    type Disposable = { addEventListener(t: 'dispose', l: () => void): void; type?: string };
+    const freed = new Map<object, number>(), all = new Set<Disposable>();
+    const watch = (world: StandWorld) => {
+      const add = (r: Disposable) => { if (all.has(r)) return; all.add(r); r.addEventListener('dispose', () => freed.set(r, (freed.get(r) ?? 0) + 1)); };
+      world.scene.traverse(o => { const m = o as Mesh; if (!m.isMesh) return; add(m.geometry); add(m.material as Material); if ((o as InstancedMesh).isInstancedMesh) add(o as InstancedMesh); });
+      for (const g of world.ownedResources().geometries) add(g);
+      for (const mat of world.ownedResources().materials) add(mat);
+    };
+    const stillHeld = (world: StandWorld) => [...world.ownedResources().geometries, ...world.ownedResources().materials].filter(r => freed.has(r)).map(r => r.type);
+    // Listening from the moment the world is built, so a geometry freed by the first update is counted too.
     const world = new StandWorld(heaviestLook());
-    world.update({ state: roundAt(0, towerOf(300), false, { ribbons: [3, 9, 200] }), framing: framingOf(ORDER_VIEWS[0]), reducedMotion: false, dt: 1 / 60 });
-    const all = new Set<{ addEventListener(t: 'dispose', l: () => void): void }>();
-    world.scene.traverse(o => { const m = o as Mesh; if (!m.isMesh) return; all.add(m.geometry); all.add(m.material as Material); if ((o as InstancedMesh).isInstancedMesh) all.add(o as InstancedMesh); });
-    for (const g of world.ownedResources().geometries) all.add(g);
-    for (const mat of world.ownedResources().materials) all.add(mat);
-    const freed = new Map<object, number>();
-    for (const r of all) r.addEventListener('dispose', () => freed.set(r, (freed.get(r) ?? 0) + 1));
+    watch(world);
+    // A growing tower replaces the column, and new screens replace the trunks; each is freed once, as it is replaced.
+    for (const [i, n] of [0, 0, 130, 131, 300, 300, 900].entries()) {
+      world.update({ state: roundAt(0, towerOf(n), i % 2 === 1, { ribbons: [3, 9, 200] }), framing: framingOf(ORDER_VIEWS[i % ORDER_VIEWS.length]), reducedMotion: false, dt: 1 / 60 });
+      expect(stillHeld(world), `after update ${i + 1}`).toEqual([]);
+      watch(world);
+    }
     world.dispose();
-    expect([...all].filter(r => freed.get(r) !== 1).map(r => `${(r as { type?: string }).type} x${freed.get(r) ?? 0}`)).toEqual([]);
+    expect([...all].filter(r => freed.get(r) !== 1).map(r => `${r.type} x${freed.get(r) ?? 0}`)).toEqual([]);
     expect(all.size).toBeGreaterThan(40);
+    // Planted fault: the column's first geometry kept in fixedGeometries is freed by placeColumn and again by dispose().
+  });
+
+  it('frees only what it replaces: a new look frees just the old rig, and one world never frees another\'s', () => {
+    const f = framingOf(viewNamed('iPhone 15 upright'));
+    const a = new StandWorld(defaultLook), b = new StandWorld(defaultLook);
+    a.update({ state: roundAt(0, towerOf(200)), framing: f, reducedMotion: false, dt: 1 / 60 });
+    b.update({ state: roundAt(0.1, towerOf(40)), framing: f, reducedMotion: false, dt: 1 / 60 });
+    const watch = (world: StandWorld) => {
+      const all = new Set<{ addEventListener(t: 'dispose', l: () => void): void }>(), freed = new Set<object>();
+      world.scene.traverse(o => { const m = o as Mesh; if (m.isMesh) { all.add(m.geometry); all.add(m.material as Material); } });
+      for (const r of [...world.ownedResources().geometries, ...world.ownedResources().materials]) all.add(r);
+      for (const r of all) r.addEventListener('dispose', () => freed.add(r));
+      return { all, freed };
+    };
+    const wa = watch(a), wb = watch(b);
+    const oldRig = new Set<BufferGeometry>();
+    a.islander.root.traverse(o => { const m = o as Mesh; if (m.isMesh) oldRig.add(m.geometry); });
+    a.setLook({ ...defaultLook, hairStyle: 'afro-puffs', hat: 'captain-cap', accessory: 'safety-goggles' });
+    // Only the old rig's own geometry is freed: no material, no fruit, tray or backdrop, and nothing of the other world.
+    expect([...wa.freed].every(r => oldRig.has(r as BufferGeometry))).toBe(true);
+    expect([...oldRig].every(g => wa.freed.has(g))).toBe(true);
+    expect(wa.freed.has(a.materials.lit) || wa.freed.has(a.materials.ink) || wa.freed.has(a.fruitLit)).toBe(false);
+    a.update({ state: roundAt(-0.1, towerOf(260)), framing: f, reducedMotion: false, dt: 1 / 60 });
+    a.dispose();
+    expect(wb.freed.size).toBe(0);
+    b.update({ state: roundAt(0, towerOf(41)), framing: f, reducedMotion: false, dt: 1 / 60 });
+    b.dispose();
+    expect([...wb.all].every(r => wb.freed.has(r))).toBe(true);
   });
 
   it('grows nothing in GPU memory over ten rounds: each round\'s beach is freed whole, and a long round frees what it replaces', () => {

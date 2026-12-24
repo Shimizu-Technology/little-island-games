@@ -59,7 +59,7 @@ export type OrderBoardProps = {
   onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   /** The shared screen's Pause, for Escape on the web. */
   onPause?: () => void;
-  /** Which picture draws the round: the 3D beach, or the stand-in board (stage.ts). */
+  /** Which picture draws the round: the 3D beach, or the stand-in board (switch.ts, `ORDER_3D`). */
   stage?: OrderStage;
 };
 export type OrderStage = 'beach' | 'stand-in';

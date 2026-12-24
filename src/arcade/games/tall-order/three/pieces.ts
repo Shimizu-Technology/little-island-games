@@ -154,8 +154,12 @@ export function columnGeometry(kinds: readonly (FruitKind | null)[], ribbons: re
 }
 
 /** The tray's shadow at the playfield's bottom once the camera climbs: a soft oval, 1 H wide, facing the camera. */
+/** Half the tray shadow's height. */
+export const SHADOW_HALF = 0.007;
+/** How far the shadow's bottom sits above the playfield's bottom (the engine's line), so it keeps a margin over the floor. */
+export const SHADOW_LIFT = 0.002;
 export function shadowGeometry(): BufferGeometry {
-  return new PlaneGeometry(1, 0.014);
+  return new PlaneGeometry(1, SHADOW_HALF * 2);
 }
 
 /** The sand, from in front of the camera to the sea, wide enough to reach every screen's edges. */

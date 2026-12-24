@@ -99,8 +99,8 @@ describe('the Islander\'s front face on the 3D beach', () => {
       if (glasses) bare.setLook({ ...look, accessory: 'none' } as IslanderLook);
       for (const { label } of FAMILY) {
         const f = framingOf(viewNamed(label));
-        // Helper's wider tray moves nothing of the Islander's: it is checked on the iPhone, the narrowest family view.
-        for (const tray of [-RANGE, RANGE]) for (const helper of label === 'iPhone 15 upright' ? [false, true] : [false]) {
+        // Helper's wider tray, on every family view.
+        for (const tray of [-RANGE, RANGE]) for (const helper of [false, true]) {
           const state = roundAt(tray, towerOf(2), helper);
           world.update({ state, framing: f, reducedMotion: true, dt: 0 });
           if (glasses) bare.update({ state, framing: f, reducedMotion: true, dt: 0 });
@@ -155,6 +155,45 @@ describe('the Islander\'s front face on the 3D beach', () => {
     expect(BUDGET - worst.value).toBeLessThan(1e-12);
     expect(edge.inner - CLEARANCE).toBeGreaterThan(0.0025);
     expect(REACH - edge.outer).toBeGreaterThan(0.004);
+  });
+
+  it('stepping: while the tray sweeps end to end, the body\'s bob and the swinging legs keep the face within reach, under 0.06 H, inside the budget and clear of fruit #3', () => {
+    const world = new StandWorld(defaultLook), bare = new StandWorld(defaultLook);
+    const most = { top: -Infinity, bob: 0, third: Infinity, value: -Infinity, at: '' };
+    for (const look of widestFaces()) {
+      const glasses = (EYEWEAR as readonly string[]).includes(look.accessory);
+      world.setLook(look);
+      if (glasses) bare.setLook({ ...look, accessory: 'none' } as IslanderLook);
+      for (const { label } of FAMILY) for (const helper of [false, true]) {
+        const f = framingOf(viewNamed(label));
+        // Four sweeps at 1 H/s, fast enough that the legs swing fully (play/StandWorld: full stride from 0.6 H/s).
+        let tray = -RANGE, dir = 1;
+        for (let t = 0; t < 120; t++) {
+          tray = Math.max(-RANGE, Math.min(RANGE, tray + dir / 60));
+          if (Math.abs(tray) >= RANGE) dir = -Math.sign(tray);
+          const state = roundAt(tray, towerOf(2), helper);
+          world.update({ state, framing: f, reducedMotion: false, dt: 1 / 60 });
+          if (glasses) bare.update({ state, framing: f, reducedMotion: false, dt: 1 / 60 });
+          if (t % 2) continue;
+          const b = faceBox(world, glasses ? bare : null, f, tray), tag = `${label}${helper ? ', Helper' : ''}, frame ${t}, ${JSON.stringify(look)}`;
+          expect(b.minX, tag).toBeGreaterThanOrEqual(CLEARANCE);
+          expect(b.maxX, tag).toBeLessThanOrEqual(REACH);
+          expect(b.maxY, tag).toBeLessThanOrEqual(0.06);
+          const v = faceValue(b, leans.lean);
+          expect(withinBudget(v.value), `${tag}: lean value ${v.value}`).toBe(true);
+          const y = fruitMiddle(2), dy = y > b.maxY ? y - b.maxY : 0, clear = b.minX - (Math.sqrt(HALF * HALF - dy * dy) + THIRD_LEAN);
+          expect(clear, tag).toBeGreaterThan(0.005);
+          most.bob = Math.max(most.bob, world.islander.body.position.y);
+          if (b.maxY > most.top) Object.assign(most, { top: b.maxY, at: tag });
+          most.third = Math.min(most.third, clear); most.value = Math.max(most.value, v.value);
+        }
+      }
+    }
+    world.dispose(); bare.dispose();
+    console.log('stepping (unrounded): highest face', most.top, 'at', most.at, '; fruit #3 least clearance', most.third, '; worst lean value', most.value, '; most bob (rig m)', most.bob);
+    // The bob really ran: the face rose above its standing height.
+    expect(most.bob).toBeGreaterThan(0.01);
+    expect(most.top).toBeGreaterThan(0.0575);
   });
 
   it('the face is at least 20 px across on the family\'s devices, as each is held in play', () => {

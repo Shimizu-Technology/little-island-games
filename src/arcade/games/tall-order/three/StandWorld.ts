@@ -16,7 +16,7 @@
  *   below the top kept fruit is one merged column. Every resource it replaces is freed, and `dispose` frees the rest.
  */
 import {
-  BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Plane, Quaternion, Scene, Vector3,
+  BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, Quaternion, Scene, Vector3,
   type Material, type MeshLambertMaterial, type WebGLRenderer,
 } from 'three';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
@@ -30,7 +30,7 @@ import { bottomAt } from '../order/plan';
 import { KEPT_PIECES, pieceOffsets, settleBounce } from '../order/tower';
 import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import {
-  cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, INK, ribbonGeometry, sandGeometry, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry,
+  cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, INK, ribbonGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry,
 } from './pieces';
 import { BEACH_SKY, cameraPose, CLOUDS_FROM, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
 import { fruitWindow } from './window';
@@ -102,7 +102,6 @@ export class StandWorld {
   private readonly fixedGeometries: BufferGeometry[] = [];
   private readonly trayPieces: { width: number; lit: Mesh; ink: Mesh }[] = [];
   private columnKey = '';
-  private readonly scratch = new Object3D();
   private readonly m = new Matrix4();
   private readonly q = new Quaternion();
   private readonly v = new Vector3();
@@ -151,7 +150,9 @@ export class StandWorld {
     };
     this.fruit = Object.fromEntries(FRUIT_KINDS.map(kind => [kind, pair(own(fruitGeometry(kind)), FRUIT_SLOTS)])) as Record<FruitKind, Pair>;
     this.ribbons = pair(own(ribbonGeometry()), KEPT_PIECES);
-    this.column = new Mesh(own(new BufferGeometry()), this.fruitLit);
+    // The column's geometry is replaced as the tower grows (placeColumn), so it is held only as the mesh's own: never in
+    // fixedGeometries, which would keep a freed geometry and free it twice.
+    this.column = new Mesh(new BufferGeometry(), this.fruitLit);
     this.column.visible = false;
     this.column.frustumCulled = false;
     this.scene.add(this.column);
@@ -163,10 +164,13 @@ export class StandWorld {
       this.trayPieces.push({ width, lit, ink });
     }
     this.scene.add(this.tray);
-    const shadowMat = new MeshBasicMaterial({ color: '#24414A', transparent: true, opacity: 0.32, depthWrite: false });
+    // Drawn in the fruit plane, where the playfield's bottom is the engine's line (spec: the bottom safe inset plus 0.06 H
+    // above the screen's bottom edge), and over the tower's fruit there, so it needs no depth in front of them.
+    const shadowMat = new MeshBasicMaterial({ color: '#24414A', transparent: true, opacity: 0.32, depthWrite: false, depthTest: false });
     this.extraMaterials.push(shadowMat);
     this.shadow = new Mesh(own(shadowGeometry()), shadowMat);
     this.shadow.visible = false;
+    this.shadow.renderOrder = 2;
     this.scene.add(this.shadow);
 
     // The child's own Islander, with the front face, turned to face the beach, holding the tray out to the side.
@@ -257,7 +261,7 @@ export class StandWorld {
 
     // Once the camera climbs, the tray's shadow at the playfield's bottom shows where the tray is.
     this.shadow.visible = cam > 0;
-    this.shadow.position.set(tray, cam + 0.007, 0.04);
+    this.shadow.position.set(tray, cam + SHADOW_LIFT + SHADOW_HALF, 0);
     this.shadow.scale.set(width, 1, 1);
 
     this.placeFruit(s, rm, pose, f);
