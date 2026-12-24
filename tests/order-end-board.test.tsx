@@ -241,6 +241,27 @@ describe('the end of a round on the 3D beach', () => {
     }
     // Planted fault: Space and Enter only tapping the engine (which ignores a tap once the round has ended): this fails.
   });
+
+  it('on the web, Space and Enter during play neither skip nor end the round', async () => {
+    runtime.platform.OS = 'web';
+    const listeners: Record<string, ((e: object) => void)[]> = {};
+    vi.stubGlobal('window', { addEventListener: (t: string, fn: (e: object) => void) => { (listeners[t] ??= []).push(fn); }, removeEventListener: (t: string, fn: (e: object) => void) => { listeners[t] = (listeners[t] ?? []).filter(f => f !== fn); } });
+    vi.stubGlobal('document', { hidden: false, addEventListener() {}, removeEventListener() {} });
+    const { onResult, onTone } = calls();
+    await mount({ onResult, onTone, seed: 23 });
+    await run(0.5);
+    for (const code of ['Space', 'Enter']) {
+      await act(async () => { for (const fn of listeners.keydown ?? []) fn({ type: 'keydown', code, key: code === 'Space' ? ' ' : 'Enter', repeat: false, preventDefault() {} }); });
+      await act(async () => { for (const fn of listeners.keyup ?? []) fn({ type: 'keyup', code, key: code === 'Space' ? ' ' : 'Enter', repeat: false, preventDefault() {} }); });
+      await run(0.2);
+    }
+    // Well past the stand-in's beat and the beach's longest end: still playing, with no end and no result.
+    await run(endSeconds(0) + PICNIC_SECONDS + 1);
+    expect(onResult).not.toHaveBeenCalled();
+    expect(root!.root.findAll(n => n.props.testID === 'order-tall')).toHaveLength(0);
+    expect(root!.root.findAll(n => n.props.testID === 'order-finish').length).toBeGreaterThan(0);
+    // Planted fault: Space and Enter finishing the round in play (`{ type: 'finish' }`, as the Finish button does): this fails.
+  });
 });
 
 /** The board's round, state by state, read from the 3D beach's frames. */

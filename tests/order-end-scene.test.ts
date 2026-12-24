@@ -50,7 +50,7 @@ function screenBox(world: StandWorld, f: OrderFraming, root: { updateWorldMatrix
   });
   return out;
 }
-const falling = (n: number, kind: FruitKind, x: number, bottom: number, tick: number): OrderFruit => ({ n, kind, order: 0, x, at: tick, from: bottom, fall: 0.32 });
+const falling = (n: number, kind: FruitKind, x: number, bottom: number, tick: number): OrderFruit => ({ n, kind, order: 0, x, at: tick, from: bottom, fall: 0.32, tag: 'needed' });
 /** A 600-fruit tower whose kinds change every fruit: the merged column's most colour bands. */
 const alternating = (n: number): FruitKind[] => Array.from({ length: n }, (_, i) => FRUIT_KINDS[i % FRUIT_KINDS.length]);
 /** Relative luminance of a colour, 0 (black) to 1 (white). */
