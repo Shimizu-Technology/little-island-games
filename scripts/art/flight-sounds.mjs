@@ -4,8 +4,8 @@
 // noise. Nothing is sampled from anywhere, including the app's other games.
 //
 // Run `node scripts/art/flight-sounds.mjs` from anywhere. It writes the WAV files into
-// assets/arcade/kit/ (every name starts with `flight3d-`, so none can collide with another game's or
-// with today's 2D flight sounds) and then writes their sha256 hashes into
+// assets/arcade/kit/ (every name starts with `flight3d-`, so none could collide with another game's or
+// with the 2D flight's sounds, retired in p1.13) and then writes their sha256 hashes into
 // scripts/public-audio-receipt.json. Only the `flight3d-` entries of the receipt are set; every other
 // entry is read and written back exactly as it was. Running it again writes the same bytes.
 import { Buffer } from 'node:buffer';

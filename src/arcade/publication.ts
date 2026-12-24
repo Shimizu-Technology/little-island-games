@@ -1,19 +1,6 @@
 import type { Lives } from "./lives";
-import { flightLearning, type FlightState } from "./games/fruit-bat-flight/engine";
-import { equation } from "./games/scrolling/content";
 import { runLearning, runSpeed, type RunState } from "./games/lagoon-run/engine";
 function hearts(lives: Lives): Lives { "worklet"; return { ...lives, invulnerable: 0 }; }
-export function flightHud(s: FlightState) {
-  "worklet";
-  const learn = flightLearning(s);
-  const next = learn ? s.gates.filter(g => !g.passed).sort((a, b) => a.x - b.x)[0]?.fact : undefined;
-  return {
-    score: s.score, lives: learn ? null : hearts(s.lives), helped: s.helped, status: s.status, waiting: s.waiting,
-    // Mount portal labels just ahead of the right edge, before they enter the arena.
-    facts: learn ? s.gates.map(g => !g.passed && g.x <= 1.15 ? g.fact.choices : null) : [],
-    next: next ? equation(next) : undefined,
-  };
-}
 export function runHud(s: RunState) {
   "worklet";
   const learn = runLearning(s);
@@ -23,4 +10,4 @@ export function runHud(s: RunState) {
     learned:s.learned, teaching:approaching?.action === "idle" ? approaching.shellLane < s.lane ? "left" : "right" : approaching?.action??"idle", powers:{magnet:Math.ceil(s.magnet),kite:Math.ceil(s.kite),sandals:Math.ceil(s.sandals),shield:s.shield?1:0}, powerEvent:s.powerEvent,lastPower:s.lastPower, warning:!learn&&approaching&&(1-approaching.z)/runSpeed(s)<1.1?approaching.kind:"none",
     spec: s.rows.map(r => ({ kind: r.kind, secondKind: r.secondKind, third: r.third, surface:r.surface, power:r.power, choices: learn ? r.fact.choices : [] })) };
 }
-export type ScrollHud = ReturnType<typeof flightHud> | ReturnType<typeof runHud>;
+export type ScrollHud = ReturnType<typeof runHud>;

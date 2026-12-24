@@ -36,7 +36,7 @@ const CHECKS = {
   'canoe-cargo': { start: 'down', settle: 40, inputs: ['tap', 'left', 'right', 'down', 'key:ArrowLeft'] },
   'palm-patrol': { inputs: ['left', 'right', 'key:ArrowLeft'] },
   'beach-ball': { off: true, inputs: ['left', 'right', 'key:ArrowLeft'] },
-  'fruit-bat-flight': { off: true, start: 'tap', settle: 5, inputs: ['tap', 'key:Space'] },
+  'fruit-bat-flight': { start: 'tap', settle: 5, inputs: ['tap', 'key:Space'] },
 };
 const SWIPE = { tap: [0, 0], left: [-90, 0], right: [90, 0], up: [0, -90], down: [0, 90] };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.ttf': 'font/ttf', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };

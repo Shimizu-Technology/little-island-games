@@ -252,6 +252,24 @@ Known on web: after Pause and then "Resume play", keyboard focus is back on the 
 
 Automated coverage (`npm test`): the rules, course, levels and proofs (`tests/flight-rules`, `-lift`, `-course`, `-worlds*`, `-bot`, `-proofs`, `-prove-cache`, `-proved-lazy`, `-fuzz`, `-validate`, `-never-counted`, `-pause`), the forest, camera and scene (`tests/flight-world-*`, `-play-scene`, `-effects`, `-animation`), the board, controls and lesson (`tests/flight-play-*`, `-first-lift`, `-controls-header`, `-lesson*`, `-skia-feel`, `-premium`), every way in (`tests/flight-every-way-*`: Helper, motion, sky, the switch, Tavi, text size, turning and voice), Tavi and the gliders (`tests/flight-tavi*`, `-gliders`), Number Canopy (`tests/flight-canopy*`), sounds and words (`tests/flight-sounds`, `-moments`, `-lexicon`), the checkpoint switch (`tests/flight-checkpoint`), dares and saves (`tests/flight-dares`, `-saves`, `-play-saves`, with real saves from 3.0.0 (28) and 4.0.0 (21) in `tests/fixtures/flight-saves/`), and the boundary table (`tests/flight-boundaries*`, `tests/arcade-boundaries`).
 
+## Fruit Bat Flight: the 3D flight is the only one (p1.13)
+
+p1.13 (#197) retired the 2D Fruit Bat Flight. Its engine, flat sky and palms, bat pictures, flap, fruit and bump sounds, combo chimes, two spoken intros (`arcade-flight-intro` and `arcade-flight-math`, with their clips) and the `FLIGHT_3D` switch are gone. Every world, Number Canopy and Endless now play the 3D forest, with the child's Islander riding Tavi. The cleared-level chime stays. The checkpoint record above is kept as history.
+
+Saves are kept. `tests/flight-retired-2d-saves.test.ts` opens all five Fruit Bat save fixtures through the real Store and matches `tests/fixtures/flight-saves/read-before-p1.13.json`, which was recorded at 41ba9205 before anything was deleted. Opening writes nothing, except that a 3.0.0 save upgrades its envelope once, as it always has. Number Canopy keeps the 2D game's sums, number of questions, skills and credit (`tests/flight-canopy`, checked against `tests/fixtures/flight-canopy/today-2d.json`).
+
+Build 34 comes from p1.13's merge. Before installing it on the phone with old stars, the family saves a backup from Settings and takes screenshots of the Fruit Bat screen (total stars), the Endless card (best) and the closet ("Saddles").
+
+| Check | Expected outcome | Status |
+| --- | --- | --- |
+| Nothing lost | The same Fruit Bat stars, Endless best, saddles (chosen one included) and dare marks as in the screenshots | Not run |
+| First ride | On a profile that has never played Fruit Bat, W1-1's "Show me" shows the ride, and the first tap lifts Tavi | Not run |
+| Number Canopy | Level 1 asks its sums at the rings, untimed, and a wrong ring brings the same question back | Not run |
+| Endless | Ride past a few trees, finish from Pause, and the best is saved once | Not run |
+| Sound | The lift, golden fruit, tree bump and cleared chime play; nothing plays the old flap | Not run |
+
+The pre-merge checks for the p1.13 pull request are in its description.
+
 ## Native family-preview build path (Library 3.0)
 
 The Library catalog, asset, speech and vector maps (`src/library/{catalog,assets,speech,vectors}.generated.*`) are committed in **default** mode: 0 reviewed items and the 50 legacy Explore topics. Xcode and EAS bundle whatever is on disk, so a native build made straight from a clean checkout silently ships the legacy catalog. (Build 7 of the combined 3.0 QA did exactly that.) Use the committed path:

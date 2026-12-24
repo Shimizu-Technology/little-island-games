@@ -412,74 +412,74 @@ Helper (runtime start value, off → on): serve ×0.84, paddle ×1.35.
 
 ## fruit-bat-flight
 
-| Level | Flight speed at start ▲ | Flight speed at its hardest ▲ | Opening at start ▼ | Opening at its hardest ▼ | Palms to pass ▲ | Gate interval at start (s) ▼ | Gate interval at its hardest (s) ▼ |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| w1-1 | 0.36 | 0.4032 | 0.36 | 0.36 | 12 | 1.3889 | 1.2401 |
-| w1-2 | 0.362 | 0.4054 | 0.3585 | 0.3585 | 13 | 1.3812 | 1.2332 |
-| w1-3 | 0.364 | 0.4077 | 0.357 | 0.357 | 14 | 1.3736 | 1.2265 |
-| w1-4 | 0.366 | 0.4099 | 0.3555 | 0.3555 | 15 | 1.3661 | 1.2198 |
-| w1-5 | 0.368 | 0.4122 | 0.354 | 0.354 | 17 | 1.3587 | 1.2131 |
-| w1-6 | 0.37 | 0.4144 | 0.3525 | 0.3525 | 18 | 1.3514 | 1.2066 |
-| w1-7 | 0.372 | 0.4166 | 0.351 | 0.351 | 19 | 1.3441 | 1.2001 |
-| w1-8 | 0.374 | 0.4189 | 0.3495 | 0.3495 | 20 | 1.3369 | 1.1937 |
-| w2-1 | 0.394 | 0.4413 | 0.337 | 0.337 | 18 ↓ | 1.2437 | 1.1104 |
-| w2-2 | 0.396 | 0.4435 | 0.3355 | 0.3355 | 19 | 1.2374 | 1.1048 |
-| w2-3 | 0.398 | 0.4458 | 0.334 | 0.334 | 20 | 1.2312 | 1.0992 |
-| w2-4 | 0.4 | 0.448 | 0.3325 | 0.3325 | 21 | 1.225 | 1.0937 |
-| w2-5 | 0.402 | 0.4502 | 0.331 | 0.331 | 23 | 1.2189 | 1.0883 |
-| w2-6 | 0.404 | 0.4525 | 0.3295 | 0.3295 | 24 | 1.2129 | 1.0829 |
-| w2-7 | 0.406 | 0.4547 | 0.328 | 0.328 | 25 | 1.2069 | 1.0776 |
-| w2-8 | 0.408 | 0.457 | 0.3265 | 0.3265 | 26 | 1.201 | 1.0723 |
-| w3-1 | 0.428 | 0.4794 | 0.314 | 0.314 | 24 ↓ | 1.1215 | 1.0013 |
-| w3-2 | 0.43 | 0.4816 | 0.3125 | 0.3125 | 25 | 1.1163 | 0.9967 |
-| w3-3 | 0.432 | 0.4838 | 0.311 | 0.311 | 26 | 1.1111 | 0.9921 |
-| w3-4 | 0.434 | 0.4861 | 0.3095 | 0.3095 | 27 | 1.106 | 0.9875 |
-| w3-5 | 0.436 | 0.4883 | 0.308 | 0.308 | 29 | 1.1009 | 0.983 |
-| w3-6 | 0.438 | 0.4906 | 0.3065 | 0.3065 | 30 | 1.0959 | 0.9785 |
-| w3-7 | 0.44 | 0.4928 | 0.305 | 0.305 | 31 | 1.0909 | 0.974 |
-| w3-8 | 0.442 | 0.495 | 0.3035 | 0.3035 | 32 | 1.086 | 0.9696 |
-| w4-1 | 0.462 | 0.5174 | 0.291 | 0.291 | 30 ↓ | 1.0173 | 0.9083 |
-| w4-2 | 0.464 | 0.5197 | 0.2895 | 0.2895 | 31 | 1.0129 | 0.9044 |
-| w4-3 | 0.466 | 0.5219 | 0.288 | 0.288 | 32 | 1.0086 | 0.9005 |
-| w4-4 | 0.468 | 0.5242 | 0.2865 | 0.2865 | 33 | 1.0043 | 0.8967 |
-| w4-5 | 0.47 | 0.5264 | 0.285 | 0.285 | 35 | 1 | 0.8929 |
-| w4-6 | 0.472 | 0.5286 | 0.2835 | 0.2835 | 36 | 0.9958 | 0.8891 |
-| w4-7 | 0.474 | 0.5309 | 0.282 | 0.282 | 37 | 0.9916 | 0.8853 |
-| w4-8 | 0.476 | 0.5331 | 0.2805 | 0.2805 | 38 | 0.9874 | 0.8816 |
-| w5-1 | 0.496 | 0.5555 | 0.268 | 0.258 | 36 ↓ | 0.9274 | 0.8281 |
-| w5-2 | 0.498 | 0.5578 | 0.2665 | 0.2565 | 37 | 0.9237 | 0.8247 |
-| w5-3 | 0.5 | 0.56 | 0.265 | 0.255 | 38 | 0.92 | 0.8214 |
-| w5-4 | 0.502 | 0.5622 | 0.2635 | 0.2535 | 39 | 0.9163 | 0.8182 |
-| w5-5 | 0.504 | 0.5645 | 0.262 | 0.252 | 41 | 0.9127 | 0.8149 |
-| w5-6 | 0.506 | 0.5667 | 0.2605 | 0.2505 | 42 | 0.9091 | 0.8117 |
-| w5-7 | 0.508 | 0.569 | 0.259 | 0.249 | 43 | 0.9055 | 0.8085 |
-| w5-8 | 0.51 | 0.5712 | 0.2575 | 0.2475 | 44 | 0.902 | 0.8053 |
-| w6-1 | 0.53 | 0.6144 | 0.245 | 0.235 | 42 ↓ | 0.8491 | 0.7325 |
-| w6-2 | 0.532 | 0.6167 | 0.2435 | 0.2335 | 45 | 0.8459 | 0.7297 |
-| w6-3 | 0.534 | 0.619 | 0.242 | 0.232 | 47 | 0.8427 | 0.727 |
-| w6-4 | 0.536 | 0.6213 | 0.2405 | 0.2305 | 50 | 0.8396 | 0.7243 |
-| w6-5 | 0.538 | 0.6236 | 0.239 | 0.229 | 52 | 0.8364 | 0.7216 |
-| w6-6 | 0.54 | 0.626 | 0.2375 | 0.2275 | 55 | 0.8333 | 0.7189 |
-| w6-7 | 0.542 | 0.6283 | 0.236 | 0.226 | 57 | 0.8303 | 0.7162 |
-| w6-8 | 0.544 | 0.6306 | 0.2345 | 0.2245 | 60 | 0.8272 | 0.7136 |
-| learn-1 | 0.12 | 0.12 | 0.46 | 0.46 | 3 | 5 | 5 |
-| learn-2 | 0.12 | 0.12 | 0.46 | 0.46 | 3 | 5 | 5 |
-| learn-3 | 0.12 | 0.12 | 0.46 | 0.46 | 3 | 5 | 5 |
-| learn-4 | 0.12 | 0.12 | 0.46 | 0.46 | 4 | 5 | 5 |
-| learn-5 | 0.12 | 0.12 | 0.46 | 0.46 | 4 | 5 | 5 |
-| learn-6 | 0.12 | 0.12 | 0.46 | 0.46 | 4 | 5 | 5 |
-| learn-7 | 0.12 | 0.12 | 0.46 | 0.46 | 5 | 5 | 5 |
-| learn-8 | 0.12 | 0.12 | 0.46 | 0.46 | 5 | 5 | 5 |
+| Level | Narrowest opening (H) ▼ | Shortest time between trees (s) ▼ | Biggest height change (H) ▲ | Typical height change (H) ▲ | Trees to pass ▲ |
+|---|---:|---:|---:|---:|---:|
+| w1-1 | 0.38 | 1.6 | 0.0796 | 0.0373 | 12 |
+| w1-2 | 0.3779 | 1.5936 | 0.084 | 0.0436 | 13 |
+| w1-3 | 0.3757 | 1.5872 | 0.0883 | 0.0441 | 14 |
+| w1-4 | 0.3736 | 1.5809 | 0.0928 | 0.0462 | 15 |
+| w1-5 | 0.3715 | 1.5745 | 0.0963 | 0.0479 | 17 |
+| w1-6 | 0.3694 | 1.5681 | 0.1001 | 0.0491 | 18 |
+| w1-7 | 0.3672 | 1.5617 | 0.1052 | 0.0541 | 19 |
+| w1-8 | 0.3651 | 1.5553 | 0.1095 | 0.0537 | 20 |
+| w2-1 | 0.363 | 1.5489 | 0.1118 | 0.057 | 18 ↓ |
+| w2-2 | 0.3609 | 1.5426 | 0.1161 | 0.0591 | 19 |
+| w2-3 | 0.3587 | 1.5362 | 0.1204 | 0.0613 | 20 |
+| w2-4 | 0.3566 | 1.5298 | 0.1246 | 0.0634 | 21 |
+| w2-5 | 0.3545 | 1.5234 | 0.1289 | 0.0655 | 23 |
+| w2-6 | 0.3523 | 1.517 | 0.1332 | 0.0677 | 24 |
+| w2-7 | 0.3502 | 1.5106 | 0.1375 | 0.0698 | 25 |
+| w2-8 | 0.3481 | 1.5043 | 0.1417 | 0.0719 | 26 |
+| w3-1 | 0.346 | 1.4979 | 0.1458 | 0.074 | 24 ↓ |
+| w3-2 | 0.3438 | 1.4915 | 0.15 | 0.0762 | 25 |
+| w3-3 | 0.3417 | 1.4851 | 0.1543 | 0.0783 | 26 |
+| w3-4 | 0.3396 | 1.4787 | 0.1586 | 0.0804 | 27 |
+| w3-5 | 0.3374 | 1.4723 | 0.1629 | 0.0826 | 29 |
+| w3-6 | 0.3353 | 1.466 | 0.1671 | 0.0847 | 30 |
+| w3-7 | 0.3332 | 1.4596 | 0.1714 | 0.0868 | 31 |
+| w3-8 | 0.3311 | 1.4532 | 0.1756 | 0.0889 | 32 |
+| w4-1 | 0.3289 | 1.4468 | 0.1797 | 0.0911 | 30 ↓ |
+| w4-2 | 0.3268 | 1.4404 | 0.184 | 0.0932 | 31 |
+| w4-3 | 0.3247 | 1.434 | 0.1883 | 0.0953 | 32 |
+| w4-4 | 0.3226 | 1.4277 | 0.1925 | 0.0974 | 33 |
+| w4-5 | 0.3204 | 1.4213 | 0.1968 | 0.0996 | 35 |
+| w4-6 | 0.3183 | 1.4149 | 0.2011 | 0.1017 | 36 |
+| w4-7 | 0.3162 | 1.4085 | 0.2054 | 0.1038 | 37 |
+| w4-8 | 0.314 | 1.4021 | 0.2096 | 0.106 | 38 |
+| w5-1 | 0.3019 | 1.3957 | 0.2137 | 0.1081 | 36 ↓ |
+| w5-2 | 0.2998 | 1.3894 | 0.218 | 0.1102 | 37 |
+| w5-3 | 0.2977 | 1.383 | 0.2222 | 0.1123 | 38 |
+| w5-4 | 0.2955 | 1.3766 | 0.2265 | 0.1144 | 39 |
+| w5-5 | 0.2934 | 1.3702 | 0.2308 | 0.1166 | 41 |
+| w5-6 | 0.2913 | 1.3638 | 0.2351 | 0.1186 | 42 |
+| w5-7 | 0.2891 | 1.3574 | 0.2393 | 0.1208 | 43 |
+| w5-8 | 0.287 | 1.3511 | 0.2436 | 0.1229 | 44 |
+| w6-1 | 0.2849 | 1.3183 | 0.2477 | 0.1251 | 42 ↓ |
+| w6-2 | 0.2828 | 1.3093 | 0.2521 | 0.1269 | 45 |
+| w6-3 | 0.2806 | 1.3003 | 0.2564 | 0.1287 | 47 |
+| w6-4 | 0.2785 | 1.2914 | 0.2607 | 0.1311 | 50 |
+| w6-5 | 0.2764 | 1.2825 | 0.265 | 0.1329 | 52 |
+| w6-6 | 0.2743 | 1.2736 | 0.2693 | 0.1349 | 55 |
+| w6-7 | 0.2721 | 1.2648 | 0.2736 | 0.1367 | 57 |
+| w6-8 | 0.27 | 1.256 | 0.2779 | 0.1388 | 60 |
+| learn-1 | — | — | — | — | 3 |
+| learn-2 | — | — | — | — | 3 |
+| learn-3 | — | — | — | — | 3 |
+| learn-4 | — | — | — | — | 4 |
+| learn-5 | — | — | — | — | 4 |
+| learn-6 | — | — | — | — | 4 |
+| learn-7 | — | — | — | — | 5 |
+| learn-8 | — | — | — | — | 5 |
 
 **Easings**
 
-- w1-8 → w2-1, Palms to pass: 20 → 18. World entry target drops by 2 while speed rises and openings narrow. The spec's target continuity rule, target[i] = max(authored, previous), is AR-07's change. (owner AR-07) Reviewed up to 10%.
-- w2-8 → w3-1, Palms to pass: 26 → 24. World entry target drops by 2 while speed rises and openings narrow. The spec's target continuity rule, target[i] = max(authored, previous), is AR-07's change. (owner AR-07) Reviewed up to 7.7%.
-- w3-8 → w4-1, Palms to pass: 32 → 30. World entry target drops by 2 while speed rises and openings narrow. The spec's target continuity rule, target[i] = max(authored, previous), is AR-07's change. (owner AR-07) Reviewed up to 6.3%.
-- w4-8 → w5-1, Palms to pass: 38 → 36. World entry target drops by 2 while speed rises and openings narrow. The spec's target continuity rule, target[i] = max(authored, previous), is AR-07's change. (owner AR-07) Reviewed up to 5.3%.
-- w5-8 → w6-1, Palms to pass: 44 → 42. World entry target drops by 2 while speed rises and openings narrow. The spec's target continuity rule, target[i] = max(authored, previous), is AR-07's change. (owner AR-07) Reviewed up to 4.6%.
+- w1-8 → w2-1, Trees to pass: 20 → 18. Rest beat, teaches openings that take turns, one high and one low. A new world's first level has two trees fewer while it teaches its idea. Its openings, the time between trees and its height changes don't ease. Reviewed up to 10%.
+- w2-8 → w3-1, Trees to pass: 26 → 24. Rest beat, teaches openings that drift up and down. A new world's first level has two trees fewer while it teaches its idea. Its openings, the time between trees and its height changes don't ease. Reviewed up to 7.7%.
+- w3-8 → w4-1, Trees to pass: 32 → 30. Rest beat, teaches gusts that push up or down. A new world's first level has two trees fewer while it teaches its idea. Its openings, the time between trees and its height changes don't ease. Reviewed up to 6.3%.
+- w4-8 → w5-1, Trees to pass: 38 → 36. Rest beat, teaches openings that breathe wider and narrower. A new world's first level has two trees fewer while it teaches its idea. Its openings, the time between trees and its height changes don't ease. Reviewed up to 5.3%.
+- w5-8 → w6-1, Trees to pass: 44 → 42. Rest beat, teaches a tailwind pulse. A new world's first level has two trees fewer while it teaches its idea. Its openings, the time between trees and its height changes don't ease. Reviewed up to 4.6%.
 
-Helper (runtime start value, off → on): speed ×0.88, gap ×1.13–1.26.
+Helper (runtime start value, off → on): narrowest ×1.16–1.22, shortest ×1.14, biggest ×1.
 
 ## lagoon-run
 

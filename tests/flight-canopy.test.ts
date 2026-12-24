@@ -1,8 +1,12 @@
 /**
  * p2.10 (issue #194): Number Canopy's rules, driven the way a child plays them (spec: Number Canopy,
  * Pausing, Controls and access, "Writes that can't happen"). The levels keep today's sums, number of
- * questions, skills and credit: the questions are checked against today's 2D flight itself.
+ * questions, skills and credit: the questions are checked against today's 2D flight, as recorded in
+ * tests/fixtures/flight-canopy/today-2d.json. That record was written once from the 2D engine by running this file
+ * with CANOPY_RECORD set to its path, on `program/4.0` at 41ba9205 (the last commit with the 2D game), and it is never
+ * regenerated. The 2D engine, and the test that read the record back from it, went in p1.13; the record stays as written.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   BACK_TICKS,
@@ -28,8 +32,7 @@ import {
   type CanopyState,
   type RingIndex,
 } from '../src/arcade/games/fruit-bat-flight/flight/canopy';
-import { createFlight, flightResult, flightStep, type FlightState as OldState } from '../src/arcade/games/fruit-bat-flight/engine';
-import { flightLevel as oldLevel, flightLevels as oldLevels, type MathGate } from '../src/arcade/games/scrolling/content';
+import { flightLevel as oldLevel, type MathGate } from '../src/arcade/games/scrolling/content';
 import type { LevelId } from '../src/arcade/types';
 
 const TICK = 1 / 240;
@@ -82,6 +85,13 @@ function play(id: LevelId, seed: number, wrongs: Record<number, number> = {}, he
   return { s, asked };
 }
 
+/** The sums today's 2D flight asks for each level and seed, and its result for each set of mistakes below. */
+type Today = { sums: Record<string, Record<string, MathGate[]>>; results: Record<string, [boolean, number, number, unknown, boolean]> };
+const TODAY = JSON.parse(readFileSync('tests/fixtures/flight-canopy/today-2d.json', 'utf8')) as Today;
+const MISTAKES = [[0, false], [1, false], [2, false], [3, false], [0, true]] as const;
+const RESULT_LEVELS = ['learn-1', 'learn-5', 'learn-8'] as const, RESULT_SEEDS = [0, 7, 12345];
+const resultKey = (id: LevelId, seed: number, wrongs: number, helper: boolean) => `${id} ${seed} ${wrongs} ${helper}`;
+
 describe('the eight levels keep today\'s sums, number of questions, skills and credit', () => {
   it('keeps every level\'s id, name, place and number of questions', () => {
     expect(canopyLevels.map((l) => l.id)).toEqual(ids);
@@ -94,24 +104,24 @@ describe('the eight levels keep today\'s sums, number of questions, skills and c
 
   it('asks exactly the sums today\'s 2D flight asks, in the same order and the same places, for every level and seed', () => {
     for (const id of ids) {
-      const old = oldLevels.find((l) => l.id === id)!;
+      const old = oldLevel(id);
       for (const seed of SEEDS) {
-        const today = todaysSums(old, seed);
-        expect(canopyQuestions(old.index, seed, old.target), `${id} seed ${seed}`).toEqual(today.sums);
+        const today = TODAY.sums[id][String(seed)];
+        expect(today.length, `${id} seed ${seed}`).toBe(old.target);
+        expect(canopyQuestions(old.index, seed, old.target), `${id} seed ${seed}`).toEqual(today);
         // A real round asks them in that order.
-        expect(play(id, seed).asked, `${id} seed ${seed}`).toEqual(today.sums);
+        expect(play(id, seed).asked, `${id} seed ${seed}`).toEqual(today);
       }
     }
   });
 
   it('gives the same stars, score, facts and helped as today for the same mistakes', () => {
-    for (const id of ['learn-1', 'learn-5', 'learn-8'] as const) {
-      for (const seed of [0, 7, 12345]) {
-        for (const [wrongs, helper] of [[0, false], [1, false], [2, false], [3, false], [0, true]] as const) {
-          const today = todaysSums(oldLevels.find((l) => l.id === id)!, seed, wrongs, helper), was = today.result!;
+    for (const id of RESULT_LEVELS) {
+      for (const seed of RESULT_SEEDS) {
+        for (const [wrongs, helper] of MISTAKES) {
           const ours = canopyResult(play(id, seed, { 0: wrongs }, helper).s)!;
           // Today's board reports the engine's own `helped` beside the result; the credit reads it.
-          expect([ours.cleared, ours.stars, ours.score, ours.facts, ours.helped], `${id} ${seed} ${wrongs} ${helper}`).toEqual([was.cleared, was.stars, was.score, was.facts, today.helped]);
+          expect(JSON.parse(JSON.stringify([ours.cleared, ours.stars, ours.score, ours.facts, ours.helped])), resultKey(id, seed, wrongs, helper)).toEqual(TODAY.results[resultKey(id, seed, wrongs, helper)]);
         }
       }
     }
@@ -447,23 +457,3 @@ describe('validation', () => {
     for (const [why, v] of broken) expect(validCanopy(v), why).toBe(false);
   });
 });
-
-/**
- * Today's 2D Number Canopy, played by its own engine with the glider put at a height each frame: the sums
- * in the order it asks them, and its result. `wrongs` wrong answers first on the first question.
- */
-function todaysSums(old: (typeof oldLevels)[number], seed: number, wrongs = 0, helper = false) {
-  let s: OldState = createFlight(old, seed, helper);
-  const sums: MathGate[] = [];
-  const height = (i: number) => 0.24 + 0.26 * i;
-  for (let i = 0; i < 60 * 600 && s.status === 'playing'; i++) {
-    const next = s.gates.filter((g) => !g.passed).sort((a, b) => a.x - b.x)[0];
-    const want = next.fact.choices.indexOf(next.fact.answer);
-    const pick = s.bumps < wrongs ? (want + 1) % 3 : want;
-    s = { ...s, waiting: false, y: height(pick), vy: 0 };
-    const passed = s.passed;
-    s = flightStep(s, { type: 'idle' }, FRAME);
-    if (s.passed > passed) sums.push(next.fact);
-  }
-  return { sums, result: flightResult(s), helped: s.helped };
-}

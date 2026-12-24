@@ -51,9 +51,9 @@ describe("AR-00 Arcade boundary table", () => {
     // Rail W2-3 step time made slower than W2-2's steady 0.239 s: no note names it.
     const slower = edit("rail-parade", "w2-3", "tick", 0.25);
     expect(boundaryIssues(restBeats, slower)).toContain("Unexplained easing: rail-parade w2-2 → w2-3 tick 0.239 → 0.25");
-    // Flight W2-1 target continuity applied: the AR-07 note no longer matches anything.
-    const fixed = edit("fruit-bat-flight", "w2-1", "gates", 20);
-    expect(boundaryIssues(restBeats, fixed)).toContain("Stale note, no easing here any more: fruit-bat-flight w2-1 gates");
+    // Lagoon W2-1 target continuity applied: the AR-08 note no longer matches anything.
+    const fixed = edit("lagoon-run", "w2-1", "markers", 21);
+    expect(boundaryIssues(restBeats, fixed)).toContain("Stale note, no easing here any more: lagoon-run w2-1 markers");
     const blank: EasingNote[] = restBeats.map(n => n.game === "lagoon-run" && n.level === "w2-1" ? { ...n, reason: " ", owner: "AR-08" } as EasingNote : n);
     expect(boundaryIssues(blank)).toContain("Note without a stated reason: lagoon-run w2-1 markers");
     const unowned: EasingNote[] = restBeats.map(n => n.game === "lagoon-run" && n.level === "w2-1" ? { ...n, owner: "later" } as EasingNote : n);

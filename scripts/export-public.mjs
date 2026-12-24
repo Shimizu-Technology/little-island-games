@@ -249,7 +249,7 @@ export function exportPublic(target) {
       ...['song-loop', 'reef-loop', 'sticker', 'coral', 'clear', ...Array.from({ length: 6 }, (_, i) => `shell-${i}`)].map(n => `arcade/${n}.wav`),
       'arcade/crab-sfx/goal.wav',
       ...['blocked', 'car-bump', 'car-pass', 'land', 'milestone', 'splash', 'tram-bell', 'tram-bump', 'tram-pass'].map(n => `arcade/crossing-sfx/${n}.wav`),
-      ...['bonk', 'clear', 'flap', 'fruit'].map(n => `arcade/fruit-bat/${n}.wav`),
+      'arcade/fruit-bat/clear.wav',
       ...['snap', 'shell', 'power', 'thump'].map(n => `arcade/lagoon-sfx/${n}.wav`),
       ...['bonk', 'boop', 'cheer', 'chick', 'cozy', 'mango', 'rustle'].map(n => `arcade/rail-sfx/${n}.wav`),
       ...['up', 'right', 'down', 'left'].map(n => `arcade/rail-sfx/swoosh-${n}.wav`)]);

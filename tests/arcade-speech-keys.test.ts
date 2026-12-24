@@ -4,8 +4,9 @@
  * empty, it updates its own rows in the table below; when its plays.tsx entry imports a new module, it
  * adds a vi.mock line for that module. Canoe Cargo is the exception: its keys depend on the level (World or
  * Number Voyage), so tests/cargo-play.test.ts and tests/cargo-lesson-text.test.ts hold the keys it speaks.
- * Fruit Bat Flight is read with its switch emptied since p1.17 shipped its checkpoint (World 1 and Endless); it now
- * ships step 2, every mode on: tests/flight-lesson-switch.test.ts and tests/flight-ride-words.test.ts hold its 3D keys.
+ * Fruit Bat Flight has only its 3D game since p1.13, and its keys follow the level (a flying world or Number Canopy),
+ * so its own block below writes them out by value; tests/flight-ride-words.test.ts and tests/flight-first-lift.test.tsx
+ * hold them too.
  * Beach Ball has only its 3D game since BB1.25, so its rows are the 3D keys at every level, as Palm Patrol's are;
  * tests/beach-lesson-text.test.ts holds them too.
  */
@@ -15,18 +16,15 @@
  * for every level and Endless, learning or not, together or not, at every place the screen asks (the
  * teaching sheet, "Hear how to play" and the start of a round, which uses `startSpeech` where a game has
  * one). The expected keys are written out here by value, as program/4.0 resolved them before the change;
- * none is worked out from the code under test. With FLIGHT_3D emptied here, Fruit Bat's are today's too.
+ * none is worked out from the code under test.
  *
- * Today's flying and math intros stay exactly as they were: their words and both voices' clips are
- * pinned by hash.
+ * The 2D game's flying and math intros went with it (p1.13): their words and both voices' clips are gone, and the
+ * ride's intros are recorded in their place.
  */
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
 import { arcadePlays } from '../src/arcade/plays';
 import { playableArcadeIds, type ArcadeLevel, type PlayableArcadeId } from '../src/arcade/types';
-import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
-import { flightShipped, restoreFlightSwitch } from './helpers/flight-switch';
 
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({ View: 'View' }));
@@ -43,9 +41,6 @@ vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPa
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
-// Fruit Bat's switch is emptied, so its rows are today's keys at every level (tests/helpers/flight-switch.ts).
-vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
-afterAll(restoreFlightSwitch);
 
 /**
  * What program/4.0 resolved before this change, keyed by "learning,together". The keys did not depend on
@@ -53,7 +48,7 @@ afterAll(restoreFlightSwitch);
  */
 type Keys = Record<'false,false' | 'true,false' | 'false,true' | 'true,true', string>;
 const same = (intro: string, learn: string): Keys => ({ 'false,false': intro, 'true,false': learn, 'false,true': intro, 'true,true': learn });
-type Checked = Exclude<PlayableArcadeId, 'canoe-cargo'>;
+type Checked = Exclude<PlayableArcadeId, 'canoe-cargo' | 'fruit-bat-flight'>;
 const SPEECH: Record<Checked, Keys> = {
   'reef-builder': same('arcade-reef-intro', 'arcade-reef-ten'),
   'shell-song': same('arcade-song-intro', 'arcade-song-word'),
@@ -64,23 +59,15 @@ const SPEECH: Record<Checked, Keys> = {
   // Beach Ball is 3D only (BB1.25), so every level, Endless and no level hear the 3D intros, as program/4.0 resolved
   // them with every world on.
   'beach-ball': { 'false,false': 'arcade-beach-intro-3d', 'true,false': 'arcade-beach-count-3d', 'false,true': 'arcade-beach-together-3d', 'true,true': 'arcade-beach-together-3d' },
-  'fruit-bat-flight': same('arcade-flight-intro', 'arcade-flight-math'),
   'lagoon-run': same('arcade-run-intro', 'arcade-run-math'),
 };
 /** The start of a round: a game's `startSpeech` where it has one, else `speech`. */
 const START: Record<Checked, Keys> = SPEECH;
 
-const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
-
 describe('every game resolves the speech keys it did before the level argument', () => {
-  it('reads Fruit Bat with its switch emptied here, though it ships every mode on (step 2)', () => {
-    expect(flightShipped.modes).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
-    expect([...FLIGHT_3D]).toEqual([]);
-  });
-
   it('for every level and Endless, learning or not, together or not, at the sheet, Hear and the start', () => {
     let checked = 0;
-    expect(Object.keys(SPEECH).sort()).toEqual(playableArcadeIds.filter(id => id !== 'canoe-cargo').sort());
+    expect(Object.keys(SPEECH).sort()).toEqual(playableArcadeIds.filter(id => id !== 'canoe-cargo' && id !== 'fruit-bat-flight').sort());
     for (const id of Object.keys(SPEECH) as Checked[]) {
       const play = arcadePlays[id];
       const places: (ArcadeLevel | 'endless' | undefined)[] = [...play.levels, 'endless', undefined];
@@ -96,33 +83,41 @@ describe('every game resolves the speech keys it did before the level argument',
         checked++;
       }
     }
-    // Eight games, 56 levels each (Crab Crossing serves its own count), plus Endless and no level, four ways each.
-    expect(checked).toBeGreaterThan(8 * 57 * 4);
+    // Seven games, 56 levels each (Crab Crossing serves its own count), plus Endless and no level, four ways each.
+    expect(checked).toBeGreaterThan(7 * 57 * 4);
+  });
+
+  it('Fruit Bat: the ride\'s flying intro in every flying world and Endless, its math intro in Number Canopy; with no level, the math intro when learning', () => {
+    const play = arcadePlays['fruit-bat-flight'];
+    let canopy = 0;
+    for (const level of [...play.levels, 'endless' as const]) for (const learning of [false, true]) for (const together of [false, true]) {
+      const want = level !== 'endless' && level.id.startsWith('learn-') ? 'arcade-ride-math' : 'arcade-ride-intro';
+      if (want === 'arcade-ride-math') canopy++;
+      const at = `${level === 'endless' ? 'endless' : level.id} ${learning},${together}`;
+      expect(play.speech(learning, together, level), at).toBe(want);
+      expect((play.startSpeech ?? play.speech)(learning, together, level), `${at} start`).toBe(want);
+    }
+    expect(canopy).toBe(8 * 4);
+    for (const together of [false, true]) {
+      expect(play.speech(false, together, undefined)).toBe('arcade-ride-intro');
+      expect(play.speech(true, together, undefined)).toBe('arcade-ride-math');
+      expect((play.startSpeech ?? play.speech)(false, together, undefined)).toBe('arcade-ride-intro');
+      expect((play.startSpeech ?? play.speech)(true, together, undefined)).toBe('arcade-ride-math');
+    }
   });
 });
 
-describe("today's flying and math intros are untouched", () => {
-  it('keeps their words byte for byte', () => {
+describe("the 2D game's flying and math intros are gone", () => {
+  it('from the words, the staged words, both voices\' wiring and both voices\' clips (the lead\'s speech regeneration, p1.13)', () => {
     const speech = JSON.parse(readFileSync('scripts/arcade-speech.json', 'utf8')) as Record<string, string>;
-    const recorded = JSON.parse(readFileSync('scripts/learn/arcade.json', 'utf8')) as Record<string, string>;
-    for (const words of [speech, recorded]) {
-      expect(sha(words['arcade-flight-intro'])).toBe('ed659b109c745224de38393ff60d94b79da1de7b2fac20ff7023d95bf725f5d6');
-      expect(sha(words['arcade-flight-math'])).toBe('3b8c8392f65a87b240ad145e7c5932c46900f44cce532842525eedecf303368a');
-    }
-  });
-
-  it('keeps both voices\' clips byte for byte, still wired to the same keys', () => {
-    const clips: Record<string, string> = {
-      'assets/audio/arcade-flight-intro.m4a': '9f036db6d4e1d72e94569aa5014be0c5879eee2152a8dabf6597d996f788f9ec',
-      'assets/audio/arcade-flight-math.m4a': 'a2e1936919e3a02354e7617fa1c70a4b8d96a91a4e385423f40c169dbd9c7bb3',
-      'assets/audio/calm/arcade-flight-intro.m4a': '25a33668015dc46d9b94e6e0087954b1493ea52c258fa809b2ce1c6abf81d238',
-      'assets/audio/calm/arcade-flight-math.m4a': '3aad15c3c4ec089ab0da6c7ef43552108041bc94d562f841817ba1e2af4d7b86',
-    };
-    for (const [path, hash] of Object.entries(clips)) expect(sha(readFileSync(path)), path).toBe(hash);
+    const staged = JSON.parse(readFileSync('scripts/learn/arcade.json', 'utf8')) as Record<string, string>;
     const voices = readFileSync('src/content/neuralAudio.ts', 'utf8');
-    for (const key of ['arcade-flight-intro', 'arcade-flight-math']) {
-      expect(voices).toContain(`"${key}": require("../../assets/audio/${key}.m4a")`);
-      expect(voices).toContain(`"${key}": require("../../assets/audio/calm/${key}.m4a")`);
+    // Built from their prefix, so `git grep` for the deleted keys finds nothing in the repo.
+    for (const key of ['intro', 'math'].map(line => ['arcade-flight', line].join('-'))) {
+      expect(speech, key).not.toHaveProperty(key);
+      expect(staged, key).not.toHaveProperty(key);
+      expect(voices, key).not.toContain(`"${key}"`);
+      for (const clip of [`assets/audio/${key}.m4a`, `assets/audio/calm/${key}.m4a`]) expect(existsSync(clip), clip).toBe(false);
     }
   });
 

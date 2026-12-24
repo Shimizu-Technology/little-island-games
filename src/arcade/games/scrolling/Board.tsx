@@ -4,7 +4,6 @@ import type { Atmosphere } from "../../../atmosphere/palette";
 import type { ArcadeTone } from "../../audio";
 import type { OutfitId } from "../../progress";
 import type { ArcadeResult } from "../../types";
-import { FlightCanvasBoard } from "../fruit-bat-flight/FlightCanvasBoard";
 import { Board3D } from "../lagoon-run/three/Board3D";
 import type { ScrollGame, ScrollLevel } from "./content";
 
@@ -26,10 +25,6 @@ export type BoardProps = {
   overlayInsets?: LagoonInsets;
 };
 
-export function FlightBoard(props: BoardProps) {
-  return <FlightCanvasBoard {...props} />;
-}
-
 export function RunBoard(props: BoardProps) {
   return (
     <Board3D
@@ -48,6 +43,7 @@ export function RunBoard(props: BoardProps) {
   );
 }
 
-export function ScrollBoard({ game, ...props }: BoardProps & { game: ScrollGame }) {
-  return game === "fruit-bat-flight" ? <FlightBoard {...props} /> : <RunBoard {...props} />;
+/** Lagoon Run's board. `game` stays so its callers need no change; Fruit Bat Flight has its own 3D board (p1.13). */
+export function ScrollBoard({ game: _game, ...props }: BoardProps & { game: ScrollGame }) {
+  return <RunBoard {...props} />;
 }
