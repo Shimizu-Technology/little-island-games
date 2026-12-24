@@ -118,7 +118,7 @@ function projectedPoint(world: FlightWorld, xH: number, yH: number): { x: number
   return { x: ((_v.x + 1) / 2) * view.visibleWidthH, y: ((_v.y + 1) / 2) * view.visibleHeightH };
 }
 
-/** Turn the shipped switch on for `modes` until `restore` (it ships with 'w1' and 'endless' since #464). */
+/** Turn the shipped switch on for `modes` until `restore` (it ships with every mode since step 2; 'w1' and 'endless' at #464). */
 function switchOn(...modes: string[]): { restore(): void } {
   const set = RIDE_LOOK as Set<string>;
   const before = [...set];
@@ -993,8 +993,10 @@ describe('the raised forest', () => {
         looks[id] = real;
       }
     }
-    // Endless keeps Sunset Forest's scenery at the checkpoint, so it flies the raised forest throughout.
-    expect(endlessScenery()).toEqual(['w1']);
+    // As shipped at step 2, Endless passes through all six worlds, and each has its own raised look, so it flies a
+    // raised forest throughout.
+    expect(endlessScenery()).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
+    for (const id of endlessScenery()) expect(looks[id].raised, id).toBeDefined();
   });
 });
 

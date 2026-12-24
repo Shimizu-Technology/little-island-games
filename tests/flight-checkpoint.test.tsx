@@ -1,7 +1,8 @@
 /**
- * p1.17: Fruit Bat Flight as it ships at the checkpoint, step 1 of the off switch (spec: "The off switch", "Two
- * steps on", "Checkpoint build"). This file never touches the switch: it loads the app with play/switch.ts exactly
- * as written, and checks every level and Endless.
+ * p1.17: Fruit Bat Flight at the checkpoint, step 1 of the off switch (spec: "The off switch", "Two steps on",
+ * "Checkpoint build"). The app now ships step 2, every mode (tests/flight-ride-switch.test.ts pins it), so this file
+ * sets both switches to step 1 as they load, Sunset Forest and Endless only (tests/helpers/flight-step-one.ts), and
+ * checks every level and Endless there.
  *
  * - Sunset Forest (W1) and Endless play the 3D flight: board, header, level card, goal, Helper text, dare text,
  *   "Show me" lesson and its words, the new spoken intro (recorded, so a child hears it), the 3D sounds, and in a test
@@ -12,13 +13,13 @@
  * - The whole game's own surfaces are today's: the closet's name, words and outfits, the shelf and Home icon, the
  *   tagline and the hero line. `flightWholeGame()` is false.
  *
- * Saves written in this state are checked by tests/flight-saves.test.ts ("as it ships"): no field is added, and the
- * previous version's own rules read them. Emptying the set in play/switch.ts turns this file red.
+ * Saves written in this state are checked by tests/flight-saves.test.ts ("checkpoint"): no field is added, and the
+ * previous version's own rules read them.
  */
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import speech from "../scripts/arcade-speech.json";
 import recorded from "../scripts/learn/arcade.json";
 import { existsSync, readFileSync } from "node:fs";
@@ -34,7 +35,7 @@ import { flightLevel as oldLevel, flightLevels as oldLevels } from "../src/arcad
 import { ScrollBoard } from "../src/arcade/games/scrolling/Board";
 import { Rehearsal } from "../src/arcade/games/scrolling/Teaching";
 import { FLIGHT_3D, canopy3DLevel, endlessScenery, flight3DLevel, flightWholeGame, playsFlight3D } from "../src/arcade/games/fruit-bat-flight/play/choose";
-import { FLIGHT_3D as SWITCH } from "../src/arcade/games/fruit-bat-flight/play/switch";
+import { FLIGHT_3D as SWITCH, RIDE_LOOK } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import { flightLevel } from "../src/arcade/games/fruit-bat-flight/flight/levels";
 import { FlightBoard3D, FlightPauseMeter } from "../src/arcade/games/fruit-bat-flight/play/entry";
 import { FlightPauseMeter as LiveMeter } from "../src/arcade/games/fruit-bat-flight/play/PauseMeter";
@@ -47,6 +48,12 @@ import { GameIcon } from "../src/components/GameIcon";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook } from "../src/islander/look";
 import type { ArcadeLevel, LevelId } from "../src/arcade/types";
+import { restoreStepOne, stepOneShipped } from "./helpers/flight-step-one";
+
+// Step 1, the checkpoint: World 1 and Endless only, in both switches, set as the switch first loads.
+vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal =>
+  (await import("./helpers/flight-step-one")).stepOneSwitch(await importOriginal()));
+afterAll(restoreStepOne);
 
 // audio.ts requires its .wav tones; here a tone is its path.
 await vi.hoisted(async () => {
@@ -176,16 +183,19 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("the switch as it ships", () => {
+describe("the switch at step 1", () => {
   it("holds World 1 and Endless, and nothing else; the whole game waits for step 2", () => {
+    // Set from the app's own shipped sets, which hold every mode.
+    expect(stepOneShipped.flight).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
+    expect(stepOneShipped.ride).toEqual(stepOneShipped.flight);
     expect([...SWITCH]).toEqual(["w1", "endless"]);
+    expect([...RIDE_LOOK]).toEqual(["w1", "endless"]);
     expect(FLIGHT_3D).toBe(SWITCH);
     expect(flightWholeGame()).toBe(false);
-    expect(readFileSync("src/arcade/games/fruit-bat-flight/play/switch.ts", "utf8")).toMatch(/export const FLIGHT_3D: ReadonlySet<string> = new Set\(\['w1', 'endless'\]\);/);
   });
 });
 
-describe("every level and Endless, as it ships", () => {
+describe("every level and Endless, at step 1", () => {
   it("plays World 1 and Endless in 3D with their own cards, goals, header, words and lesson, and every other level exactly as today", () => {
     const seen = { on: [] as string[], today: 0 };
     expect(play.levels.map(l => l.id)).toEqual(oldLevels.map(l => l.id));
@@ -304,7 +314,7 @@ describe("every level and Endless, as it ships", () => {
   });
 });
 
-describe("the new intro and sounds, as it ships", () => {
+describe("the new intro and sounds, at step 1", () => {
   function Host({ onAudio }: { onAudio: (a: ReturnType<typeof useArcadeAudio>) => void }) {
     onAudio(useArcadeAudio("fruit-bat-flight", { sound: true, effects: true } as never, false, true, false));
     return null;
@@ -336,7 +346,7 @@ describe("the new intro and sounds, as it ships", () => {
   });
 });
 
-describe("the whole game's own surfaces, as it ships", () => {
+describe("the whole game's own surfaces, at step 1", () => {
   /** A saved Fruit Bat record with 30 stars, wearing the sun hat. */
   function thirtyStars(): GameProgress {
     const stars: Partial<Record<LevelId, 1 | 2 | 3>> = {};

@@ -3,6 +3,11 @@
  * the round, the frame and the stand-in world are real. Covers the score and Free Play's Finish drawn as siblings of
  * the touch surface (never inside it), screen touches mapped to the lagoon and slicing, pause, and `onEnd` before
  * `onResult`.
+ *
+ * splash p1.13 (issue #481): the board draws edge to edge in the view for its screen. Sideways it draws its own Pause
+ * (labelled, a sibling of the touch surface, calling `onPause`, and where a screen reader goes back to after a sheet);
+ * upright the shared header has Pause. Each control stands in the view's own rect, clear of the band, and the status bar
+ * is hidden while the board is up and given back when it goes.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -14,11 +19,17 @@ import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { round, tossesOf } from './fixtures/splash';
 
-const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean } }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' } }));
+const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, bars: new Set<object>(), focus: [] as unknown[] }));
+vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
+// The status bar records which boards hold it hidden, as the native stack of mounted bars does.
+vi.mock('expo-status-bar', async () => {
+  const { useEffect } = await import('react');
+  return { StatusBar: (p: { hidden?: boolean }) => { useEffect(() => { const me = {}; if (p.hidden) runtime.bars.add(me); return () => { runtime.bars.delete(me); }; }, [p.hidden]); return null; } };
+});
+vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: (n: unknown) => { runtime.focus.push(n); } }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
-vi.mock('../src/components/ui', () => ({ Button: 'Button' }));
+vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'PressableScale' }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { runtime.gl = p; return null; } }));
 
 const { SplashBoard } = await import('../src/arcade/games/fruit-splash/play/Board');
@@ -26,7 +37,7 @@ const renderer = { render() {} } as never;
 const frame = (dt: number) => act(() => { runtime.gl!.onFrame(renderer, 1, 1, dt); });
 const W = 844, H = 330;
 let root: ReactTestRenderer | undefined;
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); runtime.focus.length = 0; });
 afterEach(() => { act(() => root?.unmount()); root = undefined; vi.unstubAllGlobals(); });
 
 function mount(level: 'w1-1' | 'endless', onResult = vi.fn(), onEnd = vi.fn(), active = true) {
@@ -77,5 +88,61 @@ describe('the stand-in board', () => {
     act(() => { root!.update(<SplashBoard {...props} active={false}/>); });
     act(() => { root!.update(<SplashBoard {...props} active/>); });
     expect(byId('splash-tap')).toBeDefined();
+  });
+
+  it('sideways draws its own labelled Pause outside the touch surface, which calls onPause, and sends the reader back to it', () => {
+    const onPause = vi.fn();
+    const props = { level: splashLevel('w1-1'), seed: 5, helper: false, active: true, onResult: vi.fn(), onEnd: vi.fn(), onPause, width: W, height: H };
+    act(() => { root = create(<SplashBoard {...props}/>); });
+    const pause = byId('splash-pause')!;
+    expect(pause.props.accessibilityRole).toBe('button');
+    expect(pause.props.accessibilityLabel).toBe('Pause');
+    expect(inside(pause, byId('splash-touch')!)).toBe(false);
+    act(() => { pause.props.onPress(); });
+    expect(onPause).toHaveBeenCalledTimes(1);
+    act(() => { root!.update(<SplashBoard {...props} active={false}/>); });
+    expect(runtime.focus).toEqual([]);
+    act(() => { root!.update(<SplashBoard {...props} active/>); });
+    expect(runtime.focus).toHaveLength(1);
+  });
+
+  it('upright leaves Pause to the shared header, and frames under its bar', () => {
+    const props = { level: 'endless' as const, seed: 5, helper: false, active: true, onResult: vi.fn(), onEnd: vi.fn(), onPause: vi.fn(), width: 744, height: 1133, overlayTop: 72, overlayInsets: { top: 24, bottom: 20, left: 0, right: 0 } };
+    act(() => { root = create(<SplashBoard {...props}/>); });
+    expect(byId('splash-pause')).toBeUndefined();
+    const view = splashView(744, 1133, props.overlayInsets, 72, 1);
+    expect(byId('splash-score')!.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ left: view.score.x, top: view.score.y })]));
+    expect(byId('splash-finish')!.props.style).toEqual(expect.objectContaining({ left: view.finish.x, top: view.finish.y, width: view.finish.width }));
+    expect(view.score.y).toBeGreaterThanOrEqual(72);
+  });
+
+  it('keeps the score, Finish and Pause in the view\'s rects inside the iPhone 15\'s 59 pt sides, centred in the safe area', () => {
+    const insets = { top: 0, bottom: 21, left: 59, right: 59 };
+    const props = { level: 'endless' as const, seed: 5, helper: false, active: true, onResult: vi.fn(), onEnd: vi.fn(), onPause: vi.fn(), width: 852, height: 393, overlayInsets: insets };
+    act(() => { root = create(<SplashBoard {...props}/>); });
+    const view = splashView(852, 393, insets, 0, 1);
+    expect(byId('splash-score')!.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ left: view.score.x, top: view.score.y })]));
+    expect(byId('splash-finish')!.props.style).toEqual(expect.objectContaining({ left: view.finish.x }));
+    expect(byId('splash-pause')!.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ left: view.pause!.x, top: view.pause!.y })]));
+    expect(view.score.x).toBeGreaterThanOrEqual(59);
+    expect(view.origin.x).toBeCloseTo(59 + (852 - 118) / 2, 9);
+  });
+
+  it('hides the status bar while the board is up and gives it back when the board goes', () => {
+    expect(runtime.bars.size).toBe(0);
+    mount('w1-1');
+    expect(runtime.bars.size).toBe(1);
+    act(() => root!.unmount());
+    root = undefined;
+    expect(runtime.bars.size).toBe(0);
+  });
+
+  it('in a near-square upright window (600 × 640), under the header\'s 48 pt bar, draws no Pause of its own: only the header\'s shows', () => {
+    // Before its first layout the screen measures the arena a little shorter than the window: 600 × 578.
+    const props = { level: 'endless' as const, seed: 5, helper: false, active: true, onResult: vi.fn(), onEnd: vi.fn(), onPause: vi.fn(), width: 600, height: 578, overlayTop: 48 };
+    act(() => { root = create(<SplashBoard {...props}/>); });
+    expect(root!.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityLabel === 'Pause')).toHaveLength(0);
+    expect(byId('splash-score')!.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ top: expect.any(Number) })]));
+    expect(byId('splash-score')!.props.style[0].top).toBeGreaterThanOrEqual(48);
   });
 });
