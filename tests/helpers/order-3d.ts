@@ -10,6 +10,9 @@ import { catchPiece, createBend } from '../../src/arcade/games/tall-order/order/
 import { orderFraming, type OrderFraming } from '../../src/arcade/games/tall-order/play/framing';
 import type { StandWorld } from '../../src/arcade/games/tall-order/three/StandWorld';
 
+/** The eyewear items: their front frames are part of the face. */
+export const EYEWEAR = ['glasses', 'reading-glasses', 'safety-goggles'] as const;
+
 export type OrderView = { label: string; w: number; h: number; top: number; bottom: number; left?: number; right?: number; family?: true };
 /** The spec's views (L251) and the web build's 390 and 1280 pt windows. The family's devices are an iPhone 15 and an iPad mini. */
 export const ORDER_VIEWS: readonly OrderView[] = [
@@ -45,20 +48,25 @@ export const towerOf = (n: number): FruitKind[] => Array.from({ length: n }, (_,
 
 /**
  * Every wardrobe choice, one at a time from the default look: each outfit, palette, hat, hair style, accessory (every
- * eyewear item among them), shoe, skin tone and presentation, and every front-face option (brows, lashes, cheeks and
- * freckles) together with every eyewear item.
+ * eyewear item among them), shoe, skin tone and presentation. Then, with no eyewear and with each eyewear item, every
+ * front-face option one at a time (each brow, lashes, each cheek and freckles), and the widest face of all: bold and
+ * arched brows, lashes, rosy cheeks and freckles together. Only these options shape the front face (kit3d/islander.ts).
  */
 export function everyLook(): IslanderLook[] {
   const looks: IslanderLook[] = [defaultLook];
-  const one = <K extends keyof IslanderLook>(key: K, options: readonly NonNullable<IslanderLook[K]>[]) => { for (const o of options) looks.push({ ...defaultLook, [key]: o }); };
-  one('outfit', outfits); one('palette', Object.keys(outfitPalettes) as (keyof typeof outfitPalettes)[]); one('hat', hats); one('hairStyle', hairStyles);
-  one('accessory', accessories); one('shoes', shoes); one('skinTone', Object.keys(skinTones) as (keyof typeof skinTones)[]); one('presentation', presentations);
-  for (const accessory of ['none', 'glasses', 'reading-glasses', 'safety-goggles'] as const)
-    for (const b of brows) for (const l of lashes) for (const c of [...cheeks, undefined]) for (const f of freckles)
-      looks.push({ ...defaultLook, accessory, brows: b, lashes: l, cheeks: c, freckles: f });
+  const one = <K extends keyof IslanderLook>(base: IslanderLook, key: K, options: readonly (IslanderLook[K])[]) => { for (const o of options) looks.push({ ...base, [key]: o }); };
+  one(defaultLook, 'outfit', outfits); one(defaultLook, 'palette', Object.keys(outfitPalettes) as (keyof typeof outfitPalettes)[]); one(defaultLook, 'hat', hats);
+  one(defaultLook, 'hairStyle', hairStyles); one(defaultLook, 'accessory', accessories); one(defaultLook, 'shoes', shoes);
+  one(defaultLook, 'skinTone', Object.keys(skinTones) as (keyof typeof skinTones)[]); one(defaultLook, 'presentation', presentations);
+  for (const accessory of ['none', ...EYEWEAR] as const) {
+    const base: IslanderLook = { ...defaultLook, accessory };
+    one(base, 'brows', brows); one(base, 'lashes', lashes); one(base, 'cheeks', [...cheeks, undefined]); one(base, 'freckles', freckles);
+    for (const b of ['bold', 'arched'] as const) looks.push({ ...base, brows: b, lashes: 'lashes', cheeks: 'rosy', freckles: 'freckles' });
+  }
   return looks;
 }
-export const EYEWEAR = ['glasses', 'reading-glasses', 'safety-goggles'] as const;
+/** The widest front faces: each eyewear item (and none) with every face option that adds to the face's box. */
+export const widestFaces = (): IslanderLook[] => everyLook().filter(l => l === defaultLook || (l.cheeks === 'rosy' && l.lashes === 'lashes' && l.freckles === 'freckles' && l.brows !== undefined && l.hat === 'none'));
 /** The eyewear's front frames sit in front of this, in the head's own space (design note section 6). */
 export const FRAME_FRONT = -0.192;
 
