@@ -22,6 +22,7 @@ import type { OrderState } from '../order/engine';
 import { STEP_HEIGHT } from '../order/tuning';
 import { endSceneAt } from '../three/endView';
 import { StandWorld, type OrderEndFrame } from '../three/StandWorld';
+import type { TrayDesignId } from '../three/trayLook';
 import type { ViewFrame } from '../three/view';
 import { FrameClock, orderTally, showFrameMeter } from './meter';
 
@@ -32,11 +33,11 @@ export type EndBeat = 'picnic' | 'done';
 /** The end's own clock: seconds since the round ended, the tower's height in H, and where the camera stood then. */
 type EndClock = { t: number; h: number; from: number; beat: 0 | 1 | 2 };
 
-export function OrderBeach({ state, framing, active, onBeat, atmosphere }: { state: MutableRefObject<OrderState>; framing: ViewFrame; active: boolean; onBeat?: (beat: EndBeat) => void; atmosphere?: Atmosphere }) {
+export function OrderBeach({ state, framing, active, onBeat, atmosphere, design = 'island' }: { state: MutableRefObject<OrderState>; framing: ViewFrame; active: boolean; onBeat?: (beat: EndBeat) => void; atmosphere?: Atmosphere; design?: TrayDesignId }) {
   const reduced = useReducedMotion();
   const look = useActiveIslanderLook();
-  // One beach per round: the board is keyed by round, and the Islander keeps the look the round started with.
-  const [world] = useState(() => new StandWorld(look));
+  // One beach per round: the board is keyed by round, and the Islander keeps the look and the tray the round started with.
+  const [world] = useState(() => new StandWorld(look, design));
   useEffect(() => () => world.dispose(), [world]);
   const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
   const { width, height, H, middle, line } = framing;
