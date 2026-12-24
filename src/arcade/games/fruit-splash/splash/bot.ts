@@ -51,7 +51,13 @@ export const STARTS = 15;
 export const END_ROOM = 0.04;
 /** It refuses a line that passes this close to a puffer fish's cut circle, in H. */
 export const PUFFER_MISS = 0.04;
-/** It swipes a fruit only from near the top of its rise on: rising no faster than this, in H/s. */
+/**
+ * It swipes a fruit only from near the top of its rise on: rising no faster than this, in H/s, when the finger gets
+ * there. A child waits for a fruit to hang before swiping, and so does the bot; it needs no foresight, only what it
+ * sees. Without this rule the earliest-finish tie-break swipes each fruit the moment it is seen, before a cluster's
+ * later fruit are in sight, and the bot's best leaves out most big splashes: then no World 1 level's 3rd star would
+ * need big splashes, which the spec's approved consequence says it does from W1-3 on.
+ */
 export const TOP_RISE = 0.25;
 /** Points sit on a 1/1024 H grid. */
 export const GRID = 1024;
@@ -106,9 +112,10 @@ type Live = { o: SeenObject; puffer: boolean };
 /**
  * What one stroke would cut among `objs` as the engine cuts: a first segment from the touchdown once a sample is
  * 0.02 H away, then each sample's segment against each circle plus 0.02 H where it is then, while it is in the air.
- * Returns its points, big splashes included, or -1 for a line too close to a puffer fish.
+ * Returns its points, big splashes included, or -1 for a line too close to a puffer fish; with `refusePuffers` off it
+ * goes on past one, to tell every fruit a stroke already played has cut.
  */
-export function strokeValue(k: Stroke, objs: readonly Live[], seen: number): { points: number; cut: number[] } {
+export function strokeValue(k: Stroke, objs: readonly Live[], seen: number, { refusePuffers = true } = {}): { points: number; cut: number[] } {
   const cut: number[] = [];
   const done = new Set<number>();
   const down = strokePoint(k, 0);
@@ -125,7 +132,7 @@ export function strokeValue(k: Stroke, objs: readonly Live[], seen: number): { p
       const at = predict(o, seen, tick);
       if (at.y <= 0) continue;
       if (puffer) {
-        if (segmentHits(prev, here, at, o.r + CUT_MARGIN + PUFFER_MISS) !== null) return { points: -1, cut };
+        if (refusePuffers && segmentHits(prev, here, at, o.r + CUT_MARGIN + PUFFER_MISS) !== null) return { points: -1, cut };
         continue;
       }
       if (segmentHits(prev, here, at, o.r + CUT_MARGIN) === null) continue;
@@ -239,19 +246,22 @@ export type Run = { state: SplashState; strokes: Played[]; switchAt?: { tick: nu
 /** The finger id of the bot's `n`th stroke. */
 const fingerOf = (n: number) => n + 1;
 
+type Cues = Map<number, SplashInput[]>;
+const addCue = (cues: Cues, tick: number, input: SplashInput) => { const l = cues.get(tick); if (l) l.push(input); else cues.set(tick, [input]); };
+/** One stroke's inputs: its touchdown, a sample every 4 ticks, and its lift on the last. */
+function pushStroke(cues: Cues, k: Stroke, id: number) {
+  for (let i = 0; i < k.samples; i++) {
+    const p = strokePoint(k, i);
+    addCue(cues, k.down + i * SAMPLE_TICKS, i ? { type: 'move', id, x: p.x, y: p.y } : { type: 'down', id, x: p.x, y: p.y });
+  }
+  addCue(cues, liftOf(k), { type: 'up', id });
+}
+
 /** The inputs a run feeds the engine on each tick: Helper's switch first, then the finger's sample, and on a lift, its lift. */
-function cuesOf(strokes: readonly Stroke[], switchAt?: { tick: number; on: boolean }): Map<number, SplashInput[]> {
-  const cues = new Map<number, SplashInput[]>();
-  const add = (tick: number, input: SplashInput) => { const l = cues.get(tick); if (l) l.push(input); else cues.set(tick, [input]); };
-  if (switchAt) add(switchAt.tick, { type: 'helper', on: switchAt.on });
-  strokes.forEach((k, n) => {
-    const id = fingerOf(n);
-    for (let i = 0; i < k.samples; i++) {
-      const p = strokePoint(k, i);
-      add(k.down + i * SAMPLE_TICKS, i ? { type: 'move', id, x: p.x, y: p.y } : { type: 'down', id, x: p.x, y: p.y });
-    }
-    add(liftOf(k), { type: 'up', id });
-  });
+function cuesOf(strokes: readonly Stroke[], switchAt?: { tick: number; on: boolean }): Cues {
+  const cues: Cues = new Map();
+  if (switchAt) addCue(cues, switchAt.tick, { type: 'helper', on: switchAt.on });
+  strokes.forEach((k, n) => pushStroke(cues, k, fingerOf(n)));
   return cues;
 }
 
@@ -265,9 +275,8 @@ function stepTo(s: SplashState, tick: number): SplashState {
 export function playRound(level: SplashLevel, seed: number, helper: boolean, opts: PlayOptions = {}): Run {
   const shake = opts.shaky === undefined ? () => 0 : shakeOf(seed, opts.shaky), margin = opts.shaky === undefined ? 0 : SHAKE_TICKS;
   let s = createSplash(level, seed, helper);
-  const sights = new Map<number, Sight>(), strokes: Played[] = [], cues = new Map<number, SplashInput[]>();
-  const add = (tick: number, input: SplashInput) => { const l = cues.get(tick); if (l) l.push(input); else cues.set(tick, [input]); };
-  if (opts.switchAt) add(opts.switchAt.tick, { type: 'helper', on: opts.switchAt.on });
+  const sights = new Map<number, Sight>(), strokes: Played[] = [];
+  const cues = cuesOf([], opts.switchAt);
   let plan: (Plan & { sight: number; seen: string }) | null = null, lift = -Infinity, busyUntil = -Infinity;
   for (let w = 0; s.phase === 'play'; w += SAMPLE_TICKS) {
     s = stepTo(s, w);
@@ -282,7 +291,9 @@ export function playRound(level: SplashLevel, seed: number, helper: boolean, opt
     if (!sight) continue;
     // Fruit its own strokes since then have cut: a child knows where it swiped.
     const skip = new Set<number>();
-    for (const p of strokes) if (liftOf(p.stroke) > sight.tick) for (const id of strokeValue(p.stroke, sight.objects.map(o => ({ o, puffer: o.kind === 'puffer' })), sight.tick).cut) skip.add(id);
+    // A stroke lifting on the sight's own tick counts: that sight was taken before the tick's inputs.
+    const live = sight.objects.map(o => ({ o, puffer: o.kind === 'puffer' }));
+    for (const p of strokes) if (liftOf(p.stroke) >= sight.tick) for (const id of strokeValue(p.stroke, live, sight.tick, { refusePuffers: false }).cut) skip.add(id);
     const seen = sight.objects.filter(o => !skip.has(o.id)).map(o => o.id).join();
     const earliest = Math.ceil(Math.max(w + margin, lift + LIFT_TICKS + margin) / SAMPLE_TICKS) * SAMPLE_TICKS;
     // Plan again whenever it sees something new, or its plan has gone stale.
@@ -294,13 +305,8 @@ export function playRound(level: SplashLevel, seed: number, helper: boolean, opt
     if (plan && plan.stroke.down - margin < w + SAMPLE_TICKS) {
       const stroke = shifted(plan.stroke, shake());
       strokes.push({ stroke, decided: w, sight: plan.sight });
-      const id = fingerOf(strokes.length - 1);
-      for (let i = 0; i < stroke.samples; i++) {
-        const p = strokePoint(stroke, i);
-        add(stroke.down + i * SAMPLE_TICKS, i ? { type: 'move', id, x: p.x, y: p.y } : { type: 'down', id, x: p.x, y: p.y });
-      }
+      pushStroke(cues, stroke, fingerOf(strokes.length - 1));
       lift = liftOf(stroke);
-      add(lift, { type: 'up', id });
       busyUntil = lift + SAMPLE_TICKS;
       // A stroke shaken early may touch down on this very tick.
       if (stroke.down === w) for (const input of cues.get(w) ?? []) s = splashReduce(s, input);
@@ -354,18 +360,25 @@ export function bandHolds(objects: readonly SplashObject[]): boolean {
  * sight at least 0.35 s older than that decision; between strokes the finger is lifted at least 0.15 s.
  */
 export function playedProblems(strokes: readonly Played[]): string[] {
-  const out: string[] = [], most = (MAX_SPEED * SAMPLE_TICKS) / TICKS_PER_SECOND;
+  const out = strokeProblems(strokes.map(p => p.stroke));
   strokes.forEach((p, n) => {
-    const k = p.stroke;
+    if (p.stroke.down < p.decided) out.push(`stroke ${n} touches down before it was decided`);
+    if (p.decided - p.sight < REACTION_TICKS) out.push(`stroke ${n} was decided under 0.35 s after what it saw`);
+  });
+  return out;
+}
+
+/** The limits a stroke list alone shows, stored runs included: 60 Hz samples, at least two, no faster than 3 H/s, and a 0.15 s lift between. */
+export function strokeProblems(strokes: readonly Stroke[]): string[] {
+  const out: string[] = [], most = (MAX_SPEED * SAMPLE_TICKS) / TICKS_PER_SECOND;
+  strokes.forEach((k, n) => {
     if (k.down % SAMPLE_TICKS) out.push(`stroke ${n} touches down off the 60 Hz grid`);
-    if (k.samples < 2) out.push(`stroke ${n} has ${k.samples} sample`);
+    if (!Number.isInteger(k.samples) || k.samples < 2) out.push(`stroke ${n} has ${k.samples} sample`);
     for (let i = 1; i < k.samples; i++) {
       const a = strokePoint(k, i - 1), b = strokePoint(k, i);
       if (Math.hypot(b.x - a.x, b.y - a.y) > most) { out.push(`stroke ${n} moves faster than 3 H/s`); break; }
     }
-    if (k.down < p.decided) out.push(`stroke ${n} touches down before it was decided`);
-    if (p.decided - p.sight < REACTION_TICKS) out.push(`stroke ${n} was decided under 0.35 s after what it saw`);
-    if (n > 0 && k.down - liftOf(strokes[n - 1].stroke) < LIFT_TICKS) out.push(`stroke ${n} touches down under 0.15 s after the lift before`);
+    if (n > 0 && k.down - liftOf(strokes[n - 1]) < LIFT_TICKS) out.push(`stroke ${n} touches down under 0.15 s after the lift before`);
   });
   return out;
 }

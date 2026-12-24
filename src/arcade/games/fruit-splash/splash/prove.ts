@@ -5,8 +5,8 @@
  *
  * - the toss checks (checks.ts) find nothing;
  * - clean, Helper off and on, it reaches the 3rd-star target without slicing a puffer fish;
- * - with a shaky hand (Helper off, ten fixed patterns), every pattern reaches the 2nd-star target and at least eight
- *   reach the 3rd;
+ * - with a shaky hand (Helper off and on, ten fixed patterns each), every pattern reaches the 2nd-star target and at
+ *   least eight of each ten reach the 3rd;
  * - with Helper switched at the start, the middle and the end, both ways, it reaches the 3rd-star target, every
  *   fruit stays inside the band over the mixed variants, and the round counts as helped.
  *
@@ -22,7 +22,7 @@ import { roundTosses, type SplashLevel } from './levels';
 import { roundPlan } from './tosses';
 import { FIRST_TOSS_TICKS, ROUND_TICKS } from './tuning';
 
-/** The 2nd- and 3rd-star shares of the lowest best score. */
+/** The 2nd- and 3rd-star shares of the lowest best score; `targetsFrom` works them in whole numbers. */
 export const SECOND_SHARE = 0.5;
 export const THIRD_SHARE = 0.7;
 /** Of the ten shaky patterns, at least this many reach the 3rd star. */
@@ -31,7 +31,8 @@ export const SHAKY_THIRD = 8;
 /** A level's two targets from its seeds' best scores. */
 export function targetsFrom(bests: readonly number[]): readonly [number, number] {
   const lowest = Math.min(...bests);
-  return [Math.floor(SECOND_SHARE * lowest), Math.floor(THIRD_SHARE * lowest)];
+  // In whole numbers: 0.7 × 90 is 62.99999999999999 in floating point.
+  return [Math.floor(lowest / 2), Math.floor((7 * lowest) / 10)];
 }
 
 /** Where Helper is switched: just after the first toss leaves, at 30 s, and just before the last toss leaves. */
@@ -67,6 +68,8 @@ export type ProofChecks = {
   on: RunCheck;
   /** Helper off, patterns 0 to 9. */
   shaky: RunCheck[];
+  /** Helper on, patterns 0 to 9. */
+  shakyOn: RunCheck[];
   /** In `switches` order. */
   switched: RunCheck[];
 };
@@ -88,6 +91,7 @@ export function proveSeed(level: SplashLevel, seed: number): SeedProof {
     off: clean(false),
     on: clean(true),
     shaky: Array.from({ length: SHAKY_PATTERNS }, (_, p) => proveRun(level, seed, false, { shaky: p }).check),
+    shakyOn: Array.from({ length: SHAKY_PATTERNS }, (_, p) => proveRun(level, seed, true, { shaky: p }).check),
     switched: switches(level).map(w => proveRun(level, seed, w.from, { switchAt: { tick: w.tick, on: !w.from } }).check),
   };
 }
@@ -95,26 +99,40 @@ export function proveSeed(level: SplashLevel, seed: number): SeedProof {
 /** The best score a seed gives: the bot's clean Helper-off score. */
 export const bestOf = (p: Pick<ProofChecks, 'off'>) => p.off.score;
 
-/** Why a seed does not prove against a level's targets; empty when it does. */
-export function seedProblems(p: ProofChecks, [second, third]: readonly [number, number]): string[] {
+/** The most points a level's round can give: every fruit in a big splash pays itself twice. */
+export const mostPoints = (level: Pick<SplashLevel, 'recipe'>) => 2 * (roundTosses(level.recipe.tossTicks) + level.recipe.pairs);
+
+/**
+ * Why a seed does not prove against a level's targets; empty when it does. Every run's check is also held to what a
+ * real run gives: whole points from 0 to the level's most (when given), the band kept, and the helped flag its Helper
+ * says (off for Helper-off runs, on for Helper-on and switched ones).
+ */
+export function seedProblems(p: ProofChecks, [second, third]: readonly [number, number], most = Infinity): string[] {
   const out = p.tosses.map(t => `tosses: ${t}`);
-  for (const [name, r] of [['clean, Helper off', p.off], ['clean, Helper on', p.on]] as const) {
-    if (r.score < third) out.push(`${name}: ${r.score} points, under the 3rd-star target ${third}`);
+  const run = (name: string, r: RunCheck, helped: boolean) => {
+    if (!Number.isInteger(r.score) || r.score < 0 || r.score > most) out.push(`${name}: ${r.score} points is not a score this level gives`);
     if (r.puffers) out.push(`${name}: sliced ${r.puffers} puffer fish`);
     if (!r.band) out.push(`${name}: a fruit leaves the band`);
+    if (r.helped !== helped) out.push(`${name}: the round ${helped ? 'does not count' : 'counts'} as helped`);
+  };
+  for (const [name, r, helped] of [['clean, Helper off', p.off, false], ['clean, Helper on', p.on, true]] as const) {
+    run(name, r, helped);
+    if (r.score < third) out.push(`${name}: ${r.score} points, under the 3rd-star target ${third}`);
   }
-  p.shaky.forEach((r, i) => {
-    if (r.score < second) out.push(`shaky pattern ${i}: ${r.score} points, under the 2nd-star target ${second}`);
-    if (r.puffers) out.push(`shaky pattern ${i}: sliced ${r.puffers} puffer fish`);
-  });
-  const thirds = p.shaky.filter(r => r.score >= third).length;
-  if (thirds < SHAKY_THIRD) out.push(`shaky: ${thirds} of ${p.shaky.length} patterns reach the 3rd-star target, under ${SHAKY_THIRD}`);
+  for (const [name, runs, helped] of [['shaky, Helper off', p.shaky, false], ['shaky, Helper on', p.shakyOn, true]] as const) {
+    if (runs.length !== SHAKY_PATTERNS) out.push(`${name}: ${runs.length} patterns, not ${SHAKY_PATTERNS}`);
+    runs.forEach((r, i) => {
+      run(`${name} pattern ${i}`, r, helped);
+      if (r.score < second) out.push(`${name} pattern ${i}: ${r.score} points, under the 2nd-star target ${second}`);
+    });
+    const thirds = runs.filter(r => r.score >= third).length;
+    if (thirds < SHAKY_THIRD) out.push(`${name}: ${thirds} of ${runs.length} patterns reach the 3rd-star target, under ${SHAKY_THIRD}`);
+  }
+  if (p.switched.length !== 6) out.push(`Helper switched: ${p.switched.length} runs, not 6`);
   p.switched.forEach((r, i) => {
     const name = `Helper switched (run ${i})`;
+    run(name, r, true);
     if (r.score < third) out.push(`${name}: ${r.score} points, under the 3rd-star target ${third}`);
-    if (!r.band) out.push(`${name}: a fruit leaves the band`);
-    if (!r.helped) out.push(`${name}: the round does not count as helped`);
-    if (r.puffers) out.push(`${name}: sliced ${r.puffers} puffer fish`);
   });
   return out;
 }
@@ -123,7 +141,7 @@ export function seedProblems(p: ProofChecks, [second, third]: readonly [number, 
 export function targetProblems(targets: readonly [number, number], bests: readonly number[]): string[] {
   const lowest = Math.min(...bests), want = targetsFrom(bests), out: string[] = [];
   if (targets[0] !== want[0] || targets[1] !== want[1]) out.push(`targets ${targets.join(', ')} are not ⌊0.5⌋ and ⌊0.7⌋ of the lowest best ${lowest} (${want.join(', ')})`);
-  if (targets[0] > SECOND_SHARE * lowest || targets[1] > THIRD_SHARE * lowest) out.push(`a target is above its share of the lowest best ${lowest}`);
+  if (2 * targets[0] > lowest || 10 * targets[1] > 7 * lowest) out.push(`a target is above its share of the lowest best ${lowest}`);
   if (!(targets[0] > 0 && targets[0] < targets[1])) out.push(`targets ${targets.join(', ')} are not two rising positive points`);
   return out;
 }
@@ -139,7 +157,7 @@ export function cardProblems(level: Pick<SplashLevel, 'goals' | 'targets'>): str
 /** A proof's checks alone, as stored. */
 export const checksOf = (p: ProofChecks): ProofChecks => {
   const only = ({ score, band, puffers, helped }: RunCheck): RunCheck => ({ score, band, puffers, helped });
-  return { tosses: [...p.tosses], off: only(p.off), on: only(p.on), shaky: p.shaky.map(only), switched: p.switched.map(only) };
+  return { tosses: [...p.tosses], off: only(p.off), on: only(p.on), shaky: p.shaky.map(only), shakyOn: p.shakyOn.map(only), switched: p.switched.map(only) };
 };
 
 /**
@@ -154,14 +172,13 @@ export function proveLevel(level: SplashLevel, candidates: Iterable<number>, cou
     const p = proveSeed(level, seed);
     if (p.tosses.length) { refused.push({ seed, problems: p.tosses }); continue; }
     proofs.push(p);
-    for (let changed = true; changed && proofs.length === count;) {
-      changed = false;
+    if (proofs.length === count) {
+      // Dropping one seed leaves the set short, so the next candidate refills it and everything is checked again.
       const targets = targetsFrom(proofs.map(bestOf));
-      const bad = proofs.findIndex(q => seedProblems(q, targets).length);
+      const bad = proofs.findIndex(q => seedProblems(q, targets, mostPoints(level)).length);
       if (bad >= 0) {
-        refused.push({ seed: proofs[bad].seed, problems: seedProblems(proofs[bad], targets) });
+        refused.push({ seed: proofs[bad].seed, problems: seedProblems(proofs[bad], targets, mostPoints(level)) });
         proofs.splice(bad, 1);
-        changed = true;
       }
     }
   }

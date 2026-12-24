@@ -5,20 +5,22 @@
  * The proved data is stored (splash/proved.ts and tests/fixtures/splash-proofs.json, both written by
  * tests/splash-proofs-write.test.ts). Normal CI:
  *
- * - checks every stored seed's checks against its level's targets, and the targets against the stored best scores;
- * - replays every stored clean run, Helper off and on, through the real engine;
+ * - checks every stored seed's checks against its level's targets and against what a real run gives (whole points
+ *   up to the level's most, the band kept, the helped flag its Helper says), and the targets against the best scores;
+ * - replays every stored clean run, Helper off and on, through the real engine, its strokes held to the bot's limits
+ *   (60 Hz samples, at most 3 H/s, a 0.15 s lift between);
  * - re-proves a fixed sample in full, one served seed of every level (every bot run: clean both ways, the ten shaky
- *   patterns and the six Helper switches), and checks the stored data against that fresh proof.
+ *   patterns both ways and the six Helper switches), and checks the stored data against that fresh proof.
  *
  * LITTLE_ISLAND_SLOW_QA=1 re-proves every served seed in full, and searches the seeds again from the first candidate.
  */
 import { describe, expect, it } from 'vitest';
 import type { SplashObject } from '../src/arcade/games/fruit-splash/splash/arc';
-import { bandHolds, decodeStrokes, encodeStrokes, replay } from '../src/arcade/games/fruit-splash/splash/bot';
+import { bandHolds, decodeStrokes, encodeStrokes, replay, strokeProblems } from '../src/arcade/games/fruit-splash/splash/bot';
 import { splashResult } from '../src/arcade/games/fruit-splash/splash/engine';
 import { candidateSeed, SEEDS_PER_LEVEL, splashLevel, splashLevels, type SplashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import {
-  cardProblems, checksOf, proveLevel, proveRun, proveSeed, SECOND_SHARE, seedProblems, SHAKY_THIRD, switches, targetProblems, targetsFrom, THIRD_SHARE,
+  cardProblems, checksOf, mostPoints, proveLevel, proveRun, proveSeed, SECOND_SHARE, seedProblems, SHAKY_THIRD, switches, targetProblems, targetsFrom, THIRD_SHARE,
   type ProofChecks,
 } from '../src/arcade/games/fruit-splash/splash/prove';
 import { provedSplash } from '../src/arcade/games/fruit-splash/splash/proved';
@@ -52,6 +54,8 @@ function replayProblems(level: SplashLevel, s: StoredSeed): string[] {
   for (const [helper, text, want] of [[false, s.offStrokes, s.off.score], [true, s.onStrokes, s.on.score]] as const) {
     const end = replay(level, s.seed, helper, decodeStrokes(text)), result = splashResult(end);
     const name = `${level.id} seed ${s.seed} Helper ${helper ? 'on' : 'off'}`;
+    const strokes = decodeStrokes(text);
+    for (const p of strokeProblems(strokes)) out.push(`${name}: ${p}`);
     if (end.phase !== 'done' || !result) { out.push(`${name}: the round never ends`); continue; }
     if (end.score !== want) out.push(`${name}: replays to ${end.score} points, stored ${want}`);
     if (end.score < level.targets[1]) out.push(`${name}: ${end.score} points, under the 3rd-star target ${level.targets[1]}`);
@@ -78,6 +82,12 @@ describe('World 1 proofs', () => {
     expect([SECOND_SHARE, THIRD_SHARE, SHAKY_THIRD, SEEDS_PER_LEVEL]).toEqual([0.5, 0.7, 8, 8]);
     // From the lowest of differing bests, rounded down: 0.5 × 61 is 30.5 and 0.7 × 61 is 42.7.
     expect(targetsFrom([75, 61, 70])).toEqual([30, 42]);
+    // In whole numbers, where floating point gives 0.7 × 90 = 62.99999999999999 (and the same at 170 and 180).
+    expect(targetsFrom([90])).toEqual([45, 63]);
+    expect(targetsFrom([170])).toEqual([85, 119]);
+    expect(targetsFrom([180])).toEqual([90, 126]);
+    for (const [lowest, t] of [[90, [45, 63]], [170, [85, 119]], [180, [90, 126]]] as const) expect(targetProblems(t, [lowest])).toEqual([]);
+    expect(targetProblems([45, 64], [90]).some(p => /above its share/.test(p))).toBe(true);
     for (const level of splashLevels) {
       const e = entry(level), bests = e.seeds.map(s => s.off.score);
       expect({ lowest: e.lowest, targets: e.targets }, level.id).toEqual(TARGETS[level.id]);
@@ -92,10 +102,12 @@ describe('World 1 proofs', () => {
     }
   });
 
-  it('proves every served seed: clean Helper off and on at the 3rd star with no puffer fish, every shaky pattern at the 2nd and eight of ten at the 3rd, and Helper switched at the 3rd, in the band, helped', () => {
+  it('proves every served seed: clean Helper off and on at the 3rd star with no puffer fish, every shaky pattern at the 2nd and eight of ten at the 3rd, Helper off and on, and Helper switched at the 3rd, in the band, helped', () => {
     for (const level of splashLevels) for (const s of entry(level).seeds) {
-      expect(seedProblems(s, level.targets), `${level.id} seed ${s.seed}`).toEqual([]);
+      // Every stored check held to what a real round of this level gives, so a wrong stored score off the sample fails here too.
+      expect(seedProblems(s, level.targets, mostPoints(level)), `${level.id} seed ${s.seed}`).toEqual([]);
       expect(s.shaky).toHaveLength(10);
+      expect(s.shakyOn).toHaveLength(10);
       expect(s.switched).toHaveLength(6);
       expect(s.tosses).toEqual([]);
     }
@@ -148,7 +160,7 @@ describe('World 1 proofs', () => {
 
   describe('planted faults', () => {
     const level = splashLevels[7], s = entry(level).seeds[0];
-    const checks = (): ProofChecks => JSON.parse(JSON.stringify({ tosses: s.tosses, off: s.off, on: s.on, shaky: s.shaky, switched: s.switched }));
+    const checks = (): ProofChecks => JSON.parse(JSON.stringify({ tosses: s.tosses, off: s.off, on: s.on, shaky: s.shaky, shakyOn: s.shakyOn, switched: s.switched }));
 
     it('a stored seed that no longer proves fails its replay', () => {
       // Every other stroke of the stored run dropped, as a round changed under its stored strokes would leave it.
@@ -196,6 +208,48 @@ describe('World 1 proofs', () => {
       const on = checks();
       on.on.score = t[1] - 1;
       expect(seedProblems(on, t).some(p => /Helper on/.test(p))).toBe(true);
+      // The same bar with Helper on.
+      const sevenOn = checks();
+      for (const k of [0, 1, 2]) sevenOn.shakyOn[k].score = t[1] - 1;
+      expect(seedProblems(sevenOn, t).some(p => /shaky, Helper on: 7 of 10/.test(p))).toBe(true);
+      const lowOn = checks();
+      lowOn.shakyOn[5].score = t[0] - 1;
+      expect(seedProblems(lowOn, t).some(p => /Helper on pattern 5: .* under the 2nd-star target/.test(p))).toBe(true);
+      const nine = checks();
+      nine.shakyOn.pop();
+      expect(seedProblems(nine, t).some(p => /9 patterns/.test(p))).toBe(true);
+    });
+
+    it('a stored check no real run gives fails in normal CI, on any seed: a score past the level\'s most or not whole, a shaky fruit out of the band, the wrong helped flag', () => {
+      const t = level.targets, most = mostPoints(level);
+      expect(most).toBe(90);
+      const bad: [string, (c: ProofChecks) => void, RegExp][] = [
+        ['score past the most', c => { c.switched[1].score = most + 1; }, /not a score/],
+        ['score not whole', c => { c.shaky[3].score = 60.5; }, /not a score/],
+        ['shaky out of the band', c => { c.shaky[0].band = false; }, /band/],
+        ['shaky on out of the band', c => { c.shakyOn[0].band = false; }, /band/],
+        ['Helper off counted as helped', c => { c.off.helped = true; }, /counts as helped/],
+        ['Helper off shaky counted as helped', c => { c.shaky[2].helped = true; }, /counts as helped/],
+        ['Helper on not helped', c => { c.on.helped = false; }, /does not count/],
+        ['Helper on shaky not helped', c => { c.shakyOn[2].helped = false; }, /does not count/],
+      ];
+      for (const [name, plant, why] of bad) {
+        const c = checks();
+        plant(c);
+        expect(seedProblems(c, t, most).some(p => why.test(p)), name).toBe(true);
+      }
+    });
+
+    it('a stored clean run whose strokes break the bot\'s limits fails its replay', () => {
+      const strokes = decodeStrokes(s.offStrokes);
+      const fast = strokes.map(k => ({ ...k, step: [k.step[0] * 2, k.step[1] * 2] as const }));
+      expect(replayProblems(level, { ...s, offStrokes: encodeStrokes(fast) }).some(p => /faster than 3 H\/s/.test(p))).toBe(true);
+      // Stroke 5 moved to touch down 0.133 s after the lift before.
+      const gap = strokes[5].down - (strokes[4].down + (strokes[4].samples - 1) * 4);
+      const crowded = strokes.map((k, i) => (i === 5 ? { ...k, down: k.down - gap + 32 } : k));
+      expect(replayProblems(level, { ...s, offStrokes: encodeStrokes(crowded) }).some(p => /0\.15 s/.test(p))).toBe(true);
+      const offGrid = strokes.map((k, i) => (i === 3 ? { ...k, down: k.down + 1 } : k));
+      expect(replayProblems(level, { ...s, offStrokes: encodeStrokes(offGrid) }).some(p => /60 Hz/.test(p))).toBe(true);
     });
 
     it('a switched round that does not count as helped, leaves the band or falls short fails; so does a puffer fish sliced', () => {

@@ -2,7 +2,7 @@
  * splash p1.11 (issue #479): the planning bot plays like a slow, slightly shaky child (spec-fruit-splash: "Fairness";
  * design note §4, "The bot"). It is given only a `Sight`, and every stroke it plays keeps the limits: it reacts 0.35 s
  * late, swipes no faster than 3 H/s, samples at 60 Hz, and lifts its finger at least 0.15 s between strokes, in clean
- * runs and in every one of the ten shaky patterns, where each stroke moves whole 0.05 s early or late.
+ * runs and in every one of the ten shaky patterns, Helper off and on, where each stroke moves whole 0.05 s early or late.
  *
  * The limits are checked here against the issue's own numbers, never the bot's constants, so a bot retuned past them
  * fails. Normal CI checks one served seed of every level; LITTLE_ISLAND_SLOW_QA=1 checks every served seed.
@@ -52,10 +52,10 @@ function checkLimits(rounds: readonly { level: SplashLevel; seed: number }[]) {
       // The strokes are the whole of what the engine was fed: played back, they reach the same round.
       expect(replay(level, seed, helper, run.strokes.map(p => p.stroke)), `${level.id} seed ${seed}`).toEqual(run.state);
     }
-    for (let pattern = 0; pattern < PATTERNS; pattern++) {
-      const run = playRound(level, seed, false, { shaky: pattern });
-      expect(limits(run.strokes), `${level.id} seed ${seed} pattern ${pattern}`).toEqual([]);
-      expect(replay(level, seed, false, run.strokes.map(p => p.stroke))).toEqual(run.state);
+    for (const helper of [false, true]) for (let pattern = 0; pattern < PATTERNS; pattern++) {
+      const run = playRound(level, seed, helper, { shaky: pattern });
+      expect(limits(run.strokes), `${level.id} seed ${seed} Helper ${helper} pattern ${pattern}`).toEqual([]);
+      expect(replay(level, seed, helper, run.strokes.map(p => p.stroke))).toEqual(run.state);
     }
   }
 }
@@ -116,7 +116,7 @@ describe('the planning bot', () => {
     expect(plan.points).toBe(4);
   });
 
-  it('keeps every limit in clean runs, Helper off and on, and in all ten shaky patterns (a served seed of every level)', () => {
+  it('keeps every limit in clean runs and in all ten shaky patterns, Helper off and on (a served seed of every level)', () => {
     checkLimits(sample);
   }, 120000);
 
@@ -167,7 +167,8 @@ describe('the planning bot', () => {
     });
 
     it('a stroke planned from a sight under 0.35 s old fails the reaction limit', () => {
-      const eager = clean.strokes.map(p => ({ ...p, sight: p.sight + 8 }));
+      // Each stroke decided from a sight 0.333 s old.
+      const eager = clean.strokes.map(p => ({ ...p, sight: p.decided - 80 }));
       expect(limits(eager).some(l => /after what it saw/.test(l))).toBe(true);
       expect(playedProblems(eager).some(l => /under 0\.35 s/.test(l))).toBe(true);
     });
