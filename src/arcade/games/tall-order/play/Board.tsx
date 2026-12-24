@@ -110,6 +110,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   // While a finger steers, a touch that starts on a control still works it: the board lets that control have the touch.
   const letGo = (e: GestureResponderEvent) => touchesOf(e).some(onControl);
   const finish = () => dispatch({ type: 'finish' });
+  // The surface never claims a touch that started on a control.
+  const claim = (e: GestureResponderEvent) => !touchesOf(e).some(onControl);
 
   const cam = cameraBottom(s.camera, s.height, s.tick), px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
   const fruit = frame.fruit, need = s.card.need, sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
@@ -119,11 +121,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const below = s.height - s.tower.length, shownTower = s.tower.map((kind, k) => ({ kind, i: below + k, y: (below + k + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 + (below + k === s.height - 1 ? bounce : 0) })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
   const ended = s.phase !== 'play';
   return (
-    <View testID="order-board" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}
-      onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true}
-      onResponderGrant={grant} onResponderStart={e => feed('down', e)} onResponderMove={e => feed('move', e)}
-      onResponderRelease={e => feed('up', e)} onResponderEnd={e => feed('up', e)} onResponderTerminate={lift} onResponderTerminationRequest={letGo}
-      accessible accessibilityLabel={`Tall Order. Catch ${need} ${FRUIT_NAMES[s.card.kind]}. ${s.card.got} caught. Score ${s.score}.`}>
+    <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height }}>
         {/* The sand reaches the screen's edges, below the tray's line. */}
         <View testID="order-sand" style={{ position: 'absolute', left: 0, right: 0, top: sandTop, height: sandDepth, backgroundColor: '#EBD7A3' }}/>
@@ -144,7 +142,14 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         <OrderCard frame={frame} kind={s.card.kind} got={s.card.got} need={need} score={s.score}/>
         {ended ? <View testID="order-picnic" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.3, alignItems: 'center' }}><Text style={{ fontSize: 28, color: '#24414A' }}>Picnic time!</Text></View> : null}
       </View>
-      {frame.finish && !ended ? <View testID="order-finish" accessible accessibilityRole="button" accessibilityLabel="Finish" onStartShouldSetResponder={() => true} onResponderRelease={finish}
+      {/* The steering surface lies under the controls, never around them: a touch that starts on Finish is Finish's
+          alone, so a wiggle while it is pressed never passes the touch to the surface or steers. */}
+      <View testID="order-board" style={{ position: 'absolute', left: 0, top: 0, width, height }}
+        onStartShouldSetResponder={claim} onMoveShouldSetResponder={claim}
+        onResponderGrant={grant} onResponderStart={e => feed('down', e)} onResponderMove={e => feed('move', e)}
+        onResponderRelease={e => feed('up', e)} onResponderEnd={e => feed('up', e)} onResponderTerminate={lift} onResponderTerminationRequest={letGo}
+        accessible accessibilityLabel={`Tall Order. Catch ${need} ${FRUIT_NAMES[s.card.kind]}. ${s.card.got} caught. Score ${s.score}.`}/>
+      {frame.finish && !ended ? <View testID="order-finish" accessible accessibilityRole="button" accessibilityLabel="Finish" onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false} onResponderRelease={finish}
         style={{ position: 'absolute', left: frame.finish.x0, top: frame.finish.y0, width: frame.finish.x1 - frame.finish.x0, height: frame.finish.y1 - frame.finish.y0, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 2, borderColor: '#E8D8BE', backgroundColor: '#FFF8E4' }}>
         <Text maxFontSizeMultiplier={frame.finishText} style={{ fontSize: 15, color: '#24414A' }}>Finish</Text></View> : null}
     </View>

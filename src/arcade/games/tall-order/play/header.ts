@@ -21,12 +21,12 @@ const USUAL = { nameSize: 17, nameLine: 1.364, lineSize: 12, lineHeight: 16, pad
 export const HEADER_TEXT_MAX = 2;
 /** The game's name and its longest round line, as ArcadeScreen writes them (Tall Order has no dares). */
 const NAME = 'Tall Order', LONGEST_LINE = 'Fruit Stand · Level\u00a08';
-/** Where a caller gives no bottom safe area, the tallest a home indicator takes (34 pt), so the header gives way no later than it needs to. */
+/** The screen gives the header no bottom safe area, so the tallest a home indicator takes (34 pt) stands in: the header gives way no later than it needs to. */
 export const BOTTOM_INSET_MAX = 34;
 
 export type OrderHeaderMode = 'controls' | 'overlay';
-/** What Tall Order reads of the window: its size, the text size (1 when left out) and the safe areas (0 when left out). */
-export type OrderHeaderView = { width: number; height: number; fontScale?: number; topInset?: number; bottomInset?: number; sideInsets?: number };
+/** What Tall Order reads of the window: its size, the text size (1 when left out), the top safe area and both side safe areas together (0 when left out). */
+export type OrderHeaderView = { width: number; height: number; fontScale?: number; topInset?: number; sideInsets?: number };
 
 const finite = (v: number | undefined, fallback: number) => (v !== undefined && Number.isFinite(v) ? Math.max(0, v) : fallback);
 

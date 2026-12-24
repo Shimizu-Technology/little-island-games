@@ -15,7 +15,7 @@ const ENVELOPE = 0.52, EDGE = 0.06, FILL_MAX = 0.75, FILL_FLOOR = 0.7, FILL_FLOO
 /** The largest text size iOS offers (AX5), and the text size the card's numbers and the header stop growing at. */
 const LARGEST = 3.12, TEXT_SIZES = [1, 1.3, 2, LARGEST];
 
-type View = { label: string; w: number; h: number; top: number; bottom: number; left?: number; right?: number; family?: true };
+type View = { label: string; w: number; h: number; top: number; bottom: number; left?: number; right?: number; family?: true; sides?: true; small?: true };
 /** The views L251 names, and the web build's two windows. The family's devices are an iPhone 15 and an iPad mini. */
 const VIEWS: readonly View[] = [
   { label: '320 × 800 web view', w: 320, h: 800, top: 0, bottom: 0 },
@@ -28,20 +28,35 @@ const VIEWS: readonly View[] = [
   { label: 'iPad mini sideways', w: 1133, h: 744, top: 24, bottom: 20, family: true },
   { label: 'web 390', w: 390, h: 844, top: 0, bottom: 0 },
   { label: 'web 1280', w: 1280, h: 800, top: 0, bottom: 0 },
+  // Side safe areas, even and uneven: everything stays between them.
+  { label: 'iPhone 15 upright, 44 pt left inset', w: 393, h: 852, top: 59, bottom: 34, left: 44, right: 0, sides: true },
+  { label: '320 × 800, 44 pt left inset', w: 320, h: 800, top: 0, bottom: 0, left: 44, right: 0, sides: true },
+  { label: '320 × 800, 59 pt both sides', w: 320, h: 800, top: 0, bottom: 0, left: 59, right: 59, sides: true },
+  { label: 'narrow iPad window, 24 pt left inset', w: 375, h: 1133, top: 24, bottom: 20, left: 24, right: 0, sides: true },
+  { label: 'narrowest iPad window, 20 pt both sides', w: 320, h: 1133, top: 24, bottom: 20, left: 20, right: 20, sides: true },
+  { label: 'iPad mini sideways, 59 pt left inset', w: 1133, h: 744, top: 24, bottom: 20, left: 59, right: 0, sides: true },
+  { label: 'phone sideways (no hold), 59 pt both sides', w: 852, h: 393, top: 0, bottom: 21, left: 59, right: 59, sides: true },
+  // Small near-square web windows (the minimum-size rule).
+  { label: 'web 400 × 390', w: 400, h: 390, top: 0, bottom: 0, small: true },
+  { label: 'web 350 × 340', w: 350, h: 340, top: 0, bottom: 0, small: true },
+  { label: 'web 320 × 310', w: 320, h: 310, top: 0, bottom: 0, small: true },
+  { label: 'web 300 × 300', w: 300, h: 300, top: 0, bottom: 0, small: true },
 ];
 
 const frameOf = (v: View, s: number, freePlay: boolean) => orderFraming(v.w, v.h, { top: v.top, bottom: v.bottom, left: v.left ?? 0, right: v.right ?? 0 }, s, freePlay);
 const EVERY = VIEWS.flatMap(v => TEXT_SIZES.flatMap(s => [false, true].map(freePlay => ({ v, s, freePlay, f: frameOf(v, s, freePlay), tag: `${v.label} at ${s}x, ${freePlay ? 'Free Play' : 'a level'}` }))));
 const wide = (b: Box) => b.x1 - b.x0, tall = (b: Box) => b.y1 - b.y0;
-/** Whether the playfield was scaled down to keep the envelope whole on a view too narrow for it. */
-const narrow = (f: OrderFraming) => Math.abs(ENVELOPE * f.H - f.width) < 1e-6;
+/** Whether the playfield was scaled down to keep the envelope whole on a view too narrow for it, between its side safe areas. */
+const narrow = (f: OrderFraming) => Math.abs(ENVELOPE * f.H - (f.width - f.insets.left - f.insets.right)) < 1e-6;
+/** The minimum-size rule: the spec's fills are promised on views at least 500 pt tall; a smaller window still gets at least half its height. */
+const SMALL_VIEW = 500, SMALL_FILL = 0.5, BUTTON_PT = 44;
 
 describe('the view seam on every view', () => {
   it('the 0.52 H play envelope fits whole, below the top safe inset', () => {
     for (const { f, v, tag } of EVERY) {
       expect(wide(f.envelope) / f.H, tag).toBeCloseTo(ENVELOPE, 9);
-      expect(f.envelope.x0, tag).toBeGreaterThanOrEqual(-1e-9);
-      expect(f.envelope.x1, tag).toBeLessThanOrEqual(v.w + 1e-9);
+      expect(f.envelope.x0, tag).toBeGreaterThanOrEqual((v.left ?? 0) - 1e-9);
+      expect(f.envelope.x1, tag).toBeLessThanOrEqual(v.w - (v.right ?? 0) + 1e-9);
       expect(f.envelope.y0, tag).toBeGreaterThanOrEqual(v.top);
       expect(tall(f.envelope), tag).toBeCloseTo(f.H, 9);
     }
@@ -59,7 +74,17 @@ describe('the view seam on every view', () => {
         expect(gap, tag).toBeGreaterThanOrEqual(KEEP - 1e-9);
       }
       for (const [a, b] of [[f.card, f.back], [f.card, f.pause], ...(f.finish ? [[f.card, f.finish], [f.finish, f.pause], [f.finish, f.back]] : [])]) expect(overlaps(a, b), tag).toBe(false);
+      // Back, Pause and Finish are each at least 44 pt each way, and every one of them and the card stays between the side safe areas.
+      for (const c of controls(f)) {
+        expect(wide(c), tag).toBeGreaterThanOrEqual(BUTTON_PT);
+        expect(tall(c), tag).toBeGreaterThanOrEqual(BUTTON_PT);
+      }
+      for (const b of [...controls(f), f.card]) {
+        expect(b.x0, tag).toBeGreaterThanOrEqual(f.insets.left - 1e-9);
+        expect(b.x1, tag).toBeLessThanOrEqual(f.width - f.insets.right + 1e-9);
+      }
     }
+    // Planted fault: Finish drawn 20 pt tall fails the 44 pt check on every Free Play row.
     // Planted fault: a card pinned 66 pt tall at the top of a 75% playfield on the iPhone 15 at 2x (81 pt): it meets the envelope.
   });
 
@@ -85,14 +110,17 @@ describe('the view seam on every view', () => {
   });
 
   it('fills 70–75% of an upright screen (66% at the largest text), at least 80% of a landscape iPad; a view too narrow scales down and keeps the envelope whole', () => {
-    for (const { f, s, tag } of EVERY) {
+    for (const { f, s, v, tag } of EVERY) {
       if (f.landscape) { expect(f.fill, tag).toBeGreaterThanOrEqual(LANDSCAPE_FILL); continue; }
       expect(f.fill, tag).toBeLessThanOrEqual(FILL_MAX + 1e-12);
       if (narrow(f)) continue;
+      if (f.height < SMALL_VIEW) { expect(f.fill, tag).toBeGreaterThanOrEqual(SMALL_FILL - 1e-9); continue; }
+      // No real upright screen has side safe areas; on those made-up rows the card may drop under the bar, and the fill keeps 66%.
+      if (v.sides) { expect(f.fill, tag).toBeGreaterThanOrEqual(FILL_FLOOR_LARGEST); continue; }
       expect(f.fill, tag).toBeGreaterThanOrEqual(s >= 2 ? FILL_FLOOR_LARGEST : FILL_FLOOR);
     }
     // The narrow iPad windows and nothing else are too narrow for the envelope: it spans their whole width.
-    expect([...new Set(EVERY.filter(e => narrow(e.f)).map(e => e.v.label))]).toEqual(['narrow iPad window', 'narrowest iPad window']);
+    expect([...new Set(EVERY.filter(e => narrow(e.f)).map(e => e.v.label))]).toEqual(['narrow iPad window', 'narrowest iPad window', '320 × 800, 44 pt left inset', '320 × 800, 59 pt both sides', 'narrow iPad window, 24 pt left inset', 'narrowest iPad window, 20 pt both sides']);
     // Planted fault: a 0.75 fill on every view puts the narrow iPad window's envelope 0.52 × 850 = 442 pt across a 375 pt window.
   });
 
@@ -239,3 +267,36 @@ describe('fruit come into view through the playfield\'s top edge', () => {
     // Planted fault: drawing each fruit whole once its bottom enters the playfield fails the first expectation mid-ease.
   });
 });
+
+describe('side safe areas and small windows', () => {
+  it('the envelope is centred on the band between the side safe areas, and the card under the bar is kept inside it', () => {
+    const phone = orderFraming(393, 852, { top: 59, bottom: 34, left: 44, right: 0 }, 1, false);
+    expect(phone.middle).toBeCloseTo(44 + (393 - 44) / 2, 9);
+    expect(phone.envelope.x0).toBeGreaterThanOrEqual(44);
+    const free = orderFraming(320, 800, { left: 44, right: 0 }, 1, true);
+    expect(free.cardUnderBar).toBe(true);
+    expect(free.card.x0).toBeGreaterThanOrEqual(44 + 14);
+    expect(free.envelope.x0).toBeCloseTo(44, 9);
+    expect(free.envelope.x1).toBeCloseTo(320, 9);
+    // With 59 pt each side, Finish no longer fits the bar beside Back: it goes under the bar, and the card under it.
+    const tight = orderFraming(320, 800, { left: 59, right: 59 }, 1, true);
+    expect(overlaps(tight.finish!, tight.back)).toBe(false);
+    expect(tight.finish!.y0).toBe(48 + KEEP);
+    expect(tight.card.y0).toBeCloseTo(tight.finish!.y1 + KEEP, 9);
+    // Planted fault: centring on the whole width (width / 2) puts the iPhone's envelope 13.6 pt under its left safe area.
+  });
+
+  it('a small near-square window takes whichever layout leaves the larger playfield, at least half its height', () => {
+    for (const [w, h] of [[400, 390], [350, 340], [320, 310], [300, 300]]) for (const s of TEXT_SIZES) for (const freePlay of [false, true]) {
+      const f = orderFraming(w, h, {}, s, freePlay), tag = `${w} × ${h} at ${s}x${freePlay ? ', Free Play' : ''}`;
+      expect(f.fill, tag).toBeGreaterThanOrEqual(SMALL_FILL - 1e-9);
+    }
+    // Where its beaches are too narrow for Free Play's card, the card goes above the playfield.
+    for (const [w, h] of [[350, 340], [320, 310], [300, 300]]) expect(orderFraming(w, h, {}, 1, true).landscape, `${w} × ${h}`).toBe(false);
+    // Wide views still put the card beside the envelope.
+    expect(orderFraming(1133, 744, { top: 24, bottom: 20 }, 1, true).landscape).toBe(true);
+    expect(orderFraming(1280, 800, {}, 1, true).landscape).toBe(true);
+    // Planted fault: the side layout on every view wider than tall leaves 320 × 310 Free Play a 1 pt playfield.
+  });
+});
+

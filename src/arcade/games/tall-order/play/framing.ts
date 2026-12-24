@@ -57,6 +57,7 @@ export type OrderFraming = {
   readonly height: number;
   readonly insets: Insets;
   readonly mode: OrderHeaderMode;
+  /** The card and Finish stand beside the envelope (a wide view), not above the playfield. */
   readonly landscape: boolean;
   /** Points in one playfield height, and that height over the screen's. */
   readonly H: number;
@@ -106,65 +107,87 @@ function cardFitsUnder(width: number, height: number, bottom: number, fontScale:
  */
 export const orderRoundHeaderMode = (view: OrderHeaderView): OrderHeaderMode => {
   const s = Math.max(view.fontScale ?? 1, 1);
-  return orderHeaderMode(view, band => cardFitsUnder(view.width, view.height, BOTTOM_INSET_MAX, s, band));
+  return orderHeaderMode(view, band => cardFitsUnder(Math.max(1, view.width - Math.max(0, view.sideInsets ?? 0)), view.height, BOTTOM_INSET_MAX, s, band));
 };
 
 /**
  * The view for a screen `width` by `height` with safe areas `insets`, at text size `fontScale`, for a level or Free Play.
- * `overlayTop` is the usual header's measured bottom where the screen gives it ("overlay"); without it the header's own
- * estimate stands in.
+ *
+ * `overlayTop` is where the screen's header ends, as the screen passes it to the board: the top inset plus the 48 pt
+ * bar for "controls", the usual header's measured bottom for "overlay". Where it is given, the board follows the
+ * header the screen actually drew, never deciding again from its own size; without it, the header is chosen here by the
+ * same rule as the play entry's, and the usual header's height is estimated.
+ *
+ * Everything that matters stays inside the side safe areas: the envelope is centred on the safe band between them and
+ * never wider than it, and the card, Finish, Back and Pause keep inside it too.
+ *
+ * A view wider than tall puts the card and Finish beside the envelope where that leaves the larger playfield (a
+ * landscape iPad, a wide web window). A small near-square window, whose beaches are too narrow for the card, keeps the
+ * upright layout instead, with the card above the playfield, so the playfield never collapses (`side` says which).
  */
 export function orderFraming(width: number, height: number, insetsIn: Partial<Insets>, fontScale: number, freePlay: boolean, overlayTop?: number): OrderFraming {
   const insets: Insets = { top: finite(insetsIn.top), bottom: finite(insetsIn.bottom), left: finite(insetsIn.left), right: finite(insetsIn.right) };
   const { top, bottom, left, right } = insets;
   const s = Math.max(Number.isFinite(fontScale) ? fontScale : 1, 1);
-  const landscape = width > height;
-  const mode = orderRoundHeaderMode({ width, height, fontScale: s, topInset: top });
+  const given = overlayTop !== undefined && Number.isFinite(overlayTop) && overlayTop > 0;
+  const mode: OrderHeaderMode = given
+    ? (overlayTop as number) > top + CONTROLS_BAR + 0.5 ? 'overlay' : 'controls'
+    : orderRoundHeaderMode({ width, height, fontScale: s, topInset: top, sideInsets: left + right });
   const cardText = Math.min(s, CARD.textMax), finishText = Math.min(s, FINISH_TEXT_MAX);
   const cardH = cardHeight(cardText), least = cardLeast(freePlay ? 2 : 1);
-  const bandBottom = mode === 'overlay' ? (overlayTop !== undefined && Number.isFinite(overlayTop) && overlayTop > 0 ? overlayTop : usualHeaderHeight(width, s, top)) : top + CONTROLS_BAR;
+  const bandBottom = mode === 'overlay' ? (given ? (overlayTop as number) : usualHeaderHeight(width, s, top, left + right)) : top + CONTROLS_BAR;
   // Back and Pause stand centred in the controls bar, or in the usual header's row (8 pt inside it, top and bottom).
   const buttonTop = mode === 'overlay' ? (top + bandBottom) / 2 - BUTTON / 2 : top + (CONTROLS_BAR - BUTTON) / 2;
   const back = box(left + SIDE, buttonTop, left + SIDE + BUTTON, buttonTop + BUTTON);
   const pause = box(width - right - SIDE - BUTTON, buttonTop, width - right - SIDE, buttonTop + BUTTON);
   const band = box(0, 0, width, bandBottom);
   const fw = finishSize(finishText);
+  // The safe band between the side safe areas, and its middle: the envelope's middle.
+  const safe = Math.max(1, width - left - right), middle = left + safe / 2;
+  const lo = left + SIDE, hi = width - right - SIDE;
+  /** A box `w` wide, centred on the middle as far as the range [r0, r1] allows. */
+  const centred = (w: number, r0: number, r1: number) => Math.max(r0, Math.min(middle - w / 2, r1 - w));
 
-  let finish: Box | null = null, card: Box, cardUnderBar = false, H: number;
-  if (landscape) {
-    // Beside the envelope: the card on the left beach and Finish on the right, both under the corners' buttons.
-    const below = top + CONTROLS_BAR + KEEP;
-    if (freePlay) finish = box(width - right - SIDE - fw.w, below, width - right - SIDE, below + fw.h);
-    const leftRoom = width / 2 - (left + SIDE + least + KEEP), rightRoom = (finish ? finish.x0 : pause.x0) - KEEP - width / 2;
-    H = Math.min((height - bottom - top - LANDSCAPE_TOP) / (1 + EDGE_CLEAR), leftRoom / (ENVELOPE_WIDTH / 2), rightRoom / (ENVELOPE_WIDTH / 2), width / ENVELOPE_WIDTH);
-    H = Math.max(1, H);
-    const x0 = left + SIDE, x1 = Math.max(x0 + least, Math.min(x0 + CARD.widest, width / 2 - (ENVELOPE_WIDTH / 2) * H - KEEP));
-    card = box(x0, below, x1, below + cardH);
-  } else {
+  type Layout = { finish: Box | null; card: Box; cardUnderBar: boolean; H: number };
+  const beside = (): Layout => {
+    // The card on the left beach and Finish on the right, both under the header.
+    const below = bandBottom + KEEP;
+    const finish = freePlay ? box(hi - fw.w, below, hi, below + fw.h) : null;
+    const leftRoom = middle - (lo + least + KEEP), rightRoom = (finish ? finish.x0 : pause.x0) - KEEP - middle;
+    const H = Math.max(1, Math.min((height - bottom - top - LANDSCAPE_TOP) / (1 + EDGE_CLEAR), leftRoom / (ENVELOPE_WIDTH / 2), rightRoom / (ENVELOPE_WIDTH / 2), safe / ENVELOPE_WIDTH));
+    const x1 = Math.max(lo + least, Math.min(lo + CARD.widest, middle - (ENVELOPE_WIDTH / 2) * H - KEEP));
+    return { finish, card: box(lo, below, x1, below + cardH), cardUnderBar: false, H };
+  };
+  const above = (): Layout => {
+    let finish: Box | null = null, card: Box, cardUnderBar = false;
     if (mode === 'controls') {
-      if (freePlay) finish = box(pause.x0 - GAP - fw.w, top + (CONTROLS_BAR - fw.h) / 2, pause.x0 - GAP, top + (CONTROLS_BAR + fw.h) / 2);
-      const m0 = back.x1 + GAP, m1 = (finish ? finish.x0 : pause.x0) - GAP;
+      // Finish sits in the bar, 8 pt from Pause, unless the bar is too narrow for it beside Back: then under the bar.
+      const inBar = pause.x0 - GAP - fw.w >= back.x1 + GAP;
+      if (freePlay) finish = inBar ? box(pause.x0 - GAP - fw.w, top + (CONTROLS_BAR - fw.h) / 2, pause.x0 - GAP, top + (CONTROLS_BAR + fw.h) / 2) : box(hi - fw.w, top + CONTROLS_BAR + KEEP, hi, top + CONTROLS_BAR + KEEP + fw.h);
+      const m0 = back.x1 + GAP, m1 = (finish && inBar ? finish.x0 : pause.x0) - GAP;
       if (m1 - m0 >= least) {
-        const w = Math.min(CARD.widest, m1 - m0), x0 = Math.max(m0, Math.min(width / 2 - w / 2, m1 - w));
+        const w = Math.min(CARD.widest, m1 - m0), x0 = centred(w, m0, m1);
         card = box(x0, top + 4, x0 + w, top + 4 + cardH);
       } else {
         cardUnderBar = true;
-        const w = Math.max(least, Math.min(CARD.widest, width - left - right - 2 * SIDE)), y0 = top + CONTROLS_BAR + KEEP;
-        card = box(width / 2 - w / 2, y0, width / 2 + w / 2, y0 + cardH);
+        const w = Math.max(least, Math.min(CARD.widest, hi - lo)), y0 = (finish && !inBar ? finish.y1 : top + CONTROLS_BAR) + KEEP, x0 = centred(w, lo, hi);
+        card = box(x0, y0, x0 + w, y0 + cardH);
       }
     } else {
       const y0 = bandBottom + KEEP;
-      if (freePlay) finish = box(width - right - SIDE - fw.w, y0, width - right - SIDE, y0 + fw.h);
-      const r0 = left + SIDE, r1 = finish ? finish.x0 - KEEP : width - right - SIDE;
-      const w = Math.max(least, Math.min(CARD.widest, r1 - r0)), x0 = Math.max(r0, Math.min(width / 2 - w / 2, r1 - w));
+      if (freePlay) finish = box(hi - fw.w, y0, hi, y0 + fw.h);
+      const r1 = finish ? finish.x0 - KEEP : hi, w = Math.max(least, Math.min(CARD.widest, r1 - lo)), x0 = centred(w, lo, r1);
       card = box(x0, y0, x0 + w, y0 + cardH);
     }
     // The playfield starts below everything above it, and fills at most 75% of the height.
     const need = Math.max(band.y1, card.y1, finish ? finish.y1 : 0) + KEEP;
-    H = Math.max(1, Math.min(FILL_MAX * height, (height - bottom - need) / (1 + EDGE_CLEAR), width / ENVELOPE_WIDTH));
-  }
+    return { finish, card, cardUnderBar, H: Math.max(1, Math.min(FILL_MAX * height, (height - bottom - need) / (1 + EDGE_CLEAR), safe / ENVELOPE_WIDTH)) };
+  };
+  let layout = above(), landscape = false;
+  if (width > height) { const b = beside(); if (b.H >= layout.H) { layout = b; landscape = true; } }
+  const { finish, card, cardUnderBar, H } = layout;
 
-  const middle = width / 2, line = height - bottom - EDGE_CLEAR * H, fieldTop = line - H, half = (ENVELOPE_WIDTH / 2) * H;
+  const line = height - bottom - EDGE_CLEAR * H, fieldTop = line - H, half = (ENVELOPE_WIDTH / 2) * H;
   const faces: { tray: number; side: -1 | 1; box: Box }[] = [];
   for (const tray of [-TRAY_RANGE, TRAY_RANGE]) for (const side of [-1, 1] as const) {
     const a = middle + (tray + side * FACE_CLEARANCE) * H, b = middle + (tray + side * FACE_REACH) * H;

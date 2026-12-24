@@ -9,20 +9,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderLevel } from '../src/arcade/games/tall-order/order/levels';
 import { orderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { sideways, touchInput } from '../src/arcade/games/tall-order/play/touch';
+import { cameraBottom } from '../src/arcade/games/tall-order/order/camera';
+import { play } from './helpers/order-driver';
 
 vi.mock('react-native', () => ({ View: 'View', Text: 'Text', useWindowDimensions: () => ({ width: 390, height: 700, fontScale: 1 }), AppState: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'web' } }));
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
+// A round already under way, for the climbed-camera test: the board starts from it instead of a fresh round.
+const climbed = vi.hoisted(() => ({ state: null as unknown }));
+vi.mock('../src/arcade/games/tall-order/order/engine', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/tall-order/order/engine')>();
+  return { ...actual, createOrder: (...args: Parameters<typeof actual.createOrder>) => (climbed.state as ReturnType<typeof actual.createOrder> | null) ?? actual.createOrder(...args) };
+});
 
 let root: TestRenderer.ReactTestRenderer | undefined;
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('requestAnimationFrame', () => 1); vi.stubGlobal('cancelAnimationFrame', () => {}); });
-afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.unstubAllGlobals(); });
+afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; climbed.state = null; vi.unstubAllGlobals(); });
 
 const W = 390, H = 700, frame = orderFraming(W, H, {}, 1, false);
-type Screen = { w: number; h: number; insets?: { top: number; bottom: number; left: number; right: number } };
+type Screen = { w: number; h: number; insets?: { top: number; bottom: number; left: number; right: number }; overlayTop?: number };
 async function board(level: 'w1-1' | 'endless' = 'w1-1', onResult = vi.fn(), active = true, screen: Screen = { w: W, h: H }) {
   const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
   const at = level === 'endless' ? level : orderLevel(level)!;
-  const element = (on: boolean) => <OrderBoard level={at} seed={3} helper={false} active={on} width={screen.w} height={screen.h} overlayInsets={screen.insets} onResult={onResult}/>;
+  const element = (on: boolean) => <OrderBoard level={at} seed={3} helper={false} active={on} width={screen.w} height={screen.h} overlayInsets={screen.insets} overlayTop={screen.overlayTop} onResult={onResult}/>;
   if (root) await act(async () => { root!.update(element(active)); });
   else await act(async () => { root = TestRenderer.create(element(active)); });
   return root!.root.findByProps({ testID: 'order-board' });
@@ -153,5 +161,61 @@ describe('the stand-in board', () => {
     const card = root!.root.findByProps({ testID: 'order-card' }).props.style;
     expect([card.left, card.top, card.width, card.height]).toEqual([f.card.x0, f.card.y0, f.card.x1 - f.card.x0, 66]);
     expect(root!.root.findByProps({ testID: 'order-tray' }).props.style.top).toBeCloseTo(f.line, 9);
+  });
+
+  it('Finish keeps its own touch: a 1 px wiggle while it is pressed neither cancels it nor steers', async () => {
+    const onResult = vi.fn();
+    const surface = await board('endless', onResult);
+    const free = orderFraming(W, H, {}, 1, true), start = trayLeft(), stage = root!.root.findByProps({ testID: 'order-stage' });
+    const finish = root!.root.findByProps({ testID: 'order-finish' });
+    const at = touch((free.finish!.x0 + free.finish!.x1) / 2, (free.finish!.y0 + free.finish!.y1) / 2, 4), wiggle = touch((free.finish!.x0 + free.finish!.x1) / 2 + 1, (free.finish!.y0 + free.finish!.y1) / 2, 4);
+    // Finish is no child of the steering surface, so a move over it never asks the surface; the surface would refuse it anyway.
+    expect(surface.findAll(n => n.props.testID === 'order-finish')).toHaveLength(0);
+    expect(stage.findAll(n => n.props.testID === 'order-finish')).toHaveLength(1);
+    expect(surface.props.onStartShouldSetResponder(at)).toBe(false);
+    expect(surface.props.onMoveShouldSetResponder(wiggle)).toBe(false);
+    expect(surface.props.onStartShouldSetResponder(touch(pointAt(0), 300, 4))).toBe(true);
+    // Pressed, wiggled 1 px, and asked to give the touch up: Finish keeps it, and its release finishes the round.
+    expect(finish.props.onStartShouldSetResponder(at)).toBe(true);
+    expect(finish.props.onResponderTerminationRequest(wiggle)).toBe(false);
+    await act(async () => { finish.props.onResponderRelease(wiggle); });
+    await act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    expect(trayLeft()).toBe(start);
+    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'stopped' }), false);
+    // Planted faults: Finish drawn inside the steering surface, or Finish giving up its touch on request, each fail here.
+  });
+
+  it('once the camera has climbed, the tray\'s shadow is drawn on the playfield\'s bottom, clear of the home-indicator strip', async () => {
+    const insets = { top: 59, bottom: 34, left: 0, right: 0 }, f = orderFraming(393, 852, insets, 1, false);
+    await board('w1-1', vi.fn(), true, { w: 393, h: 852, insets });
+    expect(root!.root.findAll(n => n.props.testID === 'order-shadow')).toHaveLength(0);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    // A real round played with every fruit caught for 40 s: the tower is tall enough that the camera has climbed.
+    const state = play('w1-1', 3, () => true, { seconds: 40 }).state;
+    expect(state.phase).toBe('play');
+    expect(cameraBottom(state.camera, state.height, state.tick)).toBeGreaterThan(0);
+    climbed.state = state;
+    await board('w1-1', vi.fn(), true, { w: 393, h: 852, insets });
+    const shadow = root!.root.findByProps({ testID: 'order-shadow' }).props.style;
+    expect(shadow.top + shadow.height / 2).toBeCloseTo(f.line, 9);
+    expect(852 - (shadow.top + shadow.height)).toBeGreaterThanOrEqual(34 + 0.06 * f.H - 3 - 1e-9);
+    expect(852 - f.line).toBeGreaterThanOrEqual(34 + 0.06 * f.H - 1e-9);
+    // Planted fault: removing the shadow fails the findByProps above.
+  });
+
+  it('follows the header the screen drew: under a usual header (overlayTop 62) the card stays below it, even on a shorter arena', async () => {
+    // An upright tablet window, 600 × 700: the screen draws the usual header, 62 pt tall. The arena may be shorter (638 pt).
+    for (const h of [700, 638]) {
+      await board('w1-1', vi.fn(), true, { w: 600, h, overlayTop: 62 });
+      const card = root!.root.findByProps({ testID: 'order-card' }).props.style;
+      expect(card.top, `${h}`).toBeGreaterThanOrEqual(62 + 6);
+      expect(orderFraming(600, h, {}, 1, false, 62).mode).toBe('overlay');
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+    // And under the controls bar (overlayTop = top + 48), the board lays out for "controls".
+    expect(orderFraming(393, 852, { top: 59, bottom: 34 }, 1, false, 59 + 48).mode).toBe('controls');
+    // Planted fault: deciding the header again from the arena's own size puts the card at y 4 under a 638 pt arena.
   });
 });
