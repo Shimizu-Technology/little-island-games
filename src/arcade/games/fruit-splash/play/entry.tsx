@@ -9,7 +9,7 @@
  */
 import React from 'react';
 import type { ArcadePlay } from '../../../plays';
-import { splashLevel, splashLevels } from '../splash/levels';
+import { servedSeed, splashLevel, splashLevels } from '../splash/levels';
 import { LazySplashBoard } from './lazy';
 import { SPLASH_CLEARED, SPLASH_HELPER, SPLASH_SPEECH, SPLASH_TEACHING, splashGoal } from './words';
 
@@ -24,7 +24,8 @@ export function splashPlay(): ArcadePlay {
     helperDetail: SPLASH_HELPER,
     // Phase 1 has no learning world.
     learningSkill: () => null,
-    Board: p => <LazySplashBoard level={p.level === 'endless' ? p.level : splashLevel(p.level.id)} seed={p.seed} helper={p.helper} active={p.active}
+    // A level's round plays one of the seeds it serves; Free Play takes any.
+    Board: p => <LazySplashBoard level={p.level === 'endless' ? p.level : splashLevel(p.level.id)} seed={p.level === 'endless' ? p.seed : servedSeed(splashLevel(p.level.id), p.seed)} helper={p.helper} active={p.active}
       onResult={p.onResult} onEnd={p.onEnd} overlayTop={p.overlayTop} width={p.width} height={p.height}/>,
   };
 }
