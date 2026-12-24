@@ -34,7 +34,7 @@ let frames = new Map<number, FrameRequestCallback>(), nextFrame = 0, listeners: 
 let now = 1000;
 const renderer = { render: vi.fn(), localClippingEnabled: false };
 beforeEach(() => {
-  frames = new Map(); listeners = {}; runtime.states = []; runtime.gl = null; renderer.render.mockClear(); now = 1000;
+  frames = new Map(); listeners = {}; runtime.states = []; runtime.gl = null; renderer.render.mockClear(); renderer.localClippingEnabled = false; now = 1000;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   // The result shows after the board's short celebration beat: a timer, run here on the test's own clock.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -106,6 +106,8 @@ describe('the 3D beach on the board', () => {
     await run(0.5);
     expect(runtime.gl).not.toBeNull();
     expect(renderer.render).toHaveBeenCalled();
+    // The fruit's window plane clips only with the renderer's local clipping on (planted fault: left off, fruit climb out).
+    expect(renderer.localClippingEnabled).toBe(true);
     expect(root!.root.findAllByProps({ testID: 'order-card' }).length).toBe(1);
     // None of the stand-in's own drawing is there.
     for (const id of ['order-tray', 'order-sand', 'order-window']) expect(root!.root.findAllByProps({ testID: id }), id).toHaveLength(0);
