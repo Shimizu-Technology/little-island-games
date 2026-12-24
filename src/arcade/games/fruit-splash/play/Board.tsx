@@ -1,10 +1,9 @@
-import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
 import type { WebGLRenderer } from 'three';
 import type { Atmosphere } from '../../../../home/atmosphere';
-import { AudioPreferences } from '../../../../components/Audio';
 import { useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
 import { useActiveIslanderLook } from '../../../../islander/active';
@@ -14,7 +13,7 @@ import type { ArcadeFixedResult } from '../../../plays';
 import type { ArcadeLevel, ArcadeResult } from '../../../types';
 import type { SplashResult } from '../splash/engine';
 import { countScale, splashCues, splashFeel, type Counters } from './cues';
-import { splashHaptics, splashVibrate } from './haptics';
+import { splashVibrate } from './haptics';
 import { splashFrame } from './frame';
 import { SplashHud } from './Hud';
 import { SplashRun, type SplashFixed, type SplashHud as Hud } from './run';
@@ -52,6 +51,9 @@ export type SplashBoardProps = {
    */
   onTone?: (tone: string, haptic?: boolean) => void;
 };
+
+/** The haptics setting's reader, loaded beside the round; one that can't load reads as off. */
+const HapticsSetting = lazy(() => import('./HapticsSetting').catch(() => ({ default: () => null })));
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -129,8 +131,9 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
   }, [active]);
 
   const clock = useRef(0);
-  // The app's haptics setting, from the family's save (the store gives its settings to AudioPreferences).
-  const haptics = splashHaptics(useContext(AudioPreferences)) && !reduced;
+  // The app's haptics setting, from the family's save (HapticsSetting); off until it has loaded.
+  const [setting, setSetting] = useState(false);
+  const haptics = setting && !reduced;
   const cue = useRef({ onTone, active, haptics });
   useLayoutEffect(() => { cue.current = { onTone, active, haptics }; }, [onTone, active, haptics]);
   const felt = useRef<Counters>(run.state);
@@ -166,6 +169,7 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
   return <View style={styles.fill} testID="splash-board">
     {/* The status bar is hidden while a round's board is up, and given back when it goes: the app's own bar is mounted first. */}
     <StatusBar hidden style="dark"/>
+    <Suspense fallback={null}><HapticsSetting onChange={setSetting}/></Suspense>
     <GLStage onFrame={frame} active={active} testID="splash-gl"/>
     <SplashSurface active={active && !hud.over} label={SURFACE_LABEL} {...touch}/>
     {hud.hold === 'tap' && !hud.over ? <View pointerEvents="none" testID="splash-tap" style={notice}>

@@ -11,8 +11,9 @@
  *   vibrates under Reduce Motion (#553), on the web, or while the round is not in front.
  *
  * Planted faults (each fails a test here): the wrong kind (`'select'` for `'tap'` in `splashFeel`); a double vibration
- * (the board's cue sent with `haptic` true as well as its own tap); a tap on a puffer fish; the board vibrating under
- * Reduce Motion; the board ignoring the effects switch.
+ * (the board's cue sent with `haptic` true as well as its own tap); a tap on a puffer fish; a tap on a miss; the board
+ * ignoring the effects switch; the board vibrating under Reduce Motion (its gate dropped and feel() told no Reduce
+ * Motion: either guard alone still holds).
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -85,6 +86,8 @@ const withPuffer = (s: State, x: number, y: number): State => {
 /** Every moment, each on its own frame of the real board: the vibrations each gave, in the haptics engine's words. */
 async function play(settings: Settings, active = true) {
   await act(async () => { tree = create(<Round settings={settings} active={active}/>); });
+  // The board's haptics setting loads beside the round.
+  await act(async () => { await vi.dynamicImportSettled(); });
   const frame = () => act(() => { mock.gl!.onFrame(renderer, 1, 1, 1 / 60); });
   const run = held.run as { state: State };
   frame();
