@@ -23,7 +23,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { orderLevels, type OrderLevel } from '../src/arcade/games/tall-order/order/levels';
-import { candidateSeed, proveSeed, SERVED_SEEDS, seedBest, starTargets, type BotRun } from '../src/arcade/games/tall-order/order/prove';
+import { candidateSeed, proveSeed, SECOND_TENTHS, SERVED_SEEDS, seedBest, starTargets, THIRD_TENTHS, type BotRun } from '../src/arcade/games/tall-order/order/prove';
 import { provedLevels, provedSeeds, type ProvedLevel, type ProvedSeed } from '../src/arcade/games/tall-order/order/proved';
 import { allCaught, missPatterns, proveMiss, type MissKind } from './helpers/order-misses';
 
@@ -140,7 +140,7 @@ describe.skipIf(WRITE)('the stored proofs', () => {
   it('each level has one pair of targets in points: ⌊0.5⌋ and ⌊0.7⌋ of the lowest of the bot\'s best scores across its seeds', () => {
     for (const level of orderLevels) {
       const bests = provedSeeds()[level.id].map(r => Math.min(r.off, r.on)), lowest = Math.min(...bests);
-      expect(level.targets, level.id).toEqual([Math.floor(ISSUE.second * lowest), Math.floor(ISSUE.third * lowest)]);
+      expect(level.targets, level.id).toEqual([Math.floor((ISSUE.second * 10 * lowest) / 10), Math.floor((ISSUE.third * 10 * lowest) / 10)]);
       // Rounded down, a target is never above its share of any seed's best.
       for (const best of bests) { expect(level.targets[0], level.id).toBeLessThanOrEqual(ISSUE.second * best); expect(level.targets[1], level.id).toBeLessThanOrEqual(ISSUE.third * best); }
       expect(level.goals, level.id).toEqual(['Finish the round', `Reach ${level.targets[0]} points`, `Reach ${level.targets[1]} points`]);
@@ -150,10 +150,14 @@ describe.skipIf(WRITE)('the stored proofs', () => {
   });
 
   it('the rule is the lowest best, not the mean or the highest', () => {
+    expect([SECOND_TENTHS / 10, THIRD_TENTHS / 10]).toEqual([ISSUE.second, ISSUE.third]);
     // A level whose seeds the bot scores 100, 90 and 120 on: half and seven tenths of 90, rounded down.
     expect(starTargets([100, 90, 120])).toEqual([45, 63]);
     // Rounded down, never up: 0.7 × 91 = 63.7.
     expect(starTargets([91, 95])).toEqual([45, 63]);
+    // Exactly, where floating point would fall a hair short: 0.7 × 110 and 0.5 × 7.
+    expect(starTargets([110])).toEqual([55, 77]);
+    expect(starTargets([7])).toEqual([3, 4]);
     // Planted fault: targets from the mean (103.3) give [51, 72], and the line above fails.
   });
 

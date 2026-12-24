@@ -14,17 +14,18 @@ import { FRUIT_SIZE, HELPER_TRAY_WIDTH, TICKS_PER_SECOND, TRAY_WIDTH } from './t
 
 /** Seeds each World 1 level serves. */
 export const SERVED_SEEDS = 8;
-/** The 2nd star asks about half of the lowest best score, the 3rd about seven tenths. */
-export const SECOND_SHARE = 0.5;
-export const THIRD_SHARE = 0.7;
+/** The 2nd star asks about half of the lowest best score, the 3rd about seven tenths, in tenths. */
+export const SECOND_TENTHS = 5;
+export const THIRD_TENTHS = 7;
 
 /**
  * A level's targets from the bot's best score on each of its seeds: the shares of the lowest, rounded down, so a target
- * is never more than its share of any seed's best.
+ * is never more than its share of any seed's best. Worked in whole numbers (7 × 90 ÷ 10 is exactly 63, where 0.7 × 90
+ * is a hair under it).
  */
 export function starTargets(bests: readonly number[]): readonly [number, number] {
   const lowest = Math.min(...bests);
-  return [Math.floor(SECOND_SHARE * lowest), Math.floor(THIRD_SHARE * lowest)];
+  return [Math.floor((SECOND_TENTHS * lowest) / 10), Math.floor((THIRD_TENTHS * lowest) / 10)];
 }
 
 /** The `i`th seed a level may serve, before proving: a fixed number for each level and place. */
