@@ -5,7 +5,7 @@
  * stale resuming tap, step-splitting, and validation of every state a real round reaches.
  */
 import { describe, expect, it } from 'vitest';
-import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
+import { objectAt, tossFlown } from '../src/arcade/games/fruit-splash/splash/arc';
 import { createSplash, splashEngine, splashReduce, splashResult, validSplash, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel, splashLevels } from '../src/arcade/games/fruit-splash/splash/levels';
 import { roundPlan } from '../src/arcade/games/fruit-splash/splash/tosses';
@@ -54,7 +54,7 @@ describe('fruit fly in plain arcs inside the band', () => {
     // The same plan the engine tosses from, without playing each round through.
     let checked = 0, worst = 0;
     for (let seed = 0; seed < 600; seed++) {
-      for (const [i, toss] of roundPlan(splashLevel('w1-1'), seed).entries()) for (const o of toss.objects) {
+      for (const [i, toss] of roundPlan(splashLevel('w1-1'), seed).entries()) for (const o of tossFlown(toss.objects, false, i)) {
         for (let t = o.launch; t <= o.land; t++) worst = Math.max(worst, Math.abs(objectAt(o, t).x) + o.r);
         if (Math.abs(objectAt(o, o.land).x) + o.r > BAND_HALF) throw new Error(`seed ${seed} toss ${i + 1} leaves the band at land`);
         checked++;

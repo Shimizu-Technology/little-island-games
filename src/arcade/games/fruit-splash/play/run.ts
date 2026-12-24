@@ -6,8 +6,11 @@
  * - Touches queue in arrival order and are applied at the start of the next drawn frame, before time moves.
  * - A move or lift whose id never touched down on the surface while it was active is dropped, whatever the engine is
  *   doing, so a drag that began on a control can never slice.
- * - Pause (the board going inactive) lets go of the queue and sends the engine's own pause, which lifts every finger.
- *   Coming back waits for a tap, then the 3, 2, 1 count.
+ * - Pause (the board going inactive: the Pause sheet, leaving the app, an iPad's four- or five-finger app switch) lets
+ *   go of the queue and sends the engine's own pause, which lifts every finger. Coming back waits for a tap, then the
+ *   3, 2, 1 count. Any change of size (an iPad turned between upright and sideways) freezes it the same way (`hold`).
+ * - A 180° flip that keeps the size (a phone from one sideways way to the other, an upright iPad turned over) never
+ *   freezes: every touch ends as if lifted, and play goes on (`flip`).
  */
 import { createSplash, splashReduce, splashResult, splashStep, type SplashInput, type SplashResult, type SplashState } from '../splash/engine';
 import { splashLevel } from '../splash/levels';
@@ -80,6 +83,15 @@ export class SplashRun {
     this.release();
     this.apply({ type: 'pause' });
     this.apply({ type: 'resume' });
+  }
+  /**
+   * The screen turned 180° and kept its size: every finger ends as if lifted, their chains close as a lift closes
+   * them, and their ids stay dead until they touch down again. Time keeps running; nothing waits for a tap.
+   */
+  flip() {
+    if (this.state.phase !== 'play') return;
+    this.release();
+    this.apply({ type: 'releaseAll' });
   }
   touchDown(id: number, x: number, y: number) {
     if (!this.active) return;
