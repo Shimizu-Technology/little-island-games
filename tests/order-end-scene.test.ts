@@ -125,8 +125,9 @@ describe('the end view on the 3D beach', () => {
 describe('Rio', () => {
   it('is never drawn in play, frame by frame through a real round, so Rio is never in the play envelope', () => {
     const world = new StandWorld(defaultLook), f = framingOf(viewNamed('iPhone 15 upright'));
-    const run = play('w1-1', 3);
-    for (const s of run.states.filter((_, i) => i % 20 === 0)) {
+    const run = play('w1-1', 3, undefined, { keep: 20 });
+    expect(run.states.length).toBeGreaterThan(200);
+    for (const s of run.states) {
       world.update({ state: s, framing: f, reducedMotion: false, dt: 1 / 60 });
       expect(world.rio.visible).toBe(false);
       expect(world.picnic.visible).toBe(false);
