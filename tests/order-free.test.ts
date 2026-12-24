@@ -225,9 +225,9 @@ describe('unneeded fruit', () => {
     // Helper on throughout: every fruit is needed, the same fruit count a drop at a time.
     for (const s of SEEDS) expect(onRun(s).drops.filter(d => d.tag === 'unneeded'), `${s}`).toEqual([]);
     // The board's "−2" shows only for a bounce that cost points, for 0.8 s.
-    expect(bounceShown({ at: 100, x: 0, cost: ISSUE.cost }, 100 + sec(0.8) - 1)).toBe(true);
-    expect(bounceShown({ at: 100, x: 0, cost: ISSUE.cost }, 100 + sec(0.8))).toBe(false);
-    expect(bounceShown({ at: 100, x: 0, cost: 0 }, 101)).toBe(false);
+    expect(bounceShown({ at: 100, x: 0, kind: 'mango', on: 4, cost: ISSUE.cost }, 100 + sec(0.8) - 1)).toBe(true);
+    expect(bounceShown({ at: 100, x: 0, kind: 'mango', on: 4, cost: ISSUE.cost }, 100 + sec(0.8))).toBe(false);
+    expect(bounceShown({ at: 100, x: 0, kind: 'mango', on: 4, cost: 0 }, 101)).toBe(false);
     // Planted faults: charging the bounce whatever Helper says fails the 0 above; a "−2" for a free bounce fails the last line.
   });
 });

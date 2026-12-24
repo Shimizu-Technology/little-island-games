@@ -87,7 +87,7 @@ export type OrderState = {
   /** How many fruit the tower stands: every fruit caught. */
   height: number;
   /** The top MOST_TOWER fruit of the tower, bottom first, by kind; below them the tower is only its height. */
-  tower: FruitKind[];
+  tower: readonly FruitKind[];
   /** The top KEPT_PIECES fruit as bending pieces, and the top fruit's settle (tower.ts). */
   bend: TowerBend;
   /** The camera's ease up after a catch (camera.ts). */
@@ -99,7 +99,7 @@ export type OrderState = {
   orders: number;
   score: number;
   /** Each dropped fruit's outcome once judged, by drop number: 1 caught, 0 missed. World 1's plan reads it; Free Play keeps none. */
-  outcomes: (0 | 1)[];
+  outcomes: readonly (0 | 1)[];
   /** The round's own drops so far and the tick of the last one (-1 before the first). */
   drops: number;
   last: number;
@@ -177,7 +177,8 @@ function tick(s: OrderState) {
     judged.add(n);
     const fruit = s.fruit.find(item => item.n === n)!;
     const caught = judge(fruit.x, tray0, tray1, top0, top1, f, s.height, trayWidth, reach);
-    if (!endless) s.outcomes[n] = caught ? 1 : 0;
+    // A level's step works on its own copy of the outcomes (copy() below), so writing into it changes no earlier state.
+    if (!endless) (s.outcomes as (0 | 1)[])[n] = caught ? 1 : 0;
     s.event++;
     if (!caught) {
       s.missed++;
@@ -190,7 +191,7 @@ function tick(s: OrderState) {
     if (verdict === 'bounce') {
       const cost = bounceCost(s.helper);
       s.score = afterBounce(s.score, cost);
-      s.free = { ...s.free!, bounced: s.free!.bounced + 1, bounce: { at: t, x: fruit.x, cost } };
+      s.free = { ...s.free!, bounced: s.free!.bounced + 1, bounce: { at: t, x: fruit.x, kind: fruit.kind, on: s.height, cost } };
       return false;
     }
     // The fruit lands where it fell, and settles onto the middle of the one below; a later crossing this tick meets it there.

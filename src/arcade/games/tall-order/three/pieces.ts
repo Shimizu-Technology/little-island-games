@@ -6,14 +6,15 @@
  * the engine has it. It is shallower front to back (FRUIT_DEPTH), so it sits inside the tray's depth and well in front
  * of the Islander. Each kind has its own shape as well as its own colour, so the kinds can be told apart without colour.
  */
-import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, PlaneGeometry } from 'three';
+import { BufferGeometry, CircleGeometry, Color, CylinderGeometry, Float32BufferAttribute, PlaneGeometry } from 'three';
 import { ball, box, capsule, cone, cyl, merge, paint } from '../../../kit3d/paint';
 import type { FruitKind } from '../order/levels';
 import { FRUIT_SIZE, STEP_HEIGHT } from '../order/tuning';
+import { WEATHER_LOOKS, type WeatherShape } from './sky';
 
 /** Each kind's colour, its darker shade and its leaf. Hex only (patches/three+0.187.0.patch). */
 export const FRUIT_COLOURS: Record<FruitKind, string> = {
-  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#C9D94A', breadfruit: '#6FA94C', lime: '#3E8E41',
+  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#BBD655', breadfruit: '#6FA94C', lime: '#3B7B52',
 };
 const LEAF = '#2F7A3A', STEM = '#6B4A2B';
 
@@ -49,13 +50,13 @@ function starPrism(color: string): BufferGeometry {
   return paint(g, color);
 }
 
-/** A ball whose every vertex is pushed in or out a little by a fixed pattern: breadfruit's knobbly skin. */
+/** A ball whose every vertex is pushed in or out by a fixed pattern: breadfruit's knobbly skin, lumpy all round its outline. */
 function knobbly(color: string): BufferGeometry {
   const g = ball(1, [0, 0, 0], color, 9);
   const p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const k = 1 + 0.07 * Math.sin(x * 9.1 + y * 5.3) * Math.cos(z * 7.7 - y * 3.1);
+    const k = 1 + 0.07 * Math.sin(x * 9.1 + y * 5.3) * Math.cos(z * 7.7 - y * 3.1) + 0.16 * Math.cos(5 * Math.atan2(y, x));
     p.setXYZ(i, x * k, y * k, z * k);
   }
   return g;
@@ -73,13 +74,13 @@ export function fruitGeometry(kind: FruitKind): BufferGeometry {
   const c = FRUIT_COLOURS[kind];
   let parts: BufferGeometry[];
   switch (kind) {
-    // A plump tilted oval with a leaf at its shoulder.
-    case 'mango': parts = [ball(1, [0, 0, 0], c, 10, [0.86, 1.06, 0.8]).rotateZ(-0.35), capsule(0.12, 0.34, [0.42, 0.98, 0], LEAF, [0, 0, -1.1], 6)]; break;
+    // A plump tilted oval drawn to a point at its foot, with a leaf at its shoulder.
+    case 'mango': parts = [ball(1, [0, 0, 0], c, 10, [0.86, 1.06, 0.8]).rotateZ(-0.35), cone(0.34, 0.6, [-0.5, -0.95, 0], c, 8, [0, 0, 2.6]), capsule(0.12, 0.34, [0.42, 0.98, 0], LEAF, [0, 0, -1.1], 6)]; break;
     // Three curved fingers held at the top: a bunch.
     case 'banana': parts = [-1, 0, 1].map(k => curved(capsule(0.24, 1.5, [0, 0, 0], c, undefined, 6), 0.42).rotateZ(-0.5 + k * 0.32).translate(k * 0.3, 0, k * 0.2))
       .concat([cyl(0.1, 0.12, 0.3, [-0.2, 0.95, 0], STEM, 6)]); break;
-    // A pear shape: a wide bottom and a narrower top.
-    case 'papaya': parts = [ball(1, [0, -0.25, 0], c, 10, [0.78, 0.82, 0.76]), ball(0.62, [0, 0.55, 0], c, 9), cyl(0.07, 0.09, 0.3, [0, 1.25, 0], STEM, 6)]; break;
+    // A pear shape: a wide bottom and a small, narrow top.
+    case 'papaya': parts = [ball(1, [0, -0.3, 0], c, 10, [0.8, 0.78, 0.76]), ball(0.4, [0, 0.66, 0], c, 9), cyl(0.07, 0.09, 0.3, [0, 1.15, 0], STEM, 6)]; break;
     // A five-pointed star, end on.
     case 'starfruit': parts = [starPrism(c)]; break;
     // A knobbly round with a short stalk.
@@ -182,9 +183,13 @@ export function standGeometry(): BufferGeometry {
   return merge(parts);
 }
 
-/** Where the palms stand (x, z) and how tall their crowns are (y): every crown at least PALM_TOPS up. */
+/**
+ * Where the palms stand (x, z) and how tall their crowns are (y): every crown at least PALM_TOPS up. The two nearest
+ * stand wide enough that no frond reaches behind the play envelope, where its shaded side would sit under a fruit's
+ * outline; on a phone they show at the screen's edges.
+ */
 export const PALMS: readonly { x: number; z: number; top: number; lean: number }[] = [
-  { x: -0.42, z: -0.9, top: 1.06, lean: -0.12 }, { x: 0.46, z: -1.05, top: 1.18, lean: 0.14 },
+  { x: -0.54, z: -0.9, top: 1.06, lean: -0.12 }, { x: 0.5, z: -1.05, top: 1.18, lean: 0.14 },
   { x: -0.95, z: -1.3, top: 1.28, lean: -0.08 }, { x: 1.0, z: -1.4, top: 1.02, lean: 0.1 },
   { x: -1.6, z: -1.6, top: 1.12, lean: -0.15 }, { x: 1.65, z: -1.5, top: 1.24, lean: 0.12 },
 ];
@@ -207,7 +212,7 @@ export function crownsGeometry(): BufferGeometry {
     const x = p.x + p.lean;
     for (let f = 0; f < 7; f++) {
       const a = (f / 7) * Math.PI * 2;
-      parts.push(capsule(0.03, 0.26, [x + Math.cos(a) * 0.14, p.top - 0.03, p.z + Math.sin(a) * 0.1], f % 2 ? '#3F9A48' : '#2F8740', [Math.sin(a) * 0.9, 0, -Math.cos(a) * 1.25], 6));
+      parts.push(capsule(0.03, 0.26, [x + Math.cos(a) * 0.14, p.top - 0.03, p.z + Math.sin(a) * 0.1], f % 2 ? '#5DB563' : '#4FA857', [Math.sin(a) * 0.9, 0, -Math.cos(a) * 1.25], 6));
     }
     parts.push(ball(0.035, [x, p.top - 0.03, p.z + 0.02], '#7A5A2E', 6));
   }
@@ -264,4 +269,20 @@ export function picnicGeometry(): BufferGeometry {
   parts.push(box(0.1, 0.06, 0.07, [0.1, 0.034, -0.04], '#B07A42'), cyl(0.004, 0.004, 0.1, [0.1, 0.07, -0.04], '#8E5D33', 6, [0, 0, Math.PI / 2]));
   ['#F29B30', '#F2D33A', '#E8643C', '#3E8E41', '#C9D94A'].forEach((c, i) => parts.push(ball(0.028, [-0.1 + (i % 3) * 0.05, 0.03 + Math.floor(i / 3) * 0.04, 0.03], c, 7)));
   return merge(parts);
+}
+
+/**
+ * One weather piece (order p1.11; three/sky.ts), flat and facing the camera, drawn white and coloured by its material for
+ * the sky. None is round and fruit-sized: rain is a thin streak, snow a small six-sided flake, a leaf a thin pointed
+ * sliver, a firefly a tiny dot. Each is its weather's size in H.
+ */
+export function weatherGeometry(weather: keyof typeof WEATHER_LOOKS): BufferGeometry {
+  const { shape, size: [w, h] } = WEATHER_LOOKS[weather];
+  const byShape: Record<WeatherShape, () => BufferGeometry> = {
+    streak: () => new PlaneGeometry(w, h),
+    flake: () => new CircleGeometry(w / 2, 6),
+    sliver: () => new CircleGeometry(0.5, 8).scale(w, h, 1),
+    dot: () => new CircleGeometry(w / 2, 8),
+  };
+  return byShape[shape]();
 }

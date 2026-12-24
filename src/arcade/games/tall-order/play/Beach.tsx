@@ -6,9 +6,12 @@
  *
  * When the round ends it plays the end view (order p1.10; three/endView.ts) on its own clock, the frames it draws, so a
  * pause holds it where it is. It tells the board when the picnic's beat begins and when it is over.
+ *
+ * It draws Home's sky and weather (order p1.11), so the arcade's shared 2D weather layer is off over it (play/entry.tsx).
  */
 import React, { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { WebGLRenderer } from 'three';
+import type { Atmosphere } from '../../../../home/atmosphere';
 import Constants from 'expo-constants';
 import { useReducedMotion } from '../../../../components/motion';
 import { useActiveIslanderLook } from '../../../../islander/active';
@@ -29,7 +32,7 @@ export type EndBeat = 'picnic' | 'done';
 /** The end's own clock: seconds since the round ended, the tower's height in H, and where the camera stood then. */
 type EndClock = { t: number; h: number; from: number; beat: 0 | 1 | 2 };
 
-export function OrderBeach({ state, framing, active, onBeat }: { state: MutableRefObject<OrderState>; framing: ViewFrame; active: boolean; onBeat?: (beat: EndBeat) => void }) {
+export function OrderBeach({ state, framing, active, onBeat, atmosphere }: { state: MutableRefObject<OrderState>; framing: ViewFrame; active: boolean; onBeat?: (beat: EndBeat) => void; atmosphere?: Atmosphere }) {
   const reduced = useReducedMotion();
   const look = useActiveIslanderLook();
   // One beach per round: the board is keyed by round, and the Islander keeps the look the round started with.
@@ -53,7 +56,7 @@ export function OrderBeach({ state, framing, active, onBeat }: { state: MutableR
       if (e.beat < 1 && at.beat >= 1) { e.beat = 1; beat.current?.('picnic'); }
       if (e.beat < 2 && at.beat >= 2) { e.beat = 2; beat.current?.('done'); }
     }
-    world.update({ state: s, framing: { width, height, H, middle, line }, reducedMotion: reduced, dt, ...(endFrame ? { end: endFrame } : {}) });
+    world.update({ state: s, framing: { width, height, H, middle, line }, reducedMotion: reduced, dt, atmosphere, ...(endFrame ? { end: endFrame } : {}) });
     world.render(renderer);
     meter?.frame(shown?.() ?? now(), dt > 0 && s.phase === 'play' && s.hold === 'none', orderTally());
   };
