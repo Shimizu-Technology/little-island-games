@@ -175,7 +175,7 @@ describe('Tall Order\'s entry', () => {
   it('draws this lesson in "Show me" for the level it is shown for, with Free Play\'s own words', async () => {
     const { orderPlay, ORDER_TEACHING, ORDER_FREE_TEACHING } = await import('../src/arcade/games/tall-order/play/entry');
     const { LazyOrderLesson } = await import('../src/arcade/games/tall-order/play/lessonEntry');
-    const el = orderPlay.Teach!({ learning: false, together: false, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active: true, level: 'endless' } as never) as unknown as React.ReactElement<Record<string, unknown>>;
+    const el = (orderPlay.Teach as (p: object) => unknown)({ learning: false, together: false, goal: 'Goal', onTone: () => {}, outfit: 'sunhat', active: true, level: 'endless' }) as React.ReactElement<Record<string, unknown>>;
     expect(el.type).toBe(LazyOrderLesson);
     expect(el.props).toEqual({ level: 'endless', outfit: 'sunhat', active: true });
     expect(orderPlay.teachingDetail!(false, false, 'endless')).toBe(ORDER_FREE_TEACHING);
