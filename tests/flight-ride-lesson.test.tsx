@@ -1,9 +1,8 @@
 /**
- * Amendment 2, #463: "Show me" with the ride. Where the mode rides, the lesson draws the child's own Islander riding
+ * Amendment 2, #463: "Show me" with the ride. The lesson draws the child's own Islander riding
  * Tavi in the saddle their outfit maps to (three/gliders.ts), and every move it draws is the real rules' own: the
  * lesson round (play/lesson.ts) played by the same scripted taps, from take-off and the soft leaves (no heart lost)
- * through two openings. Reduce Motion's still shows the ride too. Its screen-reader words say Tavi. Without the ride
- * the lesson is exactly the checkpoint's glider, whatever the switch says.
+ * through two openings. Reduce Motion's still shows the ride too. Its screen-reader words say Tavi.
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -40,14 +39,12 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', () => ({
     dispose() { this.record.disposed = true; }
   },
 }));
-// The switch is held on for World 1, Endless and Number Canopy, so a lesson told not to ride shows it isn't the switch deciding.
-vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async (importOriginal) => ({ ...(await importOriginal<object>()), RIDE_LOOK: new Set(['w1', 'endless', 'learn']) }));
 
 const { FlightShowMe } = await import('../src/arcade/games/fruit-bat-flight/play/ShowMe');
 const { FlightLessonRound, flightLesson } = await import('../src/arcade/games/fruit-bat-flight/play/lesson');
 const { FLIGHT_GLIDERS } = await import('../src/arcade/games/fruit-bat-flight/three/gliders');
 const W = await import('../src/arcade/games/fruit-bat-flight/play/lessonWords');
-const { createRaisedRingsSlot, createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
+const { createRaisedRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
 
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
@@ -68,7 +65,7 @@ describe('the ride lesson', () => {
   it('draws the Islander riding Tavi in the saddle each outfit maps to', async () => {
     for (const outfit of ['island', 'sunhat', 'explorer', 'starlight'] as const) {
       rt.stages = [];
-      await act(async () => { tree = create(<FlightShowMe learning={false} ride outfit={outfit}/>); });
+      await act(async () => { tree = create(<FlightShowMe learning={false} outfit={outfit}/>); });
       lastGL().onFrame({} as never, 330, 248, 1 / 60);
       expect(rt.stages[0].options.ride, outfit).toBe(true);
       expect(rt.stages[0].options.gliderDesign, outfit).toBe(FLIGHT_GLIDERS[outfit]);
@@ -82,7 +79,7 @@ describe('the ride lesson', () => {
   });
 
   it('moves only as the rules move: the lesson round, frame by frame, lifts, brushes the leaves with no heart lost, and rises through two openings', async () => {
-    await act(async () => { tree = create(<FlightShowMe learning={false} ride outfit="sunhat"/>); });
+    await act(async () => { tree = create(<FlightShowMe learning={false} outfit="sunhat"/>); });
     const script = flightLesson();
     const frames = Math.ceil((script.end / 240) * 60) + 2;
     for (let i = 0; i < frames; i++) lastGL().onFrame({} as never, 330, 248, 1 / 60);
@@ -103,7 +100,7 @@ describe('the ride lesson', () => {
 
   it('with Reduce Motion is one still of the ride in the first opening', async () => {
     rt.reduced = true;
-    await act(async () => { tree = create(<FlightShowMe learning={false} ride outfit="starlight"/>); });
+    await act(async () => { tree = create(<FlightShowMe learning={false} outfit="starlight"/>); });
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
     expect(lastGL().active).toBe(false);
     expect(rt.stages).toHaveLength(1);
@@ -114,7 +111,7 @@ describe('the ride lesson', () => {
   });
 
   it('shows Number Canopy\'s ride waiting by the rings, with its own words', async () => {
-    await act(async () => { tree = create(<FlightShowMe learning ride outfit="explorer"/>); });
+    await act(async () => { tree = create(<FlightShowMe learning outfit="explorer"/>); });
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
     expect(rt.stages[0].options).toEqual(expect.objectContaining({ ride: true, gliderDesign: FLIGHT_GLIDERS.explorer, raised: true }));
     // The raised rings, as Number Canopy's board draws them in the raised forest (#465).
@@ -124,7 +121,7 @@ describe('the ride lesson', () => {
 
   it("with Reduce Motion, Number Canopy's still is the ride waiting by the rings in the raised look", async () => {
     rt.reduced = true;
-    await act(async () => { tree = create(<FlightShowMe learning ride outfit="sunhat"/>); });
+    await act(async () => { tree = create(<FlightShowMe learning outfit="sunhat"/>); });
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
     expect(lastGL().active).toBe(false);
     expect(rt.stages).toHaveLength(1);
@@ -136,29 +133,12 @@ describe('the ride lesson', () => {
     expect(label()).toBe(W.RIDE_CANOPY_LESSON_LABEL);
   });
 
-  it('starts a new showing when the ride is switched', async () => {
-    await act(async () => { tree = create(<FlightShowMe learning={false}/>); });
+  it('starts a new showing when the outfit changes', async () => {
+    await act(async () => { tree = create(<FlightShowMe learning={false} outfit="island"/>); });
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
-    await act(async () => { tree!.update(<FlightShowMe learning={false} ride outfit="island"/>); });
+    await act(async () => { tree!.update(<FlightShowMe learning={false} outfit="sunhat"/>); });
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
-    expect(rt.stages.map((s) => s.options.ride)).toEqual([false, true]);
+    expect(rt.stages.map((s) => s.options.gliderDesign)).toEqual([FLIGHT_GLIDERS.island, FLIGHT_GLIDERS.sunhat]);
     expect(rt.stages[0].disposed).toBe(true);
-  });
-});
-
-describe('the lesson without the ride', () => {
-  it('is the checkpoint\'s glider lesson, whatever the switch holds: no saddle, glider words', async () => {
-    for (const learning of [false, true]) {
-      rt.stages = [];
-      await act(async () => { tree = create(<FlightShowMe learning={learning}/>); });
-      lastGL().onFrame({} as never, 330, 248, 1 / 60);
-      expect(rt.stages[0].options.ride).toBe(false);
-      expect(rt.stages[0].options).not.toHaveProperty('gliderDesign');
-      expect(rt.stages[0].options).not.toHaveProperty('raised');
-      if (learning) expect(rt.stages[0].options.rings).toBe(createRingsSlot);
-      expect(label()).toBe(learning ? W.CANOPY_LESSON_LABEL : W.FLIGHT_LESSON_LABEL);
-      await act(async () => tree!.unmount());
-      tree = undefined;
-    }
   });
 });

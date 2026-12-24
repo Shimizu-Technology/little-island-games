@@ -23,7 +23,7 @@ import { flightHeaderMode } from "./games/fruit-bat-flight/play/header";
 import { flightEndlessBest } from "./games/fruit-bat-flight/play/cheers";
 import { CanopyBoard3D, FlightBoard3D, FlightPauseMeter, resetFlightTally } from "./games/fruit-bat-flight/play/entry";
 import { flightClearedTitle, flightGoal, flightHelperDetail } from "./games/fruit-bat-flight/play/words";
-import { flightSpeech, flightTeaching, teachesRide } from "./games/fruit-bat-flight/play/lessonWords";
+import { flightSpeech, flightTeaching } from "./games/fruit-bat-flight/play/lessonWords";
 import { LazyFlightLesson } from "./games/fruit-bat-flight/play/lessonEntry";
 import { endlessMarkRow } from "./games/crab-crossing/play/mark";
 import { CrossingPauseExtra } from "./games/crab-crossing/play/PauseExtra";
@@ -268,7 +268,7 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     Scene: p => <Scenery game="fruit-bat-flight" world={p.world}/>,
     // Where the mode rides (RIDE_LOOK), the lesson shows the Islander riding Tavi in their outfit's saddle.
     // With no level, Number Canopy's lesson when learning, else the flying one.
-    Teach: p => <LazyFlightLesson learning={p.level ? p.level !== "endless" && p.level.world === "learn" : p.learning} active={p.active} {...(teachesRide(p.level) ? { ride: true, outfit: p.outfit } : {})}/>,
+    Teach: p => <LazyFlightLesson learning={p.level ? p.level !== "endless" && p.level.world === "learn" : p.learning} active={p.active} outfit={p.outfit}/>,
     teachingDetail: (learning, _together, level) => flightTeaching(learning, level),
     learningSkill: level => ({ skill: `num.${level.index >= 5 && level.index % 2 === 0 ? "subtract" : "add"}-within-${level.index < 5 ? 10 : 20}`, config: practice("math", level.index < 5 ? 10 : 20) }),
     PauseExtra: FlightPauseMeter, onMap: resetFlightTally,

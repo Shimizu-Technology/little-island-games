@@ -29,7 +29,6 @@ import { CanopyLessonRound, canopyLesson } from '../src/arcade/games/fruit-bat-f
 import { LESSON_SUM, lessonSumLayout, RING_REACH_H } from '../src/arcade/games/fruit-bat-flight/play/lessonSum';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
-import { ridesTavi } from '../src/arcade/games/fruit-bat-flight/play/rideLook';
 import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
 import { createRaisedRingsSlot, createRingsSlot, RING_OUTER_H, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import { buildFlightRider } from '../src/arcade/games/fruit-bat-flight/three';
@@ -217,7 +216,7 @@ const ROUNDS: readonly { level: CanopyLevel; seed: number }[] = [
 describe('the ride in Number Canopy at step 2', () => {
   it("reads 'learn' in the ride switch, as it ships", () => {
     expect(RIDE_LOOK.has('learn')).toBe(true);
-    expect(ridesTavi({ world: 'learn' })).toBe(true);
+    expect(RIDE_LOOK.has('learn')).toBe(true);
   });
 
   it('carries the Islander on Tavi, in the saddle each outfit maps to, through the raised forest, with no second bat', () => {
@@ -270,7 +269,7 @@ describe('the ride in Number Canopy at step 2', () => {
     const ride = RIDE_LOOK as Set<string>;
     ride.delete('learn');
     try {
-      expect(ridesTavi({ world: 'learn' })).toBe(false);
+      expect(RIDE_LOOK.has('learn')).toBe(false);
       const off = canopyStage(PORTRAIT, defaultLook, 'sunhat', SKIES[0]);
       // Today's call, as CanopyBoard.tsx made it before #465.
       const today = new FlightStage({ world: 'w1', look: defaultLook, atmosphere: SKIES[0], rings: createRingsSlot, gliderDesign: flightGlider('sunhat') });

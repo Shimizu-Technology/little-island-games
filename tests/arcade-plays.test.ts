@@ -151,7 +151,7 @@ describe("one play table for the arcade", () => {
       expect(teach("rail-parade", learning)).toEqual({ type: LazyParadeLesson, props: { outfit: "sunhat", active: true, ...(learning ? { learning: true } : {}) } });
       expect(teach("lagoon-run", learning)).toEqual({ type: Rehearsal, props: { game: "lagoon-run", learning } });
       // Fruit Bat's lesson is a round of the 3D ride since p1.13 retired the 2D game, Number Canopy's when learning.
-      expect(teach("fruit-bat-flight", learning)).toEqual({ type: LazyFlightLesson, props: { learning, active: true, ride: true, outfit: "sunhat" } });
+      expect(teach("fruit-bat-flight", learning)).toEqual({ type: LazyFlightLesson, props: { learning, active: true, outfit: "sunhat" } });
       // Palm Patrol's lesson is a round of the 3D grove (PP1.17 retired the 2D one), Number Grove's when learning.
       const palm = teach("palm-patrol", learning) as { type: unknown; props: { fallback: unknown; children: { type: unknown; props: object } } };
       expect([palm.type, palm.props.fallback, palm.props.children.type]).toEqual([Suspense, null, PalmLesson3D]);

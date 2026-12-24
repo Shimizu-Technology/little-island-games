@@ -24,7 +24,6 @@ import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller'
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
-import { ridesTavi } from '../src/arcade/games/fruit-bat-flight/play/rideLook';
 import {
   buildFlightRider,
   flightView,
@@ -277,7 +276,7 @@ describe('the switch', () => {
   it('off: no mode shows the ride or the raised look', () => {
     const off = switchOff();
     try {
-      for (const mode of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']) expect(ridesTavi(mode === 'endless' ? 'endless' : { world: mode }), mode).toBe(false);
+      for (const mode of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']) expect(RIDE_LOOK.has(mode), mode).toBe(false);
     } finally {
       off.restore();
     }

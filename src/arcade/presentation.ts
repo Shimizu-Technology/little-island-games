@@ -3,7 +3,6 @@ import { arcadeGames } from "./registry";
 import { gameProgress, levelOpen, outfitNames, stickerIds, type ArcadeLearner, type ArcadeSave, type OutfitId } from "./progress";
 import { KITES } from "./games/lagoon-run/kites";
 import { LAUNCHER_DESIGNS } from "./games/palm-patrol/three/launcherLook";
-import { wholeGameRides } from "./games/fruit-bat-flight/play/rideLook";
 import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
 import { PADDLE_DESIGNS } from "./games/beach-ball/three/paddleLook";
 /** No historical best is reclassified as a level-only or free-play-only score. */
@@ -80,13 +79,10 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
     title: "Launchers", verb: "use", intro: "Launchers open with your stars. Your Islander uses one to toss nets.", name: id => LAUNCHER_DESIGNS[id].name,
     choose: "Use it", chosen: "Using", chooseLabel: "choose launcher", chosenLabel: "using", picture: "pair",
   }),
-  "fruit-bat-flight": () => wholeGameRides() ? {
+  "fruit-bat-flight": () => ({
     title: "Saddles", verb: "ride", intro: "Saddles open with your stars. Your Islander rides Tavi on the one you choose.",
     name: id => FLIGHT_GLIDERS[id].saddle, choose: "Ride on it", chosen: "Riding", chooseLabel: "choose saddle", chosenLabel: "riding", picture: "pair",
-  } : {
-    title: "Gliders", verb: "fly", intro: "Gliders open with your stars. Your Islander flies the one you choose, with Tavi beside them.",
-    name: id => FLIGHT_GLIDERS[id].name, choose: "Fly it", chosen: "Flying", chooseLabel: "choose glider", chosenLabel: "flying", picture: "pair",
-  },
+  }),
   "canoe-cargo": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "canoe-cargo")!), picture: "alone" }),
   "beach-ball": () => ({
     title: "Paddles", verb: "use", intro: "Paddles open with your stars. Your Islander uses the one you choose.", name: id => PADDLE_DESIGNS[id].name,

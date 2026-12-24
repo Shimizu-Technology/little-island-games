@@ -29,7 +29,6 @@ import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller'
 import { ENDLESS_SCENERY_TREES, FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
-import { ridesTavi } from '../src/arcade/games/fruit-bat-flight/play/rideLook';
 import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
 import { buildRide } from '../src/arcade/games/fruit-bat-flight/three/ride';
 import type { GliderDesign } from '../src/arcade/games/fruit-bat-flight/three/glider';
@@ -416,7 +415,7 @@ describe('step 2: every world rides Tavi through its own raised forest', () => {
   it('as shipped (step 2), Worlds 2 to 6 ride Tavi through their own raised forest, and Endless passes through all six', () => {
     for (const w of RAISED_WORLDS) {
       expect(RIDE_LOOK.has(w), w).toBe(true);
-      expect(ridesTavi({ world: w }), w).toBe(true);
+      expect(RIDE_LOOK.has(w), w).toBe(true);
       const stage = levelStage(flightLevel(`${w}-1`)!);
       expect(inside(stage.world).raised, `${w} as shipped`).not.toBeNull();
       stage.dispose();
@@ -428,7 +427,7 @@ describe('step 2: every world rides Tavi through its own raised forest', () => {
     stepOne(() => {
       for (const w of RAISED_WORLDS) {
         expect(RIDE_LOOK.has(w), w).toBe(false);
-        expect(ridesTavi({ world: w }), w).toBe(false);
+        expect(RIDE_LOOK.has(w), w).toBe(false);
         const stage = levelStage(flightLevel(`${w}-1`)!);
         expect(inside(stage.world).raised, `${w} at the look checkpoint`).toBeNull();
         stage.dispose();
@@ -471,7 +470,7 @@ describe('step 2: every world rides Tavi through its own raised forest', () => {
   it('at step 2, every level of Worlds 2 to 6 builds the raised look in its own world, with the ride', () => {
     stepTwo(() => {
       for (const w of RAISED_WORLDS) {
-        expect(ridesTavi({ world: w }), w).toBe(true);
+        expect(RIDE_LOOK.has(w), w).toBe(true);
         for (const n of [1, 8]) {
           const stage = levelStage(flightLevel(`${w}-${n}`)!);
           const trees: FlightTreeData[] = [{ x: 1.3, width: 0.08, openingY: 0.5, openingHeight: 0.3 }];

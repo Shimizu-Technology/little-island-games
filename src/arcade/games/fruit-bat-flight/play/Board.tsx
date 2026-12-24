@@ -23,7 +23,6 @@ import { drawFlightFrame } from './frame';
 import { liftKey } from './keys';
 import { FrameClock, flightTally, showFrameMeter } from './meter';
 import { CALLOUT_TEXT_MAX, COUNT_TEXT_MAX, HUD_STYLE, finishItem, finishSpot, flightHudItems, flightKeepBoxes, hudBox, hudFit, stillSpots, type Box, type StillSpots } from './layout';
-import { ridesTavi } from './rideLook';
 import { FlightStage } from './scene';
 import { flightTone } from './sounds';
 import { StillCue } from './StillCue';
@@ -175,7 +174,7 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   const finish = useCallback(() => run.finish(), [run]);
   const endless = level === 'endless';
   // Where the Islander rides Tavi (#463), the label says Tavi, not the glider.
-  const label = useMemo(() => surfaceLabel(endless, ridesTavi(level)), [endless, level]);
+  const label = useMemo(() => surfaceLabel(endless), [endless]);
   const wide = width > height;
   const inset = { left: overlayInsets?.left ?? 0, right: overlayInsets?.right ?? 0, bottom: overlayInsets?.bottom ?? 0 };
 

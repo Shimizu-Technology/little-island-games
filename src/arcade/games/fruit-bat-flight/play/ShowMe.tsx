@@ -11,11 +11,11 @@ import { equation } from '../../scrolling/content';
 import { TICKS_PER_SECOND } from '../flight/tuning';
 import type { OutfitId } from '../../../progress';
 import { flightGlider } from '../three/gliders';
-import { createRaisedRingsSlot, createRingsSlot, type FlightRingsExtra } from '../three/rings';
+import { createRaisedRingsSlot, type FlightRingsExtra } from '../three/rings';
 import { projectFlightPoint } from '../three/view';
 import { CanopyLessonRound, FlightLessonRound, canopyLesson, flightLesson } from './lesson';
 import { LESSON_SUM, TAP_GROW, TAP_SIZE, lessonSumBox, lessonSumLayout, lessonSums, type LessonSumLayout } from './lessonSum';
-import { CANOPY_LESSON_LABEL, FLIGHT_LESSON_LABEL, RIDE_CANOPY_LESSON_LABEL, RIDE_LESSON_LABEL } from './lessonWords';
+import { RIDE_CANOPY_LESSON_LABEL, RIDE_LESSON_LABEL } from './lessonWords';
 import { FlightStage } from './scene';
 
 /** Seconds the finished scene rests before it fades and starts again. */
@@ -35,45 +35,38 @@ export const STILL_RING_TAP = 0.85;
 
 type Round = FlightLessonRound | CanopyLessonRound;
 /**
- * `learning`, `reduced` and `framing`: the lesson, the motion setting, and Number Canopy's sum and camera (lessonSum.ts) the
- * showing was built for. A change to any of them starts a new showing on the next frame drawn.
+ * `learning`, `reduced`, `framing` and `outfit`: the lesson, the motion setting, Number Canopy's sum and camera
+ * (lessonSum.ts), and the outfit whose saddle Tavi carries (three/gliders.ts), that the showing was built for. A change
+ * to any of them starts a new showing on the next frame drawn.
  */
-type Showing = { round: Round; stage: FlightStage; rest: number; covered: boolean; learning: boolean; reduced: boolean; framing: LessonSumLayout | null; ride: Ride };
-/**
- * The ride (amendment 2, #463): `on` draws the Islander riding Tavi in the saddle the outfit maps to (three/gliders.ts);
- * off draws today's glider. The lesson's caller (plays.tsx) reads the level's mode, so the stage never guesses it.
- */
-type Ride = { on: boolean; outfit: OutfitId };
+type Showing = { round: Round; stage: FlightStage; rest: number; covered: boolean; learning: boolean; reduced: boolean; framing: LessonSumLayout | null; outfit: OutfitId };
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
-function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>, reduced: boolean, framing: LessonSumLayout | null, ride: Ride): Showing {
-  // Sunset Forest's scenery for both, as the boards draw them in this build. The same rules and taps drive the ride:
-  // only the drawing changes, on the same oval (three/ride.ts). A mode that rides is in RIDE_LOOK, so its lesson shows
-  // the raised forest too (#462), as its board does.
+function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>, reduced: boolean, framing: LessonSumLayout | null, outfit: OutfitId): Showing {
+  // Sunset Forest's raised forest for both (#462), as the boards draw it, with the Islander riding Tavi in the saddle
+  // the outfit maps to (#463), on the board's own oval (three/ride.ts).
   const round = learning ? new CanopyLessonRound(canopyLesson()) : new FlightLessonRound(flightLesson());
   const stage = new FlightStage({
-    // In the raised forest the rings are the raised ones, as Number Canopy's board draws them (play/canopyStage.ts).
-    world: 'w1', look, ...(learning ? { rings: ride.on ? createRaisedRingsSlot : createRingsSlot } : {}),
-    ride: ride.on, ...(ride.on ? { gliderDesign: flightGlider(ride.outfit), raised: true } : {}),
+    // The rings are Number Canopy's board's own (play/canopyStage.ts).
+    world: 'w1', look, ...(learning ? { rings: createRaisedRingsSlot } : {}),
+    ride: true, gliderDesign: flightGlider(outfit), raised: true,
   });
   if (framing) stage.setClearTop(framing.clearTop);
-  return { round, stage, rest: 0, covered: false, learning, reduced, framing, ride };
+  return { round, stage, rest: 0, covered: false, learning, reduced, framing, outfit };
 }
 
 /**
- * "Show me" for the new flight (issue #196): the child's own Islander on the glider (with `ride`, riding Tavi in their
- * outfit's saddle, #463) takes off, glides
- * down to brush the soft leaves and lifts through two openings (Number Canopy: waits by three rings and
- * flies through the answer, twice). It is a round of the real game, played by scripted taps (lesson.ts)
+ * "Show me" for the new flight (issue #196): the child's own Islander, riding Tavi in their outfit's saddle (#463),
+ * takes off, glides down to brush the soft leaves and lifts through two openings (Number Canopy: waits by three rings
+ * and flies through the answer, twice). It is a round of the real game, played by scripted taps (lesson.ts)
  * and drawn by the game's own forest (scene.ts); each tap shows as a ring where a finger would go. It
  * loops with a soft fade and makes no sounds. Number Canopy's sum stands in the sky at the top right, clear of every
  * ring, the glider and the tap at every size (lessonSum.ts, issue #408). With Reduce Motion it is one still, drawn once. Nothing
  * is built until the sheet draws it, and everything goes when the sheet closes or the app leaves the
  * foreground; becoming active again starts the lesson from the beginning.
  */
-export function FlightShowMe({ learning, active = true, ride: on = false, outfit = 'island' }: { learning: boolean; active?: boolean; ride?: boolean; outfit?: OutfitId }) {
+export function FlightShowMe({ learning, active = true, outfit = 'island' }: { learning: boolean; active?: boolean; outfit?: OutfitId }) {
   const reduced = useReducedMotion();
-  const ride = useMemo<Ride>(() => ({ on, outfit }), [on, outfit]);
   // The picture is sized so all of it shows above the sheet's pinned start button.
   const { width: pictureWidth, height: pictureHeight } = useLessonBox(WIDE_LESSON);
   const { fontScale } = useWindowDimensions();
@@ -189,7 +182,7 @@ export function FlightShowMe({ learning, active = true, ride: on = false, outfit
     let s = showing.current;
     // A new size or text size frames Number Canopy's sum anew, and a change of lesson or motion setting needs its own
     // showing: the lesson starts again with it.
-    const reframed = !!s && (s.framing !== framing || s.reduced !== reduced || s.learning !== learning || s.ride !== ride);
+    const reframed = !!s && (s.framing !== framing || s.reduced !== reduced || s.learning !== learning || s.outfit !== outfit);
     if (s && reframed) {
       // A clean start: no cover left from a fade, and no tap left on the old picture.
       s.stage.dispose();
@@ -201,7 +194,7 @@ export function FlightShowMe({ learning, active = true, ride: on = false, outfit
       tapY.setValue(-999);
     }
     if (!s || reframed) {
-      s = showing.current = show(learning, look, reduced, framing, ride);
+      s = showing.current = show(learning, look, reduced, framing, outfit);
       if (reduced) {
         // One still: the rules and the forest are run up to it, and it is drawn once.
         const still = s.round.script.still;
@@ -217,7 +210,7 @@ export function FlightShowMe({ learning, active = true, ride: on = false, outfit
         fade(1);
       } else if (s.covered && s.rest >= LESSON_REST + LESSON_FADE) {
         s.stage.dispose();
-        s = showing.current = show(learning, look, reduced, framing, ride);
+        s = showing.current = show(learning, look, reduced, framing, outfit);
         fade(0);
       }
     }
@@ -228,12 +221,12 @@ export function FlightShowMe({ learning, active = true, ride: on = false, outfit
     const before = shown.current.round === s.round ? shown.current.taps : 0;
     if (s.round.tapped > before) showTap(s);
     shown.current = { round: s.round, taps: s.round.tapped };
-  }, [learning, look, reduced, framing, ride, fade, draw, showTap, cover, tapGrow, tapX, tapY]);
+  }, [learning, look, reduced, framing, outfit, fade, draw, showTap, cover, tapGrow, tapX, tapY]);
 
   const tapScale = tapGrow.interpolate({ inputRange: [0, 1], outputRange: [0.5, TAP_GROW] });
   const tapFade = tapGrow.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 0.95, 0] });
   return <View testID="flight-lesson" accessible accessibilityRole="image" onLayout={onLayout}
-    accessibilityLabel={on ? (learning ? RIDE_CANOPY_LESSON_LABEL : RIDE_LESSON_LABEL) : learning ? CANOPY_LESSON_LABEL : FLIGHT_LESSON_LABEL}
+    accessibilityLabel={learning ? RIDE_CANOPY_LESSON_LABEL : RIDE_LESSON_LABEL}
     style={{ width: '100%', height: pictureHeight, borderRadius: 20, overflow: 'hidden', backgroundColor: '#F6C98B' }}>
     {active && <GLStage onFrame={frame} active={!reduced} testID="flight-lesson-gl"/>}
     {active && <Animated.View pointerEvents="none" testID="flight-lesson-tap" style={{

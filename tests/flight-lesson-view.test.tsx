@@ -42,7 +42,7 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', () => ({
 
 const { FlightShowMe } = await import('../src/arcade/games/fruit-bat-flight/play/ShowMe');
 const { flightLesson, canopyLesson } = await import('../src/arcade/games/fruit-bat-flight/play/lesson');
-const { FLIGHT_LESSON_LABEL, CANOPY_LESSON_LABEL } = await import('../src/arcade/games/fruit-bat-flight/play/lessonWords');
+const { RIDE_LESSON_LABEL, RIDE_CANOPY_LESSON_LABEL } = await import('../src/arcade/games/fruit-bat-flight/play/lessonWords');
 
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
@@ -64,7 +64,7 @@ describe('the flying lesson as drawn', () => {
     await act(async () => { tree = create(<FlightShowMe learning={false}/>); });
     const box = tree!.root.findByProps({ testID: 'flight-lesson' });
     expect(box.props.accessible).toBe(true);
-    expect(box.props.accessibilityLabel).toBe(FLIGHT_LESSON_LABEL);
+    expect(box.props.accessibilityLabel).toBe(RIDE_LESSON_LABEL);
     const script = flightLesson();
     const frames = Math.ceil((script.end / 240) * 60) + 2;
     for (let i = 0; i < frames; i++) lastGL().onFrame({} as never, 330, 248, 1 / 60);
@@ -145,7 +145,7 @@ describe('the flying lesson as drawn', () => {
 describe("Number Canopy's lesson as drawn", () => {
   it('speaks its steps and draws the rings, with the answer ring chosen', async () => {
     await act(async () => { tree = create(<FlightShowMe learning/>); });
-    expect(tree!.root.findByProps({ testID: 'flight-lesson' }).props.accessibilityLabel).toBe(CANOPY_LESSON_LABEL);
+    expect(tree!.root.findByProps({ testID: 'flight-lesson' }).props.accessibilityLabel).toBe(RIDE_CANOPY_LESSON_LABEL);
     const script = canopyLesson();
     const frames = Math.ceil((script.end / 240) * 60) + 2;
     await act(async () => { for (let i = 0; i < frames; i++) lastGL().onFrame({} as never, 330, 248, 1 / 60); });
