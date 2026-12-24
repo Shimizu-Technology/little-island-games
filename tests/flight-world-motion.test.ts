@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Box3, BufferGeometry, Group, Matrix4, Quaternion, Vector3, type InstancedMesh, type Material, type Mesh, type Object3D } from 'three';
 import { defaultLook } from '../src/islander/look';
 import {
-  DEFAULT_GLIDER_DESIGN,
   FLIGHT_LOOKS,
   FlightWorld,
   HOVER_SETTLE_SECONDS,
@@ -14,7 +13,6 @@ import {
   nunuTrunkGeometry,
   type FlightCompanionExtra,
   type FlightEffectsExtra,
-  type FlightRiderRig,
   type FlightFruitData,
   type FlightRingsExtra,
   type FlightSceneFrame,
@@ -22,6 +20,8 @@ import {
   type FlightSlotContext,
   type FlightWindData,
 } from '../src/arcade/games/fruit-bat-flight/three';
+import { DEFAULT_GLIDER_DESIGN } from '../src/arcade/games/fruit-bat-flight/three/gliders';
+import type { FlightRiderRig } from '../src/arcade/games/fruit-bat-flight/three/ride';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -272,7 +272,6 @@ describe('FlightWorld motion', () => {
 describe('FlightWorld slots and scenery', () => {
   it('gives each slot the whole frame, the view, where the rider is drawn, the step and its own typed field', () => {
     const seen: Record<string, { frame: FlightSceneFrame; width: number; x: number; worldX: number; step: number; extra: unknown }[]> = {
-      companion: [],
       effects: [],
       rings: [],
     };
@@ -284,7 +283,6 @@ describe('FlightWorld slots and scenery', () => {
       dispose() {},
     });
     const world = new FlightWorld('w1', defaultLook, {
-      companion: slot<FlightCompanionExtra>('companion'),
       effects: slot<FlightEffectsExtra>('effects'),
       rings: slot<FlightRingsExtra>('rings'),
     });
@@ -307,7 +305,7 @@ describe('FlightWorld slots and scenery', () => {
       rings,
     });
     world.update(f, 0.5);
-    for (const name of ['companion', 'effects', 'rings'] as const) {
+    for (const name of ['effects', 'rings'] as const) {
       expect(seen[name]).toHaveLength(1);
       const got = seen[name][0];
       expect(got.frame).toBe(f);
@@ -316,7 +314,6 @@ describe('FlightWorld slots and scenery', () => {
       expect(got.worldX).toBeCloseTo(world.rider.root.position.x, 9);
       expect(got.step).toBe(0.1);
     }
-    expect(seen.companion[0].extra).toBe(companion);
     expect(seen.effects[0].extra).toBe(effects);
     expect(seen.rings[0].extra).toBe(rings);
     world.update(frame({ clock: 2 + DT }), DT);
@@ -364,9 +361,11 @@ describe('FlightWorld slots and scenery', () => {
 
   it('takes scenery shapes and colours from the look, and frees the old ones when the world changes mid-flight', () => {
     const built: BufferGeometry[] = [];
+    const merged = new Set<BufferGeometry>();
     const trunk = vi.fn((look: typeof SUNSET_FOREST_LOOK, variant: number) => {
       const g = nunuTrunkGeometry(look, variant);
       built.push(g);
+      g.addEventListener('dispose', () => merged.add(g));
       return g;
     });
     (FLIGHT_LOOKS as Record<string, unknown>).w2 = {
@@ -386,7 +385,9 @@ describe('FlightWorld slots and scenery', () => {
 
     world.setWorld('w2');
     expect(trunk).toHaveBeenCalledTimes(2);
-    expect(w.trunks[0].lit.mesh.geometry).toBe(built[0]);
+    // The drawn trunk is the raised forest's fuller one, made from the look's own trunk (merged in, then freed).
+    expect(w.trunks[0].lit.mesh.geometry).not.toBe(oldTrunk);
+    expect(merged.has(built[0])).toBe(true);
     expect(disposed.has(oldTrunk)).toBe(true);
     const now = new Set<BufferGeometry>();
     world.scene.traverse(o => {

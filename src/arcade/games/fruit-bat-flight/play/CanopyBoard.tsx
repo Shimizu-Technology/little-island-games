@@ -35,8 +35,7 @@ export type CanopyBoardProps = {
   active: boolean;
   atmosphere?: Atmosphere;
   /**
-   * The saved outfit: the Islander flies the glider it opens (three/gliders.ts), as in the flying worlds (#193). Where
-   * Number Canopy rides ('learn' in RIDE_LOOK), it is the saddle the outfit maps to.
+   * The saved outfit: the Islander rides Tavi in the saddle it maps to (three/gliders.ts), as in the flying worlds (#193, #465).
    */
   outfit?: OutfitId;
   /** `helped` is the rules' own: Helper was on, or a ring was wrong, at some point this round. */
@@ -70,7 +69,7 @@ export function CanopyBoard3D({ level, seed, helper, active, atmosphere, outfit 
   const [look] = useState(islander);
   const [run] = useState(() => new CanopyRun(level, seed, helper));
   const [glider] = useState(() => flightGlider(outfit));
-  // Sunset Forest's scenery; with 'learn' in RIDE_LOOK, the ride through the raised forest (play/canopyStage.ts, #465).
+  // Sunset Forest's scenery, and the ride through the raised forest (play/canopyStage.ts, #465).
   const stage = useMemo(() => createCanopyStage(look, atmosphere, glider),
     // One stage per round: the board is keyed by round. A new sky reaches it through the frame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
