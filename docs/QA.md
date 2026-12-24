@@ -24,7 +24,7 @@ Executor: agent for automated/browser/simulator checks; Leon and the child for p
 | A14 | Child's physical iPad observation           | Independently choose/move/help/resume/replay                      | BLOCKED — physical device unavailable                            |
 | A15 | Signed family install                         | TestFlight artifact installs on a family device                   | PARTIAL — Leon reports phone installation/use; iPad unverified   |
 
-Who edits this ledger: each game's lead owns that game's own sections and rows. Shared sections (this header, the A-table, the native build path, launch recovery) and any other game's rows change only with the program lead's OK, given before the PR merges. A PR that touches this file says in its description which sections it changes.
+Who edits this ledger: each game's lead owns that game's own sections and rows. Shared sections, such as this header and its A-table, the dated release and integration sections, "Native family-preview build path (Library 3.0)" and "Launch recovery and save status (program 4.0)", and any other game's rows change only with the program lead's OK, given before the PR merges. A PR that touches this file says in its description which sections it changes.
 
 Simulator/browser checks do not establish physical-device or child usability acceptance. Do not conflate automated checks, review, merged source, build success, and family installation.
 

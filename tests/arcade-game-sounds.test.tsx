@@ -94,8 +94,9 @@ function registrationIssues(table: Partial<Record<ArcadeId, GameSounds>>): strin
 
 /**
  * Each of today's nine games' loaded clips, in order, one entry per voice, as on program/4.0 before splash p1.02.
- * Any PR that adds, removes or re-records a sound in one of these games updates its row here (voices and sha256)
- * in the same PR, and says so in the PR description. The pin exists so a sound change is never silent.
+ * Any PR that adds, removes, renames or reorders a clip in one of these games, changes how many voices it loads,
+ * or changes an inline data: clip, updates that game's row here (voices and sha256) in the same PR and says so in
+ * its description. A .wav file re-recorded in place keeps its path and hash, so this pin does not catch it.
  */
 const TODAY_NINE: Partial<Record<ArcadeId, { voices: number; sha256: string }>> = {
   'reef-builder': { voices: 10, sha256: 'd3493b141ddc8eafc37288101aaea41eca29adb405aac93a89d9c23b528fc0c4' },
