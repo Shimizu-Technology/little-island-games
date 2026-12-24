@@ -185,12 +185,11 @@ describe('the board', () => {
     expect(all((n) => /heart/i.test(String(n.props.testID ?? '')) || /heart/i.test(String(n.props.accessibilityLabel ?? '')))).toHaveLength(0);
     expect(JSON.stringify(tree!.toJSON())).not.toMatch(/♥|heart/i);
     expect(runtime.surface.at(-1)!.label).toBe(CANOPY_SURFACE_LABEL);
-    // The scene: Sunset Forest, with the rings slot and the numbers of the first question. As shipped at step 2 Number
-    // Canopy rides Tavi, so the rings are the raised ones; with 'learn' out of RIDE_LOOK they are today's
-    // (tests/flight-raised-board.test.tsx).
+    // The scene: Sunset Forest, with the rings slot and the numbers of the first question. Number Canopy rides Tavi,
+    // so the rings are the raised ones (tests/flight-raised-board.test.tsx).
     expect(runtime.options!.world).toBe('w1');
     expect(runtime.options!.rings).toBe(createRaisedRingsSlot);
-    // With no outfit given, the Islander flies the woven leaf glider (#193).
+    // With no outfit given, the Islander rides in the Pandanus Weave saddle (#193).
     expect(runtime.options!.gliderDesign).toBe(FLIGHT_GLIDERS.island);
     expect(runtime.rings!.numbers).toEqual(QS[0].choices);
     expect(runtime.rings!.heights).toEqual(RING_Y);

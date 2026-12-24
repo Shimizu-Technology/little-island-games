@@ -1,6 +1,6 @@
 /**
- * Amendment 2 (#461): the child's Islander rides Tavi, on the scene seam, without a screen. Fruit Bat's
- * `RIDE_LOOK` switch is held on for this file (Sunset Forest, Endless and Number Canopy) (it ships on for Sunset Forest and Endless since #464; tests/flight-ride-off.test.ts empties it to pin the glider).
+ * Amendment 2 (#461): the child's Islander rides Tavi, on the scene seam, without a screen, through the raised
+ * forest every stage draws (#462).
  *
  * Measured from the drawn geometry projected to the screen through the scene's own camera, filled into a
  * grid of quarter-pixel cells (tests/helpers/ride.ts), over whole bot flights: W1-1 from its first hover to
@@ -19,7 +19,6 @@ import { canopyLevels, RINGS } from '../src/arcade/games/fruit-bat-flight/flight
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
 import { CanopyRun } from '../src/arcade/games/fruit-bat-flight/play/canopyRun';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
-import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { createRingsSlot, RING_OUTER_H, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
 import { createFlightEffectsSlot, FlightWorld, goldenFruitGeometry, type FlightSceneFrame } from '../src/arcade/games/fruit-bat-flight/three';
@@ -33,7 +32,6 @@ import { againstCircle, allMeshes, discCover, fillMeshes, Grid, ownMeshes, toScr
 import { wantsTap } from './helpers/flight';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
-vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => ({ ...(await importOriginal<object>()), RIDE_LOOK: new Set(['w1', 'endless', 'learn']) }));
 
 const FRAME = 1 / 60;
 const W11 = flightLevel('w1-1')!;
@@ -150,16 +148,14 @@ type Fit = { worst: number; worstAt: string; mean: number; past: number; pastAt:
 const fits: Record<string, Fit> = {};
 const box = new Box3();
 
-describe('the ride is on for this file', () => {
-  it('reads the switch held on for Sunset Forest, Endless and Number Canopy', () => {
-    expect([...RIDE_LOOK]).toEqual(['w1', 'endless', 'learn']);
-    // The mode is the world for a level, 'endless' for Endless (it brings its scenery), 'learn' for Number Canopy (its rings).
+describe('the ride', () => {
+  it('is on in every stage: a level in any world, Endless and Number Canopy', () => {
     const rides = (options: ConstructorParameters<typeof FlightStage>[0]) => {
       const stage = new FlightStage(options), on = stage.world.ride !== null;
       stage.dispose();
       return on;
     };
-    expect(rides({ world: 'w2', look: defaultLook })).toBe(false);
+    expect(rides({ world: 'w2', look: defaultLook })).toBe(true);
     expect(rides({ world: 'w1', look: defaultLook })).toBe(true);
     expect(rides({ world: 'w2', scenery: ['w2', 'w3'], look: defaultLook })).toBe(true);
     expect(rides({ world: 'w2', look: defaultLook, rings: createRingsSlot })).toBe(true);
@@ -652,35 +648,25 @@ describe('building and freeing the ride', () => {
     expect(left.size).toBe(0);
   });
 
-  it("draws within the limits: a few calls more than today's glider with Tavi alongside, and with the heaviest look in a full forest, under 120 calls and 120,000 triangles at 390x844 and 1366x768", () => {
-    const on = RIDE_LOOK as Set<string>;
+  it("draws within the limits: with the heaviest look in a full forest, under 120 calls and 120,000 triangles at 390x844 and 1366x768", () => {
     /** Most draw calls and triangles over the first 12 s of W1-1, every 10th frame, at one size. */
-    const most = (ride: boolean, look: IslanderLook, size: { w: number; h: number; clear: number }) => {
-      // Off, the stage builds today's glider with Tavi flying alongside, as it ships.
-      if (!ride) on.delete('w1');
-      try {
-        const stage = newStage(look, 'starlight', size);
-        expect(stage.world.ride !== null).toBe(ride);
-        const top = { drawCalls: 0, triangles: 0, trees: 0 };
-        for (const { i, run } of fly(stage, { ...FLIGHTS[0], seconds: 12 }, size)) {
-          if (i % 10) continue;
-          const stats = stage.world.measureFrameStats();
-          top.drawCalls = Math.max(top.drawCalls, stats.drawCalls);
-          top.triangles = Math.max(top.triangles, stats.triangles);
-          top.trees = Math.max(top.trees, run.view().trees.length);
-        }
-        stage.dispose();
-        return top;
-      } finally {
-        on.add('w1');
+    const most = (look: IslanderLook, size: { w: number; h: number; clear: number }) => {
+      const stage = newStage(look, 'starlight', size);
+      const top = { drawCalls: 0, triangles: 0, trees: 0 };
+      for (const { i, run } of fly(stage, { ...FLIGHTS[0], seconds: 12 }, size)) {
+        if (i % 10) continue;
+        const stats = stage.world.measureFrameStats();
+        top.drawCalls = Math.max(top.drawCalls, stats.drawCalls);
+        top.triangles = Math.max(top.triangles, stats.triangles);
+        top.trees = Math.max(top.trees, run.view().trees.length);
       }
+      stage.dispose();
+      return top;
     };
     for (const size of [PORTRAIT, { w: 1366, h: 768, clear: 0.1 }]) {
-      const glider = most(false, defaultLook, size), ride = most(true, defaultLook, size), heaviest = most(true, HEAVIEST, size);
-      report(`draw calls and triangles at ${size.w}x${size.h}: glider and Tavi`, glider, 'ride', ride, 'ride, heaviest look', heaviest);
-      expect(glider.trees).toBeGreaterThan(2);
-      expect(ride.drawCalls - glider.drawCalls).toBeLessThanOrEqual(20);
-      expect(ride.triangles - glider.triangles).toBeLessThanOrEqual(15_000);
+      const ride = most(defaultLook, size), heaviest = most(HEAVIEST, size);
+      report(`draw calls and triangles at ${size.w}x${size.h}: ride`, ride, 'ride, heaviest look', heaviest);
+      expect(heaviest.trees).toBeGreaterThan(2);
       expect(heaviest.drawCalls).toBeLessThanOrEqual(120);
       expect(heaviest.triangles).toBeLessThanOrEqual(120_000);
     }

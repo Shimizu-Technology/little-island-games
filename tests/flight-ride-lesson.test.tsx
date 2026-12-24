@@ -67,10 +67,9 @@ describe('the ride lesson', () => {
       rt.stages = [];
       await act(async () => { tree = create(<FlightShowMe learning={false} outfit={outfit}/>); });
       lastGL().onFrame({} as never, 330, 248, 1 / 60);
-      expect(rt.stages[0].options.ride, outfit).toBe(true);
+      // Every stage rides Tavi through the raised forest (play/scene.ts), so the lesson asks only for its world, look and saddle, as its board does (#462).
+      expect(Object.keys(rt.stages[0].options).sort(), outfit).toEqual(['gliderDesign', 'look', 'world']);
       expect(rt.stages[0].options.gliderDesign, outfit).toBe(FLIGHT_GLIDERS[outfit]);
-      // A mode that rides is in RIDE_LOOK, so its lesson shows the raised forest, as its board does (#462).
-      expect(rt.stages[0].options.raised, outfit).toBe(true);
       expect((rt.stages[0].options.gliderDesign as GliderDesign).saddle, outfit).toMatch(/Weave$/);
       expect(label()).toBe(W.RIDE_LESSON_LABEL);
       await act(async () => tree!.unmount());
@@ -104,7 +103,7 @@ describe('the ride lesson', () => {
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
     expect(lastGL().active).toBe(false);
     expect(rt.stages).toHaveLength(1);
-    expect(rt.stages[0].options).toEqual(expect.objectContaining({ ride: true, gliderDesign: FLIGHT_GLIDERS.starlight, raised: true }));
+    expect(rt.stages[0].options).toEqual({ world: 'w1', look: 'look', gliderDesign: FLIGHT_GLIDERS.starlight });
     const views = rt.stages[0].views, still = views[views.length - 1];
     expect(still.x).toBeGreaterThanOrEqual(still.trees.find((t) => t.index === 0)!.x);
     expect(label()).toBe(W.RIDE_LESSON_LABEL);
@@ -113,7 +112,7 @@ describe('the ride lesson', () => {
   it('shows Number Canopy\'s ride waiting by the rings, with its own words', async () => {
     await act(async () => { tree = create(<FlightShowMe learning outfit="explorer"/>); });
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
-    expect(rt.stages[0].options).toEqual(expect.objectContaining({ ride: true, gliderDesign: FLIGHT_GLIDERS.explorer, raised: true }));
+    expect(rt.stages[0].options).toEqual({ world: 'w1', look: 'look', gliderDesign: FLIGHT_GLIDERS.explorer, rings: createRaisedRingsSlot });
     // The raised rings, as Number Canopy's board draws them in the raised forest (#465).
     expect(rt.stages[0].options.rings).toBe(createRaisedRingsSlot);
     expect(label()).toBe(W.RIDE_CANOPY_LESSON_LABEL);
@@ -125,7 +124,7 @@ describe('the ride lesson', () => {
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
     expect(lastGL().active).toBe(false);
     expect(rt.stages).toHaveLength(1);
-    expect(rt.stages[0].options).toEqual(expect.objectContaining({ ride: true, gliderDesign: FLIGHT_GLIDERS.sunhat, raised: true, rings: createRaisedRingsSlot }));
+    expect(rt.stages[0].options).toEqual({ world: 'w1', look: 'look', gliderDesign: FLIGHT_GLIDERS.sunhat, rings: createRaisedRingsSlot });
     // The still is a hover in front of the rings (the canopy stage draws the wait as a hover: play/canopyRun.ts).
     const views = rt.stages[0].views, still = views[views.length - 1];
     expect(still.phase).toBe('hover');

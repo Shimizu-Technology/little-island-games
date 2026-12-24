@@ -1,12 +1,12 @@
 /**
  * #465 (spec amendment 2): Number Canopy rides Tavi in the raised Sunset Forest, on the scene seam, without a screen.
- * The ride switch is read as it ships, with 'learn' in it (tests/flight-ride-switch.test.ts pins it). Each stage is built as the board builds it
+ * Each stage is built as the board builds it
  * (play/canopyStage.ts), and each round is played by the real rules (play/canopyRun.ts) with a scripted child: every
  * ring position chosen, the hover, a move and the wait, a change of mind, stepping with taps away from the rings, a
  * wrong ring and its drift back, and flying through.
  *
  * - The ride shows at step 2 (Tavi carries the Islander, the saddle mapped from the outfit, no second bat, the raised
- *   forest), and with 'learn' out of RIDE_LOOK the stage is exactly the glider's.
+ *   forest).
  * - The wings never cover more than half of a ring for longer than 0.2 s, measured as tests/flight-ride.test.ts
  *   measures the golden fruit: the wings' drawn triangles projected through the scene's camera into a grid.
  * - The rings stay readable: the number on its face keeps at least today's contrast under the raised light, under every
@@ -28,9 +28,8 @@ import { createCanopyStage } from '../src/arcade/games/fruit-bat-flight/play/can
 import { CanopyLessonRound, canopyLesson } from '../src/arcade/games/fruit-bat-flight/play/lesson';
 import { LESSON_SUM, lessonSumLayout, RING_REACH_H } from '../src/arcade/games/fruit-bat-flight/play/lessonSum';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
-import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
-import { createRaisedRingsSlot, createRingsSlot, RING_OUTER_H, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
+import { createRaisedRingsSlot, RING_OUTER_H, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import { buildFlightRider } from '../src/arcade/games/fruit-bat-flight/three';
 import type { ResolvedFlightLook } from '../src/arcade/games/fruit-bat-flight/three/look';
 import { TAVI_COLOURS } from '../src/arcade/games/fruit-bat-flight/three/taviLook';
@@ -68,11 +67,6 @@ const TODAY_WEATHER: Record<(typeof weatherKinds)[number], readonly number[]> = 
   snow: [0, 20, 0, 0],
   rain: [0, 0, 30, 0],
   fireflies: [0, 0, 0, 20],
-};
-/** Proof, while the old scene can still be built (p1.13b's first commit): a frozen value is the live one, rounded up. */
-const asToday = (live: number, frozen: number, what: string) => {
-  expect(live, `${what}: frozen at or above today`).toBeLessThanOrEqual(frozen);
-  expect(live, `${what}: frozen within 1e-6 of today`).toBeGreaterThan(frozen - 1e-6);
 };
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -214,11 +208,6 @@ const ROUNDS: readonly { level: CanopyLevel; seed: number }[] = [
 ];
 
 describe('the ride in Number Canopy at step 2', () => {
-  it("reads 'learn' in the ride switch, as it ships", () => {
-    expect(RIDE_LOOK.has('learn')).toBe(true);
-    expect(RIDE_LOOK.has('learn')).toBe(true);
-  });
-
   it('carries the Islander on Tavi, in the saddle each outfit maps to, through the raised forest, with no second bat', () => {
     for (const outfit of SADDLES) {
       const stage = canopyStage(PORTRAIT, defaultLook, outfit);
@@ -265,40 +254,6 @@ describe('the ride in Number Canopy at step 2', () => {
     stage.dispose();
   }, SLOW);
 
-  it("with 'learn' out of RIDE_LOOK, the stage is exactly the glider's: the glider, Tavi alongside, the glider's light", () => {
-    const ride = RIDE_LOOK as Set<string>;
-    ride.delete('learn');
-    try {
-      expect(RIDE_LOOK.has('learn')).toBe(false);
-      const off = canopyStage(PORTRAIT, defaultLook, 'sunhat', SKIES[0]);
-      // Today's call, as CanopyBoard.tsx made it before #465.
-      const today = new FlightStage({ world: 'w1', look: defaultLook, atmosphere: SKIES[0], rings: createRingsSlot, gliderDesign: flightGlider('sunhat') });
-      today.setClearTop(PORTRAIT.clear);
-      expect(off.world.ride).toBeNull();
-      expect(inside(off).raised).toBeNull();
-      expect(off.world.companion.root.name).not.toBe('flight-companion-slot');
-      // Today's rings: every face in the shared lit paint, none giving off light of its own.
-      for (const k of RINGS) {
-        const face = off.world.rings.root.getObjectByName(`flight-ring-${k}`)!.children[0] as Mesh;
-        expect(face.material, `ring ${k} face`).toBe(off.world.materials.lit);
-      }
-      const a = newSeen(), b = newSeen();
-      const one = playRound(off, canopyLevels[0], 7, PORTRAIT, a, { sky: SKIES[0] }), two = playRound(today, canopyLevels[0], 7, PORTRAIT, b, { sky: SKIES[0] });
-      for (let i = 0; i < 600; i++) {
-        const x = one.next(), y = two.next();
-        if (x.done || y.done) break;
-        if (i % 20) continue;
-        expect(off.world.measureFrameStats(), `frame ${i}`).toEqual(today.world.measureFrameStats());
-        expect(off.world.riderPlacementNow).toEqual(today.world.riderPlacementNow);
-      }
-      expect(inside(off).sunLight.color.getHex()).toBe(inside(today).sunLight.color.getHex());
-      expect(inside(off).sunLight.intensity).toBe(inside(today).sunLight.intensity);
-      off.dispose();
-      today.dispose();
-    } finally {
-      ride.add('learn');
-    }
-  });
 });
 
 describe("the wings and Number Canopy's rings", () => {
@@ -449,17 +404,10 @@ describe('the rings stay readable in the raised light', () => {
     let least = Infinity;
     for (const sky of SKIES) {
       const raised = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      // Today's Number Canopy under the same sky: 'learn' out of RIDE_LOOK while it is built.
-      (RIDE_LOOK as Set<string>).delete('learn');
-      const today = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      (RIDE_LOOK as Set<string>).add('learn');
-      for (const s of [raised, today]) for (const _ of playRound(s, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 3 })) void _;
+      for (const _ of playRound(raised, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 3 })) void _;
       expect(inside(raised).raised!.active).toBe(true);
-      expect(inside(today).raised).toBeNull();
-      const r = ringColours(raised), t = TODAY_RINGS[sky.timeOfDay], was = ringColours(today);
+      const r = ringColours(raised), t = TODAY_RINGS[sky.timeOfDay];
       const cr = contrast(r.face, r.digit), ct = t.digit;
-      asToday(contrast(was.face, was.digit), ct, `${sky.timeOfDay} ${sky.weather} digit`);
-      was.rims.forEach((rim, i) => asToday(contrast(rim, was.face), t.rims[i], `${sky.timeOfDay} ${sky.weather} ring ${i} rim`));
       report_[`${sky.timeOfDay} ${sky.weather}`] = { raised: +cr.toFixed(2), today: +ct.toFixed(2) };
       least = Math.min(least, cr);
       lower.push(...(cr < ct - 1e-9 ? [`${sky.timeOfDay} ${sky.weather}: ${cr.toFixed(2)} against today's ${ct.toFixed(2)}`] : []));
@@ -469,7 +417,6 @@ describe('the rings stay readable in the raised light', () => {
         if (now < was - 1e-9) lower.push(`${sky.timeOfDay} ${sky.weather} ring ${i} rim: ${now.toFixed(2)} against ${was.toFixed(2)}`);
       });
       raised.dispose();
-      today.dispose();
     }
     report('ring number on its face, contrast by sky (raised against today)', JSON.stringify(report_));
     // Measured under every sky first, so a failure names each one the raised light makes less clear.
@@ -544,14 +491,10 @@ describe('the rider stays readable', () => {
     const shown = new Set<string>();
     for (const sky of SKIES) {
       const raised = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      (RIDE_LOOK as Set<string>).delete('learn');
-      const today = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      (RIDE_LOOK as Set<string>).add('learn');
-      for (const s of [raised, today]) for (const _ of playRound(s, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 2 })) void _;
+      for (const _ of playRound(raised, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 2 })) void _;
       const lum = (c: Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
       // The rider faces the child three-quarters on: the light on a camera-facing surface, and on one turned from the key.
       const front = lum(lightOn(raised, TOWARD_CAMERA)), todayFront = TODAY_FRONT[sky.timeOfDay];
-      asToday(lum(lightOn(today, TOWARD_CAMERA)), todayFront, `${sky.timeOfDay} ${sky.weather} front`);
       const away = inside(raised).sunLight.position.clone().negate().normalize();
       const shade = lum(lightOn(raised, away));
       rows[`${sky.timeOfDay} ${sky.weather}`] = { front: +front.toFixed(3), today: +todayFront.toFixed(3), rim: +inside(raised).raised!.rim.intensity.toFixed(2) };
@@ -560,7 +503,6 @@ describe('the rider stays readable', () => {
       expect(inside(raised).raised!.rim.intensity, `${sky.timeOfDay} rim`).toBeGreaterThan(0);
       // The same weather shows as today: leaves, snow, rain and fireflies, each batch as many as today's.
       const weather = (s: FlightStage) => WEATHER.map(k => inside(s)[k].mesh.count);
-      expect(weather(today), `${sky.timeOfDay} ${sky.weather}: today's weather`).toEqual(TODAY_WEATHER[sky.weather]);
       expect(weather(raised), `${sky.timeOfDay} ${sky.weather}: weather`).toEqual(TODAY_WEATHER[sky.weather]);
       WEATHER.forEach((k, i) => weather(raised)[i] > 0 && shown.add(k));
       // Every lit part of the ride, as Number Canopy draws it, has its ink outline beside it (the face has its own ink features).
@@ -571,7 +513,6 @@ describe('the rider stays readable', () => {
         expect(m.parent!.children.some(s => (s as Mesh).isMesh && (s as Mesh).material === ink), `${sky.timeOfDay}: ${o.parent!.name}`).toBe(true);
       });
       raised.dispose();
-      today.dispose();
     }
     // Each kind of weather was drawn under some sky, so the comparison above is not of empty batches.
     expect([...shown].sort()).toEqual([...WEATHER].sort());
@@ -607,14 +548,9 @@ describe('the rider stays readable', () => {
     const short: string[] = [];
     for (const sky of SKIES) {
       const raised = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      (RIDE_LOOK as Set<string>).delete('learn');
-      const today = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      (RIDE_LOOK as Set<string>).add('learn');
-      for (const s of [raised, today]) for (const _ of playRound(s, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 2 })) void _;
+      for (const _ of playRound(raised, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 2 })) void _;
       expect(inside(raised).raised!.active).toBe(true);
       const r = measure(raised), t = TODAY_APART[sky.timeOfDay], name = `${sky.timeOfDay} ${sky.weather}`;
-      const was = measure(today);
-      for (const k of Object.keys(t) as (keyof typeof t)[]) asToday(was[k], t[k], `${name} ${k}`);
       rows[name] = {};
       for (const k of Object.keys(RIDER_CONTRAST) as (keyof typeof RIDER_CONTRAST)[]) {
         rows[name][k] = `${r[k].toFixed(2)} / ${t[k].toFixed(2)}`;
@@ -624,7 +560,6 @@ describe('the rider stays readable', () => {
         if (r[k] < t[k] * 0.9) short.push(`${name} ${k}: ${r[k].toFixed(2)} against today's ${t[k].toFixed(2)}`);
       }
       raised.dispose();
-      today.dispose();
     }
     report('rider contrast by sky (raised / today)', JSON.stringify(rows));
     // Measured under every sky first, so a failure names each one.
@@ -787,7 +722,7 @@ describe("the math lesson's ride", () => {
 
   /** The lesson's stage as ShowMe.tsx builds it for Number Canopy with the ride (tests/flight-ride-lesson.test.tsx pins the options). */
   const lessonStage = (clearTop: number, outfit: OutfitId) => {
-    const stage = new FlightStage({ world: 'w1', look: defaultLook, rings: createRaisedRingsSlot, ride: true, gliderDesign: flightGlider(outfit), raised: true });
+    const stage = new FlightStage({ world: 'w1', look: defaultLook, rings: createRaisedRingsSlot, gliderDesign: flightGlider(outfit) });
     stage.setClearTop(clearTop);
     return stage;
   };

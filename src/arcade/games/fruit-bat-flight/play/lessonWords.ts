@@ -29,8 +29,8 @@ export const RIDE_CANOPY_LESSON_LABEL =
 const isCanopy = (learning: boolean, level: Level | undefined) => (level ? level !== 'endless' && level.world === 'learn' : learning);
 
 /**
- * The intro key for the teaching sheet, "Hear how to play" and a round's start (ArcadePlay.speech): always the ride's
- * (tests/flight-ride-switch.test.ts), Number Canopy's for its levels.
+ * The intro key for the teaching sheet, "Hear how to play" and a round's start (ArcadePlay.speech): always the ride's,
+ * Number Canopy's for its levels.
  */
 export const flightSpeech = (learning: boolean, level?: Level) => (isCanopy(learning, level) ? RIDE_MATH : RIDE_INTRO);
 

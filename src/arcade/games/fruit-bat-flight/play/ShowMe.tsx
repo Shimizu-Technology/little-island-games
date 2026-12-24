@@ -48,8 +48,7 @@ function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>,
   const round = learning ? new CanopyLessonRound(canopyLesson()) : new FlightLessonRound(flightLesson());
   const stage = new FlightStage({
     // The rings are Number Canopy's board's own (play/canopyStage.ts).
-    world: 'w1', look, ...(learning ? { rings: createRaisedRingsSlot } : {}),
-    ride: true, gliderDesign: flightGlider(outfit), raised: true,
+    world: 'w1', look, ...(learning ? { rings: createRaisedRingsSlot } : {}), gliderDesign: flightGlider(outfit),
   });
   if (framing) stage.setClearTop(framing.clearTop);
   return { round, stage, rest: 0, covered: false, learning, reduced, framing, outfit };

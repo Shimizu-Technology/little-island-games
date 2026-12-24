@@ -1,8 +1,7 @@
 /**
- * Amendment 2, #463: the stage's `ride` option. The Show me lesson is drawn in Sunset Forest for any level, so it tells
- * the stage whether the mode it teaches rides, rather than letting the stage read the switch from its world. Told to,
- * the stage draws the Islander riding Tavi; told not to, today's glider with Tavi alongside, whatever the switch holds.
- * Left out, the stage reads the switch as before (tests/flight-ride.test.ts, tests/flight-ride-off.test.ts).
+ * Amendment 2, #463: the stages the Show me lesson builds, drawn in Sunset Forest for any level. Every stage rides
+ * Tavi through the raised forest (play/scene.ts), so the lesson asks only for the outfit's saddle and, for Number
+ * Canopy, the rings.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
@@ -12,28 +11,13 @@ import { createRingsSlot, type FlightRingsExtra } from '../src/arcade/games/frui
 import { defaultLook } from '../src/islander/look';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
-// The switch holds Sunset Forest, so a stage told not to ride shows the option wins over it.
-vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => ({ ...(await importOriginal<object>()), RIDE_LOOK: new Set(['w1']) }));
 
 describe('the stage the lesson asks for', () => {
-  it('rides when told to and draws the glider when told not to, over the switch\'s own reading', () => {
-    const told = new FlightStage({ world: 'w1', look: defaultLook, ride: false });
-    const own = new FlightStage({ world: 'w1', look: defaultLook });
-    const saddled = new FlightStage({ world: 'w2', look: defaultLook, ride: true, gliderDesign: FLIGHT_GLIDERS.explorer });
-    try {
-      expect(told.world.ride).toBeNull();
-      expect(own.world.ride).not.toBeNull();
-      expect(saddled.world.ride).not.toBeNull();
-    } finally {
-      for (const s of [told, own, saddled]) s.dispose();
-    }
-  });
-
   it('builds the lesson\'s stages for real: the ride, the raised forest and, for Number Canopy, the rings, together', () => {
-    // As ShowMe.tsx asks for them where the mode rides: Sunset Forest, the outfit's saddle, the raised forest.
-    const flying = new FlightStage({ world: 'w1', look: defaultLook, ride: true, gliderDesign: FLIGHT_GLIDERS.explorer, raised: true });
-    const canopy = new FlightStage({ world: 'w1', look: defaultLook, rings: createRingsSlot, ride: true, gliderDesign: FLIGHT_GLIDERS.explorer, raised: true });
-    // The raised forest is the world's own (three/FlightWorld.ts), built only when asked for.
+    // As ShowMe.tsx asks for them: Sunset Forest and the outfit's saddle.
+    const flying = new FlightStage({ world: 'w1', look: defaultLook, gliderDesign: FLIGHT_GLIDERS.explorer });
+    const canopy = new FlightStage({ world: 'w1', look: defaultLook, rings: createRingsSlot, gliderDesign: FLIGHT_GLIDERS.explorer });
+    // The raised forest is the world's own (three/FlightWorld.ts).
     const raisedOf = (s: InstanceType<typeof FlightStage>) => (s.world as unknown as { raised: unknown }).raised;
     try {
       for (const [name, stage] of [['flying', flying], ['canopy', canopy]] as const) {

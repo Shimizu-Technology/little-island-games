@@ -86,22 +86,22 @@ function heaviestRide(): { look: IslanderLook; outfit: keyof typeof FLIGHT_GLIDE
 type Who = { label: string; look: IslanderLook; outfit: keyof typeof FLIGHT_GLIDERS; sky: Atmosphere };
 
 /**
- * Every stage, built with the options the game passes at ae202802. The boards hand the saved outfit's design and the
- * Home sky; the lessons draw Sunset Forest with no sky of their own.
+ * Every stage, built as the game builds it. The boards hand the saved outfit's design and the Home sky; the lessons
+ * draw Sunset Forest with no sky of their own.
  */
 const STAGES: readonly { name: string; build: (who: Who) => FlightStage; fly: 'level' | 'endless' | 'canopy'; level?: FlightLevel }[] = [
   ...FLYING_WORLDS.map(w => ({
     name: `${w}-1`,
     level: flightLevel(`${w}-1`)!,
     fly: 'level' as const,
-    build: (who: Who) => new FlightStage({ world: w, look: who.look, atmosphere: who.sky, gliderDesign: flightGlider(who.outfit), raised: true }),
+    build: (who: Who) => new FlightStage({ world: w, look: who.look, atmosphere: who.sky, gliderDesign: flightGlider(who.outfit) }),
   })),
   {
     name: 'endless',
     fly: 'endless',
     build: (who: Who) => {
       const scenery = endlessScenery();
-      return new FlightStage({ world: scenery[0], scenery, look: who.look, atmosphere: who.sky, gliderDesign: flightGlider(who.outfit), raised: true });
+      return new FlightStage({ world: scenery[0], scenery, look: who.look, atmosphere: who.sky, gliderDesign: flightGlider(who.outfit) });
     },
   },
   { name: 'learn-1', fly: 'canopy', build: (who: Who) => createCanopyStage(who.look, who.sky, flightGlider(who.outfit)) },
@@ -109,12 +109,12 @@ const STAGES: readonly { name: string; build: (who: Who) => FlightStage; fly: 'l
     name: 'lesson',
     level: flightLevel('w1-1')!,
     fly: 'level',
-    build: (who: Who) => new FlightStage({ world: 'w1', look: who.look, ride: true, gliderDesign: flightGlider(who.outfit), raised: true }),
+    build: (who: Who) => new FlightStage({ world: 'w1', look: who.look, gliderDesign: flightGlider(who.outfit) }),
   },
   {
     name: 'canopy lesson',
     fly: 'canopy',
-    build: (who: Who) => new FlightStage({ world: 'w1', look: who.look, rings: createRaisedRingsSlot, ride: true, gliderDesign: flightGlider(who.outfit), raised: true }),
+    build: (who: Who) => new FlightStage({ world: 'w1', look: who.look, rings: createRaisedRingsSlot, gliderDesign: flightGlider(who.outfit) }),
   },
 ];
 

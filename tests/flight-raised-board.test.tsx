@@ -1,17 +1,16 @@
 /**
- * #462: the flying board hands the `RIDE_LOOK` switch to the forest, for World 1 and Endless. Emptied (the switch-off
- * proof) it asks for today's forest; with a mode in it, for the raised one in that mode. At step 2 (#465) every
- * world's levels and Endless ask for it, as shipped. Number Canopy's board asks for it, with the raised rings, exactly
- * when 'learn' is in the switch (as shipped at step 2), and today's forest and rings with it out. The "Show me" lessons ask only when told to
- * ride (tests/flight-ride-lesson.test.tsx). The forest itself is covered by tests/flight-raised-forest.test.ts, and
- * Number Canopy's ride by tests/flight-ride-canopy.test.ts.
+ * #462 and #465: what the boards ask the stage for. Every stage draws the raised forest with the Islander riding Tavi
+ * (play/scene.ts), so a board asks only for its world: every world's levels their own, Endless all six worlds in
+ * turn, and Number Canopy Sunset Forest with the raised rings. No board asks for the forest or the ride itself. The
+ * forest is covered by tests/flight-raised-forest.test.ts, Number Canopy's ride by tests/flight-ride-canopy.test.ts,
+ * and every stage as drawn by tests/flight-one-look.test.ts.
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 
-const runtime = vi.hoisted(() => ({ stages: [] as { world: string; raised: unknown; scenery: unknown; rings: unknown }[], gl: [] as { onFrame: GLFrame }[] }));
+const runtime = vi.hoisted(() => ({ stages: [] as { world: string; scenery: unknown; rings: unknown; asked: string[] }[], gl: [] as { onFrame: GLFrame }[] }));
 vi.mock('react-native', () => {
   class Value {
     constructor(public value: number) {}
@@ -53,8 +52,8 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', async () => {
   return {
     FlightStage: class {
       world = { currentView: flightView(390, 844) };
-      constructor(o: { world: string; raised?: unknown; scenery?: unknown; rings?: unknown }) {
-        runtime.stages.push({ world: o.world, raised: o.raised, scenery: o.scenery, rings: o.rings });
+      constructor(o: { world: string; scenery?: unknown; rings?: unknown }) {
+        runtime.stages.push({ world: o.world, scenery: o.scenery, rings: o.rings, asked: Object.keys(o).sort() });
       }
       setClearTop() {}
       setRings() {}
@@ -67,19 +66,9 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', async () => {
 
 const { FlightBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/Board');
 const { CanopyBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
-const { FlightShowMe } = await import('../src/arcade/games/fruit-bat-flight/play/ShowMe');
-const { RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
 const { flightLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/levels');
 const { canopyLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/canopy');
-const { createRaisedRingsSlot, createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
-
-/** The switch itself, filled and emptied by these tests and put back as shipped afterwards (tests/flight-ride-switch.test.ts pins it). */
-const ride = RIDE_LOOK as Set<string>;
-const shipped = [...ride];
-const turn = (modes: readonly string[]) => {
-  ride.clear();
-  for (const m of modes) ride.add(m);
-};
+const { createRaisedRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
 
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
@@ -92,7 +81,6 @@ afterEach(async () => {
   tree = undefined;
   vi.unstubAllGlobals();
 });
-afterAll(() => turn(shipped));
 
 async function mount(node: React.ReactElement, frames = 0) {
   runtime.stages.length = 0;
@@ -110,48 +98,23 @@ const flightBoard = (level: ReturnType<typeof flightLevel> | 'endless') => (
   <FlightBoard3D level={level!} seed={0} helper={false} active onResult={() => {}} onTone={() => {}} width={390} height={844} />
 );
 
-describe('the flying board and RIDE_LOOK', () => {
-  it('asks for today\'s forest with the switch emptied, and the raised forest in each mode the switch holds, as shipped too', async () => {
-    expect([...shipped].sort(), 'step 2 ships every mode riding').toEqual(['endless', 'learn', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
-    for (const modes of [[], shipped, ['w1', 'endless'], ['w1'], ['endless']]) {
-      turn(modes);
-      const w1 = await mount(flightBoard(flightLevel('w1-1')));
-      const endless = await mount(flightBoard('endless'));
-      expect(w1, `w1 with ${modes.join('+') || 'none'}`).toMatchObject({ world: 'w1', raised: modes.includes('w1') });
-      expect(endless, `Endless with ${modes.join('+') || 'none'}`).toMatchObject({ world: 'w1', raised: modes.includes('endless') });
-    }
-  });
-
-  it('at step 2 (every mode in RIDE_LOOK, #465), asks for the raised forest in every world\'s levels and in Endless through all six worlds', async () => {
-    const all = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
-    expect(shipped, 'as shipped').toEqual(all);
-    turn(all);
+describe('what the boards ask the stage for', () => {
+  it('every world\'s levels ask for their own world, and Endless for all six in turn, and nothing else', async () => {
     for (const w of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] as const) {
-      for (const n of [1, 8]) expect(await mount(flightBoard(flightLevel(`${w}-${n}`))), `${w}-${n}`).toMatchObject({ world: w, raised: true });
+      for (const n of [1, 8]) {
+        const stage = await mount(flightBoard(flightLevel(`${w}-${n}`)));
+        expect(stage, `${w}-${n}`).toMatchObject({ world: w, scenery: undefined });
+        expect(stage.asked, `${w}-${n}`).toEqual(['atmosphere', 'gliderDesign', 'look', 'world']);
+      }
     }
-    expect(await mount(flightBoard('endless'))).toMatchObject({ world: 'w1', raised: true, scenery: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] });
-    // With only World 1 and Endless riding, Worlds 2 to 6 ask for the forest that isn't raised; Endless still passes through all six.
-    turn(['w1', 'endless']);
-    for (const w of ['w2', 'w3', 'w4', 'w5', 'w6'] as const) expect(await mount(flightBoard(flightLevel(`${w}-1`))), `${w} with World 1 and Endless riding`).toMatchObject({ world: w, raised: false });
-    expect(await mount(flightBoard('endless')), 'Endless with World 1 and Endless riding').toMatchObject({ world: 'w1', raised: true, scenery: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] });
+    const endless = await mount(flightBoard('endless'));
+    expect(endless).toMatchObject({ world: 'w1', scenery: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] });
+    expect(endless.asked).toEqual(['atmosphere', 'gliderDesign', 'look', 'scenery', 'world']);
   });
 
-  it('Number Canopy\'s board asks for the raised forest and rings exactly when \'learn\' is in the switch, as shipped at step 2', async () => {
-    const canopy = () => mount(<CanopyBoard3D level={canopyLevel('learn-1')!} seed={1} helper={false} active onResult={() => {}} onTone={() => {}} width={390} height={844} />);
-    expect(shipped, 'Number Canopy rides as shipped').toContain('learn');
-    for (const modes of [[], shipped, ['learn'], ['w1', 'endless'], ['w1', 'endless', 'learn']]) {
-      turn(modes);
-      const stage = await canopy(), on = modes.includes('learn');
-      expect(stage, `Number Canopy with ${modes.join('+') || 'none'}`).toMatchObject({ world: 'w1', raised: on, rings: on ? createRaisedRingsSlot : createRingsSlot });
-    }
-  });
-
-  it('the "Show me" lessons never ask for the raised forest unless told to ride, even with the switch on', async () => {
-    turn([...shipped, 'learn']);
-    for (const learning of [false, true]) {
-      const lesson = await mount(<FlightShowMe learning={learning} />, 2);
-      expect(lesson, `Show me (${learning ? 'Number Canopy' : 'flying'})`).toBeTruthy();
-      expect(lesson.raised).toBeFalsy();
-    }
+  it('Number Canopy\'s board asks for Sunset Forest and the raised rings', async () => {
+    const stage = await mount(<CanopyBoard3D level={canopyLevel('learn-1')!} seed={1} helper={false} active onResult={() => {}} onTone={() => {}} width={390} height={844} />);
+    expect(stage).toMatchObject({ world: 'w1', rings: createRaisedRingsSlot });
+    expect(stage.asked).toEqual(['atmosphere', 'gliderDesign', 'look', 'rings', 'world']);
   });
 });
