@@ -49,9 +49,13 @@ vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'PressableScale' }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { runtime.gl = p; return null; } }));
+// The 3D lagoon is real here; only the saved look, the build's config and the Islander's 2D art modules stand in.
+vi.mock('../src/islander/active', async () => { const { defaultLook } = await import('../src/islander/look'); return { useActiveIslanderLook: () => defaultLook }; });
+vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
+vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 const { SplashBoard } = await import('../src/arcade/games/fruit-splash/play/Board');
-const renderer = { render() {} } as never;
+const renderer = { autoClear: true, render() {}, clearDepth() {} } as never;
 const frame = (dt: number) => act(() => { runtime.gl!.onFrame(renderer, 1, 1, dt); });
 const W = 844, H = 330;
 let root: ReactTestRenderer | undefined;

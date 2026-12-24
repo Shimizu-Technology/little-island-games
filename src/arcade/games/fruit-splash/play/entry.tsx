@@ -9,12 +9,16 @@
  * Pause, score and Finish beside the band; upright (an iPad, a narrow window) the header shows only Back and Pause.
  * The line between the two is the view's own (`splashLayout`), so the header and the board always agree. Nothing here
  * runs at load: the board loads lazily, and the orientation module only when a phone is about to be locked.
+ *
+ * splash p1.14: rounds draw the 3D lagoon, and Little Island Dev's Pause sheet shows the game's own frame meter, counted
+ * across a visit to the level map (meter.ts), loaded the first time a Pause sheet shows it.
  */
-import React from 'react';
+import React, { Suspense } from 'react';
 import { lockSideways } from '../../../hold';
 import type { ArcadeBoardProps, ArcadePlay } from '../../../plays';
 import { servedSeed, splashLevel, splashLevels } from '../splash/levels';
 import { LazySplashBoard } from './lazy';
+import { resetSplashTally } from './meter';
 import { splashLayout, type Insets } from './view';
 import { SPLASH_CLEARED, SPLASH_HELPER, SPLASH_SPEECH, SPLASH_TEACHING, splashGoal } from './words';
 
@@ -23,6 +27,9 @@ import { SPLASH_CLEARED, SPLASH_HELPER, SPLASH_SPEECH, SPLASH_TEACHING, splashGo
  * one included, though the shared type names only the sides and the bottom. The view needs the top too: sideways, with
  * no header, it is the top clearance's start.
  */
+/** The Pause sheet's frame meter loads the first time a Pause sheet shows it, as the board does. */
+export const SplashPauseMeter = React.lazy(() => import('./PauseMeter').then(m => ({ default: m.SplashPauseMeter })));
+
 export const insetsOf = (i: ArcadeBoardProps['overlayInsets']): Insets | undefined => i && {
   top: 'top' in i && typeof i.top === 'number' ? i.top : 0, bottom: i.bottom, left: i.left, right: i.right,
 };
@@ -41,6 +48,9 @@ export function splashPlay(): ArcadePlay {
     edgeToEdge: () => true,
     headerMode: (_level, view) => splashLayout(view.width, view.height) === 'side' ? 'hidden' : 'controls',
     lockSideways,
+    // Little Island Dev's frame meter, counted across a visit to the level map (meter.ts).
+    PauseExtra: () => <Suspense fallback={null}><SplashPauseMeter/></Suspense>,
+    onMap: resetSplashTally,
     // A level's round plays one of the seeds it serves; Free Play takes any.
     Board: p => <LazySplashBoard level={p.level === 'endless' ? p.level : splashLevel(p.level.id)} seed={p.level === 'endless' ? p.seed : servedSeed(splashLevel(p.level.id), p.seed)} helper={p.helper} active={p.active}
       onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} overlayTop={p.overlayTop} overlayInsets={insetsOf(p.overlayInsets)} width={p.width} height={p.height}/>,
