@@ -89,6 +89,8 @@ describe('the Islander\'s front face on the 3D beach', () => {
     const worst = { value: -Infinity, fruit: -1, view: '', tray: 0, look: '' };
     const edge = { inner: Infinity, outer: -Infinity, top: -Infinity, bottom: Infinity, innerAt: '', outerAt: '' };
     const report: Record<string, { tray: number; helper: boolean; H: number[]; pt: number[] }[]> = {};
+    // Every wardrobe and eyewear item's box, over the family's views, both tray ends and Helper's tray (in H).
+    const items: Record<string, number[]> = {};
     for (const look of everyLook()) {
       const glasses = (EYEWEAR as readonly string[]).includes(look.accessory);
       world.setLook(look);
@@ -115,6 +117,9 @@ describe('the Islander\'s front face on the 3D beach', () => {
           if (b.minX < edge.inner) Object.assign(edge, { inner: b.minX, innerAt: `${label}, tray ${tray}` });
           if (b.maxX > edge.outer) Object.assign(edge, { outer: b.maxX, outerAt: `${label}, tray ${tray}` });
           edge.top = Math.max(edge.top, b.maxY); edge.bottom = Math.min(edge.bottom, b.minY);
+          const item = (Object.keys(look) as (keyof IslanderLook)[]).filter(k => look[k] !== defaultLook[k]).map(k => `${k}=${String(look[k])}`).join(', ') || 'default';
+          const u = items[item] ??= [Infinity, -Infinity, Infinity, -Infinity];
+          items[item] = [Math.min(u[0], b.minX), Math.max(u[1], b.maxX), Math.min(u[2], b.minY), Math.max(u[3], b.maxY)];
           if (look === defaultLook || look.accessory === 'safety-goggles' && look.cheeks === 'rosy' && look.lashes === 'lashes' && look.brows === 'bold' && look.freckles === 'freckles') {
             const H = [b.minX, b.maxX, b.minY, b.maxY];
             (report[`${label}${look === defaultLook ? '' : ', widest face (goggles, rosy, lashes, bold, freckles)'}`] ??= []).push({ tray, helper, H, pt: H.map(h => h * f.H) });
@@ -127,6 +132,7 @@ describe('the Islander\'s front face on the 3D beach', () => {
     console.log('face edges (H): inner', edge.inner, edge.innerAt, 'outer', edge.outer, edge.outerAt, 'lowest', edge.bottom, 'highest', edge.top);
     console.log('measured lean of the lowest fruit (H):', leans.lean, 'at tray', leans.end);
     console.log('face boxes [minX, maxX, minY, maxY] from the tray\'s centre and line:', JSON.stringify(report, null, 1));
+    console.log('each item\'s face box [minX, maxX, minY, maxY] in H, over the family views, tray ends and Helper\'s tray:\n' + Object.entries(items).map(([k, v]) => `${k}: [${v.join(', ')}]`).join('\n'));
     // The margins, pinned: the worst value is the second fruit's whole 0.02 H lean (LINK_CAP twice), level with the
     // face's middle, so the lean budget is used exactly and its margin is 0. The face itself keeps clear of both edges.
     expect(worst.fruit).toBe(1);
