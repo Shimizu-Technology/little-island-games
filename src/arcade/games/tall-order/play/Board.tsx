@@ -345,7 +345,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
  * kind's picture with its count on it, and the score under them. The pictures keep their size at every text size;
  * only the numbers grow, up to 2x.
  */
-function OrderCard({ frame, parts, score, rio }: { frame: OrderFraming; parts: readonly CardPart[]; score: number; rio: RioPose }) {
+export function OrderCard({ frame, parts, score, rio }: { frame: OrderFraming; parts: readonly CardPart[]; score: number; rio: RioPose }) {
   const c = frame.card;
   return (
     // Hidden from screen readers: the board's own label carries the order. Only the card is hidden, so a live region
@@ -366,7 +366,7 @@ function OrderCard({ frame, parts, score, rio }: { frame: OrderFraming; parts: r
 }
 
 /** One fruit, drawn as a coloured round with its middle at (x, y) in points. */
-function Fruit({ kind, size, x, y, testID }: { kind: FruitKind; size: number; x?: number; y?: number; testID?: string }) {
+export function Fruit({ kind, size, x, y, testID }: { kind: FruitKind; size: number; x?: number; y?: number; testID?: string }) {
   const at = x === undefined || y === undefined ? {} : { position: 'absolute' as const, left: x - size / 2, top: y - size / 2 };
   return <View testID={testID} style={{ ...at, width: size, height: size, borderRadius: size / 2, backgroundColor: FRUIT_COLOURS[kind], borderWidth: 2, borderColor: '#24414A' }}/>;
 }
