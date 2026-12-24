@@ -89,4 +89,4 @@ A section that can trap a careful player fails the suite. Three such traps were 
 
 ## Retired 2D path
 
-The 2D Skia renderer (`LagoonSkiaScene`, `skiaTrackDraw`, `LegacyRunBoard` and its board-only helpers and tests) has been removed. Shared assets and helpers still used by the 3D board, Fruit Bat Flight, teaching rehearsals or collection screens remain in place.
+The 2D Skia renderer (`LagoonSkiaScene`, `skiaTrackDraw`, `LegacyRunBoard` and its board-only helpers and tests) has been removed. Shared assets and helpers still used by the 3D board, teaching rehearsals or collection screens remain in place. Fruit Bat Flight used some of them too, until p1.13 retired its 2D game.

@@ -18,7 +18,7 @@ import { FLYING_WORLDS, flightLevel, flightLevels, type FlightLevel } from '../s
 import { provedFlight } from '../src/arcade/games/fruit-bat-flight/flight/proved';
 import { engineOn } from '../src/arcade/games/fruit-bat-flight/flight/prove';
 import { DT } from '../src/arcade/games/fruit-bat-flight/flight/tuning';
-import { FLIGHT_3D, endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
+import { endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
 import { drawFlightFrame } from '../src/arcade/games/fruit-bat-flight/play/frame';
 import { ENDLESS_SCENERY_TREES, FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
@@ -359,35 +359,8 @@ describe('Endless travels through the worlds every 25 trees, with the rules unto
       }
   });
 
-  it('follows each world\'s switch: today and at the checkpoint Endless stays in Sunset Forest; with every world on it visits all six', () => {
-    const served = FLIGHT_3D as Set<string>;
-    const was = [...served];
-    try {
-      served.clear();
-      expect(endlessScenery()).toEqual(['w1']);
-      for (const w of ['w1', 'endless']) served.add(w);
-      expect(endlessScenery()).toEqual(['w1']);
-      // At the checkpoint the stage never changes or prepares a world.
-      let prepare: ReturnType<typeof vi.spyOn> | null = null;
-      let set: ReturnType<typeof vi.spyOn> | null = null;
-      const { run, stage } = flyBoard('endless', steps, {
-        scenery: endlessScenery(),
-        onStage: st => {
-          prepare = vi.spyOn(st.world, 'prepareWorld');
-          set = vi.spyOn(st.world, 'setWorld');
-        },
-        visit: ({ stage: st }) => expect(st.world.worldId).toBe('w1'),
-      });
-      expect(run.state.passed).toBeGreaterThan(6 * ENDLESS_SCENERY_TREES);
-      expect(prepare).not.toHaveBeenCalled();
-      expect(set).not.toHaveBeenCalled();
-      stage.dispose();
-      for (const w of ['w2', 'w3', 'w4', 'w5', 'w6', 'learn']) served.add(w);
-      expect(endlessScenery()).toEqual(every());
-    } finally {
-      served.clear();
-      for (const w of was) served.add(w);
-    }
+  it('visits all six worlds, as shipped', () => {
+    expect(endlessScenery()).toEqual(every());
   });
 });
 

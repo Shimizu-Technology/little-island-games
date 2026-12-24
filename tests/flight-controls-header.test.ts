@@ -7,28 +7,17 @@
  * header, play/layout.ts for the HUD and the playfield's top), with each screen's own top inset (`topInset`, which
  * ArcadeScreen passes). Where a caller gives none, it assumes the tallest top a phone has (UPRIGHT_TOP_INSET_MAX).
  *
- * The round lines include the dare titles, which dares.ts writes from the switch as it loads, so this file empties the
- * switch as it loads (tests/helpers/flight-switch.ts) and the boundaries below are read with today's dare words beside
- * the new ones. tests/flight-checkpoint.test.tsx checks the header at step 1 (World 1 and Endless on), and
- * tests/arcade-header-small.test.tsx that no round draws the usual header at the largest text as the app ships (step 2).
+ * The round lines include the dare titles (dares.ts). tests/arcade-header-small.test.tsx checks that no round draws the
+ * usual header at the largest text as the app ships.
  */
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { FLIGHT_3D, FLIGHT_EVERY_MODE } from '../src/arcade/games/fruit-bat-flight/play/choose';
+import { describe, expect, it } from 'vitest';
 import { flightLevels, type FlightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
 import { canopyLevels } from '../src/arcade/games/fruit-bat-flight/flight/canopy';
 import { flightHeaderMode, flightRoundHeaderMode, flightRoundLines, uprightRoundHeader, usualHeaderText, USUAL_HEADER, UPRIGHT_TOP_INSET_MAX } from '../src/arcade/games/fruit-bat-flight/play/header';
 import { PHONE_SHORT_SIDE, ROUND_HEADER_MAX, roundHeaderText } from '../src/arcade/roundHeaderFit';
 import { flightHudItems, hudBox, playfieldTopLimit, type HudScreen } from '../src/arcade/games/fruit-bat-flight/play/layout';
 import { flightView } from '../src/arcade/games/fruit-bat-flight/three/view';
-import type { WorldId } from '../src/arcade/types';
 import { CONTROLS_BAR, FLIGHT_NAME, FLIGHT_SCREENS, roundLines, TEXT_SCALES, uprightHeader, type HeaderScreen } from './helpers/flight-header';
-import { restoreFlightSwitch } from './helpers/flight-switch';
-
-vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
-afterAll(restoreFlightSwitch);
-
-const served = FLIGHT_3D as Set<WorldId | 'endless'>;
-afterEach(() => served.clear());
 
 const top = (t: number) => ({ top: t, bottom: 34, left: 0, right: 0 });
 /** More phones held upright, with their own top safe areas: older and newer, short and tall. */
@@ -79,7 +68,8 @@ const BOUNDARIES: Record<string, string> = {
   '320x568 top 20': 'always',
   '375x667 top 20': '1.31 / 1.32',
   '414x736 top 20': '1.68 / 1.69',
-  '375x812 top 50': '1.5 / 1.51',
+  // 1.5 / 1.51 while the 2D dare words ("Collect 15 fruit") sat beside the ride's; as shipped they never showed.
+  '375x812 top 50': '1.54 / 1.55',
   '390x844 top 0': 'never',
   '390x844 top 47': '1.75 / 1.76',
   '390x844 top 59': '1.5 / 1.51',
@@ -93,10 +83,10 @@ const BOUNDARIES: Record<string, string> = {
 };
 
 describe("Fruit Bat's header while a 3D round plays", () => {
-  it('is left to the screen where today\'s 2D flight plays (the switch empty)', () => {
+  it('is the same for every level and Endless on one window at one text size', () => {
     for (const s of FLIGHT_SCREENS) for (const f of SWEEP) {
-      expect(flightHeaderMode({ id: 'w1-1', world: 'w1' }, { width: s.width, height: s.height, fontScale: f, topInset: s.insets.top })).toBeUndefined();
-      expect(flightHeaderMode('endless', { width: s.width, height: s.height, fontScale: f })).toBeUndefined();
+      const view = { width: s.width, height: s.height, fontScale: f, topInset: s.insets.top };
+      for (const level of [{ id: 'w1-1', world: 'w1' }, { id: 'w6-8', world: 'w6' }, { id: 'learn-1', world: 'learn' }, 'endless'] as const) expect(flightHeaderMode(level, view)).toBe(flightRoundHeaderMode(view));
     }
   });
 
@@ -115,8 +105,6 @@ describe("Fruit Bat's header while a 3D round plays", () => {
   });
 
   it('keeps the usual header for normal text on a normal phone, under its own top: every flying level, Number Canopy and Endless', () => {
-    served.clear();
-    for (const mode of FLIGHT_EVERY_MODE) served.add(mode);
     const levels = [...flightLevels().map((l) => ({ id: l.id, world: l.world })), ...canopyLevels.map((l) => ({ id: l.id, world: 'learn' as const })), 'endless' as const];
     // The home-button phones (a 20 pt status bar), the larger phone (#381's 59 pt, and 47 pt), and the 16 Pro (62 pt).
     for (const [width, height, topInset] of [[375, 667, 20], [414, 736, 20], [390, 844, 59], [390, 844, 47], [402, 874, 62]])

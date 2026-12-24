@@ -2,9 +2,10 @@
  * Amendment 2, #463: the pictures around the game (the level card, map and Pause sheet's "pair", and the result's
  * "alone", Art.tsx's companionArt) where the modes ride. They show the child's own Islander riding Tavi in the saddle
  * their outfit maps to (three/gliders.ts colours, play/drawing.ts `rideShapes`); the result shows Tavi in the saddle
- * beside the one Islander already there. In (a), RIDE_LOOK empty, every picture is the checkpoint's glider. The shelf
- * and Home icon and the closet's name keep today's at the look checkpoint: they switch at step 2, (c) here, to the
- * saddles and the ride (#466; tests/flight-saddles.test.tsx).
+ * beside the one Islander already there. In (a), RIDE_LOOK empty, every picture is the checkpoint's glider, and in
+ * (b), with only some modes riding, so is every picture: they are drawn without their world. At step 2, (c) here,
+ * every mode rides, as shipped, and so do the pictures, the shelf and Home icon and the closet (#466;
+ * tests/flight-saddles.test.tsx).
  */
 import React from 'react';
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -19,19 +20,17 @@ vi.mock('react-native-svg', () => ({
 const { FlightCompanionArt } = await import('../src/arcade/games/fruit-bat-flight/play/pictures');
 const { gliderShapes, rideShapes, RIDE_BOX, RIDE_SEAT } = await import('../src/arcade/games/fruit-bat-flight/play/drawing');
 const { FLIGHT_GLIDERS } = await import('../src/arcade/games/fruit-bat-flight/three/gliders');
-const { FLIGHT_3D, RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
+const { RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
 const { arcadeShelfArt } = await import('../src/arcade/shelfArt');
 const { closetCopy, closetTitle } = await import('../src/arcade/presentation');
 const { arcadeGames } = await import('../src/arcade/registry');
 
 const OUTFITS = ['island', 'sunhat', 'explorer', 'starlight'] as const;
 const EVERY = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
-const shipped = [...FLIGHT_3D], shippedRide = [...RIDE_LOOK];
-const flight = FLIGHT_3D as Set<string>, ride = RIDE_LOOK as Set<string>;
-function modes(f: string[], r: string[]) {
-  flight.clear();
+const shippedRide = [...RIDE_LOOK];
+const ride = RIDE_LOOK as Set<string>;
+function modes(r: string[]) {
   ride.clear();
-  for (const m of f) flight.add(m);
   for (const m of r) ride.add(m);
 }
 
@@ -40,7 +39,7 @@ beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
-  modes(shipped, shippedRide);
+  modes(shippedRide);
   vi.unstubAllGlobals();
 });
 
@@ -58,9 +57,9 @@ const has = (root: ReactTestInstance, shapes: readonly { d: string; fill?: strin
   return shapes.every((s) => all.has(`${s.d}|${s.fill ?? 'none'}|${s.stroke ?? ''}`));
 };
 
-describe('(a) RIDE_LOOK empty', () => {
+for (const [state, on] of [['(a) RIDE_LOOK empty', []], ['(b) only World 1 and Endless riding', ['w1', 'endless']]] as const) describe(state, () => {
   it('keeps the checkpoint\'s glider pictures, for every outfit', async () => {
-    modes(['w1', 'endless'], []);
+    modes([...on]);
     for (const outfit of OUTFITS) {
       const pair = await draw(outfit, false);
       expect(ids(pair), outfit).toContain('flight-hero-pair');
@@ -72,10 +71,10 @@ describe('(a) RIDE_LOOK empty', () => {
   });
 });
 
-for (const [state, on] of [['(b) the look checkpoint', ['w1', 'endless']], ['(c) everything on', EVERY]] as const) {
-  describe(state, () => {
+{
+  describe('(c) everything on, as shipped', () => {
     it('shows the child\'s Islander riding Tavi in their outfit\'s saddle, never the glider', async () => {
-      modes([...on], [...on]);
+      modes(EVERY);
       for (const outfit of OUTFITS) for (const size of SIZES) {
         const design = FLIGHT_GLIDERS[outfit], root = await draw(outfit, false, size);
         expect(ids(root), outfit).toEqual(expect.arrayContaining(['flight-ride-pair', `flight-ride-art-${outfit}`, 'flight-ride-islander']));
@@ -92,7 +91,7 @@ for (const [state, on] of [['(b) the look checkpoint', ['w1', 'endless']], ['(c)
     });
 
     it('on the result, shows Tavi in the saddle beside the one Islander already there', async () => {
-      modes([...on], [...on]);
+      modes(EVERY);
       for (const outfit of OUTFITS) {
         const root = await draw(outfit, true);
         expect(ids(root), outfit).toEqual(expect.arrayContaining(['flight-ride-alone', `flight-ride-tavi-${outfit}`]));
@@ -103,16 +102,13 @@ for (const [state, on] of [['(b) the look checkpoint', ['w1', 'endless']], ['(c)
       }
     });
 
-    it('keeps the closet\'s name and words, and the shelf and Home icon, until step 2, where they ride (#466)', () => {
-      modes([...on], [...on]);
+    it('rides in the closet\'s name and words, and in the shelf and Home icon (#466)', () => {
+      modes(EVERY);
       const game = arcadeGames.find((g) => g.id === 'fruit-bat-flight')!;
-      const step2 = on.length === EVERY.length;
-      // The closet follows the whole game (FLIGHT_3D) and the ride: (b) keeps today's, (c) is step 2's saddles.
-      expect(closetTitle(game)).toBe(step2 ? 'Saddles' : 'Dress Tavi');
-      if (!step2) for (const words of Object.values(closetCopy(game))) if (typeof words === 'string') expect(words).not.toMatch(/saddle|\bride/i);
+      expect(closetTitle(game)).toBe('Saddles');
+      expect(closetCopy(game).verb).toBe('ride');
       const shelf = arcadeShelfArt('fruit-bat-flight', 64);
-      if (!step2) expect(shelf).toBeUndefined();
-      else expect((shelf as React.ReactElement<{ size: number }>).props).toEqual({ size: 64 });
+      expect((shelf as React.ReactElement<{ size: number }>).props).toEqual({ size: 64 });
       // At step 2 it is the ride, never the glider.
       if (shelf) {
         let shown: ReactTestRenderer | undefined;
@@ -125,25 +121,3 @@ for (const [state, on] of [['(b) the look checkpoint', ['w1', 'endless']], ['(c)
     });
   });
 }
-
-describe('no mode on the new flight', () => {
-  it('draws no ride, even with modes in RIDE_LOOK: nothing rides where nothing plays the new flight', async () => {
-    const { pictureRides } = await import('../src/arcade/games/fruit-bat-flight/play/rideLook');
-    modes([], ['w1']);
-    expect(pictureRides()).toBe(false);
-    modes([], EVERY);
-    expect(pictureRides()).toBe(false);
-    const root = await draw('sunhat', false);
-    expect(ids(root)).toContain('flight-hero-pair');
-    expect(ids(root).some((id) => id.startsWith('flight-ride'))).toBe(false);
-  });
-});
-
-describe('a mode playing the new flight without the ride', () => {
-  it('keeps every picture on the glider rather than show the ride where it isn\'t played', async () => {
-    modes(['w1', 'w2', 'endless'], ['w1', 'endless']);
-    const root = await draw('sunhat', false);
-    expect(ids(root)).toContain('flight-hero-pair');
-    expect(ids(root).some((id) => id.startsWith('flight-ride'))).toBe(false);
-  });
-});

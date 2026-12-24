@@ -1,27 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { arcadeTransition, emptyArcade, validArcade } from "../src/arcade/progress";
-import { createFlight as createWaitingFlight, flightGap, flightLearning, flightResult, flightSpeed, flightStep, flightTransition, validFlight, FLAP_VELOCITY, FLIGHT_GRAVITY, type FlightState } from "../src/arcade/games/fruit-bat-flight/engine";
 import { fixtureInput } from "../src/arcade/games/lagoon-run/fixtures";
 import { createRun, rowSafe, runResult, runStep, runTransition, validRun, type RunState } from "../src/arcade/games/lagoon-run/engine";
 import { equation, flightLevels, mathGate, runLevels, validFact } from "../src/arcade/games/scrolling/content";
-import { flightFrame, runFrame } from "../src/arcade/games/scrolling/commands";
+import { runFrame } from "../src/arcade/games/scrolling/commands";
 import { CONTACT, projectTrack, trackSprite, roadEdge } from "../src/arcade/games/lagoon-run/camera";
 import { FIXED_DT } from "../src/arcade/clock";
 import { allLevelIds, worldIds } from "../src/arcade/types";
-/** Most physics tests start mid-flight; the waiting/ready state has its own test below. */
-const createFlight = (...args: Parameters<typeof createWaitingFlight>): FlightState => ({ ...createWaitingFlight(...args), waiting: false });
-function fly(initial: FlightState, offset = .045, look = .175, trigger = -.05): FlightState {
-  let s = initial;
-  for (let i = 0; i < 90000 && !flightResult(s); i++) {
-    const gate = s.gates.filter(g => !g.passed && g.x > look).sort((a,b) => a.x-b.x)[0];
-    const target = gate ? flightLearning(s) ? [.24,.5,.76][gate.fact.choices.indexOf(gate.fact.answer)] : gate.center : .5;
-    // A real player taps out of the hover (level start, or after a lost heart) the same way as any flap.
-    if (s.waiting || (s.y > target + offset && s.vy > trigger)) s = flightTransition(s, {type:"flap"});
-    s = flightStep(s,{type:"idle"},FIXED_DT);
-    if (i%600===0) expect(validFlight(s), `${initial.level === "endless" ? "free" : initial.level.id} at ${i}`).toBe(true);
-  }
-  return s;
-}
 function run(initial: RunState): RunState {
   let s = initial;
   for(let i=0;i<50000&&!runResult(s);i++) {
@@ -51,79 +36,10 @@ describe("56-level feel curves",()=>{
     }
     expect(validFact({...mathGate(4,2).fact,choices:[1,1,1]})).toBe(false);
   });
-  it("clears all 112 levels with legal inputs and valid bounded states",()=>{
-    for(const level of flightLevels) {
-      let s: FlightState | undefined;
-      // Same legal flap policy, with timing search for the now-visible torso hull.
-      for(const trigger of [-.05,-.35,.1]) {
-        for(const look of [.175,.19,.2,.22,.14]) {
-          for(const offset of [.045,.025,.065,0,-.02,.035,.055,.015,.075,.06,.07,.05,.04]) {
-            const attempt=fly(createWaitingFlight(level,981,false),offset,look,trigger);
-            if(flightResult(attempt)?.stars===3) { s=attempt; break; }
-          }
-          if(s) break;
-        }
-        if(s) break;
-      }
-      expect(s,level.id).toBeDefined(); expect(validFlight(s),level.id).toBe(true);
-    }
+  // Fruit Bat Flight's levels are cleared by its own proving bot, on every served seed (tests/flight-proofs.test.ts).
+  it("clears all 56 Lagoon levels with legal inputs and valid bounded states",()=>{
     for(const level of runLevels){const s=run(createRun(level,771,false));expect(runResult(s)?.stars,level.id).toBe(3);expect(validRun(s),level.id).toBe(true);}
   },30000);
-});
-describe("Fruit Bat Flight physics and hearts",()=>{
-  it("keeps a readable first-world flap arc and regular trunk cadence",()=>{
-    const s=createWaitingFlight(flightLevels[0],42);
-    const rise=FLAP_VELOCITY*FLAP_VELOCITY/(2*FLIGHT_GRAVITY)*660;
-    expect(rise).toBeGreaterThan(65);
-    expect(rise).toBeLessThan(flightGap(s)*660);
-    expect(s.level !== "endless" && s.level.spacing/flightSpeed(s)).toBeGreaterThan(1.25);
-    expect(s.level !== "endless" && s.level.spacing/flightSpeed(s)).toBeLessThan(1.5);
-  });
-  it("sets instant flap velocity, accepts every fast down, applies gravity and caps fall speed",()=>{
-    const s=createFlight(flightLevels[0],42),raw=JSON.stringify(s);
-    let next=flightTransition(s,{type:"flap"});expect(next.vy).toBe(-.65);
-    for(let i=0;i<5;i++)next=flightTransition(next,{type:"flap"});expect(next.event).toBe(6);
-    const a=flightStep(next,{type:"idle"},FIXED_DT);expect(a.vy).toBeCloseTo(-.65+1.9/60);
-    expect(a).toEqual(flightStep(next,{type:"idle"},FIXED_DT));expect(JSON.stringify(s)).toBe(raw);
-    expect(flightStep({...s,y:.4,vy:1.2},{type:"idle"},FIXED_DT).vy).toBe(1.2);
-    for(const dt of [0,-1,NaN,Infinity,.2])expect(flightStep(s,{type:"idle"},dt)).toBe(s);
-  });
-  it("waits in a hover at the start until the first tap, then flies", () => {
-    const s = createWaitingFlight(flightLevels[0], 3); expect(s.waiting).toBe(true); expect(validFlight(s)).toBe(true);
-    let held = s; for (let i = 0; i < 120; i++) held = flightStep(held, { type: "idle" }, FIXED_DT);
-    expect(held.travel).toBe(0); expect(held.y).toBe(s.y); expect(held.gates).toEqual(s.gates); expect(held.lives).toEqual(s.lives);
-    const flying = flightStep(flightTransition(held, { type: "flap" }), { type: "idle" }, FIXED_DT);
-    expect(flying.waiting).toBe(false); expect(flying.travel).toBeGreaterThan(0); expect(flying.y).toBeLessThan(s.y);
-    expect(validFlight({ ...s, waiting: "yes" })).toBe(false);
-  });
-  it("spends 3/5 hearts, protects for 1.2 s after the respawn tap, and holds the world while waiting",()=>{
-    for(const helper of [false,true]) {
-      let s=createFlight(flightLevels[0],8,helper);const count=helper?5:3;
-      for(let hit=1;hit<=count;hit++) {
-        s=flightStep({...s,waiting:false,y:.98,vy:.5,cooldown:0,lives:{...s.lives,invulnerable:0}},{type:"idle"},FIXED_DT);
-        expect(s.lives.hearts).toBe(count-hit);expect(s.lives.hit).toBe(hit);expect(s.lives.invulnerable).toBe(1.2);
-        expect(s.travel).toBeGreaterThan(0);expect(s.y).toBeLessThan(hit < count ? .8 : 1);
-        if(hit<count){expect(s.waiting).toBe(true);const held=flightStep(s,{type:"idle"},FIXED_DT);expect(held.travel).toBe(s.travel);expect(held.lives.invulnerable).toBe(1.2);const next=flightStep(flightTransition({...held,y:.98},{type:"flap"}),{type:"idle"},FIXED_DT);expect(next.waiting).toBe(false);expect(next.lives.hearts).toBe(s.lives.hearts);expect(next.travel).toBeGreaterThan(s.travel);}
-      }
-      expect(flightResult(s)?.outcome).toBe("game-over");expect(flightStep(s,{type:"idle"},FIXED_DT)).toBe(s);
-    }
-  });
-  it("free play ends on one hit even with Helper and preserves terminal identity",()=>{
-    for(const helper of [false,true]){const s=createFlight("endless",1,helper);const dead=flightStep({...s,y:.98},{type:"idle"},FIXED_DT);expect(dead.lives.hearts).toBe(0);expect(dead.y).toBe(.965);expect(flightResult(dead)?.outcome).toBe("game-over");expect(flightTransition(dead,{type:"flap"})).toBe(dead);}
-    const end=flightTransition(createFlight("endless",1),{type:"finish"});expect(flightResult(end)?.outcome).toBe("stopped");
-  });
-  it("widens Helper gaps, preserves damage on toggles, and rewards skilled clears",()=>{
-    const s=fly(createFlight(flightLevels[0],92,true));expect(flightResult(s)?.stars).toBe(3);expect(s.helped).toBe(true);
-    expect(flightGap(s)).toBeGreaterThan(flightGap({...s,helper:false}));
-    const fresh=createFlight(flightLevels[0],1);const damaged={...fresh,lives:{...fresh.lives,hearts:2}};
-    expect(flightTransition(flightTransition(damaged,{type:"helper",value:true}),{type:"helper",value:false}).lives.hearts).toBe(2);
-    for(const [bumps,fruit,stars] of [[0,12,3],[0,3,2],[1,12,2],[2,12,1]])expect(flightResult({...fresh,status:"cleared",passed:12,bumps,fruit})?.stars).toBe(stars);
-  });
-  it("wrong learning answers retry the same fact without spending hearts",()=>{
-    const s=createFlight(flightLevels[48],16),g=s.gates[0],wrong=g.fact.choices.findIndex(n=>n!==g.fact.answer);
-    const next=flightStep({...s,y:[.24,.5,.76][wrong],gates:[{...g,x:.17},...s.gates.slice(1)]},{type:"idle"},FIXED_DT);
-    expect(next.cue).toBe("try");expect(next.lives.hearts).toBe(3);expect(next.gates[0].fact).toEqual(g.fact);expect(next.helped).toBe(true);
-  });
 });
 describe("Lagoon camera, actions, patterns and lives",()=>{
   it("projects horizon, road edges, lane lines and sprite feet with one camera",()=>{
@@ -180,35 +96,31 @@ describe("step reproducibility",()=>{
     expect(act(original)).toEqual(act(original));expect(JSON.stringify(original)).toBe(raw);
   });
   it("publishes recycle geometry without inventing another score/haptic cue",()=>{
-    const f=createFlight(flightLevels[0],1),r=createRun(runLevels[0],1);
-    const a=flightStep({...f,cue:"fruit",gates:f.gates.map((g,i)=>i?g:{...g,x:-.2,passed:true})},{type:"idle"},FIXED_DT);
+    const r=createRun(runLevels[0],1);
     const b=runStep({...r,cue:"shell",rows:r.rows.map((row,i)=>i?row:{...row,z:1.9,passed:true,shellDone:7})},{type:"idle"},FIXED_DT);
-    expect(a.event).toBeGreaterThan(f.event);expect(a.cue).toBe("ready");expect(b.cue).toBe("ready");
+    expect(b.cue).toBe("ready");
   });
 });
 describe("UI command mailbox",()=>{
   it("consumes rapid downs once, in order, without replaying persistent input",()=>{
-    const input={helper:false,queue:[{id:1,action:{type:"flap" as const}},{id:2,action:{type:"flap" as const}}]};
-    const a=flightFrame(createFlight(flightLevels[0],1),input,FIXED_DT);expect(a.event).toBe(2);expect(a.command).toBe(2);expect(flightFrame(a,input,FIXED_DT).event).toBe(2);
     const ri={helper:false,queue:[{id:1,action:{type:"left" as const}},{id:2,action:{type:"right" as const}},{id:3,action:{type:"jump" as const}}]};
     const r=runFrame(createRun(runLevels[0],1),ri,FIXED_DT);expect(r.lane).toBe(1);expect(r.jump).toBeGreaterThan(0);expect(runFrame(r,ri,FIXED_DT).event).toBe(r.event);
   });
 });
 describe("strict state and kit saves", () => {
   it("ignores malformed serialized actions without changing the engine", () => {
-    const f = createFlight(flightLevels[0], 1), r = createRun(runLevels[0], 1);
+    const r = createRun(runLevels[0], 1);
     for (const input of [null, [], 3, {}, { type: "unknown" }, { type: "helper", value: "yes" }]) {
-      expect(flightTransition(f, input as never)).toBe(f); expect(runTransition(r, input as never)).toBe(r);
+      expect(runTransition(r, input as never)).toBe(r);
     }
   });
   it("rejects malformed engine states and level content, while active rounds are never persisted", () => {
-    for (const [create, valid, levels] of [[createFlight, validFlight, flightLevels], [createRun, validRun, runLevels]] as const) {
+    for (const [create, valid, levels] of [[createRun, validRun, runLevels]] as const) {
       const s = create(levels[0], 1); expect(valid(s)).toBe(true);
       for (const bad of [null, [], {}, { ...s, seed: -1 }, { ...s, score: Infinity }, { ...s, helper: 1 }, { ...s, time: NaN }, { ...s, level: { ...levels[0], speed: 999 } }, { ...s, level: { id: "w1-1" } }]) expect(valid(bad)).toBe(false);
     }
-    const f = createFlight(flightLevels[0], 2); expect(validFlight({ ...f, gates: [] })).toBe(false); expect(validFlight({ ...f, y: 2 })).toBe(false);
     const r = createRun(runLevels[0], 2); expect(validRun({ ...r, rows: [] })).toBe(false); expect(validRun({ ...r, lane: 3 })).toBe(false);
-    expect(validArcade({ ...emptyArcade(), flight: f })).toBe(false); expect(validArcade({ ...emptyArcade(), run: r })).toBe(false);
+    expect(validArcade({ ...emptyArcade(), run: r })).toBe(false);
   });
   it("stores both games per learner, prevents duplicate credit and rejects hostile save additions", () => {
     let save = emptyArcade();
@@ -223,32 +135,9 @@ describe("strict state and kit saves", () => {
 });
 
 describe("Helper toggles never leave a run with zero hearts", () => {
-  it("Flight: turning Helper off after three Helper hits ends the level as a game over", () => {
-    let s = createFlight(flightLevels[0], 5, true);
-    for (let hit = 0; hit < 3; hit++) s = flightStep({ ...s, waiting: false, y: .98, vy: .5, cooldown: 0, lives: { ...s.lives, invulnerable: 0 } }, { type: "idle" }, FIXED_DT);
-    expect(s.lives.hearts).toBe(2);
-    const off = flightTransition(s, { type: "helper", value: false });
-    expect(off.lives.hearts).toBe(0); expect(off.status).toBe("bumped"); expect(flightResult(off)?.outcome).toBe("game-over"); expect(validFlight(off)).toBe(true);
-    const fewer = flightTransition(flightStep({ ...createFlight(flightLevels[0], 5, true), y: .98, vy: .5 }, { type: "idle" }, FIXED_DT), { type: "helper", value: false });
-    expect(fewer.lives.hearts).toBe(2); expect(fewer.status).toBe("playing");
-  });
   it("Run: turning Helper off after three Helper hits ends the level as a game over", () => {
     const s = createRun(runLevels[0], 5, true), hurt = { ...s, lives: { ...s.lives, hearts: 2, hit: 3 }, bumps: 3 };
     const off = runTransition(hurt, { type: "helper", value: false });
     expect(off.lives.hearts).toBe(0); expect(off.status).toBe("stumbled"); expect(runResult(off)?.outcome).toBe("game-over");
-  });
-});
-
-describe("waiting holds the world still", () => {
-  it("gap width and centres are continuous across a wait after a lost heart (moving-gap world)", () => {
-    const level = flightLevels.find(l => l.id === "w6-1")!;
-    let s = flightStep(flightTransition(createWaitingFlight(level, 12, false), { type: "flap" }), { type: "idle" }, FIXED_DT);
-    s = flightStep({ ...s, y: .98, vy: .5, cooldown: 0, lives: { ...s.lives, invulnerable: 0 } }, { type: "idle" }, FIXED_DT);
-    expect(s.waiting).toBe(true);
-    const gap = flightGap(s), centres = s.gates.map(g => g.center), time = s.time;
-    let held = s; for (let i = 0; i < 180; i++) held = flightStep(held, { type: "idle" }, FIXED_DT);
-    expect(held.time).toBe(time); expect(flightGap(held)).toBe(gap); expect(held.gates.map(g => g.center)).toEqual(centres); expect(held.hover).toBeGreaterThan(s.hover);
-    const resumed = flightStep(flightTransition(held, { type: "flap" }), { type: "idle" }, FIXED_DT);
-    resumed.gates.forEach((g, i) => expect(Math.abs(g.center - centres[i])).toBeLessThan(.01));
   });
 });

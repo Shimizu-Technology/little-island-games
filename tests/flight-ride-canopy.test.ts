@@ -1,13 +1,12 @@
 /**
  * #465 (spec amendment 2): Number Canopy rides Tavi in the raised Sunset Forest, on the scene seam, without a screen.
- * Step 2 is injected here: 'learn' is added to both FLIGHT_3D and RIDE_LOOK for this file only (the shipped switches
- * stay as they are: tests/flight-ride-switch.test.ts pins them). Each stage is built as the board builds it
+ * The ride switch is read as it ships, with 'learn' in it (tests/flight-ride-switch.test.ts pins it). Each stage is built as the board builds it
  * (play/canopyStage.ts), and each round is played by the real rules (play/canopyRun.ts) with a scripted child: every
  * ring position chosen, the hover, a move and the wait, a change of mind, stepping with taps away from the rings, a
  * wrong ring and its drift back, and flying through.
  *
  * - The ride shows at step 2 (Tavi carries the Islander, the saddle mapped from the outfit, no second bat, the raised
- *   forest), and with 'learn' out of the switches the stage is exactly today's.
+ *   forest), and with 'learn' out of RIDE_LOOK the stage is exactly the glider's.
  * - The wings never cover more than half of a ring for longer than 0.2 s, measured as tests/flight-ride.test.ts
  *   measures the golden fruit: the wings' drawn triangles projected through the scene's camera into a grid.
  * - The rings stay readable: the number on its face keeps at least today's contrast under the raised light, under every
@@ -29,7 +28,7 @@ import { createCanopyStage } from '../src/arcade/games/fruit-bat-flight/play/can
 import { CanopyLessonRound, canopyLesson } from '../src/arcade/games/fruit-bat-flight/play/lesson';
 import { LESSON_SUM, lessonSumLayout, RING_REACH_H } from '../src/arcade/games/fruit-bat-flight/play/lessonSum';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
-import { FLIGHT_3D, RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
+import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { ridesTavi } from '../src/arcade/games/fruit-bat-flight/play/rideLook';
 import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
 import { createRaisedRingsSlot, createRingsSlot, RING_OUTER_H, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
@@ -42,11 +41,6 @@ import { lessonBox, WIDE_LESSON } from '../src/arcade/lessonBox';
 import { allMeshes, discCover, fillMeshes, Grid, toScreen } from './helpers/ride';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
-// Step 2 for Number Canopy, injected for this file only: 'learn' in both switches.
-vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => {
-  const real = await importOriginal<typeof import('../src/arcade/games/fruit-bat-flight/play/switch')>();
-  return { ...real, FLIGHT_3D: new Set([...real.FLIGHT_3D, 'learn']), RIDE_LOOK: new Set([...real.RIDE_LOOK, 'learn']) };
-});
 
 const FRAME = 1 / 60;
 /** The board's header share at each size (as the flying tests use): the view frames the playfield below it. */
@@ -185,8 +179,7 @@ const ROUNDS: readonly { level: CanopyLevel; seed: number }[] = [
 ];
 
 describe('the ride in Number Canopy at step 2', () => {
-  it("reads 'learn' in both switches for this file, as step 2 puts it", () => {
-    expect(FLIGHT_3D.has('learn')).toBe(true);
+  it("reads 'learn' in the ride switch, as it ships", () => {
     expect(RIDE_LOOK.has('learn')).toBe(true);
     expect(ridesTavi({ world: 'learn' })).toBe(true);
   });
@@ -237,8 +230,8 @@ describe('the ride in Number Canopy at step 2', () => {
     stage.dispose();
   }, SLOW);
 
-  it("with 'learn' out of the switches, the stage is exactly today's: the glider, Tavi alongside, today's light", () => {
-    const flight = FLIGHT_3D as Set<string>, ride = RIDE_LOOK as Set<string>;
+  it("with 'learn' out of RIDE_LOOK, the stage is exactly the glider's: the glider, Tavi alongside, the glider's light", () => {
+    const ride = RIDE_LOOK as Set<string>;
     ride.delete('learn');
     try {
       expect(ridesTavi({ world: 'learn' })).toBe(false);
@@ -267,16 +260,8 @@ describe('the ride in Number Canopy at step 2', () => {
       expect(inside(off).sunLight.intensity).toBe(inside(today).sunLight.intensity);
       off.dispose();
       today.dispose();
-      // In RIDE_LOOK but out of FLIGHT_3D, nothing rides either: the ride needs both.
-      ride.add('learn');
-      flight.delete('learn');
-      expect(ridesTavi({ world: 'learn' })).toBe(false);
-      // And with both out.
-      ride.delete('learn');
-      expect(ridesTavi({ world: 'learn' })).toBe(false);
     } finally {
       ride.add('learn');
-      flight.add('learn');
     }
   });
 });

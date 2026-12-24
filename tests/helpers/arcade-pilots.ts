@@ -1,7 +1,6 @@
 /**
  * Legal-input pilots for every Arcade engine, used as dare witnesses (AR-10).
- * The Flight pilot is the v3 play-spec reachability policy
- * (artifacts v3/master-audit/play-spec/probes/reachability.ts); Reef replays tests/fixtures/puzzle-feel.json;
+ * Fruit Bat plays the 3D flight's proving bot (flight/bot.ts) on a served seed; Reef replays tests/fixtures/puzzle-feel.json;
  * Run uses the shipped runFixture. Cargo plays its proving bot (cargo/bot.ts) on a seed from
  * the level's proved pool, as the certification does.
  * Pilots only send real inputs to the real transitions: no state is patched. Every
@@ -26,8 +25,12 @@ import { proveLevelRun as provePatrolRun } from "../../src/arcade/games/palm-pat
 import { patrolServedSeed } from "../../src/arcade/games/palm-patrol/play/seeds";
 import { patrolTerminal } from "../../src/arcade/games/palm-patrol/play/words";
 import { handed, playDare } from "./beach-dares";
-import * as flight from "../../src/arcade/games/fruit-bat-flight/engine";
-import { flightLevel, runLevel } from "../../src/arcade/games/scrolling/content";
+import { runLevel } from "../../src/arcade/games/scrolling/content";
+import { fly } from "../../src/arcade/games/fruit-bat-flight/flight/bot";
+import { courseFor } from "../../src/arcade/games/fruit-bat-flight/flight/course";
+import { flightLevel, flightSeed } from "../../src/arcade/games/fruit-bat-flight/flight/levels";
+import { engineOn } from "../../src/arcade/games/fruit-bat-flight/flight/prove";
+import { flightTerminal } from "../../src/arcade/games/fruit-bat-flight/play/words";
 import { runFixture } from "../../src/arcade/games/lagoon-run/fixtures";
 import { cargoResult, createCargo3D } from "../../src/arcade/games/canoe-cargo/cargo/engine";
 import { botPlay, realEngine } from "../../src/arcade/games/canoe-cargo/cargo/bot";
@@ -71,25 +74,16 @@ function beachPilot(id: LevelId, seed: number, helper: boolean, rally: number): 
   const run = playDare(id, seed, helper, { gentleUntil: rally });
   return ran(run.result && handed(run.result), run.end);
 }
-function fly(level: flight.FlightState["level"], seed: number, helper: boolean, offset: number, look: number, trigger: number): PilotRun {
-  let s = flight.createFlight(level, seed, helper);
-  for (let i = 0; i < 15000 && !flight.flightResult(s); i++) {
-    const gate = s.gates.filter(g => !g.passed && g.x > look).sort((a, b) => a.x - b.x)[0];
-    const target = gate ? flight.flightLearning(s) ? [.24, .5, .76][gate.fact.choices.indexOf(gate.fact.answer)] : gate.center : .5;
-    if (s.waiting || (s.y > target + offset && s.vy > trigger)) s = flight.flightTransition(s, { type: "flap" });
-    s = flight.flightStep(s, { type: "idle" }, 1 / 60);
-  }
-  return ran(flight.flightResult(s), s);
-}
-/** Same bounded controller search as the v3 probe; the first three-star parameters win. */
-function flightPilot(level: flight.FlightState["level"], seed: number, helper: boolean): PilotRun {
-  let best: PilotRun | null = null;
-  for (const trigger of [-.05, -.35, .1]) for (const look of [.175, .19, .2, .22, .14]) for (const offset of [.045, .025, .065, 0, -.02, .035, .055, .015, .075, .06, .07, .05, .04]) {
-    const r = fly(level, seed, helper, offset, look, trigger);
-    if (!best || (r.result?.stars ?? 0) > (best.result?.stars ?? 0)) best = r;
-    if (r.result?.stars === 3) return r;
-  }
-  return best!;
+/**
+ * Fruit Bat plays the 3D flight's proving bot on the served seed the requested one picks, as tests/flight-dares.test.ts
+ * does. The 2D game's controller search went with it in p1.13.
+ */
+function flightPilot(id: LevelId, seed: number, helper: boolean): PilotRun {
+  const level = flightLevel(id);
+  if (!level) throw new Error(`Fruit Bat's pilot plays the flying worlds, not ${id}`);
+  const served = flightSeed(level, seed), e = engineOn(courseFor(level, served), level);
+  const { state } = fly(e.engine, e.create(served, helper)), r = e.result(state);
+  return ran(r && flightTerminal(r), state);
 }
 /** Reef has only its recorded fixture plan; Helper changes no reef rule, so the plan replays in either mode. */
 function reefPilot(id: LevelId, seed: number | undefined, helper: boolean): PilotRun {
@@ -122,7 +116,7 @@ function songPilot(id: LevelId, seed: number, helper: boolean): PilotRun {
   return ran(song.songResult(s), s);
 }
 /** The v3 probe's fixture seeds per game; Reef uses its recorded fixture seeds, and Cargo its proved pool. */
-export const pilotSeeds: Partial<Record<ArcadeId, number>> = { "rail-parade": 120, "crab-crossing": 120, "palm-patrol": 42, "beach-ball": 42, "fruit-bat-flight": 981, "lagoon-run": 771, "shell-song": 42 };
+export const pilotSeeds: Partial<Record<ArcadeId, number>> = { "rail-parade": 120, "crab-crossing": 120, "palm-patrol": 42, "beach-ball": 42, "lagoon-run": 771, "shell-song": 42 };
 /**
  * Plays one level with legal input. `seed` undefined means the game's fixture seed. `rows` is
  * the Cargo bot's goal for canoes sent with one bundle, and the Beach Ball bot's rally, as a dare's threshold.
@@ -137,7 +131,7 @@ export function pilotRun(game: ArcadeId, id: LevelId, seed?: number, helper = fa
     case "crab-crossing": return crabPilot(id, s, helper);
     case "palm-patrol": return palmPilot(id, s, helper);
     case "beach-ball": return beachPilot(id, s, helper, rows);
-    case "fruit-bat-flight": return flightPilot(flightLevel(id), s, helper);
+    case "fruit-bat-flight": return flightPilot(id, s, helper);
     case "lagoon-run": { const r = runFixture(runLevel(id), s, helper); return ran(r.result, r.state); }
     // A switched-off game has no pilot until it is turned on and brings its own.
     default: throw new Error(`No pilot for ${game}`);

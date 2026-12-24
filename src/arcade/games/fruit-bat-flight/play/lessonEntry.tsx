@@ -1,7 +1,6 @@
 /**
- * The new flight's "Show me" as the game list (plays.tsx) holds it: a light stand-in that loads the
- * lesson (its rules, forest and GL surface) the first time the teaching sheet draws it for a
- * switched-on world, as Rail Parade's lazy lesson does. Every other world never loads it.
+ * The flight's "Show me" as the game list (plays.tsx) holds it: a light stand-in that loads the lesson (its rules,
+ * forest and GL surface) the first time the teaching sheet draws it, as Rail Parade's lazy lesson does.
  */
 import React, { lazy, Suspense } from 'react';
 import type { OutfitId } from '../../../progress';

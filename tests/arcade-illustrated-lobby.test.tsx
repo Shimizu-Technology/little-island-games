@@ -13,7 +13,7 @@ import { hasArcadeArt } from '../src/art/illustrated';
 import { GameIcon } from '../src/components/GameIcon';
 import { arcadeShelfArt } from '../src/arcade/shelfArt';
 import { PalmShelfArt } from '../src/arcade/games/palm-patrol/play/pictures';
-import { FLIGHT_3D, RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
+import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { styles } from '../src/components/ui';
 import { addLearner } from '../src/learn/learners';
 import { emptySave } from '../src/state/validation';
@@ -151,16 +151,17 @@ it('shows Palm Patrol\'s own shelf picture, and every other game\'s as before', 
       expect(icon.findByType(Image).props.source, id).toBe(artPath(id));
     }
   }
-  // With its switches emptied, Fruit Bat's is the painted picture, as before.
-  const sets = [FLIGHT_3D, RIDE_LOOK] as Set<string>[], shipped = sets.map(set => [...set]);
-  for (const set of sets) set.clear();
+  // Since its 2D game went (p1.13), Fruit Bat draws its own picture with the ride emptied too (tests only), never the
+  // painted one.
+  const ride = RIDE_LOOK as Set<string>, shipped = [...ride];
+  ride.clear();
   try {
-    expect(arcadeShelfArt('fruit-bat-flight', 120)).toBeUndefined();
+    expect(arcadeShelfArt('fruit-bat-flight', 120)).toBeDefined();
     await act(async () => screen.unmount());
     await mount(<GameIcon id="fruit-bat-flight" size={120}/>);
-    expect(screen.root.findByType(Image).props.source).toBe(artPath('fruit-bat-flight'));
+    expect(screen.root.findAllByType(Image)).toHaveLength(0);
   } finally {
-    sets.forEach((set, i) => { for (const mode of shipped[i]) set.add(mode); });
+    for (const mode of shipped) ride.add(mode);
   }
 });
 

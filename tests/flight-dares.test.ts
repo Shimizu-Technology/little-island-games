@@ -2,11 +2,11 @@
  * p2.06 (issue #190): Fruit Bat Flight's two dares in the new forest (spec: user story 28, Fruit, Risk:
  * Challenge catalogue). Only golden fruit counts. On every served seed of W1-6 and W4-4, Helper off and
  * on, the planning bot earns the dare through the pure engine, and earns it again with one hit on the way
- * ("Bumps are fine"). What the Challenge catalogue freezes for both dares is pinned by value in each of
- * the off switch's three states; only the words may change, and only where that world is on.
+ * ("Bumps are fine"). What the Challenge catalogue freezes for both dares is pinned by value, with the golden
+ * fruit words as shipped; the 2D game's "Collect 15 fruit" words went with it (p1.13).
  */
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import * as previous from './fixtures/crossing-saves/previous-rules.mjs';
 import { arcadeDareCatalog, dareMeaning, dareMet, dareRef, daresFor, type ArcadeDare } from '../src/arcade/dares';
 import { fly } from '../src/arcade/games/fruit-bat-flight/flight/bot';
@@ -94,22 +94,9 @@ const FROZEN = [
   { slot: 4049, bank: 506, puzzle: 1, rules: 1, engine: 'fruit-bat-flight', game: 'fruit-bat-flight', level: 'w4-4', fact: 'fruit', at: 'least', value: 28, hash: 'cd60d943ce10d063faf59f2213c06ca4e5a84eb5292d487259920eb663543903', ordinal: 518145 },
 ];
 const MEANINGS = ['{"game":"fruit-bat-flight","level":"w1-6","fact":"fruit","at":"least","value":15}', '{"game":"fruit-bat-flight","level":"w4-4","fact":"fruit","at":"least","value":28}'];
-const TODAY_WORDS = [['Collect 15 fruit', 'Fly through the fruit. Bumps are fine.'], ['Collect 28 fruit', 'Fly through the fruit in the gusts. Bumps are fine.']];
 const GOLDEN_WORDS = [['Collect 15 golden fruit', 'Fly through the golden fruit. Bumps are fine.'], ['Collect 28 golden fruit', 'Fly through the golden fruit in the gusts. Bumps are fine.']];
-const STATES = [
-  ['empty', [], [TODAY_WORDS[0], TODAY_WORDS[1]]],
-  ['checkpoint', ['w1', 'endless'], [GOLDEN_WORDS[0], TODAY_WORDS[1]]],
-  ['every mode', ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'], [GOLDEN_WORDS[0], GOLDEN_WORDS[1]]],
-] as const;
-
-afterEach(() => vi.resetModules());
-
 describe('what the Challenge catalogue freezes for the two dares', () => {
-  it.each(STATES)('switch %s: is exactly as it was; only the words follow their world', async (_state, on, words) => {
-    vi.resetModules();
-    const served = (await import('../src/arcade/games/fruit-bat-flight/play/choose')).FLIGHT_3D as Set<string>;
-    served.clear();
-    for (const mode of on) served.add(mode);
+  it('is exactly as it was, in the golden fruit words', async () => {
     const dares = await import('../src/arcade/dares'), { catalogManifest: manifest } = await import('../src/state/catalogManifest');
     const own = dares.arcadeDares.filter((d) => d.game === 'fruit-bat-flight');
     const frozen = (d: ArcadeDare) => {
@@ -118,7 +105,7 @@ describe('what the Challenge catalogue freezes for the two dares', () => {
     };
     expect(own.map(frozen)).toEqual(FROZEN);
     expect(own.map(dares.dareMeaning)).toEqual(MEANINGS);
-    expect(own.map((d) => [d.title, d.detail])).toEqual(words);
+    expect(own.map((d) => [d.title, d.detail])).toEqual(GOLDEN_WORDS);
     // The bank's own frozen record and both dares' entries, as the app registers them and as the save file freezes them.
     const catalog = dares.arcadeDareCatalog(), file = JSON.parse(readFileSync('src/state/save-catalog.json', 'utf8')) as { banks: { slot: number }[]; dares: [number, unknown][] };
     expect(catalog.banks.get(506)).toEqual(file.banks.find((b) => b.slot === 506));

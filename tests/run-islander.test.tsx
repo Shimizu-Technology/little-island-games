@@ -101,12 +101,12 @@ describe('Lagoon Run Islander integration',()=>{
   const source=vi.spyOn(active,'useActiveIslanderLook').mockReturnValue(selected);
   const poses={value:[]} as unknown as React.ComponentProps<typeof RunnerRig>['poses'];
   expect(renderToStaticMarkup(<RunnerRig poses={poses}/>)).toContain(hairColors.lagoon);
-  const idle=renderToStaticMarkup(<CharacterPortrait bat={false} size={120} outfit="starlight"/>);
-  const clear=renderToStaticMarkup(<CharacterPortrait bat={false} size={120} outfit="island" happy/>);
-  const loss=renderToStaticMarkup(<CharacterPortrait bat={false} size={120} outfit="island" dizzy/>);
+  const idle=renderToStaticMarkup(<CharacterPortrait size={120} outfit="starlight"/>);
+  const clear=renderToStaticMarkup(<CharacterPortrait size={120} outfit="island" happy/>);
+  const loss=renderToStaticMarkup(<CharacterPortrait size={120} outfit="island" dizzy/>);
   expect(new Set([idle,clear,loss]).size).toBe(3);
   for(const markup of [idle,clear,loss]){expect(markup).toContain('#E88D7D');expect(markup).toContain(hairColors.lagoon);}
-  expect(idle).toBe(renderToStaticMarkup(<CharacterPortrait bat={false} size={120} outfit="island"/>));
+  expect(idle).toBe(renderToStaticMarkup(<CharacterPortrait size={120} outfit="island"/>));
   source.mockRestore();
  });
  it('swings both long hairstyles through the run cycle',()=>{

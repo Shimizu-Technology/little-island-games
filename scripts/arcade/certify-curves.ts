@@ -13,8 +13,12 @@
  *   cargo-proofs.json and cargo-voyage-proofs.json by prove-cargo.ts).
  * Rail Parade's served seeds are proved by its planning bot instead: `npm run prove:parade` writes
  * parade/proved.ts (scripts/arcade/prove-parade.ts).
+ * Fruit Bat Flight serves only the seeds its proving bot flies: `npm run flight:prove` writes flight/proved.ts (the 48
+ * flying levels, the seven Endless steps' stretches and the Endless seeds) and tests/fixtures/flight-proofs.json. This
+ * script writes nothing for Fruit Bat; it checks that those pools cover every level.
  * Run with `npm run arcade:certify`. tests/arcade-curves-a3a.test.ts replays Crab Crossing's pooled seeds again;
- * tests/patrol-proofs.test.ts and tests/patrol-number-grove-proofs.test.ts replay Palm Patrol's.
+ * tests/patrol-proofs.test.ts and tests/patrol-number-grove-proofs.test.ts replay Palm Patrol's, and
+ * tests/flight-proofs.test.ts Fruit Bat's.
  */
 import { proveCrossing } from "./prove-crossing";
 
@@ -40,6 +44,22 @@ if (want("palm-patrol")) {
   }
   if (!provedPatrol.endless.seeds.length) throw new Error("palm Endless: no proved seeds");
   console.log(`palm Endless: ${provedPatrol.endless.seeds.length} proved seeds`);
+}
+
+if (want("fruit-bat-flight")) {
+  // Fruit Bat writes nothing here: it serves only its bot-proved pools. Check they cover every level.
+  const { provedFlight } = await import("../../src/arcade/games/fruit-bat-flight/flight/proved");
+  const { flightLevels, ENDLESS_STEPS } = await import("../../src/arcade/games/fruit-bat-flight/flight/levels");
+  const { ENDLESS_SEEDS, LIBRARY, POOL } = await import("./prove-flight");
+  const proved = provedFlight(), levels = flightLevels();
+  const short = levels.filter((l) => proved.levels[l.id]?.length !== POOL).map((l) => l.id);
+  if (short.length || Object.keys(proved.levels).length !== levels.length) throw new Error(`fruit bat: not ${POOL} proved seeds for ${short.join(", ") || "an unknown level"}`);
+  console.log(`fruit bat: ${levels.length} flying levels, ${POOL} proved seeds each`);
+  const steps = ENDLESS_STEPS + 1, thin = proved.endless.map((library, step) => [step, library.length] as const).filter(([, n]) => n !== LIBRARY);
+  if (proved.endless.length !== steps || thin.length) throw new Error(`fruit bat Endless: want ${steps} steps of ${LIBRARY} stretches, have ${proved.endless.map((l) => l.length).join(", ")}`);
+  console.log(`fruit bat Endless: ${steps} steps, ${LIBRARY} stretches each`);
+  if (proved.endlessSeeds.length !== ENDLESS_SEEDS) throw new Error(`fruit bat Endless: ${proved.endlessSeeds.length} proved seeds, not ${ENDLESS_SEEDS}`);
+  console.log(`fruit bat Endless: ${proved.endlessSeeds.length} proved seeds`);
 }
 
 if (want("canoe-cargo")) {
