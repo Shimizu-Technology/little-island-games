@@ -16,11 +16,9 @@ const tones: Record<string, AudioSource> = {
   bump: require("../../assets/arcade/shell-0.wav"), coral: require("../../assets/arcade/coral.wav"), clear: require("../../assets/arcade/clear.wav"), sticker: require("../../assets/arcade/sticker.wav"),
   "shell-0": require("../../assets/arcade/shell-0.wav"), "shell-1": require("../../assets/arcade/shell-1.wav"), "shell-2": require("../../assets/arcade/shell-2.wav"), "shell-3": require("../../assets/arcade/shell-3.wav"), "shell-4": require("../../assets/arcade/shell-4.wav"), "shell-5": require("../../assets/arcade/shell-5.wav"),
 };
+/** Fruit Bat Flight's cleared-level chime, kept from the 2D game (play/sounds.ts plays it on a cleared level). */
 const flightTones: Record<string, () => AudioSource> = {
-  "flight-flap": () => require("../../assets/arcade/kit/flap.wav"),
-  "flight-fruit": () => require("../../assets/arcade/fruit-bat/fruit.wav"),
   "flight-clear": () => require("../../assets/arcade/fruit-bat/clear.wav"),
-  "flight-bump": () => require("../../assets/arcade/kit/bonk.wav"),
 };
 /**
  * Fruit Bat Flight's 3D forest sounds (scripts/art/flight-sounds.mjs). The lift comes as fast as taps do, so it
@@ -167,13 +165,13 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     // A newer game brings its own clips through gameSounds.ts, merged after today's games' own.
     const own = gameSounds[game];
     for (const [key, source] of Object.entries({ ...gameTones, ...own?.tones })) sources[key] = source();
-    if (game === 'fruit-bat-flight' || game === 'crab-crossing' || game === 'lagoon-run') {
+    if (game === 'crab-crossing' || game === 'lagoon-run') {
       comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
     }
     const bank: Record<string, ReturnType<typeof createVoicePool>> = {};
     for (const [key, source] of Object.entries(sources)) {
       const fast = game === 'shell-song' && key.startsWith('shell-')
-        || ['flight-flap', 'flight-fruit', 'flight3d-lift', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land'].includes(key)
+        || ['flight3d-lift', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land'].includes(key)
         || !!own?.fast?.includes(key);
       // Short clips that come again and again: the next never waits for the last to rewind.
       const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'palm-toss' || key === 'palm-net' || key === 'cargo-slide' || key === 'cargo-turn' || beachPaired(key) || !!own?.paired?.includes(key);

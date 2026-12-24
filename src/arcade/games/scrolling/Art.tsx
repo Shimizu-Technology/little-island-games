@@ -26,10 +26,9 @@ export const palettes = {
 } satisfies Record<"flight" | "run", Record<WorldId, [string, string, string, string]>>;
 export function palette(game: ScrollGame, world: WorldId) { return palettes[game === "fruit-bat-flight" ? "flight" : "run"][world]; }
 const star = "M0-13L4-4L14-3L7 4L9 14L0 9L-9 14L-7 4L-14-3L-4-4Z";
-export const ScrollHero = memo(function ScrollHero({ game, size = 140, outfit = "island", happy = false, dizzy = false, back = false, frame }: { game: ScrollGame; size?: number; outfit?: OutfitId; happy?: boolean; dizzy?: boolean; back?: boolean; frame?: number }) {
-  return <CharacterPortrait bat={game === "fruit-bat-flight"} size={size} outfit={outfit} happy={happy} dizzy={dizzy} back={back} frame={frame}/>;
+export const ScrollHero = memo(function ScrollHero({ game: _game, size = 140, outfit = "island", happy = false, dizzy = false, back = false, frame }: { game: ScrollGame; size?: number; outfit?: OutfitId; happy?: boolean; dizzy?: boolean; back?: boolean; frame?: number }) {
+  return <CharacterPortrait size={size} outfit={outfit} happy={happy} dizzy={dizzy} back={back} frame={frame}/>;
 });
-export { Fruit } from "../fruit-bat-flight/Art";
 export const PalmColumn = memo(function PalmColumn({ width, height, center, gap }: { width: number; height: number; center: number; gap: number }) {
   const top = (center - gap / 2) * 700, bottom = (center + gap / 2) * 700;
   return <Svg width={width} height={height} viewBox="0 0 90 700" preserveAspectRatio="none" accessible={false}><Defs><LinearGradient id="trunk" x1="0" y1="0" x2="1" y2="0"><Stop offset="0" stopColor="#72445A"/><Stop offset=".5" stopColor="#BB7C77"/><Stop offset="1" stopColor="#614052"/></LinearGradient></Defs><G stroke="#34334A" strokeWidth={4}><Path d={`M28-5H68L64 ${top - 12}Q45 ${top + 4} 25 ${top - 12}Z`} fill="url(#trunk)"/><Path d={`M27 ${bottom + 10}Q48 ${bottom - 6} 66 ${bottom + 10}L72 705H23Z`} fill="url(#trunk)"/>{Array.from({ length: 12 }, (_, i) => i * 65).filter(y => y < top - 22 || y > bottom + 25).map(y => <Path key={y} d={`M28 ${y}L65 ${y + 12}`} stroke="#684258" strokeWidth={3}/>)}<Path d={`M46 ${top - 12}Q9 ${top - 41} 1 ${top - 6}L32 ${top + 1}Q44 ${top + 28} 57 ${top - 1}L88 ${top - 5}Q80 ${top - 40} 46 ${top - 12}M46 ${bottom + 13}Q13 ${bottom - 13} 1 ${bottom + 15}L33 ${bottom + 25}Q45 ${bottom + 49} 58 ${bottom + 24}L89 ${bottom + 18}Q78 ${bottom - 12} 46 ${bottom + 13}`} fill="#4E907B"/><Path d={`M12 ${top - 8}L43 ${top - 8}M13 ${bottom + 15}L43 ${bottom + 19}`} stroke="#A5C591" strokeWidth={3}/></G></Svg>;

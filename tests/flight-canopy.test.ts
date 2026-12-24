@@ -4,9 +4,9 @@
  * questions, skills and credit: the questions are checked against today's 2D flight, as recorded in
  * tests/fixtures/flight-canopy/today-2d.json. That record was written once from the 2D engine by running this file
  * with CANOPY_RECORD set to its path, on `program/4.0` at 41ba9205 (the last commit with the 2D game), and it is never
- * regenerated.
+ * regenerated. The 2D engine, and the test that read the record back from it, went in p1.13; the record stays as written.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   BACK_TICKS,
@@ -32,8 +32,7 @@ import {
   type CanopyState,
   type RingIndex,
 } from '../src/arcade/games/fruit-bat-flight/flight/canopy';
-import { createFlight, flightResult, flightStep, type FlightState as OldState } from '../src/arcade/games/fruit-bat-flight/engine';
-import { flightLevel as oldLevel, flightLevels as oldLevels, type MathGate } from '../src/arcade/games/scrolling/content';
+import { flightLevel as oldLevel, type MathGate } from '../src/arcade/games/scrolling/content';
 import type { LevelId } from '../src/arcade/types';
 
 const TICK = 1 / 240;
@@ -92,22 +91,6 @@ const TODAY = JSON.parse(readFileSync('tests/fixtures/flight-canopy/today-2d.jso
 const MISTAKES = [[0, false], [1, false], [2, false], [3, false], [0, true]] as const;
 const RESULT_LEVELS = ['learn-1', 'learn-5', 'learn-8'] as const, RESULT_SEEDS = [0, 7, 12345];
 const resultKey = (id: LevelId, seed: number, wrongs: number, helper: boolean) => `${id} ${seed} ${wrongs} ${helper}`;
-
-describe('the record of today\'s 2D Number Canopy', () => {
-  it('is what the 2D engine itself asks and gives', () => {
-    const got: Today = { sums: {}, results: {} };
-    for (const id of ids) {
-      const old = oldLevels.find((l) => l.id === id)!;
-      got.sums[id] = Object.fromEntries(SEEDS.map((seed) => [String(seed), todaysSums(old, seed).sums]));
-    }
-    for (const id of RESULT_LEVELS) for (const seed of RESULT_SEEDS) for (const [wrongs, helper] of MISTAKES) {
-      const today = todaysSums(oldLevels.find((l) => l.id === id)!, seed, wrongs, helper), was = today.result!;
-      got.results[resultKey(id, seed, wrongs, helper)] = [was.cleared, was.stars, was.score, was.facts, today.helped];
-    }
-    if (process.env.CANOPY_RECORD) writeFileSync(process.env.CANOPY_RECORD, `${JSON.stringify(got)}\n`);
-    expect(JSON.parse(JSON.stringify(got))).toEqual(TODAY);
-  });
-});
 
 describe('the eight levels keep today\'s sums, number of questions, skills and credit', () => {
   it('keeps every level\'s id, name, place and number of questions', () => {
@@ -474,23 +457,3 @@ describe('validation', () => {
     for (const [why, v] of broken) expect(validCanopy(v), why).toBe(false);
   });
 });
-
-/**
- * Today's 2D Number Canopy, played by its own engine with the glider put at a height each frame: the sums
- * in the order it asks them, and its result. `wrongs` wrong answers first on the first question.
- */
-function todaysSums(old: (typeof oldLevels)[number], seed: number, wrongs = 0, helper = false) {
-  let s: OldState = createFlight(old, seed, helper);
-  const sums: MathGate[] = [];
-  const height = (i: number) => 0.24 + 0.26 * i;
-  for (let i = 0; i < 60 * 600 && s.status === 'playing'; i++) {
-    const next = s.gates.filter((g) => !g.passed).sort((a, b) => a.x - b.x)[0];
-    const want = next.fact.choices.indexOf(next.fact.answer);
-    const pick = s.bumps < wrongs ? (want + 1) % 3 : want;
-    s = { ...s, waiting: false, y: height(pick), vy: 0 };
-    const passed = s.passed;
-    s = flightStep(s, { type: 'idle' }, FRAME);
-    if (s.passed > passed) sums.push(next.fact);
-  }
-  return { sums, result: flightResult(s), helped: s.helped };
-}

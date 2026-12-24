@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
@@ -59,10 +59,11 @@ const sound = (cue: FlightCue | FlightLaterCue, inLine = 1) => { const t = fligh
 const ALL_CUES: readonly (FlightCue | FlightLaterCue)[] = ['ready', 'lift', 'cloud', 'leaves', 'trail', 'line', 'golden', 'pass', 'brush', 'bump', 'gust', 'land', 'clear', 'over', 'finish', 'cheer', 'ring-right', 'ring-wrong'];
 const NEW_KEYS = flightTones().map(t => t.tone).filter(t => t.startsWith('flight3d-'));
 /** The arcade's shared tones and Fruit Bat's cleared chime, loaded beside the 3D clips. */
+/** The 2D flight's flap, fruit and bump clips, and its combo chimes, went with it (p1.13); its clear stays. */
 const SHARED = ['audio/tap.wav', 'arcade/coral.wav', 'arcade/clear.wav', 'arcade/sticker.wav', ...[0, 1, 2, 3, 4].map(i => `arcade/shell-${i}.wav`),
-  'arcade/fruit-bat/clear.wav', ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => `arcade/kit/combo-${i}.wav`)];
-/** The 2D flight's own sounds, loaded until their clips go. */
-const OLD = ['arcade/kit/flap.wav', 'arcade/fruit-bat/fruit.wav', 'arcade/kit/bonk.wav'];
+  'arcade/fruit-bat/clear.wav'];
+/** The 2D flight's own clips, gone from the repository with it. */
+const GONE = ['arcade/fruit-bat/bonk.wav', 'arcade/fruit-bat/flap.wav', 'arcade/fruit-bat/fruit.wav', 'arcade/kit/flap.wav', 'arcade/kit/bonk.wav'];
 
 describe('what each cue plays', () => {
   it('gives lift, golden fruit, trail fruit, the cloud, the leaves, the gust, the tree bump, the landing, Tavi\'s cheer and each ring a sound of its own', () => {
@@ -108,7 +109,7 @@ describe('what the arcade loads', () => {
     await show();
     const files = mock.players.map(file);
     expect([...new Set(files.filter(f => NEW.test(f)))].sort()).toEqual(NEW_KEYS.map(k => `arcade/kit/${k}.wav`).sort());
-    expect([...new Set(files)].sort()).toEqual([...SHARED, ...OLD, ...NEW_KEYS.map(k => `arcade/kit/${k}.wav`)].sort());
+    expect([...new Set(files)].sort()).toEqual([...SHARED, ...NEW_KEYS.map(k => `arcade/kit/${k}.wav`)].sort());
     for (const key of NEW_KEYS) expect(files.filter(f => f === `arcade/kit/${key}.wav`), key).toHaveLength(key === 'flight3d-lift' ? 4 : 1);
   });
 });
@@ -174,7 +175,7 @@ describe('the clips and the public export', () => {
     expect(source('scripts/art/flight-sounds.mjs')).not.toMatch(/readFileSync\([^)]*\.wav|fetch\(|https?:\/\//);
   });
 
-  it('lists every clip where the public export finds its allowed sounds, and keeps today\'s Fruit Bat clips there unchanged', () => {
+  it('lists every clip where the public export finds its allowed sounds, and keeps the clear chime there unchanged', () => {
     const audioModule = source('src/arcade/audio.ts'), exporter = source('scripts/export-public.mjs');
     // The export allows each arcade/kit clip the arcade's player requires (export-public.mjs reads them from src/arcade/audio.ts).
     const kit = /require\(["']\.\.\/\.\.\/assets\/(arcade\/kit\/[a-z0-9-]+\.wav)["']\)/g;
@@ -182,9 +183,10 @@ describe('the clips and the public export', () => {
     const allowed = new Set([...audioModule.matchAll(kit)].map(m => m[1]));
     for (const key of NEW_KEYS) expect(allowed, key).toContain(`arcade/kit/${key}.wav`);
     for (const key of NEW_KEYS) expect(audioModule).toContain(`"${key}": () => require("../../assets/arcade/kit/${key}.wav")`);
-    expect(exporter).toContain("...['bonk', 'clear', 'flap', 'fruit'].map(n => `arcade/fruit-bat/${n}.wav`)");
+    expect(exporter).toContain("'arcade/fruit-bat/clear.wav',");
+    expect(exporter.match(/arcade\/fruit-bat\/[a-z-]+\.wav/g)).toEqual(['arcade/fruit-bat/clear.wav']);
     const receipt = JSON.parse(source('scripts/public-audio-receipt.json')) as { sha256: Record<string, string> };
-    for (const f of ['arcade/fruit-bat/bonk.wav', 'arcade/fruit-bat/clear.wav', 'arcade/fruit-bat/flap.wav', 'arcade/fruit-bat/fruit.wav', 'arcade/kit/flap.wav', 'arcade/kit/bonk.wav'])
-      expect(createHash('sha256').update(readFileSync(`assets/${f}`)).digest('hex'), f).toBe(receipt.sha256[f]);
+    expect(createHash('sha256').update(readFileSync('assets/arcade/fruit-bat/clear.wav')).digest('hex')).toBe(receipt.sha256['arcade/fruit-bat/clear.wav']);
+    for (const f of GONE) expect(existsSync(`assets/${f}`), f).toBe(false);
   });
 });

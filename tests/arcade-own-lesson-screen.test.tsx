@@ -95,7 +95,6 @@ vi.mock("../src/arcade/breakClock", () => ({ markArcadePlaying() {}, arcadeBreak
 // The app stays in front for the whole test.
 vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));
 vi.mock("../src/arcade/games/fruit-bat-flight/Art", () => ({ ShellMedal: () => null }));
-vi.mock("../src/arcade/games/fruit-bat-flight/FlightCanvasBoard", () => ({ FlightCanvasBoard: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/PauseMeter", () => ({ CrossingPauseMeter: () => null }));
 vi.mock("../src/arcade/games/crab-crossing/play/ShowMe", () => ({ CrossingLesson: () => null }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
