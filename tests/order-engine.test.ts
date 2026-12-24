@@ -71,7 +71,7 @@ describe('the seam', () => {
       { ...mid, fruit: mid.fruit.map(f => ({ ...f, kind: 'coconut' })) },
       { ...mid, fruit: mid.fruit.map(f => ({ ...f, x: 0.13 })) },
       { ...mid, extra: 1 },
-      { ...mid, plan: { ...mid.plan, drops: mid.plan.drops + 2 } },
+      { ...mid, plan: { ...mid.plan!, drops: mid.plan!.drops + 2 } },
     ];
     expect(mid.fruit.length).toBeGreaterThan(0);
     for (const v of bad) expect(validateOrder(v)).toBe(false);

@@ -80,6 +80,22 @@ const shown = (testID: string) => root!.root.findAllByProps({ testID }).length >
 const counted = () => root!.root.findByProps({ testID: 'order-count' }).props.accessibilityLabel as string;
 const pointAt = (x: number) => frame.middle + x * frame.H;
 const send = async (surface: ReactTestInstance, handler: string, event: object) => { await act(async () => { surface.props[handler](event); }); };
+/**
+ * Finish pressed: the round ends with the celebration ("Picnic time!"), which plays for its beat before the result
+ * shows (spec-tall-order L164). Planted fault: reporting a finished Free Play at once fails the "not yet" check here.
+ */
+async function celebrate(onResult: ReturnType<typeof vi.fn>, press: () => void) {
+  const { CELEBRATION_MS } = await import('../src/arcade/games/tall-order/play/Board');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await act(async () => { press(); });
+    expect(root!.root.findAllByProps({ testID: 'order-picnic' }).length).toBeGreaterThan(0);
+    expect(root!.root.findAllByProps({ testID: 'order-finish' })).toHaveLength(0);
+    await act(async () => { vi.advanceTimersByTime(CELEBRATION_MS - 1); });
+    expect(onResult).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(1); });
+  } finally { vi.useRealTimers(); }
+}
 
 describe('the stand-in board', () => {
   it('keeps the play envelope whole on narrow views', () => {
@@ -311,8 +327,7 @@ describe('the stand-in board', () => {
     const onResult = vi.fn();
     await board('endless', onResult);
     expect(root!.root.findByProps({ testID: 'order-card' })).toBeDefined();
-    await act(async () => { root!.root.findByProps({ testID: 'order-finish' }).props.onResponderRelease(); });
-    await act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    await celebrate(onResult, () => root!.root.findByProps({ testID: 'order-finish' }).props.onResponderRelease());
     expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ cleared: false, outcome: 'stopped', stars: 0 }), false);
   });
 
@@ -371,8 +386,7 @@ describe('the stand-in board', () => {
     // Pressed, wiggled 1 px, and asked to give the touch up: Finish keeps it, and its release finishes the round.
     expect(finish.props.onStartShouldSetResponder(at)).toBe(true);
     expect(finish.props.onResponderTerminationRequest(wiggle)).toBe(false);
-    await act(async () => { finish.props.onResponderRelease(wiggle); });
-    await act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    await celebrate(onResult, () => finish.props.onResponderRelease(wiggle));
     expect(trayLeft()).toBe(start);
     expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'stopped' }), false);
     // Planted faults: Finish drawn inside the steering surface, or Finish giving up its touch on request, each fail here.
@@ -424,8 +438,7 @@ describe('the stand-in board', () => {
     expect(surface.props.accessibilityLabel).toMatch(/^Tall Order\. Catch \d+ \w+\. \d+ caught\. Score \d+\.$/);
     const finish = root!.root.findByProps({ testID: 'order-finish' });
     expect(finish.props.accessibilityRole).toBe('button');
-    await act(async () => { finish.props.onAccessibilityTap(); });
-    await act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    await celebrate(onResult, () => finish.props.onAccessibilityTap());
     expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'stopped' }), false);
     // Planted faults: Finish without onAccessibilityTap, or the card left in the screen reader's path, each fail here.
   });
