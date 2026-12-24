@@ -123,9 +123,9 @@ describe("Tall Order's still pictures, drawn directly", () => {
 });
 
 describe("the Trays closet's cards", () => {
-  /** The closet as a child with the first three trays open sees it, `outfit` chosen. */
+  /** The closet as a child with the first two trays open sees it (all of World 1's 24 stars), `outfit` chosen. */
   const progress = (outfit: OutfitId): GameProgress => {
-    const stars = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`w1-${(i % 8) + 1}`, 3])) as GameProgress["stars"];
+    const stars = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`w1-${i + 1}`, 3])) as GameProgress["stars"];
     return { ...emptyGameProgress(), stars, openWorlds: openedWorlds(stars), outfit, unlockedOutfits: ["island", "sunhat"], coached: true };
   };
   const cards = (tree: ReactTestInstance) => tree.findAll(n => String(n.type) === "View" && n.props.style?.width === 148);

@@ -211,9 +211,10 @@ export class StandWorld {
     this.column.frustumCulled = false;
     this.scene.add(this.column);
 
-    // The tray, at both widths, and its shadow for once the camera climbs.
+    // The tray, at both widths, and its shadow for once the camera climbs. The tray is lit as the scenery is, tinted for
+    // the sky (white by day and at sunset), so at night its pale weave stays dark enough behind the fruit's light ink.
     for (const width of [TRAY_WIDTH, HELPER_TRAY_WIDTH]) {
-      const geo = own(trayGeometry(width, this.design)), lit = new Mesh(geo, m.lit), ink = new Mesh(own(inflate(geo, INK)), m.ink);
+      const geo = own(trayGeometry(width, this.design)), lit = new Mesh(geo, this.sceneryLit), ink = new Mesh(own(inflate(geo, INK)), m.ink);
       this.tray.add(lit, ink);
       this.trayPieces.push({ width, lit, ink });
     }
