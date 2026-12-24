@@ -12,27 +12,34 @@
  *
  * splash p1.14: rounds draw the 3D lagoon, and Little Island Dev's Pause sheet shows the game's own frame meter, counted
  * across a visit to the level map (meter.ts), loaded the first time a Pause sheet shows it.
+ *
+ * splash p1.15: the 3D lagoon draws Home's sky and weather itself, so the entry turns the shared 2D weather layer off
+ * (`ownWeather`), never by the game's name, and gives the board Home's atmosphere and the arcade's cue player.
  */
 import React, { Suspense } from 'react';
 import { lockSideways } from '../../../hold';
 import type { ArcadeBoardProps, ArcadePlay } from '../../../plays';
 import { servedSeed, splashLevel, splashLevels } from '../splash/levels';
+import { SPLASH_WORLD } from './stage';
 import { LazySplashBoard } from './lazy';
 import { resetSplashTally } from './meter';
 import { splashLayout, type Insets } from './view';
 import { SPLASH_CLEARED, SPLASH_HELPER, SPLASH_SPEECH, SPLASH_TEACHING, splashGoal } from './words';
+
+/** The Pause sheet's frame meter loads the first time a Pause sheet shows it, as the board does. */
+export const SplashPauseMeter = React.lazy(() => import('./PauseMeter').then(m => ({ default: m.SplashPauseMeter })));
 
 /**
  * An edge-to-edge round gets the screen's whole safe-area insets (ArcadeScreen passes them as `overlayInsets`), the top
  * one included, though the shared type names only the sides and the bottom. The view needs the top too: sideways, with
  * no header, it is the top clearance's start.
  */
-/** The Pause sheet's frame meter loads the first time a Pause sheet shows it, as the board does. */
-export const SplashPauseMeter = React.lazy(() => import('./PauseMeter').then(m => ({ default: m.SplashPauseMeter })));
-
 export const insetsOf = (i: ArcadeBoardProps['overlayInsets']): Insets | undefined => i && {
   top: 'top' in i && typeof i.top === 'number' ? i.top : 0, bottom: i.bottom, left: i.left, right: i.right,
 };
+
+/** A round drawn by the 3D lagoon draws Home's sky and weather itself (splash p1.15), so the shared 2D layer is off over it. */
+export const splashOwnWeather = () => SPLASH_WORLD === 'lagoon';
 
 export function splashPlay(): ArcadePlay {
   return {
@@ -51,8 +58,11 @@ export function splashPlay(): ArcadePlay {
     // Little Island Dev's frame meter, counted across a visit to the level map (meter.ts).
     PauseExtra: () => <Suspense fallback={null}><SplashPauseMeter/></Suspense>,
     onMap: resetSplashTally,
+    // Home's sky and weather are drawn in 3D by the lagoon, through this entry, never by the game's name.
+    ownWeather: splashOwnWeather,
     // A level's round plays one of the seeds it serves; Free Play takes any.
     Board: p => <LazySplashBoard level={p.level === 'endless' ? p.level : splashLevel(p.level.id)} seed={p.level === 'endless' ? p.seed : servedSeed(splashLevel(p.level.id), p.seed)} helper={p.helper} active={p.active}
-      onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} overlayTop={p.overlayTop} overlayInsets={insetsOf(p.overlayInsets)} width={p.width} height={p.height}/>,
+      onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} overlayTop={p.overlayTop} overlayInsets={insetsOf(p.overlayInsets)} width={p.width} height={p.height}
+      atmosphere={p.atmosphere} onTone={p.onTone}/>,
   };
 }
