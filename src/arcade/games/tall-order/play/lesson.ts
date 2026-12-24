@@ -64,8 +64,8 @@ export const WORLD_1_LESSON: OrderLessonScript = {
   drags: [
     // The finger goes down under the tray once the first fruit has come into view, and slides it left under the fruit.
     { down: ticksOf(1.9), x0: 0, to: ticksOf(2.7), x1: -0.1, up: ticksOf(4.75) },
-    // Then it slides the tray right, under the second fruit; that catch finishes the order.
-    { down: ticksOf(4.95), x0: -0.1, to: ticksOf(5.6), x1: 0.045, up: ticksOf(6.2) },
+    // Then it slides the tray right, under the second fruit; that catch finishes the order. It is still down at the still.
+    { down: ticksOf(4.95), x0: -0.1, to: ticksOf(5.6), x1: 0.045, up: ticksOf(6.6) },
   ],
   clips: [[0, ticksOf(7.4)]],
   still: ticksOf(6.4),

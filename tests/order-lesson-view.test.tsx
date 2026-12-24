@@ -6,7 +6,9 @@
  *   the envelope, Rio's card, the face and the finger at both ends of the tray's range all stay inside the picture, and
  *   the card never meets the envelope.
  * - **Drawn from the real round.** The beach is given the showing's own round state each frame, and the card the
- *   round's card; the finger shows while the round's finger is down. Under Reduce Motion it is one still frame.
+ *   round's card; the finger shows while the round's finger is down. Under Reduce Motion it is one still frame, with
+ *   no frame ticking, and Reduce Motion is followed live. A new level or tray starts a new showing; while not active
+ *   there is no GL surface. It is one picture for VoiceOver, and its frames stay out of the round's frame meter.
  * - **Nothing kept.** The lesson's own modules load no save, store or progress module, and played through whole showings
  *   its round never ends (tests/order-lesson-save.test.tsx plays it on the real beach inside a store and checks the
  *   save itself).
@@ -26,6 +28,11 @@ import { TRAY_RANGE } from '../src/arcade/games/tall-order/order/tuning';
 import { orderLevels } from '../src/arcade/games/tall-order/order/levels';
 
 const env = vi.hoisted(() => ({ width: 393, height: 852, fontScale: 1, top: 59, bottom: 34, reduced: false }));
+// Reduce Motion as the app's hook follows it: read on each render, and changed later by the system (`setReduced`).
+const motion = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  return { listeners, subscribe: (l: () => void) => { listeners.add(l); return () => listeners.delete(l); } };
+});
 vi.mock('react-native', () => ({
   View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView',
   StyleSheet: { create: (s: object) => s, absoluteFill: {}, flatten: (s: unknown) => (Array.isArray(s) ? Object.assign({}, ...s.flat(9).filter(Boolean)) : s) },
@@ -36,11 +43,19 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: env.top, bottom: env.bottom, left: 0, right: 0 }) }));
-vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => env.reduced }));
+vi.mock('../src/components/motion', async () => {
+  const { useSyncExternalStore } = await import('react');
+  return { easeOut: 0, nativeDriver: true, useReducedMotion: () => useSyncExternalStore(motion.subscribe, () => env.reduced) };
+});
 vi.mock('../src/arcade/games/tall-order/play/Beach', () => ({ OrderBeach: 'OrderBeach' }));
 vi.mock('../src/arcade/games/tall-order/play/Rio', () => ({ RioPicture: 'RioPicture', rioPose: () => ({ cheering: false, lift: 0 }) }));
 
-const { OrderShowMe, showingStep, startShowing } = await import('../src/arcade/games/tall-order/play/ShowMe');
+const { OrderShowMe, orderLessonLabel, showingStep, startShowing } = await import('../src/arcade/games/tall-order/play/ShowMe');
+/** The system's Reduce Motion setting changes after the lesson is drawn, as it arrives on a device. */
+async function setReduced(on: boolean) {
+  env.reduced = on;
+  await act(async () => { for (const l of [...motion.listeners]) l(); });
+}
 
 /** The views the issue names, as each is held, with their safe areas. */
 const VIEWS = [
@@ -156,6 +171,106 @@ describe('the lesson, drawn', () => {
     }
     // It started again: a later showing is back near the start.
     expect(ticks.some((t, i) => i > 0 && t < ticks[i - 1])).toBe(true);
+  });
+});
+
+describe('Reduce Motion, followed live', () => {
+  it('goes to the still when Reduce Motion turns on after the lesson is drawn, and plays the real run again when it turns off', async () => {
+    const tree = await draw(<OrderShowMe level={orderLevels[0]}/>);
+    await play(1);
+    expect(tree.findByType('OrderBeach' as never).props.state.current.tick).toBeGreaterThan(0);
+    await setReduced(true);
+    const beach = tree.findByType('OrderBeach' as never);
+    expect(beach.props.state.current.tick).toBe(WORLD_1_LESSON.still);
+    // The GL surface draws the still and stops: its loop is not running.
+    expect(beach.props.active).toBe(false);
+    // World 1's still has its ribbon and the finger still down on the tray.
+    expect(beach.props.state.current.orders).toBe(1);
+    expect(hosts(tree, 'order-lesson-thumb')).toHaveLength(1);
+    expect(tree.findByProps({ testID: 'order-lesson' }).props.accessibilityLabel).toBe(orderLessonLabel(WORLD_1_LESSON, true));
+    await setReduced(false);
+    const again = tree.findByType('OrderBeach' as never);
+    expect(again.props.active).toBe(true);
+    expect(again.props.state.current.tick).toBe(0);
+    await play(1);
+    expect(again.props.state.current.tick).toBeGreaterThan(0);
+  });
+
+  it('ticks no frame of the lesson under Reduce Motion', async () => {
+    env.reduced = true;
+    const tree = await draw(<OrderShowMe level={orderLevels[0]}/>);
+    // The shared loop never asks for a frame, so nothing steps the still.
+    expect(frames).toHaveLength(0);
+    await play(2);
+    expect(frames).toHaveLength(0);
+    expect(tree.findByType('OrderBeach' as never).props.state.current.tick).toBe(WORLD_1_LESSON.still);
+    expect(tree.findByType('OrderBeach' as never).props.active).toBe(false);
+  });
+});
+
+describe('a new level or tray, and an inactive sheet', () => {
+  it('starts a new showing when the level or the tray changes', async () => {
+    const tree = await draw(<OrderShowMe level="endless" outfit="sunhat"/>);
+    await play(2);
+    const before = tree.findByType('OrderBeach' as never).props.state.current;
+    expect(before.level).toBe('endless');
+    expect(before.tick).toBeGreaterThan(300);
+    await act(async () => root!.update(<OrderShowMe level={orderLevels[0]} outfit="sunhat"/>));
+    let beach = tree.findByType('OrderBeach' as never);
+    expect([beach.props.state.current.level, beach.props.state.current.tick, beach.props.design]).toEqual(['w1-1', 0, 'sunhat']);
+    expect(tree.findByProps({ testID: 'order-lesson' }).props.accessibilityLabel).toBe(orderLessonLabel(WORLD_1_LESSON, false));
+    await play(2);
+    expect(beach.props.state.current.tick).toBeGreaterThan(300);
+    const round = beach.props.state.current;
+    await act(async () => root!.update(<OrderShowMe level={orderLevels[0]} outfit="explorer"/>));
+    beach = tree.findByType('OrderBeach' as never);
+    expect(beach.props.design).toBe('explorer');
+    expect(beach.props.state.current).not.toBe(round);
+    expect(beach.props.state.current.tick).toBe(0);
+  });
+
+  it('has no GL surface while not active, and holds the showing where it was until it is active again', async () => {
+    const tree = await draw(<OrderShowMe level={orderLevels[0]}/>);
+    await play(2);
+    const tick = tree.findByType('OrderBeach' as never).props.state.current.tick;
+    await act(async () => root!.update(<OrderShowMe level={orderLevels[0]} active={false}/>));
+    expect(tree.findAllByType('OrderBeach' as never)).toHaveLength(0);
+    expect(hosts(tree, 'order-lesson-thumb')).toHaveLength(0);
+    await play(1);
+    await act(async () => root!.update(<OrderShowMe level={orderLevels[0]}/>));
+    const beach = tree.findByType('OrderBeach' as never);
+    expect(beach.props.state.current.tick).toBe(tick);
+    await play(1);
+    expect(beach.props.state.current.tick).toBeGreaterThan(tick);
+  });
+});
+
+describe('VoiceOver and the frame meter', () => {
+  it('is one picture for VoiceOver, described for each lesson, moving or still', async () => {
+    for (const [level, script] of [[orderLevels[0], WORLD_1_LESSON], ['endless', FREE_PLAY_LESSON]] as const) for (const reduced of [false, true]) {
+      env.reduced = reduced;
+      const tree = await draw(<OrderShowMe level={level}/>);
+      const view = tree.findByProps({ testID: 'order-lesson' });
+      expect(view.props.accessible).toBe(true);
+      expect(view.props.accessibilityRole).toBe('image');
+      expect(view.props.accessibilityLabel).toBe(orderLessonLabel(script, reduced));
+      await act(async () => root!.unmount());
+      root = undefined;
+    }
+    const labels = [WORLD_1_LESSON, FREE_PLAY_LESSON].flatMap(s => [orderLessonLabel(s, false), orderLessonLabel(s, true)]);
+    expect(new Set(labels).size).toBe(4);
+    for (const label of labels) {
+      expect(label).not.toMatch(/'/);
+      expect(label).toMatch(/Rio’s card/);
+    }
+    // Free Play's labels speak of the bounce, and World 1's never do.
+    expect(orderLessonLabel(FREE_PLAY_LESSON, false)).toMatch(/bounces/);
+    expect(orderLessonLabel(WORLD_1_LESSON, false)).not.toMatch(/bounce/);
+  });
+
+  it('draws its beach without the round\'s frame meter', async () => {
+    const tree = await draw(<OrderShowMe level="endless"/>);
+    expect(tree.findByType('OrderBeach' as never).props.measure).toBe(false);
   });
 });
 

@@ -3,11 +3,12 @@
  * assets table). The child's own Islander runs the fruit stand, and the four star unlocks are the woven tray designs
  * they carry. So the level card, the map, the Pause sheet and the Trays closet show the Islander holding the chosen
  * tray out to the side with a short tower on it, and Rio watching from the rock; the result shows the tray and its
- * tower by themselves, since the Islander already stands beside the picture there. The Islander keeps the child's own
+ * tower with Rio on the rock but no Islander, since the Islander already stands beside the picture there. The Islander keeps the child's own
  * look; only the tray changes. The tray's colours are the 3D tray's own (`three/trayLook.ts`).
  *
  * This module is drawing code only: no beach, engine, save or sound (tests/arcade-art-imports.test.ts guards this).
- * The shelf, the Home icon and the sticker keep their own pictures.
+ * The shelf and the Home icon draw `OrderShelfArt` (the Islander holding the Shell weave tray, with Rio); the sticker
+ * keeps its own picture.
  */
 import React from 'react';
 import { View } from 'react-native';
@@ -117,7 +118,7 @@ export function OrderShelfArt({ size }: { size: number }) {
 
 /**
  * Tall Order's pictures in the arcade medallion (Art.tsx's `companionArt`). With `alone` true it is the tray and its
- * tower by themselves; otherwise the Islander holds them. Everything stays inside the medallion's ring.
+ * tower with Rio on the rock, and no Islander; otherwise the Islander holds them, with Rio. Everything stays inside the medallion's ring.
  */
 export function OrderCompanionArt({ size, outfit, happy, alone }: { size: number; outfit: OutfitId; happy: boolean; alone: boolean }) {
   return alone ? <TrayArt size={size} design={outfit} happy={happy}/> : <IslanderWithTray size={size} design={outfit} happy={happy}/>;

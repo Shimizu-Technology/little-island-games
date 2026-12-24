@@ -11,13 +11,16 @@
  */
 import React from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { outfitIds } from '../src/arcade/progress';
 import { tallOrderGame } from '../src/arcade/games/tall-order/play/game';
 import { FRUIT_COLOURS } from '../src/arcade/games/tall-order/three/pieces';
 import { OrderCompanionArt, OrderShelfArt, PAIR_ISLANDER, PICTURE_FRUIT, PICTURE_INK } from '../src/arcade/games/tall-order/play/pictures';
 import { resolvePose } from '../src/islander/rig/poses';
 import { apart, contrast, rgb } from './helpers/crossing-colour';
+
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios } }));
 vi.mock('react-native-svg', () => ({ default: 'Svg', Circle: 'Circle', Ellipse: 'Ellipse', G: 'G', Path: 'Path', Rect: 'Rect' }));

@@ -2,9 +2,17 @@
  * Tall Order's "Show me" picture: one of the lessons in play/lesson.ts, a real round played by its scripted drags, drawn
  * on the 3D beach the round itself draws on (Beach.tsx, the child's own Islander with the chosen tray), with Rio's card,
  * a catch's "+1", a bounce's "−2" and the finger sliding the tray. It lays out with the round's own view seam
- * (lessonLayout.ts). It runs on the arcade's shared loop, so a sheet that closes or an app in the background stops it.
- * Each showing plays the lesson's clips in turn, rests on its last moment, then starts again with a new round. With
- * Reduce Motion it is one still frame of the real run.
+ * (lessonLayout.ts). It runs on the arcade's shared loop. Each showing plays the lesson's clips in turn, rests on its
+ * last moment, then starts again with a new round.
+ *
+ * With Reduce Motion it is one still frame of the real run, the script's still: the GL surface draws it and then stops
+ * drawing, and no frame of the lesson ticks. Reduce Motion is followed live, as every other 3D lesson follows it:
+ * turned on mid-lesson, the picture goes to the still; turned off, a new showing of the real run starts. A new level or
+ * tray design starts a new showing too. While not active (the app in the background, or the sheet closing) there is
+ * no GL surface at all and the beach and every GPU resource it made are freed; the showing holds where it was and
+ * goes on from there when it is active again. Its frames never count into a round's frame meter.
+ *
+ * VoiceOver reads it as one picture, described in words (`orderLessonLabel`).
  *
  * It reads no save and writes none: no result, no stars, no tray choice. It makes no sounds of its own.
  */
@@ -64,11 +72,28 @@ export function stillShowing(script: OrderLessonScript): Showing {
 const keep = (sh: Showing) => sh;
 const CHIP = { fontSize: 22, fontWeight: '900' as const, backgroundColor: '#FFF8E4', borderRadius: 10, paddingHorizontal: 6, overflow: 'hidden' as const };
 
-export function OrderShowMe({ level, outfit = 'island', active = true }: { level?: ArcadeLevel | 'endless'; outfit?: OutfitId; active?: boolean }) {
-  const box = useLessonBox(TALL_LESSON), { fontScale } = useWindowDimensions(), reduced = useReducedMotion();
-  const script = lessonFor(level);
+/** What the lesson shows, for a screen reader: the whole lesson, or the one still under Reduce Motion. */
+export function orderLessonLabel(script: OrderLessonScript, reduced: boolean): string {
+  if (script.level === 'endless') return reduced
+    ? 'Your Islander holds the tray under the tall tower. A fruit Rio’s card doesn’t want has just bounced off the top.'
+    : 'Your Islander slides the tray under the falling fruit Rio’s card asks for, and the tower gets a leaf ribbon. Then a fruit the card doesn’t want bounces off the top.';
+  return reduced
+    ? 'Your Islander has just caught the last fruit on Rio’s card. The tower has a leaf ribbon, and Rio cheers.'
+    : 'Your Islander slides the tray under a falling fruit and catches it on the tray. Each fruit is one Rio’s card asks for. When the card is done, the tower gets a leaf ribbon.';
+}
+
+type ShowMeProps = { level?: ArcadeLevel | 'endless'; outfit?: OutfitId; active?: boolean };
+
+export function OrderShowMe({ level, outfit = 'island', active = true }: ShowMeProps) {
+  const reduced = useReducedMotion(), script = lessonFor(level);
+  // A new lesson, tray design or motion setting is a new showing: the loop and the beach are built again from it.
+  return <LessonShowing key={`${script.name}:${outfit}:${reduced ? 'still' : 'play'}`} script={script} outfit={outfit} active={active} reduced={reduced}/>;
+}
+
+function LessonShowing({ script, outfit, active, reduced }: { script: OrderLessonScript; outfit: OutfitId; active: boolean; reduced: boolean }) {
+  const box = useLessonBox(TALL_LESSON), { fontScale } = useWindowDimensions();
   const frame = useMemo(() => orderLessonFraming(box.width, box.height, fontScale ?? 1, script), [box.width, box.height, fontScale, script]);
-  // A still under Reduce Motion; otherwise the lesson plays on the shared loop.
+  // A still under Reduce Motion, whose loop never runs; otherwise the lesson plays on the shared loop.
   const [initial] = useState(() => (reduced ? stillShowing(script) : startShowing(script)));
   const { snapshot: sh, state } = useArcadeLoop<Showing, null>({ initial, step: (s, _i, dt) => showingStep(s, dt), reduce: keep, input: null, active: active && !reduced, measureBudget: false, shouldPublish: (a, b) => a !== b });
   // The beach reads the showing's round each frame, as a round's beach reads the board's state.
@@ -78,14 +103,14 @@ export function OrderShowMe({ level, outfit = 'island', active = true }: { level
   const plus = plusPop(s.bend.settle, s.height, s.tick, reduced), bounced = s.free?.bounce ?? null;
   const finger = sh.round.finger, thumb = finger === null ? null : lessonThumb(frame, finger);
   return (
-    <View testID="order-lesson" accessible={false} style={{ width: box.width, height: box.height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#BFE6F2' }}>
-      <OrderBeach state={round} framing={frame} active={active} design={outfit}/>
-      <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: box.width, height: box.height }}>
+    <View testID="order-lesson" accessible accessibilityRole="image" accessibilityLabel={orderLessonLabel(script, reduced)} style={{ width: box.width, height: box.height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#BFE6F2' }}>
+      {active && <OrderBeach state={round} framing={frame} active={!reduced} design={outfit} measure={false}/>}
+      {active && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: box.width, height: box.height }}>
         <OrderCard frame={frame} parts={cardParts(s.card)} score={s.score} rio={rioPose(sh.cheer.at < 0 ? -1 : s.tick - sh.cheer.at, false, reduced)}/>
         {plus ? <View testID="order-lesson-plus" style={{ position: 'absolute', left: px(plus.x) - 30, width: 60, top: py(plus.y) - 16, alignItems: 'center', opacity: plus.opacity, transform: [{ scale: plus.scale }] }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#24414A' }}>{PLUS_TEXT}</Text></View> : null}
         {bounceShown(bounced, s.tick) ? <View testID="order-lesson-bounce" style={{ position: 'absolute', left: px(bounced!.x) - 30, width: 60, top: py(catchLine(s.height) + FRUIT_SIZE) - 16, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#B23A2A' }}>{BOUNCE_TEXT}</Text></View> : null}
         {thumb ? <View testID="order-lesson-thumb" style={{ position: 'absolute', left: thumb.x0, top: thumb.y0, width: thumb.x1 - thumb.x0, height: thumb.y1 - thumb.y0, borderRadius: (thumb.x1 - thumb.x0) / 2, backgroundColor: '#FFFFFFB3', borderWidth: Math.max(1.5, 2.5 * lessonThumbScale(box.height)), borderColor: '#24414A' }}/> : null}
-      </View>
+      </View>}
     </View>
   );
 }
