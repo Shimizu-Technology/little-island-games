@@ -34,3 +34,5 @@ Both runs were repeated and wrote the same bytes.
 `tests/flight-saves.test.ts` opens both saves through the app's Store with the off switch empty, at the checkpoint (`w1`, `endless`) and with every mode on, and checks the same values and stored bytes in each. It then checks a save this build writes after new flights (every mode on) against the previous version's own Arcade and Challenge rules (`../crossing-saves/previous-rules.mjs`, from the 4.0.0 (21) test build). To check a whole save in an older version, run that test with `FLIGHT_NEW_SAVE=<file>` and parse that file with the older version's own `parseSave`.
 
 `tests/flight-saves.test.ts` pins these bytes. Don't regenerate them with newer engines; add a new fixture instead.
+
+`read-before-p1.13.json` (24 December 2026) records what the app's Store read from each of the five saves on `program/4.0` at 41ba9205, the last commit with the 2D game in it, before the 2D game was retired (p1.13, issue #197). `tests/flight-retired-2d-saves.test.ts` wrote it once there with `FLIGHT_RECORD` set to its path, and checks every later build against it. Don't regenerate it.

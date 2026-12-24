@@ -1,8 +1,12 @@
 /**
  * p2.10 (issue #194): Number Canopy's rules, driven the way a child plays them (spec: Number Canopy,
  * Pausing, Controls and access, "Writes that can't happen"). The levels keep today's sums, number of
- * questions, skills and credit: the questions are checked against today's 2D flight itself.
+ * questions, skills and credit: the questions are checked against today's 2D flight, as recorded in
+ * tests/fixtures/flight-canopy/today-2d.json. That record was written once from the 2D engine by running this file
+ * with CANOPY_RECORD set to its path, on `program/4.0` at 41ba9205 (the last commit with the 2D game), and it is never
+ * regenerated.
  */
+import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   BACK_TICKS,
@@ -82,6 +86,29 @@ function play(id: LevelId, seed: number, wrongs: Record<number, number> = {}, he
   return { s, asked };
 }
 
+/** The sums today's 2D flight asks for each level and seed, and its result for each set of mistakes below. */
+type Today = { sums: Record<string, Record<string, MathGate[]>>; results: Record<string, [boolean, number, number, unknown, boolean]> };
+const TODAY = JSON.parse(readFileSync('tests/fixtures/flight-canopy/today-2d.json', 'utf8')) as Today;
+const MISTAKES = [[0, false], [1, false], [2, false], [3, false], [0, true]] as const;
+const RESULT_LEVELS = ['learn-1', 'learn-5', 'learn-8'] as const, RESULT_SEEDS = [0, 7, 12345];
+const resultKey = (id: LevelId, seed: number, wrongs: number, helper: boolean) => `${id} ${seed} ${wrongs} ${helper}`;
+
+describe('the record of today\'s 2D Number Canopy', () => {
+  it('is what the 2D engine itself asks and gives', () => {
+    const got: Today = { sums: {}, results: {} };
+    for (const id of ids) {
+      const old = oldLevels.find((l) => l.id === id)!;
+      got.sums[id] = Object.fromEntries(SEEDS.map((seed) => [String(seed), todaysSums(old, seed).sums]));
+    }
+    for (const id of RESULT_LEVELS) for (const seed of RESULT_SEEDS) for (const [wrongs, helper] of MISTAKES) {
+      const today = todaysSums(oldLevels.find((l) => l.id === id)!, seed, wrongs, helper), was = today.result!;
+      got.results[resultKey(id, seed, wrongs, helper)] = [was.cleared, was.stars, was.score, was.facts, today.helped];
+    }
+    if (process.env.CANOPY_RECORD) writeFileSync(process.env.CANOPY_RECORD, `${JSON.stringify(got)}\n`);
+    expect(JSON.parse(JSON.stringify(got))).toEqual(TODAY);
+  });
+});
+
 describe('the eight levels keep today\'s sums, number of questions, skills and credit', () => {
   it('keeps every level\'s id, name, place and number of questions', () => {
     expect(canopyLevels.map((l) => l.id)).toEqual(ids);
@@ -94,24 +121,24 @@ describe('the eight levels keep today\'s sums, number of questions, skills and c
 
   it('asks exactly the sums today\'s 2D flight asks, in the same order and the same places, for every level and seed', () => {
     for (const id of ids) {
-      const old = oldLevels.find((l) => l.id === id)!;
+      const old = oldLevel(id);
       for (const seed of SEEDS) {
-        const today = todaysSums(old, seed);
-        expect(canopyQuestions(old.index, seed, old.target), `${id} seed ${seed}`).toEqual(today.sums);
+        const today = TODAY.sums[id][String(seed)];
+        expect(today.length, `${id} seed ${seed}`).toBe(old.target);
+        expect(canopyQuestions(old.index, seed, old.target), `${id} seed ${seed}`).toEqual(today);
         // A real round asks them in that order.
-        expect(play(id, seed).asked, `${id} seed ${seed}`).toEqual(today.sums);
+        expect(play(id, seed).asked, `${id} seed ${seed}`).toEqual(today);
       }
     }
   });
 
   it('gives the same stars, score, facts and helped as today for the same mistakes', () => {
-    for (const id of ['learn-1', 'learn-5', 'learn-8'] as const) {
-      for (const seed of [0, 7, 12345]) {
-        for (const [wrongs, helper] of [[0, false], [1, false], [2, false], [3, false], [0, true]] as const) {
-          const today = todaysSums(oldLevels.find((l) => l.id === id)!, seed, wrongs, helper), was = today.result!;
+    for (const id of RESULT_LEVELS) {
+      for (const seed of RESULT_SEEDS) {
+        for (const [wrongs, helper] of MISTAKES) {
           const ours = canopyResult(play(id, seed, { 0: wrongs }, helper).s)!;
           // Today's board reports the engine's own `helped` beside the result; the credit reads it.
-          expect([ours.cleared, ours.stars, ours.score, ours.facts, ours.helped], `${id} ${seed} ${wrongs} ${helper}`).toEqual([was.cleared, was.stars, was.score, was.facts, today.helped]);
+          expect(JSON.parse(JSON.stringify([ours.cleared, ours.stars, ours.score, ours.facts, ours.helped])), resultKey(id, seed, wrongs, helper)).toEqual(TODAY.results[resultKey(id, seed, wrongs, helper)]);
         }
       }
     }
