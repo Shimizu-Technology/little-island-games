@@ -13,7 +13,8 @@
  * - Halves sit at z ≤ −0.16 H, behind every whole object's rear, so they never cover one.
  *
  * Planted faults (each fails a test here): draw every whole object in one pass (all on layer 0); drop the waterline plane
- * from the ink material (pass B's ink); return before the trail pass when there is one group; put halves on z = 0.
+ * from the ink material (pass B's ink); return before the trail pass when there is one group; put halves on z = 0; Flip on every
+ * pass's layers (`flip.layers.enableAll()`).
  */
 import { Mesh, type Material, type Object3D } from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -47,6 +48,8 @@ function passes(world: LagoonWorld): { out: Pass[]; r: Shown } {
       const clipped = mats.every(m => (m.clippingPlanes ?? []).includes(world.waterline));
       let lights = 0;
       world.scene.traverse(o => { if ((o as { isLight?: boolean }).isLight && o.layers.test(world.camera.layers)) lights++; });
+      // Flip is drawn in pass A (layer 0, with the scenery) and in no later pass (splash p1.15; design note Amendment 1).
+      expect(on(world.flip), `Flip in render pass ${out.filter(x => x.kind === 'render').length}`).toBe(!out.some(x => x.kind === 'render'));
       out.push({ kind: 'render', whole: drawn, trails: world.trails.filter(on).length, lights, clipped, local: r.localClippingEnabled, sky: on(world.sky) });
     },
   };

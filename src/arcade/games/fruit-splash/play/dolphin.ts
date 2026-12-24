@@ -4,7 +4,8 @@
  *
  * Pure and drawing only: Flip is never an engine object, so no cut can reach him and nothing in the round depends on
  * him. His pose is worked out from what the round already shows (the latest toss, the big splashes, the round's end) and
- * the board's clock, so swapping him out changes no round (tests/splash-flip.test.ts).
+ * the board's clock, so swapping him out changes no round: one touch script on the real board, with Flip drawn and
+ * with him removed, gives identical engine results, scores, `onEnd` and `onResult` (tests/splash-flip-swap.test.tsx).
  *
  * - **Out in the waves:** his middle is `FLIP_Z` behind the launch plane, and no point of him ever comes nearer than
  *   `DEPTH.flip`, behind the halves' plane and so behind every whole fruit and puffer fish: with the depth test, he can

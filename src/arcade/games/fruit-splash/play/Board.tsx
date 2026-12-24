@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
@@ -52,8 +52,24 @@ export type SplashBoardProps = {
   onTone?: (tone: string, haptic?: boolean) => void;
 };
 
-/** The haptics setting's reader, loaded beside the round; one that can't load reads as off. */
-const HapticsSetting = lazy(() => import('./HapticsSetting').catch(() => ({ default: () => null })));
+type HapticsReader = (typeof import('./HapticsSetting'))['default'];
+/**
+ * The haptics setting's reader, loaded the first time a round shows, beside the round and never in its way. Until it has
+ * loaded, or if it can't, the setting reads as off. A load that fails is dropped, so the next round tries again (as
+ * haptics.ts does for the feel helper).
+ */
+let hapticsReader: HapticsReader | null = null, readerLoad: Promise<HapticsReader> | null = null;
+const loadHapticsReader = () => (readerLoad ??= import('./HapticsSetting').then(m => (hapticsReader = m.default), e => { readerLoad = null; throw e; }));
+function HapticsSetting({ onChange }: { onChange: (on: boolean) => void }) {
+  const [Reader, setReader] = useState<HapticsReader | null>(() => hapticsReader);
+  useEffect(() => {
+    if (Reader) return;
+    let live = true;
+    loadHapticsReader().then(r => { if (live) setReader(() => r); }, () => {});
+    return () => { live = false; };
+  }, [Reader]);
+  return Reader ? <Reader onChange={onChange}/> : null;
+}
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -169,7 +185,7 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
   return <View style={styles.fill} testID="splash-board">
     {/* The status bar is hidden while a round's board is up, and given back when it goes: the app's own bar is mounted first. */}
     <StatusBar hidden style="dark"/>
-    <Suspense fallback={null}><HapticsSetting onChange={setSetting}/></Suspense>
+    <HapticsSetting onChange={setSetting}/>
     <GLStage onFrame={frame} active={active} testID="splash-gl"/>
     <SplashSurface active={active && !hud.over} label={SURFACE_LABEL} {...touch}/>
     {hud.hold === 'tap' && !hud.over ? <View pointerEvents="none" testID="splash-tap" style={notice}>

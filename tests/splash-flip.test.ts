@@ -17,7 +17,7 @@
  * Planted faults (each fails a test here): FLIP_Z at −0.2, in front of the halves' plane (the depth and camera tests);
  * Flip made sliceable by putting a puffer fish in the round where he is drawn (the cut test); a sliced puffer fish
  * making Flip duck under (the upset test); Flip bobbing under Reduce Motion (the still test); the puffed puffer fish
- * drawn at z = 0 (the behind test).
+ * drawn at z = 0, or its depth set without its drawn scale (`at.scale`) (the behind test).
  */
 import { Color, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -28,7 +28,7 @@ import { hudOf } from '../src/arcade/games/fruit-splash/play/run';
 import { screenToLagoon } from '../src/arcade/games/fruit-splash/play/view';
 import { PUFFER_COST_WORDS } from '../src/arcade/games/fruit-splash/play/words';
 import { LagoonWorld, PUFF_GROW, PUFF_SLOTS } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { dolphinGeometry, FLIP_COLOURS, puffedGeometry, pufferGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
+import { dolphinGeometry, FLIP_COLOURS, INK, puffedGeometry, pufferGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
 import { createSplash, splashReduce, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { BAND_HALF, PUFFER_COST, PUFFER_SIZE, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
@@ -289,6 +289,8 @@ describe('the sleepy puffer fish', () => {
       const nearest = nearestOf([...worldPoints(slot.lit), ...worldPoints(slot.ink)]);
       expect(nearest).toBeLessThanOrEqual(DEPTH.halves + 1e-6);
       expect(nearest).toBeLessThan(Math.min(...worldPoints(world.whole[0].lit).map(p => p.z)));
+      // And however it is turned: its whole drawn sphere (radius 1 at its scale, the ink outline 1 + INK) stays behind.
+      expect(slot.ink.position.z + slot.ink.scale.x * (1 + INK)).toBeLessThanOrEqual(DEPTH.halves + 1e-9);
       seen.push({ y: slot.lit.position.y, z: slot.lit.position.z, scale: slot.lit.scale.x, turn: slot.lit.rotation.z });
     }
     // It puffs up, then rolls away and sinks below the water's surface.

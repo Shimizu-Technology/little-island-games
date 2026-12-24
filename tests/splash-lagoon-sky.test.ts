@@ -22,6 +22,7 @@ import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmospher
 import { DEPTH, splashFrame, type SplashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { FLIP_Z, REST_Y, type Dolphin } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { lagoonToScreen, type SplashView } from '../src/arcade/games/fruit-splash/play/view';
+import { CAMERA_DISTANCE } from '../src/arcade/games/fruit-splash/three/camera';
 import { LagoonWorld, PUFF_GROW } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
 import { FLIP_COLOURS, FRUIT_LOOKS, INK, fruitGeometry, pufferGeometry, SKINS, weatherGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, WEATHER_FAR, WEATHER_LOOKS, WEATHER_NEAR, WEATHER_PIECES, weatherPieces, type SkyId } from '../src/arcade/games/fruit-splash/three/sky';
@@ -204,7 +205,8 @@ describe('every Home sky and weather, drawn in the 3D lagoon', () => {
   it('the weather stays behind the play: behind every whole object, half, juice drop and puffed puffer fish, solid and depth-tested', () => {
     const world = new LagoonWorld(defaultLook);
     // The play's deepest point: a puffed puffer fish's rear, its nearest on the halves' plane; a half's dome; the juice.
-    const puffRear = DEPTH.halves - 2 * (PUFFER_SIZE / 2) * PUFF_GROW * (1 + INK), halfRear = DEPTH.halves - 0.7 * LARGEST_R;
+    const puffR = (PUFFER_SIZE / 2) * PUFF_GROW * (1 + INK), puffZ = (DEPTH.halves - puffR) / (1 - puffR / CAMERA_DISTANCE);
+    const puffRear = puffZ - puffR * (CAMERA_DISTANCE - puffZ) / CAMERA_DISTANCE, halfRear = DEPTH.halves - 0.7 * LARGEST_R;
     expect(WEATHER_NEAR).toBeLessThan(Math.min(puffRear, halfRear, -LARGEST_R));
     for (const d of devices) for (const weather of WEATHERS) {
       const v = viewOf(d);

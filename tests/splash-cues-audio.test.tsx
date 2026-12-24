@@ -13,7 +13,8 @@
  * Planted faults (each fails a test here): the wrong kind (`'select'` for `'tap'` in `splashFeel`); a double vibration
  * (the board's cue sent with `haptic` true as well as its own tap); a tap on a puffer fish; a tap on a miss; the board
  * ignoring the effects switch; the board vibrating under Reduce Motion (its gate dropped and feel() told no Reduce
- * Motion: either guard alone still holds).
+ * Motion: either guard alone still holds); a failed load of the setting's reader kept for good (`React.lazy` with a
+ * catch); the setting read once at the round's start, so a mid-round change is missed.
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -25,7 +26,7 @@ await vi.hoisted(async () => {
   const { default: Module } = await import('node:module');
   (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions['.wav'] = (m, path) => { m.exports = path; };
 });
-const mock = vi.hoisted(() => ({ reduced: false, os: 'ios', players: [] as { play: () => void; plays: number }[], impact: [] as string[], selection: 0, notification: 0, gl: null as null | { onFrame: GLFrame } }));
+const mock = vi.hoisted(() => ({ failLoads: 0, reduced: false, os: 'ios', players: [] as { play: () => void; plays: number }[], impact: [] as string[], selection: 0, notification: 0, gl: null as null | { onFrame: GLFrame } }));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: () => { const p = { plays: 0, play() { p.plays++; }, pause() {}, seekTo: () => Promise.resolve(), remove() {}, isLoaded: true, playing: false, paused: true, currentStatus: {}, addListener: () => ({ remove() {} }) }; mock.players.push(p); return p; },
   useAudioPlayer: () => ({ play() {}, pause() {}, loop: false, volume: 0 }),
@@ -48,6 +49,11 @@ vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'Pres
 vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame }) => { mock.gl = p; return null; } }));
 vi.mock('../src/islander/active', async () => { const { defaultLook } = await import('../src/islander/look'); return { useActiveIslanderLook: () => defaultLook }; });
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
+// The board's haptics setting reader, made to fail its next `failLoads` loads.
+vi.mock('../src/arcade/games/fruit-splash/play/HapticsSetting', async original => {
+  if (mock.failLoads > 0) { mock.failLoads--; throw new Error('could not load'); }
+  return original();
+});
 // The round as the board holds it, so each moment below can be set up on the board's own engine state.
 const held = vi.hoisted(() => ({ run: null as null | { state: unknown } }));
 vi.mock('../src/arcade/games/fruit-splash/play/run', async original => {
@@ -83,8 +89,19 @@ const withPuffer = (s: State, x: number, y: number): State => {
   const next = withFruit(s, [{ x, y }], PUFFER_SIZE / 2), o = next.objects[next.objects.length - 1];
   return { ...next, objects: [...next.objects.slice(0, -1), { ...o, kind: 'puffer', look: 0 }] };
 };
-/** Every moment, each on its own frame of the real board: the vibrations each gave, in the haptics engine's words. */
-async function play(settings: Settings, active = true) {
+type Moment = readonly [name: string, change: (s: State) => State, settings?: Settings];
+const slice = (id: number) => (s: State) => swipe(withFruit(s, [{ x: 0, y: 0.5 }]), id, 0.5);
+const moments: Moment[] = [
+  ['slice', slice(1)],
+  ['big splash', s => swipe(withFruit(s, [{ x: -0.12, y: 0.5 }, { x: 0.12, y: 0.5 }]), 2, 0.5)],
+  ['puffer fish', s => swipe(withPuffer(s, 0, 0.5), 3, 0.5)],
+  ['miss', s => runTo(withFruit(s, [{ x: 0.2, y: 0.3 }]), s.tick + 3 * TICKS_PER_SECOND, fixed(1 / 60))],
+];
+/**
+ * Every moment, each on its own frame of the real board: the vibrations each gave, in the haptics engine's words. A
+ * moment with settings of its own gives them to the round first, mid-round, as the store would.
+ */
+async function play(settings: Settings, active = true, list: readonly Moment[] = moments) {
   await act(async () => { tree = create(<Round settings={settings} active={active}/>); });
   // The board's haptics setting loads beside the round.
   await act(async () => { await vi.dynamicImportSettled(); });
@@ -94,17 +111,15 @@ async function play(settings: Settings, active = true) {
   run.state = runTo(run.state, 12 * TICKS_PER_SECOND, fixed(1 / 60));
   frame();
   const felt: Record<string, string[]> = {};
-  const moment = async (name: string, change: (s: State) => State) => {
+  const moment = async ([name, change, now]: Moment) => {
+    if (now) await act(async () => { tree!.update(<Round settings={now} active={active}/>); });
     mock.impact = []; mock.selection = 0; mock.notification = 0;
     run.state = change(run.state);
     frame();
     await act(async () => { await vi.dynamicImportSettled(); });
     felt[name] = [...mock.impact.map(i => `impact ${i}`), ...Array(mock.selection).fill('selection'), ...Array(mock.notification).fill('notification')];
   };
-  await moment('slice', s => swipe(withFruit(s, [{ x: 0, y: 0.5 }]), 1, 0.5));
-  await moment('big splash', s => swipe(withFruit(s, [{ x: -0.12, y: 0.5 }, { x: 0.12, y: 0.5 }]), 2, 0.5));
-  await moment('puffer fish', s => swipe(withPuffer(s, 0, 0.5), 3, 0.5));
-  await moment('miss', s => runTo(withFruit(s, [{ x: 0.2, y: 0.3 }]), s.tick + 3 * TICKS_PER_SECOND, fixed(1 / 60)));
+  for (const m of list) await moment(m);
   const plays = mock.players.reduce((n, p) => n + p.plays, 0);
   await act(async () => tree!.unmount());
   tree = undefined;
@@ -113,6 +128,14 @@ async function play(settings: Settings, active = true) {
 const none = { slice: [], 'big splash': [], 'puffer fish': [], miss: [] };
 
 describe('Fruit Splash\'s vibration, through the real board, cue player and feel helper', () => {
+  // First in this file: once a round has loaded the setting's reader, every later round keeps it.
+  it('a round whose haptics setting can\'t load vibrates nothing, and the next round loads it again', async () => {
+    mock.failLoads = 1;
+    expect((await play({ sound: true, help: true })).felt).toEqual(none);
+    expect(mock.failLoads).toBe(0);
+    expect((await play({ sound: true, help: true })).felt.slice).toEqual(['impact light']);
+  });
+
   it('a light tap on a slice and on a big splash, once each; nothing on a miss or a puffer fish; no clip yet', async () => {
     const shown = await play({ sound: true, help: true });
     expect([shown.last.sliced, shown.last.bigSplashes, shown.last.puffed]).toEqual([3, 1, 1]);
@@ -132,5 +155,11 @@ describe('Fruit Splash\'s vibration, through the real board, cue player and feel
     expect((await play({ sound: true, help: true })).felt).toEqual(none);
     mock.os = 'ios';
     expect((await play({ sound: true, help: true })).felt.slice).toEqual(['impact light']);
+  });
+
+  it('follows the setting as it changes mid-round: off at once when the effects switch goes off, on again when it comes back', async () => {
+    const on = { sound: true, help: true }, off = { sound: true, help: true, effects: false };
+    const shown = await play(on, true, [['before', slice(1)], ['effects off', slice(2), off], ['still off', slice(3)], ['sound off', slice(4), { sound: false, help: true }], ['back on', slice(5), on]]);
+    expect(shown.felt).toEqual({ before: ['impact light'], 'effects off': [], 'still off': [], 'sound off': [], 'back on': ['impact light'] });
   });
 });
