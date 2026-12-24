@@ -103,8 +103,10 @@ const moments: Moment[] = [
  */
 async function play(settings: Settings, active = true, list: readonly Moment[] = moments) {
   await act(async () => { tree = create(<Round settings={settings} active={active}/>); });
-  // The board's haptics setting loads beside the round.
-  await act(async () => { await vi.dynamicImportSettled(); });
+  // The board's haptics setting loads beside the round: wait (a bounded while) until its reader is up. The board's slot
+  // and the reader it loads are both named HapticsSetting, so two of them mean the reader is drawn.
+  const readerUp = () => tree!.root.findAll(n => typeof n.type === 'function' && (n.type as { name?: string }).name === 'HapticsSetting').length > 1;
+  for (let i = 0; i < 100 && !readerUp(); i++) await act(async () => { await vi.dynamicImportSettled(); await new Promise(r => setTimeout(r, 2)); });
   const frame = () => act(() => { mock.gl!.onFrame(renderer, 1, 1, 1 / 60); });
   const run = held.run as { state: State };
   frame();
