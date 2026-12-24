@@ -5,9 +5,10 @@
  * no sheet is open, and never under Reduce Motion (as #553 settled for Tall Order) or on the web. The cues have no clip
  * yet (sounds are splash p1.17), so nothing plays.
  *
- * Planted faults (each fails a test here): the board's cue sent with `haptic` false; the player built for another game.
+ * Planted fault (fails a test here): the cue player ignoring Reduce Motion. The board's cue sent with `haptic` false is
+ * caught by splash-motion's board test.
  */
-import React from 'react';
+import React, { useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
@@ -37,12 +38,14 @@ let tree: ReactTestRenderer | undefined;
 let tone: ReturnType<typeof useArcadeAudio>['tone'];
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); Object.assign(mock, { reduced: false, os: 'ios', impact: [], selection: 0, notification: 0, players: [] }); });
 afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
-function Host({ settings, sheet }: { settings: Settings; sheet: boolean }) {
-  tone = useArcadeAudio('fruit-splash', settings, false, true, sheet).tone;
+function Host({ settings, sheet, give }: { settings: Settings; sheet: boolean; give: (t: typeof tone) => void }) {
+  const t = useArcadeAudio('fruit-splash', settings, false, true, sheet).tone;
+  useLayoutEffect(() => { give(t); }, [give, t]);
   return null;
 }
+const give = (t: typeof tone) => { tone = t; };
 async function show(settings: Settings, sheet = false) {
-  const host = <Host settings={settings} sheet={sheet}/>;
+  const host = <Host settings={settings} sheet={sheet} give={give}/>;
   await act(async () => { if (tree) tree.update(host); else tree = create(host); });
 }
 const felt = () => mock.impact.length + mock.selection + mock.notification;

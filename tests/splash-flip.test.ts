@@ -15,16 +15,15 @@
  *   back into the sea, and the board shows "−3" (the engine's own −3).
  *
  * Planted faults (each fails a test here): FLIP_Z at −0.2, in front of the halves' plane (the depth and camera tests);
- * Flip's roll applied as a turn toward the camera (Euler order 'XYZ' with pitch about x: depth test); Flip made
- * sliceable by putting him in the round as a puffer fish where he is drawn (the cut test); a sliced puffer fish making
- * Flip duck under (the upset test); Flip bobbing under Reduce Motion (the still test); the puffed puffer fish drawn at
- * z = 0 (the behind test).
+ * Flip made sliceable by putting a puffer fish in the round where he is drawn (the cut test); a sliced puffer fish
+ * making Flip duck under (the upset test); Flip bobbing under Reduce Motion (the still test); the puffed puffer fish
+ * drawn at z = 0 (the behind test).
  */
 import { Color, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultLook } from '../src/islander/look';
 import { DEPTH, PUFF_SECONDS, splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
-import { dolphinAt, FLIP_Z, LEAP_SECONDS, REST_Y } from '../src/arcade/games/fruit-splash/play/dolphin';
+import { dolphinAt, LEAP_SECONDS, REST_Y } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { hudOf } from '../src/arcade/games/fruit-splash/play/run';
 import { screenToLagoon } from '../src/arcade/games/fruit-splash/play/view';
 import { PUFFER_COST_WORDS } from '../src/arcade/games/fruit-splash/play/words';
@@ -34,7 +33,7 @@ import { createSplash, splashReduce, type SplashState } from '../src/arcade/game
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { BAND_HALF, PUFFER_COST, PUFFER_SIZE, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { devices, viewOf } from './helpers/splash-devices';
-import { frameOn, LARGEST_R, whole, worldPoints } from './helpers/splash-3d';
+import { LARGEST_R, whole, worldPoints } from './helpers/splash-3d';
 import { down, fixed, move, runTo, tossesOf, up, withFruit } from './fixtures/splash';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -207,14 +206,14 @@ describe('what Flip does', () => {
     const v = viewOf(devices[2]);
     let s = runTo(createSplash(splashLevel('w1-1'), splashLevel('w1-1').seeds[0], false), 12 * TICKS_PER_SECOND, fixed(1 / 60));
     s = withPuffer(s, 0, 0.5);
-    s = splashReduce(s, down(2, -0.3, 0.5)); s = splashReduce(s, move(2, 0.3, 0.5)); s = splashReduce(s, up(2));
-    expect(s.events.some(e => e.kind === 'puff')).toBe(true);
+    // The same swipe through the puffer fish, and one that misses it, well below.
+    const swipe = (st: SplashState, y: number) => splashReduce(splashReduce(splashReduce(st, down(2, -0.3, y)), move(2, 0.3, y)), up(2));
+    const sliced = swipe(s, 0.5), missed = swipe(s, 0.12);
+    expect([sliced.puffed, missed.puffed]).toEqual([1, 0]);
     for (const dt of [0, 0.2, 0.5, 1.5]) {
-      const later = runTo(s, s.tick + Math.round(dt * TICKS_PER_SECOND), fixed(1 / 60));
-      for (const reduced of [false, true]) {
-        const withPuff = splashFrame(later, v, dt, reduced).flip, without = splashFrame({ ...later, events: later.events.filter(e => e.kind !== 'puff') }, v, dt, reduced).flip;
-        expect(withPuff).toEqual(without);
-      }
+      const ticks = Math.round(dt * TICKS_PER_SECOND);
+      const a = runTo(sliced, sliced.tick + ticks, fixed(1 / 60)), b = runTo(missed, missed.tick + ticks, fixed(1 / 60));
+      for (const reduced of [false, true]) expect(splashFrame(a, v, dt, reduced).flip).toEqual(splashFrame(b, v, dt, reduced).flip);
     }
     // One body, his own: a smile and open eyes on each side, the same geometry in every pose and every look.
     const world = new LagoonWorld(defaultLook), geometry = world.flip.geometry;

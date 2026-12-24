@@ -10,9 +10,9 @@
  *   (src/arcade/audio.ts passes `reduceMotion` to src/components/feel.ts). Checked here through the real board; the real
  *   cue player is checked in tests/splash-cues-audio.test.tsx.
  *
- * Planted faults (each fails a test here): Reduce Motion keeping the juice (`!reduced &&` dropped in frame.ts); a cue on
+ * Planted faults (each fails a test here): Reduce Motion keeping the juice or the splashes (`!reduced &&` dropped in frame.ts); a cue on
  * a puffer fish (`after.puffed > before.puffed` as a slice); a cue on a miss; two taps on one frame; the count popping
- * under Reduce Motion; the board stepping the engine differently under Reduce Motion (dt × 0.999 when reduced).
+ * under Reduce Motion; the board's cue sent with `haptic` false; the board stepping the engine differently under Reduce Motion (dt × 0.999 when reduced).
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';

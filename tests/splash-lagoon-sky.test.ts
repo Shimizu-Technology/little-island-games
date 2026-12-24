@@ -11,8 +11,8 @@
  * exactly what reaches the screen, and between vertices it lies between theirs), against the whole objects' ink.
  *
  * Planted faults (each fails a test here): the night sky with the day's dark ink (outline 1.2 at night); the day's
- * deepest water back at #17698F (2.56 by day); Flip's eye at #22323D (1.1 by day); rain in the puffer fish's belly
- * colour (#C9D8E2, under 15 from it); a weather piece 0.09 H across (size); weather drifting sideways with time (x check);
+ * deepest water back at #17698F (2.56 by day); Flip's eye at #22323D (1.1 by day); day rain in the yellow fruit's
+ * colour as the day sky lights it (#B28629, under 15 from it); a weather piece 0.09 H across (size); weather drifting sideways with time (x check);
  * WEATHER_NEAR at −0.1 (in front of the halves' plane); Reduce Motion keeping the rain.
  */
 import { Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type MeshBasicMaterial } from 'three';
