@@ -37,7 +37,7 @@ import {
   cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, INK, PICNIC_AT, picnicGeometry, ribbonGeometry, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
   shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry,
 } from './pieces';
-import { PICNIC_WALK, type EndFrame } from './endView';
+import { PICNIC_WALK, type EndScene } from './endView';
 import { BEACH_SKY, cameraPose, CLOUDS_FROM, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
 import { fruitWindow } from './window';
 
@@ -65,11 +65,8 @@ export type OrderSceneFrame = {
   readonly end?: OrderEndFrame;
 };
 
-/**
- * The end view's frame (three/endView.ts): the camera's bottom edge, its zoom and the dip, how far the Islander has
- * carried the tower toward the picnic (0 to 1), and the seconds since the picnic's beat began (below 0: not yet).
- */
-export type OrderEndFrame = EndFrame & { readonly walk: number; readonly cheer: number };
+/** The end view's frame (three/endView.ts, `endSceneAt`): the camera, the dip, the walk to the picnic and its cheer. */
+export type OrderEndFrame = EndScene;
 
 export type OrderFrameStats = { drawCalls: number; triangles: number };
 

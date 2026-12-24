@@ -223,7 +223,7 @@ export function cloudGeometry(): BufferGeometry {
  * Rio's rock, beside the stand (order p1.10): where it stands (x, z), on the stand's near side, outside the play
  * envelope. Rio is shown only in the end view; in play Rio is pictured on the order card instead.
  */
-export const RIO_AT: readonly [number, number] = [-0.44, -0.5];
+export const RIO_AT: readonly [number, number] = [-0.42, -0.5];
 /** The rock's top, where Rio's feet are, above the sand. */
 export const RIO_ROCK_TOP = 0.055;
 /** A low, rounded grey rock on the sand. */

@@ -109,3 +109,15 @@ export const PICNIC_SECONDS = 1.6;
 export const picnicWalk = (after: number, reduceMotion = false) => (reduceMotion ? 0 : cameraEase(clamp01(after / PICNIC_WALK_SECONDS)));
 /** The longest end, so a board can always move on to the result: the longest end view and the picnic's beat. */
 export const END_MOST_SECONDS = PAN_SECONDS + PICNIC_SECONDS;
+
+/**
+ * Everything the scene draws of the end, t seconds after the round ended: the end view's frame, how far the Islander
+ * has carried the tower toward the picnic (0 to 1), the seconds since the picnic's beat began (below 0: not yet), and
+ * the beat reached (0: the end view, 1: the picnic, 2: over, on to the result).
+ */
+export type EndScene = EndFrame & { readonly walk: number; readonly cheer: number };
+export function endSceneAt(hH: number, t: number, reduceMotion = false, from = endStart(hH)): { scene: EndScene; beat: 0 | 1 | 2 } {
+  const shown = endSeconds(hH, reduceMotion), after = t - shown;
+  const scene = { ...endView(hH, Math.min(t, shown), reduceMotion, from), walk: picnicWalk(after, reduceMotion), cheer: after };
+  return { scene, beat: after >= PICNIC_SECONDS ? 2 : after >= 0 ? 1 : 0 };
+}

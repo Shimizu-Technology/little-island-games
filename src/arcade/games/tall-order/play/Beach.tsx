@@ -17,7 +17,7 @@ import type { ShownFrames } from '../../../kit3d/shownFrames';
 import { cameraBottom } from '../order/camera';
 import type { OrderState } from '../order/engine';
 import { STEP_HEIGHT } from '../order/tuning';
-import { endSeconds, endView, PICNIC_SECONDS, picnicWalk } from '../three/endView';
+import { endSceneAt } from '../three/endView';
 import { StandWorld, type OrderEndFrame } from '../three/StandWorld';
 import type { ViewFrame } from '../three/view';
 import { FrameClock, orderTally, showFrameMeter } from './meter';
@@ -28,13 +28,6 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 export type EndBeat = 'picnic' | 'done';
 /** The end's own clock: seconds since the round ended, the tower's height in H, and where the camera stood then. */
 type EndClock = { t: number; h: number; from: number; beat: 0 | 1 | 2 };
-
-/** The end view's frame `t` seconds after the round ended, and the beat reached by then. */
-export function endFrameAt(clock: Pick<EndClock, 't' | 'h' | 'from'>, reduced: boolean): { frame: OrderEndFrame; beat: 0 | 1 | 2 } {
-  const shown = endSeconds(clock.h, reduced), after = clock.t - shown;
-  const frame = { ...endView(clock.h, Math.min(clock.t, shown), reduced, clock.from), walk: picnicWalk(after, reduced), cheer: after };
-  return { frame, beat: after >= PICNIC_SECONDS ? 2 : after >= 0 ? 1 : 0 };
-}
 
 export function OrderBeach({ state, framing, active, onBeat }: { state: MutableRefObject<OrderState>; framing: ViewFrame; active: boolean; onBeat?: (beat: EndBeat) => void }) {
   const reduced = useReducedMotion();
@@ -55,8 +48,8 @@ export function OrderBeach({ state, framing, active, onBeat }: { state: MutableR
       let e = end.current;
       if (!e) e = end.current = { t: 0, h: s.height * STEP_HEIGHT, from: cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), beat: 0 };
       else e.t += dt;
-      const at = endFrameAt(e, reduced);
-      endFrame = at.frame;
+      const at = endSceneAt(e.h, e.t, reduced, e.from);
+      endFrame = at.scene;
       if (e.beat < 1 && at.beat >= 1) { e.beat = 1; beat.current?.('picnic'); }
       if (e.beat < 2 && at.beat >= 2) { e.beat = 2; beat.current?.('done'); }
     }
