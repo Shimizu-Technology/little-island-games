@@ -14,7 +14,7 @@ import { WEATHER_LOOKS, type WeatherShape } from './sky';
 
 /** Each kind's colour, its darker shade and its leaf. Hex only (patches/three+0.187.0.patch). */
 export const FRUIT_COLOURS: Record<FruitKind, string> = {
-  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#C9D94A', breadfruit: '#6FA94C', lime: '#3E8E41',
+  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#BBD655', breadfruit: '#6FA94C', lime: '#3B7B52',
 };
 const LEAF = '#2F7A3A', STEM = '#6B4A2B';
 
@@ -183,9 +183,13 @@ export function standGeometry(): BufferGeometry {
   return merge(parts);
 }
 
-/** Where the palms stand (x, z) and how tall their crowns are (y): every crown at least PALM_TOPS up. */
+/**
+ * Where the palms stand (x, z) and how tall their crowns are (y): every crown at least PALM_TOPS up. The two nearest
+ * stand wide enough that no frond reaches behind the play envelope, where its shaded side would sit under a fruit's
+ * outline; on a phone they show at the screen's edges.
+ */
 export const PALMS: readonly { x: number; z: number; top: number; lean: number }[] = [
-  { x: -0.42, z: -0.9, top: 1.06, lean: -0.12 }, { x: 0.46, z: -1.05, top: 1.18, lean: 0.14 },
+  { x: -0.54, z: -0.9, top: 1.06, lean: -0.12 }, { x: 0.5, z: -1.05, top: 1.18, lean: 0.14 },
   { x: -0.95, z: -1.3, top: 1.28, lean: -0.08 }, { x: 1.0, z: -1.4, top: 1.02, lean: 0.1 },
   { x: -1.6, z: -1.6, top: 1.12, lean: -0.15 }, { x: 1.65, z: -1.5, top: 1.24, lean: 0.12 },
 ];
@@ -201,7 +205,7 @@ export function trunksGeometry(ground: number): BufferGeometry {
   }
   return merge(parts);
 }
-/** Every palm's crown, merged (light enough greens for the day ink outline of the fruit passing in front): drooping fronds round a nut cluster, centred on each trunk's top. */
+/** Every palm's crown, merged: drooping fronds round a nut cluster, centred on each trunk's top. */
 export function crownsGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   for (const p of PALMS) {

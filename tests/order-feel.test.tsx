@@ -2,8 +2,8 @@
  * order p1.11 (issue #507): Tall Order's catch feel and Reduce Motion on the board (spec-tall-order L116, L135, L182,
  * L186, L189). The issue's numbers are written out: the settle bounce is at most 0.01 H over 0.17 s, a catch shows "+1",
  * an unneeded fruit shows "−2" (none with Helper on), a catch gives a light tap and a finished order a vibration, and
- * misses and bounces give none. Reduce Motion drops the settle bounce and the "+1"'s motion, and the 3, 2, 1 count
- * changes number without moving.
+ * misses and bounces give none. Reduce Motion drops the settle bounce, the "+1"'s motion and the vibration, as in every
+ * arcade game, and the 3, 2, 1 count changes number without moving.
  *
  * The board runs the real engine on the arcade's loop; a test may change the state a step returns (`script`), so a
  * catch, a finished order, a miss or a bounce happens on the frame it wants.
@@ -116,6 +116,8 @@ describe('a catch: the settle bounce, "+1" and a light tap', () => {
     next(s => ({ ...caught(s), orders: s.orders + 1, ribbons: [...s.ribbons, s.height + 1] }));
     await frame();
     expect(calls).toEqual(['tap', 'success']);
+    // The finished order's ribbon, tied on the board.
+    expect(all('order-ribbon')).toHaveLength(1);
     // A miss.
     next(s => ({ ...s, missed: s.missed + 1, sand: [...s.sand, { kind: 'lime', x: 0 }] }));
     await frame();
@@ -136,29 +138,47 @@ describe('a catch: the settle bounce, "+1" and a light tap', () => {
     // finishing catch fails the second check.
   });
 
-  it('follows the app\'s haptics setting: the sound and effects switches together, through the app\'s feel helper', async () => {
+  it('follows the app\'s haptics setting and Reduce Motion, through the app\'s feel helper, as every arcade game does', async () => {
     const { OrderRound, orderHaptics, orderFeel } = await import('../src/arcade/games/tall-order/play/Round');
     const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
     expect(orderHaptics({ sound: true })).toBe(true);
     expect(orderHaptics({ sound: true, effects: false })).toBe(false);
     expect(orderHaptics({ sound: false, effects: true })).toBe(false);
-    const given = async (settings: { sound: boolean; effects?: boolean }) => {
+    const given = async (settings: { sound: boolean; effects?: boolean }, reduced = false) => {
       runtime.settings = { sound: settings.sound, effects: settings.effects };
+      runtime.reduced = reduced;
       await act(async () => { root = TestRenderer.create(<OrderRound level={orderLevel('w1-1')!} seed={3} helper={false} active width={W} height={H} onResult={() => {}} stage="stand-in"/>); });
       const onFeel = root!.root.findByType(OrderBoard).props.onFeel;
       await act(async () => { root!.unmount(); });
       root = undefined;
       return onFeel;
     };
-    expect(await given({ sound: true, effects: true })).toBe(orderFeel);
+    expect(await given({ sound: true, effects: true })).toBeTypeOf('function');
     expect(await given({ sound: true, effects: false })).toBeUndefined();
     expect(await given({ sound: false })).toBeUndefined();
+    // Reduce Motion: no catch or order vibration, whatever the switches say.
+    expect(await given({ sound: true, effects: true }, true)).toBeUndefined();
+    // A real catch through the round: a light tap, carrying Reduce Motion to the helper (components/feel.ts returns
+    // early on it); under Reduce Motion, nothing.
+    for (const reduced of [false, true]) {
+      runtime.reduced = reduced; runtime.settings = { sound: true, effects: true }; felt.calls = [];
+      await act(async () => { root = TestRenderer.create(<OrderRound level="endless" seed={3} helper={false} active width={W} height={H} onResult={() => {}} stage="stand-in"/>); });
+      await frame();
+      next(caught);
+      await frame();
+      if (reduced) { await frame(10); expect(felt.calls, 'Reduce Motion').toEqual([]); }
+      else await vi.waitFor(() => expect(felt.calls).toEqual([['tap', { reduceMotion: false }]]));
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+    felt.calls = [];
     // The helper is the app's own (components/feel.ts), loaded the first time a round vibrates.
     // Two at once (a catch and the next frame's finished order) both arrive.
     orderFeel('tap');
     orderFeel('success');
-    await vi.waitFor(() => expect(felt.calls).toEqual([['tap'], ['success']]));
-    // Planted fault: ignoring the sound switch fails the gating check.
+    await vi.waitFor(() => expect(felt.calls).toEqual([['tap', {}], ['success', {}]]));
+    // Planted faults: ignoring the sound switch fails the gating check; ignoring Reduce Motion fails the Reduce Motion
+    // checks.
   });
 });
 

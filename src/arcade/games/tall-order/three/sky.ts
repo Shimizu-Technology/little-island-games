@@ -67,8 +67,8 @@ export type WeatherLook = {
 export const WEATHER_LOOKS: Readonly<Record<Exclude<WeatherId, 'clear'>, WeatherLook>> = {
   rain: { shape: 'streak', size: [0.004, 0.05], fall: 1.6, colour: { day: '#A9C4D6', sunset: '#A9C4D6', night: '#5D6E92' }, removedByReduceMotion: true },
   snow: { shape: 'flake', size: [0.014, 0.014], fall: 0.12, colour: { day: '#FFFFFF', sunset: '#FFFFFF', night: '#6C79A0' }, removedByReduceMotion: true },
-  leaves: { shape: 'sliver', size: [0.026, 0.009], fall: 0.16, colour: { day: '#9C8670', sunset: '#9C8670', night: '#6B5A4A' }, removedByReduceMotion: true },
-  fireflies: { shape: 'dot', size: [0.009, 0.009], fall: 0, colour: { day: '#FFF8C8', sunset: '#FFF8C8', night: '#8A7A32' }, removedByReduceMotion: false },
+  leaves: { shape: 'sliver', size: [0.026, 0.009], fall: 0.16, colour: { day: '#9C8670', sunset: '#9C8670', night: '#4A4238' }, removedByReduceMotion: true },
+  fireflies: { shape: 'dot', size: [0.009, 0.009], fall: 0, colour: { day: '#FFF8C8', sunset: '#FFF8C8', night: '#3F7F9A' }, removedByReduceMotion: false },
 };
 
 /** How many weather pieces are drawn at once, all in one draw. */

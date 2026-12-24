@@ -4,11 +4,12 @@
  * written out: every fruit's outline keeps at least 3:1 against the backdrop under every sky and weather, a frame with
  * weather costs at most 120 draw calls and 120,000 triangles, and everything is freed exactly once.
  *
- * A picture test here reads the scene the beach would draw, through its own camera: the sky's colour, the clouds',
- * the lit sand, sea, palms and stand where they show inside the play envelope, and the weather's pieces.
+ * A picture test here reads the scene the beach would draw, through its own camera: whatever is nearest at each point
+ * of a grid over the play envelope (the sky, a cloud, a weather piece, or the sand, sea, palms and stand), each lit
+ * surface lit with its own triangle's normal; and the fruit lit straight on and as the camera sees their faces.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { Box3, Color, Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Material, type Mesh, type MeshBasicMaterial } from 'three';
+import { Box3, Color, Matrix4, Vector3, type BufferAttribute, type BufferGeometry, type InstancedMesh, type InterleavedBufferAttribute, type Material, type Mesh, type MeshBasicMaterial } from 'three';
 import { defaultLook } from '../src/islander/look';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { cameraBottom, cameraEase, catchLine, followBottom, followCamera, createCamera } from '../src/arcade/games/tall-order/order/camera';
@@ -22,10 +23,10 @@ import { bounceHop } from '../src/arcade/games/tall-order/three/feel';
 import { FRUIT_COLOURS, FRUIT_DEPTH, fruitGeometry, weatherGeometry } from '../src/arcade/games/tall-order/three/pieces';
 import { SKY_LOOKS, WEATHER_FAR, WEATHER_LOOKS, WEATHER_NEAR, WEATHER_PIECES } from '../src/arcade/games/tall-order/three/sky';
 import { skyAt, StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
-import { ENVELOPE_WIDTH, FACE_PLANE } from '../src/arcade/games/tall-order/three/view';
+import { FACE_PLANE } from '../src/arcade/games/tall-order/three/view';
 import type { OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { apart, contrast, lightOn, lit, rgb, SIGHT_NAMES, type Rgb } from './helpers/crossing-colour';
-import { framingOf, ORDER_VIEWS, roundAt, toScreen, towerOf, viewNamed } from './helpers/order-3d';
+import { framingOf, ORDER_VIEWS, roundAt, towerOf, viewNamed } from './helpers/order-3d';
 import { heaviestLook } from './helpers/order-heaviest';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -35,6 +36,16 @@ const ISSUE = { outline: 3, draws: 120, triangles: 120_000 } as const;
 const R = FRUIT_SIZE / 2;
 const ATMOSPHERES: Atmosphere[] = timesOfDay.flatMap(timeOfDay => weatherKinds.map(weather => ({ timeOfDay, weather })));
 const WEATHERS = ['rain', 'snow', 'leaves', 'fireflies'] as const;
+/** The views the outline is checked on: the phone (and with a side inset), the iPad both ways, and the narrowest and widest web. */
+const CONTRAST_VIEWS = ['iPhone 15 upright', 'iPhone 15 upright, 44 pt left inset', 'iPad mini upright', 'iPad mini sideways', '320 × 800 web view', 'web 1280'];
+/**
+ * How far, in CIEDE2000, a weather piece's colour stays from every fruit's as the same sky lights both. 15 is well past
+ * the 10 the fruit keep from one another (and the "clearly different" of about 10 that colour work uses), so a falling
+ * piece never reads as one more fruit.
+ */
+const WEATHER_APART = 15;
+/** The worst case for the draw: a 600-fruit tower whose kinds change every fruit, as order-3d-scene's budget test uses. */
+const alternating = (n: number): FruitKind[] => Array.from({ length: n }, (_, i) => FRUIT_KINDS[i % FRUIT_KINDS.length]);
 const hex = (c: Color) => `#${c.getHexString().toUpperCase()}`;
 const falling = (n: number, kind: FruitKind, x: number, bottom: number, tick: number): OrderFruit => ({ n, kind, order: 0, x, at: tick, from: bottom, fall: 0.32, tag: 'needed' });
 /** A round with fruit in the air over a tower of n, the camera where the engine holds it. */
@@ -52,37 +63,122 @@ const matrices = (mesh: InstancedMesh) => { const m = new Matrix4(), out: number
 const colourOf = (mat: Material) => rgb(hex((mat as MeshBasicMaterial).color));
 
 /**
- * Everything behind the play envelope the camera shows: the sky, the clouds, the weather, and the lit sand, sea, palms
- * and stand wherever one of their points is drawn inside the envelope's band on screen.
+ * Everything behind the play envelope as the camera draws it, on a grid over the envelope (its width, from the field's
+ * top to the tray's line). Each backdrop triangle (the sand and sea, the stand, the palms' crowns and trunks, every
+ * cloud, every weather piece) is projected through the scene's own camera, and each grid point keeps the nearest one
+ * facing the camera, as the depth test and back-face culling do; the sky where none covers it. A lit surface is lit with
+ * that triangle's own normal (the scene's lights, as three's Lambert adds them up), so the shaded side of a frond counts
+ * as shaded. The scenery's own ink lines are left out: they are the same ink as the fruit's.
  */
+const GRID = { across: 18, down: 30 } as const;
+const meanOf = (c: BufferAttribute | InterleavedBufferAttribute, ids: readonly number[]): Rgb => [0, 1, 2].map(k => ids.reduce((sum, i) => sum + c.getComponent(i, k), 0) / ids.length) as unknown as Rgb;
 function backdrop(world: StandWorld, f: OrderFraming): { name: string; colour: Rgb }[] {
-  const out: { name: string; colour: Rgb }[] = [{ name: 'sky', colour: rgb(hex(world.scene.background as Color)) }];
-  const cloudTint = colourOf(world.cloudGlow), cc = world.clouds.geometry.getAttribute('color');
-  if (world.clouds.count) for (let i = 0; i < cc.count; i += 7) out.push({ name: 'cloud', colour: [cc.getX(i) * cloudTint[0], cc.getY(i) * cloudTint[1], cc.getZ(i) * cloudTint[2]] });
-  if (world.weather.count) out.push({ name: 'weather', colour: colourOf(world.weatherMat) });
-  const light = lightOn(world.scene), tint = rgb(hex(world.sceneryLit.color)), left = f.middle - (ENVELOPE_WIDTH / 2) * f.H, right = f.middle + (ENVELOPE_WIDTH / 2) * f.H;
-  const v = new Vector3();
+  world.scene.updateMatrixWorld(true);
+  world.camera.updateMatrixWorld(true);
+  const view = new Matrix4().multiplyMatrices(world.camera.projectionMatrix, world.camera.matrixWorldInverse), eye = world.camera.getWorldPosition(new Vector3());
+  const e = f.envelope, cells = GRID.across * GRID.down, depth = new Float64Array(cells).fill(Infinity), shown: ({ name: string; colour: Rgb } | null)[] = new Array(cells).fill(null);
+  const tint = rgb(hex(world.sceneryLit.color)), cloudTint = colourOf(world.cloudGlow), weatherColour = colourOf(world.weatherMat);
+  const w = new Vector3(), q = new Vector3(), ab = new Vector3(), ac = new Vector3(), n = new Vector3();
+  const draw = (o: Mesh, at: Matrix4, name: string, colour: (ids: readonly number[], normal: Rgb) => Rgb) => {
+    const p = o.geometry.getAttribute('position'), index = o.geometry.getIndex(), count = p.count;
+    const world3 = new Float64Array(count * 3), grid = new Float64Array(count * 3);
+    for (let k = 0; k < count; k++) {
+      w.fromBufferAttribute(p, k).applyMatrix4(at);
+      world3.set([w.x, w.y, w.z], k * 3);
+      q.copy(w).applyMatrix4(view);
+      grid.set([(((q.x + 1) / 2) * f.width - e.x0) / (e.x1 - e.x0) * GRID.across, (((1 - q.y) / 2) * f.height - e.y0) / (e.y1 - e.y0) * GRID.down, q.z], k * 3);
+    }
+    const tris = (index ? index.count : count) / 3;
+    for (let t = 0; t < tris; t++) {
+      const ids = [0, 1, 2].map(k => (index ? index.getX(t * 3 + k) : t * 3 + k));
+      const [a, b, c] = ids.map(i => [grid[i * 3], grid[i * 3 + 1], grid[i * 3 + 2]]);
+      if (a[2] > 1 || b[2] > 1 || c[2] > 1 || a[2] < -1 || b[2] < -1 || c[2] < -1) continue;
+      const i0 = Math.max(0, Math.ceil(Math.min(a[0], b[0], c[0]) - 0.5)), i1 = Math.min(GRID.across - 1, Math.floor(Math.max(a[0], b[0], c[0]) - 0.5));
+      const j0 = Math.max(0, Math.ceil(Math.min(a[1], b[1], c[1]) - 0.5)), j1 = Math.min(GRID.down - 1, Math.floor(Math.max(a[1], b[1], c[1]) - 0.5));
+      if (i0 > i1 || j0 > j1) continue;
+      // Facing the camera (three draws front faces only).
+      const [A, B, C] = ids.map(i => new Vector3(world3[i * 3], world3[i * 3 + 1], world3[i * 3 + 2]));
+      n.crossVectors(ab.subVectors(B, A), ac.subVectors(C, A));
+      if (n.lengthSq() === 0 || n.dot(q.subVectors(eye, A)) <= 0) continue;
+      n.normalize();
+      const area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+      if (area === 0) continue;
+      let lookOf: { name: string; colour: Rgb } | null = null;
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const x = i + 0.5, y = j + 0.5;
+        const u = ((b[0] - x) * (c[1] - y) - (c[0] - x) * (b[1] - y)) / area, v = ((c[0] - x) * (a[1] - y) - (a[0] - x) * (c[1] - y)) / area, r = 1 - u - v;
+        if (u < 0 || v < 0 || r < 0) continue;
+        const z = u * a[2] + v * b[2] + r * c[2], cell = j * GRID.across + i;
+        if (z >= depth[cell]) continue;
+        depth[cell] = z;
+        shown[cell] = lookOf ??= { name, colour: colour(ids, [n.x, n.y, n.z]) };
+      }
+    }
+  };
+  const litScenery = (o: Mesh) => (ids: readonly number[], normal: Rgb) => {
+    const s = meanOf(o.geometry.getAttribute('color'), ids);
+    return lit([s[0] * tint[0], s[1] * tint[1], s[2] * tint[2]], lightOn(world.scene, normal));
+  };
   world.scene.traverse(o => {
     const m = o as Mesh;
-    if (!m.isMesh || m.material !== world.sceneryLit) return;
-    m.updateWorldMatrix(true, false);
-    const p = m.geometry.getAttribute('position'), c = m.geometry.getAttribute('color');
-    for (let k = 0; k < p.count; k++) {
-      const s = toScreen(world, f, v.fromBufferAttribute(p, k).applyMatrix4(m.matrixWorld));
-      if (s.x < left || s.x > right || s.y < 0 || s.y > f.height) continue;
-      out.push({ name: `scenery ${m.parent === world.palms ? 'palm' : m.parent === world.stand ? 'stand' : 'sand'}`, colour: lit([c.getX(k) * tint[0], c.getY(k) * tint[1], c.getZ(k) * tint[2]], light) });
-    }
+    if (!m.isMesh || m.material !== world.sceneryLit || !m.visible) return;
+    const name = m === world.sand ? 'sand' : m.parent === world.stand ? 'stand' : m === world.palms.children[0] ? 'palm crown' : m.parent === world.palms ? 'palm trunk' : 'scenery';
+    draw(m, m.matrixWorld, name, litScenery(m));
   });
+  const instance = new Matrix4(), placed = new Matrix4();
+  for (let k = 0; k < world.clouds.count; k++) {
+    world.clouds.getMatrixAt(k, instance);
+    draw(world.clouds, placed.multiplyMatrices(world.clouds.matrixWorld, instance), 'cloud', ids => {
+      const s = meanOf(world.clouds.geometry.getAttribute('color'), ids);
+      return [s[0] * cloudTint[0], s[1] * cloudTint[1], s[2] * cloudTint[2]];
+    });
+  }
+  for (let k = 0; k < world.weather.count; k++) {
+    world.weather.getMatrixAt(k, instance);
+    draw(world.weather, placed.multiplyMatrices(world.weather.matrixWorld, instance), 'weather', () => weatherColour);
+  }
+  const sky = rgb(hex(world.scene.background as Color));
+  return shown.map(s => s ?? { name: 'sky', colour: sky });
+}
+
+/**
+ * A fruit as the camera sees it under the scene's lights: each of its faces that looks toward the camera, lit with its
+ * own normal, and the share of the fruit's outline it fills on screen.
+ */
+function fruitSeen(world: StandWorld, kind: FruitKind): { colour: Rgb; area: number }[] {
+  const made = fruitGeometry(kind), g = made.index ? made.toNonIndexed() : made;
+  const toward = world.camera.getWorldDirection(new Vector3()).negate(), p = g.getAttribute('position'), c = g.getAttribute('color');
+  const a = new Vector3(), b = new Vector3(), d = new Vector3(), n = new Vector3(), out: { colour: Rgb; area: number }[] = [];
+  for (let t = 0; t < p.count; t += 3) {
+    a.fromBufferAttribute(p, t); b.fromBufferAttribute(p, t + 1); d.fromBufferAttribute(p, t + 2);
+    n.crossVectors(b.clone().sub(a), d.clone().sub(a));
+    const area = n.length() / 2;
+    if (area === 0) continue;
+    n.normalize();
+    const shown = area * n.dot(toward);
+    if (shown <= 0) continue;
+    const surface = meanOf(c, [t, t + 1, t + 2]);
+    out.push({ colour: lit(surface, lightOn(world.scene, [n.x, n.y, n.z])), area: shown });
+  }
+  g.dispose(); made.dispose();
   return out;
 }
+/** The fruit's two looks the tests compare: its colour lit straight on, and its average over what the camera sees. */
+function fruitLooks(world: StandWorld, kind: FruitKind): { name: string; colour: Rgb }[] {
+  const seen = fruitSeen(world, kind), total = seen.reduce((s, x) => s + x.area, 0);
+  const mean = [0, 1, 2].map(k => seen.reduce((s, x) => s + x.colour[k] * x.area, 0) / total) as unknown as Rgb;
+  return [{ name: `${kind} straight on`, colour: lit(FRUIT_COLOURS[kind], lightOn(world.scene, TOWARD_CAMERA)) }, { name: `${kind} as seen`, colour: mean }];
+}
+const TOWARD_CAMERA: Rgb = [0, 0, 1];
 
 describe('every Home sky and weather, drawn in 3D', () => {
   it('a picture per sky and weather: the sky\'s tints, its lights and ink, the weather shown, and every fruit\'s outline at least 3:1 against the backdrop', () => {
-    const world = new StandWorld(defaultLook), report: Record<string, string> = {};
+    const world = new StandWorld(defaultLook), report: Record<string, string> = {}, bySky: Record<string, string> = {}, below: string[] = [];
+    const surfaces: Record<string, number> = {};
     for (const atmosphere of ATMOSPHERES) {
       const L = SKY_LOOKS[atmosphere.timeOfDay], where = `${atmosphere.timeOfDay} ${atmosphere.weather}`;
       let least = Infinity, at = '';
-      for (const v of [viewNamed('iPhone 15 upright'), viewNamed('iPad mini sideways'), viewNamed('web 1280')]) for (const n of [0, 12, 30, 60, 200]) {
+      for (const v of CONTRAST_VIEWS.map(viewNamed)) for (const n of [0, 6, 12, 30, 60, 200]) {
         const f = framingOf(v, true);
         world.update({ state: busy(n), framing: f, reducedMotion: false, dt: 1 / 60, atmosphere });
         expect(world.skyId).toBe(atmosphere.timeOfDay);
@@ -94,17 +190,25 @@ describe('every Home sky and weather, drawn in 3D', () => {
         for (const b of backdrop(world, f)) {
           const c = contrast(ink, b.colour);
           if (c < least) { least = c; at = `${b.name} on ${v.label} at ${n}`; }
-          expect(c, `${where}: the outline on ${b.name}, ${v.label}, ${n} fruit`).toBeGreaterThanOrEqual(ISSUE.outline);
+          const key = `${atmosphere.timeOfDay} ${b.name}`;
+          surfaces[key] = Math.min(surfaces[key] ?? Infinity, c);
+          if (c < ISSUE.outline) below.push(`${where}: ${b.name}, ${v.label}, ${n} fruit, ${c.toFixed(2)}`);
         }
       }
       report[where] = `${least.toFixed(2)} (${at})`;
+      const sky = bySky[atmosphere.timeOfDay];
+      if (!sky || least < Number(sky.split(' ')[0])) bySky[atmosphere.timeOfDay] = report[where].replace('(', `(${atmosphere.weather}, `);
     }
     // Each sky looks its own.
     expect(new Set(timesOfDay.map(t => SKY_LOOKS[t].beach)).size).toBe(timesOfDay.length);
     console.log('least outline contrast by sky and weather:', report);
+    console.log('least outline contrast by sky:', bySky);
+    console.log('least outline contrast by sky and surface:', Object.fromEntries(Object.entries(surfaces).map(([k, c]) => [k, c.toFixed(2)])));
     world.dispose();
-    // Planted faults: the night sky with the day's dark ink fails the outline at night; the palm greens as they
-    // were (#3F9A48/#2F8740) fail it at sunset on the iPhone upright (2.17), where a crown reaches into the envelope.
+    expect(below.slice(0, 12), `${below.length} samples under 3:1`).toEqual([]);
+    // Planted faults: the night sky with the day's dark ink fails the outline at night; the two nearest palms where
+    // they stood (x -0.42 and 0.46) fail it on their shaded fronds, 1.50 by day and 1.28 at sunset (iPad mini sideways,
+    // 30 fruit); a dark sand (#6E6248) fails it on the sand, which every grid point below the horizon now meets.
   });
 
   it('the weather stays behind the fruit, the tower and the Islander, drawn solid and depth-tested, so it never covers them', () => {
@@ -165,15 +269,16 @@ describe('every Home sky and weather, drawn in 3D', () => {
       const world = new StandWorld(defaultLook);
       for (const timeOfDay of timesOfDay) {
         world.update({ state: busy(0), framing: framingOf(viewNamed('iPhone 15 upright')), reducedMotion: false, dt: 1 / 60, atmosphere: { timeOfDay, weather } });
-        const light = lightOn(world.scene), own = colourOf(world.weatherMat);
-        const nearest = Math.min(...FRUIT_KINDS.map(k => apart(own, lit(FRUIT_COLOURS[k], light))));
-        report[`${timeOfDay} ${weather}`] = nearest.toFixed(1);
-        expect(nearest, `${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(15);
+        const own = colourOf(world.weatherMat), looks = FRUIT_KINDS.flatMap(k => fruitLooks(world, k));
+        const nearest = looks.map(l => ({ name: l.name, by: apart(own, l.colour) })).sort((x, y) => x.by - y.by)[0];
+        report[`${timeOfDay} ${weather}`] = `${nearest.by.toFixed(1)} (${nearest.name})`;
       }
       world.dispose();
     }
     console.log('weather colour, least CIEDE2000 from a fruit:', report);
-    // Planted fault: snow flakes 0.06 H across fail the size checks.
+    for (const [where, r] of Object.entries(report)) expect(Number(r.split(' ')[0]), `${where} against ${r}`).toBeGreaterThanOrEqual(WEATHER_APART);
+    // Planted faults: snow flakes 0.06 H across fail the size checks; the night fireflies' old olive (#8A7A32) fails
+    // the colour check at 2.4 from the banana lit straight on.
   });
 });
 
@@ -215,16 +320,21 @@ describe('the six fruit, told apart without colour vision under every sky', () =
     const world = new StandWorld(defaultLook), report: Record<string, string> = {};
     for (const timeOfDay of timesOfDay) {
       world.update({ state: busy(0), framing: framingOf(viewNamed('iPhone 15 upright')), reducedMotion: false, dt: 1 / 60, atmosphere: { timeOfDay, weather: 'clear' } });
-      const light = lightOn(world.scene), shown = FRUIT_KINDS.map(k => lit(FRUIT_COLOURS[k], light));
+      // Straight on against straight on, and as seen against as seen.
+      const looks = FRUIT_KINDS.map(k => fruitLooks(world, k));
       for (const sight of SIGHT_NAMES) {
         let least = Infinity;
-        for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) least = Math.min(least, apart(shown[i], shown[j], sight));
+        for (const which of [0, 1]) for (let i = 0; i < looks.length; i++) for (let j = i + 1; j < looks.length; j++) {
+          const by = apart(looks[i][which].colour, looks[j][which].colour, sight);
+          least = Math.min(least, by);
+        }
         report[`${timeOfDay} ${sight}`] = least.toFixed(1);
       }
     }
     console.log('least CIEDE2000 between two fruit:', report);
     for (const timeOfDay of timesOfDay) expect(Number(report[`${timeOfDay} normal`]), timeOfDay).toBeGreaterThanOrEqual(10);
     world.dispose();
+    // Planted fault: the lime and starfruit as they were (#3E8E41, #C9D94A) fail it by day at 8.6 (breadfruit/lime).
   });
 });
 
@@ -304,7 +414,7 @@ describe('Reduce Motion in the scene', () => {
 
   it('the end is a fade between the start and end frames, never a glide or pan, and no walk to the picnic', () => {
     for (const h of [1, 3.95, 5, 7.99, 12, 30]) {
-      const start = Math.min(endStart(h), endStart(h)), samples = Math.round(2 * 240);
+      const start = endStart(h), samples = Math.round(2 * 240);
       let prev = endView(h, 0, true);
       expect(prev.bottomH).toBe(start);
       let fadeOut = 0;
@@ -361,7 +471,7 @@ describe('the drawing budget and GPU memory, with weather on', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const world = new StandWorld(heaviestLook()), peak = { drawCalls: 0, triangles: 0, at: '' };
     for (const v of ORDER_VIEWS) for (const atmosphere of ATMOSPHERES) {
-      const f = framingOf(v, true), base = roundAt(0.1, towerOf(600), false, { ribbons: Array.from({ length: 200 }, (_, i) => (i + 1) * 3) });
+      const f = framingOf(v, true), base = roundAt(0.1, alternating(600), false, { ribbons: Array.from({ length: 200 }, (_, i) => (i + 1) * 3) });
       const cam = cameraBottom(base.camera, base.height, base.tick, base.tune.easeTicks);
       const fruit = Array.from({ length: MOST_FALLING }, (_, i) => falling(i, FRUIT_KINDS[i % 6], -0.12 + i * 0.03, cam + 0.2 + i * 0.1, base.tick));
       const sand = Array.from({ length: SAND_KEPT }, (_, i) => ({ kind: FRUIT_KINDS[i % 6], x: -0.12 + i * 0.02 }));
