@@ -198,7 +198,6 @@ function clampRadius(g: BufferGeometry, radius: number): BufferGeometry {
  */
 export function trunkVineGeometry(look: FlightWorldLook, variant: number): BufferGeometry {
   const R = look.raised;
-  if (!R) return new BufferGeometry();
   const pts: P3[] = [];
   const start = variant ? 1.9 : 0.4;
   const turns = variant ? 1.1 : -1.3;

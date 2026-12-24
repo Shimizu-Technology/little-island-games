@@ -13,7 +13,7 @@ export type FlightRingsExtra = {
   readonly numbers: readonly [number, number, number];
   /** Ring centres (H). */
   readonly heights: readonly [number, number, number];
-  /** The ring the glider is heading for, or null when nothing is chosen yet. */
+  /** The ring Tavi is heading for, or null when nothing is chosen yet. */
   readonly chosen: FlightRingIndex | null;
   /** The ring flown through and whether it was right (a wrong ring pops gently), or null. */
   readonly result?: { readonly index: FlightRingIndex; readonly right: boolean; readonly clock: number } | null;
@@ -47,8 +47,8 @@ const RIGHT = '#7DDC8A';
 /**
  * In the raised forest (A2, #465) each ring's face takes this much of its own colour as light of its own, on top of the
  * scene's: the raised key light comes lower and more from the side, so a face toward the child takes less of it than
- * under today's light, and the number on its face would read a little less clearly. With it, the number keeps at least
- * today's contrast under every Home sky (tests/flight-ride-canopy.test.ts measures it).
+ * the old key did, and the number on its face would read a little less clearly. With it, the number keeps at least
+ * the old light's contrast under every Home sky (tests/flight-ride-canopy.test.ts measures it).
  */
 export const RAISED_FACE_LIGHT = 0.16;
 /** Seconds a new question's rings take to grow in, a right ring to glow and fade, and a wrong ring's pop. */
@@ -84,32 +84,19 @@ type RingParts = { group: Group; rim: Mesh; halo: Mesh; digits: [Mesh, Mesh] };
 
 /**
  * Number Canopy's three rings (p2.10): hoops facing the child, one above another, each with its number
- * on a pale face. The chosen ring wears a gold halo; a right ring glows as the glider flies through; a
- * wrong one pops gently (a still halo under Reduce Motion). Every geometry is built once; a new question
- * only swaps which digit each number shows, so nothing is allocated per frame.
+ * on a pale face. The chosen ring wears a gold halo; a right ring glows as Tavi flies through; a
+ * wrong one pops gently (a still halo under Reduce Motion). In the raised forest (A2, #465) each face is lit a
+ * little from within (`RAISED_FACE_LIGHT`) so the raised light never lowers the number's contrast. Every geometry
+ * is built once; a new question only swaps which digit each number shows, so nothing is allocated per frame.
  */
 export function createRingsSlot(materials: SceneMaterials): FlightRingsSlot {
-  return ringsSlot(materials, false);
-}
-
-/**
- * The same rings in the raised forest (A2, #465): drawn and timed exactly as `createRingsSlot`'s, with each face lit a
- * little from within (`RAISED_FACE_LIGHT`) so the raised light never lowers the number's contrast.
- */
-export function createRaisedRingsSlot(materials: SceneMaterials): FlightRingsSlot {
-  return ringsSlot(materials, true);
-}
-
-function ringsSlot(materials: SceneMaterials, raised: boolean): FlightRingsSlot {
   const root = new Group();
   root.name = 'flight-rings';
   root.visible = false;
   const geometries: BufferGeometry[] = [];
   const own = <G extends BufferGeometry>(g: G) => (geometries.push(g), g);
   const ownMaterials: Material[] = [];
-  const faceMaterial = raised
-    ? (ownMaterials[0] = new MeshLambertMaterial({ vertexColors: true, emissive: new Color(FACE), emissiveIntensity: RAISED_FACE_LIGHT }))
-    : materials.lit;
+  const faceMaterial = (ownMaterials[0] = new MeshLambertMaterial({ vertexColors: true, emissive: new Color(FACE), emissiveIntensity: RAISED_FACE_LIGHT }));
   const digitGeos = Object.fromEntries(Object.keys(STROKES).map((d) => [d, own(digitGeometry(d))])) as Record<string, BufferGeometry>;
   const face = own(paint(new CircleGeometry(OUTER - TUBE, 28), FACE));
   const haloGeo = own(paint(new TorusGeometry(OUTER + TUBE * 1.2, TUBE * 0.7, 8, 36), HALO));
@@ -181,7 +168,7 @@ function ringsSlot(materials: SceneMaterials, raised: boolean): FlightRingsSlot 
           r.halo.geometry = rightHaloGeo;
           if (!reduced) scale *= 1 + 0.12 * Math.min(1, result.clock / RING_POP_SECONDS);
         } else if (result) {
-          // A gentle pop: the ring swells a little and settles while the glider drifts back.
+          // A gentle pop: the ring swells a little and settles while Tavi drifts back.
           const u = Math.min(1, result.clock / RING_POP_SECONDS);
           if (!reduced) scale *= 1 + 0.18 * Math.sin(Math.PI * u);
           r.halo.visible = reduced || u < 1;

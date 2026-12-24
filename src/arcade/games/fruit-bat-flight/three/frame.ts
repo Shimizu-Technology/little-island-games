@@ -44,7 +44,7 @@ export type FlightWindData = {
 
 /**
  * Dawn Canopy's tailwind pulse right now (p2.07): `share` is how much faster (+) or slower (-) than its
- * plain speed the glider is flying, read from the rules' own speed, and `amp` the pulse's size.
+ * plain speed the rider is flying, read from the rules' own speed, and `amp` the pulse's size.
  */
 export type FlightTailwindData = {
   readonly share: number;
@@ -104,7 +104,7 @@ export type FlightRiderPlacement = {
   /** Drawn oval centre in world units, including the hover bob. */
   readonly worldX: number;
   readonly worldY: number;
-  /** Eased nose angle the glider is drawn at (degrees, + is nose up). */
+  /** Eased nose angle the rider is drawn at (degrees, + is nose up). */
   readonly noseDeg: number;
   /** 0 flying .. 1 hovering, eased over a few frames. */
   readonly hoverBlend: number;
@@ -114,7 +114,7 @@ export type FlightRiderPlacement = {
   /**
    * Where the ride draws its landing, x in world units, when it draws it somewhere other than the rules' x
    * (Amendment 2: the ride settles up to about 1.5 units back, clear of the trunk). Landing bursts start here
-   * when it is given, and at the rules' landing x otherwise, so the look with the switch off is today's.
+   * when it is given, and at the rules' landing x otherwise (before the first frame).
    */
   readonly landingWorldX?: number | null;
 };

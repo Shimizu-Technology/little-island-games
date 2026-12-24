@@ -1,0 +1,9664 @@
+{
+ "heaviest": {
+  "look": {
+   "skinTone": "honey",
+   "hairStyle": "curls",
+   "hairColor": "espresso",
+   "outfit": "skirt-tee",
+   "hat": "flower-crown",
+   "accessory": "glasses",
+   "build": "boy"
+  },
+  "outfit": "island"
+ },
+ "drawn": {
+  "w1-1 | default look, clear day | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 61,
+     "triangles": 39774,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 72,
+     "triangles": 43152,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 72,
+     "triangles": 43200,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 72,
+     "triangles": 43152,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 74,
+     "triangles": 45710,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 74,
+     "triangles": 46300,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 76,
+     "triangles": 46740,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 78,
+     "triangles": 48410,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 78,
+     "triangles": 49282,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 76,
+     "triangles": 49482,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 78,
+     "triangles": 51456,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 78,
+     "triangles": 49774,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 77,
+     "triangles": 49212,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 76,
+     "triangles": 49690,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 49756,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 49626,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 77,
+     "triangles": 49528,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 49248,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 49196,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 77,
+     "triangles": 48992,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 51038,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 78,
+     "triangles": 48958,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 77,
+     "triangles": 48498,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 78,
+     "triangles": 50710,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "w1-1 | default look, clear day | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 76,
+     "triangles": 58394,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 76,
+     "triangles": 61018,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 76,
+     "triangles": 61328,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 76,
+     "triangles": 61670,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 76,
+     "triangles": 61924,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 76,
+     "triangles": 64968,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 76,
+     "triangles": 65596,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 78,
+     "triangles": 64686,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 78,
+     "triangles": 67974,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 76,
+     "triangles": 67896,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 78,
+     "triangles": 67096,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 78,
+     "triangles": 70490,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 77,
+     "triangles": 69802,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 76,
+     "triangles": 70612,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 71904,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 72226,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 77,
+     "triangles": 72234,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 73988,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 72412,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 77,
+     "triangles": 71702,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 73654,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 78,
+     "triangles": 71942,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 77,
+     "triangles": 71308,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 78,
+     "triangles": 70960,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "w1-1 | heaviest ride, rainy night | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 62,
+     "triangles": 46476,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 73,
+     "triangles": 49854,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 73,
+     "triangles": 49902,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 73,
+     "triangles": 49854,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 75,
+     "triangles": 52412,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 75,
+     "triangles": 53002,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 77,
+     "triangles": 53442,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 79,
+     "triangles": 55112,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 79,
+     "triangles": 55984,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 77,
+     "triangles": 56184,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 79,
+     "triangles": 58158,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 79,
+     "triangles": 56476,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 78,
+     "triangles": 55914,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 77,
+     "triangles": 56392,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 79,
+     "triangles": 56458,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 56328,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 78,
+     "triangles": 56230,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 79,
+     "triangles": 55950,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 78,
+     "triangles": 55898,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 78,
+     "triangles": 55694,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 79,
+     "triangles": 57740,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 79,
+     "triangles": 55660,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 78,
+     "triangles": 55200,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 79,
+     "triangles": 57412,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight b8d4f8 5f6e88 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight ddeaff - 2.4 -18,11,18 true",
+    "DirectionalLight 9fc0ff - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "w1-1 | heaviest ride, rainy night | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 77,
+     "triangles": 65096,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 77,
+     "triangles": 67720,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 77,
+     "triangles": 68030,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 77,
+     "triangles": 68372,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 77,
+     "triangles": 68626,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 77,
+     "triangles": 71670,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 77,
+     "triangles": 72298,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 79,
+     "triangles": 71388,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 79,
+     "triangles": 74676,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 77,
+     "triangles": 74598,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 79,
+     "triangles": 73798,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 79,
+     "triangles": 77192,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 78,
+     "triangles": 76504,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 77,
+     "triangles": 77314,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 79,
+     "triangles": 78606,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 78928,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 78,
+     "triangles": 78936,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 79,
+     "triangles": 80690,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 78,
+     "triangles": 79114,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 78,
+     "triangles": 78404,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 79,
+     "triangles": 80356,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 79,
+     "triangles": 78644,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 78,
+     "triangles": 78010,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 79,
+     "triangles": 77662,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight b8d4f8 5f6e88 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight ddeaff - 2.4 -18,11,18 true",
+    "DirectionalLight 9fc0ff - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "w2-1 | default look, clear day | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 62,
+     "triangles": 38587,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 69,
+     "triangles": 41593,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 73,
+     "triangles": 42259,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 75,
+     "triangles": 42425,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 75,
+     "triangles": 45473,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 75,
+     "triangles": 46024,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 75,
+     "triangles": 46248,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 77,
+     "triangles": 48338,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 77,
+     "triangles": 48899,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 74,
+     "triangles": 48693,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 77,
+     "triangles": 50854,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 77,
+     "triangles": 48760,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 77,
+     "triangles": 48517,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 79,
+     "triangles": 51309,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 79,
+     "triangles": 48920,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 48638,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 77,
+     "triangles": 51420,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 79,
+     "triangles": 48689,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 76,
+     "triangles": 48683,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 75,
+     "triangles": 50861,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 75,
+     "triangles": 48464,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 73,
+     "triangles": 48314,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 73,
+     "triangles": 48269,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 75,
+     "triangles": 48369,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight e6faff b8956a 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe8c0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffe2a8 - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w2"
+   ]
+  },
+  "w2-1 | default look, clear day | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 75,
+     "triangles": 56188,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 77,
+     "triangles": 58910,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 77,
+     "triangles": 59345,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 77,
+     "triangles": 59431,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 77,
+     "triangles": 62548,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 77,
+     "triangles": 63060,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 77,
+     "triangles": 63402,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 79,
+     "triangles": 65102,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 79,
+     "triangles": 65838,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 78,
+     "triangles": 65623,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 79,
+     "triangles": 64801,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 79,
+     "triangles": 68629,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 77,
+     "triangles": 68066,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 79,
+     "triangles": 67802,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 79,
+     "triangles": 70877,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 71015,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 77,
+     "triangles": 70939,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 79,
+     "triangles": 73647,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 76,
+     "triangles": 70762,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 75,
+     "triangles": 70428,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 77,
+     "triangles": 73341,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 75,
+     "triangles": 70587,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 77,
+     "triangles": 70487,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 79,
+     "triangles": 72952,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight e6faff b8956a 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe8c0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffe2a8 - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w2"
+   ]
+  },
+  "w2-1 | heaviest ride, rainy night | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 63,
+     "triangles": 45289,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 70,
+     "triangles": 48295,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 74,
+     "triangles": 48961,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 76,
+     "triangles": 49127,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 76,
+     "triangles": 52175,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 76,
+     "triangles": 52726,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 76,
+     "triangles": 52950,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 78,
+     "triangles": 55040,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 78,
+     "triangles": 55601,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 75,
+     "triangles": 55395,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 78,
+     "triangles": 57556,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 78,
+     "triangles": 55462,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 78,
+     "triangles": 55219,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 80,
+     "triangles": 58011,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 80,
+     "triangles": 55622,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 55340,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 78,
+     "triangles": 58122,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 80,
+     "triangles": 55391,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 55385,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 76,
+     "triangles": 57563,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 76,
+     "triangles": 55166,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 74,
+     "triangles": 55016,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 74,
+     "triangles": 54971,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 76,
+     "triangles": 55071,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight bfe2f6 5c7484 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight ddf0ff - 2.5 -18,11,18 true",
+    "DirectionalLight a8d8f2 - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w2"
+   ]
+  },
+  "w2-1 | heaviest ride, rainy night | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 76,
+     "triangles": 62890,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 78,
+     "triangles": 65612,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 78,
+     "triangles": 66047,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 78,
+     "triangles": 66133,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 78,
+     "triangles": 69250,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 78,
+     "triangles": 69762,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 78,
+     "triangles": 70104,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 80,
+     "triangles": 71804,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 80,
+     "triangles": 72540,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 79,
+     "triangles": 72325,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 80,
+     "triangles": 71503,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 80,
+     "triangles": 75331,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 78,
+     "triangles": 74768,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 80,
+     "triangles": 74504,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 80,
+     "triangles": 77579,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 77717,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 78,
+     "triangles": 77641,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 80,
+     "triangles": 80349,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 77464,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 76,
+     "triangles": 77130,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 80043,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 76,
+     "triangles": 77289,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 78,
+     "triangles": 77189,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 80,
+     "triangles": 79654,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight bfe2f6 5c7484 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight ddf0ff - 2.5 -18,11,18 true",
+    "DirectionalLight a8d8f2 - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w2"
+   ]
+  },
+  "w3-1 | default look, clear day | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 62,
+     "triangles": 41271,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 69,
+     "triangles": 43915,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 73,
+     "triangles": 44595,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 75,
+     "triangles": 44747,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 77,
+     "triangles": 47169,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 77,
+     "triangles": 47733,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 77,
+     "triangles": 47997,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 79,
+     "triangles": 49303,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 79,
+     "triangles": 50043,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 76,
+     "triangles": 49869,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 77,
+     "triangles": 51351,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 77,
+     "triangles": 49835,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 75,
+     "triangles": 49731,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 77,
+     "triangles": 51387,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 77,
+     "triangles": 49261,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 49798,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 79,
+     "triangles": 51383,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 79,
+     "triangles": 49922,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 49594,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 79,
+     "triangles": 51374,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 77,
+     "triangles": 49790,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 76,
+     "triangles": 49476,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 79,
+     "triangles": 50964,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 79,
+     "triangles": 49496,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight eef2ff 8e86a6 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight fff0d8 - 2.9 -18,11,18 true",
+    "DirectionalLight e6e0ff - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w3"
+   ]
+  },
+  "w3-1 | default look, clear day | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 77,
+     "triangles": 60729,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 77,
+     "triangles": 63117,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 77,
+     "triangles": 63341,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 77,
+     "triangles": 63887,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 77,
+     "triangles": 65717,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 77,
+     "triangles": 66229,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 77,
+     "triangles": 66584,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 79,
+     "triangles": 67746,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 79,
+     "triangles": 68844,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 78,
+     "triangles": 68628,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 79,
+     "triangles": 69714,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 79,
+     "triangles": 70208,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 77,
+     "triangles": 70154,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 79,
+     "triangles": 72265,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 79,
+     "triangles": 72861,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 72722,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 79,
+     "triangles": 73741,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 79,
+     "triangles": 72315,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 72113,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 79,
+     "triangles": 74265,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 79,
+     "triangles": 72577,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 78,
+     "triangles": 72079,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 79,
+     "triangles": 74155,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 79,
+     "triangles": 72462,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight eef2ff 8e86a6 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight fff0d8 - 2.9 -18,11,18 true",
+    "DirectionalLight e6e0ff - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w3"
+   ]
+  },
+  "w3-1 | heaviest ride, rainy night | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 63,
+     "triangles": 47973,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 70,
+     "triangles": 50617,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 74,
+     "triangles": 51297,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 76,
+     "triangles": 51449,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 78,
+     "triangles": 53871,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 78,
+     "triangles": 54435,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 78,
+     "triangles": 54699,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 80,
+     "triangles": 56005,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 80,
+     "triangles": 56745,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 77,
+     "triangles": 56571,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 78,
+     "triangles": 58053,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 78,
+     "triangles": 56537,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 76,
+     "triangles": 56433,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 78,
+     "triangles": 58089,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 55963,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 56500,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 80,
+     "triangles": 58085,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 80,
+     "triangles": 56624,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 78,
+     "triangles": 56296,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 80,
+     "triangles": 58076,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 56492,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 77,
+     "triangles": 56178,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 80,
+     "triangles": 57666,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 80,
+     "triangles": 56198,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight c2ccff 5a5e86 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight dce4ff - 2.4 -18,11,18 true",
+    "DirectionalLight b8c4ff - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w3"
+   ]
+  },
+  "w3-1 | heaviest ride, rainy night | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 78,
+     "triangles": 67431,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 78,
+     "triangles": 69819,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 78,
+     "triangles": 70043,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 78,
+     "triangles": 70589,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 78,
+     "triangles": 72419,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 78,
+     "triangles": 72931,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 78,
+     "triangles": 73286,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 80,
+     "triangles": 74448,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 80,
+     "triangles": 75546,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 79,
+     "triangles": 75330,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 80,
+     "triangles": 76416,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 80,
+     "triangles": 76910,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 78,
+     "triangles": 76856,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 80,
+     "triangles": 78967,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 80,
+     "triangles": 79563,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 79424,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 80,
+     "triangles": 80443,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 80,
+     "triangles": 79017,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 78,
+     "triangles": 78815,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 80,
+     "triangles": 80967,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 80,
+     "triangles": 79279,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 79,
+     "triangles": 78781,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 80,
+     "triangles": 80857,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 80,
+     "triangles": 79164,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight c2ccff 5a5e86 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight dce4ff - 2.4 -18,11,18 true",
+    "DirectionalLight b8c4ff - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w3"
+   ]
+  },
+  "w4-1 | default look, clear day | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 62,
+     "triangles": 37694,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 69,
+     "triangles": 40488,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 73,
+     "triangles": 40952,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 75,
+     "triangles": 41240,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 77,
+     "triangles": 44070,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 77,
+     "triangles": 44522,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 77,
+     "triangles": 45002,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 79,
+     "triangles": 46792,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 79,
+     "triangles": 47326,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 76,
+     "triangles": 46968,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 78,
+     "triangles": 51708,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 78,
+     "triangles": 49074,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 78,
+     "triangles": 50044,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 80,
+     "triangles": 52776,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 80,
+     "triangles": 50130,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 50008,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 80,
+     "triangles": 52476,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 50052,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 76,
+     "triangles": 47252,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 77,
+     "triangles": 50266,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 75,
+     "triangles": 47322,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 75,
+     "triangles": 49780,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 77,
+     "triangles": 47348,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 76,
+     "triangles": 47096,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight f0faff b49a74 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight fff0d0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffe6b0 - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w4"
+   ]
+  },
+  "w4-1 | default look, clear day | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 77,
+     "triangles": 53604,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 77,
+     "triangles": 56138,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 77,
+     "triangles": 56590,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 77,
+     "triangles": 56878,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 77,
+     "triangles": 59758,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 77,
+     "triangles": 60098,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 77,
+     "triangles": 60288,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 79,
+     "triangles": 62062,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 79,
+     "triangles": 62884,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 78,
+     "triangles": 62856,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 80,
+     "triangles": 67478,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 80,
+     "triangles": 67238,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 78,
+     "triangles": 68180,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 80,
+     "triangles": 70694,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 80,
+     "triangles": 70862,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 71302,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 80,
+     "triangles": 73924,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 80,
+     "triangles": 71588,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 78,
+     "triangles": 68240,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 79,
+     "triangles": 70854,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 77,
+     "triangles": 68166,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 77,
+     "triangles": 70994,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 79,
+     "triangles": 71314,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 76,
+     "triangles": 68290,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight f0faff b49a74 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight fff0d0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffe6b0 - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w4"
+   ]
+  },
+  "w4-1 | heaviest ride, rainy night | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 63,
+     "triangles": 44396,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 70,
+     "triangles": 47190,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 74,
+     "triangles": 47654,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 76,
+     "triangles": 47942,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 78,
+     "triangles": 50772,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 78,
+     "triangles": 51224,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 78,
+     "triangles": 51704,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 80,
+     "triangles": 53494,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 80,
+     "triangles": 54028,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 77,
+     "triangles": 53670,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 79,
+     "triangles": 58410,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 79,
+     "triangles": 55776,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 79,
+     "triangles": 56746,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 81,
+     "triangles": 59478,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 81,
+     "triangles": 56832,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 79,
+     "triangles": 56710,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 81,
+     "triangles": 59178,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 79,
+     "triangles": 56754,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 53954,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 78,
+     "triangles": 56968,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 76,
+     "triangles": 54024,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 76,
+     "triangles": 56482,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 78,
+     "triangles": 54050,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 77,
+     "triangles": 53798,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight c8dcf2 606c7c 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight e0ecff - 2.4 -18,11,18 true",
+    "DirectionalLight a8c4e6 - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w4"
+   ]
+  },
+  "w4-1 | heaviest ride, rainy night | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 78,
+     "triangles": 60306,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 78,
+     "triangles": 62840,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 78,
+     "triangles": 63292,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 78,
+     "triangles": 63580,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 78,
+     "triangles": 66460,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 78,
+     "triangles": 66800,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 78,
+     "triangles": 66990,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 80,
+     "triangles": 68764,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 80,
+     "triangles": 69586,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 79,
+     "triangles": 69558,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 81,
+     "triangles": 74180,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 81,
+     "triangles": 73940,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 79,
+     "triangles": 74882,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 81,
+     "triangles": 77396,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 81,
+     "triangles": 77564,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 79,
+     "triangles": 78004,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 81,
+     "triangles": 80626,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 81,
+     "triangles": 78290,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 79,
+     "triangles": 74942,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 80,
+     "triangles": 77556,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 74868,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 78,
+     "triangles": 77696,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 80,
+     "triangles": 78016,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 77,
+     "triangles": 74992,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight c8dcf2 606c7c 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight e0ecff - 2.4 -18,11,18 true",
+    "DirectionalLight a8c4e6 - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w4"
+   ]
+  },
+  "w5-1 | default look, clear day | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 62,
+     "triangles": 40406,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 69,
+     "triangles": 43142,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 73,
+     "triangles": 43366,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 75,
+     "triangles": 43894,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 75,
+     "triangles": 46506,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 75,
+     "triangles": 46990,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 75,
+     "triangles": 47610,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 79,
+     "triangles": 49968,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 79,
+     "triangles": 49992,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 78,
+     "triangles": 49498,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 80,
+     "triangles": 54164,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 80,
+     "triangles": 51120,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 78,
+     "triangles": 52078,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 80,
+     "triangles": 54352,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 51992,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 54494,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 80,
+     "triangles": 52220,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 77,
+     "triangles": 49770,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 79,
+     "triangles": 51110,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 77,
+     "triangles": 49916,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 76,
+     "triangles": 49044,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 79,
+     "triangles": 51798,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 79,
+     "triangles": 49466,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 78,
+     "triangles": 49314,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight f4f0ff 9c8096 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight fff0e4 - 2.9 -18,11,18 true",
+    "DirectionalLight f4e2f2 - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w5"
+   ]
+  },
+  "w5-1 | default look, clear day | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 77,
+     "triangles": 59742,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 77,
+     "triangles": 62202,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 77,
+     "triangles": 62510,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 77,
+     "triangles": 62902,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 77,
+     "triangles": 65324,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 77,
+     "triangles": 65528,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 77,
+     "triangles": 65656,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 79,
+     "triangles": 67982,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 79,
+     "triangles": 68648,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 78,
+     "triangles": 68308,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 80,
+     "triangles": 72972,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 80,
+     "triangles": 72246,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 78,
+     "triangles": 76180,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 80,
+     "triangles": 75466,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 75562,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 77896,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 80,
+     "triangles": 78074,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 77,
+     "triangles": 73504,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 79,
+     "triangles": 74688,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 79,
+     "triangles": 75480,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 72596,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 79,
+     "triangles": 75130,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 79,
+     "triangles": 74778,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 78,
+     "triangles": 72652,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight f4f0ff 9c8096 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight fff0e4 - 2.9 -18,11,18 true",
+    "DirectionalLight f4e2f2 - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w5"
+   ]
+  },
+  "w5-1 | heaviest ride, rainy night | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 63,
+     "triangles": 47108,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 70,
+     "triangles": 49844,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 74,
+     "triangles": 50068,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 76,
+     "triangles": 50596,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 76,
+     "triangles": 53208,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 76,
+     "triangles": 53692,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 76,
+     "triangles": 54312,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 80,
+     "triangles": 56670,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 80,
+     "triangles": 56694,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 79,
+     "triangles": 56200,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 81,
+     "triangles": 60866,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 81,
+     "triangles": 57822,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 79,
+     "triangles": 58780,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 81,
+     "triangles": 61054,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 79,
+     "triangles": 58694,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 79,
+     "triangles": 61196,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 81,
+     "triangles": 58922,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 56472,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 80,
+     "triangles": 57812,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 78,
+     "triangles": 56618,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 77,
+     "triangles": 55746,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 80,
+     "triangles": 58500,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 80,
+     "triangles": 56168,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 79,
+     "triangles": 56016,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight d2ccff 62587e 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight e4deff - 2.4 -18,11,18 true",
+    "DirectionalLight b4acf0 - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w5"
+   ]
+  },
+  "w5-1 | heaviest ride, rainy night | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 78,
+     "triangles": 66444,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 78,
+     "triangles": 68904,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 78,
+     "triangles": 69212,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 78,
+     "triangles": 69604,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 78,
+     "triangles": 72026,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 78,
+     "triangles": 72230,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 78,
+     "triangles": 72358,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 80,
+     "triangles": 74684,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 80,
+     "triangles": 75350,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 79,
+     "triangles": 75010,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 81,
+     "triangles": 79674,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 81,
+     "triangles": 78948,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 79,
+     "triangles": 82882,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 81,
+     "triangles": 82168,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 79,
+     "triangles": 82264,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 79,
+     "triangles": 84598,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 81,
+     "triangles": 84776,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 80206,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 80,
+     "triangles": 81390,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 80,
+     "triangles": 82182,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 79,
+     "triangles": 79298,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 80,
+     "triangles": 81832,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 80,
+     "triangles": 81480,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 79,
+     "triangles": 79354,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight d2ccff 62587e 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight e4deff - 2.4 -18,11,18 true",
+    "DirectionalLight b4acf0 - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w5"
+   ]
+  },
+  "w6-1 | default look, clear day | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 63,
+     "triangles": 39568,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 70,
+     "triangles": 42406,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 74,
+     "triangles": 42730,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 74,
+     "triangles": 42998,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 74,
+     "triangles": 45652,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 74,
+     "triangles": 46126,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 75,
+     "triangles": 48250,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 77,
+     "triangles": 50720,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 77,
+     "triangles": 50810,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 79,
+     "triangles": 54340,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 81,
+     "triangles": 54556,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 81,
+     "triangles": 51754,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 79,
+     "triangles": 54460,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 81,
+     "triangles": 54138,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 49368,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 80,
+     "triangles": 51918,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 78,
+     "triangles": 49516,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 76,
+     "triangles": 49084,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 78,
+     "triangles": 51778,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 79,
+     "triangles": 51328,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 79,
+     "triangles": 53662,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 81,
+     "triangles": 51242,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 79,
+     "triangles": 51822,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 81,
+     "triangles": 54502,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight fff4e8 b48a70 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe0b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffc890 - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w6"
+   ]
+  },
+  "w6-1 | default look, clear day | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 76,
+     "triangles": 57190,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 78,
+     "triangles": 59892,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 78,
+     "triangles": 60310,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 78,
+     "triangles": 60592,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 78,
+     "triangles": 63638,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 78,
+     "triangles": 63794,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 79,
+     "triangles": 65632,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 81,
+     "triangles": 68334,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 81,
+     "triangles": 68446,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 79,
+     "triangles": 71552,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 81,
+     "triangles": 72054,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 81,
+     "triangles": 71948,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 79,
+     "triangles": 75340,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 81,
+     "triangles": 74524,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 72298,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 80,
+     "triangles": 74434,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 80,
+     "triangles": 74594,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 74562,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 80,
+     "triangles": 74606,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 81,
+     "triangles": 76616,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 79,
+     "triangles": 76838,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 81,
+     "triangles": 76924,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 79,
+     "triangles": 74702,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 81,
+     "triangles": 77588,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight fff4e8 b48a70 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe0b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffc890 - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w6"
+   ]
+  },
+  "w6-1 | heaviest ride, rainy night | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 64,
+     "triangles": 46270,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 71,
+     "triangles": 49108,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 75,
+     "triangles": 49432,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 75,
+     "triangles": 49700,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 75,
+     "triangles": 52354,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 75,
+     "triangles": 52828,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 76,
+     "triangles": 54952,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 78,
+     "triangles": 57422,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 78,
+     "triangles": 57512,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 80,
+     "triangles": 61042,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 82,
+     "triangles": 61258,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 82,
+     "triangles": 58456,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 80,
+     "triangles": 61162,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 82,
+     "triangles": 60840,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 79,
+     "triangles": 56070,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 81,
+     "triangles": 58620,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 79,
+     "triangles": 56218,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 77,
+     "triangles": 55786,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 79,
+     "triangles": 58480,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 80,
+     "triangles": 58030,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 80,
+     "triangles": 60364,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 82,
+     "triangles": 57944,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 80,
+     "triangles": 58524,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 82,
+     "triangles": 61204,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight e6d2f2 6a5470 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight f0e0ff - 2.4 -18,11,18 true",
+    "DirectionalLight c8a8e8 - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w6"
+   ]
+  },
+  "w6-1 | heaviest ride, rainy night | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 77,
+     "triangles": 63892,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 79,
+     "triangles": 66594,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 79,
+     "triangles": 67012,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 79,
+     "triangles": 67294,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 79,
+     "triangles": 70340,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 79,
+     "triangles": 70496,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 80,
+     "triangles": 72334,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 82,
+     "triangles": 75036,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 82,
+     "triangles": 75148,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 80,
+     "triangles": 78254,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 82,
+     "triangles": 78756,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 82,
+     "triangles": 78650,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 80,
+     "triangles": 82042,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 82,
+     "triangles": 81226,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 79,
+     "triangles": 79000,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 81,
+     "triangles": 81136,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 81,
+     "triangles": 81296,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 79,
+     "triangles": 81264,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 81,
+     "triangles": 81308,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 82,
+     "triangles": 83318,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 80,
+     "triangles": 83540,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 82,
+     "triangles": 83626,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 80,
+     "triangles": 81404,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 82,
+     "triangles": 84290,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight e6d2f2 6a5470 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight f0e0ff - 2.4 -18,11,18 true",
+    "DirectionalLight c8a8e8 - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w6"
+   ]
+  },
+  "endless | default look, clear day | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 61,
+     "triangles": 39774,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 72,
+     "triangles": 43152,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 72,
+     "triangles": 43200,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 74,
+     "triangles": 43392,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 76,
+     "triangles": 46542,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 76,
+     "triangles": 46540,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 76,
+     "triangles": 46740,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 78,
+     "triangles": 48330,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 78,
+     "triangles": 49074,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 77,
+     "triangles": 49258,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 78,
+     "triangles": 51136,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 78,
+     "triangles": 49454,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 76,
+     "triangles": 48988,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 78,
+     "triangles": 51188,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 49292,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 49370,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 76,
+     "triangles": 51506,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 48848,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 76,
+     "triangles": 48988,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 76,
+     "triangles": 51290,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 49092,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 77,
+     "triangles": 48766,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 76,
+     "triangles": 50716,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 78,
+     "triangles": 48668,
+     "meshes": 92
+    },
+    {
+     "frame": 720,
+     "drawCalls": 76,
+     "triangles": 48578,
+     "meshes": 92
+    },
+    {
+     "frame": 750,
+     "drawCalls": 76,
+     "triangles": 48824,
+     "meshes": 92
+    },
+    {
+     "frame": 780,
+     "drawCalls": 78,
+     "triangles": 51354,
+     "meshes": 92
+    },
+    {
+     "frame": 810,
+     "drawCalls": 76,
+     "triangles": 49226,
+     "meshes": 92
+    },
+    {
+     "frame": 840,
+     "drawCalls": 76,
+     "triangles": 48856,
+     "meshes": 92
+    },
+    {
+     "frame": 870,
+     "drawCalls": 78,
+     "triangles": 51096,
+     "meshes": 92
+    },
+    {
+     "frame": 900,
+     "drawCalls": 78,
+     "triangles": 48914,
+     "meshes": 92
+    },
+    {
+     "frame": 930,
+     "drawCalls": 77,
+     "triangles": 48844,
+     "meshes": 92
+    },
+    {
+     "frame": 960,
+     "drawCalls": 78,
+     "triangles": 51228,
+     "meshes": 92
+    },
+    {
+     "frame": 990,
+     "drawCalls": 78,
+     "triangles": 48916,
+     "meshes": 92
+    },
+    {
+     "frame": 1020,
+     "drawCalls": 76,
+     "triangles": 48444,
+     "meshes": 92
+    },
+    {
+     "frame": 1050,
+     "drawCalls": 78,
+     "triangles": 51298,
+     "meshes": 92
+    },
+    {
+     "frame": 1080,
+     "drawCalls": 78,
+     "triangles": 48682,
+     "meshes": 92
+    },
+    {
+     "frame": 1110,
+     "drawCalls": 77,
+     "triangles": 48508,
+     "meshes": 92
+    },
+    {
+     "frame": 1140,
+     "drawCalls": 78,
+     "triangles": 50970,
+     "meshes": 92
+    },
+    {
+     "frame": 1170,
+     "drawCalls": 76,
+     "triangles": 48554,
+     "meshes": 92
+    },
+    {
+     "frame": 1200,
+     "drawCalls": 74,
+     "triangles": 48314,
+     "meshes": 92
+    },
+    {
+     "frame": 1230,
+     "drawCalls": 76,
+     "triangles": 50600,
+     "meshes": 92
+    },
+    {
+     "frame": 1260,
+     "drawCalls": 76,
+     "triangles": 48646,
+     "meshes": 92
+    },
+    {
+     "frame": 1290,
+     "drawCalls": 74,
+     "triangles": 48678,
+     "meshes": 92
+    },
+    {
+     "frame": 1320,
+     "drawCalls": 78,
+     "triangles": 51696,
+     "meshes": 92
+    },
+    {
+     "frame": 1350,
+     "drawCalls": 78,
+     "triangles": 48968,
+     "meshes": 92
+    },
+    {
+     "frame": 1380,
+     "drawCalls": 76,
+     "triangles": 48574,
+     "meshes": 92
+    },
+    {
+     "frame": 1410,
+     "drawCalls": 78,
+     "triangles": 51372,
+     "meshes": 92
+    },
+    {
+     "frame": 1440,
+     "drawCalls": 78,
+     "triangles": 49014,
+     "meshes": 92
+    },
+    {
+     "frame": 1470,
+     "drawCalls": 76,
+     "triangles": 48816,
+     "meshes": 92
+    },
+    {
+     "frame": 1500,
+     "drawCalls": 78,
+     "triangles": 51194,
+     "meshes": 92
+    },
+    {
+     "frame": 1530,
+     "drawCalls": 76,
+     "triangles": 48608,
+     "meshes": 92
+    },
+    {
+     "frame": 1560,
+     "drawCalls": 74,
+     "triangles": 48576,
+     "meshes": 92
+    },
+    {
+     "frame": 1590,
+     "drawCalls": 76,
+     "triangles": 50746,
+     "meshes": 92
+    },
+    {
+     "frame": 1620,
+     "drawCalls": 76,
+     "triangles": 48574,
+     "meshes": 92
+    },
+    {
+     "frame": 1650,
+     "drawCalls": 74,
+     "triangles": 51090,
+     "meshes": 92
+    },
+    {
+     "frame": 1680,
+     "drawCalls": 76,
+     "triangles": 51256,
+     "meshes": 92
+    },
+    {
+     "frame": 1710,
+     "drawCalls": 74,
+     "triangles": 48660,
+     "meshes": 92
+    },
+    {
+     "frame": 1740,
+     "drawCalls": 72,
+     "triangles": 48098,
+     "meshes": 92
+    },
+    {
+     "frame": 1770,
+     "drawCalls": 74,
+     "triangles": 50998,
+     "meshes": 92
+    },
+    {
+     "frame": 1800,
+     "drawCalls": 76,
+     "triangles": 48672,
+     "meshes": 92
+    },
+    {
+     "frame": 1830,
+     "drawCalls": 74,
+     "triangles": 51246,
+     "meshes": 92
+    },
+    {
+     "frame": 1860,
+     "drawCalls": 76,
+     "triangles": 51530,
+     "meshes": 92
+    },
+    {
+     "frame": 1890,
+     "drawCalls": 76,
+     "triangles": 49230,
+     "meshes": 92
+    },
+    {
+     "frame": 1920,
+     "drawCalls": 76,
+     "triangles": 51782,
+     "meshes": 92
+    },
+    {
+     "frame": 1950,
+     "drawCalls": 78,
+     "triangles": 51462,
+     "meshes": 92
+    },
+    {
+     "frame": 1980,
+     "drawCalls": 77,
+     "triangles": 49274,
+     "meshes": 92
+    },
+    {
+     "frame": 2010,
+     "drawCalls": 76,
+     "triangles": 51486,
+     "meshes": 92
+    },
+    {
+     "frame": 2040,
+     "drawCalls": 78,
+     "triangles": 49270,
+     "meshes": 92
+    },
+    {
+     "frame": 2070,
+     "drawCalls": 77,
+     "triangles": 49206,
+     "meshes": 92
+    },
+    {
+     "frame": 2100,
+     "drawCalls": 76,
+     "triangles": 51498,
+     "meshes": 92
+    },
+    {
+     "frame": 2130,
+     "drawCalls": 78,
+     "triangles": 49128,
+     "meshes": 92
+    },
+    {
+     "frame": 2160,
+     "drawCalls": 76,
+     "triangles": 48934,
+     "meshes": 92
+    },
+    {
+     "frame": 2190,
+     "drawCalls": 78,
+     "triangles": 51838,
+     "meshes": 92
+    },
+    {
+     "frame": 2220,
+     "drawCalls": 78,
+     "triangles": 49134,
+     "meshes": 92
+    },
+    {
+     "frame": 2250,
+     "drawCalls": 77,
+     "triangles": 49462,
+     "meshes": 92
+    },
+    {
+     "frame": 2280,
+     "drawCalls": 78,
+     "triangles": 51870,
+     "meshes": 92
+    },
+    {
+     "frame": 2310,
+     "drawCalls": 76,
+     "triangles": 49600,
+     "meshes": 92
+    },
+    {
+     "frame": 2340,
+     "drawCalls": 75,
+     "triangles": 49202,
+     "meshes": 92
+    },
+    {
+     "frame": 2370,
+     "drawCalls": 78,
+     "triangles": 51366,
+     "meshes": 92
+    },
+    {
+     "frame": 2400,
+     "drawCalls": 79,
+     "triangles": 48577,
+     "meshes": 92
+    },
+    {
+     "frame": 2430,
+     "drawCalls": 76,
+     "triangles": 48395,
+     "meshes": 92
+    },
+    {
+     "frame": 2460,
+     "drawCalls": 77,
+     "triangles": 51237,
+     "meshes": 92
+    },
+    {
+     "frame": 2490,
+     "drawCalls": 77,
+     "triangles": 48492,
+     "meshes": 92
+    },
+    {
+     "frame": 2520,
+     "drawCalls": 75,
+     "triangles": 51411,
+     "meshes": 92
+    },
+    {
+     "frame": 2550,
+     "drawCalls": 77,
+     "triangles": 51257,
+     "meshes": 92
+    },
+    {
+     "frame": 2580,
+     "drawCalls": 75,
+     "triangles": 48374,
+     "meshes": 92
+    },
+    {
+     "frame": 2610,
+     "drawCalls": 75,
+     "triangles": 51111,
+     "meshes": 92
+    },
+    {
+     "frame": 2640,
+     "drawCalls": 77,
+     "triangles": 51176,
+     "meshes": 92
+    },
+    {
+     "frame": 2670,
+     "drawCalls": 75,
+     "triangles": 48390,
+     "meshes": 92
+    },
+    {
+     "frame": 2700,
+     "drawCalls": 75,
+     "triangles": 51114,
+     "meshes": 92
+    },
+    {
+     "frame": 2730,
+     "drawCalls": 75,
+     "triangles": 48282,
+     "meshes": 92
+    },
+    {
+     "frame": 2760,
+     "drawCalls": 75,
+     "triangles": 48422,
+     "meshes": 92
+    },
+    {
+     "frame": 2790,
+     "drawCalls": 79,
+     "triangles": 51039,
+     "meshes": 92
+    },
+    {
+     "frame": 2820,
+     "drawCalls": 79,
+     "triangles": 48658,
+     "meshes": 92
+    },
+    {
+     "frame": 2850,
+     "drawCalls": 77,
+     "triangles": 51420,
+     "meshes": 92
+    },
+    {
+     "frame": 2880,
+     "drawCalls": 79,
+     "triangles": 51676,
+     "meshes": 92
+    },
+    {
+     "frame": 2910,
+     "drawCalls": 79,
+     "triangles": 49032,
+     "meshes": 92
+    },
+    {
+     "frame": 2940,
+     "drawCalls": 78,
+     "triangles": 51577,
+     "meshes": 92
+    },
+    {
+     "frame": 2970,
+     "drawCalls": 79,
+     "triangles": 51657,
+     "meshes": 92
+    },
+    {
+     "frame": 3000,
+     "drawCalls": 78,
+     "triangles": 48251,
+     "meshes": 92
+    },
+    {
+     "frame": 3030,
+     "drawCalls": 77,
+     "triangles": 51021,
+     "meshes": 92
+    },
+    {
+     "frame": 3060,
+     "drawCalls": 79,
+     "triangles": 51504,
+     "meshes": 92
+    },
+    {
+     "frame": 3090,
+     "drawCalls": 78,
+     "triangles": 48629,
+     "meshes": 92
+    },
+    {
+     "frame": 3120,
+     "drawCalls": 79,
+     "triangles": 51238,
+     "meshes": 92
+    },
+    {
+     "frame": 3150,
+     "drawCalls": 79,
+     "triangles": 48445,
+     "meshes": 92
+    },
+    {
+     "frame": 3180,
+     "drawCalls": 77,
+     "triangles": 51047,
+     "meshes": 92
+    },
+    {
+     "frame": 3210,
+     "drawCalls": 79,
+     "triangles": 50893,
+     "meshes": 92
+    },
+    {
+     "frame": 3240,
+     "drawCalls": 77,
+     "triangles": 48126,
+     "meshes": 92
+    },
+    {
+     "frame": 3270,
+     "drawCalls": 77,
+     "triangles": 50558,
+     "meshes": 92
+    },
+    {
+     "frame": 3300,
+     "drawCalls": 79,
+     "triangles": 50945,
+     "meshes": 92
+    },
+    {
+     "frame": 3330,
+     "drawCalls": 77,
+     "triangles": 48304,
+     "meshes": 92
+    },
+    {
+     "frame": 3360,
+     "drawCalls": 77,
+     "triangles": 50863,
+     "meshes": 92
+    },
+    {
+     "frame": 3390,
+     "drawCalls": 79,
+     "triangles": 48399,
+     "meshes": 92
+    },
+    {
+     "frame": 3420,
+     "drawCalls": 78,
+     "triangles": 48021,
+     "meshes": 92
+    },
+    {
+     "frame": 3450,
+     "drawCalls": 79,
+     "triangles": 50963,
+     "meshes": 92
+    },
+    {
+     "frame": 3480,
+     "drawCalls": 79,
+     "triangles": 47918,
+     "meshes": 92
+    },
+    {
+     "frame": 3510,
+     "drawCalls": 75,
+     "triangles": 50964,
+     "meshes": 92
+    },
+    {
+     "frame": 3540,
+     "drawCalls": 77,
+     "triangles": 50922,
+     "meshes": 92
+    },
+    {
+     "frame": 3570,
+     "drawCalls": 79,
+     "triangles": 48651,
+     "meshes": 92
+    },
+    {
+     "frame": 3600,
+     "drawCalls": 77,
+     "triangles": 51237,
+     "meshes": 92
+    },
+    {
+     "frame": 3630,
+     "drawCalls": 79,
+     "triangles": 51418,
+     "meshes": 92
+    },
+    {
+     "frame": 3660,
+     "drawCalls": 77,
+     "triangles": 48807,
+     "meshes": 92
+    },
+    {
+     "frame": 3690,
+     "drawCalls": 80,
+     "triangles": 53220,
+     "meshes": 92
+    },
+    {
+     "frame": 3720,
+     "drawCalls": 80,
+     "triangles": 50628,
+     "meshes": 92
+    },
+    {
+     "frame": 3750,
+     "drawCalls": 79,
+     "triangles": 53114,
+     "meshes": 92
+    },
+    {
+     "frame": 3780,
+     "drawCalls": 80,
+     "triangles": 54502,
+     "meshes": 92
+    },
+    {
+     "frame": 3810,
+     "drawCalls": 80,
+     "triangles": 51592,
+     "meshes": 92
+    },
+    {
+     "frame": 3840,
+     "drawCalls": 76,
+     "triangles": 54658,
+     "meshes": 92
+    },
+    {
+     "frame": 3870,
+     "drawCalls": 80,
+     "triangles": 51384,
+     "meshes": 92
+    },
+    {
+     "frame": 3900,
+     "drawCalls": 78,
+     "triangles": 51028,
+     "meshes": 92
+    },
+    {
+     "frame": 3930,
+     "drawCalls": 79,
+     "triangles": 51806,
+     "meshes": 92
+    },
+    {
+     "frame": 3960,
+     "drawCalls": 79,
+     "triangles": 48746,
+     "meshes": 92
+    },
+    {
+     "frame": 3990,
+     "drawCalls": 77,
+     "triangles": 51600,
+     "meshes": 92
+    },
+    {
+     "frame": 4020,
+     "drawCalls": 79,
+     "triangles": 51500,
+     "meshes": 92
+    },
+    {
+     "frame": 4050,
+     "drawCalls": 79,
+     "triangles": 49283,
+     "meshes": 92
+    },
+    {
+     "frame": 4080,
+     "drawCalls": 78,
+     "triangles": 54286,
+     "meshes": 92
+    },
+    {
+     "frame": 4110,
+     "drawCalls": 80,
+     "triangles": 50967,
+     "meshes": 92
+    },
+    {
+     "frame": 4140,
+     "drawCalls": 78,
+     "triangles": 53870,
+     "meshes": 92
+    },
+    {
+     "frame": 4170,
+     "drawCalls": 80,
+     "triangles": 54798,
+     "meshes": 92
+    },
+    {
+     "frame": 4200,
+     "drawCalls": 78,
+     "triangles": 51636,
+     "meshes": 92
+    },
+    {
+     "frame": 4230,
+     "drawCalls": 78,
+     "triangles": 53828,
+     "meshes": 92
+    },
+    {
+     "frame": 4260,
+     "drawCalls": 80,
+     "triangles": 54216,
+     "meshes": 92
+    },
+    {
+     "frame": 4290,
+     "drawCalls": 78,
+     "triangles": 48816,
+     "meshes": 92
+    },
+    {
+     "frame": 4320,
+     "drawCalls": 79,
+     "triangles": 51950,
+     "meshes": 92
+    },
+    {
+     "frame": 4350,
+     "drawCalls": 79,
+     "triangles": 49280,
+     "meshes": 92
+    },
+    {
+     "frame": 4380,
+     "drawCalls": 77,
+     "triangles": 51650,
+     "meshes": 92
+    },
+    {
+     "frame": 4410,
+     "drawCalls": 79,
+     "triangles": 52766,
+     "meshes": 92
+    },
+    {
+     "frame": 4440,
+     "drawCalls": 77,
+     "triangles": 50350,
+     "meshes": 92
+    },
+    {
+     "frame": 4470,
+     "drawCalls": 78,
+     "triangles": 54110,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight eef2ff 8e86a6 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight fff0d8 - 2.9 -18,11,18 true",
+    "DirectionalLight e6e0ff - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1",
+    "w2",
+    "w3"
+   ]
+  },
+  "endless | default look, clear day | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 76,
+     "triangles": 58474,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 76,
+     "triangles": 60938,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 76,
+     "triangles": 61248,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 76,
+     "triangles": 61350,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 76,
+     "triangles": 63838,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 76,
+     "triangles": 64488,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 76,
+     "triangles": 65196,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 78,
+     "triangles": 66520,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 78,
+     "triangles": 67286,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 77,
+     "triangles": 67112,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 78,
+     "triangles": 68690,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 78,
+     "triangles": 69690,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 76,
+     "triangles": 69258,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 78,
+     "triangles": 71790,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 71632,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 71490,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 76,
+     "triangles": 74132,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 74100,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 76,
+     "triangles": 72204,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 76,
+     "triangles": 71446,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 73782,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 77,
+     "triangles": 71510,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 76,
+     "triangles": 71292,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 78,
+     "triangles": 73946,
+     "meshes": 92
+    },
+    {
+     "frame": 720,
+     "drawCalls": 76,
+     "triangles": 71276,
+     "meshes": 92
+    },
+    {
+     "frame": 750,
+     "drawCalls": 76,
+     "triangles": 71616,
+     "meshes": 92
+    },
+    {
+     "frame": 780,
+     "drawCalls": 78,
+     "triangles": 73522,
+     "meshes": 92
+    },
+    {
+     "frame": 810,
+     "drawCalls": 76,
+     "triangles": 70948,
+     "meshes": 92
+    },
+    {
+     "frame": 840,
+     "drawCalls": 76,
+     "triangles": 71334,
+     "meshes": 92
+    },
+    {
+     "frame": 870,
+     "drawCalls": 78,
+     "triangles": 73460,
+     "meshes": 92
+    },
+    {
+     "frame": 900,
+     "drawCalls": 78,
+     "triangles": 71628,
+     "meshes": 92
+    },
+    {
+     "frame": 930,
+     "drawCalls": 77,
+     "triangles": 70738,
+     "meshes": 92
+    },
+    {
+     "frame": 960,
+     "drawCalls": 78,
+     "triangles": 73336,
+     "meshes": 92
+    },
+    {
+     "frame": 990,
+     "drawCalls": 78,
+     "triangles": 71072,
+     "meshes": 92
+    },
+    {
+     "frame": 1020,
+     "drawCalls": 76,
+     "triangles": 71030,
+     "meshes": 92
+    },
+    {
+     "frame": 1050,
+     "drawCalls": 78,
+     "triangles": 73774,
+     "meshes": 92
+    },
+    {
+     "frame": 1080,
+     "drawCalls": 78,
+     "triangles": 71182,
+     "meshes": 92
+    },
+    {
+     "frame": 1110,
+     "drawCalls": 77,
+     "triangles": 71078,
+     "meshes": 92
+    },
+    {
+     "frame": 1140,
+     "drawCalls": 78,
+     "triangles": 73582,
+     "meshes": 92
+    },
+    {
+     "frame": 1170,
+     "drawCalls": 78,
+     "triangles": 71192,
+     "meshes": 92
+    },
+    {
+     "frame": 1200,
+     "drawCalls": 76,
+     "triangles": 71474,
+     "meshes": 92
+    },
+    {
+     "frame": 1230,
+     "drawCalls": 78,
+     "triangles": 73406,
+     "meshes": 92
+    },
+    {
+     "frame": 1260,
+     "drawCalls": 78,
+     "triangles": 71554,
+     "meshes": 92
+    },
+    {
+     "frame": 1290,
+     "drawCalls": 76,
+     "triangles": 70966,
+     "meshes": 92
+    },
+    {
+     "frame": 1320,
+     "drawCalls": 78,
+     "triangles": 73750,
+     "meshes": 92
+    },
+    {
+     "frame": 1350,
+     "drawCalls": 78,
+     "triangles": 71408,
+     "meshes": 92
+    },
+    {
+     "frame": 1380,
+     "drawCalls": 76,
+     "triangles": 73556,
+     "meshes": 92
+    },
+    {
+     "frame": 1410,
+     "drawCalls": 78,
+     "triangles": 74222,
+     "meshes": 92
+    },
+    {
+     "frame": 1440,
+     "drawCalls": 78,
+     "triangles": 71332,
+     "meshes": 92
+    },
+    {
+     "frame": 1470,
+     "drawCalls": 76,
+     "triangles": 71140,
+     "meshes": 92
+    },
+    {
+     "frame": 1500,
+     "drawCalls": 78,
+     "triangles": 73804,
+     "meshes": 92
+    },
+    {
+     "frame": 1530,
+     "drawCalls": 78,
+     "triangles": 71156,
+     "meshes": 92
+    },
+    {
+     "frame": 1560,
+     "drawCalls": 76,
+     "triangles": 74190,
+     "meshes": 92
+    },
+    {
+     "frame": 1590,
+     "drawCalls": 78,
+     "triangles": 73700,
+     "meshes": 92
+    },
+    {
+     "frame": 1620,
+     "drawCalls": 78,
+     "triangles": 71784,
+     "meshes": 92
+    },
+    {
+     "frame": 1650,
+     "drawCalls": 76,
+     "triangles": 74182,
+     "meshes": 92
+    },
+    {
+     "frame": 1680,
+     "drawCalls": 78,
+     "triangles": 74384,
+     "meshes": 92
+    },
+    {
+     "frame": 1710,
+     "drawCalls": 78,
+     "triangles": 72072,
+     "meshes": 92
+    },
+    {
+     "frame": 1740,
+     "drawCalls": 76,
+     "triangles": 73984,
+     "meshes": 92
+    },
+    {
+     "frame": 1770,
+     "drawCalls": 78,
+     "triangles": 74304,
+     "meshes": 92
+    },
+    {
+     "frame": 1800,
+     "drawCalls": 78,
+     "triangles": 71796,
+     "meshes": 92
+    },
+    {
+     "frame": 1830,
+     "drawCalls": 76,
+     "triangles": 74166,
+     "meshes": 92
+    },
+    {
+     "frame": 1860,
+     "drawCalls": 78,
+     "triangles": 74342,
+     "meshes": 92
+    },
+    {
+     "frame": 1890,
+     "drawCalls": 78,
+     "triangles": 71932,
+     "meshes": 92
+    },
+    {
+     "frame": 1920,
+     "drawCalls": 76,
+     "triangles": 74968,
+     "meshes": 92
+    },
+    {
+     "frame": 1950,
+     "drawCalls": 78,
+     "triangles": 74692,
+     "meshes": 92
+    },
+    {
+     "frame": 1980,
+     "drawCalls": 77,
+     "triangles": 72768,
+     "meshes": 92
+    },
+    {
+     "frame": 2010,
+     "drawCalls": 76,
+     "triangles": 74670,
+     "meshes": 92
+    },
+    {
+     "frame": 2040,
+     "drawCalls": 78,
+     "triangles": 75052,
+     "meshes": 92
+    },
+    {
+     "frame": 2070,
+     "drawCalls": 77,
+     "triangles": 72066,
+     "meshes": 92
+    },
+    {
+     "frame": 2100,
+     "drawCalls": 76,
+     "triangles": 74902,
+     "meshes": 92
+    },
+    {
+     "frame": 2130,
+     "drawCalls": 78,
+     "triangles": 74852,
+     "meshes": 92
+    },
+    {
+     "frame": 2160,
+     "drawCalls": 76,
+     "triangles": 72584,
+     "meshes": 92
+    },
+    {
+     "frame": 2190,
+     "drawCalls": 78,
+     "triangles": 74958,
+     "meshes": 92
+    },
+    {
+     "frame": 2220,
+     "drawCalls": 78,
+     "triangles": 74568,
+     "meshes": 92
+    },
+    {
+     "frame": 2250,
+     "drawCalls": 77,
+     "triangles": 71990,
+     "meshes": 92
+    },
+    {
+     "frame": 2280,
+     "drawCalls": 78,
+     "triangles": 74242,
+     "meshes": 92
+    },
+    {
+     "frame": 2310,
+     "drawCalls": 78,
+     "triangles": 74514,
+     "meshes": 92
+    },
+    {
+     "frame": 2340,
+     "drawCalls": 77,
+     "triangles": 74448,
+     "meshes": 92
+    },
+    {
+     "frame": 2370,
+     "drawCalls": 78,
+     "triangles": 73976,
+     "meshes": 92
+    },
+    {
+     "frame": 2400,
+     "drawCalls": 79,
+     "triangles": 74049,
+     "meshes": 92
+    },
+    {
+     "frame": 2430,
+     "drawCalls": 78,
+     "triangles": 73592,
+     "meshes": 92
+    },
+    {
+     "frame": 2460,
+     "drawCalls": 79,
+     "triangles": 73831,
+     "meshes": 92
+    },
+    {
+     "frame": 2490,
+     "drawCalls": 79,
+     "triangles": 71211,
+     "meshes": 92
+    },
+    {
+     "frame": 2520,
+     "drawCalls": 77,
+     "triangles": 73877,
+     "meshes": 92
+    },
+    {
+     "frame": 2550,
+     "drawCalls": 79,
+     "triangles": 74215,
+     "meshes": 92
+    },
+    {
+     "frame": 2580,
+     "drawCalls": 77,
+     "triangles": 71246,
+     "meshes": 92
+    },
+    {
+     "frame": 2610,
+     "drawCalls": 77,
+     "triangles": 74949,
+     "meshes": 92
+    },
+    {
+     "frame": 2640,
+     "drawCalls": 79,
+     "triangles": 74183,
+     "meshes": 92
+    },
+    {
+     "frame": 2670,
+     "drawCalls": 77,
+     "triangles": 71359,
+     "meshes": 92
+    },
+    {
+     "frame": 2700,
+     "drawCalls": 77,
+     "triangles": 74996,
+     "meshes": 92
+    },
+    {
+     "frame": 2730,
+     "drawCalls": 79,
+     "triangles": 74035,
+     "meshes": 92
+    },
+    {
+     "frame": 2760,
+     "drawCalls": 77,
+     "triangles": 74403,
+     "meshes": 92
+    },
+    {
+     "frame": 2790,
+     "drawCalls": 79,
+     "triangles": 73996,
+     "meshes": 92
+    },
+    {
+     "frame": 2820,
+     "drawCalls": 79,
+     "triangles": 74278,
+     "meshes": 92
+    },
+    {
+     "frame": 2850,
+     "drawCalls": 77,
+     "triangles": 73861,
+     "meshes": 92
+    },
+    {
+     "frame": 2880,
+     "drawCalls": 79,
+     "triangles": 74153,
+     "meshes": 92
+    },
+    {
+     "frame": 2910,
+     "drawCalls": 79,
+     "triangles": 74108,
+     "meshes": 92
+    },
+    {
+     "frame": 2940,
+     "drawCalls": 78,
+     "triangles": 74620,
+     "meshes": 92
+    },
+    {
+     "frame": 2970,
+     "drawCalls": 79,
+     "triangles": 74265,
+     "meshes": 92
+    },
+    {
+     "frame": 3000,
+     "drawCalls": 78,
+     "triangles": 71428,
+     "meshes": 92
+    },
+    {
+     "frame": 3030,
+     "drawCalls": 77,
+     "triangles": 74449,
+     "meshes": 92
+    },
+    {
+     "frame": 3060,
+     "drawCalls": 79,
+     "triangles": 73952,
+     "meshes": 92
+    },
+    {
+     "frame": 3090,
+     "drawCalls": 78,
+     "triangles": 73386,
+     "meshes": 92
+    },
+    {
+     "frame": 3120,
+     "drawCalls": 79,
+     "triangles": 73602,
+     "meshes": 92
+    },
+    {
+     "frame": 3150,
+     "drawCalls": 79,
+     "triangles": 73584,
+     "meshes": 92
+    },
+    {
+     "frame": 3180,
+     "drawCalls": 77,
+     "triangles": 73842,
+     "meshes": 92
+    },
+    {
+     "frame": 3210,
+     "drawCalls": 79,
+     "triangles": 73319,
+     "meshes": 92
+    },
+    {
+     "frame": 3240,
+     "drawCalls": 79,
+     "triangles": 73557,
+     "meshes": 92
+    },
+    {
+     "frame": 3270,
+     "drawCalls": 77,
+     "triangles": 73579,
+     "meshes": 92
+    },
+    {
+     "frame": 3300,
+     "drawCalls": 79,
+     "triangles": 73356,
+     "meshes": 92
+    },
+    {
+     "frame": 3330,
+     "drawCalls": 77,
+     "triangles": 76023,
+     "meshes": 92
+    },
+    {
+     "frame": 3360,
+     "drawCalls": 77,
+     "triangles": 73775,
+     "meshes": 92
+    },
+    {
+     "frame": 3390,
+     "drawCalls": 79,
+     "triangles": 74086,
+     "meshes": 92
+    },
+    {
+     "frame": 3420,
+     "drawCalls": 78,
+     "triangles": 73544,
+     "meshes": 92
+    },
+    {
+     "frame": 3450,
+     "drawCalls": 79,
+     "triangles": 73790,
+     "meshes": 92
+    },
+    {
+     "frame": 3480,
+     "drawCalls": 79,
+     "triangles": 73697,
+     "meshes": 92
+    },
+    {
+     "frame": 3510,
+     "drawCalls": 77,
+     "triangles": 74441,
+     "meshes": 92
+    },
+    {
+     "frame": 3540,
+     "drawCalls": 79,
+     "triangles": 73643,
+     "meshes": 92
+    },
+    {
+     "frame": 3570,
+     "drawCalls": 79,
+     "triangles": 76417,
+     "meshes": 92
+    },
+    {
+     "frame": 3600,
+     "drawCalls": 77,
+     "triangles": 74071,
+     "meshes": 92
+    },
+    {
+     "frame": 3630,
+     "drawCalls": 79,
+     "triangles": 74221,
+     "meshes": 92
+    },
+    {
+     "frame": 3660,
+     "drawCalls": 77,
+     "triangles": 74304,
+     "meshes": 92
+    },
+    {
+     "frame": 3690,
+     "drawCalls": 80,
+     "triangles": 75947,
+     "meshes": 92
+    },
+    {
+     "frame": 3720,
+     "drawCalls": 80,
+     "triangles": 76109,
+     "meshes": 92
+    },
+    {
+     "frame": 3750,
+     "drawCalls": 79,
+     "triangles": 76380,
+     "meshes": 92
+    },
+    {
+     "frame": 3780,
+     "drawCalls": 80,
+     "triangles": 77192,
+     "meshes": 92
+    },
+    {
+     "frame": 3810,
+     "drawCalls": 80,
+     "triangles": 79715,
+     "meshes": 92
+    },
+    {
+     "frame": 3840,
+     "drawCalls": 78,
+     "triangles": 77330,
+     "meshes": 92
+    },
+    {
+     "frame": 3870,
+     "drawCalls": 80,
+     "triangles": 77504,
+     "meshes": 92
+    },
+    {
+     "frame": 3900,
+     "drawCalls": 78,
+     "triangles": 76335,
+     "meshes": 92
+    },
+    {
+     "frame": 3930,
+     "drawCalls": 79,
+     "triangles": 74902,
+     "meshes": 92
+    },
+    {
+     "frame": 3960,
+     "drawCalls": 79,
+     "triangles": 77469,
+     "meshes": 92
+    },
+    {
+     "frame": 3990,
+     "drawCalls": 77,
+     "triangles": 75586,
+     "meshes": 92
+    },
+    {
+     "frame": 4020,
+     "drawCalls": 79,
+     "triangles": 74909,
+     "meshes": 92
+    },
+    {
+     "frame": 4050,
+     "drawCalls": 79,
+     "triangles": 77652,
+     "meshes": 92
+    },
+    {
+     "frame": 4080,
+     "drawCalls": 78,
+     "triangles": 77070,
+     "meshes": 92
+    },
+    {
+     "frame": 4110,
+     "drawCalls": 80,
+     "triangles": 76755,
+     "meshes": 92
+    },
+    {
+     "frame": 4140,
+     "drawCalls": 78,
+     "triangles": 77357,
+     "meshes": 92
+    },
+    {
+     "frame": 4170,
+     "drawCalls": 80,
+     "triangles": 77816,
+     "meshes": 92
+    },
+    {
+     "frame": 4200,
+     "drawCalls": 80,
+     "triangles": 80393,
+     "meshes": 92
+    },
+    {
+     "frame": 4230,
+     "drawCalls": 78,
+     "triangles": 77943,
+     "meshes": 92
+    },
+    {
+     "frame": 4260,
+     "drawCalls": 80,
+     "triangles": 77480,
+     "meshes": 92
+    },
+    {
+     "frame": 4290,
+     "drawCalls": 78,
+     "triangles": 77568,
+     "meshes": 92
+    },
+    {
+     "frame": 4320,
+     "drawCalls": 79,
+     "triangles": 74412,
+     "meshes": 92
+    },
+    {
+     "frame": 4350,
+     "drawCalls": 79,
+     "triangles": 77035,
+     "meshes": 92
+    },
+    {
+     "frame": 4380,
+     "drawCalls": 77,
+     "triangles": 74700,
+     "meshes": 92
+    },
+    {
+     "frame": 4410,
+     "drawCalls": 79,
+     "triangles": 75610,
+     "meshes": 92
+    },
+    {
+     "frame": 4440,
+     "drawCalls": 79,
+     "triangles": 78490,
+     "meshes": 92
+    },
+    {
+     "frame": 4470,
+     "drawCalls": 80,
+     "triangles": 77800,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight eef2ff 8e86a6 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight fff0d8 - 2.9 -18,11,18 true",
+    "DirectionalLight e6e0ff - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1",
+    "w2",
+    "w3"
+   ]
+  },
+  "endless | heaviest ride, rainy night | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 62,
+     "triangles": 46476,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 73,
+     "triangles": 49854,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 73,
+     "triangles": 49902,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 75,
+     "triangles": 50094,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 77,
+     "triangles": 53244,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 77,
+     "triangles": 53242,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 77,
+     "triangles": 53442,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 79,
+     "triangles": 55032,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 79,
+     "triangles": 55776,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 78,
+     "triangles": 55960,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 79,
+     "triangles": 57838,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 79,
+     "triangles": 56156,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 77,
+     "triangles": 55690,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 79,
+     "triangles": 57890,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 79,
+     "triangles": 55994,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 56072,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 77,
+     "triangles": 58208,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 79,
+     "triangles": 55550,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 55690,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 77,
+     "triangles": 57992,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 79,
+     "triangles": 55794,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 78,
+     "triangles": 55468,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 77,
+     "triangles": 57418,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 79,
+     "triangles": 55370,
+     "meshes": 92
+    },
+    {
+     "frame": 720,
+     "drawCalls": 77,
+     "triangles": 55280,
+     "meshes": 92
+    },
+    {
+     "frame": 750,
+     "drawCalls": 77,
+     "triangles": 55526,
+     "meshes": 92
+    },
+    {
+     "frame": 780,
+     "drawCalls": 79,
+     "triangles": 58056,
+     "meshes": 92
+    },
+    {
+     "frame": 810,
+     "drawCalls": 77,
+     "triangles": 55928,
+     "meshes": 92
+    },
+    {
+     "frame": 840,
+     "drawCalls": 77,
+     "triangles": 55558,
+     "meshes": 92
+    },
+    {
+     "frame": 870,
+     "drawCalls": 79,
+     "triangles": 57798,
+     "meshes": 92
+    },
+    {
+     "frame": 900,
+     "drawCalls": 79,
+     "triangles": 55616,
+     "meshes": 92
+    },
+    {
+     "frame": 930,
+     "drawCalls": 78,
+     "triangles": 55546,
+     "meshes": 92
+    },
+    {
+     "frame": 960,
+     "drawCalls": 79,
+     "triangles": 57930,
+     "meshes": 92
+    },
+    {
+     "frame": 990,
+     "drawCalls": 79,
+     "triangles": 55618,
+     "meshes": 92
+    },
+    {
+     "frame": 1020,
+     "drawCalls": 77,
+     "triangles": 55146,
+     "meshes": 92
+    },
+    {
+     "frame": 1050,
+     "drawCalls": 79,
+     "triangles": 58000,
+     "meshes": 92
+    },
+    {
+     "frame": 1080,
+     "drawCalls": 79,
+     "triangles": 55384,
+     "meshes": 92
+    },
+    {
+     "frame": 1110,
+     "drawCalls": 78,
+     "triangles": 55210,
+     "meshes": 92
+    },
+    {
+     "frame": 1140,
+     "drawCalls": 79,
+     "triangles": 57672,
+     "meshes": 92
+    },
+    {
+     "frame": 1170,
+     "drawCalls": 77,
+     "triangles": 55256,
+     "meshes": 92
+    },
+    {
+     "frame": 1200,
+     "drawCalls": 75,
+     "triangles": 55016,
+     "meshes": 92
+    },
+    {
+     "frame": 1230,
+     "drawCalls": 77,
+     "triangles": 57302,
+     "meshes": 92
+    },
+    {
+     "frame": 1260,
+     "drawCalls": 77,
+     "triangles": 55348,
+     "meshes": 92
+    },
+    {
+     "frame": 1290,
+     "drawCalls": 75,
+     "triangles": 55380,
+     "meshes": 92
+    },
+    {
+     "frame": 1320,
+     "drawCalls": 79,
+     "triangles": 58398,
+     "meshes": 92
+    },
+    {
+     "frame": 1350,
+     "drawCalls": 79,
+     "triangles": 55670,
+     "meshes": 92
+    },
+    {
+     "frame": 1380,
+     "drawCalls": 77,
+     "triangles": 55276,
+     "meshes": 92
+    },
+    {
+     "frame": 1410,
+     "drawCalls": 79,
+     "triangles": 58074,
+     "meshes": 92
+    },
+    {
+     "frame": 1440,
+     "drawCalls": 79,
+     "triangles": 55716,
+     "meshes": 92
+    },
+    {
+     "frame": 1470,
+     "drawCalls": 77,
+     "triangles": 55518,
+     "meshes": 92
+    },
+    {
+     "frame": 1500,
+     "drawCalls": 79,
+     "triangles": 57896,
+     "meshes": 92
+    },
+    {
+     "frame": 1530,
+     "drawCalls": 77,
+     "triangles": 55310,
+     "meshes": 92
+    },
+    {
+     "frame": 1560,
+     "drawCalls": 75,
+     "triangles": 55278,
+     "meshes": 92
+    },
+    {
+     "frame": 1590,
+     "drawCalls": 77,
+     "triangles": 57448,
+     "meshes": 92
+    },
+    {
+     "frame": 1620,
+     "drawCalls": 77,
+     "triangles": 55276,
+     "meshes": 92
+    },
+    {
+     "frame": 1650,
+     "drawCalls": 75,
+     "triangles": 57792,
+     "meshes": 92
+    },
+    {
+     "frame": 1680,
+     "drawCalls": 77,
+     "triangles": 57958,
+     "meshes": 92
+    },
+    {
+     "frame": 1710,
+     "drawCalls": 75,
+     "triangles": 55362,
+     "meshes": 92
+    },
+    {
+     "frame": 1740,
+     "drawCalls": 73,
+     "triangles": 54800,
+     "meshes": 92
+    },
+    {
+     "frame": 1770,
+     "drawCalls": 75,
+     "triangles": 57700,
+     "meshes": 92
+    },
+    {
+     "frame": 1800,
+     "drawCalls": 77,
+     "triangles": 55374,
+     "meshes": 92
+    },
+    {
+     "frame": 1830,
+     "drawCalls": 75,
+     "triangles": 57948,
+     "meshes": 92
+    },
+    {
+     "frame": 1860,
+     "drawCalls": 77,
+     "triangles": 58232,
+     "meshes": 92
+    },
+    {
+     "frame": 1890,
+     "drawCalls": 77,
+     "triangles": 55932,
+     "meshes": 92
+    },
+    {
+     "frame": 1920,
+     "drawCalls": 77,
+     "triangles": 58484,
+     "meshes": 92
+    },
+    {
+     "frame": 1950,
+     "drawCalls": 79,
+     "triangles": 58164,
+     "meshes": 92
+    },
+    {
+     "frame": 1980,
+     "drawCalls": 78,
+     "triangles": 55976,
+     "meshes": 92
+    },
+    {
+     "frame": 2010,
+     "drawCalls": 77,
+     "triangles": 58188,
+     "meshes": 92
+    },
+    {
+     "frame": 2040,
+     "drawCalls": 79,
+     "triangles": 55972,
+     "meshes": 92
+    },
+    {
+     "frame": 2070,
+     "drawCalls": 78,
+     "triangles": 55908,
+     "meshes": 92
+    },
+    {
+     "frame": 2100,
+     "drawCalls": 77,
+     "triangles": 58200,
+     "meshes": 92
+    },
+    {
+     "frame": 2130,
+     "drawCalls": 79,
+     "triangles": 55830,
+     "meshes": 92
+    },
+    {
+     "frame": 2160,
+     "drawCalls": 77,
+     "triangles": 55636,
+     "meshes": 92
+    },
+    {
+     "frame": 2190,
+     "drawCalls": 79,
+     "triangles": 58540,
+     "meshes": 92
+    },
+    {
+     "frame": 2220,
+     "drawCalls": 79,
+     "triangles": 55836,
+     "meshes": 92
+    },
+    {
+     "frame": 2250,
+     "drawCalls": 78,
+     "triangles": 56164,
+     "meshes": 92
+    },
+    {
+     "frame": 2280,
+     "drawCalls": 79,
+     "triangles": 58572,
+     "meshes": 92
+    },
+    {
+     "frame": 2310,
+     "drawCalls": 77,
+     "triangles": 56302,
+     "meshes": 92
+    },
+    {
+     "frame": 2340,
+     "drawCalls": 76,
+     "triangles": 55904,
+     "meshes": 92
+    },
+    {
+     "frame": 2370,
+     "drawCalls": 79,
+     "triangles": 58068,
+     "meshes": 92
+    },
+    {
+     "frame": 2400,
+     "drawCalls": 80,
+     "triangles": 55279,
+     "meshes": 92
+    },
+    {
+     "frame": 2430,
+     "drawCalls": 77,
+     "triangles": 55097,
+     "meshes": 92
+    },
+    {
+     "frame": 2460,
+     "drawCalls": 78,
+     "triangles": 57939,
+     "meshes": 92
+    },
+    {
+     "frame": 2490,
+     "drawCalls": 78,
+     "triangles": 55194,
+     "meshes": 92
+    },
+    {
+     "frame": 2520,
+     "drawCalls": 76,
+     "triangles": 58113,
+     "meshes": 92
+    },
+    {
+     "frame": 2550,
+     "drawCalls": 78,
+     "triangles": 57959,
+     "meshes": 92
+    },
+    {
+     "frame": 2580,
+     "drawCalls": 76,
+     "triangles": 55076,
+     "meshes": 92
+    },
+    {
+     "frame": 2610,
+     "drawCalls": 76,
+     "triangles": 57813,
+     "meshes": 92
+    },
+    {
+     "frame": 2640,
+     "drawCalls": 78,
+     "triangles": 57878,
+     "meshes": 92
+    },
+    {
+     "frame": 2670,
+     "drawCalls": 76,
+     "triangles": 55092,
+     "meshes": 92
+    },
+    {
+     "frame": 2700,
+     "drawCalls": 76,
+     "triangles": 57816,
+     "meshes": 92
+    },
+    {
+     "frame": 2730,
+     "drawCalls": 76,
+     "triangles": 54984,
+     "meshes": 92
+    },
+    {
+     "frame": 2760,
+     "drawCalls": 76,
+     "triangles": 55124,
+     "meshes": 92
+    },
+    {
+     "frame": 2790,
+     "drawCalls": 80,
+     "triangles": 57741,
+     "meshes": 92
+    },
+    {
+     "frame": 2820,
+     "drawCalls": 80,
+     "triangles": 55360,
+     "meshes": 92
+    },
+    {
+     "frame": 2850,
+     "drawCalls": 78,
+     "triangles": 58122,
+     "meshes": 92
+    },
+    {
+     "frame": 2880,
+     "drawCalls": 80,
+     "triangles": 58378,
+     "meshes": 92
+    },
+    {
+     "frame": 2910,
+     "drawCalls": 80,
+     "triangles": 55734,
+     "meshes": 92
+    },
+    {
+     "frame": 2940,
+     "drawCalls": 79,
+     "triangles": 58279,
+     "meshes": 92
+    },
+    {
+     "frame": 2970,
+     "drawCalls": 80,
+     "triangles": 58359,
+     "meshes": 92
+    },
+    {
+     "frame": 3000,
+     "drawCalls": 79,
+     "triangles": 54953,
+     "meshes": 92
+    },
+    {
+     "frame": 3030,
+     "drawCalls": 78,
+     "triangles": 57723,
+     "meshes": 92
+    },
+    {
+     "frame": 3060,
+     "drawCalls": 80,
+     "triangles": 58206,
+     "meshes": 92
+    },
+    {
+     "frame": 3090,
+     "drawCalls": 79,
+     "triangles": 55331,
+     "meshes": 92
+    },
+    {
+     "frame": 3120,
+     "drawCalls": 80,
+     "triangles": 57940,
+     "meshes": 92
+    },
+    {
+     "frame": 3150,
+     "drawCalls": 80,
+     "triangles": 55147,
+     "meshes": 92
+    },
+    {
+     "frame": 3180,
+     "drawCalls": 78,
+     "triangles": 57749,
+     "meshes": 92
+    },
+    {
+     "frame": 3210,
+     "drawCalls": 80,
+     "triangles": 57595,
+     "meshes": 92
+    },
+    {
+     "frame": 3240,
+     "drawCalls": 78,
+     "triangles": 54828,
+     "meshes": 92
+    },
+    {
+     "frame": 3270,
+     "drawCalls": 78,
+     "triangles": 57260,
+     "meshes": 92
+    },
+    {
+     "frame": 3300,
+     "drawCalls": 80,
+     "triangles": 57647,
+     "meshes": 92
+    },
+    {
+     "frame": 3330,
+     "drawCalls": 78,
+     "triangles": 55006,
+     "meshes": 92
+    },
+    {
+     "frame": 3360,
+     "drawCalls": 78,
+     "triangles": 57565,
+     "meshes": 92
+    },
+    {
+     "frame": 3390,
+     "drawCalls": 80,
+     "triangles": 55101,
+     "meshes": 92
+    },
+    {
+     "frame": 3420,
+     "drawCalls": 79,
+     "triangles": 54723,
+     "meshes": 92
+    },
+    {
+     "frame": 3450,
+     "drawCalls": 80,
+     "triangles": 57665,
+     "meshes": 92
+    },
+    {
+     "frame": 3480,
+     "drawCalls": 80,
+     "triangles": 54620,
+     "meshes": 92
+    },
+    {
+     "frame": 3510,
+     "drawCalls": 76,
+     "triangles": 57666,
+     "meshes": 92
+    },
+    {
+     "frame": 3540,
+     "drawCalls": 78,
+     "triangles": 57624,
+     "meshes": 92
+    },
+    {
+     "frame": 3570,
+     "drawCalls": 80,
+     "triangles": 55353,
+     "meshes": 92
+    },
+    {
+     "frame": 3600,
+     "drawCalls": 78,
+     "triangles": 57939,
+     "meshes": 92
+    },
+    {
+     "frame": 3630,
+     "drawCalls": 80,
+     "triangles": 58120,
+     "meshes": 92
+    },
+    {
+     "frame": 3660,
+     "drawCalls": 78,
+     "triangles": 55509,
+     "meshes": 92
+    },
+    {
+     "frame": 3690,
+     "drawCalls": 81,
+     "triangles": 59922,
+     "meshes": 92
+    },
+    {
+     "frame": 3720,
+     "drawCalls": 81,
+     "triangles": 57330,
+     "meshes": 92
+    },
+    {
+     "frame": 3750,
+     "drawCalls": 80,
+     "triangles": 59816,
+     "meshes": 92
+    },
+    {
+     "frame": 3780,
+     "drawCalls": 81,
+     "triangles": 61204,
+     "meshes": 92
+    },
+    {
+     "frame": 3810,
+     "drawCalls": 81,
+     "triangles": 58294,
+     "meshes": 92
+    },
+    {
+     "frame": 3840,
+     "drawCalls": 77,
+     "triangles": 61360,
+     "meshes": 92
+    },
+    {
+     "frame": 3870,
+     "drawCalls": 81,
+     "triangles": 58086,
+     "meshes": 92
+    },
+    {
+     "frame": 3900,
+     "drawCalls": 79,
+     "triangles": 57730,
+     "meshes": 92
+    },
+    {
+     "frame": 3930,
+     "drawCalls": 80,
+     "triangles": 58508,
+     "meshes": 92
+    },
+    {
+     "frame": 3960,
+     "drawCalls": 80,
+     "triangles": 55448,
+     "meshes": 92
+    },
+    {
+     "frame": 3990,
+     "drawCalls": 78,
+     "triangles": 58302,
+     "meshes": 92
+    },
+    {
+     "frame": 4020,
+     "drawCalls": 80,
+     "triangles": 58202,
+     "meshes": 92
+    },
+    {
+     "frame": 4050,
+     "drawCalls": 80,
+     "triangles": 55985,
+     "meshes": 92
+    },
+    {
+     "frame": 4080,
+     "drawCalls": 79,
+     "triangles": 60988,
+     "meshes": 92
+    },
+    {
+     "frame": 4110,
+     "drawCalls": 81,
+     "triangles": 57669,
+     "meshes": 92
+    },
+    {
+     "frame": 4140,
+     "drawCalls": 79,
+     "triangles": 60572,
+     "meshes": 92
+    },
+    {
+     "frame": 4170,
+     "drawCalls": 81,
+     "triangles": 61500,
+     "meshes": 92
+    },
+    {
+     "frame": 4200,
+     "drawCalls": 79,
+     "triangles": 58338,
+     "meshes": 92
+    },
+    {
+     "frame": 4230,
+     "drawCalls": 79,
+     "triangles": 60530,
+     "meshes": 92
+    },
+    {
+     "frame": 4260,
+     "drawCalls": 81,
+     "triangles": 60918,
+     "meshes": 92
+    },
+    {
+     "frame": 4290,
+     "drawCalls": 79,
+     "triangles": 55518,
+     "meshes": 92
+    },
+    {
+     "frame": 4320,
+     "drawCalls": 80,
+     "triangles": 58652,
+     "meshes": 92
+    },
+    {
+     "frame": 4350,
+     "drawCalls": 80,
+     "triangles": 55982,
+     "meshes": 92
+    },
+    {
+     "frame": 4380,
+     "drawCalls": 78,
+     "triangles": 58352,
+     "meshes": 92
+    },
+    {
+     "frame": 4410,
+     "drawCalls": 80,
+     "triangles": 59468,
+     "meshes": 92
+    },
+    {
+     "frame": 4440,
+     "drawCalls": 78,
+     "triangles": 57052,
+     "meshes": 92
+    },
+    {
+     "frame": 4470,
+     "drawCalls": 79,
+     "triangles": 60812,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight c2ccff 5a5e86 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight dce4ff - 2.4 -18,11,18 true",
+    "DirectionalLight b8c4ff - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1",
+    "w2",
+    "w3"
+   ]
+  },
+  "endless | heaviest ride, rainy night | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 77,
+     "triangles": 65176,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 77,
+     "triangles": 67640,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 77,
+     "triangles": 67950,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 77,
+     "triangles": 68052,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 77,
+     "triangles": 70540,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 77,
+     "triangles": 71190,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 77,
+     "triangles": 71898,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 79,
+     "triangles": 73222,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 79,
+     "triangles": 73988,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 78,
+     "triangles": 73814,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 79,
+     "triangles": 75392,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 79,
+     "triangles": 76392,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 77,
+     "triangles": 75960,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 79,
+     "triangles": 78492,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 79,
+     "triangles": 78334,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 78,
+     "triangles": 78192,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 77,
+     "triangles": 80834,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 79,
+     "triangles": 80802,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 78906,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 77,
+     "triangles": 78148,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 79,
+     "triangles": 80484,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 78,
+     "triangles": 78212,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 77,
+     "triangles": 77994,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 79,
+     "triangles": 80648,
+     "meshes": 92
+    },
+    {
+     "frame": 720,
+     "drawCalls": 77,
+     "triangles": 77978,
+     "meshes": 92
+    },
+    {
+     "frame": 750,
+     "drawCalls": 77,
+     "triangles": 78318,
+     "meshes": 92
+    },
+    {
+     "frame": 780,
+     "drawCalls": 79,
+     "triangles": 80224,
+     "meshes": 92
+    },
+    {
+     "frame": 810,
+     "drawCalls": 77,
+     "triangles": 77650,
+     "meshes": 92
+    },
+    {
+     "frame": 840,
+     "drawCalls": 77,
+     "triangles": 78036,
+     "meshes": 92
+    },
+    {
+     "frame": 870,
+     "drawCalls": 79,
+     "triangles": 80162,
+     "meshes": 92
+    },
+    {
+     "frame": 900,
+     "drawCalls": 79,
+     "triangles": 78330,
+     "meshes": 92
+    },
+    {
+     "frame": 930,
+     "drawCalls": 78,
+     "triangles": 77440,
+     "meshes": 92
+    },
+    {
+     "frame": 960,
+     "drawCalls": 79,
+     "triangles": 80038,
+     "meshes": 92
+    },
+    {
+     "frame": 990,
+     "drawCalls": 79,
+     "triangles": 77774,
+     "meshes": 92
+    },
+    {
+     "frame": 1020,
+     "drawCalls": 77,
+     "triangles": 77732,
+     "meshes": 92
+    },
+    {
+     "frame": 1050,
+     "drawCalls": 79,
+     "triangles": 80476,
+     "meshes": 92
+    },
+    {
+     "frame": 1080,
+     "drawCalls": 79,
+     "triangles": 77884,
+     "meshes": 92
+    },
+    {
+     "frame": 1110,
+     "drawCalls": 78,
+     "triangles": 77780,
+     "meshes": 92
+    },
+    {
+     "frame": 1140,
+     "drawCalls": 79,
+     "triangles": 80284,
+     "meshes": 92
+    },
+    {
+     "frame": 1170,
+     "drawCalls": 79,
+     "triangles": 77894,
+     "meshes": 92
+    },
+    {
+     "frame": 1200,
+     "drawCalls": 77,
+     "triangles": 78176,
+     "meshes": 92
+    },
+    {
+     "frame": 1230,
+     "drawCalls": 79,
+     "triangles": 80108,
+     "meshes": 92
+    },
+    {
+     "frame": 1260,
+     "drawCalls": 79,
+     "triangles": 78256,
+     "meshes": 92
+    },
+    {
+     "frame": 1290,
+     "drawCalls": 77,
+     "triangles": 77668,
+     "meshes": 92
+    },
+    {
+     "frame": 1320,
+     "drawCalls": 79,
+     "triangles": 80452,
+     "meshes": 92
+    },
+    {
+     "frame": 1350,
+     "drawCalls": 79,
+     "triangles": 78110,
+     "meshes": 92
+    },
+    {
+     "frame": 1380,
+     "drawCalls": 77,
+     "triangles": 80258,
+     "meshes": 92
+    },
+    {
+     "frame": 1410,
+     "drawCalls": 79,
+     "triangles": 80924,
+     "meshes": 92
+    },
+    {
+     "frame": 1440,
+     "drawCalls": 79,
+     "triangles": 78034,
+     "meshes": 92
+    },
+    {
+     "frame": 1470,
+     "drawCalls": 77,
+     "triangles": 77842,
+     "meshes": 92
+    },
+    {
+     "frame": 1500,
+     "drawCalls": 79,
+     "triangles": 80506,
+     "meshes": 92
+    },
+    {
+     "frame": 1530,
+     "drawCalls": 79,
+     "triangles": 77858,
+     "meshes": 92
+    },
+    {
+     "frame": 1560,
+     "drawCalls": 77,
+     "triangles": 80892,
+     "meshes": 92
+    },
+    {
+     "frame": 1590,
+     "drawCalls": 79,
+     "triangles": 80402,
+     "meshes": 92
+    },
+    {
+     "frame": 1620,
+     "drawCalls": 79,
+     "triangles": 78486,
+     "meshes": 92
+    },
+    {
+     "frame": 1650,
+     "drawCalls": 77,
+     "triangles": 80884,
+     "meshes": 92
+    },
+    {
+     "frame": 1680,
+     "drawCalls": 79,
+     "triangles": 81086,
+     "meshes": 92
+    },
+    {
+     "frame": 1710,
+     "drawCalls": 79,
+     "triangles": 78774,
+     "meshes": 92
+    },
+    {
+     "frame": 1740,
+     "drawCalls": 77,
+     "triangles": 80686,
+     "meshes": 92
+    },
+    {
+     "frame": 1770,
+     "drawCalls": 79,
+     "triangles": 81006,
+     "meshes": 92
+    },
+    {
+     "frame": 1800,
+     "drawCalls": 79,
+     "triangles": 78498,
+     "meshes": 92
+    },
+    {
+     "frame": 1830,
+     "drawCalls": 77,
+     "triangles": 80868,
+     "meshes": 92
+    },
+    {
+     "frame": 1860,
+     "drawCalls": 79,
+     "triangles": 81044,
+     "meshes": 92
+    },
+    {
+     "frame": 1890,
+     "drawCalls": 79,
+     "triangles": 78634,
+     "meshes": 92
+    },
+    {
+     "frame": 1920,
+     "drawCalls": 77,
+     "triangles": 81670,
+     "meshes": 92
+    },
+    {
+     "frame": 1950,
+     "drawCalls": 79,
+     "triangles": 81394,
+     "meshes": 92
+    },
+    {
+     "frame": 1980,
+     "drawCalls": 78,
+     "triangles": 79470,
+     "meshes": 92
+    },
+    {
+     "frame": 2010,
+     "drawCalls": 77,
+     "triangles": 81372,
+     "meshes": 92
+    },
+    {
+     "frame": 2040,
+     "drawCalls": 79,
+     "triangles": 81754,
+     "meshes": 92
+    },
+    {
+     "frame": 2070,
+     "drawCalls": 78,
+     "triangles": 78768,
+     "meshes": 92
+    },
+    {
+     "frame": 2100,
+     "drawCalls": 77,
+     "triangles": 81604,
+     "meshes": 92
+    },
+    {
+     "frame": 2130,
+     "drawCalls": 79,
+     "triangles": 81554,
+     "meshes": 92
+    },
+    {
+     "frame": 2160,
+     "drawCalls": 77,
+     "triangles": 79286,
+     "meshes": 92
+    },
+    {
+     "frame": 2190,
+     "drawCalls": 79,
+     "triangles": 81660,
+     "meshes": 92
+    },
+    {
+     "frame": 2220,
+     "drawCalls": 79,
+     "triangles": 81270,
+     "meshes": 92
+    },
+    {
+     "frame": 2250,
+     "drawCalls": 78,
+     "triangles": 78692,
+     "meshes": 92
+    },
+    {
+     "frame": 2280,
+     "drawCalls": 79,
+     "triangles": 80944,
+     "meshes": 92
+    },
+    {
+     "frame": 2310,
+     "drawCalls": 79,
+     "triangles": 81216,
+     "meshes": 92
+    },
+    {
+     "frame": 2340,
+     "drawCalls": 78,
+     "triangles": 81150,
+     "meshes": 92
+    },
+    {
+     "frame": 2370,
+     "drawCalls": 79,
+     "triangles": 80678,
+     "meshes": 92
+    },
+    {
+     "frame": 2400,
+     "drawCalls": 80,
+     "triangles": 80751,
+     "meshes": 92
+    },
+    {
+     "frame": 2430,
+     "drawCalls": 79,
+     "triangles": 80294,
+     "meshes": 92
+    },
+    {
+     "frame": 2460,
+     "drawCalls": 80,
+     "triangles": 80533,
+     "meshes": 92
+    },
+    {
+     "frame": 2490,
+     "drawCalls": 80,
+     "triangles": 77913,
+     "meshes": 92
+    },
+    {
+     "frame": 2520,
+     "drawCalls": 78,
+     "triangles": 80579,
+     "meshes": 92
+    },
+    {
+     "frame": 2550,
+     "drawCalls": 80,
+     "triangles": 80917,
+     "meshes": 92
+    },
+    {
+     "frame": 2580,
+     "drawCalls": 78,
+     "triangles": 77948,
+     "meshes": 92
+    },
+    {
+     "frame": 2610,
+     "drawCalls": 78,
+     "triangles": 81651,
+     "meshes": 92
+    },
+    {
+     "frame": 2640,
+     "drawCalls": 80,
+     "triangles": 80885,
+     "meshes": 92
+    },
+    {
+     "frame": 2670,
+     "drawCalls": 78,
+     "triangles": 78061,
+     "meshes": 92
+    },
+    {
+     "frame": 2700,
+     "drawCalls": 78,
+     "triangles": 81698,
+     "meshes": 92
+    },
+    {
+     "frame": 2730,
+     "drawCalls": 80,
+     "triangles": 80737,
+     "meshes": 92
+    },
+    {
+     "frame": 2760,
+     "drawCalls": 78,
+     "triangles": 81105,
+     "meshes": 92
+    },
+    {
+     "frame": 2790,
+     "drawCalls": 80,
+     "triangles": 80698,
+     "meshes": 92
+    },
+    {
+     "frame": 2820,
+     "drawCalls": 80,
+     "triangles": 80980,
+     "meshes": 92
+    },
+    {
+     "frame": 2850,
+     "drawCalls": 78,
+     "triangles": 80563,
+     "meshes": 92
+    },
+    {
+     "frame": 2880,
+     "drawCalls": 80,
+     "triangles": 80855,
+     "meshes": 92
+    },
+    {
+     "frame": 2910,
+     "drawCalls": 80,
+     "triangles": 80810,
+     "meshes": 92
+    },
+    {
+     "frame": 2940,
+     "drawCalls": 79,
+     "triangles": 81322,
+     "meshes": 92
+    },
+    {
+     "frame": 2970,
+     "drawCalls": 80,
+     "triangles": 80967,
+     "meshes": 92
+    },
+    {
+     "frame": 3000,
+     "drawCalls": 79,
+     "triangles": 78130,
+     "meshes": 92
+    },
+    {
+     "frame": 3030,
+     "drawCalls": 78,
+     "triangles": 81151,
+     "meshes": 92
+    },
+    {
+     "frame": 3060,
+     "drawCalls": 80,
+     "triangles": 80654,
+     "meshes": 92
+    },
+    {
+     "frame": 3090,
+     "drawCalls": 79,
+     "triangles": 80088,
+     "meshes": 92
+    },
+    {
+     "frame": 3120,
+     "drawCalls": 80,
+     "triangles": 80304,
+     "meshes": 92
+    },
+    {
+     "frame": 3150,
+     "drawCalls": 80,
+     "triangles": 80286,
+     "meshes": 92
+    },
+    {
+     "frame": 3180,
+     "drawCalls": 78,
+     "triangles": 80544,
+     "meshes": 92
+    },
+    {
+     "frame": 3210,
+     "drawCalls": 80,
+     "triangles": 80021,
+     "meshes": 92
+    },
+    {
+     "frame": 3240,
+     "drawCalls": 80,
+     "triangles": 80259,
+     "meshes": 92
+    },
+    {
+     "frame": 3270,
+     "drawCalls": 78,
+     "triangles": 80281,
+     "meshes": 92
+    },
+    {
+     "frame": 3300,
+     "drawCalls": 80,
+     "triangles": 80058,
+     "meshes": 92
+    },
+    {
+     "frame": 3330,
+     "drawCalls": 78,
+     "triangles": 82725,
+     "meshes": 92
+    },
+    {
+     "frame": 3360,
+     "drawCalls": 78,
+     "triangles": 80477,
+     "meshes": 92
+    },
+    {
+     "frame": 3390,
+     "drawCalls": 80,
+     "triangles": 80788,
+     "meshes": 92
+    },
+    {
+     "frame": 3420,
+     "drawCalls": 79,
+     "triangles": 80246,
+     "meshes": 92
+    },
+    {
+     "frame": 3450,
+     "drawCalls": 80,
+     "triangles": 80492,
+     "meshes": 92
+    },
+    {
+     "frame": 3480,
+     "drawCalls": 80,
+     "triangles": 80399,
+     "meshes": 92
+    },
+    {
+     "frame": 3510,
+     "drawCalls": 78,
+     "triangles": 81143,
+     "meshes": 92
+    },
+    {
+     "frame": 3540,
+     "drawCalls": 80,
+     "triangles": 80345,
+     "meshes": 92
+    },
+    {
+     "frame": 3570,
+     "drawCalls": 80,
+     "triangles": 83119,
+     "meshes": 92
+    },
+    {
+     "frame": 3600,
+     "drawCalls": 78,
+     "triangles": 80773,
+     "meshes": 92
+    },
+    {
+     "frame": 3630,
+     "drawCalls": 80,
+     "triangles": 80923,
+     "meshes": 92
+    },
+    {
+     "frame": 3660,
+     "drawCalls": 78,
+     "triangles": 81006,
+     "meshes": 92
+    },
+    {
+     "frame": 3690,
+     "drawCalls": 81,
+     "triangles": 82649,
+     "meshes": 92
+    },
+    {
+     "frame": 3720,
+     "drawCalls": 81,
+     "triangles": 82811,
+     "meshes": 92
+    },
+    {
+     "frame": 3750,
+     "drawCalls": 80,
+     "triangles": 83082,
+     "meshes": 92
+    },
+    {
+     "frame": 3780,
+     "drawCalls": 81,
+     "triangles": 83894,
+     "meshes": 92
+    },
+    {
+     "frame": 3810,
+     "drawCalls": 81,
+     "triangles": 86417,
+     "meshes": 92
+    },
+    {
+     "frame": 3840,
+     "drawCalls": 79,
+     "triangles": 84032,
+     "meshes": 92
+    },
+    {
+     "frame": 3870,
+     "drawCalls": 81,
+     "triangles": 84206,
+     "meshes": 92
+    },
+    {
+     "frame": 3900,
+     "drawCalls": 79,
+     "triangles": 83037,
+     "meshes": 92
+    },
+    {
+     "frame": 3930,
+     "drawCalls": 80,
+     "triangles": 81604,
+     "meshes": 92
+    },
+    {
+     "frame": 3960,
+     "drawCalls": 80,
+     "triangles": 84171,
+     "meshes": 92
+    },
+    {
+     "frame": 3990,
+     "drawCalls": 78,
+     "triangles": 82288,
+     "meshes": 92
+    },
+    {
+     "frame": 4020,
+     "drawCalls": 80,
+     "triangles": 81611,
+     "meshes": 92
+    },
+    {
+     "frame": 4050,
+     "drawCalls": 80,
+     "triangles": 84354,
+     "meshes": 92
+    },
+    {
+     "frame": 4080,
+     "drawCalls": 79,
+     "triangles": 83772,
+     "meshes": 92
+    },
+    {
+     "frame": 4110,
+     "drawCalls": 81,
+     "triangles": 83457,
+     "meshes": 92
+    },
+    {
+     "frame": 4140,
+     "drawCalls": 79,
+     "triangles": 84059,
+     "meshes": 92
+    },
+    {
+     "frame": 4170,
+     "drawCalls": 81,
+     "triangles": 84518,
+     "meshes": 92
+    },
+    {
+     "frame": 4200,
+     "drawCalls": 81,
+     "triangles": 87095,
+     "meshes": 92
+    },
+    {
+     "frame": 4230,
+     "drawCalls": 79,
+     "triangles": 84645,
+     "meshes": 92
+    },
+    {
+     "frame": 4260,
+     "drawCalls": 81,
+     "triangles": 84182,
+     "meshes": 92
+    },
+    {
+     "frame": 4290,
+     "drawCalls": 79,
+     "triangles": 84270,
+     "meshes": 92
+    },
+    {
+     "frame": 4320,
+     "drawCalls": 80,
+     "triangles": 81114,
+     "meshes": 92
+    },
+    {
+     "frame": 4350,
+     "drawCalls": 80,
+     "triangles": 83737,
+     "meshes": 92
+    },
+    {
+     "frame": 4380,
+     "drawCalls": 78,
+     "triangles": 81402,
+     "meshes": 92
+    },
+    {
+     "frame": 4410,
+     "drawCalls": 80,
+     "triangles": 82312,
+     "meshes": 92
+    },
+    {
+     "frame": 4440,
+     "drawCalls": 80,
+     "triangles": 85192,
+     "meshes": 92
+    },
+    {
+     "frame": 4470,
+     "drawCalls": 81,
+     "triangles": 84502,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight c2ccff 5a5e86 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight dce4ff - 2.4 -18,11,18 true",
+    "DirectionalLight b8c4ff - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1",
+    "w2",
+    "w3"
+   ]
+  },
+  "learn-1 | default look, clear day | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 71,
+     "triangles": 42642,
+     "meshes": 107
+    },
+    {
+     "frame": 30,
+     "drawCalls": 71,
+     "triangles": 43034,
+     "meshes": 107
+    },
+    {
+     "frame": 60,
+     "drawCalls": 71,
+     "triangles": 43082,
+     "meshes": 107
+    },
+    {
+     "frame": 90,
+     "drawCalls": 71,
+     "triangles": 43034,
+     "meshes": 107
+    },
+    {
+     "frame": 120,
+     "drawCalls": 71,
+     "triangles": 43198,
+     "meshes": 107
+    },
+    {
+     "frame": 150,
+     "drawCalls": 72,
+     "triangles": 43774,
+     "meshes": 107
+    },
+    {
+     "frame": 180,
+     "drawCalls": 72,
+     "triangles": 43774,
+     "meshes": 107
+    },
+    {
+     "frame": 210,
+     "drawCalls": 72,
+     "triangles": 43774,
+     "meshes": 107
+    },
+    {
+     "frame": 240,
+     "drawCalls": 72,
+     "triangles": 43412,
+     "meshes": 107
+    },
+    {
+     "frame": 270,
+     "drawCalls": 72,
+     "triangles": 43940,
+     "meshes": 107
+    },
+    {
+     "frame": 300,
+     "drawCalls": 72,
+     "triangles": 43872,
+     "meshes": 107
+    },
+    {
+     "frame": 330,
+     "drawCalls": 70,
+     "triangles": 43328,
+     "meshes": 107
+    },
+    {
+     "frame": 360,
+     "drawCalls": 70,
+     "triangles": 43324,
+     "meshes": 107
+    },
+    {
+     "frame": 390,
+     "drawCalls": 70,
+     "triangles": 43278,
+     "meshes": 107
+    },
+    {
+     "frame": 420,
+     "drawCalls": 70,
+     "triangles": 43024,
+     "meshes": 107
+    },
+    {
+     "frame": 450,
+     "drawCalls": 70,
+     "triangles": 43024,
+     "meshes": 107
+    },
+    {
+     "frame": 480,
+     "drawCalls": 71,
+     "triangles": 43600,
+     "meshes": 107
+    },
+    {
+     "frame": 510,
+     "drawCalls": 71,
+     "triangles": 43600,
+     "meshes": 107
+    },
+    {
+     "frame": 540,
+     "drawCalls": 71,
+     "triangles": 43600,
+     "meshes": 107
+    },
+    {
+     "frame": 570,
+     "drawCalls": 71,
+     "triangles": 43840,
+     "meshes": 107
+    },
+    {
+     "frame": 600,
+     "drawCalls": 71,
+     "triangles": 43640,
+     "meshes": 107
+    },
+    {
+     "frame": 630,
+     "drawCalls": 71,
+     "triangles": 43914,
+     "meshes": 107
+    },
+    {
+     "frame": 660,
+     "drawCalls": 72,
+     "triangles": 43218,
+     "meshes": 107
+    },
+    {
+     "frame": 690,
+     "drawCalls": 72,
+     "triangles": 43054,
+     "meshes": 107
+    },
+    {
+     "frame": 720,
+     "drawCalls": 72,
+     "triangles": 43164,
+     "meshes": 107
+    },
+    {
+     "frame": 750,
+     "drawCalls": 72,
+     "triangles": 43134,
+     "meshes": 107
+    },
+    {
+     "frame": 780,
+     "drawCalls": 72,
+     "triangles": 43134,
+     "meshes": 107
+    },
+    {
+     "frame": 810,
+     "drawCalls": 73,
+     "triangles": 43710,
+     "meshes": 107
+    },
+    {
+     "frame": 840,
+     "drawCalls": 73,
+     "triangles": 43710,
+     "meshes": 107
+    },
+    {
+     "frame": 870,
+     "drawCalls": 73,
+     "triangles": 43710,
+     "meshes": 107
+    },
+    {
+     "frame": 900,
+     "drawCalls": 73,
+     "triangles": 43500,
+     "meshes": 107
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "learn-1 | default look, clear day | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 71,
+     "triangles": 51744,
+     "meshes": 107
+    },
+    {
+     "frame": 30,
+     "drawCalls": 71,
+     "triangles": 51814,
+     "meshes": 107
+    },
+    {
+     "frame": 60,
+     "drawCalls": 71,
+     "triangles": 51532,
+     "meshes": 107
+    },
+    {
+     "frame": 90,
+     "drawCalls": 71,
+     "triangles": 51634,
+     "meshes": 107
+    },
+    {
+     "frame": 120,
+     "drawCalls": 71,
+     "triangles": 52004,
+     "meshes": 107
+    },
+    {
+     "frame": 150,
+     "drawCalls": 72,
+     "triangles": 52580,
+     "meshes": 107
+    },
+    {
+     "frame": 180,
+     "drawCalls": 72,
+     "triangles": 52580,
+     "meshes": 107
+    },
+    {
+     "frame": 210,
+     "drawCalls": 72,
+     "triangles": 52580,
+     "meshes": 107
+    },
+    {
+     "frame": 240,
+     "drawCalls": 72,
+     "triangles": 52434,
+     "meshes": 107
+    },
+    {
+     "frame": 270,
+     "drawCalls": 72,
+     "triangles": 52176,
+     "meshes": 107
+    },
+    {
+     "frame": 300,
+     "drawCalls": 72,
+     "triangles": 52478,
+     "meshes": 107
+    },
+    {
+     "frame": 330,
+     "drawCalls": 70,
+     "triangles": 51738,
+     "meshes": 107
+    },
+    {
+     "frame": 360,
+     "drawCalls": 70,
+     "triangles": 51514,
+     "meshes": 107
+    },
+    {
+     "frame": 390,
+     "drawCalls": 70,
+     "triangles": 52204,
+     "meshes": 107
+    },
+    {
+     "frame": 420,
+     "drawCalls": 70,
+     "triangles": 51592,
+     "meshes": 107
+    },
+    {
+     "frame": 450,
+     "drawCalls": 70,
+     "triangles": 51592,
+     "meshes": 107
+    },
+    {
+     "frame": 480,
+     "drawCalls": 71,
+     "triangles": 52082,
+     "meshes": 107
+    },
+    {
+     "frame": 510,
+     "drawCalls": 71,
+     "triangles": 52082,
+     "meshes": 107
+    },
+    {
+     "frame": 540,
+     "drawCalls": 71,
+     "triangles": 52082,
+     "meshes": 107
+    },
+    {
+     "frame": 570,
+     "drawCalls": 71,
+     "triangles": 52388,
+     "meshes": 107
+    },
+    {
+     "frame": 600,
+     "drawCalls": 71,
+     "triangles": 52142,
+     "meshes": 107
+    },
+    {
+     "frame": 630,
+     "drawCalls": 71,
+     "triangles": 52042,
+     "meshes": 107
+    },
+    {
+     "frame": 660,
+     "drawCalls": 72,
+     "triangles": 51894,
+     "meshes": 107
+    },
+    {
+     "frame": 690,
+     "drawCalls": 72,
+     "triangles": 51368,
+     "meshes": 107
+    },
+    {
+     "frame": 720,
+     "drawCalls": 72,
+     "triangles": 51810,
+     "meshes": 107
+    },
+    {
+     "frame": 750,
+     "drawCalls": 72,
+     "triangles": 51718,
+     "meshes": 107
+    },
+    {
+     "frame": 780,
+     "drawCalls": 72,
+     "triangles": 51718,
+     "meshes": 107
+    },
+    {
+     "frame": 810,
+     "drawCalls": 73,
+     "triangles": 52294,
+     "meshes": 107
+    },
+    {
+     "frame": 840,
+     "drawCalls": 73,
+     "triangles": 52294,
+     "meshes": 107
+    },
+    {
+     "frame": 870,
+     "drawCalls": 73,
+     "triangles": 52208,
+     "meshes": 107
+    },
+    {
+     "frame": 900,
+     "drawCalls": 73,
+     "triangles": 51874,
+     "meshes": 107
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "learn-1 | heaviest ride, rainy night | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 72,
+     "triangles": 49344,
+     "meshes": 107
+    },
+    {
+     "frame": 30,
+     "drawCalls": 72,
+     "triangles": 49736,
+     "meshes": 107
+    },
+    {
+     "frame": 60,
+     "drawCalls": 72,
+     "triangles": 49784,
+     "meshes": 107
+    },
+    {
+     "frame": 90,
+     "drawCalls": 72,
+     "triangles": 49736,
+     "meshes": 107
+    },
+    {
+     "frame": 120,
+     "drawCalls": 72,
+     "triangles": 49900,
+     "meshes": 107
+    },
+    {
+     "frame": 150,
+     "drawCalls": 73,
+     "triangles": 50476,
+     "meshes": 107
+    },
+    {
+     "frame": 180,
+     "drawCalls": 73,
+     "triangles": 50476,
+     "meshes": 107
+    },
+    {
+     "frame": 210,
+     "drawCalls": 73,
+     "triangles": 50476,
+     "meshes": 107
+    },
+    {
+     "frame": 240,
+     "drawCalls": 73,
+     "triangles": 50114,
+     "meshes": 107
+    },
+    {
+     "frame": 270,
+     "drawCalls": 73,
+     "triangles": 50642,
+     "meshes": 107
+    },
+    {
+     "frame": 300,
+     "drawCalls": 73,
+     "triangles": 50574,
+     "meshes": 107
+    },
+    {
+     "frame": 330,
+     "drawCalls": 71,
+     "triangles": 50030,
+     "meshes": 107
+    },
+    {
+     "frame": 360,
+     "drawCalls": 71,
+     "triangles": 50026,
+     "meshes": 107
+    },
+    {
+     "frame": 390,
+     "drawCalls": 71,
+     "triangles": 49980,
+     "meshes": 107
+    },
+    {
+     "frame": 420,
+     "drawCalls": 71,
+     "triangles": 49726,
+     "meshes": 107
+    },
+    {
+     "frame": 450,
+     "drawCalls": 71,
+     "triangles": 49726,
+     "meshes": 107
+    },
+    {
+     "frame": 480,
+     "drawCalls": 72,
+     "triangles": 50302,
+     "meshes": 107
+    },
+    {
+     "frame": 510,
+     "drawCalls": 72,
+     "triangles": 50302,
+     "meshes": 107
+    },
+    {
+     "frame": 540,
+     "drawCalls": 72,
+     "triangles": 50302,
+     "meshes": 107
+    },
+    {
+     "frame": 570,
+     "drawCalls": 72,
+     "triangles": 50542,
+     "meshes": 107
+    },
+    {
+     "frame": 600,
+     "drawCalls": 72,
+     "triangles": 50342,
+     "meshes": 107
+    },
+    {
+     "frame": 630,
+     "drawCalls": 72,
+     "triangles": 50616,
+     "meshes": 107
+    },
+    {
+     "frame": 660,
+     "drawCalls": 73,
+     "triangles": 49920,
+     "meshes": 107
+    },
+    {
+     "frame": 690,
+     "drawCalls": 73,
+     "triangles": 49756,
+     "meshes": 107
+    },
+    {
+     "frame": 720,
+     "drawCalls": 73,
+     "triangles": 49866,
+     "meshes": 107
+    },
+    {
+     "frame": 750,
+     "drawCalls": 73,
+     "triangles": 49836,
+     "meshes": 107
+    },
+    {
+     "frame": 780,
+     "drawCalls": 73,
+     "triangles": 49836,
+     "meshes": 107
+    },
+    {
+     "frame": 810,
+     "drawCalls": 74,
+     "triangles": 50412,
+     "meshes": 107
+    },
+    {
+     "frame": 840,
+     "drawCalls": 74,
+     "triangles": 50412,
+     "meshes": 107
+    },
+    {
+     "frame": 870,
+     "drawCalls": 74,
+     "triangles": 50412,
+     "meshes": 107
+    },
+    {
+     "frame": 900,
+     "drawCalls": 74,
+     "triangles": 50202,
+     "meshes": 107
+    }
+   ],
+   "lights": [
+    "HemisphereLight b8d4f8 5f6e88 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight ddeaff - 2.4 -18,11,18 true",
+    "DirectionalLight 9fc0ff - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "learn-1 | heaviest ride, rainy night | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 72,
+     "triangles": 58446,
+     "meshes": 107
+    },
+    {
+     "frame": 30,
+     "drawCalls": 72,
+     "triangles": 58516,
+     "meshes": 107
+    },
+    {
+     "frame": 60,
+     "drawCalls": 72,
+     "triangles": 58234,
+     "meshes": 107
+    },
+    {
+     "frame": 90,
+     "drawCalls": 72,
+     "triangles": 58336,
+     "meshes": 107
+    },
+    {
+     "frame": 120,
+     "drawCalls": 72,
+     "triangles": 58706,
+     "meshes": 107
+    },
+    {
+     "frame": 150,
+     "drawCalls": 73,
+     "triangles": 59282,
+     "meshes": 107
+    },
+    {
+     "frame": 180,
+     "drawCalls": 73,
+     "triangles": 59282,
+     "meshes": 107
+    },
+    {
+     "frame": 210,
+     "drawCalls": 73,
+     "triangles": 59282,
+     "meshes": 107
+    },
+    {
+     "frame": 240,
+     "drawCalls": 73,
+     "triangles": 59136,
+     "meshes": 107
+    },
+    {
+     "frame": 270,
+     "drawCalls": 73,
+     "triangles": 58878,
+     "meshes": 107
+    },
+    {
+     "frame": 300,
+     "drawCalls": 73,
+     "triangles": 59180,
+     "meshes": 107
+    },
+    {
+     "frame": 330,
+     "drawCalls": 71,
+     "triangles": 58440,
+     "meshes": 107
+    },
+    {
+     "frame": 360,
+     "drawCalls": 71,
+     "triangles": 58216,
+     "meshes": 107
+    },
+    {
+     "frame": 390,
+     "drawCalls": 71,
+     "triangles": 58906,
+     "meshes": 107
+    },
+    {
+     "frame": 420,
+     "drawCalls": 71,
+     "triangles": 58294,
+     "meshes": 107
+    },
+    {
+     "frame": 450,
+     "drawCalls": 71,
+     "triangles": 58294,
+     "meshes": 107
+    },
+    {
+     "frame": 480,
+     "drawCalls": 72,
+     "triangles": 58784,
+     "meshes": 107
+    },
+    {
+     "frame": 510,
+     "drawCalls": 72,
+     "triangles": 58784,
+     "meshes": 107
+    },
+    {
+     "frame": 540,
+     "drawCalls": 72,
+     "triangles": 58784,
+     "meshes": 107
+    },
+    {
+     "frame": 570,
+     "drawCalls": 72,
+     "triangles": 59090,
+     "meshes": 107
+    },
+    {
+     "frame": 600,
+     "drawCalls": 72,
+     "triangles": 58844,
+     "meshes": 107
+    },
+    {
+     "frame": 630,
+     "drawCalls": 72,
+     "triangles": 58744,
+     "meshes": 107
+    },
+    {
+     "frame": 660,
+     "drawCalls": 73,
+     "triangles": 58596,
+     "meshes": 107
+    },
+    {
+     "frame": 690,
+     "drawCalls": 73,
+     "triangles": 58070,
+     "meshes": 107
+    },
+    {
+     "frame": 720,
+     "drawCalls": 73,
+     "triangles": 58512,
+     "meshes": 107
+    },
+    {
+     "frame": 750,
+     "drawCalls": 73,
+     "triangles": 58420,
+     "meshes": 107
+    },
+    {
+     "frame": 780,
+     "drawCalls": 73,
+     "triangles": 58420,
+     "meshes": 107
+    },
+    {
+     "frame": 810,
+     "drawCalls": 74,
+     "triangles": 58996,
+     "meshes": 107
+    },
+    {
+     "frame": 840,
+     "drawCalls": 74,
+     "triangles": 58996,
+     "meshes": 107
+    },
+    {
+     "frame": 870,
+     "drawCalls": 74,
+     "triangles": 58910,
+     "meshes": 107
+    },
+    {
+     "frame": 900,
+     "drawCalls": 74,
+     "triangles": 58576,
+     "meshes": 107
+    }
+   ],
+   "lights": [
+    "HemisphereLight b8d4f8 5f6e88 1.2 0,1,0 true",
+    "AmbientLight ffffff - 0.22 0,0,0 true",
+    "DirectionalLight ddeaff - 2.4 -18,11,18 true",
+    "DirectionalLight 9fc0ff - 1.2 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "lesson | default look, clear day | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 61,
+     "triangles": 39774,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 72,
+     "triangles": 43152,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 72,
+     "triangles": 43200,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 72,
+     "triangles": 43152,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 74,
+     "triangles": 45710,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 74,
+     "triangles": 46300,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 76,
+     "triangles": 46740,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 78,
+     "triangles": 48410,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 78,
+     "triangles": 49282,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 76,
+     "triangles": 49482,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 78,
+     "triangles": 51456,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 78,
+     "triangles": 49774,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 77,
+     "triangles": 49212,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 76,
+     "triangles": 49690,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 49756,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 49626,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 77,
+     "triangles": 49528,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 49248,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 49196,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 77,
+     "triangles": 48992,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 51038,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 78,
+     "triangles": 48958,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 77,
+     "triangles": 48498,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 78,
+     "triangles": 50710,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "lesson | default look, clear day | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 76,
+     "triangles": 58394,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 76,
+     "triangles": 61018,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 76,
+     "triangles": 61328,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 76,
+     "triangles": 61670,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 76,
+     "triangles": 61924,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 76,
+     "triangles": 64968,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 76,
+     "triangles": 65596,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 78,
+     "triangles": 64686,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 78,
+     "triangles": 67974,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 76,
+     "triangles": 67896,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 78,
+     "triangles": 67096,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 78,
+     "triangles": 70490,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 77,
+     "triangles": 69802,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 76,
+     "triangles": 70612,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 71904,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 72226,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 77,
+     "triangles": 72234,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 73988,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 72412,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 77,
+     "triangles": 71702,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 73654,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 78,
+     "triangles": 71942,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 77,
+     "triangles": 71308,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 78,
+     "triangles": 70960,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "lesson | heaviest ride, rainy night | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 61,
+     "triangles": 45960,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 72,
+     "triangles": 49338,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 72,
+     "triangles": 49386,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 72,
+     "triangles": 49338,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 74,
+     "triangles": 51896,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 74,
+     "triangles": 52486,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 76,
+     "triangles": 52926,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 78,
+     "triangles": 54596,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 78,
+     "triangles": 55468,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 76,
+     "triangles": 55668,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 78,
+     "triangles": 57642,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 78,
+     "triangles": 55960,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 77,
+     "triangles": 55398,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 76,
+     "triangles": 55876,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 55942,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 55812,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 77,
+     "triangles": 55714,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 55434,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 55382,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 77,
+     "triangles": 55178,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 57224,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 78,
+     "triangles": 55144,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 77,
+     "triangles": 54684,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 78,
+     "triangles": 56896,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "lesson | heaviest ride, rainy night | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 76,
+     "triangles": 64580,
+     "meshes": 92
+    },
+    {
+     "frame": 30,
+     "drawCalls": 76,
+     "triangles": 67204,
+     "meshes": 92
+    },
+    {
+     "frame": 60,
+     "drawCalls": 76,
+     "triangles": 67514,
+     "meshes": 92
+    },
+    {
+     "frame": 90,
+     "drawCalls": 76,
+     "triangles": 67856,
+     "meshes": 92
+    },
+    {
+     "frame": 120,
+     "drawCalls": 76,
+     "triangles": 68110,
+     "meshes": 92
+    },
+    {
+     "frame": 150,
+     "drawCalls": 76,
+     "triangles": 71154,
+     "meshes": 92
+    },
+    {
+     "frame": 180,
+     "drawCalls": 76,
+     "triangles": 71782,
+     "meshes": 92
+    },
+    {
+     "frame": 210,
+     "drawCalls": 78,
+     "triangles": 70872,
+     "meshes": 92
+    },
+    {
+     "frame": 240,
+     "drawCalls": 78,
+     "triangles": 74160,
+     "meshes": 92
+    },
+    {
+     "frame": 270,
+     "drawCalls": 76,
+     "triangles": 74082,
+     "meshes": 92
+    },
+    {
+     "frame": 300,
+     "drawCalls": 78,
+     "triangles": 73282,
+     "meshes": 92
+    },
+    {
+     "frame": 330,
+     "drawCalls": 78,
+     "triangles": 76676,
+     "meshes": 92
+    },
+    {
+     "frame": 360,
+     "drawCalls": 77,
+     "triangles": 75988,
+     "meshes": 92
+    },
+    {
+     "frame": 390,
+     "drawCalls": 76,
+     "triangles": 76798,
+     "meshes": 92
+    },
+    {
+     "frame": 420,
+     "drawCalls": 78,
+     "triangles": 78090,
+     "meshes": 92
+    },
+    {
+     "frame": 450,
+     "drawCalls": 77,
+     "triangles": 78412,
+     "meshes": 92
+    },
+    {
+     "frame": 480,
+     "drawCalls": 77,
+     "triangles": 78420,
+     "meshes": 92
+    },
+    {
+     "frame": 510,
+     "drawCalls": 78,
+     "triangles": 80174,
+     "meshes": 92
+    },
+    {
+     "frame": 540,
+     "drawCalls": 77,
+     "triangles": 78598,
+     "meshes": 92
+    },
+    {
+     "frame": 570,
+     "drawCalls": 77,
+     "triangles": 77888,
+     "meshes": 92
+    },
+    {
+     "frame": 600,
+     "drawCalls": 78,
+     "triangles": 79840,
+     "meshes": 92
+    },
+    {
+     "frame": 630,
+     "drawCalls": 78,
+     "triangles": 78128,
+     "meshes": 92
+    },
+    {
+     "frame": 660,
+     "drawCalls": 77,
+     "triangles": 77494,
+     "meshes": 92
+    },
+    {
+     "frame": 690,
+     "drawCalls": 78,
+     "triangles": 77146,
+     "meshes": 92
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "canopy lesson | default look, clear day | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 71,
+     "triangles": 42642,
+     "meshes": 107
+    },
+    {
+     "frame": 30,
+     "drawCalls": 71,
+     "triangles": 43034,
+     "meshes": 107
+    },
+    {
+     "frame": 60,
+     "drawCalls": 71,
+     "triangles": 43082,
+     "meshes": 107
+    },
+    {
+     "frame": 90,
+     "drawCalls": 71,
+     "triangles": 43034,
+     "meshes": 107
+    },
+    {
+     "frame": 120,
+     "drawCalls": 71,
+     "triangles": 43198,
+     "meshes": 107
+    },
+    {
+     "frame": 150,
+     "drawCalls": 72,
+     "triangles": 43774,
+     "meshes": 107
+    },
+    {
+     "frame": 180,
+     "drawCalls": 72,
+     "triangles": 43774,
+     "meshes": 107
+    },
+    {
+     "frame": 210,
+     "drawCalls": 72,
+     "triangles": 43774,
+     "meshes": 107
+    },
+    {
+     "frame": 240,
+     "drawCalls": 72,
+     "triangles": 43412,
+     "meshes": 107
+    },
+    {
+     "frame": 270,
+     "drawCalls": 72,
+     "triangles": 43940,
+     "meshes": 107
+    },
+    {
+     "frame": 300,
+     "drawCalls": 72,
+     "triangles": 43872,
+     "meshes": 107
+    },
+    {
+     "frame": 330,
+     "drawCalls": 70,
+     "triangles": 43328,
+     "meshes": 107
+    },
+    {
+     "frame": 360,
+     "drawCalls": 70,
+     "triangles": 43324,
+     "meshes": 107
+    },
+    {
+     "frame": 390,
+     "drawCalls": 70,
+     "triangles": 43278,
+     "meshes": 107
+    },
+    {
+     "frame": 420,
+     "drawCalls": 70,
+     "triangles": 43024,
+     "meshes": 107
+    },
+    {
+     "frame": 450,
+     "drawCalls": 70,
+     "triangles": 43024,
+     "meshes": 107
+    },
+    {
+     "frame": 480,
+     "drawCalls": 71,
+     "triangles": 43600,
+     "meshes": 107
+    },
+    {
+     "frame": 510,
+     "drawCalls": 71,
+     "triangles": 43600,
+     "meshes": 107
+    },
+    {
+     "frame": 540,
+     "drawCalls": 71,
+     "triangles": 43600,
+     "meshes": 107
+    },
+    {
+     "frame": 570,
+     "drawCalls": 71,
+     "triangles": 43840,
+     "meshes": 107
+    },
+    {
+     "frame": 600,
+     "drawCalls": 71,
+     "triangles": 43640,
+     "meshes": 107
+    },
+    {
+     "frame": 630,
+     "drawCalls": 71,
+     "triangles": 43914,
+     "meshes": 107
+    },
+    {
+     "frame": 660,
+     "drawCalls": 72,
+     "triangles": 43218,
+     "meshes": 107
+    },
+    {
+     "frame": 690,
+     "drawCalls": 72,
+     "triangles": 43054,
+     "meshes": 107
+    },
+    {
+     "frame": 720,
+     "drawCalls": 72,
+     "triangles": 43164,
+     "meshes": 107
+    },
+    {
+     "frame": 750,
+     "drawCalls": 72,
+     "triangles": 43134,
+     "meshes": 107
+    },
+    {
+     "frame": 780,
+     "drawCalls": 72,
+     "triangles": 43134,
+     "meshes": 107
+    },
+    {
+     "frame": 810,
+     "drawCalls": 73,
+     "triangles": 43710,
+     "meshes": 107
+    },
+    {
+     "frame": 840,
+     "drawCalls": 73,
+     "triangles": 43710,
+     "meshes": 107
+    },
+    {
+     "frame": 870,
+     "drawCalls": 73,
+     "triangles": 43710,
+     "meshes": 107
+    },
+    {
+     "frame": 900,
+     "drawCalls": 73,
+     "triangles": 43500,
+     "meshes": 107
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "canopy lesson | default look, clear day | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 71,
+     "triangles": 51744,
+     "meshes": 107
+    },
+    {
+     "frame": 30,
+     "drawCalls": 71,
+     "triangles": 51814,
+     "meshes": 107
+    },
+    {
+     "frame": 60,
+     "drawCalls": 71,
+     "triangles": 51532,
+     "meshes": 107
+    },
+    {
+     "frame": 90,
+     "drawCalls": 71,
+     "triangles": 51634,
+     "meshes": 107
+    },
+    {
+     "frame": 120,
+     "drawCalls": 71,
+     "triangles": 52004,
+     "meshes": 107
+    },
+    {
+     "frame": 150,
+     "drawCalls": 72,
+     "triangles": 52580,
+     "meshes": 107
+    },
+    {
+     "frame": 180,
+     "drawCalls": 72,
+     "triangles": 52580,
+     "meshes": 107
+    },
+    {
+     "frame": 210,
+     "drawCalls": 72,
+     "triangles": 52580,
+     "meshes": 107
+    },
+    {
+     "frame": 240,
+     "drawCalls": 72,
+     "triangles": 52434,
+     "meshes": 107
+    },
+    {
+     "frame": 270,
+     "drawCalls": 72,
+     "triangles": 52176,
+     "meshes": 107
+    },
+    {
+     "frame": 300,
+     "drawCalls": 72,
+     "triangles": 52478,
+     "meshes": 107
+    },
+    {
+     "frame": 330,
+     "drawCalls": 70,
+     "triangles": 51738,
+     "meshes": 107
+    },
+    {
+     "frame": 360,
+     "drawCalls": 70,
+     "triangles": 51514,
+     "meshes": 107
+    },
+    {
+     "frame": 390,
+     "drawCalls": 70,
+     "triangles": 52204,
+     "meshes": 107
+    },
+    {
+     "frame": 420,
+     "drawCalls": 70,
+     "triangles": 51592,
+     "meshes": 107
+    },
+    {
+     "frame": 450,
+     "drawCalls": 70,
+     "triangles": 51592,
+     "meshes": 107
+    },
+    {
+     "frame": 480,
+     "drawCalls": 71,
+     "triangles": 52082,
+     "meshes": 107
+    },
+    {
+     "frame": 510,
+     "drawCalls": 71,
+     "triangles": 52082,
+     "meshes": 107
+    },
+    {
+     "frame": 540,
+     "drawCalls": 71,
+     "triangles": 52082,
+     "meshes": 107
+    },
+    {
+     "frame": 570,
+     "drawCalls": 71,
+     "triangles": 52388,
+     "meshes": 107
+    },
+    {
+     "frame": 600,
+     "drawCalls": 71,
+     "triangles": 52142,
+     "meshes": 107
+    },
+    {
+     "frame": 630,
+     "drawCalls": 71,
+     "triangles": 52042,
+     "meshes": 107
+    },
+    {
+     "frame": 660,
+     "drawCalls": 72,
+     "triangles": 51894,
+     "meshes": 107
+    },
+    {
+     "frame": 690,
+     "drawCalls": 72,
+     "triangles": 51368,
+     "meshes": 107
+    },
+    {
+     "frame": 720,
+     "drawCalls": 72,
+     "triangles": 51810,
+     "meshes": 107
+    },
+    {
+     "frame": 750,
+     "drawCalls": 72,
+     "triangles": 51718,
+     "meshes": 107
+    },
+    {
+     "frame": 780,
+     "drawCalls": 72,
+     "triangles": 51718,
+     "meshes": 107
+    },
+    {
+     "frame": 810,
+     "drawCalls": 73,
+     "triangles": 52294,
+     "meshes": 107
+    },
+    {
+     "frame": 840,
+     "drawCalls": 73,
+     "triangles": 52294,
+     "meshes": 107
+    },
+    {
+     "frame": 870,
+     "drawCalls": 73,
+     "triangles": 52208,
+     "meshes": 107
+    },
+    {
+     "frame": 900,
+     "drawCalls": 73,
+     "triangles": 51874,
+     "meshes": 107
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "canopy lesson | heaviest ride, rainy night | 390x844": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 71,
+     "triangles": 48828,
+     "meshes": 107
+    },
+    {
+     "frame": 30,
+     "drawCalls": 71,
+     "triangles": 49220,
+     "meshes": 107
+    },
+    {
+     "frame": 60,
+     "drawCalls": 71,
+     "triangles": 49268,
+     "meshes": 107
+    },
+    {
+     "frame": 90,
+     "drawCalls": 71,
+     "triangles": 49220,
+     "meshes": 107
+    },
+    {
+     "frame": 120,
+     "drawCalls": 71,
+     "triangles": 49384,
+     "meshes": 107
+    },
+    {
+     "frame": 150,
+     "drawCalls": 72,
+     "triangles": 49960,
+     "meshes": 107
+    },
+    {
+     "frame": 180,
+     "drawCalls": 72,
+     "triangles": 49960,
+     "meshes": 107
+    },
+    {
+     "frame": 210,
+     "drawCalls": 72,
+     "triangles": 49960,
+     "meshes": 107
+    },
+    {
+     "frame": 240,
+     "drawCalls": 72,
+     "triangles": 49598,
+     "meshes": 107
+    },
+    {
+     "frame": 270,
+     "drawCalls": 72,
+     "triangles": 50126,
+     "meshes": 107
+    },
+    {
+     "frame": 300,
+     "drawCalls": 72,
+     "triangles": 50058,
+     "meshes": 107
+    },
+    {
+     "frame": 330,
+     "drawCalls": 70,
+     "triangles": 49514,
+     "meshes": 107
+    },
+    {
+     "frame": 360,
+     "drawCalls": 70,
+     "triangles": 49510,
+     "meshes": 107
+    },
+    {
+     "frame": 390,
+     "drawCalls": 70,
+     "triangles": 49464,
+     "meshes": 107
+    },
+    {
+     "frame": 420,
+     "drawCalls": 70,
+     "triangles": 49210,
+     "meshes": 107
+    },
+    {
+     "frame": 450,
+     "drawCalls": 70,
+     "triangles": 49210,
+     "meshes": 107
+    },
+    {
+     "frame": 480,
+     "drawCalls": 71,
+     "triangles": 49786,
+     "meshes": 107
+    },
+    {
+     "frame": 510,
+     "drawCalls": 71,
+     "triangles": 49786,
+     "meshes": 107
+    },
+    {
+     "frame": 540,
+     "drawCalls": 71,
+     "triangles": 49786,
+     "meshes": 107
+    },
+    {
+     "frame": 570,
+     "drawCalls": 71,
+     "triangles": 50026,
+     "meshes": 107
+    },
+    {
+     "frame": 600,
+     "drawCalls": 71,
+     "triangles": 49826,
+     "meshes": 107
+    },
+    {
+     "frame": 630,
+     "drawCalls": 71,
+     "triangles": 50100,
+     "meshes": 107
+    },
+    {
+     "frame": 660,
+     "drawCalls": 72,
+     "triangles": 49404,
+     "meshes": 107
+    },
+    {
+     "frame": 690,
+     "drawCalls": 72,
+     "triangles": 49240,
+     "meshes": 107
+    },
+    {
+     "frame": 720,
+     "drawCalls": 72,
+     "triangles": 49350,
+     "meshes": 107
+    },
+    {
+     "frame": 750,
+     "drawCalls": 72,
+     "triangles": 49320,
+     "meshes": 107
+    },
+    {
+     "frame": 780,
+     "drawCalls": 72,
+     "triangles": 49320,
+     "meshes": 107
+    },
+    {
+     "frame": 810,
+     "drawCalls": 73,
+     "triangles": 49896,
+     "meshes": 107
+    },
+    {
+     "frame": 840,
+     "drawCalls": 73,
+     "triangles": 49896,
+     "meshes": 107
+    },
+    {
+     "frame": 870,
+     "drawCalls": 73,
+     "triangles": 49896,
+     "meshes": 107
+    },
+    {
+     "frame": 900,
+     "drawCalls": 73,
+     "triangles": 49686,
+     "meshes": 107
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  },
+  "canopy lesson | heaviest ride, rainy night | 844x390": {
+   "samples": [
+    {
+     "frame": 0,
+     "drawCalls": 71,
+     "triangles": 57930,
+     "meshes": 107
+    },
+    {
+     "frame": 30,
+     "drawCalls": 71,
+     "triangles": 58000,
+     "meshes": 107
+    },
+    {
+     "frame": 60,
+     "drawCalls": 71,
+     "triangles": 57718,
+     "meshes": 107
+    },
+    {
+     "frame": 90,
+     "drawCalls": 71,
+     "triangles": 57820,
+     "meshes": 107
+    },
+    {
+     "frame": 120,
+     "drawCalls": 71,
+     "triangles": 58190,
+     "meshes": 107
+    },
+    {
+     "frame": 150,
+     "drawCalls": 72,
+     "triangles": 58766,
+     "meshes": 107
+    },
+    {
+     "frame": 180,
+     "drawCalls": 72,
+     "triangles": 58766,
+     "meshes": 107
+    },
+    {
+     "frame": 210,
+     "drawCalls": 72,
+     "triangles": 58766,
+     "meshes": 107
+    },
+    {
+     "frame": 240,
+     "drawCalls": 72,
+     "triangles": 58620,
+     "meshes": 107
+    },
+    {
+     "frame": 270,
+     "drawCalls": 72,
+     "triangles": 58362,
+     "meshes": 107
+    },
+    {
+     "frame": 300,
+     "drawCalls": 72,
+     "triangles": 58664,
+     "meshes": 107
+    },
+    {
+     "frame": 330,
+     "drawCalls": 70,
+     "triangles": 57924,
+     "meshes": 107
+    },
+    {
+     "frame": 360,
+     "drawCalls": 70,
+     "triangles": 57700,
+     "meshes": 107
+    },
+    {
+     "frame": 390,
+     "drawCalls": 70,
+     "triangles": 58390,
+     "meshes": 107
+    },
+    {
+     "frame": 420,
+     "drawCalls": 70,
+     "triangles": 57778,
+     "meshes": 107
+    },
+    {
+     "frame": 450,
+     "drawCalls": 70,
+     "triangles": 57778,
+     "meshes": 107
+    },
+    {
+     "frame": 480,
+     "drawCalls": 71,
+     "triangles": 58268,
+     "meshes": 107
+    },
+    {
+     "frame": 510,
+     "drawCalls": 71,
+     "triangles": 58268,
+     "meshes": 107
+    },
+    {
+     "frame": 540,
+     "drawCalls": 71,
+     "triangles": 58268,
+     "meshes": 107
+    },
+    {
+     "frame": 570,
+     "drawCalls": 71,
+     "triangles": 58574,
+     "meshes": 107
+    },
+    {
+     "frame": 600,
+     "drawCalls": 71,
+     "triangles": 58328,
+     "meshes": 107
+    },
+    {
+     "frame": 630,
+     "drawCalls": 71,
+     "triangles": 58228,
+     "meshes": 107
+    },
+    {
+     "frame": 660,
+     "drawCalls": 72,
+     "triangles": 58080,
+     "meshes": 107
+    },
+    {
+     "frame": 690,
+     "drawCalls": 72,
+     "triangles": 57554,
+     "meshes": 107
+    },
+    {
+     "frame": 720,
+     "drawCalls": 72,
+     "triangles": 57996,
+     "meshes": 107
+    },
+    {
+     "frame": 750,
+     "drawCalls": 72,
+     "triangles": 57904,
+     "meshes": 107
+    },
+    {
+     "frame": 780,
+     "drawCalls": 72,
+     "triangles": 57904,
+     "meshes": 107
+    },
+    {
+     "frame": 810,
+     "drawCalls": 73,
+     "triangles": 58480,
+     "meshes": 107
+    },
+    {
+     "frame": 840,
+     "drawCalls": 73,
+     "triangles": 58480,
+     "meshes": 107
+    },
+    {
+     "frame": 870,
+     "drawCalls": 73,
+     "triangles": 58394,
+     "meshes": 107
+    },
+    {
+     "frame": 900,
+     "drawCalls": 73,
+     "triangles": 58060,
+     "meshes": 107
+    }
+   ],
+   "lights": [
+    "HemisphereLight e4f4ff a8895e 1.05 0,1,0 true",
+    "AmbientLight ffffff - 0.1 0,0,0 true",
+    "DirectionalLight ffe2b0 - 2.9 -18,11,18 true",
+    "DirectionalLight ffd38a - 1.6 14,9,-20 true"
+   ],
+   "worlds": [
+    "w1"
+   ]
+  }
+ }
+}

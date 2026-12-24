@@ -1,7 +1,7 @@
 import { BufferGeometry, Euler, Group, InstancedMesh, Matrix4, Mesh, Quaternion, RingGeometry, Vector3 } from 'three';
 import { ball, box, merge, paint, type SceneMaterials } from '../../../kit3d/paint';
 import type { FlightFruitKind, FlightRiderPlacement, FlightSlot } from './frame';
-import type { FlightRiderRig } from './glider';
+import type { FlightRiderRig } from './ride';
 import { WORLD_H } from './view';
 
 /** A tree hit (#192: leaf burst, wobble and soft bump at the trunk). */
@@ -46,7 +46,7 @@ export type FlightEffectsExtra = {
  * protection blink (a steady outline under Reduce Motion, from `frame.reducedMotion`).
  *
  * It is given the rider's rig. The world poses the rig afresh every frame before this slot updates, so the
- * slot may then turn the glider mount (a wobble) or hide `root` (a blink) without putting it back.
+ * slot may then turn `gliderMount` (a wobble) or hide `root` (a blink) without putting it back.
  */
 export type FlightEffectsSlot = FlightSlot<FlightEffectsExtra>;
 
@@ -163,14 +163,14 @@ const _pos = new Vector3(), _scale = new Vector3(), _quat = new Quaternion(), _e
 
 /**
  * Where a landing burst starts, x in world units: the ride's drawn landing when the rider placement gives one
- * (the raised look), else the rules' landing x (today's look).
+ * (every frame once the world has drawn), else the rules' landing x.
  */
 export function landingBurstX(soft: FlightSoftTouchEvent, rider: Pick<FlightRiderPlacement, 'landingWorldX'>): number {
   const drawn = rider.landingWorldX;
   return drawn != null && Number.isFinite(drawn) ? drawn : soft.x * WORLD_H;
 }
 
-/** The wobble a hit gives the glider at `age` seconds: a quick rock that settles (radians). */
+/** The wobble a hit gives the ride at `age` seconds: a quick rock that settles (radians). */
 export function hitWobble(age: number): number {
   if (!(age >= 0) || age >= HIT_WOBBLE_SECONDS) return 0;
   return 0.26 * Math.exp(-age * 4.2) * Math.sin(age * Math.PI * 2 * 3.1) * (1 - age / HIT_WOBBLE_SECONDS);
@@ -180,7 +180,7 @@ export const blinkShown = (clock: number) => ((clock % BLINK_PERIOD) + BLINK_PER
 
 /**
  * The flight's effects (p2.08, issue #192). A tree hit bursts leaves at the touch and wobbles the
- * glider. A cloud nudge puffs a few small white clouds, a leaf brush flicks a few small leaves up behind,
+ * ride. A cloud nudge puffs a few small white clouds, a leaf brush flicks a few small leaves up behind,
  * and a soft landing spreads a low ring of leaves: each gentle, and none wobbles. Protection blinks the
  * rider; with Reduce Motion it shows a steady outline instead, and no burst or wobble plays (spec:
  * Controls and access). The camera, the sky and the lights are never touched: no shake and no flash.
@@ -201,7 +201,7 @@ export function createFlightEffectsSlot(materials: SceneMaterials, rider: Flight
     landing: new Pool('landing', geometries[3], materials.lit),
   };
   for (const pool of Object.values(pools)) root.add(pool.mesh);
-  // The steady outline: a soft cream ring around the Islander and glider, drawn over nothing but itself.
+  // The steady outline: a soft cream ring around the Islander and Tavi, drawn over nothing but itself.
   const ringGeometry = paint(new RingGeometry(0.92, 1.02, 40), '#FFF4C2');
   geometries.push(ringGeometry);
   const outline = new Mesh(ringGeometry, materials.glow);
@@ -247,7 +247,7 @@ export function createFlightEffectsSlot(materials: SceneMaterials, rider: Flight
         hitClock = -1e9;
       } else for (const pool of Object.values(pools)) pool.place(clock);
 
-      // The glider wobbles after a hit (the world posed the rig afresh this frame).
+      // The ride wobbles after a hit (the world posed the rig afresh this frame).
       const wobble = reduced ? 0 : hitWobble(clock - hitClock);
       if (wobble !== 0) {
         rider.root.rotation.z += wobble;

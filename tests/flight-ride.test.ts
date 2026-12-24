@@ -1,6 +1,6 @@
 /**
- * Amendment 2 (#461): the child's Islander rides Tavi, on the scene seam, without a screen. Fruit Bat's
- * `RIDE_LOOK` switch is held on for this file (Sunset Forest, Endless and Number Canopy) (it ships on for Sunset Forest and Endless since #464; tests/flight-ride-off.test.ts empties it to pin the glider).
+ * Amendment 2 (#461): the child's Islander rides Tavi, on the scene seam, without a screen, through the raised
+ * forest every stage draws (#462).
  *
  * Measured from the drawn geometry projected to the screen through the scene's own camera, filled into a
  * grid of quarter-pixel cells (tests/helpers/ride.ts), over whole bot flights: W1-1 from its first hover to
@@ -19,7 +19,6 @@ import { canopyLevels, RINGS } from '../src/arcade/games/fruit-bat-flight/flight
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
 import { CanopyRun } from '../src/arcade/games/fruit-bat-flight/play/canopyRun';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
-import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { createRingsSlot, RING_OUTER_H, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
 import { createFlightEffectsSlot, FlightWorld, goldenFruitGeometry, type FlightSceneFrame } from '../src/arcade/games/fruit-bat-flight/three';
@@ -33,7 +32,6 @@ import { againstCircle, allMeshes, discCover, fillMeshes, Grid, ownMeshes, toScr
 import { wantsTap } from './helpers/flight';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
-vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => ({ ...(await importOriginal<object>()), RIDE_LOOK: new Set(['w1', 'endless', 'learn']) }));
 
 const FRAME = 1 / 60;
 const W11 = flightLevel('w1-1')!;
@@ -122,7 +120,7 @@ function newStage(look: IslanderLook, saddle: OutfitId, size: { clear: number },
 
 /** The oval's centre on the screen and its radius (px) this frame: the rules' centre, or in the landing, the ride's own. */
 function ovalOnScreen(stage: FlightStage, size: { w: number; h: number }, phase: string) {
-  const world = stage.world, p = world.riderPlacementNow, rig = world.ride!;
+  const world = stage.world, p = world.riderPlacementNow, rig = world.rider;
   // Out of hearts nothing can be hit: the ride drifts clear of the trunks, and its oval goes with it.
   const x = phase === 'landing' || phase === 'over' ? rig.root.position.x : p.x * WORLD_H;
   const c = toScreen(world.camera, size.w, size.h, x, p.y * WORLD_H, 0);
@@ -132,7 +130,7 @@ function ovalOnScreen(stage: FlightStage, size: { w: number; h: number }, phase:
 
 /** The head ellipsoid's drawn height (px): the face, chin to crown, without hair or hat (kit3d/islander.ts). */
 function faceHeight(stage: FlightStage, size: { w: number; h: number }): number {
-  const head = stage.world.ride!.islander.head, e = head.matrixWorld.elements;
+  const head = stage.world.rider.islander.head, e = head.matrixWorld.elements;
   const ext = Math.hypot(e[1] * 0.2, e[5] * 0.204, e[9] * 0.196);
   const c = new Vector3(0, 0.16, 0).applyMatrix4(head.matrixWorld);
   const top = toScreen(stage.world.camera, size.w, size.h, c.x, c.y + ext, c.z);
@@ -142,7 +140,7 @@ function faceHeight(stage: FlightStage, size: { w: number; h: number }): number 
 
 /** The face turned toward the child: the head's front (-z in head space) points at the camera. */
 function faceTowardChild(stage: FlightStage): number {
-  const head = stage.world.ride!.islander.head;
+  const head = stage.world.rider.islander.head;
   return new Vector3(0, 0, -1).transformDirection(head.matrixWorld).z;
 }
 
@@ -150,16 +148,14 @@ type Fit = { worst: number; worstAt: string; mean: number; past: number; pastAt:
 const fits: Record<string, Fit> = {};
 const box = new Box3();
 
-describe('the ride is on for this file', () => {
-  it('reads the switch held on for Sunset Forest, Endless and Number Canopy', () => {
-    expect([...RIDE_LOOK]).toEqual(['w1', 'endless', 'learn']);
-    // The mode is the world for a level, 'endless' for Endless (it brings its scenery), 'learn' for Number Canopy (its rings).
+describe('the ride', () => {
+  it('is on in every stage: a level in any world, Endless and Number Canopy', () => {
     const rides = (options: ConstructorParameters<typeof FlightStage>[0]) => {
-      const stage = new FlightStage(options), on = stage.world.ride !== null;
+      const stage = new FlightStage(options), on = stage.world.rider !== null;
       stage.dispose();
       return on;
     };
-    expect(rides({ world: 'w2', look: defaultLook })).toBe(false);
+    expect(rides({ world: 'w2', look: defaultLook })).toBe(true);
     expect(rides({ world: 'w1', look: defaultLook })).toBe(true);
     expect(rides({ world: 'w2', scenery: ['w2', 'w3'], look: defaultLook })).toBe(true);
     expect(rides({ world: 'w2', look: defaultLook, rings: createRingsSlot })).toBe(true);
@@ -171,7 +167,7 @@ describe('the solid bodies fit the unchanged hit oval', () => {
   /** One flight: the oval rule, the rider box, and (portrait or landscape) the face, sampled every `every` frames. */
   function measure(look: IslanderLook, saddle: OutfitId, f: Flight, every: number, size: { w: number; h: number; clear: number }, key: string, face?: { least: number; seen: number[] }) {
     const stage = newStage(look, saddle, size);
-    const rig = stage.world.ride!;
+    const rig = stage.world.rider;
     const solids = ownMeshes(rig.solids);
     const fit = (fits[key] ??= { worst: 0, worstAt: '', mean: 0, past: 0, pastAt: '', frames: 0 });
     let sum = 0, n = 0, phases = new Set<string>();
@@ -254,7 +250,7 @@ describe('the solid bodies fit the unchanged hit oval', () => {
 describe("the wings and the way ahead", () => {
   /** Longest run (s) in which the wings cover more than half of the disc `disc()` gives (null: none this frame). */
   function longestCover(stage: FlightStage, size: { w: number; h: number }, frames: Iterable<unknown>, disc: () => { x: number; y: number; r: number }[] | null) {
-    const rig = stage.world.ride!, wings = allMeshes([rig.nearShoulder, rig.farShoulder]);
+    const rig = stage.world.rider, wings = allMeshes([rig.nearShoulder, rig.farShoulder]);
     const grid = new Grid(110, 0.5);
     const runs = new Map<number, number>();
     let longest = 0, most = 0, checked = 0;
@@ -342,7 +338,7 @@ describe('the landing', () => {
     const reach = { back: 0, front: 0, below: 0 };
     for (const seed of [0, 3, 7, 11, 19]) for (const level of [W11, 'endless' as const]) {
       const stage = newStage(defaultLook, 'island', PORTRAIT);
-      const rig = stage.world.ride!;
+      const rig = stage.world.rider;
       let landed = false, fluttered = false, last: Step | null = null;
       for (const s of fly(stage, { level, seed, pilot: 'bumping', seconds: 40, label: 'landing' }, PORTRAIT)) {
         last = s;
@@ -384,18 +380,18 @@ describe('the landing', () => {
 
 describe('the cheer', () => {
   it('is an ear and head move: it never moves the rider, the oval or the aim', () => {
-    const a = new FlightWorld('w1', defaultLook, { ride: true, effects: createFlightEffectsSlot });
-    const b = new FlightWorld('w1', defaultLook, { ride: true, effects: createFlightEffectsSlot });
+    const a = new FlightWorld('w1', defaultLook, { effects: createFlightEffectsSlot });
+    const b = new FlightWorld('w1', defaultLook, { effects: createFlightEffectsSlot });
     const frame = (clock: number, cheer: boolean): FlightSceneFrame => ({
       islander: { x: 1 + clock * 0.2, y: 0.5 + Math.sin(clock) * 0.1, secondsSinceLift: clock % 0.8, hovering: false, protected: false },
       trees: [], fruit: [], width: 390, height: 844, clock, reducedMotion: false,
-      companion: { cheer: cheer ? { clock: 2, reason: 'ten-trees' } : null, next: null },
+      companion: { cheer: cheer ? { clock: 2, reason: 'ten-trees' } : null },
     });
     const moved = { head: 0, ears: 0 };
     const others = (w: FlightWorld) => {
       const out: number[] = [];
-      w.ride!.root.traverse(o => {
-        if (isUnder(o, w.ride!.taviHead)) return;
+      w.rider.root.traverse(o => {
+        if (isUnder(o, w.rider.taviHead)) return;
         out.push(...o.matrixWorld.elements);
       });
       return out;
@@ -406,8 +402,8 @@ describe('the cheer', () => {
       b.update(frame(clock, false), FRAME);
       expect(a.riderPlacementNow).toEqual(b.riderPlacementNow);
       expect(others(a)).toEqual(others(b));
-      moved.head = Math.max(moved.head, Math.abs(a.ride!.taviHead.rotation.z - b.ride!.taviHead.rotation.z));
-      moved.ears = Math.max(moved.ears, Math.abs(a.ride!.taviEars.rotation.z - b.ride!.taviEars.rotation.z));
+      moved.head = Math.max(moved.head, Math.abs(a.rider.taviHead.rotation.z - b.rider.taviHead.rotation.z));
+      moved.ears = Math.max(moved.ears, Math.abs(a.rider.taviEars.rotation.z - b.rider.taviEars.rotation.z));
     }
     expect(moved.head).toBeGreaterThan(0.1);
     expect(moved.head).toBeLessThan(0.3);
@@ -434,7 +430,7 @@ describe('the saddles', () => {
     expect(SADDLES.map(o => flightGlider(o).saddle)).toEqual(['Pandanus Weave', 'Sunrise Weave', 'Reef Weave', 'Night Sky Weave']);
     for (const outfit of SADDLES) {
       const stage = newStage(defaultLook, outfit, PORTRAIT);
-      const rig = stage.world.ride!;
+      const rig = stage.world.rider;
       expect(rig.gliderDesign).toBe(FLIGHT_GLIDERS[outfit]);
       const d = FLIGHT_GLIDERS[outfit];
       const colours = hexes((rig.saddle.children[0] as Mesh).geometry);
@@ -449,7 +445,7 @@ describe('the saddles', () => {
   it("each has a ribbon and blanket edge that reads in flight on a 390x844 phone; Tavi's own colours never change", () => {
     for (const outfit of SADDLES) {
       const stage = newStage(defaultLook, outfit, PORTRAIT);
-      const rig = stage.world.ride!;
+      const rig = stage.world.rider;
       const grid = new Grid(110, 0.5);
       let least = Infinity;
       for (const { i } of fly(stage, FLIGHTS[0], PORTRAIT)) {
@@ -587,9 +583,9 @@ describe('the ride in motion', () => {
 describe('where the soft parts reach, for the leaf flick (#462)', () => {
   it('is up to 8 discs in world units, each covering its part as drawn this frame, hit wobble and cheers included', () => {
     const stage = newStage(defaultLook, 'island', PORTRAIT);
-    const discs = stage.world.riderSoftParts!;
+    const discs = stage.world.riderSoftParts;
     expect(discs).not.toBeNull();
-    const rig = stage.world.ride!;
+    const rig = stage.world.rider;
     const parts = new Set(rig.softs.map(s => s.part));
     // Every vertex of a part's own meshes (ink included), not those of a soft part under it (the arm's hand).
     const own = (part: Object3D): Mesh[] => {
@@ -636,7 +632,7 @@ describe('where the soft parts reach, for the leaf flick (#462)', () => {
 
 describe('building and freeing the ride', () => {
   it('frees every geometry it built, its Islander and the world around it, leaving nothing behind', () => {
-    const world = new FlightWorld('w1', defaultLook, { ride: true, effects: createFlightEffectsSlot, gliderDesign: flightGlider('explorer') });
+    const world = new FlightWorld('w1', defaultLook, { effects: createFlightEffectsSlot, gliderDesign: flightGlider('explorer') });
     for (let s = 0; s < 30; s++)
       world.update({ islander: { x: 1 + s * 0.004, y: 0.5, secondsSinceLift: s / 60, hovering: false }, trees: [], fruit: [], width: 390, height: 844, clock: s / 60, reducedMotion: false }, FRAME);
     world.setGliderDesign(flightGlider('sunhat'));
@@ -646,41 +642,31 @@ describe('building and freeing the ride', () => {
     });
     const left = new Set(geos);
     for (const g of geos) g.addEventListener('dispose', () => left.delete(g));
-    const rideGeos = allMeshes([world.ride!.root]).length;
+    const rideGeos = allMeshes([world.rider.root]).length;
     expect(rideGeos).toBeGreaterThan(30);
     world.dispose();
     expect(left.size).toBe(0);
   });
 
-  it("draws within the limits: a few calls more than today's glider with Tavi alongside, and with the heaviest look in a full forest, under 120 calls and 120,000 triangles at 390x844 and 1366x768", () => {
-    const on = RIDE_LOOK as Set<string>;
+  it("draws within the limits: with the heaviest look in a full forest, under 120 calls and 120,000 triangles at 390x844 and 1366x768", () => {
     /** Most draw calls and triangles over the first 12 s of W1-1, every 10th frame, at one size. */
-    const most = (ride: boolean, look: IslanderLook, size: { w: number; h: number; clear: number }) => {
-      // Off, the stage builds today's glider with Tavi flying alongside, as it ships.
-      if (!ride) on.delete('w1');
-      try {
-        const stage = newStage(look, 'starlight', size);
-        expect(stage.world.ride !== null).toBe(ride);
-        const top = { drawCalls: 0, triangles: 0, trees: 0 };
-        for (const { i, run } of fly(stage, { ...FLIGHTS[0], seconds: 12 }, size)) {
-          if (i % 10) continue;
-          const stats = stage.world.measureFrameStats();
-          top.drawCalls = Math.max(top.drawCalls, stats.drawCalls);
-          top.triangles = Math.max(top.triangles, stats.triangles);
-          top.trees = Math.max(top.trees, run.view().trees.length);
-        }
-        stage.dispose();
-        return top;
-      } finally {
-        on.add('w1');
+    const most = (look: IslanderLook, size: { w: number; h: number; clear: number }) => {
+      const stage = newStage(look, 'starlight', size);
+      const top = { drawCalls: 0, triangles: 0, trees: 0 };
+      for (const { i, run } of fly(stage, { ...FLIGHTS[0], seconds: 12 }, size)) {
+        if (i % 10) continue;
+        const stats = stage.world.measureFrameStats();
+        top.drawCalls = Math.max(top.drawCalls, stats.drawCalls);
+        top.triangles = Math.max(top.triangles, stats.triangles);
+        top.trees = Math.max(top.trees, run.view().trees.length);
       }
+      stage.dispose();
+      return top;
     };
     for (const size of [PORTRAIT, { w: 1366, h: 768, clear: 0.1 }]) {
-      const glider = most(false, defaultLook, size), ride = most(true, defaultLook, size), heaviest = most(true, HEAVIEST, size);
-      report(`draw calls and triangles at ${size.w}x${size.h}: glider and Tavi`, glider, 'ride', ride, 'ride, heaviest look', heaviest);
-      expect(glider.trees).toBeGreaterThan(2);
-      expect(ride.drawCalls - glider.drawCalls).toBeLessThanOrEqual(20);
-      expect(ride.triangles - glider.triangles).toBeLessThanOrEqual(15_000);
+      const ride = most(defaultLook, size), heaviest = most(HEAVIEST, size);
+      report(`draw calls and triangles at ${size.w}x${size.h}: ride`, ride, 'ride, heaviest look', heaviest);
+      expect(heaviest.trees).toBeGreaterThan(2);
       expect(heaviest.drawCalls).toBeLessThanOrEqual(120);
       expect(heaviest.triangles).toBeLessThanOrEqual(120_000);
     }
