@@ -24,6 +24,7 @@ vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: () => {} }));
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => ({ own: 'seat0' }) }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: () => null }));
 vi.mock('../src/arcade/games/beach-ball/three/BeachWorld', () => ({ BeachWorld: class { setAtmosphere() {} update() {} render() {} dispose() {} } }));
+vi.mock('../src/arcade/games/fruit-splash/three/LagoonWorld', () => ({ LagoonWorld: class { update() {} render() {} dispose() {} } }));
 vi.mock('../src/arcade/games/beach-ball/play/Surface', () => ({ BeachSurface: () => null }));
 // Fruit Splash hides the header sideways (splash p1.13), so its real stand-in board is drawn here too; only its status bar stands in.
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
