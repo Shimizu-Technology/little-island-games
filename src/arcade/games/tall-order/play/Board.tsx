@@ -36,7 +36,7 @@ import { FRUIT_COLOURS } from '../three/pieces';
 import { COUNT_TICKS, FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import { CARD, controls, FINISH_TEXT_MAX, fruitShown, inside, orderFraming, type Insets, type OrderFraming } from './framing';
 import { useReducedMotion } from '../../../../components/motion';
-import { feel } from '../../../../components/feel';
+import type { Feel } from '../../../../components/feel';
 import type { Atmosphere } from '../../../../home/atmosphere';
 import { bounceHop, catchFeel, plusPop, PLUS_TEXT, towerWobble } from '../three/feel';
 import { SKY_LOOKS } from '../three/sky';
@@ -96,14 +96,17 @@ export type OrderBoardProps = {
   onTone?: (tone: string, haptic?: boolean) => void;
   /** Home's sky and weather, drawn on the 3D beach (order p1.11). */
   atmosphere?: Atmosphere;
-  /** The app's haptics setting (its sound and effects switches): a catch's light tap and a finished order's vibration. */
-  haptics?: boolean;
+  /**
+   * The app's feel helper (components/feel.ts), given only while the app's haptics setting is on (play/entry.tsx): a
+   * catch's light tap and a finished order's vibration. Absent, nothing vibrates.
+   */
+  onFeel?: (kind: Feel) => void;
 };
 export type OrderStage = 'beach' | 'stand-in';
 
 type Touch = { identifier?: number | string; locationX: number; locationY: number; pageX?: number; pageY?: number };
 
-export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, onTone, atmosphere, haptics = false, stage = ORDER_3D.has(level === 'endless' ? level : level.world) ? 'beach' : 'stand-in' }: OrderBoardProps) {
+export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, onTone, atmosphere, onFeel, stage = ORDER_3D.has(level === 'endless' ? level : level.world) ? 'beach' : 'stand-in' }: OrderBoardProps) {
   const initial = useMemo(() => createOrder(level, seed, helper), [level, seed]); // eslint-disable-line react-hooks/exhaustive-deps
   const { snapshot: s, dispatch, state } = useArcadeLoop<OrderState, OrderInput>({ initial, step: orderStep, reduce: orderReduce, input: TICK, active, measureBudget: false });
   const { fontScale } = useWindowDimensions();
@@ -209,8 +212,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   useEffect(() => {
     const kind = catchFeel(felt.current, s);
     felt.current = { height: s.height, orders: s.orders };
-    if (kind && haptics && active) feel(kind);
-  }, [s, haptics, active]);
+    if (kind && active) onFeel?.(kind);
+  }, [s, onFeel, active]);
   // The 3D beach's end beats: the picnic's cheer, then the result.
   const [beat, setBeat] = useState<EndBeat | null>(null);
   const toneRef = useRef(onTone);
