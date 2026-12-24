@@ -41,6 +41,25 @@ export const LEAST_GAP_SECONDS = 0.8;
 /** Once the catch line passes this far above the playfield's bottom, the camera holds it there. */
 export const CAMERA_HOLD = 0.35;
 
+/** Helper (spec-tall-order: "Helper"): fruit fall slower, the tray is wider and the tower catches more kindly. */
+export const HELPER_FALL_SPEED = 0.26;
+export const HELPER_TRAY_WIDTH = 0.22;
+export const HELPER_TOWER_REACH = 0.1;
+/**
+ * The Feel limits (spec-tall-order: Risk, "Feel"): the fall speed may be tuned up to this and the camera ease up to
+ * FEEL_EASE_SECONDS, keeping the visibility floor. A round's own tuning (engine.ts, `OrderTune`) stays inside them.
+ */
+export const FEEL_FALL_SPEED = 0.33;
+export const FEEL_EASE_SECONDS = 0.6;
+/** A fruit is in view at least this long, from entering the top of the playfield to reaching the catch line. */
+export const VISIBLE_SECONDS = 1.5;
+export const HELPER_VISIBLE_SECONDS = 1.9;
+
+/** On the web, the arrow keys (and A and D) move the tray at this speed. */
+export const KEY_SPEED = 1;
+/** Coming back from a pause: after a tap, a 3, 2, 1 count this long. */
+export const COUNT_SECONDS = 1.5;
+
 /** Seconds to whole ticks, rounded to the nearest. */
 export const ticks = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND);
 export const FIRST_DROP_TICKS = ticks(FIRST_DROP_SECONDS);
@@ -48,3 +67,6 @@ export const ROUND_TICKS = ticks(ROUND_SECONDS);
 export const LEAST_GAP_TICKS = ticks(LEAST_GAP_SECONDS);
 /** How far a gliding tray moves in one tick. */
 export const GLIDE_STEP = GLIDE_SPEED * DT;
+/** How far a key moves the tray in one tick. */
+export const KEY_STEP = KEY_SPEED * DT;
+export const COUNT_TICKS = ticks(COUNT_SECONDS);

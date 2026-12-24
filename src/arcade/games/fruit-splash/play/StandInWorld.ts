@@ -3,6 +3,10 @@
  * orthographic camera whose bounds are the whole board in lagoon units, so a drawn fruit sits exactly where it can be
  * cut. Fruit are discs, halves are half discs behind them, the water hides everything below the waterline, and each
  * finger's trail is a line drawn last. The 3D lagoon replaces it in splash p1.14, against the same `SplashFrame`.
+ *
+ * Whole fruit draw in the frame's list order, oldest toss first: disc slot k has `renderOrder` 1 + k, after the halves
+ * (0), and writes no depth, so a fruit rising from the next toss is drawn whole over one still falling from the one
+ * before. Each disc still tests depth against the halves behind it and the water in front of it.
  */
 import {
   BufferAttribute, BufferGeometry, CircleGeometry, Color, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry, Scene,
@@ -16,17 +20,20 @@ import type { SplashWorld } from './world';
 /** Island fruit colours by look: papaya, mango, star apple, lime. */
 export const FRUIT_COLORS = ['#F28C38', '#F6C445', '#9B5FC0', '#7CC24A'] as const;
 const INSIDE_COLORS = ['#FFB27A', '#FFE7A3', '#E9D6F2', '#D9F2B8'] as const;
-const SKY = '#BFE6F2', BAND = '#D7F0F6', WATER = '#2E8DA6', SHORE = '#E9D3A1', BASKET = '#A0703E', TRAIL = '#FFFFFF';
+const SKY = '#BFE6F2', BAND = '#D7F0F6', WATER = '#2E8DA6', SHORE = '#E9D3A1', ISLANDER = '#C97B5A', BASKET = '#A0703E', TRAIL = '#FFFFFF';
 const POOL = 8, HALF_POOL = 16, TRAIL_POINTS = TRAIL_TICKS + 2;
 
 export class StandInWorld implements SplashWorld {
   readonly scene = new Scene();
   readonly camera = new OrthographicCamera(-1, 1, 1, -1, -10, 10);
-  private readonly fruit: Mesh<CircleGeometry, MeshBasicMaterial>[] = [];
-  private readonly halves: Mesh<CircleGeometry, MeshBasicMaterial>[] = [];
+  /** The whole-fruit discs, slot by slot: slot k draws the frame's k-th whole object. */
+  readonly fruit: Mesh<CircleGeometry, MeshBasicMaterial>[] = [];
+  readonly halves: Mesh<CircleGeometry, MeshBasicMaterial>[] = [];
   private readonly trails: Line<BufferGeometry, LineBasicMaterial>[] = [];
   private readonly splashes: Mesh<CircleGeometry, MeshBasicMaterial>[] = [];
   private readonly basket: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  /** The Islander's place, as a plain block until the 3D lagoon draws the child's own Islander (splash p1.14). */
+  private readonly islander: Mesh<PlaneGeometry, MeshBasicMaterial>;
   private readonly water: Mesh<PlaneGeometry, MeshBasicMaterial>;
 
   constructor() {
@@ -39,13 +46,23 @@ export class StandInWorld implements SplashWorld {
     this.water = new Mesh(new PlaneGeometry(400, 100), new MeshBasicMaterial({ color: WATER }));
     this.water.position.set(0, -50, DEPTH.water);
     this.scene.add(this.water);
+    this.islander = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ color: ISLANDER }));
+    this.scene.add(this.islander);
     this.basket = new Mesh(new PlaneGeometry(0.2, 0.12), new MeshBasicMaterial({ color: BASKET }));
     this.scene.add(this.basket);
     const shore = new Mesh(new PlaneGeometry(0.4, 0.06), new MeshBasicMaterial({ color: SHORE }));
     shore.name = 'shore';
     this.scene.add(shore);
-    for (let i = 0; i < POOL; i++) this.fruit.push(this.add(new Mesh(new CircleGeometry(1, 32), new MeshBasicMaterial({ color: FRUIT_COLORS[0] }))));
-    for (let i = 0; i < HALF_POOL; i++) this.halves.push(this.add(new Mesh(new CircleGeometry(1, 24, 0, Math.PI), new MeshBasicMaterial({ color: INSIDE_COLORS[0] }))));
+    for (let i = 0; i < POOL; i++) {
+      const disc = new Mesh(new CircleGeometry(1, 32), new MeshBasicMaterial({ color: FRUIT_COLORS[0], depthWrite: false }));
+      disc.renderOrder = 1 + i;
+      this.fruit.push(this.add(disc));
+    }
+    for (let i = 0; i < HALF_POOL; i++) {
+      const half = new Mesh(new CircleGeometry(1, 24, 0, Math.PI), new MeshBasicMaterial({ color: INSIDE_COLORS[0] }));
+      half.renderOrder = 0;
+      this.halves.push(this.add(half));
+    }
     for (let i = 0; i < POOL; i++) this.splashes.push(this.add(new Mesh(new CircleGeometry(1, 20, 0, Math.PI), new MeshBasicMaterial({ color: '#E8FAFF', transparent: true }))));
     for (let i = 0; i < MAX_FINGERS; i++) {
       const g = new BufferGeometry();
@@ -73,6 +90,9 @@ export class StandInWorld implements SplashWorld {
       c.bottom = f.camera.bottom;
       c.updateProjectionMatrix();
     }
+    const p = f.islander;
+    this.islander.position.set(p.x, p.y + p.height / 2, DEPTH.shore - 0.01);
+    this.islander.scale.set(p.width * 0.6, p.height, 1);
     this.basket.position.set(f.basket.x, f.basket.y, DEPTH.shore);
     const shore = this.scene.getObjectByName('shore');
     shore?.position.set(f.basket.x, f.basket.y - 0.08, DEPTH.shore);

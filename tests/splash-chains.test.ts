@@ -8,7 +8,7 @@ import { splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { GLIDE_END, halfAt } from '../src/arcade/games/fruit-splash/play/halves';
 import { hudOf } from '../src/arcade/games/fruit-splash/play/run';
 import { splashView } from '../src/arcade/games/fruit-splash/play/view';
-import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
+import { objectAt, tossFlown } from '../src/arcade/games/fruit-splash/splash/arc';
 import { LEAD_TICKS, reachWitness, strokeAt } from '../src/arcade/games/fruit-splash/splash/checks';
 import { createSplash, splashReduce, splashResult, validSplash, type SplashInput, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevels } from '../src/arcade/games/fruit-splash/splash/levels';
@@ -115,7 +115,7 @@ describe('a big splash', () => {
   it("pays the last toss's two fruit, cut while the finger stays down, before the round's result", () => {
     // A served seed whose round ends on a two-fruit toss.
     const found = splashLevels.flatMap(l => l.seeds.map(seed => ({ l, seed, plan: roundPlan(l, seed) }))).find(x => x.plan.at(-1)!.objects.length === 2)!;
-    const last = found.plan.at(-1)!.objects, w = reachWitness(last[0], last[1])!;
+    const last = tossFlown(found.plan.at(-1)!.objects, false, found.plan.length - 1), w = reachWitness(last)!;
     const cues: Cue[] = [{ tick: w.t0 - LEAD_TICKS, input: down(9, strokeAt(w, w.t0 - LEAD_TICKS).x, strokeAt(w, w.t0 - LEAD_TICKS).y) }];
     for (let t = w.t0 - LEAD_TICKS + 1; t <= Math.max(...w.cuts); t++) cues.push({ tick: t, input: move(9, strokeAt(w, t).x, strokeAt(w, t).y) });
     let before: SplashState | null = null;
@@ -162,7 +162,7 @@ describe('many fingers', () => {
 });
 
 describe('halves', () => {
-  const views = [splashView(1280, 700), splashView(844, 330), splashView(1133, 744), splashView(744, 1133), splashView(390, 844, 100)];
+  const views = [splashView(1280, 700), splashView(844, 330), splashView(1133, 744), splashView(744, 1133), splashView(390, 844, undefined, 100)];
   const split = (x: number, y: number, dx: number, dy: number) => ({ kind: 'split' as const, tick: 0, id: 0, look: 0, x, y, r: 0.11, dx, dy, finger: 1, swipe: 0 });
 
   it('turn to the swipe, push apart at 0.3–1.3 H/s for 0.15 s, and glide into the basket within 1.2 s of the split', () => {

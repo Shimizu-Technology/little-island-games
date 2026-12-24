@@ -7,7 +7,7 @@ import { objectAt } from '../splash/arc';
 import type { SplashState } from '../splash/engine';
 import { TICKS_PER_SECOND } from '../splash/tuning';
 import { halfAt, type Half } from './halves';
-import type { SplashView } from './view';
+import { screenToLagoon, type SplashView } from './view';
 
 /**
  * Drawing order is depth, set once here and used by every world. Whole fruit sit on the launch plane; halves behind
@@ -22,7 +22,12 @@ export const SPLASH_SECONDS = 0.5;
 /** How long a big splash stays in the frame for Flip's cheer, in seconds. */
 export const CHEER_SECONDS = 1;
 
-export type FrameObject = { readonly id: number; readonly kind: 'fruit'; readonly look: number; readonly x: number; readonly y: number; readonly r: number; readonly spin: number };
+/**
+ * A whole object as drawn. `toss` is the round-global index of the toss it came from: the frame lists whole objects
+ * flat, oldest toss first, so a fruit rising from the next toss is drawn over one still falling from the one before
+ * (spec change 1; design note §3, "Crossing fruit").
+ */
+export type FrameObject = { readonly id: number; readonly kind: 'fruit'; readonly look: number; readonly toss: number; readonly x: number; readonly y: number; readonly r: number; readonly spin: number };
 export type FrameTrail = { readonly finger: number; readonly points: readonly { readonly x: number; readonly y: number; readonly age: number }[] };
 export type SplashFrame = {
   readonly camera: SplashView['camera'];
@@ -32,6 +37,8 @@ export type SplashFrame = {
   /** Flip, out in the waves: null until splash p1.15. */
   readonly flip: null;
   readonly basket: { readonly x: number; readonly y: number };
+  /** Where the Islander stands, in lagoon units: the feet's point and the place's size. Never over the band (view.ts). */
+  readonly islander: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
   readonly splashes: readonly { readonly x: number; readonly age: number }[];
   /** Big splashes in the last second: how many fruit, where the last one was cut, and how long ago. Flip cheers them (splash p1.15). */
   readonly bigSplashes: readonly { readonly fruit: number; readonly x: number; readonly y: number; readonly age: number }[];
@@ -39,10 +46,11 @@ export type SplashFrame = {
 };
 
 export function splashFrame(s: SplashState, view: SplashView, _clock: number, reduced: boolean): SplashFrame {
-  const objects = s.objects.map(o => {
+  // Oldest toss first; within a toss, in launch order (the state keeps both already, and the sort keeps them so).
+  const objects = [...s.objects].sort((a, b) => a.toss - b.toss || a.id - b.id).map(o => {
     const at = objectAt(o, s.tick);
     // Spin is a picture only: each fruit turns slowly, its way set by its id.
-    return { id: o.id, kind: o.kind, look: o.look, x: at.x, y: at.y, r: o.r, spin: reduced ? 0 : ((o.id % 2 ? 1 : -1) * (s.tick - o.launch)) / TICKS_PER_SECOND };
+    return { id: o.id, kind: o.kind, look: o.look, toss: o.toss, x: at.x, y: at.y, r: o.r, spin: reduced ? 0 : ((o.id % 2 ? 1 : -1) * (s.tick - o.launch)) / TICKS_PER_SECOND };
   });
   const halves: Half[] = [], splashes: { x: number; age: number }[] = [], bigSplashes: SplashFrame['bigSplashes'][number][] = [];
   for (const e of s.events) {
@@ -56,5 +64,7 @@ export function splashFrame(s: SplashState, view: SplashView, _clock: number, re
     finger: f.id,
     points: f.trace.filter(p => s.tick - p.t <= TRAIL_TICKS).map(p => ({ x: p.x, y: p.y, age: (s.tick - p.t) / TICKS_PER_SECOND })),
   })).filter(t => t.points.length > 1);
-  return { camera: view.camera, objects, halves, trails, flip: null, basket: view.basket, splashes, bigSplashes, reduced };
+  const r = view.islander, feet = screenToLagoon(view, r.x + r.width / 2, r.y + r.height);
+  const islander = { x: feet.x, y: feet.y, width: r.width / view.H, height: r.height / view.H };
+  return { camera: view.camera, objects, halves, trails, flip: null, basket: view.basket, islander, splashes, bigSplashes, reduced };
 }

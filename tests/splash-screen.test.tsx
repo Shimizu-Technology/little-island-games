@@ -16,6 +16,7 @@ import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import { createSplash, splashResult } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
+import { SPLASH_HELPER } from '../src/arcade/games/fruit-splash/play/words';
 import { fixed, play as playRound, sweepScript } from './fixtures/splash';
 import type { ArcadeGame, ArcadeId } from '../src/arcade/types';
 
@@ -186,6 +187,49 @@ describe('Fruit Splash, switched on in this test', () => {
     expect(saved().arcade.scores).toEqual([expect.objectContaining({ game: 'fruit-splash', score: result.score })]);
     expect(result.score).toBeGreaterThan(0);
     expect(tester().games['fruit-splash'].stars).toEqual({});
+  });
+
+  it("shows Fruit Splash's own Helper line by the Helper switch on the start card and on the Pause sheet, and the switch reaches the round", async () => {
+    const line = 'Helper makes the fruit bigger, and they float higher and slower. Same stars.';
+    expect(SPLASH_HELPER).toBe(line);
+    const helper = () => root!.root.findAll(n => String(n.type) === 'ToggleRow' && n.props.label === 'Helper');
+    await open();
+    await act(async () => { press('Choose w1-1'); });
+    expect(helper().map(h => h.props.detail)).toEqual([line]);
+    await act(async () => { helper()[0].props.onChange(true); });
+    await settle();
+    // Started from this card, as `start` does after choosing the level.
+    await act(async () => { (buttonText('Show me & play') ?? buttonText('Let’s play'))!.props.onPress(); });
+    if (root!.root.findAllByType('button').some(n => n.children.includes('Teach play'))) await act(async () => { press('Teach play'); });
+    await settle();
+    expect(boards()).toHaveLength(1);
+    expect(boards()[0].props.helper).toBe(true);
+    await act(async () => { labelled('Pause')!.props.onPress(); });
+    await settle();
+    expect(root!.root.findAll(n => String(n.type) === 'sheet' && n.props.title === 'Your game is paused')).toHaveLength(1);
+    expect(helper().map(h => h.props.detail)).toEqual([line]);
+    await act(async () => { helper()[0].props.onChange(false); });
+    await settle();
+    expect(boards()[0].props.helper).toBe(false);
+  });
+
+  it('draws the round edge to edge with the whole safe area, the top inset included, under a Back-and-Pause bar upright and no header sideways', async () => {
+    await open();
+    await start('w1-1');
+    // Upright (390 × 844, insets 47/34): the 48 pt bar under the top inset.
+    expect(boards()[0].props.overlayInsets).toEqual({ top: 47, bottom: 34, left: 0, right: 0 });
+    expect(boards()[0].props.overlayTop).toBe(47 + 48);
+    expect(root!.root.findAll(n => n.props.testID === 'arcade-header')).not.toHaveLength(0);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    Object.assign(viewport, { width: 844, height: 390 });
+    try {
+      await open();
+      await start('w1-1');
+      expect(boards()[0].props.overlayTop).toBe(0);
+      expect(boards()[0].props.overlayInsets).toEqual(expect.objectContaining({ top: 47 }));
+      expect(root!.root.findAll(n => n.props.testID === 'arcade-header')).toHaveLength(0);
+    } finally { Object.assign(viewport, { width: 390, height: 844 }); }
   });
 
   it('Back returns to where the child came from: the card to the map, the map to the arcade', async () => {

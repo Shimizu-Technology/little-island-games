@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { View, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import type { WebGLRenderer } from 'three';
 import { useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
@@ -11,8 +12,10 @@ import { splashFrame } from './frame';
 import { SplashHud } from './Hud';
 import { SplashRun, type SplashFixed, type SplashHud as Hud } from './run';
 import { createSplashWorld } from './choose';
+import { escapeKey, type EscapeKey } from './keys';
+import { useFlip } from './useFlip';
 import { SplashSurface } from './Surface';
-import { screenToLagoon, splashView } from './view';
+import { NO_INSETS, screenToLagoon, splashView, type Insets } from './view';
 import { SURFACE_LABEL, TAP_TO_CONTINUE } from './words';
 
 export type SplashBoardProps = {
@@ -23,6 +26,10 @@ export type SplashBoardProps = {
   onResult: (result: ArcadeResult, helped?: boolean) => void;
   onEnd?: (fixed: ArcadeFixedResult) => void;
   overlayTop?: number;
+  /** The screen's safe insets: every round draws edge to edge, so the board keeps its controls and the band inside them. */
+  overlayInsets?: Insets;
+  /** Opens the Pause sheet: the board's own Pause calls it when the shared header is hidden (sideways). */
+  onPause?: () => void;
   width: number;
   height: number;
 };
@@ -32,19 +39,24 @@ export const plainResult = ({ helped: _, ...r }: SplashResult): ArcadeResult => 
 const fixedOf = (f: SplashFixed): ArcadeFixedResult => ({ result: plainResult(f.result), helped: f.helped });
 
 /**
- * One Fruit Splash round on the tracer's stand-in board (splash p1.08). The round lives outside React (run.ts), the
+ * One Fruit Splash round on the stand-in board (splash p1.08), drawn edge to edge in the view for its screen (view.ts, splash p1.13). The round lives outside React (run.ts), the
  * board is drawn each frame from the engine's state through `SplashFrame` (frame.ts), and touches reach the engine as
- * lagoon points through the view's mapping (view.ts). The score and Free Play's Finish (Hud.tsx), "Tap to continue"
- * and the count are drawn above the touch surface, as its siblings.
+ * lagoon points through the view's mapping (view.ts). The score, Free Play's Finish and sideways the board's own Pause
+ * (Hud.tsx), "Tap to continue" and the count are drawn above the touch surface, as its siblings.
+ *
+ * splash p1.10: any change of size (an iPad turned between upright and sideways) freezes the round as Pause does; a
+ * 180° flip that keeps the size ends every touch and plays on (useFlip.ts). On the web, Escape opens Pause (keys.ts).
  */
-export function SplashBoard({ level, seed, helper, active, onResult, onEnd, overlayTop = 0, width, height }: SplashBoardProps) {
+export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height }: SplashBoardProps) {
   const reduced = useReducedMotion();
+  const { fontScale } = useWindowDimensions();
   const [run] = useState(() => new SplashRun({ level: level === 'endless' ? level : level.id, seed, helper }));
   // One world per round: the board is keyed by round.
   const [world] = useState(createSplashWorld);
   useEffect(() => () => world.dispose(), [world]);
   const [hud, setHud] = useState<Hud>(() => run.currentHud);
-  const view = useMemo(() => splashView(width, height, overlayTop), [width, height, overlayTop]);
+  const { top, bottom, left, right } = overlayInsets;
+  const view = useMemo(() => splashView(width, height, { top, bottom, left, right }, overlayTop, fontScale), [width, height, top, bottom, left, right, overlayTop, fontScale]);
 
   const latest = useRef({ onResult, onEnd });
   useLayoutEffect(() => { latest.current = { onResult, onEnd }; }, [onResult, onEnd]);
@@ -60,6 +72,28 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, over
     size.current = { width, height };
     run.hold();
   }, [run, width, height]);
+
+  // A 180° flip that keeps the size: every touch ends as if lifted, and the round plays on.
+  useFlip(useCallback(() => run.flip(), [run]), active);
+
+  // On the web, Escape opens Pause, on the way up, while the round is in front.
+  const pauseNow = useRef(onPause);
+  useLayoutEffect(() => { pauseNow.current = onPause; }, [onPause]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !active || typeof window === 'undefined') return;
+    const held = { escape: false };
+    const key = (e: KeyboardEvent) => { escapeKey(held, e as unknown as EscapeKey, () => pauseNow.current?.()); };
+    // An Escape that went down before the window lost focus opens nothing when it comes up later.
+    const blur = () => { held.escape = false; };
+    window.addEventListener('keydown', key);
+    window.addEventListener('keyup', key);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('keyup', key);
+      window.removeEventListener('blur', blur);
+    };
+  }, [active]);
 
   const clock = useRef(0);
   const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
@@ -81,6 +115,8 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, over
 
   const notice: ViewStyle = { position: 'absolute', left: view.band.x, width: view.band.width, top: view.band.y + view.band.height * 0.35, alignItems: 'center' };
   return <View style={styles.fill} testID="splash-board">
+    {/* The status bar is hidden while a round's board is up, and given back when it goes: the app's own bar is mounted first. */}
+    <StatusBar hidden style="dark"/>
     <GLStage onFrame={frame} active={active} testID="splash-gl"/>
     <SplashSurface active={active && !hud.over} label={SURFACE_LABEL} {...touch}/>
     {hud.hold === 'tap' && !hud.over ? <View pointerEvents="none" testID="splash-tap" style={notice}>
@@ -89,7 +125,7 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, over
     {hud.count !== null && !hud.over ? <View pointerEvents="none" testID="splash-count" style={notice} accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
       <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
     </View> : null}
-    <SplashHud score={hud.score} freePlay={level === 'endless'} active={active} over={hud.over} onFinish={finish}/>
+    <SplashHud view={view} score={hud.score} freePlay={level === 'endless'} active={active} over={hud.over} onPause={onPause} onFinish={finish}/>
   </View>;
 }
 
