@@ -5,7 +5,8 @@
  *
  * It can also play a round with its own tuning inside the Feel limits (`tune`), switch Helper at given frames
  * (`switches`), and pause at given frames (`pauses`): Pause, then the tap, the whole 3, 2, 1 count in the same cuts, and
- * a new finger down where the tray stands, after which the same drags go on.
+ * a new finger down where the tray stands, after which the same drags go on. A pause can instead step the count in its
+ * own steps (`count`): part of it, then Pause again mid-count, then the whole count again in those steps.
  */
 import { clampTray, createOrder, orderStep, validateOrder, type OrderFruit, type OrderInput, type OrderState, type OrderTune } from '../../src/arcade/games/tall-order/order/engine';
 import { orderLevel, orderLevels } from '../../src/arcade/games/tall-order/order/levels';
@@ -43,8 +44,8 @@ export type PlayOptions = {
   tune?: Partial<OrderTune>;
   /** Helper switched on or off at the start of these frames. */
   switches?: readonly { frame: number; on: boolean }[];
-  /** Paused at the start of these frames, after `after` of that frame's steps. */
-  pauses?: readonly { frame: number; after?: number }[];
+  /** Paused at the start of these frames, after `after` of that frame's steps, the count stepped in `count` if given. */
+  pauses?: readonly { frame: number; after?: number; count?: readonly number[] }[];
 };
 
 export function play(level: LevelId, seed: number, catches: (fruit: OrderFruit, s: OrderState) => boolean | number = () => true, opts: PlayOptions = {}): Run {
@@ -55,29 +56,41 @@ export function play(level: LevelId, seed: number, catches: (fruit: OrderFruit, 
   let finger = 1, paused = 0;
   send({ type: 'down', id: finger, x: 0 });
   const frames = Math.round((opts.seconds ?? 200) * 60);
-  /** Pause, the tap, the whole count stepped in the same cuts, then a new finger where the tray stands. */
-  const pause = () => {
-    const tick = s.tick;
-    paused++;
+  /** Pause, then the tap (a touch that never steers). */
+  const hold = () => {
     send({ type: 'pause' });
     send({ type: 'resume' });
     send({ type: 'down', id: ++finger, x: s.tray.x + 0.05 });
     send({ type: 'up', id: finger });
-    for (let i = 0; i < Math.round(COUNT_SECONDS * 60); i++) for (const dt of cuts) s = orderStep(s, { type: 'tick' }, dt);
-    if (s.tick !== tick || s.hold !== 'none') throw new Error('the count moved the round');
+  };
+  /** Pause, the tap, the whole count, then a new finger where the tray stands. */
+  const pause = (count?: readonly number[]) => {
+    const tick = s.tick, carry = s.carry;
+    paused++;
+    hold();
+    if (count) {
+      for (const dt of count) s = orderStep(s, { type: 'tick' }, dt);
+      if (s.hold !== 'count') throw new Error('the count ended before the second pause');
+      hold();
+      for (let i = 0; s.hold === 'count'; i++) {
+        if (i > 1e5) throw new Error('the count never ended');
+        s = orderStep(s, { type: 'tick' }, count[i % count.length]);
+      }
+    } else for (let i = 0; i < Math.round(COUNT_SECONDS * 60); i++) for (const dt of cuts) s = orderStep(s, { type: 'tick' }, dt);
+    if (s.tick !== tick || s.carry !== carry || s.hold !== 'none') throw new Error('the count moved the round');
     send({ type: 'down', id: ++finger, x: s.tray.x });
   };
   for (let frame = 0; frame < frames && s.phase === 'play'; frame++) {
     for (const sw of opts.switches ?? []) if (sw.frame === frame) send({ type: 'helper', on: sw.on });
     const here = opts.pauses?.find(p => p.frame === frame), cut = here ? Math.min(here.after ?? 0, cuts.length - 1) : -1;
-    if (cut === 0) pause();
+    if (cut === 0) pause(here?.count);
     const next = lowest(s);
     if (next) {
       const aim = catches(next, s);
       send({ type: 'move', id: finger, x: typeof aim === 'number' ? clampTray(next.x + aim) : aim ? under(next, s) : away(next, s) });
     }
     for (let c = 0; c < cuts.length; c++) {
-      if (c > 0 && c === cut) pause();
+      if (c > 0 && c === cut) pause(here?.count);
       const dt = cuts[c], before = s.outcomes.length, seen = s.drops;
       s = orderStep(s, { type: 'tick' }, dt);
       for (let n = before; n < s.outcomes.length; n++) judged.push(n);

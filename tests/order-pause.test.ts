@@ -87,6 +87,7 @@ describe('freezing', () => {
       'as the first fruit drops': [{ frame: 90 }],
       'mid-fall, mid-frame and many times': [{ frame: 200, after: 1 }, { frame: 1201, after: 2 }, { frame: 2399 }, { frame: 3000, after: 1 }, { frame: 4444, after: 2 }],
       'in the last seconds': [{ frame: 5300 }, { frame: 5390, after: 1 }],
+      'again mid-count, the count in odd steps': [{ frame: 700, after: 1, count: [0.01, 0.005] }, { frame: 2000, after: 2, count: [0.0037, 1 / 97, 0.02] }, { frame: 4000, count: [0.003] }],
     };
     for (const cutName of ['frame', 'mixed', 'tick'] as const) for (const helper of [false, true]) {
       const cuts = CUTS[cutName], never = play('w1-3', 11, misses, { cuts, helper, keep: 30 });
@@ -102,6 +103,25 @@ describe('freezing', () => {
       }
     }
     // Planted fault, carry: a pause that throws away the carried part of a tick ends differently under the mixed cut.
+    // Planted fault, shared carry: a count that steps on the round's carry fails here.
+  });
+
+  it('the count keeps its own carry: paused again mid-count after an odd step, the round carries on as if never paused', () => {
+    // A round with part of a tick carried (a 0.005 s step leaves 0.2 of one).
+    const before = orderStep(midRound(), { type: 'tick' }, 0.005);
+    expect(before.carry).toBeGreaterThan(1e-4);
+    let s = send(before, { type: 'pause' }, { type: 'resume' }, { type: 'tap' });
+    s = orderStep(s, { type: 'tick' }, 0.01);
+    expect(s).toMatchObject({ hold: 'count', count: ISSUE.count * TPS - 2, carry: before.carry, tick: before.tick });
+    expect(validateOrder(JSON.parse(JSON.stringify(s)))).toBe(true);
+    s = send(s, { type: 'pause' }, { type: 'resume' }, { type: 'tap' });
+    expect(s).toMatchObject({ count: ISSUE.count * TPS, countCarry: 0 });
+    for (let i = 0; s.hold === 'count'; i++) s = orderStep(s, { type: 'tick' }, i % 2 ? 0.007 : 0.0031);
+    expect(s).toMatchObject({ hold: 'none', countCarry: 0, carry: before.carry, tick: before.tick });
+    // The next odd step lands on the same tick as the round never paused.
+    const never = orderStep(send(before, { type: 'cancel' }), { type: 'tick' }, 0.003);
+    expect(orderStep(s, { type: 'tick' }, 0.003).tick).toBe(never.tick);
+    expect(round(orderStep(s, { type: 'tick' }, 0.003))).toEqual(round(never));
   });
 });
 
@@ -149,7 +169,15 @@ describe('the keyboard', () => {
       { ...s, hold: 'none' },
       { ...s, hold: 'waiting' },
       { ...s, fruit: s.fruit.map(f => ({ ...f, fall: 0.3 })) },
+      // Helper's fall on a round Helper never helped.
+      { ...s, fruit: s.fruit.map(f => ({ ...f, fall: tuning.HELPER_FALL_SPEED })) },
+      // The count's carry: past a tick, below zero, or kept outside the count.
+      { ...s, countCarry: 1 / TPS },
+      { ...s, countCarry: -0.001 },
+      { ...send(s, { type: 'pause' }), countCarry: 0.001 },
     ];
+    // Helper's fall is fine once Helper was on.
+    expect(validateOrder({ ...s, helped: true, fruit: s.fruit.map(f => ({ ...f, fall: tuning.HELPER_FALL_SPEED })) })).toBe(true);
     bad.forEach((v, i) => expect(validateOrder(v), `bad state ${i}`).toBe(false));
   });
 });

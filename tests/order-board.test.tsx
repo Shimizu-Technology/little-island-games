@@ -5,7 +5,9 @@
  *
  * order p1.05 (issue #501): coming back from Pause, and after the screen changes size, nothing moves until a tap, which
  * starts the 3, 2, 1 count; only a touch that starts after the count steers. On the web the arrow keys (and A and D)
- * move the tray, and Escape pauses. Helper draws the wider tray.
+ * move the tray, and Escape pauses. A held key's repeats change nothing, and every key lets go when the window loses
+ * focus or the page is hidden. A key pressed before a hold, or during one, never steers after the count. Helper draws
+ * the wider tray.
  */
 import React from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
@@ -18,10 +20,16 @@ vi.mock('react-native', () => ({ View: 'View', Text: 'Text', AppState: { addEven
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
 
 let root: TestRenderer.ReactTestRenderer | undefined;
-/** The loop's frames, run by hand; and the window's key listeners. */
+/** The loop's frames, run by hand; the window's and the page's listeners. */
 let frames = new Map<number, FrameRequestCallback>(), nextFrame = 0, listeners: Record<string, ((e: object) => void)[]> = {};
+const page = { hidden: false, listeners: {} as Record<string, (() => void)[]> };
 beforeEach(() => {
-  frames = new Map(); listeners = {};
+  frames = new Map(); listeners = {}; page.hidden = false; page.listeners = {};
+  vi.stubGlobal('document', {
+    get hidden() { return page.hidden; },
+    addEventListener: (type: string, fn: () => void) => { (page.listeners[type] ??= []).push(fn); },
+    removeEventListener: (type: string, fn: () => void) => { page.listeners[type] = (page.listeners[type] ?? []).filter(f => f !== fn); },
+  });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.set(++nextFrame, cb); return nextFrame; });
   vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id); });
@@ -37,9 +45,12 @@ async function run(seconds: number) {
     for (let i = 0; i < Math.round(seconds * 60) + 1; i++) { now += 1000 / 60; const next = [...frames.values()]; frames.clear(); for (const cb of next) cb(now); }
   });
 }
-const key = async (type: 'keydown' | 'keyup', code: string, k = code) => {
-  await act(async () => { for (const fn of listeners[type] ?? []) fn({ type, code, key: k, repeat: false, preventDefault() {} }); });
+const key = async (type: 'keydown' | 'keyup', code: string, k = code, repeat = false) => {
+  await act(async () => { for (const fn of listeners[type] ?? []) fn({ type, code, key: k, repeat, preventDefault() {} }); });
 };
+/** The window loses focus; the page is hidden or shown. */
+const blur = async () => { await act(async () => { for (const fn of listeners.blur ?? []) fn({ type: 'blur' }); }); };
+const hide = async (hidden: boolean) => { await act(async () => { page.hidden = hidden; for (const fn of page.listeners.visibilitychange ?? []) fn(); }); };
 afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.unstubAllGlobals(); });
 
 const W = 390, H = 700, frame = orderBoardFrame(W, H);
@@ -184,6 +195,86 @@ describe('the stand-in board', () => {
     expect(shown('order-tap')).toBe(true);
     await key('keydown', 'Space', ' ');
     expect(counted()).toBe('3');
+  });
+
+  it('on the web, every key lets go when the window loses focus or the page is hidden, and a held key\'s repeats change nothing', async () => {
+    await board();
+    await run(0.01);
+    // Held right, with the browser's repeats: still 1 H/s.
+    let at = trayLeft();
+    await key('keydown', 'ArrowRight');
+    for (let i = 0; i < 5; i++) await key('keydown', 'ArrowRight', 'ArrowRight', true);
+    await run(0.05);
+    await key('keyup', 'ArrowRight');
+    expect((trayLeft() - at) / frame.h).toBeGreaterThan(0.04);
+    expect((trayLeft() - at) / frame.h).toBeLessThan(0.07);
+    // The window loses focus with the key down: no key-up will come, and the tray stops.
+    await key('keydown', 'ArrowRight');
+    await run(0.05);
+    await blur();
+    at = trayLeft();
+    await run(0.3);
+    expect(trayLeft()).toBe(at);
+    // Left pressed and lifted afterwards stops the tray again: the right key from before the blur is gone.
+    await key('keydown', 'ArrowLeft');
+    await run(0.02);
+    await key('keyup', 'ArrowLeft');
+    at = trayLeft();
+    await run(0.3);
+    expect(trayLeft()).toBe(at);
+    // The page hidden with a key down: the same.
+    await key('keydown', 'KeyD', 'd');
+    await run(0.02);
+    await hide(true);
+    await hide(false);
+    at = trayLeft();
+    await run(0.3);
+    expect(trayLeft()).toBe(at);
+    // Planted faults, blur and hidden: a board that keeps its keys on either fails here.
+  });
+
+  it('a key pressed during the count, or held from before an iPad turn, never steers after the count', async () => {
+    // Held through the count: right goes down while it counts; after the count, left pressed and lifted moves nothing.
+    await board('w1-1', vi.fn(), false);
+    await board('w1-1', vi.fn(), true);
+    await key('keydown', 'Space', ' ');
+    await key('keyup', 'Space', ' ');
+    await run(0.5);
+    await key('keydown', 'ArrowRight');
+    await run(1.2);
+    expect(shown('order-count')).toBe(false);
+    let at = trayLeft();
+    await run(0.2);
+    expect(trayLeft()).toBe(at);
+    await key('keydown', 'ArrowLeft');
+    await key('keyup', 'ArrowLeft');
+    await run(0.3);
+    expect(trayLeft()).toBe(at);
+    // Its repeats after the count change nothing either; it waits for its next press.
+    await key('keydown', 'ArrowRight', 'ArrowRight', true);
+    await run(0.3);
+    expect(trayLeft()).toBe(at);
+    await key('keyup', 'ArrowRight');
+    // Held from before an iPad turn: right steers, the turn holds the round, and after the count, left pressed and
+    // lifted moves nothing, with right still down.
+    await key('keydown', 'ArrowRight');
+    await run(0.05);
+    await board('w1-1', vi.fn(), true, { width: 700, height: 390 });
+    expect(shown('order-tap')).toBe(true);
+    await key('keydown', 'Space', ' ');
+    await run(1.6);
+    expect(shown('order-count')).toBe(false);
+    at = trayLeft();
+    await key('keydown', 'ArrowLeft');
+    await key('keyup', 'ArrowLeft');
+    await run(0.3);
+    expect(trayLeft()).toBe(at);
+    // A new press after the count steers.
+    await key('keyup', 'ArrowRight');
+    await key('keydown', 'ArrowRight');
+    await run(0.1);
+    expect(trayLeft()).toBeGreaterThan(at);
+    // Planted faults, leak and turn: a key that goes in during the count, or survives the turn's hold, fails here.
   });
 
   it('Helper draws the wider tray: 0.22 H against 0.18 H', async () => {

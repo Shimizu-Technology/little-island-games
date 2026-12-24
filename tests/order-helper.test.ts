@@ -6,24 +6,51 @@
  * next catch, never the fruit in the air; the round counts as helped from the first moment Helper was on. The
  * visibility floor holds on the engine with Helper on: 1.9 s at 0.26 H/s, with every camera ease the limits allow.
  *
- * Every number is the issue's or the spec's, written out. `LITTLE_ISLAND_SLOW_QA=1` sweeps every fall speed from
- * 0.27 to 0.33 H/s in steps of 0.005 on four seeds; CI runs 0.27, 0.30, 0.32 and 0.33.
+ * Every number is the issue's or the spec's, written out. Rounds are aimed 15 times a second (the engine still ticks
+ * 240 times a second; cutting steps is order-engine's and order-pause's to test). On one seed, CI runs every level at
+ * the tuned 0.32 H/s with six of the eight miss patterns, and at the 0.33 limit with every fruit caught and with an
+ * order that never finishes; and 0.27 and 0.30 on W1-1, W1-4 and W1-8, which between them run every pattern. `LITTLE_ISLAND_ORDER_REPORT=1` runs
+ * every level and pattern at all four speeds, 0.32 and 0.33 on two seeds, and prints the extension table.
+ * `LITTLE_ISLAND_SLOW_QA=1` sweeps every fall speed from 0.27 to 0.33 H/s in steps of 0.005 on four seeds, with every
+ * level, pattern and switch.
  */
 import { describe, expect, it } from 'vitest';
 import { cameraBottom, catchLine } from '../src/arcade/games/tall-order/order/camera';
 import { createOrder, orderResult, orderStep, validateOrder, type OrderFruit, type OrderState } from '../src/arcade/games/tall-order/order/engine';
-import { orderLevel, orderLevels } from '../src/arcade/games/tall-order/order/levels';
+import { orderLevel, orderLevels, type OrderLevel } from '../src/arcade/games/tall-order/order/levels';
 import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
 import * as tuning from '../src/arcade/games/tall-order/order/tuning';
 import { lowest, play, type PlayOptions } from './helpers/order-driver';
 
 const ISSUE = { helperFall: 0.26, helperTray: 0.22, helperReach: 0.1, fall: 0.32, feelFall: 0.33, feelEase: 0.6, ease: 0.5, floor: 1.5, helperFloor: 1.9, round: 90 };
 const TPS = 240, DT = 1 / TPS;
-const SLOW = process.env.LITTLE_ISLAND_SLOW_QA === '1';
-/** Every fall speed the Feel limits allow, Helper's 0.26 H/s excluded; the tuned 0.32 and the 0.33 limit on two seeds. */
-const FALLS: readonly { fall: number; seeds: readonly number[] }[] = SLOW
-  ? Array.from({ length: 13 }, (_, i) => ({ fall: Number((0.27 + i * 0.005).toFixed(3)), seeds: [1, 2, 3, 4] }))
-  : [{ fall: 0.27, seeds: [1] }, { fall: 0.3, seeds: [1] }, { fall: 0.32, seeds: [1, 2] }, { fall: 0.33, seeds: [1, 2] }];
+const SLOW = process.env.LITTLE_ISLAND_SLOW_QA === '1', REPORT = !!process.env.LITTLE_ISLAND_ORDER_REPORT;
+/** The driver's frame: the tray is aimed, and the round stepped, 15 times a second. */
+const AIM: PlayOptions = { cuts: [1 / 15] };
+const frames = (s: number) => Math.round(s * 15);
+const EDGES = [orderLevel('w1-1')!, orderLevel('w1-4')!, orderLevel('w1-8')!];
+const FULL = SLOW || REPORT;
+const CAUGHT = 'every fruit caught', FIRST = 'the first missed', SECOND = 'the second missed', LAST = 'an order\'s last missed', PAIR = 'two in a row, an order\'s last and the next', MID = 'two in a row, mid-round';
+const CHAIN = 'the first missed, then every fruit dropped again for it', CHAIN2 = 'the second order\'s first missed, then every fruit dropped again for it';
+type Sweep = { fall: number; seeds: readonly number[]; levels: readonly OrderLevel[]; only?: readonly string[] };
+/** Every fall speed the Feel limits allow, Helper's 0.26 H/s excluded. */
+const FALLS: readonly Sweep[] = SLOW
+  ? Array.from({ length: 13 }, (_, i) => ({ fall: Number((0.27 + i * 0.005).toFixed(3)), seeds: [1, 2, 3, 4], levels: orderLevels }))
+  : REPORT
+    ? [0.27, 0.3, 0.32, 0.33].map(fall => ({ fall, seeds: fall >= 0.32 ? [1, 2] : [1], levels: orderLevels }))
+    : [
+      { fall: 0.27, seeds: [1], levels: EDGES, only: [CAUGHT, FIRST, SECOND, PAIR, CHAIN] },
+      { fall: 0.3, seeds: [1], levels: EDGES, only: [CAUGHT, MID, LAST, CHAIN2] },
+      { fall: 0.32, seeds: [1], levels: orderLevels, only: [CAUGHT, FIRST, LAST, PAIR, CHAIN, CHAIN2] },
+      { fall: 0.33, seeds: [1], levels: orderLevels, only: [CAUGHT, CHAIN2] },
+    ];
+/** Rounds already played, by level, seed, tuning and pattern, so test 3 reuses test 2's rounds with Helper off. */
+const played = new Map<string, ReturnType<typeof play>>();
+const once = (level: OrderLevel, seed: number, name: string, p: Pattern, fall: number = tuning.FALL_SPEED) => {
+  const k = `${level.id} ${seed} ${fall} ${name}`;
+  if (!played.has(k)) played.set(k, play(level.id, seed, p.catches, { ...AIM, tune: { fall } }));
+  return played.get(k)!;
+};
 
 type Pattern = { ends: boolean; catches: (f: OrderFruit) => boolean };
 /**
@@ -91,12 +118,12 @@ describe('Helper\'s numbers', () => {
 
 describe('World 1 with Helper drops exactly the same fruit, in the same order (design note section 1, test 2)', () => {
   const extensions: string[] = [];
-  for (const { fall, seeds } of FALLS) it(`at ${fall} H/s: the same list for the same catches and misses, and the round lasts as long as that takes`, () => {
-    for (const level of orderLevels) for (const [name, p] of Object.entries(patterns(level.orderLength))) {
+  for (const { fall, seeds, levels, only } of FALLS) it(`at ${fall} H/s: the same list for the same catches and misses, and the round lasts as long as that takes`, () => {
+    for (const level of levels) for (const [name, p] of Object.entries(patterns(level.orderLength)).filter(([n]) => !only || only.includes(n))) {
       let longest = 0;
       for (const seed of seeds) {
         const where = `${level.id} seed ${seed} at ${fall}: ${name}`;
-        const off = play(level.id, seed, p.catches, { tune: { fall } }), on = play(level.id, seed, p.catches, { tune: { fall }, helper: true });
+        const off = once(level, seed, name, p, fall), on = play(level.id, seed, p.catches, { ...AIM, tune: { fall }, helper: true });
         expect(off.state.phase, where).toBe('end');
         expect(on.state.phase, where).toBe('end');
         // The same catches and misses, so the same list.
@@ -126,7 +153,7 @@ describe('World 1 with Helper drops exactly the same fruit, in the same order (d
 });
 
 describe('Helper switched mid-round (design note section 1, test 3)', () => {
-  const at = (s: number) => Math.round(s * 60);
+  const at = frames;
   const switched: Record<string, PlayOptions['switches']> = {
     'on at the start': [{ frame: 0, on: true }],
     'on in the middle': [{ frame: at(45), on: true }],
@@ -135,10 +162,10 @@ describe('Helper switched mid-round (design note section 1, test 3)', () => {
     'on and off again and again': [{ frame: at(10), on: true }, { frame: at(30), on: false }, { frame: at(31), on: true }, { frame: at(70), on: false }],
   };
   it('drops the same list as with Helper off, judges in drop order, and counts as helped', () => {
-    for (const level of [orderLevel('w1-1')!, orderLevel('w1-4')!, orderLevel('w1-8')!]) for (const [name, p] of Object.entries(patterns(level.orderLength))) {
-      const off = play(level.id, 1, p.catches);
+    for (const level of EDGES) for (const [name, p] of Object.entries(patterns(level.orderLength)).filter(([n]) => FULL || [CAUGHT, MID, CHAIN].includes(n))) {
+      const off = once(level, 1, name, p);
       for (const [when, switches] of Object.entries(switched)) {
-        const where = `${level.id}: ${name}, ${when}`, on = play(level.id, 1, p.catches, { switches });
+        const where = `${level.id}: ${name}, ${when}`, on = play(level.id, 1, p.catches, { ...AIM, switches });
         expect(on.state.outcomes, where).toEqual(off.state.outcomes);
         expect(list(on), where).toEqual(list(off));
         expect(on.judged, where).toEqual(on.drops.map(d => d.n));
@@ -185,8 +212,8 @@ describe('Helper switched mid-round (design note section 1, test 3)', () => {
   });
 
   it('a round with Helper never on is independent; a round with Helper on at any moment never is', () => {
-    expect(orderResult(play('w1-2', 3).state)!.helped).toBe(false);
-    expect(orderResult(play('w1-2', 3, () => true, { switches: [{ frame: 600, on: true }, { frame: 601, on: false }] }).state)!.helped).toBe(true);
+    expect(orderResult(play('w1-2', 3, () => true, AIM).state)!.helped).toBe(false);
+    expect(orderResult(play('w1-2', 3, () => true, { ...AIM, switches: [{ frame: frames(10), on: true }, { frame: frames(10) + 1, on: false }] }).state)!.helped).toBe(true);
   });
 });
 
@@ -219,7 +246,8 @@ describe('the visibility floor on the engine', () => {
   });
 
   it('with Helper off, at least 1.5 s at every fall speed up to the 0.33 H/s limit and every ease up to 0.6 s', () => {
-    for (const level of orderLevels) for (const fall of [ISSUE.fall, ISSUE.feelFall]) for (const ease of [ISSUE.ease, ISSUE.feelEase]) {
+    // The 0.33 H/s limit is the fastest fall, so the shortest time in view; the tuned 0.32 H/s runs in the full sweeps.
+    for (const level of orderLevels) for (const fall of FULL ? [ISSUE.fall, ISSUE.feelFall] : [ISSUE.feelFall]) for (const ease of [ISSUE.ease, ISSUE.feelEase]) {
       expect(inView(level.id, 1, false, fall, ease) + DT, `${level.id} at ${fall} ease ${ease}`).toBeGreaterThanOrEqual(ISSUE.floor);
     }
   });

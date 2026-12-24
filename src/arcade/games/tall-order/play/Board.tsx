@@ -69,12 +69,16 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   useEffect(() => {
     if (active && state.current.helper !== helper) dispatch({ type: 'helper', on: helper });
   }, [active, helper, dispatch, state]);
+  // The steering keys held down on the web, last pressed last. Only a key pressed while the round plays goes in, and a
+  // hold empties it, so a key from before a pause, or one pressed while it waits for the tap or counts, never steers:
+  // when the count ends it is empty, and only a key pressed after the count moves the tray.
+  const held = useRef<('left' | 'right')[]>([]);
   // While the round is paused, covered or in the background, the loop stands still and drops every touch, a lift or a
-  // cancel included. So whenever it plays again, the engine's own pause lets go of the tray and the round waits for a
-  // tap, then counts 3, 2, 1: no finger from before steers, only a new touch after the count.
+  // cancel included. So whenever it plays again, the engine's own pause lets go of the tray and the keys, and the round
+  // waits for a tap, then counts 3, 2, 1: no finger or key from before steers, only a new one after the count.
   const was = useRef(active);
   useEffect(() => {
-    if (active && !was.current) { dispatch({ type: 'pause' }); dispatch({ type: 'resume' }); }
+    if (active && !was.current) { held.current.length = 0; dispatch({ type: 'pause' }); dispatch({ type: 'resume' }); }
     was.current = active;
   }, [active, dispatch]);
   // Any change of size mid-round (an iPad turned) holds the round the same way. A phone stays upright, so it never does.
@@ -83,16 +87,24 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
     if (size.current.width === width && size.current.height === height) return;
     size.current = { width, height };
     const now = state.current;
-    if (now.phase === 'play' && now.tick > 0) { dispatch({ type: 'pause' }); dispatch({ type: 'resume' }); }
+    if (now.phase === 'play' && now.tick > 0) { held.current.length = 0; dispatch({ type: 'pause' }); dispatch({ type: 'resume' }); }
   }, [width, height, dispatch, state]);
-  // The web's keys, only while the round plays: arrows (and A and D) steer, Space and Enter tap, Escape pauses.
+  // The web's keys, only while the round plays: arrows (and A and D) steer, Space and Enter tap, Escape pauses. A held
+  // key's repeats change nothing. When the window loses focus or the page is hidden, no key-up will come, so every key
+  // lets go then.
   const pauseRef = useRef(onPause);
   useEffect(() => { pauseRef.current = onPause; }, [onPause]);
   useEffect(() => {
     if (Platform.OS !== 'web' || !active || typeof window === 'undefined') return;
-    const held: ('left' | 'right')[] = [];
+    const keys = held.current;
     let escape = false;
-    const steer = () => dispatch({ type: 'keys', dir: heldDirection(held) });
+    const steer = () => dispatch({ type: 'keys', dir: heldDirection(keys) });
+    // Held by Pause, nothing steers: any key pressed now waits for its next press after the count.
+    const playing = () => {
+      if (state.current.hold === 'none') return true;
+      keys.length = 0;
+      return false;
+    };
     const down = (e: KeyboardEvent) => {
       const action = orderKeyAction(e);
       if (!action) return;
@@ -100,19 +112,34 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
       if (action === 'pause') { escape = true; return; }
       if (e.repeat) return;
       if (action === 'tap') { dispatch({ type: 'tap' }); return; }
-      if (!held.includes(action)) { held.push(action); steer(); }
+      if (playing() && !keys.includes(action)) { keys.push(action); steer(); }
     };
     const up = (e: KeyboardEvent) => {
       const action = orderKeyAction({ key: e.key, code: e.code });
       if (action === 'pause') { if (escape && orderKeyAction(e)) { e.preventDefault(); pauseRef.current?.(); } escape = false; return; }
       if (action !== 'left' && action !== 'right') return;
-      const i = held.indexOf(action);
-      if (i >= 0) { held.splice(i, 1); steer(); }
+      const i = keys.indexOf(action);
+      if (i >= 0) { keys.splice(i, 1); if (playing()) steer(); }
     };
+    const release = () => {
+      escape = false;
+      keys.length = 0;
+      dispatch({ type: 'keys', dir: 0 });
+      dispatch({ type: 'cancel' });
+    };
+    const hidden = () => { if (typeof document !== 'undefined' && document.hidden) release(); };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
-  }, [active, dispatch]);
+    window.addEventListener('blur', release);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', release);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', hidden);
+      keys.length = 0;
+    };
+  }, [active, dispatch, state]);
   useEffect(() => {
     const result = orderResult(s);
     if (result) onEnd?.({ result, helped: result.helped });
@@ -136,7 +163,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   // The system took the touch: the steering finger lets go.
   const lift = () => { dispatch({ type: 'cancel' }); };
 
-  const cam = cameraBottom(s.camera, s.height, s.tick), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
+  const cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), px = (x: number) => frame.middle + x * frame.h, py = (y: number) => frame.line - (y - cam) * frame.h;
   const fruit = FRUIT_SIZE * frame.h, need = s.card.need, trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s);
   // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit bounces as it settles.
   const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = settleBounce(s.bend, s.tick);
