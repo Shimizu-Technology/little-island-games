@@ -1,19 +1,18 @@
 /**
  * p2.08 (issue #192): Fruit Bat Flight's 3D sounds. Each cue has its own sound, a trail climbs the
  * scale fruit by fruit, Tavi's cheer and the rings are mapped ahead of their tickets, vibration follows
- * the spec, everything follows the sound setting, and the clips load only while a world plays the 3D
- * flight (FLIGHT_3D): switched off, the arcade loads and plays exactly today's Fruit Bat sounds. The
- * clips ship with the receipt hashes the public export checks.
+ * the spec, and everything follows the sound setting. The arcade loads every clip for each Fruit Bat round,
+ * as the 3D flight is the only one (p1.13, issue #197). The clips ship with the receipt hashes the public export
+ * checks.
  */
 import React from 'react';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
 import type { FlightCue } from '../src/arcade/games/fruit-bat-flight/flight/engine';
 import { useArcadeAudio } from '../src/arcade/audio';
-import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { flightTone, flightTones, TRAIL_STEPS, type FlightLaterCue } from '../src/arcade/games/fruit-bat-flight/play/sounds';
 
 await vi.hoisted(async () => {
@@ -38,13 +37,9 @@ vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
 vi.mock('expo-haptics', () => ({ impactAsync: mock.impact, notificationAsync: mock.notification, selectionAsync: mock.selection, ImpactFeedbackStyle: { Light: 'light', Soft: 'soft', Medium: 'medium', Heavy: 'heavy' }, NotificationFeedbackType: { Success: 'success', Warning: 'warning' } }));
 
-/** The switch a test turns on, emptied before each test (the app ships World 1 and Endless on; spec: "The off switch"). */
-const worlds = FLIGHT_3D as Set<string>;
 let tree: ReactTestRenderer | undefined, audio: ReturnType<typeof useArcadeAudio>;
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); worlds.clear(); });
-afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; worlds.clear(); vi.unstubAllGlobals(); });
-const shipped = [...worlds];
-afterAll(() => { for (const mode of shipped) worlds.add(mode); });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; vi.clearAllMocks(); });
+afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
 
 const on: Settings = { sound: true, help: true };
 function Host({ settings }: { settings: Settings }) {
@@ -63,9 +58,11 @@ const felt = () => mock.impact.mock.calls.length + mock.notification.mock.calls.
 const sound = (cue: FlightCue | FlightLaterCue, inLine = 1) => { const t = flightTone(cue, inLine); if (t) audio.tone(t.tone, t.haptic); };
 const ALL_CUES: readonly (FlightCue | FlightLaterCue)[] = ['ready', 'lift', 'cloud', 'leaves', 'trail', 'line', 'golden', 'pass', 'brush', 'bump', 'gust', 'land', 'clear', 'over', 'finish', 'cheer', 'ring-right', 'ring-wrong'];
 const NEW_KEYS = flightTones().map(t => t.tone).filter(t => t.startsWith('flight3d-'));
-/** Today's Fruit Bat sounds and the arcade's shared tones, as the 2D flight loads them (before p2.08). */
-const TODAY = ['audio/tap.wav', 'arcade/coral.wav', 'arcade/clear.wav', 'arcade/sticker.wav', ...[0, 1, 2, 3, 4].map(i => `arcade/shell-${i}.wav`),
-  'arcade/kit/flap.wav', 'arcade/fruit-bat/fruit.wav', 'arcade/fruit-bat/clear.wav', 'arcade/kit/bonk.wav', ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => `arcade/kit/combo-${i}.wav`)];
+/** The arcade's shared tones and Fruit Bat's cleared chime, loaded beside the 3D clips. */
+const SHARED = ['audio/tap.wav', 'arcade/coral.wav', 'arcade/clear.wav', 'arcade/sticker.wav', ...[0, 1, 2, 3, 4].map(i => `arcade/shell-${i}.wav`),
+  'arcade/fruit-bat/clear.wav', ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => `arcade/kit/combo-${i}.wav`)];
+/** The 2D flight's own sounds, loaded until their clips go. */
+const OLD = ['arcade/kit/flap.wav', 'arcade/fruit-bat/fruit.wav', 'arcade/kit/bonk.wav'];
 
 describe('what each cue plays', () => {
   it('gives lift, golden fruit, trail fruit, the cloud, the leaves, the gust, the tree bump, the landing, Tavi\'s cheer and each ring a sound of its own', () => {
@@ -106,32 +103,18 @@ describe('what each cue plays', () => {
   });
 });
 
-describe('the off switch', () => {
-  it('loads exactly today\'s Fruit Bat sounds while FLIGHT_3D is empty, and plays none of the new ones', async () => {
-    await show();
-    expect(mock.players.map(file).filter(f => NEW.test(f))).toEqual([]);
-    expect([...new Set(mock.players.map(file))].sort()).toEqual([...TODAY].sort());
-    for (const key of NEW_KEYS) audio.tone(key);
-    expect(mock.players.every(p => p.play.mock.calls.length === 0)).toBe(true);
-    // Today's own still play, with today's feel.
-    audio.tone('flight-flap');
-    expect(played('flap')).toBe(1);
-  });
-
-  it('adds every new clip once a world plays the 3D flight, keeping today\'s alongside: four voices for the lift, one for each other', async () => {
-    worlds.add('w1');
-    worlds.add('endless');
+describe('what the arcade loads', () => {
+  it('loads every 3D clip beside the shared tones: four voices for the lift, one for each other', async () => {
     await show();
     const files = mock.players.map(file);
     expect([...new Set(files.filter(f => NEW.test(f)))].sort()).toEqual(NEW_KEYS.map(k => `arcade/kit/${k}.wav`).sort());
-    for (const f of TODAY) expect(files, f).toContain(f);
+    expect([...new Set(files)].sort()).toEqual([...SHARED, ...OLD, ...NEW_KEYS.map(k => `arcade/kit/${k}.wav`)].sort());
     for (const key of NEW_KEYS) expect(files.filter(f => f === `arcade/kit/${key}.wav`), key).toHaveLength(key === 'flight3d-lift' ? 4 : 1);
   });
 });
 
 describe('in the arcade player', () => {
   it('plays each cue\'s own clip, and two cues on one frame both play', async () => {
-    worlds.add('w1');
     await show();
     // A trail's last fruit and a gust's streaks on one frame: both heard.
     sound('trail', 3);
@@ -145,7 +128,6 @@ describe('in the arcade player', () => {
   });
 
   it('is silent and still with the sound setting or the effects setting off', async () => {
-    worlds.add('w1');
     for (const settings of [{ ...on, sound: false }, { ...on, effects: false }]) {
       await show(settings);
       for (const cue of ALL_CUES) sound(cue);
@@ -155,7 +137,6 @@ describe('in the arcade player', () => {
   });
 
   it('is felt only where the spec says: a soft lift, a crisp golden fruit, a firm tree bump and a warm right ring', async () => {
-    worlds.add('w1');
     await show();
     const feelOf = (cue: FlightCue | FlightLaterCue) => {
       vi.clearAllMocks();

@@ -8,9 +8,8 @@
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stallingScreen } from './helpers/shown-screen';
-import { restoreFlightSwitch } from './helpers/flight-switch';
 import type { FlightView } from '../src/arcade/games/fruit-bat-flight/flight/engine';
 import type { FlightSurfaceProps } from '../src/arcade/games/fruit-bat-flight/play/touchSurface';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
@@ -77,11 +76,6 @@ const { FlightPauseMeter } = await import('../src/arcade/games/fruit-bat-flight/
 const { flightTally, resetFlightTally } = await import('../src/arcade/games/fruit-bat-flight/play/meter');
 const { flightLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/levels');
 const { flightLevel: oldLevel } = await import('../src/arcade/games/scrolling/content');
-const choose = await import('../src/arcade/games/fruit-bat-flight/play/choose');
-// The app ships World 1 and Endless on (p1.17). This file's tests switch worlds on themselves, so the switch is emptied
-// as it loads (tests/helpers/flight-switch.ts) and its shipped modes are put back at the end.
-vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
-afterAll(restoreFlightSwitch);
 
 const FRAME = 1 / 60;
 const W11 = flightLevel('w1-1')!;
@@ -95,7 +89,6 @@ beforeEach(() => {
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
-  (choose.FLIGHT_3D as Set<string>).clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -638,8 +631,7 @@ describe('the board', () => {
 });
 
 describe('the frame meter on the Pause sheet (test builds)', () => {
-  it('counts only frames drawn while the world moves, and shows only for a level the switch plays', async () => {
-    (choose.FLIGHT_3D as Set<string>).add('w1');
+  it('counts only frames drawn while the world moves, and shows for every level and Endless', async () => {
     await mount();
     await frames(0.5);
     expect(flightTally().frames).toBe(0);
@@ -652,8 +644,9 @@ describe('the frame meter on the Pause sheet (test builds)', () => {
     expect(flightTally().frames).toBe(counted);
     const meter = FlightPauseMeter({ level: W11 }) as unknown as { props: { testID: string } };
     expect(meter.props.testID).toBe('flight-frame-meter');
-    expect(FlightPauseMeter({ level: oldLevel('w2-1') })).toBeNull();
-    expect(FlightPauseMeter({ level: 'endless' })).toBeNull();
+    for (const level of [flightLevel('w2-1')!, flightLevel('w6-8')!, 'endless' as const]) {
+      expect((FlightPauseMeter({ level }) as unknown as { props: { testID: string } }).props.testID).toBe('flight-frame-meter');
+    }
     runtime.meter = false;
     expect(FlightPauseMeter({ level: W11 })).toBeNull();
   });
@@ -672,7 +665,8 @@ describe('the frame meter on the Pause sheet (test builds)', () => {
     expect(flightTally().frames).toBe(before + 10);
   });
 
-  it('shows nothing with the switch empty', () => {
+  it('shows nothing outside test builds, for any level', () => {
+    runtime.meter = false;
     for (const level of [oldLevel('w1-1'), oldLevel('w3-2'), oldLevel('learn-1'), 'endless' as const]) expect(FlightPauseMeter({ level })).toBeNull();
   });
 });

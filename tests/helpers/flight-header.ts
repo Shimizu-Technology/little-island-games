@@ -19,7 +19,6 @@ import { arcadeGames, flightWorlds } from '../../src/arcade/registry';
 import { arcadeDares } from '../../src/arcade/dares';
 import { flightLevels } from '../../src/arcade/games/fruit-bat-flight/flight/levels';
 import { canopyLevels } from '../../src/arcade/games/fruit-bat-flight/flight/canopy';
-import { FLIGHT_DARE_WORDS } from '../../src/arcade/games/fruit-bat-flight/play/words';
 import { headerLines, PHONE_SHORT_SIDE, ROUND_HEADER_CHROME, ROUND_HEADER_MAX, roundHeaderText } from '../../src/arcade/roundHeaderFit';
 import { flightRoundHeaderMode } from '../../src/arcade/games/fruit-bat-flight/play/header';
 
@@ -53,14 +52,12 @@ export const levelLine = (l: { world: string; index: number }) => `${worldName(l
 export type RoundOf = { id: string; world: string; index: number } | 'endless';
 /**
  * The round lines a round can show, as ArcadeScreen writes them: Free play for Endless; a level's own line and, on a
- * level with one of Fruit Bat's dares, that line with the dare, in today's words and in the new flight's.
+ * level with one of Fruit Bat's dares, that line with the dare.
  */
 export function roundLines(round: RoundOf): string[] {
   if (round === 'endless') return ['Free play'];
   const lines = [levelLine(round)];
-  for (const dare of arcadeDares.filter((d) => d.game === 'fruit-bat-flight' && d.level === round.id))
-    // The new flight's words where it has its own; a dare without them keeps today's title alone.
-    for (const title of new Set([dare.title, (FLIGHT_DARE_WORDS as Partial<Record<string, readonly [string, string]>>)[dare.level]?.[0] ?? dare.title])) lines.push(`${levelLine(round)}\u00a0· Dare: ${title}`);
+  for (const dare of arcadeDares.filter((d) => d.game === 'fruit-bat-flight' && d.level === round.id)) lines.push(`${levelLine(round)}\u00a0· Dare: ${dare.title}`);
   return lines;
 }
 /** Every round line the flying worlds can show: each level's, with its dares, and Free play. */

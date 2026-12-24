@@ -1,8 +1,9 @@
 /**
- * Step 2 of the off switch (the gate build) and a save that sits in the middle of the 2D game's Worlds 2 to 6 and
- * Number Canopy (the program lead's point on the step 2 PR). When every mode goes 3D, a child whose save was made by
- * the 2D game keeps every star, unlocked world and outfit, Endless best, sticker, waiting sticker chest and dare mark,
- * and the map's Continue level is the same level it was. Opening the save writes nothing; only a new flight adds.
+ * A save that sits in the middle of the 2D game's Worlds 2 to 6 and Number Canopy (the program lead's point on the
+ * step 2 PR). With the 2D game gone (p1.13), a child whose save was made by it keeps every star, unlocked world and
+ * outfit, Endless best, sticker, waiting sticker chest and dare mark, and the map's Continue level and open levels are
+ * the ones read before the 2D game went (tests/fixtures/flight-saves/read-before-p1.13.json). Opening the save writes
+ * nothing; only a new flight adds.
  *
  * The save, `mid-worlds-4.0.0-21.json`, is the frozen 4.0.0 (21) save (tests/fixtures/flight-saves/README.md) with
  * more 2D-era rounds finished by 4.0.0 (21)'s own finish rule (tests/fixtures/crossing-saves/previous-rules.mjs), and
@@ -61,6 +62,8 @@ const FROZEN = fixture('test-4.0.0-21.json'), MID = fixture('mid-worlds-4.0.0-21
 const LEARNERS = ['nova', 'pip', 'wren', 'family'] as const;
 const FIFTEEN = 4048, TWENTY_EIGHT = 4049;
 const EVERY = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
+/** What the app read from this save before the 2D game went, written once (tests/flight-retired-2d-saves.test.ts). */
+const READ_BEFORE = (JSON.parse(readFileSync('tests/fixtures/flight-saves/read-before-p1.13.json', 'utf8')) as Record<string, { flight: Record<string, { continue: string | null; open: string[]; dares: number[] }> }>)['mid-worlds-4.0.0-21.json'].flight;
 
 /** The 2D-era rounds the mid-world save adds to the frozen one, each finished by 4.0.0 (21)'s own rule. */
 const PLAN: [id: string, levels: LevelId[], stars: 1 | 2 | 3][] = [
@@ -71,22 +74,18 @@ const PLAN: [id: string, levels: LevelId[], stars: 1 | 2 | 3][] = [
   ['wren', ['learn-1', 'learn-2', 'learn-3', 'learn-4'], 3],
 ];
 
-/** The app's modules, loaded fresh: with the real switch as it ships (step 2), or with both switches emptied (the 2D game). */
-async function loadIn(state: 'as it ships' | 'empty') {
+/** The app's modules, loaded fresh, with the ride as play/switch.ts ships it. */
+async function loadIn() {
   vi.resetModules();
   const sw = await import('../src/arcade/games/fruit-bat-flight/play/switch');
-  if (state === 'as it ships') {
-    expect([...sw.FLIGHT_3D]).toEqual(EVERY);
-    expect([...sw.RIDE_LOOK]).toEqual(EVERY);
-    expect(sw.flightWholeGame()).toBe(true);
-  } else for (const set of [sw.FLIGHT_3D, sw.RIDE_LOOK] as Set<string>[]) set.clear();
+  expect([...sw.RIDE_LOOK]).toEqual(EVERY);
   const React = await import('react');
   const renderer = await import('react-test-renderer');
   return {
-    sw,
     React,
     renderer,
-    choose: await import('../src/arcade/games/fruit-bat-flight/play/choose'),
+    flying: await import('../src/arcade/games/fruit-bat-flight/flight/levels'),
+    canopy: await import('../src/arcade/games/fruit-bat-flight/flight/canopy'),
     store: await import('../src/state/Store'),
     progress: await import('../src/arcade/progress'),
     presentation: await import('../src/arcade/presentation'),
@@ -158,35 +157,26 @@ describe('a save from the middle of the 2D game\'s Worlds 2 to 6 and Number Cano
     expect(['nova', 'pip', 'wren'].map(id => people[id].chest?.level)).toEqual(['w3-1', 'learn-1', 'learn-1']);
   });
 
-  it('opens at step 2 (the real switch, every mode in the new game) with everything the 2D game shows, the same Continue level, and nothing written', async () => {
-    const shown: Record<string, Record<string, ReturnType<typeof seen>>> = {};
-    for (const state of ['empty', 'as it ships'] as const) {
-      const app = await loadIn(state);
-      Object.assign(db, { preserved: [], writes: 0 });
-      const save = await open(app, MID);
-      // Loading wrote nothing and kept nothing aside; what the app holds would save back as the very same bytes.
-      expect(db, state).toEqual({ raw: MID, preserved: [], writes: 0 });
-      expect(app.profiles.encodeSave(save), state).toBe(MID);
-      shown[state] = Object.fromEntries(LEARNERS.map(id => [id, seen(app, save, id)]));
-      if (state === 'as it ships') {
-        // Every saved level and every Continue level is a level of the new game, by the same id.
-        const play = app.plays['fruit-bat-flight'];
-        for (const id of LEARNERS) {
-          for (const level of [...Object.keys(shown[state][id].stars), shown[state][id].continue!] as LevelId[]) {
-            const l = play.level(level);
-            expect(l.id, `${id} ${level}`).toBe(level);
-            expect(app.choose.playsFlight3D(l), `${id} ${level}`).toBe(true);
-            expect(l.world === 'learn' ? app.choose.canopy3DLevel(l) : app.choose.flight3DLevel(l), `${id} ${level}`).not.toBeNull();
-          }
-        }
+  it('opens with everything the 2D game showed, the same Continue level, and nothing written', async () => {
+    const app = await loadIn();
+    const save = await open(app, MID);
+    // Loading wrote nothing and kept nothing aside; what the app holds would save back as the very same bytes.
+    expect(db).toEqual({ raw: MID, preserved: [], writes: 0 });
+    expect(app.profiles.encodeSave(save)).toBe(MID);
+    const shown = Object.fromEntries(LEARNERS.map(id => [id, seen(app, save, id)]));
+    // Every saved level and every Continue level is a level of the 3D game, by the same id.
+    const play = app.plays['fruit-bat-flight'];
+    for (const id of LEARNERS) {
+      for (const level of [...Object.keys(shown[id].stars), shown[id].continue!] as LevelId[]) {
+        expect(play.level(level).id, `${id} ${level}`).toBe(level);
+        expect(level.startsWith('learn-') ? app.canopy.canopyLevel(level) : app.flying.flightLevel(level), `${id} ${level}`).toBeDefined();
       }
-      await unmount!();
-      unmount = undefined;
+      // The map's Continue level, its open levels and the dare marks are the ones read before the 2D game went.
+      expect({ continue: shown[id].continue, open: shown[id].open, dares: shown[id].dares }, id).toEqual({ continue: READ_BEFORE[id].continue, open: READ_BEFORE[id].open, dares: READ_BEFORE[id].dares });
     }
-    expect(shown['as it ships']).toEqual(shown.empty);
     // The Continue levels: World 6's next for Nova (her World 4 and 5 are done), World 2's for Pip, World 1's for Wren.
-    expect(LEARNERS.map(id => shown['as it ships'][id].continue)).toEqual(['w6-4', 'w2-4', 'w1-2', 'w1-5']);
-    const nova = shown['as it ships'].nova, pip = shown['as it ships'].pip, wren = shown['as it ships'].wren;
+    expect(LEARNERS.map(id => shown[id].continue)).toEqual(['w6-4', 'w2-4', 'w1-2', 'w1-5']);
+    const nova = shown.nova, pip = shown.pip, wren = shown.wren;
     expect(nova).toMatchObject({ total: 84 + 12 * 3 + 3 * 2 + 3 * 3, best: 37, outfit: 'explorer', outfits: ['island', 'sunhat', 'explorer', 'starlight'], dares: [FIFTEEN, TWENTY_EIGHT] });
     expect(nova.stickers).toHaveLength(16);
     expect(nova.chest).toMatchObject({ game: 'fruit-bat-flight', level: 'w3-1', round: 'flight-17' });
@@ -194,8 +184,8 @@ describe('a save from the middle of the 2D game\'s Worlds 2 to 6 and Number Cano
     expect(wren).toMatchObject({ outfit: 'island', outfits: ['island', 'sunhat'], chest: { level: 'learn-1' } });
   });
 
-  it('changes only when the child plays on at step 2: Continue levels in World 6 and Number Canopy add their stars and no field', async () => {
-    const app = await loadIn('as it ships');
+  it('changes only when the child plays on: Continue levels in World 6 and Number Canopy add their stars and no field', async () => {
+    const app = await loadIn();
     const before = await open(app, MID);
     await unmount!();
     unmount = undefined;
@@ -205,9 +195,9 @@ describe('a save from the middle of the 2D game\'s Worlds 2 to 6 and Number Cano
       expect(next.arcade, round).not.toBe(save.arcade);
       return next;
     };
-    let save = finish(before, 'nova', 'w6-4', 2, 'step-2-a');
-    save = finish(save, 'nova', 'learn-4', 3, 'step-2-b');
-    save = finish(save, 'wren', 'learn-5', 1, 'step-2-c');
+    let save = finish(before, 'nova', 'w6-4', 2, 'play-on-a');
+    save = finish(save, 'nova', 'learn-4', 3, 'play-on-b');
+    save = finish(save, 'wren', 'learn-5', 1, 'play-on-c');
     const encoded = app.profiles.encodeSave(app.profiles.projectProfile(save, app.learners.selectLearner(save.learning!, 'nova'))), after = app.validation.parseSave(encoded);
     const was = (id: string) => seen(app, before, id), now = (id: string) => seen(app, after, id);
     expect(now('nova').stars).toEqual({ ...was('nova').stars, 'w6-4': 2, 'learn-4': 3 });

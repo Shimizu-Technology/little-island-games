@@ -1,11 +1,9 @@
 /**
  * The shared screen around Fruit Bat's 3D flight (p1.04), with the real play table: the screen knows no game,
- * and Fruit Bat opts in through its own entry (plays.tsx). A switched-on level draws edge to edge (`edgeToEdge`)
+ * and Fruit Bat opts in through its own entry (plays.tsx). Every level and Endless draws edge to edge (`edgeToEdge`)
  * behind the see-through header in portrait and behind only Back and Pause in landscape (`headerMode`), with
- * its own Helper text (`helperDetail`) and finish title (`clearedTitle`). With the switch empty, the screen
- * shows Fruit Bat exactly as on program/4.0, and Lagoon Run keeps its own edge-to-edge screen. The app ships
- * World 1 and Endless on (p1.17), so this file empties the switch as it loads (tests/helpers/flight-switch.ts)
- * and each test switches on what it names; tests/flight-checkpoint.test.tsx loads the app as it ships.
+ * its own Helper text (`helperDetail`) and finish title (`clearedTitle`). Lagoon Run keeps its own edge-to-edge
+ * screen.
  *
  * p1.16 (#427): upright on a phone where the see-through header would leave the HUD no room, the round has only
  * Back and Pause too (play/header.ts). The card before the round names the level and the dare; the header swaps
@@ -14,7 +12,7 @@
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreProvider } from '../src/state/Store';
 import { ARCADE_CONTROLS_BAR, ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
@@ -22,9 +20,7 @@ import { arcadeDares } from '../src/arcade/dares';
 import { flightRoundHeaderMode, USUAL_HEADER } from '../src/arcade/games/fruit-bat-flight/play/header';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
-import { FLIGHT_3D } from '../src/arcade/games/fruit-bat-flight/play/choose';
-import type { ArcadeGame, WorldId } from '../src/arcade/types';
-import { restoreFlightSwitch } from './helpers/flight-switch';
+import type { ArcadeGame } from '../src/arcade/types';
 
 const screen = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 2, insets: { top: 0, bottom: 0, left: 0, right: 0 } }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
@@ -48,8 +44,6 @@ vi.mock('../src/badges/ResultCard', () => ({ BadgeResultCard: () => null }));
 vi.mock('../src/islander/Companion', () => ({ Companion: () => null }));
 vi.mock('../src/personalization/LearnerChip', () => ({ LearnerChip: () => null }));
 vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ ShellMedal: () => null }));
-vi.mock('../src/arcade/games/fruit-bat-flight/play/switch', async importOriginal => (await import('./helpers/flight-switch')).emptyFlightSwitch(await importOriginal()));
-afterAll(restoreFlightSwitch);
 vi.mock('../src/arcade/FamilySetup', () => ({ FamilySetup: () => null }));
 vi.mock('../src/arcade/PlayScene', () => ({ PlayScene: () => null }));
 vi.mock('../src/arcade/PlayTeaching', () => ({ PlayTeaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
@@ -99,7 +93,6 @@ vi.mock('../src/arcade/plays', async importOriginal => {
 
 const flight = arcadeGames.find(g => g.id === 'fruit-bat-flight')! as ArcadeGame;
 const lagoon = arcadeGames.find(g => g.id === 'lagoon-run')! as ArcadeGame;
-const served = FLIGHT_3D as Set<WorldId | 'endless'>;
 const flat = (style: unknown): Record<string, unknown> => Object.assign({}, ...[style].flat(9).filter(Boolean) as object[]);
 const press = (root: TestRenderer.ReactTestRenderer, label: string) => root.root.findAllByType('button').find(n => n.children.includes(label))!.props.onClick();
 
@@ -111,7 +104,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
-  root = undefined; served.clear(); vi.unstubAllGlobals();
+  root = undefined; vi.unstubAllGlobals();
 });
 
 type Size = { width: number; height: number; insets: typeof screen.insets };
@@ -156,13 +149,10 @@ const phone = { width: 390, height: 844, insets: { top: 59, bottom: 34, left: 0,
 const phoneSide = { width: 844, height: 390, insets: { top: 0, bottom: 21, left: 59, right: 59 } };
 // An iPad on its side keeps a top safe area, so the bar's own top padding shows.
 const padSide = { width: 1180, height: 820, insets: { top: 24, bottom: 20, left: 0, right: 0 } };
-const TODAY_HELPER = 'Slower play. Five hearts. Same stars.';
-const TODAY_ENDLESS_HELPER = 'Slower flight. One heart in free play. No level stars.';
 
-describe('a level the switch plays', () => {
+describe('a Fruit Bat level', () => {
   for (const [label, size] of [['phone on its side', phoneSide], ['iPad on its side', padSide]] as const) {
     it(`in landscape shows only Back and Pause, 48 pt below the top safe area, over a full-bleed board (${label})`, async () => {
-      served.add('w1');
       const s = await play(flight, 'w1-1', size);
       const bar = flat(s.header().props.style);
       expect(bar).toMatchObject({ position: 'absolute', top: 0, paddingTop: size.insets.top, height: size.insets.top + ARCADE_CONTROLS_BAR, paddingLeft: 14 + size.insets.left, paddingRight: 14 + size.insets.right });
@@ -174,7 +164,6 @@ describe('a level the switch plays', () => {
   }
 
   it('in portrait draws under the see-through header, edge to edge, and gives the board the header\'s measured height', async () => {
-    served.add('w1');
     const s = await play(flight, 'w1-1', phone, { fontScale: 1 });
     expect(flat(s.header().props.style)).toMatchObject({ position: 'absolute', paddingTop: 8 + 59 });
     expect(flat(s.under().props.style)).toMatchObject({ marginTop: -59, marginBottom: -34 });
@@ -184,7 +173,6 @@ describe('a level the switch plays', () => {
   });
 
   it('shows its own Helper text on the card and the Pause sheet, and its own finish title', async () => {
-    served.add('w1');
     const s = await play(flight, 'w1-1', phone);
     const own = 'Wider openings, a gentler fall and a slower flight. Five hearts. Same stars.';
     expect(s.cardHelper).toBe(own);
@@ -192,34 +180,14 @@ describe('a level the switch plays', () => {
     expect(await s.clearedTitle()).toBe('What a glide!');
   });
 
-  it('leaves a world still off in the same build exactly as today', async () => {
-    served.add('w1'); served.add('endless');
-    const s = await play(flight, 'w2-1', phoneSide);
-    expect(flat(s.header().props.style).position).toBeUndefined();
-    expect(flat(s.under().props.style).marginLeft).toBeUndefined();
-    expect(s.board().props.overlayInsets).toBeUndefined();
-    expect(s.cardHelper).toBe(TODAY_HELPER);
-    expect(await s.clearedTitle()).toBe('Golden wings!');
-  });
-});
-
-describe('with the switch empty', () => {
-  for (const stage of ['w1-1', 'endless'] as const) for (const [label, size] of [['portrait', phone], ['landscape', phoneSide]] as const) {
-    it(`${stage}, ${label}: the header above today's board, inside the safe areas, with today's Helper text and finish title`, async () => {
-      const s = await play(flight, stage, size);
-      const header = s.header();
-      expect(header.props.onLayout).toBeUndefined();
-      expect(flat(header.props.style).position).toBeUndefined();
-      expect(flat(header.props.style).paddingTop).toBeUndefined();
-      expect(header.findAll(n => String(n.type) === 'Heading').map(h => h.props.maxFontSizeMultiplier)).toEqual([(await import('../src/arcade/roundHeaderFit')).roundHeaderText({ width: size.width, height: size.height, fontScale: 2, name: flight.name, line: header.findAll(n => String(n.type) === 'Copy')[0].props.children, cap: 2, headerWidth: size.width - size.insets.left - size.insets.right }).name]);
-      const under = flat(s.under().props.style);
-      for (const side of ['marginTop', 'marginBottom', 'marginLeft', 'marginRight']) expect(under[side], side).toBeUndefined();
-      expect(s.board().props.overlayTop).toBe(0);
-      expect(s.board().props.overlayInsets).toBeUndefined();
-      const helper = stage === 'endless' ? TODAY_ENDLESS_HELPER : TODAY_HELPER;
-      expect(s.cardHelper).toBe(helper);
-      expect(await s.pauseHelper()).toBe(helper);
-      expect(await s.clearedTitle()).toBe('Golden wings!');
+  for (const stage of ['w2-1', 'endless'] as const) {
+    it(`${stage}: the same as World 1, only Back and Pause on its side, with its own Helper text and finish title`, async () => {
+      const s = await play(flight, stage, phoneSide);
+      expect(flat(s.header().props.style).position).toBe('absolute');
+      expect(flat(s.under().props.style).marginLeft).toBe(-phoneSide.insets.left);
+      expect(s.board().props.overlayInsets).toEqual(phoneSide.insets);
+      expect(s.cardHelper).not.toMatch(/one heart|Slower play/i);
+      expect(await s.clearedTitle()).toBe('What a glide!');
     });
   }
 });
@@ -239,7 +207,6 @@ describe('upright on a phone where the see-through header leaves the HUD no room
   const words = (n: ReactTestInstance) => n.findAll(x => ['Copy', 'Heading', 'Text'].includes(String(x.type))).flatMap(x => x.children.filter(c => typeof c === 'string')) as string[];
 
   it('shows only Back and Pause, 48 pt below the top safe area, at the largest text on the smallest phone', async () => {
-    served.add('w1');
     const s = await play(flight, 'w1-1', small, { fontScale: 3.1 });
     expect(flat(s.header().props.style)).toMatchObject({ position: 'absolute', top: 0, paddingTop: 20, height: 20 + ARCADE_CONTROLS_BAR });
     expect(s.board().props.overlayTop).toBe(20 + ARCADE_CONTROLS_BAR);
@@ -249,7 +216,6 @@ describe('upright on a phone where the see-through header leaves the HUD no room
   });
 
   it('names the level and the chosen dare on the card before the round, at the largest text on the smallest phone; in the round they leave the screen', async () => {
-    served.add('w1');
     const dare = arcadeDares.find(d => d.game === 'fruit-bat-flight' && d.level === 'w1-6')!;
     let card: string[] = [];
     const s = await play(flight, 'w1-6', small, {
@@ -271,7 +237,6 @@ describe('upright on a phone where the see-through header leaves the HUD no room
   });
 
   it('swaps the header mid-round when the text size or the window changes, and the board plays on: never remounted', async () => {
-    served.add('w1');
     const s = await play(flight, 'w1-1', phone, { fontScale: 1 });
     const usual = () => flat(s.header().props.style).paddingTop === 8 + 59 && s.header().props.onLayout !== undefined;
     expect(usual()).toBe(true);
@@ -296,7 +261,6 @@ describe('upright on a phone where the see-through header leaves the HUD no room
   });
 
   it('swaps the header mid-round when the top safe area arrives late or moves, and the board plays on: never remounted', async () => {
-    served.add('w1');
     // A home-button phone at a text size where its 20 pt status bar decides: with no top yet the usual header fits, with it there is no room.
     const se = { width: 375, height: 667 }, fontScale = 1.4, mode = (top: number) => flightRoundHeaderMode({ ...se, fontScale, topInset: top });
     expect([mode(0), mode(20)]).toEqual(['overlay', 'controls']);
@@ -316,7 +280,6 @@ describe('upright on a phone where the see-through header leaves the HUD no room
   });
 
   it("draws the usual header with the sizes Fruit Bat's choice counts (play/header.ts USUAL_HEADER)", async () => {
-    served.add('w1');
     const s = await play(flight, 'w1-1', phone, { fontScale: 1 });
     const header = s.header(), style = flat(header.props.style);
     expect(style).toMatchObject({ paddingVertical: USUAL_HEADER.pad, paddingTop: USUAL_HEADER.pad + phone.insets.top });
@@ -330,7 +293,6 @@ describe('upright on a phone where the see-through header leaves the HUD no room
 
   for (const [label, size, fontScale] of [['upright, the smallest phone at the largest text', { width: 320, height: 568, insets: { top: 20, bottom: 0, left: 0, right: 0 } }, 3.1], ['upright, the larger phone at the largest text', phone, 3.1], ['on its side', phoneSide, 1]] as const) {
     it(`sends VoiceOver to Pause when a sheet closes (${label})`, async () => {
-      served.add('w1');
       const s = await play(flight, 'w1-1', size, { fontScale });
       expect(s.board().props.overlayTop).toBe(size.insets.top + ARCADE_CONTROLS_BAR);
       reader.sent = [];
@@ -340,7 +302,6 @@ describe('upright on a phone where the see-through header leaves the HUD no room
   }
 
   it('sends VoiceOver to the game\'s name when a sheet closes under the usual header, as before', async () => {
-    served.add('w1');
     const s = await play(flight, 'w1-1', phone, { fontScale: 1 });
     reader.sent = [];
     await s.pauseHelper();
