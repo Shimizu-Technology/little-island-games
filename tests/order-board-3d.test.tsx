@@ -1,6 +1,6 @@
 /**
  * order p1.09 (issue #505): the board draws the 3D beach in place of the stand-in board, behind the game's own switch
- * (play/stage.ts, ORDER_3D). One touch and key script played on the stand-in and on the 3D beach gives the identical
+ * (play/switch.ts, ORDER_3D: the modes that draw it). One touch and key script played on the stand-in and on the 3D beach gives the identical
  * engine result, tick for tick, because both draw the same engine on the same loop. The beach draws every frame from the
  * round's state, is freed when the round goes, and in Little Island Dev counts its frames into the Pause sheet's frame
  * meter; a family build shows no meter.
@@ -100,8 +100,8 @@ async function script(stage: 'beach' | 'stand-in') {
 
 describe('the 3D beach on the board', () => {
   it('draws the 3D beach by default, behind the game\'s own switch, with the card over it', async () => {
-    const { ORDER_3D } = await import('../src/arcade/games/tall-order/play/stage');
-    expect(ORDER_3D).toBe(true);
+    const { ORDER_3D } = await import('../src/arcade/games/tall-order/play/switch');
+    expect([...ORDER_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless']);
     await mount(undefined);
     await run(0.5);
     expect(runtime.gl).not.toBeNull();
@@ -109,6 +109,18 @@ describe('the 3D beach on the board', () => {
     expect(root!.root.findAllByProps({ testID: 'order-card' }).length).toBe(1);
     // None of the stand-in's own drawing is there.
     for (const id of ['order-tray', 'order-sand', 'order-window']) expect(root!.root.findAllByProps({ testID: id }), id).toHaveLength(0);
+  });
+
+  it('a mode the switch leaves out keeps the stand-in board', async () => {
+    const { ORDER_3D } = await import('../src/arcade/games/tall-order/play/switch');
+    const modes = ORDER_3D as Set<string>;
+    modes.delete('endless');
+    try {
+      await mount(undefined);
+      await run(0.5);
+      expect(runtime.gl).toBeNull();
+      for (const id of ['order-tray', 'order-sand', 'order-window']) expect(root!.root.findAllByProps({ testID: id }).length, id).toBeGreaterThan(0);
+    } finally { modes.add('endless'); }
   });
 
   it('one touch and key script on the stand-in and on the 3D beach gives the identical engine result, tick for tick', async () => {

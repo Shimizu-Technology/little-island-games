@@ -1,6 +1,6 @@
 /**
  * Tall Order's board: the real engine on the arcade's shared loop, drawn as the 3D beach (Beach.tsx, `order p1.09`) or,
- * behind the game's own switch (stage.ts, `ORDER_3D`), as the plain stand-in board the rules were first built on. Both
+ * behind the game's own switch (switch.ts, `ORDER_3D`), as the plain stand-in board the rules were first built on. Both
  * draw the same round from the same state, and every touch, key and pause below works the same on both. The stand-in
  * draws the falling fruit, the tray and its bending tower with each order's ribbon, and the missed fruit in the sand,
  * under the engine's climbing camera; over either, the board draws the order card, the tap, the 3, 2, 1 count and
@@ -29,7 +29,7 @@ import { CARD, controls, fruitShown, inside, orderFraming, type Insets, type Ord
 import { heldDirection, orderKeyAction } from './keys';
 import { touchInput, type OrderField, type TouchKind } from './touch';
 import { OrderBeach } from './Beach';
-import { ORDER_3D } from './stage';
+import { ORDER_3D } from './switch';
 
 export { FRUIT_COLOURS };
 export const FRUIT_NAMES: Record<FruitKind, string> = {
@@ -66,7 +66,7 @@ export type OrderStage = 'beach' | 'stand-in';
 
 type Touch = { identifier?: number | string; locationX: number; locationY: number; pageX?: number; pageY?: number };
 
-export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, stage = ORDER_3D ? 'beach' : 'stand-in' }: OrderBoardProps) {
+export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, stage = ORDER_3D.has(level === 'endless' ? level : level.world) ? 'beach' : 'stand-in' }: OrderBoardProps) {
   const initial = useMemo(() => createOrder(level, seed, helper), [level, seed]); // eslint-disable-line react-hooks/exhaustive-deps
   const { snapshot: s, dispatch, state } = useArcadeLoop<OrderState, OrderInput>({ initial, step: orderStep, reduce: orderReduce, input: TICK, active, measureBudget: false });
   const { fontScale } = useWindowDimensions();
