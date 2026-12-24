@@ -21,7 +21,7 @@ import { FALL_SPEED, FIRST_DROP_TICKS, LANDING_RANGE, LEAST_GAP_TICKS, STEP_HEIG
 export type PlanRules = { paceTicks: number; orderLength: number; windowTicks: number | null; fall: number };
 /** A fruit in the plan's air: its drop number, its order, the plan tick it dropped on and its spawn bottom. */
 export type PlanFruit = { n: number; order: number; at: number; from: number };
-/** The card on screen in the plan: its order number, its one kind, how many it needs and how many it has. */
+/** The card on screen in the plan: its order number, its one kind, how many it needs and how many it has (`more` is empty). */
 export type PlanCard = Card;
 /** One drop the plan decides. */
 export type PlanDrop = { n: number; tick: number; order: number; kind: FruitKind; x: number };
@@ -61,7 +61,7 @@ export const landingX = (seed: number, n: number) => (seeded(seed, n, 2) * 2 - 1
 export const bottomAt = (from: number, at: number, tick: number, fall: number) => from - (fall * (tick - at)) / TICKS_PER_SECOND;
 
 export function createPlan(seed: number, orderLength: number): PlanState {
-  return { tick: 0, caught: 0, card: { index: 0, kind: orderKind(seed, 0, null), need: orderLength, got: 0 }, air: [], drops: 0, last: -1, pending: null, closed: false };
+  return { tick: 0, caught: 0, card: { index: 0, kind: orderKind(seed, 0, null), need: orderLength, got: 0, more: [] }, air: [], drops: 0, last: -1, pending: null, closed: false };
 }
 
 /** The first tick the next drop may go on: 1.5 s after the first card, then the level's pace after the drop before. */
@@ -73,7 +73,7 @@ export const earliestDrop = (drops: number, last: number, paceTicks: number) => 
  */
 export function advancePlan(plan: PlanState, rules: PlanRules, seed: number, outcomes: readonly (0 | 1)[], upto: number): PlanState {
   if (plan.pending || plan.closed || plan.tick >= upto) return plan;
-  const p: PlanState = { ...plan, card: { ...plan.card }, air: [...plan.air] };
+  const p: PlanState = { ...plan, card: { ...plan.card, more: [] }, air: [...plan.air] };
   while (!p.pending && !p.closed && p.tick < upto) {
     const t = p.tick + 1;
     // Landings first, in order of their crossing moment, each read from the round's outcomes.
@@ -94,7 +94,7 @@ export function advancePlan(plan: PlanState, rules: PlanRules, seed: number, out
       if (fruit.order !== p.card.index) continue;
       p.card.got++;
       // The next card shows on this tick, and its length is decided now, on the plan clock.
-      if (p.card.got >= p.card.need) p.card = { index: p.card.index + 1, kind: orderKind(seed, p.card.index + 1, p.card.kind), need: orderNeed(rules.orderLength, t, rules.windowTicks, rules.paceTicks, rules.fall), got: 0 };
+      if (p.card.got >= p.card.need) p.card = { index: p.card.index + 1, kind: orderKind(seed, p.card.index + 1, p.card.kind), need: orderNeed(rules.orderLength, t, rules.windowTicks, rules.paceTicks, rules.fall), got: 0, more: [] };
     }
     p.tick = t;
     // Then the drops. The window closes on the plan clock.
