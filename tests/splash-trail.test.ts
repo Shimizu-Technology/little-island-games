@@ -6,7 +6,7 @@
  * Planted faults (each fails a test here): keep 0.25 s of trace instead of 0.18 s; forget a lifted finger's trail at
  * once (TrailMemory returning nothing); draw the head 0.06 H wide; tie the trail's colour to the Islander's look.
  */
-import { BufferAttribute } from 'three';
+import { BufferAttribute, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultLook } from '../src/islander/look';
 import { splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
@@ -17,7 +17,6 @@ import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning
 import { devices, viewOf } from './helpers/splash-devices';
 import { toScreen } from './helpers/splash-3d';
 import { down, fixed, move, round, runTo, up } from './fixtures/splash';
-import { Vector3 } from 'three';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 

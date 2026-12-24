@@ -66,7 +66,7 @@ describe('the frame meter', () => {
     await act(async () => { sheet.unmount(); });
     // Through the game's own Pause extra, as the shared Pause sheet draws it.
     const Extra = play.PauseExtra!;
-    await act(async () => { sheet = TestRenderer.create(<Extra/>); });
+    await act(async () => { sheet = TestRenderer.create(<Extra level="endless"/>); });
     await act(async () => { await new Promise(r => setTimeout(r, 0)); });
     expect(sheet.root.findAll(n => n.props.testID === 'splash-frame-meter')).toHaveLength(1);
     await act(async () => { sheet.unmount(); });
