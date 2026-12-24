@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { OrderFruit } from '../src/arcade/games/tall-order/order/engine';
-import { orderLevel, type OrderLevel } from '../src/arcade/games/tall-order/order/levels';
+import { orderLevel } from '../src/arcade/games/tall-order/order/levels';
 import { planWorld1 } from '../src/arcade/games/tall-order/order/plan';
 import { HELPER_FALL_SPEED } from '../src/arcade/games/tall-order/order/tuning';
 import { play, type PlayOptions } from './helpers/order-driver';
