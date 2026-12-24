@@ -5,33 +5,37 @@
  *
  * - Time runs in fixed 240 Hz ticks with a carried remainder, so the same inputs at the same ticks give the same
  *   round however time is cut into steps. Inputs act on the engine's current tick.
- * - Fruit fly in plain arcs (arc.ts) inside the centred band, tossed from the round's seed (tosses.ts).
+ * - Fruit fly in plain arcs (arc.ts) inside the centred band, tossed one or two at a time from the round's seed at
+ *   the level's pace (tosses.ts, levels.ts). A round's tosses depend only on its seed, never on the swipes.
  * - Fingers and the rest rule live in fingers.ts; cuts are tested along each sample's segment (cut.ts). A fruit
  *   splits on the sample that reaches it, for 1 point. A missed fruit splashes back at no cost.
+ * - Fruit one finger slices in one swipe, each within 0.3 s of the one before, form a chain (chains.ts); a chain of 2
+ *   or more is a big splash, its bonus paid when it closes. Every finger, up to four, adds to the one score.
  * - A level tosses for 60 s; the round ends when the last fruit is down, always cleared, with at least 1 star.
  *   Free Play tosses until Finish.
  * - Pause lifts every finger and freezes the round; resume waits for a tap, then a 3, 2, 1 count of 1.5 s.
  *
- * splash p1.08 is the tracer: single fruit, Helper recorded but not yet changing the arcs (splash p1.10), and no
- * big-splash chains yet (splash p1.09).
+ * Helper is recorded but does not yet change the arcs (splash p1.10).
  */
 import type { ArcadeEngine, ArcadeResult, LevelId } from '../../../types';
 import { validLevelId } from '../../../types';
 import { objectAt, type SplashObject } from './arc';
 import { segmentHits, type Point } from './cut';
 import { cloneHands, emptyHands, MAX_IGNORED, MAX_TRACE, releaseAll, restTick, touchDown, touchMove, touchUp, type Hands, type Stroke } from './fingers';
-import { splashLevel, splashLevels, TRACER_TOSS_TICKS, type SplashLevel } from './levels';
-import { tossFruit } from './tosses';
+import { closeChains, joinChain, type BigSplash, type Chain } from './chains';
+import { FREE_PLAY_RECIPE, roundTosses, splashLevel, splashLevels, type SplashLevel, type TossRecipe } from './levels';
+import { freePlayToss, roundPlan } from './tosses';
 import {
-  APEX, BAND_HALF, COUNT_TICKS, CUT_MARGIN, EVENT_TICKS, FIRST_TOSS_TICKS, MAX_FINGERS, MAX_STEP_SECONDS, PULL, ROUND_TICKS, SIDEWAYS, SIZE,
-  TICK_SLACK, TICKS_PER_SECOND,
+  APEX, BAND_HALF, CHAIN_TICKS, CLUSTER_TICKS, COUNT_TICKS, CUT_MARGIN, EVENT_TICKS, FIRST_TOSS_TICKS, MAX_FINGERS, MAX_STEP_SECONDS, PULL, ROUND_TICKS, SIDEWAYS,
+  SIZE, TICK_SLACK, TICKS_PER_SECOND,
 } from './tuning';
 
 export type SplashHold = 'none' | 'paused' | 'tap' | 'count';
-/** A split or a splash-back, kept for `EVENT_TICKS` so the view can play it. */
+/** A split, a splash-back or a big splash, kept for `EVENT_TICKS` so the view can play it. */
 export type SplashEvent =
   | { kind: 'split'; tick: number; id: number; look: number; x: number; y: number; r: number; dx: number; dy: number; finger: number; swipe: number }
-  | { kind: 'splash'; tick: number; id: number; x: number };
+  | { kind: 'splash'; tick: number; id: number; x: number }
+  | BigSplash;
 
 export type SplashState = {
   v: 1;
@@ -48,18 +52,29 @@ export type SplashState = {
   tick: number;
   /** Seconds carried to the next step, under one tick. */
   carry: number;
-  /** The toss generator's state. */
+  /** Free Play's toss generator; a level's round is planned whole from its seed (tosses.ts), so this stays the seed. */
   rng: number;
   /** The tick the next toss leaves, or -1 when the round tosses no more. */
   nextToss: number;
   /** Ticks between tosses. */
   tossTicks: number;
+  /** Tosses made so far. */
+  tossed: number;
+  /** The latest toss as it was tossed, sliced fruit included: its later fruit launch from it, and the next toss keeps clear of it. */
+  toss: SplashObject[];
   nextId: number;
+  /** Fruit in the air, in launch order. */
   objects: SplashObject[];
   hands: Hands;
+  /** Each finger's open big-splash chain, in touchdown order. */
+  chains: Chain[];
+  /** The fruit sliced, plus every big splash's bonus. */
   score: number;
   sliced: number;
   missed: number;
+  /** Big-splash bonus points so far, and how many big splashes paid them. */
+  bonus: number;
+  bigSplashes: number;
   events: SplashEvent[];
 };
 
@@ -83,6 +98,8 @@ export const MAX_OBJECTS = 12;
 export const MAX_EVENTS = 64;
 const SCORE_CAP = 99_999_999;
 
+const recipeOf = (level: LevelId | 'endless'): TossRecipe => (level === 'endless' ? FREE_PLAY_RECIPE : splashLevel(level).recipe);
+
 export function createSplash(level: SplashLevel | 'endless', seed: number, helper: boolean): SplashState {
   return {
     v: 1,
@@ -97,25 +114,48 @@ export function createSplash(level: SplashLevel | 'endless', seed: number, helpe
     carry: 0,
     rng: seed >>> 0,
     nextToss: FIRST_TOSS_TICKS,
-    tossTicks: level === 'endless' ? TRACER_TOSS_TICKS : level.tossTicks,
+    tossTicks: level === 'endless' ? FREE_PLAY_RECIPE.tossTicks : level.recipe.tossTicks,
+    tossed: 0,
+    toss: [],
     nextId: 0,
     objects: [],
     hands: emptyHands(),
+    chains: [],
     score: 0,
     sliced: 0,
     missed: 0,
+    bonus: 0,
+    bigSplashes: 0,
     events: [],
   };
 }
 
 const clone = (s: SplashState): SplashState => ({
   ...s,
+  toss: s.toss.map(o => ({ ...o })),
   objects: s.objects.map(o => ({ ...o })),
   hands: cloneHands(s.hands),
+  chains: s.chains.map(c => ({ ...c })),
   events: s.events.map(e => ({ ...e })),
 });
 
-/** Cuts every fruit the stroke reaches, in order along it, each for 1 point. */
+function pushEvent(s: SplashState, e: SplashEvent) {
+  s.events.push(e);
+  if (s.events.length > MAX_EVENTS) s.events.splice(0, s.events.length - MAX_EVENTS);
+}
+
+/** A chain closing: 2 or more fruit pay their count as a bonus and raise one big splash. */
+function closed(s: SplashState, c: Chain) {
+  if (c.fruit < 2) return;
+  s.bonus += c.fruit;
+  s.bigSplashes++;
+  s.score = Math.min(SCORE_CAP, s.score + c.fruit);
+  pushEvent(s, { kind: 'bigSplash', tick: s.tick, fruit: c.fruit, finger: c.finger, swipe: c.swipe, x: c.x, y: c.y });
+}
+/** Closes every chain whose finger has lifted, rested or let go, or whose last fruit is more than 0.3 s old. */
+const settle = (s: SplashState, all = false) => closeChains(s.chains, s.hands, s.tick, all, c => closed(s, c));
+
+/** Cuts every fruit the stroke reaches, in order along it, each for 1 point and a place in its finger's chain. */
 function cut(s: SplashState, stroke: Stroke) {
   const hits: { t: number; o: SplashObject; at: Point }[] = [];
   for (const o of s.objects) {
@@ -129,9 +169,9 @@ function cut(s: SplashState, stroke: Stroke) {
     s.objects.splice(s.objects.indexOf(o), 1);
     s.score = Math.min(SCORE_CAP, s.score + 1);
     s.sliced++;
-    s.events.push({ kind: 'split', tick: s.tick, id: o.id, look: o.look, x: at.x, y: at.y, r: o.r, dx: dx / len, dy: dy / len, finger: stroke.finger, swipe: stroke.swipe });
+    pushEvent(s, { kind: 'split', tick: s.tick, id: o.id, look: o.look, x: at.x, y: at.y, r: o.r, dx: dx / len, dy: dy / len, finger: stroke.finger, swipe: stroke.swipe });
+    joinChain(s.chains, s.hands, stroke.finger, stroke.swipe, s.tick, at.x, at.y, c => closed(s, c));
   }
-  if (s.events.length > MAX_EVENTS) s.events.splice(0, s.events.length - MAX_EVENTS);
 }
 
 /** Applies one input (not a tick) to a copy of the state, or returns the same state when it changes nothing. */
@@ -156,6 +196,7 @@ export function splashReduce(s: SplashState, input: SplashInput): SplashState {
       const next = clone(s);
       const stroke = touchMove(next.hands, input.id, input.x, input.y, s.tick);
       if (stroke && s.hold === 'none') cut(next, stroke);
+      settle(next);
       return next;
     }
     case 'up':
@@ -163,12 +204,14 @@ export function splashReduce(s: SplashState, input: SplashInput): SplashState {
       if (!s.hands.fingers.some(f => f.id === input.id) && !s.hands.ignored.includes(input.id)) return s;
       const next = clone(s);
       touchUp(next.hands, input.id);
+      settle(next);
       return next;
     }
     case 'releaseAll': {
       if (!s.hands.fingers.length && !s.hands.ignored.length) return s;
       const next = clone(s);
       releaseAll(next.hands);
+      settle(next);
       return next;
     }
     case 'tap': {
@@ -178,8 +221,9 @@ export function splashReduce(s: SplashState, input: SplashInput): SplashState {
     case 'pause': {
       if (s.hold === 'paused') return s;
       const next = clone(s);
-      // The engine's own pause lifts every finger before it freezes.
+      // The engine's own pause lifts every finger before it freezes, closing their chains as a lift does.
       releaseAll(next.hands);
+      settle(next);
       next.hold = 'paused';
       next.count = 0;
       next.carry = 0;
@@ -189,32 +233,45 @@ export function splashReduce(s: SplashState, input: SplashInput): SplashState {
       return s.hold === 'paused' ? { ...clone(s), hold: 'tap' } : s;
     case 'helper':
       return input.on === s.helper ? s : { ...clone(s), helper: input.on, helped: s.helped || input.on };
-    case 'finish':
-      return s.level === 'endless' ? { ...clone(s), phase: 'done', carry: 0 } : s;
+    case 'finish': {
+      if (s.level !== 'endless') return s;
+      // Every open chain closes, in touchdown order, before the result is fixed.
+      const next = clone(s);
+      settle(next, true);
+      return { ...next, phase: 'done', carry: 0 };
+    }
   }
 }
 
 function tick(s: SplashState) {
   s.tick++;
   if (s.nextToss >= 0 && s.tick >= s.nextToss) {
-    const { rng, fruit } = tossFruit(s.rng, s.nextId, s.tick);
-    s.rng = rng;
-    s.nextId++;
-    s.objects.push(fruit);
+    const endless = s.level === 'endless';
+    if (endless) {
+      const t = freePlayToss(s.rng, s.nextId, s.tick, s.toss);
+      s.rng = t.rng;
+      s.toss = t.objects;
+    } else s.toss = roundPlan(splashLevel(s.level as LevelId), s.seed)[s.tossed].objects.map(o => ({ ...o }));
+    s.nextId += s.toss.length;
+    s.tossed++;
     s.nextToss += s.tossTicks;
-    if (s.level !== 'endless' && s.nextToss > ROUND_TICKS) s.nextToss = -1;
+    if (!endless && s.nextToss > ROUND_TICKS) s.nextToss = -1;
   }
+  // A toss's fruit leave within 0.15 s of each other, each on its own launch tick.
+  for (const o of s.toss) if (o.launch === s.tick) s.objects.push({ ...o });
   for (let i = s.objects.length - 1; i >= 0; i--) {
     const o = s.objects[i];
     if (s.tick < o.land) continue;
     s.objects.splice(i, 1);
     s.missed++;
-    s.events.push({ kind: 'splash', tick: s.tick, id: o.id, x: objectAt(o, o.land).x });
+    pushEvent(s, { kind: 'splash', tick: s.tick, id: o.id, x: objectAt(o, o.land).x });
   }
   restTick(s.hands, s.tick);
+  settle(s);
   while (s.events.length && s.tick - s.events[0].tick > EVENT_TICKS) s.events.shift();
-  if (s.events.length > MAX_EVENTS) s.events.splice(0, s.events.length - MAX_EVENTS);
-  if (s.level !== 'endless' && s.nextToss < 0 && !s.objects.length) {
+  if (s.level !== 'endless' && s.nextToss < 0 && !s.objects.length && s.toss.every(o => o.launch <= s.tick)) {
+    // The last fruit is down: every open chain closes first, in touchdown order, then the result is fixed.
+    settle(s, true);
     s.phase = 'done';
     s.carry = 0;
   }
@@ -267,9 +324,10 @@ const REACH = 1000;
 const MAX_TICK = 2 ** 31;
 const EPS = 1e-9;
 
-function validObject(v: unknown, tick: number): v is SplashObject {
+/** An arc a toss can make: its shape, its size, speed and highest point inside the tables, and its body in the band. */
+function validArc(v: unknown): v is SplashObject {
   if (!exact(v, ['id', 'kind', 'look', 'launch', 'land', 'x0', 'vx', 'vy', 'pull', 'r'])) return false;
-  if (v.kind !== 'fruit' || !int(v.id, 0, MAX_TICK) || !int(v.look, 0, 3) || !int(v.launch, 1, tick) || !int(v.land, tick + 1, MAX_TICK)) return false;
+  if (v.kind !== 'fruit' || !int(v.id, 0, MAX_TICK) || !int(v.look, 0, 3) || !int(v.launch, 1, MAX_TICK) || !int(v.land, 1, MAX_TICK)) return false;
   if (!num(v.pull, PULL, PULL) || !num(v.r, SIZE[0] / 2 - EPS, SIZE[1] / 2 + EPS) || !num(v.vx, -SIDEWAYS - EPS, SIDEWAYS + EPS)) return false;
   const lo = Math.sqrt(2 * PULL * APEX[0]), hi = Math.sqrt(2 * PULL * APEX[1]);
   if (!num(v.vy, lo - EPS, hi + EPS)) return false;
@@ -278,6 +336,12 @@ function validObject(v: unknown, tick: number): v is SplashObject {
   if (!num(v.x0, -BAND_HALF + v.r - EPS, BAND_HALF - v.r + EPS) || !num(end, -BAND_HALF + v.r - EPS, BAND_HALF - v.r + EPS)) return false;
   return v.land === v.launch + Math.ceil(air * TICKS_PER_SECOND);
 }
+
+/** A fruit in the air on `tick`: launched, not yet down. */
+const validObject = (v: unknown, tick: number): v is SplashObject => validArc(v) && v.launch <= tick && v.land > tick;
+
+const sameArc = (a: SplashObject, b: SplashObject) => (Object.keys(a) as (keyof SplashObject)[]).every(k => a[k] === b[k]);
+const samePlan = (a: readonly SplashObject[], b: readonly SplashObject[]) => a.length === b.length && a.every((o, i) => sameArc(o, b[i]));
 
 function validHands(v: unknown, tick: number, frozen: boolean): v is Hands {
   if (!exact(v, ['fingers', 'ignored', 'nextSwipe']) || !Array.isArray(v.fingers) || !Array.isArray(v.ignored) || !int(v.nextSwipe, 0, MAX_TICK)) return false;
@@ -312,38 +376,92 @@ function validHands(v: unknown, tick: number, frozen: boolean): v is Hands {
 }
 
 function validEvent(v: unknown, tick: number): v is SplashEvent {
-  if (!record(v) || !int(v.tick, 0, tick) || tick - (v.tick as number) > EVENT_TICKS || !int(v.id, 0, MAX_TICK)) return false;
+  if (!record(v) || !int(v.tick, 0, tick) || tick - (v.tick as number) > EVENT_TICKS) return false;
+  if (v.kind === 'bigSplash') {
+    return exact(v, ['kind', 'tick', 'fruit', 'finger', 'swipe', 'x', 'y']) && int(v.fruit, 2, MAX_TICK) && int(v.finger, -MAX_TICK, MAX_TICK)
+      && int(v.swipe, 0, MAX_TICK) && num(v.x, -BAND_HALF, BAND_HALF) && num(v.y, -1, 1);
+  }
+  if (!int(v.id, 0, MAX_TICK)) return false;
   if (v.kind === 'splash') return exact(v, ['kind', 'tick', 'id', 'x']) && num(v.x, -BAND_HALF, BAND_HALF);
   return v.kind === 'split' && exact(v, ['kind', 'tick', 'id', 'look', 'x', 'y', 'r', 'dx', 'dy', 'finger', 'swipe'])
     && int(v.look, 0, 3) && num(v.x, -BAND_HALF, BAND_HALF) && num(v.y, -1, 1) && num(v.r, SIZE[0] / 2 - EPS, SIZE[1] / 2 + EPS)
     && num(v.dx, -1 - EPS, 1 + EPS) && num(v.dy, -1 - EPS, 1 + EPS) && int(v.finger, -MAX_TICK, MAX_TICK) && int(v.swipe, 0, MAX_TICK);
 }
 
+/**
+ * Each open chain belongs to a finger still cutting in that swipe, one per finger, in touchdown order, its last fruit
+ * recent. Returns the fruit the open chains hold, or -1 when they are not valid.
+ */
+function openChainFruit(v: unknown, hands: Hands, tick: number): number {
+  if (!Array.isArray(v) || v.length > MAX_FINGERS) return -1;
+  let order = -1, fruit = 0;
+  for (const c of v) {
+    if (!exact(c, ['finger', 'swipe', 'fruit', 'last', 'x', 'y']) || !int(c.fruit, 1, MAX_TICK) || !int(c.last, 0, tick) || tick - (c.last as number) > CHAIN_TICKS) return -1;
+    if (!num(c.x, -BAND_HALF, BAND_HALF) || !num(c.y, -1, 1)) return -1;
+    const at = hands.fingers.findIndex(f => f.id === c.finger), f = hands.fingers[at];
+    if (!f || at <= order || !f.cutting || f.stale || f.resting || f.swipe !== c.swipe) return -1;
+    order = at;
+    fruit += c.fruit as number;
+  }
+  return fruit;
+}
+
+/**
+ * The latest toss as tossed: up to `most` fruit (one in Free Play, two in a level) with consecutive ids ending at
+ * `nextId`, the first leaving on the toss's own tick and the rest within 0.15 s; any fruit of it already launched and
+ * still in the air is that same arc.
+ */
+function validToss(v: unknown, most: number, tossTick: number, nextId: number, tick: number, objects: readonly SplashObject[]): v is SplashObject[] {
+  if (!Array.isArray(v) || v.length < 1 || v.length > most || !v.every(validArc)) return false;
+  const toss = v as SplashObject[];
+  if (toss.some((o, i) => o.id !== nextId - toss.length + i || o.launch < tossTick || o.launch > tossTick + CLUSTER_TICKS || (i > 0 && o.launch < toss[i - 1].launch))) return false;
+  if (toss[0].launch !== tossTick) return false;
+  for (const o of toss) {
+    const flying = objects.find(p => p.id === o.id);
+    if (o.launch > tick ? !!flying : flying && !sameArc(o, flying)) return false;
+  }
+  return true;
+}
+
 export function validSplash(v: unknown): v is SplashState {
-  if (!exact(v, ['v', 'level', 'seed', 'helper', 'helped', 'phase', 'hold', 'count', 'tick', 'carry', 'rng', 'nextToss', 'tossTicks', 'nextId', 'objects', 'hands', 'score', 'sliced', 'missed', 'events'])) return false;
+  if (!exact(v, ['v', 'level', 'seed', 'helper', 'helped', 'phase', 'hold', 'count', 'tick', 'carry', 'rng', 'nextToss', 'tossTicks', 'tossed', 'toss', 'nextId', 'objects', 'hands', 'chains', 'score', 'sliced', 'missed', 'bonus', 'bigSplashes', 'events'])) return false;
   if (v.v !== 1 || !(v.level === 'endless' || (validLevelId(v.level) && splashLevels.some(l => l.id === v.level)))) return false;
   if (!int(v.seed, 0, 0xffffffff) || !int(v.rng, 0, 0xffffffff) || !bool(v.helper) || !bool(v.helped) || (v.helper && !v.helped)) return false;
   if (v.phase !== 'play' && v.phase !== 'done') return false;
   if (v.hold !== 'none' && v.hold !== 'paused' && v.hold !== 'tap' && v.hold !== 'count') return false;
   if (!int(v.count, 0, COUNT_TICKS) || (v.hold === 'count') !== (v.count > 0)) return false;
   if (!int(v.tick, 0, MAX_TICK) || !num(v.carry, 0, 1 / TICKS_PER_SECOND)) return false;
-  const tick = v.tick as number;
-  const tossTicks = v.level === 'endless' ? TRACER_TOSS_TICKS : splashLevel(v.level as LevelId).tossTicks;
-  if (v.tossTicks !== tossTicks || !int(v.nextId, 0, MAX_TICK)) return false;
+  const tick = v.tick as number, endless = v.level === 'endless';
+  const recipe = recipeOf(v.level as LevelId | 'endless'), tossTicks = recipe.tossTicks;
+  if (v.tossTicks !== tossTicks || !int(v.nextId, 0, MAX_TICK) || !int(v.tossed, 0, MAX_TICK)) return false;
+  const tossed = v.tossed as number, nextId = v.nextId as number, last = endless ? Infinity : roundTosses(tossTicks);
   // Tosses leave at 1.5 s and then every `tossTicks`; a level tosses none after 60 s.
-  const tossed = v.nextToss === -1 ? v.nextId : (v.nextToss as number - FIRST_TOSS_TICKS) / tossTicks;
-  if (!int(tossed, 0, MAX_TICK) || tossed !== v.nextId) return false;
-  if (v.nextToss !== -1 && !(int(v.nextToss, tick + 1, MAX_TICK) && (v.level === 'endless' || (v.nextToss as number) <= ROUND_TICKS))) return false;
-  if (v.nextToss === -1 && (v.level === 'endless' || FIRST_TOSS_TICKS + (v.nextId as number) * tossTicks <= ROUND_TICKS)) return false;
+  if (tossed > last || (v.nextToss === -1) !== (tossed === last)) return false;
+  if (v.nextToss !== -1 && v.nextToss !== FIRST_TOSS_TICKS + tossed * tossTicks) return false;
+  if (v.nextToss !== -1 && !(int(v.nextToss, tick + 1, MAX_TICK) && (endless || (v.nextToss as number) <= ROUND_TICKS))) return false;
+  // The recipe's two-fruit tosses, exactly: never more, and never fewer than the tosses left can still bring.
+  const extra = nextId - tossed, pairs = endless ? 0 : recipe.pairs;
+  if (!int(extra, 0, pairs) || pairs - extra > last - tossed) return false;
   if (!Array.isArray(v.objects) || v.objects.length > MAX_OBJECTS || !v.objects.every(o => validObject(o, tick))) return false;
   const objects = v.objects as SplashObject[];
-  if (objects.some((o, i) => o.id >= (v.nextId as number) || (i > 0 && o.id <= objects[i - 1].id))) return false;
+  if (objects.some((o, i) => o.id >= nextId || (i > 0 && o.id <= objects[i - 1].id))) return false;
+  if (tossed === 0 ? !(Array.isArray(v.toss) && !v.toss.length && !nextId) : !validToss(v.toss, endless ? 1 : 2, FIRST_TOSS_TICKS + (tossed - 1) * tossTicks, nextId, tick, objects)) return false;
+  // A level's round tosses exactly its seed's plan.
+  if (!endless && (v.rng !== v.seed || (tossed > 0 && !samePlan(v.toss as SplashObject[], roundPlan(splashLevel(v.level as LevelId), v.seed as number)[tossed - 1].objects)))) return false;
+  const waiting = (v.toss as SplashObject[]).filter(o => o.launch > tick).length;
   if (!validHands(v.hands, tick, v.hold !== 'none')) return false;
-  if (!int(v.score, 0, SCORE_CAP) || !int(v.sliced, 0, MAX_TICK) || !int(v.missed, 0, MAX_TICK) || v.score !== v.sliced) return false;
-  if ((v.sliced as number) + (v.missed as number) + objects.length !== v.nextId) return false;
+  if (!int(v.sliced, 0, MAX_TICK) || !int(v.missed, 0, MAX_TICK) || !int(v.bonus, 0, MAX_TICK) || !int(v.bigSplashes, 0, MAX_TICK)) return false;
+  const open = openChainFruit(v.chains, v.hands as Hands, tick);
+  if (open < 0) return false;
+  // Every big splash paid at least 2, and its fruit and the open chains' together are no more than the fruit sliced;
+  // the score is the fruit plus the bonus.
+  if ((v.bonus as number) < 2 * (v.bigSplashes as number) || (v.bonus as number) + open > (v.sliced as number)) return false;
+  if (!int(v.score, 0, SCORE_CAP) || v.score !== Math.min(SCORE_CAP, (v.sliced as number) + (v.bonus as number))) return false;
+  if ((v.sliced as number) + (v.missed as number) + objects.length + waiting !== nextId) return false;
   if (!Array.isArray(v.events) || v.events.length > MAX_EVENTS || !v.events.every(e => validEvent(e, tick))) return false;
-  // A finished level has nothing left in the air or to toss; a frozen or finished round carries no time.
-  if (v.phase === 'done' && v.level !== 'endless' && (objects.length || v.nextToss !== -1)) return false;
+  // A finished level has nothing left in the air, to toss or to close; a frozen or finished round carries no time.
+  if (v.phase === 'done' && (v.chains as Chain[]).length) return false;
+  if (v.phase === 'done' && !endless && (objects.length || waiting || v.nextToss !== -1)) return false;
   if ((v.phase === 'done' || v.hold === 'paused' || v.hold === 'tap') && v.carry !== 0) return false;
   return true;
 }

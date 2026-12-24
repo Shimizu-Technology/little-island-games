@@ -19,6 +19,8 @@ export const DEPTH = { whole: 0, halves: -0.05, flip: -0.5, water: 0.1, shore: 0
 export const TRAIL_TICKS = Math.round(0.18 * TICKS_PER_SECOND);
 /** How long a missed fruit's splash shows, in seconds. */
 export const SPLASH_SECONDS = 0.5;
+/** How long a big splash stays in the frame for Flip's cheer, in seconds. */
+export const CHEER_SECONDS = 1;
 
 export type FrameObject = { readonly id: number; readonly kind: 'fruit'; readonly look: number; readonly x: number; readonly y: number; readonly r: number; readonly spin: number };
 export type FrameTrail = { readonly finger: number; readonly points: readonly { readonly x: number; readonly y: number; readonly age: number }[] };
@@ -31,6 +33,8 @@ export type SplashFrame = {
   readonly flip: null;
   readonly basket: { readonly x: number; readonly y: number };
   readonly splashes: readonly { readonly x: number; readonly age: number }[];
+  /** Big splashes in the last second: how many fruit, where the last one was cut, and how long ago. Flip cheers them (splash p1.15). */
+  readonly bigSplashes: readonly { readonly fruit: number; readonly x: number; readonly y: number; readonly age: number }[];
   readonly reduced: boolean;
 };
 
@@ -40,15 +44,17 @@ export function splashFrame(s: SplashState, view: SplashView, _clock: number, re
     // Spin is a picture only: each fruit turns slowly, its way set by its id.
     return { id: o.id, kind: o.kind, look: o.look, x: at.x, y: at.y, r: o.r, spin: reduced ? 0 : ((o.id % 2 ? 1 : -1) * (s.tick - o.launch)) / TICKS_PER_SECOND };
   });
-  const halves: Half[] = [], splashes: { x: number; age: number }[] = [];
+  const halves: Half[] = [], splashes: { x: number; age: number }[] = [], bigSplashes: SplashFrame['bigSplashes'][number][] = [];
   for (const e of s.events) {
     const t = (s.tick - e.tick) / TICKS_PER_SECOND;
     if (e.kind === 'split') halves.push(...halfAt(e, view.basket, t));
-    else if (!reduced && t < SPLASH_SECONDS) splashes.push({ x: e.x, age: t });
+    else if (e.kind === 'bigSplash') {
+      if (t < CHEER_SECONDS) bigSplashes.push({ fruit: e.fruit, x: e.x, y: e.y, age: t });
+    } else if (!reduced && t < SPLASH_SECONDS) splashes.push({ x: e.x, age: t });
   }
   const trails = s.hands.fingers.filter(f => !f.stale).map(f => ({
     finger: f.id,
     points: f.trace.filter(p => s.tick - p.t <= TRAIL_TICKS).map(p => ({ x: p.x, y: p.y, age: (s.tick - p.t) / TICKS_PER_SECOND })),
   })).filter(t => t.points.length > 1);
-  return { camera: view.camera, objects, halves, trails, flip: null, basket: view.basket, splashes, reduced };
+  return { camera: view.camera, objects, halves, trails, flip: null, basket: view.basket, splashes, bigSplashes, reduced };
 }
