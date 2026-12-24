@@ -1,7 +1,8 @@
 /**
  * World 1's rows of the shared difficulty table (spec-tall-order, "What makes each world different"), kept beside the
  * game while it is switched off: the shared table in boundaries.ts lists only playable games. Every number is read from
- * the drops World 1's plan makes, with every fruit caught, on a sample of seeds, never retyped from the level list:
+ * the drops World 1's plan makes, with every fruit caught, on every seed the level serves, never retyped from the level
+ * list:
  *
  * - the drop pace, the shortest time between two drops within an order;
  * - the pair share, of drops (World 1 drops none);
@@ -18,8 +19,6 @@ import { orderLevels, type OrderLevel } from './levels';
 import { planWorld1, type PlanDrop } from './plan';
 import { HELPER_TRAY_WIDTH, LEAST_GAP_TICKS, ROUND_TICKS, TICKS_PER_SECOND, TRAY_WIDTH } from './tuning';
 
-/** The seeds each level's row is read from, until each level serves its own proved seeds (`order p1.06`). */
-export const TABLE_SEEDS = [1, 2, 3, 4] as const;
 
 export const ORDER_METRICS: readonly MetricSpec[] = [
   { id: 'pace', label: 'Drop pace', harder: 'down', kind: 'reaction', unit: 's' },
@@ -42,7 +41,7 @@ export function levelRound(level: OrderLevel, seed: number): { drops: PlanDrop[]
 }
 
 /** A level's row: the hardest each served seed asks. */
-export function levelRow(level: OrderLevel, seeds: readonly number[] = TABLE_SEEDS): LevelRow {
+export function levelRow(level: OrderLevel, seeds: readonly number[] = level.seeds): LevelRow {
   let pace = Infinity, length = 0, pairs = 0, unneeded = 0;
   for (const seed of seeds) {
     const { drops, lengths } = levelRound(level, seed), kinds = new Map<number, string>();
@@ -65,7 +64,7 @@ export function levelRow(level: OrderLevel, seeds: readonly number[] = TABLE_SEE
 
 /** A level's first drop, Helper off or on. */
 function firstDrop(level: OrderLevel, helper: boolean): OrderState['fruit'][number] {
-  let s = createOrder(level, TABLE_SEEDS[0], helper);
+  let s = createOrder(level, level.seeds[0], helper);
   while (!s.fruit.length) s = orderStep(s, { type: 'tick' }, 1 / TICKS_PER_SECOND);
   return s.fruit[0];
 }

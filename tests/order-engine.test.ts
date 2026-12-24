@@ -254,14 +254,14 @@ describe('the round', () => {
     expect(s).toMatchObject({ helper: false, helped: true });
   });
 
-  it('provisional star targets sit at about half and seven tenths of the lowest all-caught score', () => {
+  it('star targets sit at about half and seven tenths of the score with every fruit caught (set from the proofs: tests/order-proofs.test.ts)', () => {
     for (const level of orderLevels) {
-      const best = Math.min(...[1, 2, 3].map(seed => play(level.id, seed).state.score));
+      const best = Math.min(...level.seeds.slice(0, 2).map(seed => play(level.id, seed).state.score));
       const [second, third] = level.targets;
-      expect(second / best, level.id).toBeGreaterThan(0.4);
-      expect(second / best, level.id).toBeLessThan(0.6);
-      expect(third / best, level.id).toBeGreaterThan(0.6);
-      expect(third / best, level.id).toBeLessThanOrEqual(0.75);
+      expect(second / best, level.id).toBeGreaterThan(0.45);
+      expect(second / best, level.id).toBeLessThanOrEqual(0.5);
+      expect(third / best, level.id).toBeGreaterThan(0.65);
+      expect(third / best, level.id).toBeLessThanOrEqual(0.7);
       expect(level.goals).toEqual(['Finish the round', `Reach ${second} points`, `Reach ${third} points`]);
     }
   });
