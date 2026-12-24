@@ -225,7 +225,7 @@ describe('the stand-in board', () => {
     const card = root!.root.findByProps({ testID: 'order-card' });
     expect([card.props.accessibilityElementsHidden, card.props.importantForAccessibility]).toEqual([true, 'no-hide-descendants']);
     // Only the card is hidden, never the layer around it, where a live region may stand beside the card.
-    const layer = root!.root.findAll(n => n.type === 'View' && n.props.pointerEvents === 'none' && n.findAll(m => m.props.testID === 'order-card').length > 0);
+    const layer = root!.root.findAll(n => (n.type as unknown) === 'View' && n.props.pointerEvents === 'none' && n.findAll(m => m.props.testID === 'order-card').length > 0);
     expect(layer.length).toBeGreaterThan(0);
     for (const l of layer) expect([l.props.accessibilityElementsHidden, l.props.importantForAccessibility]).toEqual([undefined, undefined]);
     expect(surface.props.accessibilityLabel).toMatch(/^Tall Order\. Catch \d+ \w+\. \d+ caught\. Score \d+\.$/);
