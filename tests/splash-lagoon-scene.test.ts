@@ -167,6 +167,7 @@ describe('the Islander with the basket', () => {
   it('stands at least 0.22 H tall with the face and basket in view, in the view\'s place, never covering the band, for every wardrobe choice on every device', () => {
     const world = new LagoonWorld(defaultLook), bare = new LagoonWorld(defaultLook);
     const report: Record<string, { facePt: string; facePx: string; band: number; tallH: number }> = {};
+    const faceArea = new Map<string, number>();
     // What the Islander looks like depends only on the frame, so devices with the same frame are swept once (the four
     // iPhone 15 cases are one view) and reported under the first of them.
     const seen = new Set<string>(), views = devices.filter(d => {
@@ -198,10 +199,12 @@ describe('the Islander with the basket', () => {
         expect(clear, tag).toBeGreaterThanOrEqual(0);
         if (v.layout === 'stack') expect(Math.min(all.minY, basket.minY), tag).toBeGreaterThanOrEqual(v.origin.y);
         else expect(Math.min(all.minX, basket.minX), tag).toBeGreaterThanOrEqual(v.band.x + v.band.width);
-        const r = report[d.label], w = face.maxX - face.minX, h = face.maxY - face.minY, s = scaleOf(d.label);
-        if (!r || clear < r.band || w * h < parseFloat(r.facePt) * parseFloat(r.facePt.split('×')[1])) {
-          report[d.label] = { facePt: `${w.toFixed(1)}×${h.toFixed(1)}`, facePx: `${(w * s).toFixed(0)}×${(h * s).toFixed(0)}`, band: Math.min(clear, r?.band ?? Infinity), tallH: Math.min(tall, r?.tallH ?? Infinity) };
-        }
+        // Each figure is the least of its own over every look: the smallest face, the worst clearance, the shortest Islander.
+        const r = report[d.label] ??= { facePt: '', facePx: '', band: Infinity, tallH: Infinity }, w = face.maxX - face.minX, h = face.maxY - face.minY, s = scaleOf(d.label);
+        const least = faceArea.get(d.label);
+        if (least === undefined || w * h < least) { faceArea.set(d.label, w * h); r.facePt = `${w.toFixed(1)}×${h.toFixed(1)}`; r.facePx = `${(w * s).toFixed(0)}×${(h * s).toFixed(0)}`; }
+        r.band = Math.min(r.band, clear);
+        r.tallH = Math.min(r.tallH, tall);
       }
     }
     console.log('Islander per view: smallest face (pt, px), worst clearance against the band (pt), shortest height (H)', report);

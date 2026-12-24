@@ -51,7 +51,7 @@ export const LAGOON_SKIES: Readonly<Record<SkyId, LagoonSky>> = {
   sunset: {
     sky: [[4, '#FCD9B6'], [12, '#F6B796'], [40, '#D99AB4'], [Infinity, '#A889C0']],
     water: [[0, '#5FB3C2'], [4, '#5AA2BA'], [16, '#5E8FB2'], [Infinity, '#6285AD']],
-    isle: ['#6C9A66', '#5E8C5E'], reef: '#FBE6DA', flip: '#FFE8DA', ink: '#2E211B',
+    isle: ['#6C9A66', '#5E8C5E'], reef: '#FBE6DA', flip: '#FFF0E6', ink: '#2E211B',
     hemi: { sky: '#FFD8C4', ground: '#A9785C', intensity: 1.05 }, ambient: 0.12, sun: { color: '#FFB27A', intensity: 2.3 },
   },
   night: {
@@ -79,8 +79,8 @@ export type WeatherLook = {
 };
 
 export const WEATHER_LOOKS: Readonly<Record<Exclude<WeatherId, 'clear'>, WeatherLook>> = {
-  rain: { shape: 'streak', size: [0.005, 0.06], fall: 1.6, colour: { day: '#C2D3DE', sunset: '#E2D3DC', night: '#5D6E92' }, removedByReduceMotion: true },
-  snow: { shape: 'flake', size: [0.016, 0.016], fall: 0.12, colour: { day: '#FFFFFF', sunset: '#FFFFFF', night: '#6C79A0' }, removedByReduceMotion: true },
+  rain: { shape: 'streak', size: [0.005, 0.06], fall: 1.6, colour: { day: '#C2D3DE', sunset: '#E2D3DC', night: '#60685E' }, removedByReduceMotion: true },
+  snow: { shape: 'flake', size: [0.016, 0.016], fall: 0.12, colour: { day: '#FFFFFF', sunset: '#FFFFFF', night: '#788878' }, removedByReduceMotion: true },
   leaves: { shape: 'sliver', size: [0.03, 0.01], fall: 0.16, colour: { day: '#A8957C', sunset: '#A08A86', night: '#4A4238' }, removedByReduceMotion: true },
   fireflies: { shape: 'dot', size: [0.01, 0.01], fall: 0, colour: { day: '#FFF8C8', sunset: '#FFF8D6', night: '#3F7F9A' }, removedByReduceMotion: false },
 };

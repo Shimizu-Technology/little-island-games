@@ -3,6 +3,7 @@ import { Platform, useWindowDimensions, View, type TextStyle, type ViewStyle } f
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
 import type { WebGLRenderer } from 'three';
+import type { Atmosphere } from '../../../../home/atmosphere';
 import { useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
 import { useActiveIslanderLook } from '../../../../islander/active';
@@ -11,6 +12,7 @@ import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { ArcadeFixedResult } from '../../../plays';
 import type { ArcadeLevel, ArcadeResult } from '../../../types';
 import type { SplashResult } from '../splash/engine';
+import { countScale, splashCues, type Counters } from './cues';
 import { splashFrame } from './frame';
 import { SplashHud } from './Hud';
 import { SplashRun, type SplashFixed, type SplashHud as Hud } from './run';
@@ -39,6 +41,13 @@ export type SplashBoardProps = {
   height: number;
   /** Which world draws the round: the 3D lagoon, or the stand-in board (choose.ts, `SPLASH_WORLD`). */
   stage?: SplashStage;
+  /** Home's sky and weather, drawn in the 3D lagoon (splash p1.15). Absent: the day sky, clear. */
+  atmosphere?: Atmosphere;
+  /**
+   * The arcade's cue player (src/arcade/audio.ts): a slice and a big splash each send a cue that vibrates lightly while
+   * the app's haptics allow it, and never under Reduce Motion (cues.ts).
+   */
+  onTone?: (tone: string, haptic?: boolean) => void;
 };
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -60,8 +69,12 @@ const fixedOf = (f: SplashFixed): ArcadeFixedResult => ({ result: plainResult(f.
  * splash p1.14: the Islander is built from the child's saved look as the round starts and keeps it for the round. A
  * lifted finger's trail fades out over 0.18 s (trail.ts). In Little Island Dev, the frames drawn while the round plays
  * count into the Pause sheet's frame meter.
+ *
+ * splash p1.15: Flip, Home's sky and weather and the juice are drawn from the frame; a slice and a big splash each send
+ * a cue that taps lightly, and nothing else does; the 3, 2, 1 count pops in at each number, and under Reduce Motion
+ * holds still while the number changes.
  */
-export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height, stage }: SplashBoardProps) {
+export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height, stage, atmosphere, onTone }: SplashBoardProps) {
   const reduced = useReducedMotion();
   const look = useActiveIslanderLook();
   const { fontScale } = useWindowDimensions();
@@ -113,14 +126,23 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
   }, [active]);
 
   const clock = useRef(0);
+  const cue = useRef({ onTone, active });
+  useLayoutEffect(() => { cue.current = { onTone, active }; }, [onTone, active]);
+  const felt = useRef<Counters>(run.state);
+  const [pop, setPop] = useState(1);
   const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
     const s = run.state, playing = dt > 0 && s.hold === 'none' && s.phase === 'play';
     if (dt > 0 && s.hold === 'none') clock.current += dt;
-    world.update(splashFrame(s, view, clock.current, reduced, lifted.see(s)));
+    // A slice and a big splash each send their cue, once, while the round is in front.
+    const cues = splashCues(felt.current, s);
+    felt.current = s;
+    if (cue.current.active) for (const c of cues) cue.current.onTone?.(c.key, c.haptic);
+    setPop(countScale(s, reduced));
+    world.update(splashFrame(s, view, clock.current, reduced, lifted.see(s), atmosphere));
     world.render(renderer);
     meter?.frame(shown?.() ?? now(), playing, splashTally());
-  }, [run, world, view, reduced, lifted, meter]);
+  }, [run, world, view, reduced, lifted, meter, atmosphere]);
 
   // Touches arrive in points from the board's top-left; the rules take lagoon points.
   const touch = useMemo(() => ({
@@ -142,7 +164,7 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
       <Text maxFontSizeMultiplier={1.6} style={styles.notice}>{TAP_TO_CONTINUE}</Text>
     </View> : null}
     {hud.count !== null && !hud.over ? <View pointerEvents="none" testID="splash-count" style={notice} accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
-      <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
+      <Text maxFontSizeMultiplier={1.2} style={[styles.count, { transform: [{ scale: pop }] }]}>{hud.count}</Text>
     </View> : null}
     {hud.puff && !hud.over ? <PuffCost view={view} at={hud.puff}/> : null}
     <SplashHud view={view} score={hud.score} freePlay={level === 'endless'} active={active} over={hud.over} onPause={onPause} onFinish={finish}/>
