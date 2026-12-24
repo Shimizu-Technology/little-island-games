@@ -61,13 +61,14 @@ function Sparkle({ size, left, top }: { size: number; left: number; top: number 
   </View>;
 }
 
-/** The chosen tray by itself with its short tower, filling a square picture: the result card's, beside the Islander. */
+/** The chosen tray by itself with its short tower and Rio on the rock, filling a square picture: the result card's, beside the Islander. */
 export function TrayArt({ size = 100, design = 'island', happy = false }: { size?: number; design?: OutfitId; happy?: boolean }) {
   const d = trayDesignFor(design);
   return <View testID="order-hero-alone" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
     <Svg width={size} height={size} viewBox="0 0 120 120" accessible={false}>
-      <ShortTower x={60} y={74} r={12}/>
-      <TrayShape d={d} x={22} y={72} w={76}/>
+      <ShortTower x={52} y={74} r={12}/>
+      <TrayShape d={d} x={14} y={72} w={76}/>
+      <RioOnRock x={100} y={104} k={0.92}/>
     </Svg>
     {happy ? <>
       <Sparkle size={size * 0.2} left={size * 0.08} top={size * 0.12}/>
@@ -77,21 +78,38 @@ export function TrayArt({ size = 100, design = 'island', happy = false }: { size
 }
 
 /**
- * The child's own Islander holding the chosen tray out to the side at shoulder height, as in play: the tray on the
- * picture's left with a short tower on it, so the tower rises beside the Islander and never covers the face, and Rio
- * on the rock at the right.
+ * Where the pair picture's tray stands, in its 120-wide picture: its right end in the Islander's hand at their side
+ * (the `carry` pose's left hand, at about (48, 88)), with a short tower of fruit `r` across on it.
+ */
+export const PAIR_TRAY = { x: 6, y: 84, w: 44, r: 8.5 } as const;
+/** Where the Islander stands in the pair picture, as fractions of its size: their left and top, and their height. */
+export const PAIR_ISLANDER = { left: 0.3, top: 0.12, tall: 0.8 } as const;
+
+/**
+ * The child's own Islander holding the chosen tray out at their side: the tray on the picture's left with a short
+ * tower on it, so the tower rises beside the Islander and never covers the face, and Rio on the rock at the right.
  */
 export function IslanderWithTray({ size = 100, design = 'island', happy = false }: { size?: number; design?: OutfitId; happy?: boolean }) {
-  const look = useIslanderLook(), d = trayDesignFor(design), tall = size * 0.8;
+  const look = useIslanderLook(), d = trayDesignFor(design), tall = size * PAIR_ISLANDER.tall;
   return <View testID="order-hero-pair" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
-    <View style={{ position: 'absolute', left: size * 0.3, top: size * 0.12 }}>
+    <View style={{ position: 'absolute', left: size * PAIR_ISLANDER.left, top: size * PAIR_ISLANDER.top }}>
       <Islander view="front" pose={happy ? 'cheer' : 'carry'} look={look} size={tall}/>
     </View>
     <Svg width={size} height={size} viewBox="0 0 120 120" accessible={false} style={{ position: 'absolute', left: 0, top: 0 }}>
-      <ShortTower x={27} y={56} r={8.5}/>
-      <TrayShape d={d} x={6} y={54} w={42}/>
+      <ShortTower x={PAIR_TRAY.x + PAIR_TRAY.w / 2} y={PAIR_TRAY.y + 2} r={PAIR_TRAY.r}/>
+      <TrayShape d={d} x={PAIR_TRAY.x} y={PAIR_TRAY.y} w={PAIR_TRAY.w}/>
       <RioOnRock x={103} y={106} k={0.78}/>
     </Svg>
+  </View>;
+}
+
+/**
+ * The shelf and Home icon (src/arcade/shelfArt.tsx): the child's own Islander holding the Shell weave tray every child
+ * starts with, its short tower beside them, and Rio on the rock. Drawn only once the game is switched on.
+ */
+export function OrderShelfArt({ size }: { size: number }) {
+  return <View testID="order-shelf-art" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
+    <IslanderWithTray size={size} design="island"/>
   </View>;
 }
 
