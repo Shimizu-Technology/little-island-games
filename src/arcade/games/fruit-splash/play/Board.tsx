@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
 import type { WebGLRenderer } from 'three';
 import type { Atmosphere } from '../../../../home/atmosphere';
+import { AudioPreferences } from '../../../../components/Audio';
 import { useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
 import { useActiveIslanderLook } from '../../../../islander/active';
@@ -12,7 +13,8 @@ import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { ArcadeFixedResult } from '../../../plays';
 import type { ArcadeLevel, ArcadeResult } from '../../../types';
 import type { SplashResult } from '../splash/engine';
-import { countScale, splashCues, type Counters } from './cues';
+import { countScale, splashCues, splashFeel, type Counters } from './cues';
+import { splashHaptics, splashVibrate } from './haptics';
 import { splashFrame } from './frame';
 import { SplashHud } from './Hud';
 import { SplashRun, type SplashFixed, type SplashHud as Hud } from './run';
@@ -44,8 +46,9 @@ export type SplashBoardProps = {
   /** Home's sky and weather, drawn in the 3D lagoon (splash p1.15). Absent: the day sky, clear. */
   atmosphere?: Atmosphere;
   /**
-   * The arcade's cue player (src/arcade/audio.ts): a slice and a big splash each send a cue that vibrates lightly while
-   * the app's haptics allow it, and never under Reduce Motion (cues.ts).
+   * The arcade's cue player (src/arcade/audio.ts): a slice and a big splash each send a cue, with no vibration of its own.
+   * The board vibrates them itself, lightly, while the app's haptics setting is on and never under Reduce Motion (cues.ts,
+   * haptics.ts).
    */
   onTone?: (tone: string, haptic?: boolean) => void;
 };
@@ -126,18 +129,23 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
   }, [active]);
 
   const clock = useRef(0);
-  const cue = useRef({ onTone, active });
-  useLayoutEffect(() => { cue.current = { onTone, active }; }, [onTone, active]);
+  // The app's haptics setting, from the family's save (the store gives its settings to AudioPreferences).
+  const haptics = splashHaptics(useContext(AudioPreferences)) && !reduced;
+  const cue = useRef({ onTone, active, haptics });
+  useLayoutEffect(() => { cue.current = { onTone, active, haptics }; }, [onTone, active, haptics]);
   const felt = useRef<Counters>(run.state);
   const [pop, setPop] = useState(1);
   const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
     const s = run.state, playing = dt > 0 && s.hold === 'none' && s.phase === 'play';
     if (dt > 0 && s.hold === 'none') clock.current += dt;
-    // A slice and a big splash each send their cue, once, while the round is in front.
-    const cues = splashCues(felt.current, s);
+    // A slice and a big splash each send their cue, once, while the round is in front, and one light tap between them.
+    const cues = splashCues(felt.current, s), kind = splashFeel(felt.current, s);
     felt.current = s;
-    if (cue.current.active) for (const c of cues) cue.current.onTone?.(c.key, c.haptic);
+    if (cue.current.active) {
+      for (const key of cues) cue.current.onTone?.(key, false);
+      if (kind && cue.current.haptics) splashVibrate(kind, { reduceMotion: reduced });
+    }
     setPop(countScale(s, reduced));
     world.update(splashFrame(s, view, clock.current, reduced, lifted.see(s), atmosphere));
     world.render(renderer);

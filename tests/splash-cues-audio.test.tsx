@@ -1,85 +1,133 @@
 /**
- * splash p1.15 (issue #483): Fruit Splash's slice and big-splash cues through the arcade's real cue player
- * (src/arcade/audio.ts `useArcadeAudio`), as the arcade screen gives it to the board (`onTone`). Each vibrates once, lightly,
- * through the app's feel helper (src/components/feel.ts), only while the app's sound and game-sound switches are on and
- * no sheet is open, and never under Reduce Motion (as #553 settled for Tall Order) or on the web. The cues have no clip
- * yet (sounds are splash p1.17), so nothing plays.
+ * splash p1.15 (issue #483): Fruit Splash's vibration, end to end. The real board plays a slice, a big splash, a puffer
+ * fish and a miss, with the arcade's real cue player (src/arcade/audio.ts `useArcadeAudio`) as its `onTone`, as the arcade
+ * screen gives it, and the app's real feel helper (src/components/feel.ts). Only the phone's haptics engine is stood in.
  *
- * Planted fault (fails a test here): the cue player ignoring Reduce Motion. The board's cue sent with `haptic` false is
- * caught by splash-motion's board test.
+ * - A slice and a big splash each give one light tap (a Light impact), the kind the board picks itself (cues.ts
+ *   `splashFeel`, play/haptics.ts), the way Tall Order vibrates. Their cues go to the cue player with no vibration of
+ *   their own, so nothing vibrates twice: no selection tick, no second impact.
+ * - A miss and a puffer fish give nothing.
+ * - The app's haptics setting is followed (the sound and effects switches together, as Tall Order's), and nothing
+ *   vibrates under Reduce Motion (#553), on the web, or while the round is not in front.
+ *
+ * Planted faults (each fails a test here): the wrong kind (`'select'` for `'tap'` in `splashFeel`); a double vibration
+ * (the board's cue sent with `haptic` true as well as its own tap); a tap on a puffer fish; the board vibrating under
+ * Reduce Motion; the board ignoring the effects switch.
  */
-import React, { useLayoutEffect } from 'react';
+import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import type { Settings } from '../src/state/validation';
 
 await vi.hoisted(async () => {
   const { default: Module } = await import('node:module');
   (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions['.wav'] = (m, path) => { m.exports = path; };
 });
-const mock = vi.hoisted(() => ({ reduced: false, os: 'ios', players: [] as { play: () => void; plays: number }[], impact: [] as string[], selection: 0, notification: 0 }));
+const mock = vi.hoisted(() => ({ reduced: false, os: 'ios', players: [] as { play: () => void; plays: number }[], impact: [] as string[], selection: 0, notification: 0, gl: null as null | { onFrame: GLFrame } }));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: () => { const p = { plays: 0, play() { p.plays++; }, pause() {}, seekTo: () => Promise.resolve(), remove() {}, isLoaded: true, playing: false, paused: true, currentStatus: {}, addListener: () => ({ remove() {} }) }; mock.players.push(p); return p; },
   useAudioPlayer: () => ({ play() {}, pause() {}, loop: false, volume: 0 }),
 }));
-vi.mock('../src/components/Audio', () => ({ useSoundControls: () => ({ play() {}, stop() {} }) }));
-vi.mock('react-native', () => ({ Platform: { get OS() { return mock.os; } }, AccessibilityInfo: {} }));
+vi.mock('../src/components/Audio', async () => { const { createContext } = await import('react'); return { useSoundControls: () => ({ play() {}, stop() {} }), AudioPreferences: createContext({}) }; });
+vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return mock.os; } }, AccessibilityInfo: {}, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
 vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => mock.reduced }));
+vi.mock('../src/components/motion', () => ({ useReducedMotion: () => mock.reduced }));
 vi.mock('expo-haptics', () => ({
   impactAsync: (s: string) => { mock.impact.push(s); return Promise.resolve(); }, selectionAsync: () => { mock.selection++; return Promise.resolve(); },
   notificationAsync: () => { mock.notification++; return Promise.resolve(); },
   ImpactFeedbackStyle: { Light: 'light', Soft: 'soft', Medium: 'medium', Heavy: 'heavy' }, NotificationFeedbackType: { Success: 'success', Warning: 'warning' },
 }));
+vi.mock('expo-screen-orientation', () => ({ getOrientationAsync: () => Promise.resolve(3), addOrientationChangeListener: () => ({ remove() {} }) }));
+vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
+vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
+vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: () => {} }));
+vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
+vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'PressableScale' }));
+vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame }) => { mock.gl = p; return null; } }));
+vi.mock('../src/islander/active', async () => { const { defaultLook } = await import('../src/islander/look'); return { useActiveIslanderLook: () => defaultLook }; });
+vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
+// The round as the board holds it, so each moment below can be set up on the board's own engine state.
+const held = vi.hoisted(() => ({ run: null as null | { state: unknown } }));
+vi.mock('../src/arcade/games/fruit-splash/play/run', async original => {
+  const real = await original<typeof import('../src/arcade/games/fruit-splash/play/run')>();
+  return { ...real, SplashRun: class extends real.SplashRun { constructor(...a: ConstructorParameters<typeof real.SplashRun>) { super(...a); held.run = this; } } };
+});
 
 const { useArcadeAudio } = await import('../src/arcade/audio');
-const { BIG_SPLASH_CUE, SLICE_CUE } = await import('../src/arcade/games/fruit-splash/play/cues');
+const { AudioPreferences } = await import('../src/components/Audio');
+const { SplashBoard } = await import('../src/arcade/games/fruit-splash/play/Board');
+const { splashReduce } = await import('../src/arcade/games/fruit-splash/splash/engine');
+const { splashLevel } = await import('../src/arcade/games/fruit-splash/splash/levels');
+const { PUFFER_SIZE, TICKS_PER_SECOND } = await import('../src/arcade/games/fruit-splash/splash/tuning');
+const { down, fixed, move, runTo, up, withFruit } = await import('./fixtures/splash');
+type State = import('../src/arcade/games/fruit-splash/splash/engine').SplashState;
 
+const renderer = { autoClear: true, localClippingEnabled: false, render() {}, clearDepth() {} } as never;
 let tree: ReactTestRenderer | undefined;
-let tone: ReturnType<typeof useArcadeAudio>['tone'];
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); Object.assign(mock, { reduced: false, os: 'ios', impact: [], selection: 0, notification: 0, players: [] }); });
 afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
-function Host({ settings, sheet, give }: { settings: Settings; sheet: boolean; give: (t: typeof tone) => void }) {
-  const t = useArcadeAudio('fruit-splash', settings, false, true, sheet).tone;
-  useLayoutEffect(() => { give(t); }, [give, t]);
-  return null;
-}
-const give = (t: typeof tone) => { tone = t; };
-async function show(settings: Settings, sheet = false) {
-  const host = <Host settings={settings} sheet={sheet} give={give}/>;
-  await act(async () => { if (tree) tree.update(host); else tree = create(host); });
-}
-const felt = () => mock.impact.length + mock.selection + mock.notification;
-const cues = () => { tone(SLICE_CUE, true); tone(BIG_SPLASH_CUE, true); };
 
-describe('the slice and big-splash cues through the arcade\'s cue player', () => {
-  it('each vibrates once, lightly, while the app\'s sound and game sounds are on, and plays no clip yet', async () => {
-    await show({ sound: true, help: true });
-    cues();
-    expect(felt()).toBe(2);
-    // The lightest the player gives a cue with no row of its own in the shared table: a selection tick each.
-    expect(mock.selection).toBe(2);
-    expect(mock.players.reduce((n, p) => n + p.plays, 0)).toBe(0);
+/** The arcade screen's part: the real cue player, given to the real board as `onTone`, under the family's settings. */
+function Round({ settings, active }: { settings: Settings; active: boolean }) {
+  const { tone } = useArcadeAudio('fruit-splash', settings, false, active, false);
+  return (
+    <AudioPreferences.Provider value={settings}>
+      <SplashBoard level={splashLevel('w1-1')} seed={5} helper={false} active={active} onResult={() => {}} onEnd={() => {}} width={844} height={330} onTone={tone}/>
+    </AudioPreferences.Provider>
+  );
+}
+const swipe = (s: State, id: number, y: number) => splashReduce(splashReduce(splashReduce(s, down(id, -0.45, y)), move(id, 0.45, y)), up(id));
+const withPuffer = (s: State, x: number, y: number): State => {
+  const next = withFruit(s, [{ x, y }], PUFFER_SIZE / 2), o = next.objects[next.objects.length - 1];
+  return { ...next, objects: [...next.objects.slice(0, -1), { ...o, kind: 'puffer', look: 0 }] };
+};
+/** Every moment, each on its own frame of the real board: the vibrations each gave, in the haptics engine's words. */
+async function play(settings: Settings, active = true) {
+  await act(async () => { tree = create(<Round settings={settings} active={active}/>); });
+  const frame = () => act(() => { mock.gl!.onFrame(renderer, 1, 1, 1 / 60); });
+  const run = held.run as { state: State };
+  frame();
+  run.state = runTo(run.state, 12 * TICKS_PER_SECOND, fixed(1 / 60));
+  frame();
+  const felt: Record<string, string[]> = {};
+  const moment = async (name: string, change: (s: State) => State) => {
+    mock.impact = []; mock.selection = 0; mock.notification = 0;
+    run.state = change(run.state);
+    frame();
+    await act(async () => { await vi.dynamicImportSettled(); });
+    felt[name] = [...mock.impact.map(i => `impact ${i}`), ...Array(mock.selection).fill('selection'), ...Array(mock.notification).fill('notification')];
+  };
+  await moment('slice', s => swipe(withFruit(s, [{ x: 0, y: 0.5 }]), 1, 0.5));
+  await moment('big splash', s => swipe(withFruit(s, [{ x: -0.12, y: 0.5 }, { x: 0.12, y: 0.5 }]), 2, 0.5));
+  await moment('puffer fish', s => swipe(withPuffer(s, 0, 0.5), 3, 0.5));
+  await moment('miss', s => runTo(withFruit(s, [{ x: 0.2, y: 0.3 }]), s.tick + 3 * TICKS_PER_SECOND, fixed(1 / 60)));
+  const plays = mock.players.reduce((n, p) => n + p.plays, 0);
+  await act(async () => tree!.unmount());
+  tree = undefined;
+  return { felt, plays, last: run.state };
+}
+const none = { slice: [], 'big splash': [], 'puffer fish': [], miss: [] };
+
+describe('Fruit Splash\'s vibration, through the real board, cue player and feel helper', () => {
+  it('a light tap on a slice and on a big splash, once each; nothing on a miss or a puffer fish; no clip yet', async () => {
+    const shown = await play({ sound: true, help: true });
+    expect([shown.last.sliced, shown.last.bigSplashes, shown.last.puffed]).toEqual([3, 1, 1]);
+    expect(shown.last.missed).toBeGreaterThan(0);
+    expect(shown.felt).toEqual({ slice: ['impact light'], 'big splash': ['impact light'], 'puffer fish': [], miss: [] });
+    expect(shown.plays).toBe(0);
   });
 
-  it('never vibrates under Reduce Motion, with the sound or game sounds off, while a sheet is open, or on the web', async () => {
+  it('nothing under Reduce Motion, with the sound or game sounds off, on the web, or while the round is not in front', async () => {
     mock.reduced = true;
-    await show({ sound: true, help: true });
-    cues();
-    expect(felt()).toBe(0);
+    expect((await play({ sound: true, help: true })).felt).toEqual(none);
     mock.reduced = false;
-    await show({ sound: false, help: true });
-    cues();
-    await show({ sound: true, help: true, effects: false });
-    cues();
-    await show({ sound: true, help: true }, true);
-    cues();
-    expect(felt()).toBe(0);
-    await show({ sound: true, help: true });
+    expect((await play({ sound: false, help: true })).felt).toEqual(none);
+    expect((await play({ sound: true, help: true, effects: false })).felt).toEqual(none);
+    expect((await play({ sound: true, help: true }, false)).felt).toEqual(none);
     mock.os = 'web';
-    cues();
-    expect(felt()).toBe(0);
+    expect((await play({ sound: true, help: true })).felt).toEqual(none);
     mock.os = 'ios';
-    cues();
-    expect(felt()).toBe(2);
+    expect((await play({ sound: true, help: true })).felt.slice).toEqual(['impact light']);
   });
 });

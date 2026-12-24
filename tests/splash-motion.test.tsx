@@ -5,20 +5,20 @@
  *   never the engine): the same state, objects, halves and score frame by frame. It removes the juice spray and the
  *   splashes, and the count's movement while its number still changes. (Rain, snow and leaves, and still fireflies:
  *   tests/splash-lagoon-sky.test.ts; Flip still between tosses: tests/splash-flip.test.ts.)
- * - **Vibration:** a light tap on a slice and on a big splash, none for a miss or a puffer fish, sent as the arcade's own
- *   cue, which follows the app's haptics setting and, as #553 settled for Tall Order, never vibrates under Reduce Motion
- *   (src/arcade/audio.ts passes `reduceMotion` to src/components/feel.ts). Checked here through the real board; the real
- *   cue player is checked in tests/splash-cues-audio.test.tsx.
+ * - **Vibration:** the kind is a light tap (`'tap'`) on a slice and on a big splash, one a frame, and none for a miss or a
+ *   puffer fish (`splashFeel`). The cues a slice and a big splash send to the arcade's cue player carry no vibration of
+ *   their own (`haptic` false), checked here through the real board. The vibration itself, through the real cue player
+ *   and feel helper, is checked in tests/splash-cues-audio.test.tsx.
  *
- * Planted faults (each fails a test here): Reduce Motion keeping the juice or the splashes (`!reduced &&` dropped in frame.ts); a cue on
- * a puffer fish (`after.puffed > before.puffed` as a slice); a cue on a miss; two taps on one frame; the count popping
- * under Reduce Motion; the board's cue sent with `haptic` false; the board stepping the engine differently under Reduce Motion (dt × 0.999 when reduced).
+ * Planted faults (each fails a test here): Reduce Motion keeping the juice or the splashes (`!reduced &&` dropped in frame.ts); a cue or a
+ * tap on a puffer fish (`after.puffed > before.puffed` as a slice); a cue or a tap on a miss; the wrong kind (`'select'`);
+ * the count popping under Reduce Motion; the board's cue sent with its own vibration (`haptic` true); the board stepping the engine differently under Reduce Motion (dt × 0.999 when reduced).
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
-import { BIG_SPLASH_CUE, countScale, COUNT_POP, SLICE_CUE, splashCues } from '../src/arcade/games/fruit-splash/play/cues';
+import { BIG_SPLASH_CUE, countScale, COUNT_POP, SLICE_CUE, splashCues, splashFeel } from '../src/arcade/games/fruit-splash/play/cues';
 import { JUICE_SECONDS, splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { hudOf } from '../src/arcade/games/fruit-splash/play/run';
 import { lagoonToScreen, splashView } from '../src/arcade/games/fruit-splash/play/view';
@@ -35,6 +35,7 @@ vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: () => {} }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => runtime.reduced }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
+vi.mock('../src/components/Audio', async () => { const { createContext } = await import('react'); return { AudioPreferences: createContext({}) }; });
 vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'PressableScale' }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame }) => { runtime.gl = p; return null; } }));
 vi.mock('../src/islander/active', async () => { const { defaultLook } = await import('../src/islander/look'); return { useActiveIslanderLook: () => defaultLook }; });
@@ -111,28 +112,28 @@ describe('Reduce Motion changes the frame, never the engine', () => {
 
 describe('vibration', () => {
   const base = () => runTo(round(5), 12 * TICKS_PER_SECOND, fixed(1 / 60));
-  it('a light tap on a slice and on a big splash; none for a miss or a puffer fish; never two on one frame', () => {
+  it('a light tap on a slice and on a big splash, one a frame; none for a miss or a puffer fish', () => {
     const s0 = base();
     // One fruit sliced.
     const one = swipe(withFruit(s0, [{ x: 0, y: 0.5 }]), 1, 0.5);
-    expect(splashCues(s0, one)).toEqual([{ key: SLICE_CUE, haptic: true }]);
+    expect([splashCues(s0, one), splashFeel(s0, one)]).toEqual([[SLICE_CUE], 'tap']);
     // Two in one swipe: the slices on the way, then the big splash as the finger lifts, each one tap.
     let two = withFruit(s0, [{ x: -0.12, y: 0.5 }, { x: 0.12, y: 0.5 }]);
     two = splashReduce(two, down(2, -0.45, 0.5));
     const cut = splashReduce(two, move(2, 0.45, 0.5));
-    expect(splashCues(two, cut)).toEqual([{ key: SLICE_CUE, haptic: true }]);
+    expect([splashCues(two, cut), splashFeel(two, cut)]).toEqual([[SLICE_CUE], 'tap']);
     const lifted = splashReduce(cut, up(2));
-    expect(splashCues(cut, lifted)).toEqual([{ key: BIG_SPLASH_CUE, haptic: true }]);
+    expect([splashCues(cut, lifted), splashFeel(cut, lifted)]).toEqual([[BIG_SPLASH_CUE], 'tap']);
     // Both on one frame: one tap.
-    expect(splashCues(two, lifted)).toEqual([{ key: BIG_SPLASH_CUE, haptic: true }, { key: SLICE_CUE, haptic: false }]);
+    expect([splashCues(two, lifted), splashFeel(two, lifted)]).toEqual([[BIG_SPLASH_CUE, SLICE_CUE], 'tap']);
     // A puffer fish sliced: nothing.
     const puffed = swipe(withPuffer(s0, 0, 0.5), 3, 0.5);
     expect(puffed.puffed).toBeGreaterThan(s0.puffed);
-    expect(splashCues(s0, puffed)).toEqual([]);
+    expect([splashCues(s0, puffed), splashFeel(s0, puffed)]).toEqual([[], null]);
     // A miss: nothing.
     const missed = runTo(withFruit(s0, [{ x: 0.2, y: 0.3 }]), s0.tick + 3 * TICKS_PER_SECOND, fixed(1 / 60));
     expect(missed.missed).toBeGreaterThan(s0.missed);
-    expect(splashCues(s0, missed)).toEqual([]);
+    expect([splashCues(s0, missed), splashFeel(s0, missed)]).toEqual([[], null]);
   });
 
   /** Plays a slice of the first fruit, a puffer-free stretch of play and the round's end on the real board, recording its cues. */
@@ -161,9 +162,9 @@ describe('vibration', () => {
     return { cues, pops, states };
   }
 
-  it('the real board sends one light cue for the slice, through the arcade\'s cue player; inactive, it sends none', () => {
+  it('the real board sends one cue for the slice, with no vibration of its own; inactive, it sends none', () => {
     const shown = playBoard(false);
-    expect(shown.cues).toEqual([[SLICE_CUE, true]]);
+    expect(shown.cues).toEqual([[SLICE_CUE, false]]);
     expect(playBoard(false, false).cues).toEqual([]);
   });
 
