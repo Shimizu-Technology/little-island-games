@@ -164,8 +164,8 @@ describe('Helper switched mid-round (design note section 1, test 3)', () => {
   it('drops the same list as with Helper off, judges in drop order, and counts as helped', () => {
     for (const level of EDGES) for (const [name, p] of Object.entries(patterns(level.orderLength)).filter(([n]) => FULL || [CAUGHT, PAIR, CHAIN].includes(n))) {
       const off = once(level, 1, name, p);
-      // In CI: switched on mid-round, on then off, and on and off again and again; every schedule in the full sweeps.
-      for (const [when, switches] of Object.entries(switched).filter(([w]) => FULL || !w.startsWith('on at') && !w.startsWith('on near'))) {
+      // In CI: switched on mid-round, near the end, on then off, and on and off again and again; every schedule in the full sweeps.
+      for (const [when, switches] of Object.entries(switched).filter(([w]) => FULL || !w.startsWith('on at'))) {
         const where = `${level.id}: ${name}, ${when}`, on = play(level.id, 1, p.catches, { ...AIM, switches });
         expect(on.state.outcomes, where).toEqual(off.state.outcomes);
         expect(list(on), where).toEqual(list(off));
