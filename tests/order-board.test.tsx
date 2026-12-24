@@ -13,10 +13,12 @@ import React from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderLevel } from '../src/arcade/games/tall-order/order/levels';
-import { orderFraming } from '../src/arcade/games/tall-order/play/framing';
+import { cardLeast, orderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { sideways, touchInput } from '../src/arcade/games/tall-order/play/touch';
 import { cameraBottom } from '../src/arcade/games/tall-order/order/camera';
 import { play } from './helpers/order-driver';
+import { createOrder as freshOrder, orderStep, type OrderState } from '../src/arcade/games/tall-order/order/engine';
+import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
 
 vi.mock('react-native', () => ({ View: 'View', Text: 'Text', useWindowDimensions: () => ({ width: 390, height: 700, fontScale: 1 }), AppState: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'web' } }));
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
@@ -80,6 +82,22 @@ const shown = (testID: string) => root!.root.findAllByProps({ testID }).length >
 const counted = () => root!.root.findByProps({ testID: 'order-count' }).props.accessibilityLabel as string;
 const pointAt = (x: number) => frame.middle + x * frame.H;
 const send = async (surface: ReactTestInstance, handler: string, event: object) => { await act(async () => { surface.props[handler](event); }); };
+/**
+ * Finish pressed: the round ends with the celebration ("Picnic time!"), which plays for its beat before the result
+ * shows (spec-tall-order L164). Planted fault: reporting a finished Free Play at once fails the "not yet" check here.
+ */
+async function celebrate(onResult: ReturnType<typeof vi.fn>, press: () => void) {
+  const { CELEBRATION_MS } = await import('../src/arcade/games/tall-order/play/Board');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await act(async () => { press(); });
+    expect(root!.root.findAllByProps({ testID: 'order-picnic' }).length).toBeGreaterThan(0);
+    expect(root!.root.findAllByProps({ testID: 'order-finish' })).toHaveLength(0);
+    await act(async () => { vi.advanceTimersByTime(CELEBRATION_MS - 1); });
+    expect(onResult).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(1); });
+  } finally { vi.useRealTimers(); }
+}
 
 describe('the stand-in board', () => {
   it('keeps the play envelope whole on narrow views', () => {
@@ -311,8 +329,7 @@ describe('the stand-in board', () => {
     const onResult = vi.fn();
     await board('endless', onResult);
     expect(root!.root.findByProps({ testID: 'order-card' })).toBeDefined();
-    await act(async () => { root!.root.findByProps({ testID: 'order-finish' }).props.onResponderRelease(); });
-    await act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    await celebrate(onResult, () => root!.root.findByProps({ testID: 'order-finish' }).props.onResponderRelease());
     expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ cleared: false, outcome: 'stopped', stars: 0 }), false);
   });
 
@@ -356,6 +373,62 @@ describe('the stand-in board', () => {
     expect(root!.root.findByProps({ testID: 'order-tray' }).props.style.top).toBeCloseTo(f.line, 9);
   });
 
+  it('Free Play draws a two-kind card and a bounce\'s "−2" over the tower top, for a short beat only', async () => {
+    // Free Play on the real engine, every fruit caught, to the first bounce that cost points once the cards have two kinds.
+    let s: OrderState = orderStep(freshOrder('endless', 3, false), { type: 'down', id: 1, x: 0 }, 0);
+    while (!(s.free!.bounce?.at === s.tick && s.free!.bounce.cost > 0 && s.card.more.length)) {
+      const f = [...s.fruit].sort((a, b) => bottomAt(a.from, a.at, s.tick, a.fall) - bottomAt(b.from, b.at, s.tick, b.fall))[0];
+      if (f) s = orderStep(s, { type: 'move', id: 1, x: f.x }, 0);
+      s = orderStep(s, { type: 'tick' }, 1 / 240);
+      if (s.tick > 240 * 300) throw new Error('no bounce');
+    }
+    climbed.state = s;
+    const surface = await board('endless');
+    const pictures = root!.root.findAll(n => n.props.testID === 'order-card-picture' && (n.type as unknown) === 'View');
+    expect(pictures).toHaveLength(2);
+    expect(surface.props.accessibilityLabel).toMatch(/^Tall Order\. Catch \d+ \w+ and \d+ \w+\. \d+ caught\. Score \d+\.$/);
+    const pop = root!.root.findAll(n => n.props.testID === 'order-bounce' && (n.type as unknown) === 'View');
+    expect(pop).toHaveLength(1);
+    expect(pop[0].findAll(n => (n.type as unknown) === 'Text').map(n => n.children.join(''))).toEqual(['−2']);
+    await run(1);
+    expect(shown('order-bounce')).toBe(false);
+    // Planted fault: drawing the "−2" for a bounce with Helper on (cost 0) fails tests/order-free.test.ts; leaving it up fails the line above.
+  });
+
+  it('Free Play\'s Finish is reachable on a phone, the iPad both ways and the web at 390 and 1280 px, with a two-kind card, and a touch on it never steers (UX-01)', async () => {
+    const views = [
+      { name: 'iPhone 15 upright', w: 393, h: 852, insets: { top: 59, bottom: 34, left: 0, right: 0 } },
+      { name: 'iPad mini upright', w: 744, h: 1133, insets: { top: 24, bottom: 20, left: 0, right: 0 } },
+      { name: 'iPad mini sideways', w: 1133, h: 744, insets: { top: 24, bottom: 20, left: 0, right: 0 } },
+      { name: 'web 390', w: 390, h: 844, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
+      { name: 'web 1280', w: 1280, h: 800, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
+    ];
+    for (const v of views) for (const text of [1, 3.12]) {
+      const f = orderFraming(v.w, v.h, v.insets, text, true), fin = f.finish!, tag = `${v.name} at ${text}x`;
+      // On screen, below the top inset and clear of the bottom one, at least 44 pt each way.
+      expect(fin.x0, tag).toBeGreaterThanOrEqual(v.insets.left);
+      expect(fin.x1, tag).toBeLessThanOrEqual(v.w - v.insets.right);
+      expect(fin.y0, tag).toBeGreaterThanOrEqual(v.insets.top);
+      expect(fin.y1, tag).toBeLessThanOrEqual(v.h - v.insets.bottom);
+      expect(Math.min(fin.x1 - fin.x0, fin.y1 - fin.y0), tag).toBeGreaterThanOrEqual(44);
+      // Free Play's two-kind card has room for Rio and both pictures.
+      expect(f.card.x1 - f.card.x0, tag).toBeGreaterThanOrEqual(cardLeast(2) - 1e-9);
+    }
+    for (const v of views) {
+      const f = orderFraming(v.w, v.h, v.insets, 1, true), fin = f.finish!, mid = touch((fin.x0 + fin.x1) / 2, (fin.y0 + fin.y1) / 2, 3);
+      const surface = await board('endless', vi.fn(), true, { width: v.w, height: v.h, insets: v.insets });
+      const tray = trayLeft();
+      expect(surface.props.onStartShouldSetResponder(mid), v.name).toBe(false);
+      await send(surface, 'onResponderGrant', mid);
+      await send(surface, 'onResponderMove', touch(f.middle + 0.1 * f.H, (fin.y0 + fin.y1) / 2, 3));
+      expect(trayLeft(), v.name).toBe(tray);
+      const shownFinish = root!.root.findByProps({ testID: 'order-finish' }).props.style;
+      expect([shownFinish.left, shownFinish.top], v.name).toEqual([fin.x0, fin.y0]);
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+  });
+
   it('Finish keeps its own touch: a 1 px wiggle while it is pressed neither cancels it nor steers', async () => {
     const onResult = vi.fn();
     const surface = await board('endless', onResult);
@@ -371,8 +444,7 @@ describe('the stand-in board', () => {
     // Pressed, wiggled 1 px, and asked to give the touch up: Finish keeps it, and its release finishes the round.
     expect(finish.props.onStartShouldSetResponder(at)).toBe(true);
     expect(finish.props.onResponderTerminationRequest(wiggle)).toBe(false);
-    await act(async () => { finish.props.onResponderRelease(wiggle); });
-    await act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    await celebrate(onResult, () => finish.props.onResponderRelease(wiggle));
     expect(trayLeft()).toBe(start);
     expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'stopped' }), false);
     // Planted faults: Finish drawn inside the steering surface, or Finish giving up its touch on request, each fail here.
@@ -424,8 +496,7 @@ describe('the stand-in board', () => {
     expect(surface.props.accessibilityLabel).toMatch(/^Tall Order\. Catch \d+ \w+\. \d+ caught\. Score \d+\.$/);
     const finish = root!.root.findByProps({ testID: 'order-finish' });
     expect(finish.props.accessibilityRole).toBe('button');
-    await act(async () => { finish.props.onAccessibilityTap(); });
-    await act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    await celebrate(onResult, () => finish.props.onAccessibilityTap());
     expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'stopped' }), false);
     // Planted faults: Finish without onAccessibilityTap, or the card left in the screen reader's path, each fail here.
   });

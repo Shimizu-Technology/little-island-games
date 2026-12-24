@@ -10,6 +10,10 @@
  * seed, on a phone, the iPad in both orientations and the web at 390 and 1280 px, at text size 1 and the largest; and a
  * level's round plays only a seed the bot proved.
  *
+ * order p1.07 (issue #503): a Free Play round played on the real engine and finished keeps its score on the family
+ * board under the chosen player name, never awards level stars, and after Finish Back returns to the map, where the
+ * family board shows the score (UX-05).
+ *
  * order p1.05 (issue #501): the Helper switch on the start card and the Pause sheet, with Tall Order's own Helper line;
  * the choice reaches the round and survives closing and reopening the game.
  */
@@ -21,7 +25,8 @@ import { ArcadeGameScreen, ArcadeLobby } from '../src/arcade/ArcadeScreen';
 import { arcadeGames, arcadeShelfGames } from '../src/arcade/registry';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
-import { orderResult } from '../src/arcade/games/tall-order/order/engine';
+import { createOrder, orderReduce, orderResult, orderStep } from '../src/arcade/games/tall-order/order/engine';
+import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
 import { ORDER_HELPER, orderPlay } from '../src/arcade/games/tall-order/play/entry';
 import { orderLevel, orderLevels } from '../src/arcade/games/tall-order/order/levels';
 import { play as playRound } from './helpers/order-driver';
@@ -194,6 +199,37 @@ describe('Tall Order, switched on in this test', () => {
     await finish('endless');
     expect(saved().arcade.scores).toEqual([expect.objectContaining({ game: 'tall-order', score: 9 })]);
     expect(tester().games['tall-order'].stars).toEqual({});
+  });
+
+  it('a real Free Play round, finished, keeps its score under the chosen player name; Back returns to the map, where the family board shows it (UX-05)', async () => {
+    await open();
+    await act(async () => { press('Choose endless'); });
+    const name = root!.root.findAll(n => String(n.type) === 'TextInput' && n.props.accessibilityLabel === 'Free-play player name')[0];
+    await act(async () => { name.props.onChangeText('Player Two'); });
+    await start('endless');
+    const board = boards()[0];
+    expect(board.props.level).toBe('endless');
+    // 60 s of Free Play on the real engine, every needed fruit caught, then Finish.
+    let s = orderStep(createOrder('endless', board.props.seed, false), { type: 'down', id: 1, x: 0 }, 0);
+    while (s.tick < 60 * 240) {
+      const f = s.fruit.filter(g => g.tag === 'needed').sort((a, b) => bottomAt(a.from, a.at, s.tick, a.fall) - bottomAt(b.from, b.at, s.tick, b.fall))[0];
+      if (f) s = orderStep(s, { type: 'move', id: 1, x: f.x }, 0);
+      s = orderStep(s, { type: 'tick' }, 1 / 60);
+    }
+    const result = orderResult(orderReduce(s, { type: 'finish' }))!;
+    expect(result).toMatchObject({ cleared: false, outcome: 'stopped', stars: 0 });
+    expect(result.score).toBeGreaterThan(20);
+    await act(async () => { board.props.onEnd?.({ result, helped: result.helped }); board.props.onResult(result, result.helped); });
+    await settle();
+    expect(saved().arcade.scores).toEqual([expect.objectContaining({ game: 'tall-order', name: 'Player Two', score: result.score })]);
+    expect(tester().games['tall-order'].stars).toEqual({});
+    // Back returns to the map, and the family board there shows the score under the name.
+    await act(async () => { labelled('Map')!.props.onPress(); });
+    await settle();
+    expect(boards()).toHaveLength(0);
+    expect(root!.root.findAllByType('button').some(n => n.children.includes('Choose w1-1'))).toBe(true);
+    const lines = root!.root.findAll(n => String(n.type) === 'Copy').map(textOf);
+    expect(lines).toContain(`Player Two · ${result.score} points`);
   });
 
   it('the Helper switch, with Tall Order\'s own line, is on the start card and the Pause sheet, reaches the round and survives reopening', async () => {
