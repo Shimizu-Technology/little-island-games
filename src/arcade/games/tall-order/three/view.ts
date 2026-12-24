@@ -36,7 +36,7 @@ export const EDGE_CLEAR = 0.06;
  */
 
 /** How far in front of the fruit plane the camera stands, in H. Far enough that the beach's depth bends the view little. */
-export const CAMERA_DISTANCE = 2.5;
+export const CAMERA_DISTANCE = 3.2;
 
 /** The seam's numbers the camera needs: the screen, points per H, and where the envelope's middle and the tray's line are. */
 export type ViewFrame = { readonly width: number; readonly height: number; readonly H: number; readonly middle: number; readonly line: number };

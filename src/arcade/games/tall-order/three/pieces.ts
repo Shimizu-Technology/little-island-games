@@ -6,7 +6,7 @@
  * the engine has it. It is shallower front to back (FRUIT_DEPTH), so it sits inside the tray's depth and well in front
  * of the Islander. Each kind has its own shape as well as its own colour, so the kinds can be told apart without colour.
  */
-import { BufferGeometry, CylinderGeometry, Float32BufferAttribute, PlaneGeometry } from 'three';
+import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, PlaneGeometry } from 'three';
 import { ball, box, capsule, cone, cyl, merge, paint } from '../../../kit3d/paint';
 import type { FruitKind } from '../order/levels';
 import { FRUIT_SIZE, STEP_HEIGHT } from '../order/tuning';
@@ -18,7 +18,7 @@ export const FRUIT_COLOURS: Record<FruitKind, string> = {
 const LEAF = '#2F7A3A', STEM = '#6B4A2B';
 
 /** A fruit's depth, front to back, in H: shallower than it is wide, so it stays inside the tray and far from the Islander. */
-export const FRUIT_DEPTH = 0.066;
+export const FRUIT_DEPTH = 0.06;
 /** The ink outline's thickness on fruit and tray, in H. */
 export const INK = 0.004;
 
@@ -61,6 +61,13 @@ function knobbly(color: string): BufferGeometry {
   return g;
 }
 
+/** Bends a piece standing along y into a gentle curve: each point moves sideways by `k` times its height squared. */
+function curved(g: BufferGeometry, k: number): BufferGeometry {
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + k * p.getY(i) * p.getY(i));
+  return g;
+}
+
 /** One fruit of a kind, FRUIT_SIZE across and tall, FRUIT_DEPTH deep, centred on its middle. */
 export function fruitGeometry(kind: FruitKind): BufferGeometry {
   const c = FRUIT_COLOURS[kind];
@@ -69,10 +76,8 @@ export function fruitGeometry(kind: FruitKind): BufferGeometry {
     // A plump tilted oval with a leaf at its shoulder.
     case 'mango': parts = [ball(1, [0, 0, 0], c, 10, [0.86, 1.06, 0.8]).rotateZ(-0.35), capsule(0.12, 0.34, [0.42, 0.98, 0], LEAF, [0, 0, -1.1], 6)]; break;
     // Three curved fingers held at the top: a bunch.
-    case 'banana': parts = [-1, 0, 1].flatMap(k => [0, 1, 2, 3].map(i => {
-      const a = -0.9 + i * 0.6, r = 1.1;
-      return capsule(0.2, 0.42, [Math.sin(a) * r + k * 0.16, -Math.cos(a) * r * 0.75 + k * 0.08, k * 0.18], c, [0, 0, a], 6);
-    })).concat([cyl(0.09, 0.11, 0.3, [0, 0.9, 0], STEM, 6)]); break;
+    case 'banana': parts = [-1, 0, 1].map(k => curved(capsule(0.24, 1.5, [0, 0, 0], c, undefined, 6), 0.42).rotateZ(-0.5 + k * 0.32).translate(k * 0.3, 0, k * 0.2))
+      .concat([cyl(0.1, 0.12, 0.3, [-0.2, 0.95, 0], STEM, 6)]); break;
     // A pear shape: a wide bottom and a narrower top.
     case 'papaya': parts = [ball(1, [0, -0.25, 0], c, 10, [0.78, 0.82, 0.76]), ball(0.62, [0, 0.55, 0], c, 9), cyl(0.07, 0.09, 0.3, [0, 1.25, 0], STEM, 6)]; break;
     // A five-pointed star, end on.
@@ -86,7 +91,7 @@ export function fruitGeometry(kind: FruitKind): BufferGeometry {
 }
 
 /** The tray's depth front to back, and how deep it is below its line. Its front and back stay close to the fruit plane. */
-export const TRAY_DEPTH = 0.07;
+export const TRAY_DEPTH = 0.06;
 export const TRAY_DROP = 0.05;
 /** The woven tray, `width` H across: its top is the tray's line (y = 0), centred on its middle. */
 export function trayGeometry(width: number): BufferGeometry {
@@ -122,9 +127,10 @@ export const COLUMN_UNKNOWN = '#C9A86A';
  */
 export function columnGeometry(kinds: readonly (FruitKind | null)[], ribbons: readonly number[]): BufferGeometry {
   const pos: number[] = [], col: number[] = [];
-  const SIDES = 8, rgb = (hex: string) => [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255];
+  const SIDES = 8, tint = new Color();
   const band = (y0: number, y1: number, r: number, hex: string) => {
-    const [cr, cg, cb] = rgb(hex);
+    // As paint() colours every other piece, so the column's colours match the fruit's.
+    const { r: cr, g: cg, b: cb } = tint.set(hex);
     for (let s = 0; s < SIDES; s++) {
       const a0 = (s / SIDES) * Math.PI * 2, a1 = ((s + 1) / SIDES) * Math.PI * 2;
       const x0 = Math.sin(a0) * r, z0 = Math.cos(a0) * r * (FRUIT_DEPTH / FRUIT_SIZE), x1 = Math.sin(a1) * r, z1 = Math.cos(a1) * r * (FRUIT_DEPTH / FRUIT_SIZE);

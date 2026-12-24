@@ -260,7 +260,7 @@ export class StandWorld {
     this.shadow.position.set(tray, cam + 0.007, 0.04);
     this.shadow.scale.set(width, 1, 1);
 
-    this.placeFruit(s, rm);
+    this.placeFruit(s, rm, pose, f);
     this.placeColumn(s);
     this.placeClouds(pose, f);
   }
@@ -285,7 +285,9 @@ export class StandWorld {
     r.body.position.y = Math.abs(Math.sin(this.stepPhase)) * 0.015 * this.stepping;
   }
 
-  private placeFruit(s: OrderState, rm: boolean) {
+  private placeFruit(s: OrderState, rm: boolean, pose: CameraPose, f: ViewFrame) {
+    // Kept tower fruit and ribbons out of the camera's view are left out of the frame; everything in view is drawn.
+    const half = f.height / f.H / 2 + FRUIT_SIZE * 2, seen = (y: number) => y >= pose.y - half && y <= pose.y + half;
     const counts = Object.fromEntries(FRUIT_KINDS.map(k => [k, 0])) as Record<FruitKind, number>;
     const put = (kind: FruitKind, x: number, y: number, z: number, lying = false) => {
       const pair = this.fruit[kind], i = counts[kind];
@@ -303,7 +305,8 @@ export class StandWorld {
     const bounce = rm ? 0 : settleBounce(s.bend, s.tick);
     for (let k = 0; k < kept; k++) {
       const i = straight + k, kind = s.tower[i - base];
-      if (kind) put(kind, s.tray.x + bent[k], (i + 1) * STEP_HEIGHT - r + (i === s.height - 1 ? bounce : 0), 0);
+      const y = (i + 1) * STEP_HEIGHT - r + (i === s.height - 1 ? bounce : 0);
+      if (kind && seen(y)) put(kind, s.tray.x + bent[k], y, 0);
     }
     // The falling fruit, straight down at the engine's places.
     for (const f of s.fruit) put(f.kind, f.x, bottomAt(f.from, f.at, s.tick, f.fall) + r, 0);
@@ -318,7 +321,7 @@ export class StandWorld {
     let n = 0;
     for (const h of s.ribbons) {
       const k = h - 1 - straight;
-      if (k < 0 || k >= kept || n >= KEPT_PIECES) continue;
+      if (k < 0 || k >= kept || n >= KEPT_PIECES || !seen(h * STEP_HEIGHT)) continue;
       this.m.compose(this.v.set(s.tray.x + bent[k], h * STEP_HEIGHT, 0), this.q.identity(), this.s.set(1, 1, 1));
       this.ribbons.lit.setMatrixAt(n, this.m);
       this.ribbons.ink.setMatrixAt(n, this.m);
