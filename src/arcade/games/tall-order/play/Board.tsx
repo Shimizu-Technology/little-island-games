@@ -4,7 +4,10 @@
  * draw the same round from the same state, and every touch, key and pause below works the same on both. The stand-in
  * draws the falling fruit, the tray and its bending tower with each order's ribbon, and the missed fruit in the sand,
  * under the engine's climbing camera, and Free Play's tower top wobbling as an unneeded fruit bounces off it; over
- * either, the board draws the order card, the tap, the 3, 2, 1 count, a bounce's "−2" and Free Play's Finish. The tower's bend is the engine's; only the settle's bounce is drawing. A
+ * either, the board draws the order card, the tap, the 3, 2, 1 count, a catch's "+1", a bounce's "−2" and Free Play's
+ * Finish. The tower's bend is the engine's; only the settle's bounce, the "+1" and a bounced fruit's hop are drawing, and
+ * Reduce Motion drops the settle's bounce and the "+1"'s motion (order p1.11, three/feel.ts). A catch gives a light tap
+ * and a finished order a vibration, when the app's haptics setting is on. A
  * finger, a mouse or a pen drags the tray; only its sideways position counts. On the web the arrow keys (and A and D)
  * move it too, and Escape pauses. The round runs on the arcade's shared loop, so pausing, a sheet or leaving the app
  * stops it exactly where it is. Coming back, and after the screen changes size (an iPad turned), the engine holds the
@@ -22,7 +25,7 @@ import { Platform, Text, useWindowDimensions, View, type GestureResponderEvent }
 import { useArcadeLoop } from '../../../loop';
 import type { ArcadeResult } from '../../../types';
 import { cameraBottom, catchLine } from '../order/camera';
-import { bounceShown, bounceWobble } from '../order/free';
+import { bounceShown } from '../order/free';
 import { cardParts, type CardPart } from '../order/orders';
 import { createOrder, orderReduce, orderResult, orderStep, type OrderInput, type OrderState } from '../order/engine';
 import type { FruitKind, OrderLevel } from '../order/levels';
@@ -33,6 +36,10 @@ import { FRUIT_COLOURS } from '../three/pieces';
 import { COUNT_TICKS, FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import { CARD, controls, FINISH_TEXT_MAX, fruitShown, inside, orderFraming, type Insets, type OrderFraming } from './framing';
 import { useReducedMotion } from '../../../../components/motion';
+import { feel } from '../../../../components/feel';
+import type { Atmosphere } from '../../../../home/atmosphere';
+import { bounceHop, catchFeel, plusPop, PLUS_TEXT, towerWobble } from '../three/feel';
+import { SKY_LOOKS } from '../three/sky';
 import { RioPicture, rioPose, type RioPose } from './Rio';
 import { heldDirection, orderKeyAction } from './keys';
 import { touchInput, type OrderField, type TouchKind } from './touch';
@@ -66,6 +73,8 @@ const TICK: OrderInput = { type: 'tick' };
 export const CELEBRATION_MS = 1500;
 /** What a bounce that cost points shows over the tower top. */
 export const BOUNCE_TEXT = '−2';
+/** The light chip "+1" and "−2" are drawn on. */
+const CHIP = { fontSize: 22, fontWeight: '900' as const, backgroundColor: '#FFF8E4', borderRadius: 10, paddingHorizontal: 6, overflow: 'hidden' as const };
 
 export type OrderBoardProps = {
   level: OrderLevel | 'endless';
@@ -85,12 +94,16 @@ export type OrderBoardProps = {
   stage?: OrderStage;
   /** The arcade's sounds, for the picnic's cheer. */
   onTone?: (tone: string, haptic?: boolean) => void;
+  /** Home's sky and weather, drawn on the 3D beach (order p1.11). */
+  atmosphere?: Atmosphere;
+  /** The app's haptics setting (its sound and effects switches): a catch's light tap and a finished order's vibration. */
+  haptics?: boolean;
 };
 export type OrderStage = 'beach' | 'stand-in';
 
 type Touch = { identifier?: number | string; locationX: number; locationY: number; pageX?: number; pageY?: number };
 
-export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, onTone, stage = ORDER_3D.has(level === 'endless' ? level : level.world) ? 'beach' : 'stand-in' }: OrderBoardProps) {
+export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause, onTone, atmosphere, haptics = false, stage = ORDER_3D.has(level === 'endless' ? level : level.world) ? 'beach' : 'stand-in' }: OrderBoardProps) {
   const initial = useMemo(() => createOrder(level, seed, helper), [level, seed]); // eslint-disable-line react-hooks/exhaustive-deps
   const { snapshot: s, dispatch, state } = useArcadeLoop<OrderState, OrderInput>({ initial, step: orderStep, reduce: orderReduce, input: TICK, active, measureBudget: false });
   const { fontScale } = useWindowDimensions();
@@ -190,6 +203,14 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
     const result = orderResult(s);
     if (result) onEnd?.({ result, helped: result.helped });
   }, [s, onEnd]);
+  // A catch gives a light tap, and a finished order a vibration, through the app's own feel helper when its haptics
+  // setting is on; misses and bounces give none (three/feel.ts). Seen once a frame, from the counts that changed.
+  const felt = useRef({ height: s.height, orders: s.orders });
+  useEffect(() => {
+    const kind = catchFeel(felt.current, s);
+    felt.current = { height: s.height, orders: s.orders };
+    if (kind && haptics && active) feel(kind);
+  }, [s, haptics, active]);
   // The 3D beach's end beats: the picnic's cheer, then the result.
   const [beat, setBeat] = useState<EndBeat | null>(null);
   const toneRef = useRef(onTone);
@@ -240,21 +261,25 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const claim = (e: GestureResponderEvent) => !touchesOf(e).some(onControl);
 
   const cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
-  const fruit = frame.fruit, parts = cardParts(s.card), bounced = s.free?.bounce ?? null, wobble = bounceWobble(bounced, s.tick), trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s), sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
-  // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit bounces as it settles.
-  const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = settleBounce(s.bend, s.tick);
+  const reduced = useReducedMotion();
+  const fruit = frame.fruit, parts = cardParts(s.card), bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick), hop = bounceHop(bounced, s.tick), trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s), sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
+  // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit bounces as
+  // it settles, never under Reduce Motion.
+  const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = reduced ? 0 : settleBounce(s.bend, s.tick);
   const towerX = (i: number) => s.tray.x + (i >= straight ? bent[i - straight] : 0) + (i === s.height - 1 ? wobble : 0);
   const below = s.height - s.tower.length, shownTower = s.tower.map((kind, k) => ({ kind, i: below + k, y: (below + k + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 + (below + k === s.height - 1 ? bounce : 0) })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
   const ended = s.phase !== 'play';
   // Rio cheers on the card each time the engine finishes an order (its count of finished orders goes up), and at the
   // end. The tick of the last finish is kept beside the count it was seen at, updated as the count changes.
-  const reduced = useReducedMotion();
   const [cheer, setCheer] = useState({ orders: s.orders, at: -1 });
   if (s.orders !== cheer.orders) setCheer({ orders: s.orders, at: s.orders > cheer.orders ? s.tick : -1 });
   const rio = rioPose(cheer.at < 0 ? -1 : s.tick - cheer.at, ended, reduced);
+  // The "+1" over the tower top after a catch, still under Reduce Motion; words on the beach in the sky's own ink.
+  const plus = ended ? null : plusPop(s.bend.settle, s.height, s.tick, reduced);
+  const words = (stage === 'beach' ? SKY_LOOKS[atmosphere?.timeOfDay ?? 'day'] : SKY_LOOKS.day).words;
   return (
     <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>
-      {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat}/> : null}
+      {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat} atmosphere={atmosphere}/> : null}
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height }}>
         {stage === 'stand-in' ? <>
         {/* The sand reaches the screen's edges, below the tray's line. */}
@@ -272,19 +297,23 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
             const bottom = bottomAt(f.from, f.at, s.tick, f.fall);
             return fruitShown(frame, f.x, bottom, cam) ? <Fruit key={`fall-${f.n}`} kind={f.kind} size={fruit} x={px(f.x)} y={py(bottom + FRUIT_SIZE / 2) - frame.fieldTop}/> : null;
           })}
+          {/* A bounced fruit hops off the tower top through the same window. */}
+          {hop && bounced && !ended ? <Fruit testID="order-hop" kind={bounced.kind} size={fruit} x={px(hop.x)} y={py(hop.y) - frame.fieldTop}/> : null}
         </View>
         </> : null}
         <OrderCard frame={frame} parts={parts} score={s.score} rio={rio}/>
-        {bounceShown(bounced, s.tick) && !ended ? <View testID="order-bounce" style={{ position: 'absolute', left: px(bounced!.x) - 30, width: 60, top: py(catchLine(s.height) + FRUIT_SIZE) - 16, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.3} style={{ fontSize: 22, fontWeight: '900', color: '#B23A2A' }}>{BOUNCE_TEXT}</Text></View> : null}
+        {/* "+1" and "−2" sit on a light chip, so they read on every sky. */}
+        {plus ? <View testID="order-plus" style={{ position: 'absolute', left: px(plus.x) - 30, width: 60, top: py(plus.y) - 16, alignItems: 'center', opacity: plus.opacity, transform: [{ scale: plus.scale }] }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#24414A' }}>{PLUS_TEXT}</Text></View> : null}
+        {bounceShown(bounced, s.tick) && !ended ? <View testID="order-bounce" style={{ position: 'absolute', left: px(bounced!.x) - 30, width: 60, top: py(catchLine(s.height) + FRUIT_SIZE) - 16, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#B23A2A' }}>{BOUNCE_TEXT}</Text></View> : null}
         {/* The tap and the 3, 2, 1 count stand in the playfield. The count is a live region beside the hidden card, so a
             screen reader hears each number. */}
-        {s.hold === 'tap' && !ended ? <View testID="order-tap" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.35, alignItems: 'center' }}><Text style={{ fontSize: 24, color: '#24414A' }}>{TAP_TO_CONTINUE}</Text></View> : null}
-        {count !== null && !ended ? <View testID="order-count" accessibilityLiveRegion="polite" accessibilityLabel={`${count}`} style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.3, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.2} style={{ fontSize: 64, fontWeight: '900', color: '#24414A' }}>{count}</Text></View> : null}
+        {s.hold === 'tap' && !ended ? <View testID="order-tap" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.35, alignItems: 'center' }}><Text style={{ fontSize: 24, color: words }}>{TAP_TO_CONTINUE}</Text></View> : null}
+        {count !== null && !ended ? <View testID="order-count" accessibilityLiveRegion="polite" accessibilityLabel={`${count}`} style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.3, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.2} style={{ fontSize: 64, fontWeight: '900', color: words }}>{count}</Text></View> : null}
         {/* The end says how many fruit tall the tower was; on the 3D beach, the picnic's words come once the end view
             has shown the tower. A live region, so a screen reader hears it. */}
         {ended ? <View testID="order-picnic" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.12, alignItems: 'center' }}>
-          <Text testID="order-tall" maxFontSizeMultiplier={END_TEXT_MAX} style={{ fontSize: 30, fontWeight: '900', color: '#24414A', textAlign: 'center', paddingHorizontal: 12 }}>{fruitTall(s.height)}</Text>
-          {stage === 'stand-in' || beat !== null ? <Text testID="order-picnic-time" maxFontSizeMultiplier={END_TEXT_MAX} style={{ fontSize: 24, color: '#24414A', textAlign: 'center', paddingHorizontal: 12 }}>{PICNIC_TIME}</Text> : null}
+          <Text testID="order-tall" maxFontSizeMultiplier={END_TEXT_MAX} style={{ fontSize: 30, fontWeight: '900', color: words, textAlign: 'center', paddingHorizontal: 12 }}>{fruitTall(s.height)}</Text>
+          {stage === 'stand-in' || beat !== null ? <Text testID="order-picnic-time" maxFontSizeMultiplier={END_TEXT_MAX} style={{ fontSize: 24, color: words, textAlign: 'center', paddingHorizontal: 12 }}>{PICNIC_TIME}</Text> : null}
         </View> : null}
       </View>
       {/* The steering surface lies under the controls, never around them: a touch that starts on Finish is Finish's
@@ -328,7 +357,7 @@ function OrderCard({ frame, parts, score, rio }: { frame: OrderFraming; parts: r
 }
 
 /** One fruit, drawn as a coloured round with its middle at (x, y) in points. */
-function Fruit({ kind, size, x, y }: { kind: FruitKind; size: number; x?: number; y?: number }) {
+function Fruit({ kind, size, x, y, testID }: { kind: FruitKind; size: number; x?: number; y?: number; testID?: string }) {
   const at = x === undefined || y === undefined ? {} : { position: 'absolute' as const, left: x - size / 2, top: y - size / 2 };
-  return <View style={{ ...at, width: size, height: size, borderRadius: size / 2, backgroundColor: FRUIT_COLOURS[kind], borderWidth: 2, borderColor: '#24414A' }}/>;
+  return <View testID={testID} style={{ ...at, width: size, height: size, borderRadius: size / 2, backgroundColor: FRUIT_COLOURS[kind], borderWidth: 2, borderColor: '#24414A' }}/>;
 }

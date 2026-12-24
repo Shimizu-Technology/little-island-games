@@ -6,10 +6,11 @@
  * the engine has it. It is shallower front to back (FRUIT_DEPTH), so it sits inside the tray's depth and well in front
  * of the Islander. Each kind has its own shape as well as its own colour, so the kinds can be told apart without colour.
  */
-import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, PlaneGeometry } from 'three';
+import { BufferGeometry, CircleGeometry, Color, CylinderGeometry, Float32BufferAttribute, PlaneGeometry } from 'three';
 import { ball, box, capsule, cone, cyl, merge, paint } from '../../../kit3d/paint';
 import type { FruitKind } from '../order/levels';
 import { FRUIT_SIZE, STEP_HEIGHT } from '../order/tuning';
+import { WEATHER_LOOKS, type WeatherShape } from './sky';
 
 /** Each kind's colour, its darker shade and its leaf. Hex only (patches/three+0.187.0.patch). */
 export const FRUIT_COLOURS: Record<FruitKind, string> = {
@@ -200,14 +201,14 @@ export function trunksGeometry(ground: number): BufferGeometry {
   }
   return merge(parts);
 }
-/** Every palm's crown, merged: drooping fronds round a nut cluster, centred on each trunk's top. */
+/** Every palm's crown, merged (light enough greens for the day ink outline of the fruit passing in front): drooping fronds round a nut cluster, centred on each trunk's top. */
 export function crownsGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   for (const p of PALMS) {
     const x = p.x + p.lean;
     for (let f = 0; f < 7; f++) {
       const a = (f / 7) * Math.PI * 2;
-      parts.push(capsule(0.03, 0.26, [x + Math.cos(a) * 0.14, p.top - 0.03, p.z + Math.sin(a) * 0.1], f % 2 ? '#3F9A48' : '#2F8740', [Math.sin(a) * 0.9, 0, -Math.cos(a) * 1.25], 6));
+      parts.push(capsule(0.03, 0.26, [x + Math.cos(a) * 0.14, p.top - 0.03, p.z + Math.sin(a) * 0.1], f % 2 ? '#5DB563' : '#4FA857', [Math.sin(a) * 0.9, 0, -Math.cos(a) * 1.25], 6));
     }
     parts.push(ball(0.035, [x, p.top - 0.03, p.z + 0.02], '#7A5A2E', 6));
   }
@@ -264,4 +265,20 @@ export function picnicGeometry(): BufferGeometry {
   parts.push(box(0.1, 0.06, 0.07, [0.1, 0.034, -0.04], '#B07A42'), cyl(0.004, 0.004, 0.1, [0.1, 0.07, -0.04], '#8E5D33', 6, [0, 0, Math.PI / 2]));
   ['#F29B30', '#F2D33A', '#E8643C', '#3E8E41', '#C9D94A'].forEach((c, i) => parts.push(ball(0.028, [-0.1 + (i % 3) * 0.05, 0.03 + Math.floor(i / 3) * 0.04, 0.03], c, 7)));
   return merge(parts);
+}
+
+/**
+ * One weather piece (order p1.11; three/sky.ts), flat and facing the camera, drawn white and coloured by its material for
+ * the sky. None is round and fruit-sized: rain is a thin streak, snow a small six-sided flake, a leaf a thin pointed
+ * sliver, a firefly a tiny dot. Each is its weather's size in H.
+ */
+export function weatherGeometry(weather: keyof typeof WEATHER_LOOKS): BufferGeometry {
+  const { shape, size: [w, h] } = WEATHER_LOOKS[weather];
+  const byShape: Record<WeatherShape, () => BufferGeometry> = {
+    streak: () => new PlaneGeometry(w, h),
+    flake: () => new CircleGeometry(w / 2, 6),
+    sliver: () => new CircleGeometry(0.5, 8).scale(w, h, 1),
+    dot: () => new CircleGeometry(w / 2, 8),
+  };
+  return byShape[shape]();
 }
