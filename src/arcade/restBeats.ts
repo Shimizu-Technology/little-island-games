@@ -15,8 +15,22 @@ type Boundary = "w2-1" | "w3-1" | "w4-1" | "w5-1" | "w6-1";
 /** One reason at several world entries, each with its own reviewed bound. */
 const each = (bounds: Partial<Record<Boundary, number>>, note: (level: Boundary, upTo: number) => EasingNote) => (Object.entries(bounds) as [Boundary, number][]).map(([level, upTo]) => note(level, upTo));
 
-const flightTarget = "World entry target drops by 2 while speed rises and openings narrow. The spec's target continuity rule, target[i] = max(authored, previous), is AR-07's change.";
 const runTarget = "World entry target drops by 2 while speed and chunk demands rise. Target continuity is AR-08's change, re-certified with the Lagoon witnesses.";
+
+/**
+ * Fruit Bat Flight's reasons (spec-fruit-bat: the difficulty table and AR-07 rows), rewritten from the 2D game's
+ * five AR-07 notes, which went with it (p1.13). They guard flight/difficulty.ts's table. A new world's first level has
+ * two trees fewer while it teaches its idea; its openings, spacing and height changes never ease, and the table fails
+ * if they do. Number Canopy's answers to find never fall, so it needs none.
+ */
+const flightTrees = "A new world's first level has two trees fewer while it teaches its idea. Its openings, the time between trees and its height changes don't ease.";
+export const flightWorldBeats: readonly EasingNote[] = [
+  beat("fruit-bat-flight", "w2-1", "trees", 10, "openings that take turns, one high and one low", flightTrees),
+  beat("fruit-bat-flight", "w3-1", "trees", 7.7, "openings that drift up and down", flightTrees),
+  beat("fruit-bat-flight", "w4-1", "trees", 6.3, "gusts that push up or down", flightTrees),
+  beat("fruit-bat-flight", "w5-1", "trees", 5.3, "openings that breathe wider and narrower", flightTrees),
+  beat("fruit-bat-flight", "w6-1", "trees", 4.6, "a tailwind pulse", flightTrees),
+];
 
 export const restBeats: readonly EasingNote[] = [
   // Shell Song (AR-02): each world adds a voice or a new way to listen, so its first phrase holds fewer
@@ -39,8 +53,8 @@ export const restBeats: readonly EasingNote[] = [
   // review P2-1). The lead reviewed these and kept the waves as they are.
   beat("palm-patrol", "w4-1", "workload", 13.2, "aimed dives", "The level after a crown has no crown wave: 27 beetles and 33 nets after W3-8's 28 and 38, while dives start aiming at the Islander."),
   beat("palm-patrol", "w5-1", "workload", 13.2, "shield gaps", "The level after a crown has no crown wave: 27 beetles and 33 nets after W4-8's 28 and 38, while a missing leaf shield opens a lane to defend."),
-  // Fruit Bat Flight and Lagoon Run.
-  ...each({ "w2-1": 10, "w3-1": 7.7, "w4-1": 6.3, "w5-1": 5.3, "w6-1": 4.6 }, (level, upTo) => owned("fruit-bat-flight", level, "gates", upTo, "AR-07", flightTarget)),
+  // Fruit Bat Flight (its 3D table, above) and Lagoon Run.
+  ...flightWorldBeats,
   ...each({ "w2-1": 9.6, "w3-1": 7.7, "w4-1": 6.5, "w5-1": 5.6, "w6-1": 4.9 }, (level, upTo) => owned("lagoon-run", level, "markers", upTo, "AR-08", runTarget)),
   // Canoe Cargo (CC1.07, CC1.13): canoe targets and Number Voyage's sums never fall, so the world-entry
   // target notes and the learn-5 sum note are retired. The tide rests one load at three world entries
@@ -48,20 +62,4 @@ export const restBeats: readonly EasingNote[] = [
   beat("canoe-cargo", "w4-1", "tide", 11.2, "narrow tide gaps", "The tide row arrives one load later (9 to 10) while the narrow 2-column tide and a third opening row arrive."),
   beat("canoe-cargo", "w5-1", "tide", 12.5, "shifting tides", "The tide row arrives one load later (8 to 9) while the tide gap starts shifting and a fourth opening row arrives."),
   beat("canoe-cargo", "w6-1", "tide", 14.3, "the crowded hold", "The tide row arrives one load later (7 to 8) while the hold gets crowded and a fifth opening row arrives."),
-];
-
-/**
- * The new flight's reasons (spec-fruit-bat: the difficulty table and AR-07 rows), rewritten from the
- * five AR-07 notes above. They guard flight/difficulty.ts's table, and replace the AR-07 notes for a
- * world when it switches on (`withFlightWorlds` in boundaries.ts). A new world's first level has two
- * trees fewer while it teaches its idea; its openings, spacing and height changes never ease, and
- * the table fails if they do.
- */
-const flightTrees = "A new world's first level has two trees fewer while it teaches its idea. Its openings, the time between trees and its height changes don't ease.";
-export const flightWorldBeats: readonly EasingNote[] = [
-  beat("fruit-bat-flight", "w2-1", "trees", 10, "openings that take turns, one high and one low", flightTrees),
-  beat("fruit-bat-flight", "w3-1", "trees", 7.7, "openings that drift up and down", flightTrees),
-  beat("fruit-bat-flight", "w4-1", "trees", 6.3, "gusts that push up or down", flightTrees),
-  beat("fruit-bat-flight", "w5-1", "trees", 5.3, "openings that breathe wider and narrower", flightTrees),
-  beat("fruit-bat-flight", "w6-1", "trees", 4.6, "a tailwind pulse", flightTrees),
 ];
