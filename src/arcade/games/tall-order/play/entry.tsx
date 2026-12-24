@@ -14,6 +14,8 @@ export const OrderBoard = React.lazy(() => import('./Board').then(m => ({ defaul
 
 export const ORDER_GOAL = 'Slide the tray. Catch the fruit on the card.';
 export const ORDER_TEACHING = 'Drag to slide the tray under the falling fruit. Catch the fruit Rio’s card asks for. A miss just drops in the sand.';
+/** On the start card and the Pause sheet, beside the Helper switch. */
+export const ORDER_HELPER = 'Helper makes the fruit fall slower and the tray wider. Same fruit, same stars.';
 
 export const orderPlay: ArcadePlay = {
   levels: orderLevels,
@@ -23,9 +25,10 @@ export const orderPlay: ArcadePlay = {
   clearedTitle: 'Picnic time!',
   goal: () => ORDER_GOAL,
   teachingDetail: () => ORDER_TEACHING,
+  helperDetail: ORDER_HELPER,
   learningSkill: () => null,
   Board: p => {
     const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? orderLevels[0];
-    return <Suspense fallback={null}><OrderBoard level={level} seed={p.seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} onResult={p.onResult} onEnd={p.onEnd}/></Suspense>;
+    return <Suspense fallback={null}><OrderBoard level={level} seed={p.seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause}/></Suspense>;
   },
 };

@@ -19,12 +19,13 @@ export const between = (a: number, b: number, f: number) => a + (b - a) * f;
 
 /**
  * Whether a fruit with its middle at `fruitX` is caught. On the empty tray (`stacked` 0) the zone is half the tray's
- * width plus TRAY_SLACK around the tray's middle; on the tower it is TOWER_REACH around the top fruit's middle.
- * The tray's and the top fruit's positions are taken at the crossing moment f, between their tick-start and tick-end values.
+ * width plus TRAY_SLACK around the tray's middle; on the tower it is `reach` (TOWER_REACH, or Helper's) around the top
+ * fruit's middle. The tray's and the top fruit's positions are taken at the crossing moment f, between their tick-start
+ * and tick-end values.
  */
-export function judge(fruitX: number, tray0: number, tray1: number, top0: number, top1: number, f: number, stacked: number, trayWidth: number): boolean {
+export function judge(fruitX: number, tray0: number, tray1: number, top0: number, top1: number, f: number, stacked: number, trayWidth: number, reach = TOWER_REACH): boolean {
   if (stacked === 0) return Math.abs(fruitX - between(tray0, tray1, f)) <= trayWidth / 2 + TRAY_SLACK;
-  return Math.abs(fruitX - between(top0, top1, f)) <= TOWER_REACH;
+  return Math.abs(fruitX - between(top0, top1, f)) <= reach;
 }
 
 /** One fruit's bottom over a tick, for ordering crossings. */

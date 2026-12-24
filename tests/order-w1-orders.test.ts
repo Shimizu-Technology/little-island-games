@@ -163,17 +163,23 @@ describe('landing', () => {
 
 describe('the end of the round', () => {
   it('starts no order longer than 2 in the last 10 s before the round\'s last drop, judged on the plan clock', () => {
-    let cut = 0;
+    // The spec's rule first, over every round, so a fault reports on it before the internal formula below.
     for (const r of rounds) {
       const lastDrop = r.drops.at(-1)!.tick;
       expect(lastDrop, label(r)).toBeLessThanOrEqual(ISSUE.round * TPS);
       for (const c of r.cards) if (c.need > ISSUE.capLength) expect(c.tick, `${label(r)}: order ${c.index}`).toBeLessThan(lastDrop - ISSUE.capSeconds * TPS);
+    }
+  });
+
+  it('cuts only the orders that show in the last 10 s plus one longest gap before the window ends, and Free Play none', () => {
+    let cut = 0;
+    for (const r of rounds) {
       cut += r.cards.filter(c => c.need < r.level.orderLength).length;
-      // Only orders that show in the last 10 s plus one longest gap before the window ends are cut.
       for (const c of r.cards) expect(c.need, label(r)).toBe(c.tick < (ISSUE.round - ISSUE.capSeconds) * TPS - 751 ? r.level.orderLength : Math.min(ISSUE.capLength, r.level.orderLength));
     }
     expect(cut).toBeGreaterThan(0);
-    expect(orderNeed(5, 0, null, 288)).toBe(5);
+    // Free Play has no window: an order showing at any tick, past where a level would cut it, keeps its length.
+    for (const start of [0, (ISSUE.round - ISSUE.capSeconds) * TPS, ISSUE.round * TPS, 25_000]) expect(orderNeed(5, start, null, 288)).toBe(5);
   });
 
   it('an order still open at the end keeps its catches\' points, without the bonus', () => {
@@ -194,6 +200,8 @@ describe('validation', () => {
   it('accepts every state a round passes through, cut orders included, and refuses lengths and points a round never reaches', () => {
     for (const r of rounds.filter(r => r.name === 'misses in the last 20 s')) for (const s of r.run.states) expect(validateOrder(JSON.parse(JSON.stringify(s))), label(r)).toBe(true);
     const r = rounds.find(r => r.level.id === 'w1-5' && r.name === 'none')!, mid = r.run.states[r.run.states.length >> 1], end = r.run.state;
+    // A state with the card part done, so the last ribbon sits below the top.
+    const open = r.run.states.find(s => s.tick > 30 * TPS && s.card.got > 0)!;
     expect(end.card.need).toBe(2);
     const bad: unknown[] = [
       { ...mid, card: { ...mid.card, need: 3 } },
@@ -202,7 +210,11 @@ describe('validation', () => {
       { ...mid, score: mid.score + 2 },
       { ...end, score: end.score + 1 },
       { ...mid, plan: { ...mid.plan, card: { ...mid.plan.card, need: 0 } } },
+      // One more finished order, with its ribbon and bonus, than the catches can fill.
+      { ...open, orders: open.orders + 1, ribbons: [...open.ribbons, open.height], card: { ...open.card, index: open.card.index + 1 }, score: open.score + open.card.need },
     ];
+    expect(validateOrder(open)).toBe(true);
+    expect(open.ribbons.at(-1)).toBeLessThan(open.height);
     bad.forEach((v, i) => expect(validateOrder(v), `bad state ${i}`).toBe(false));
   });
 });
@@ -235,6 +247,15 @@ describe('World 1\'s difficulty rows, while switched off', () => {
     expect(boundaryIssues([], edit('w1-4', 'pace', 1.5))).toContain('Unexplained easing: tall-order w1-3 → w1-4 pace 1.4875 → 1.5');
     expect(boundaryIssues([], edit('w1-6', 'length', 3))).toContain('Unexplained easing: tall-order w1-5 → w1-6 length 4 → 3');
     expect(boundaryIssues([], edit('w1-8', 'unneeded', -1)).some(i => i.startsWith('Unexplained easing: tall-order w1-7 → w1-8 unneeded'))).toBe(true);
+  });
+
+  it('has Helper rows for every level, never harder: fruit fall at 0.26 H/s against 0.32, on a 0.22 H tray against 0.18', () => {
+    expect(table.helper).toEqual(orderLevels.flatMap(l => [
+      { level: l.id, metric: 'fall', off: 0.32, on: 0.26, harder: 'up' },
+      { level: l.id, metric: 'tray', off: 0.18, on: 0.22, harder: 'down' },
+    ]));
+    const harder: GameTable[] = [{ ...table, helper: table.helper.map(h => (h.level === 'w1-2' && h.metric === 'fall' ? { ...h, on: 0.34 } : h)) }];
+    expect(boundaryIssues([], harder)).toContain('Helper makes tall-order w1-2 fall harder: 0.32 → 0.34');
   });
 
   it('keeps the game switched off', () => {
