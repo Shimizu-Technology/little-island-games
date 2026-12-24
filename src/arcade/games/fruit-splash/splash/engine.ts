@@ -463,9 +463,15 @@ export function validSplash(v: unknown): v is SplashState {
   if (!v.helped && [...objects, ...(v.toss as SplashObject[])].some(helperArc)) return false;
   // A level's round tosses exactly its seed's plan, in the variant its toss left in.
   if (!endless && v.rng !== v.seed) return false;
+  // The toss before the latest, if any of it is still in the air, is one variant too (the latest's fruit in the air
+  // are its own arcs, checked above), and in a level they are that toss's plan as flown.
+  const older = objects.filter(o => o.toss === tossed - 2);
+  if (older.some(o => helperArc(o) !== helperArc(older[0]))) return false;
   if (!endless && tossed > 0) {
-    const toss = v.toss as SplashObject[];
-    if (!samePlan(toss, tossFlown(roundPlan(splashLevel(v.level as LevelId), v.seed as number)[tossed - 1].objects, helperArc(toss[0]), tossed - 1))) return false;
+    const plan = roundPlan(splashLevel(v.level as LevelId), v.seed as number), toss = v.toss as SplashObject[];
+    if (!samePlan(toss, tossFlown(plan[tossed - 1].objects, helperArc(toss[0]), tossed - 1))) return false;
+    // Each fruit is its plan's in the variant it flies, so a mixed toss is refused by the rule above alone.
+    if (older.some(o => { const p = tossFlown(plan[tossed - 2].objects, helperArc(o), tossed - 2).find(q => q.id === o.id); return !p || !sameArc(o, p); })) return false;
   }
   const waiting = (v.toss as SplashObject[]).filter(o => o.launch > tick).length;
   if (!validHands(v.hands, tick, v.hold !== 'none')) return false;

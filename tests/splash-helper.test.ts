@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { objectAt, tossFlown, type PlannedObject, type SplashObject } from '../src/arcade/games/fruit-splash/splash/arc';
 import { createSplash, splashReduce, splashResult, validSplash, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel, splashLevels, type SplashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
-import { roundPlan } from '../src/arcade/games/fruit-splash/splash/tosses';
+import { roundPlan, type Toss } from '../src/arcade/games/fruit-splash/splash/tosses';
 import { BAND_HALF, ROUND_TICKS, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { SplashRun } from '../src/arcade/games/fruit-splash/play/run';
 import { fixed, play, runTo, sweepScript, type Cue } from './fixtures/splash';
@@ -92,10 +92,10 @@ describe('switching Helper mid-round', () => {
     expect(splashResult(end)!.helped).toBe(true);
   });
 
-  it('keeps every toss wholly one variant, the one Helper had as it left, and every body in the band, switched at the start, middle and end, both ways, over every served seed', () => {
+  const switchedRounds = (seeds: (l: SplashLevel, i: number) => readonly number[]) => {
     const moments = [1, ROUND_TICKS / 2, ROUND_TICKS - 600];
     let rounds = 0;
-    for (const l of splashLevels) for (const sd of l.seeds) for (const t of moments) for (const from of [false, true]) {
+    for (const [li, l] of splashLevels.entries()) for (const sd of seeds(l, li)) for (const t of moments) for (const from of [false, true]) {
       const { objects, end } = flown(l, sd, from, [helperAt(t, !from)]);
       const p = roundPlan(l, sd);
       for (const [i, toss] of p.entries()) {
@@ -107,8 +107,14 @@ describe('switching Helper mid-round', () => {
       expect(splashResult(end)!.helped).toBe(true);
       rounds++;
     }
-    expect(rounds).toBe(64 * 3 * 2);
+    return rounds;
+  };
+  it('keeps every toss wholly one variant, the one Helper had as it left, and every body in the band, switched at the start, middle and end, both ways (two served seeds of every level)', () => {
+    expect(switchedRounds((l, i) => [l.seeds[i % l.seeds.length], l.seeds[(i + 4) % l.seeds.length]])).toBe(8 * 2 * 3 * 2);
   });
+  it.runIf(process.env.LITTLE_ISLAND_SLOW_QA === '1')('the same over every served seed (slow QA)', () => {
+    expect(switchedRounds(l => l.seeds)).toBe(64 * 3 * 2);
+  }, 600000);
 
   it('fixes a helped result on the run: a round with Helper on for a moment never counts as an independent one', () => {
     const run = new SplashRun({ level: 'w1-1', seed: splashLevel('w1-1').seeds[0], helper: false });
@@ -151,5 +157,28 @@ describe('validation with Helper', () => {
     for (const [why, s] of bad) expect(validSplash(s), why).toBe(false);
     // A plain round that was helped once still validates.
     expect(validSplash({ ...plain, helped: true })).toBe(true);
+  });
+
+  it('refuses a forged toss before the latest, still in the air: one of its fruit flown the other way, or off its plan', () => {
+    // A helped round's state with a pair of the toss before the latest still in the air, where its plain arcs would
+    // be too (they land sooner), so a plain one stands in as a real body would. The fastest levels have one.
+    let found: SplashState | undefined, plan: readonly Toss[] = [];
+    const plainOf = (o: SplashObject) => tossFlown(plan[o.toss].objects, false, o.toss).find(p => p.id === o.id)!;
+    for (const l of [...splashLevels].reverse()) for (const sd of l.seeds) {
+      if (found) break;
+      plan = roundPlan(l, sd);
+      play(createSplash(l, sd, true), [], fixed(1 / 60), Infinity, s => {
+        const pair = s.objects.filter(o => o.toss === s.tossed - 2);
+        if (!found && pair.length === 2 && pair.every(o => plainOf(o).land > s.tick + 1)) found = s;
+      });
+    }
+    expect(found).toBeDefined();
+    const s = found!, k = s.tossed - 2, older = s.objects.filter(o => o.toss === k);
+    expect(validSplash(s)).toBe(true);
+    // Both of the pair flown plainly is the plan as a round with Helper off would fly it: still a real state.
+    expect(validSplash({ ...s, objects: s.objects.map(p => (p.toss === k ? plainOf(p) : p)) })).toBe(true);
+    const swap = (o: SplashObject) => ({ ...s, objects: s.objects.map(p => (p.id === older[0].id ? o : p)) });
+    expect(validSplash(swap(plainOf(older[0]))), 'one fruit of the toss flown the other way').toBe(false);
+    expect(validSplash(swap({ ...older[0], x0: older[0].x0 + 0.01 })), 'a fruit off its plan').toBe(false);
   });
 });

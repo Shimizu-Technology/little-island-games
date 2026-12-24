@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
 import { SETTLE_TICKS, SplashRun } from '../src/arcade/games/fruit-splash/play/run';
-import { isFlip, ORIENTATION } from '../src/arcade/games/fruit-splash/play/flip';
+import { FlipWatch, isFlip, ORIENTATION } from '../src/arcade/games/fruit-splash/play/flip';
 import { tossesOf, round, withFruit } from './fixtures/splash';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 
@@ -154,6 +154,36 @@ describe('turning the screen', () => {
     expect(isFlip(portraitUp, landscapeLeft)).toBe(false);
     expect(isFlip(landscapeLeft, landscapeLeft)).toBe(false);
     expect(isFlip(unknown, landscapeRight)).toBe(false);
+  });
+
+  it('hears one 180° turn as one flip when an ask that went out before it comes back with the old orientation', () => {
+    const { landscapeLeft: left, landscapeRight: right } = ORIENTATION;
+    let flips = 0;
+    const watch = new FlipWatch(() => { flips++; });
+    const seed = watch.ask()!;
+    watch.answered(seed, left);
+    // An ask goes out sideways-left; the screen turns, and the listener hears it first.
+    const slow = watch.ask()!;
+    watch.heard(right);
+    expect(flips).toBe(1);
+    // The old answer is dropped, so the next ask's fresh answer is no turn back again.
+    watch.answered(slow, left);
+    const next = watch.ask()!;
+    watch.answered(next, right);
+    expect(flips).toBe(1);
+    // An ask with nothing heard since counts: a turn only an ask sees (Android's) flips once.
+    const own = watch.ask()!;
+    watch.answered(own, left);
+    expect(flips).toBe(2);
+  });
+
+  it('keeps one ask out at a time, and a failed ask frees the next', () => {
+    const watch = new FlipWatch(() => {});
+    const first = watch.ask();
+    expect(first).not.toBeNull();
+    expect(watch.ask()).toBeNull();
+    watch.answered(first!, null);
+    expect(watch.ask()).not.toBeNull();
   });
 
   it('freezes on a change of size after the opening settle, waiting for the tap, and not before', () => {

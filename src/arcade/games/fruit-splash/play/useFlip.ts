@@ -6,15 +6,19 @@
  * Checked against the SDK 57 docs for expo-screen-orientation: `addOrientationChangeListener` returns an
  * `EventSubscription` (removed with `remove()`), and its event carries `orientationInfo.orientation`, one of
  * `Orientation`'s PORTRAIT_UP 1, PORTRAIT_DOWN 2, LANDSCAPE_LEFT 3 and LANDSCAPE_RIGHT 4. The docs promise the
- * listener only for a change between portrait and landscape, and Android's module never sends it, so the hook also
- * asks `getOrientationAsync` four times a second while the round plays. Either way, a change within one axis is a
- * flip. The module loads lazily, only on a phone or tablet, as hold.ts loads it; the web has no 180° turn to catch.
+ * listener only for a change between portrait and landscape. The native modules differ: on iOS the listener fires on
+ * every change of interface orientation, a 180° turn included, and `getOrientationAsync` reads the same cached value,
+ * so asking adds nothing; Android's module never sends the event (it falls back to a size change, which a 180° turn
+ * is not) and reads the display's rotation on every ask. So the hook asks once to learn where it starts, and asks
+ * four times a second only on Android, while the round's board is up and in front (never behind Pause). FlipWatch
+ * (flip.ts) drops an answer older than the listener's latest report, so one turn flips once. The module loads lazily,
+ * only on a phone or tablet, as hold.ts loads it; the web has no 180° turn to catch.
  */
 import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
-import { isFlip, ORIENTATION } from './flip';
+import { FlipWatch } from './flip';
 
-/** How often the hook asks the screen's orientation while the round plays, in ms. */
+/** How often the hook asks the screen's orientation on Android while the round plays, in ms. */
 export const FLIP_POLL_MS = 250;
 
 type OrientationModule = {
@@ -24,24 +28,24 @@ type OrientationModule = {
 
 const load = () => import('expo-screen-orientation') as unknown as Promise<OrientationModule>;
 
-/** Calls `onFlip` on every 180° turn that keeps the size, while `active`. Does nothing on the web. */
+/** Calls `onFlip` once on every 180° turn that keeps the size, while `active`. Does nothing on the web. */
 export function useFlip(onFlip: () => void, active: boolean) {
   const latest = useRef(onFlip);
   useEffect(() => { latest.current = onFlip; }, [onFlip]);
   useEffect(() => {
     if (Platform.OS === 'web' || !active) return;
-    let gone = false, last: number = ORIENTATION.unknown, timer: ReturnType<typeof setInterval> | undefined, sub: { remove(): void } | undefined;
-    const seen = (now: number) => {
-      if (gone || now === ORIENTATION.unknown) return;
-      if (isFlip(last, now)) latest.current();
-      last = now;
-    };
+    let gone = false, timer: ReturnType<typeof setInterval> | undefined, sub: { remove(): void } | undefined;
+    const watch = new FlipWatch(() => latest.current());
     load().then(o => {
       if (gone) return;
-      sub = o.addOrientationChangeListener(e => seen(e.orientationInfo.orientation));
-      const ask = () => { o.getOrientationAsync().then(seen, () => {}); };
+      sub = o.addOrientationChangeListener(e => { if (!gone) watch.heard(e.orientationInfo.orientation); });
+      const ask = () => {
+        const token = watch.ask();
+        if (token === null) return;
+        o.getOrientationAsync().then(now => { if (!gone) watch.answered(token, now); }, () => { watch.answered(token, null); });
+      };
       ask();
-      timer = setInterval(ask, FLIP_POLL_MS);
+      if (Platform.OS === 'android') timer = setInterval(ask, FLIP_POLL_MS);
     }).catch(() => {});
     return () => {
       gone = true;

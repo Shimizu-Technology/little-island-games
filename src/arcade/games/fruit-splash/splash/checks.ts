@@ -197,7 +197,8 @@ export function tossProblems(tosses: TossList, { perMinute = 50 }: { perMinute?:
     if (Math.max(...launches) - Math.min(...launches) > TOSS_SPREAD_TICKS) out.push(`toss ${i}'s objects leave more than 0.3 s apart`);
     if (i > 0 && toss.tick - tosses[i - 1].tick < MIN_TOSS_GAP_TICKS) out.push(`toss ${i} leaves under 1.8 s after the one before`);
     const fruit = objs.filter(o => !isPuffer(o)), puffers = objs.filter(isPuffer);
-    if (fruit.length > 1) {
+    // A toss of more than three is refused above; its cluster is never searched (the reach search tries every order).
+    if (fruit.length > 1 && objs.length <= 3) {
       const fl = fruit.map(o => o.launch), xs = fruit.map(o => o.x0), width = fruit.length === 3 ? THREE_FRUIT_WIDTH : CLUSTER_WIDTH;
       if (Math.max(...fl) - Math.min(...fl) > CLUSTER_TICKS) out.push(`toss ${i}'s fruit leave more than 0.15 s apart`);
       if (Math.max(...xs) - Math.min(...xs) > width + 1e-12) out.push(`toss ${i}'s fruit leave from points more than ${width} H apart`);

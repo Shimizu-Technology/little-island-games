@@ -122,26 +122,36 @@ function prove(level: SplashLevel, seed: number, helper: Helper) {
 }
 
 const everySeed = splashLevels.flatMap(l => l.seeds.map(seed => ({ level: l, seed })));
+/** One served seed of every level, a different one for each Helper mode `k`: the default suite's sample. */
+const perLevel = (k: number) => splashLevels.map((level, i) => ({ level, seed: level.seeds[(i + 3 * k) % level.seeds.length] }));
+const SLOW_QA = process.env.LITTLE_ISLAND_SLOW_QA === '1';
+
+function proveAll(rounds: readonly { level: SplashLevel; seed: number }[], helper: Helper) {
+  let bigSplashes = 0;
+  for (const { level, seed } of rounds) {
+    const r = prove(level, seed, helper);
+    bigSplashes += r.never.bigSplashes;
+    expect(r.never.phase).toBe('done');
+    expect(r.paused, `${level.id} seed ${seed}`).toEqual(r.never);
+    expect(splashResult(r.paused)).toEqual(splashResult(r.never));
+    // Not vacuous: the hand slices, every lift and half second held the round, and the count ran each time.
+    expect(r.never.sliced).toBeGreaterThan(r.never.missed);
+    expect(r.held).toBe(r.moments);
+    expect(r.moments).toBeGreaterThan(r.lifts + 100);
+  }
+  // Some strokes take both fruit of a pair between two moments, so big splashes are paid on both sides too.
+  expect(bigSplashes).toBeGreaterThan(0);
+}
 
 describe('pausing changes nothing', () => {
-  for (const helper of ['off', 'on', 'switched'] as const) {
-    it(`a round paused and resumed at every lift and every 0.5 s, in uneven cuts, ends deep-equal to one never paused (every served seed, Helper ${helper})`, () => {
-      let bigSplashes = 0;
-      for (const { level, seed } of everySeed) {
-        const r = prove(level, seed, helper);
-        bigSplashes += r.never.bigSplashes;
-        expect(r.never.phase).toBe('done');
-        expect(r.paused, `${level.id} seed ${seed}`).toEqual(r.never);
-        expect(splashResult(r.paused)).toEqual(splashResult(r.never));
-        // Not vacuous: the hand slices, every lift and half second held the round, and the count ran each time.
-        expect(r.never.sliced).toBeGreaterThan(r.never.missed);
-        expect(r.held).toBe(r.moments);
-        expect(r.moments).toBeGreaterThan(r.lifts + 100);
-      }
-      // Some strokes take both fruit of a pair between two moments, so big splashes are paid on both sides too.
-      expect(bigSplashes).toBeGreaterThan(0);
+  (['off', 'on', 'switched'] as const).forEach((helper, k) => {
+    it(`a round paused and resumed at every lift and every 0.5 s, in uneven cuts, ends deep-equal to one never paused (a served seed of every level, Helper ${helper})`, () => {
+      proveAll(perLevel(k), helper);
     }, 120000);
-  }
+    it.runIf(SLOW_QA)(`the same over every served seed, Helper ${helper} (slow QA)`, () => {
+      proveAll(everySeed, helper);
+    }, 600000);
+  });
 
   it('fails when a resumed round lets the count run on as play (the proof is not blind)', () => {
     const level = splashLevels[7], seed = level.seeds[0];

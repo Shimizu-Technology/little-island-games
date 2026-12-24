@@ -272,7 +272,11 @@ describe('the toss checks', () => {
   it('find tosses too close, objects leaving too far apart, and too many objects, on the Helper-off schedule', () => {
     expect(problems([fine[0], toss(fruit(1, 360 + 431, 0.2))])).toContain('toss 1 leaves under 1.8 s after the one before');
     expect(problems([toss(fruit(0, 360, -0.3), fruit(1, 360 + 73, 0.3)), toss(fruit(2, 1100, 0))])).toContain("toss 0's objects leave more than 0.3 s apart");
-    expect(problems([toss(fruit(0, 360, -0.3), fruit(1, 360, -0.05), fruit(2, 360, 0.2), fruit(3, 360, 0.3)), fine[1]])).toContain('toss 0 has 4 objects');
+    // A toss of four is refused for its size alone, before any cluster check: the reach search, which tries every
+    // order of the fruit, never runs on it (planted fault: search it anyway, and it finds no 0.3 s stroke too).
+    const four = problems([toss(fruit(0, 360, -0.3), fruit(1, 360, -0.05), fruit(2, 360, 0.2), fruit(3, 360, 0.3)), fine[1]]);
+    expect(four).toContain('toss 0 has 4 objects');
+    expect(four.filter(p => p.startsWith("toss 0's fruit") || p.startsWith("toss 0's highest") || p.startsWith('toss 0: no straight'))).toEqual([]);
     // The time between tosses runs from toss to toss: a pair whose second fruit leaves late still lets the next
     // toss leave exactly 1.8 s after it.
     expect(problems([toss(fruit(0, 360, -0.29), fruit(1, 396, -0.04, 0.72)), toss(fruit(2, 360 + 432, 0.18))])).toEqual([]);
@@ -327,7 +331,7 @@ describe('the toss checks', () => {
     const cuts = [...w.cuts].sort((a, b) => a - b);
     expect(cuts[1] - cuts[0]).toBeLessThanOrEqual(72);
     expect(cuts[2] - cuts[1]).toBeLessThanOrEqual(72);
-    expect(problems(three(0.44)).filter(p => p.includes('stroke') && !p.includes('Helper'))).toEqual([]);
+    expect(problems(three(0.44)).filter(p => p.includes('stroke'))).toEqual([]);
   });
 
   it('keep fruit over 0.235 H out of three-fruit tosses and tosses with a puffer fish (3F, 1F + 1P, 2F + 1P)', () => {
