@@ -1,15 +1,22 @@
 /**
- * Which world draws Fruit Splash: the simple stand-in board until the 3D lagoon arrives (splash p1.14), which adds
- * `'lagoon'` here. This is the only switch between them; the board asks it for its world.
+ * Which world draws Fruit Splash: the 3D lagoon (splash p1.14), or the simple stand-in board the rules were first built
+ * on. This constant is the only switch between them; the board asks it for its world. Both draw the same round from the
+ * same state with the same touches, so switching changes no round (tests/splash-lagoon-swap.test.tsx). The game itself
+ * stays off for families while `arcadeOffIds` lists it.
  */
+import type { IslanderLook } from '../../../../islander/look';
+import { LagoonWorld } from '../three/LagoonWorld';
 import { StandInWorld } from './StandInWorld';
 import type { SplashWorld } from './world';
 
-export const SPLASH_WORLD: 'stand-in' = 'stand-in';
+export type SplashStage = 'lagoon' | 'stand-in';
+export const SPLASH_WORLD: SplashStage = 'lagoon';
 
-/** The world one round draws with. */
-export const createSplashWorld = (): SplashWorld => {
-  switch (SPLASH_WORLD) {
+/** The world one round draws with, its Islander in the child's saved look. */
+export const createSplashWorld = (look: IslanderLook, stage: SplashStage = SPLASH_WORLD): SplashWorld => {
+  switch (stage) {
+    case 'lagoon':
+      return new LagoonWorld(look);
     case 'stand-in':
       return new StandInWorld();
   }

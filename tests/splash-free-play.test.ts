@@ -358,6 +358,9 @@ describe('the bot on every stretch', () => {
       for (const k of ['fruit', 'sliced', 'puffers', 'score'] as const) if (check[k] !== r[k]) out.push(`${name}: ${k} ${check[k]}, stored ${r[k]}`);
       if (!bandHolds([...seen.values()]) || !r.band) out.push(`${name}: an object leaves the band`);
       if (!!splashResult(end)?.helped !== helper || r.helped !== helper) out.push(`${name}: helped is wrong`);
+      // The score's bound counts exactly the fruit the run tossed before Finish, 2 points each: none that never flew.
+      const tossed = [...seen.values()].filter(o => o.kind === 'fruit').length;
+      if (2 * tossed !== pairMost(p)) out.push(`${name}: the most is ${pairMost(p)}, the run tossed ${tossed} fruit`);
     }
     return out;
   }
@@ -432,6 +435,12 @@ describe('planted faults', () => {
     expect(r.free!.stretch).toBe(1);
     expect(validSplash(r)).toBe(true);
     expect(validSplash({ ...r, tossed: r.tossed + 1, nextId: r.nextId + 1, missed: r.missed + 1 })).toBe(false);
+    // The count one off either way, with every object's toss shifted along with it, so only the count against the
+    // stretches catches it: each object still sits in the latest toss or the one before.
+    for (const delta of [-1, 1]) {
+      const shift = <T extends { toss: number }>(os: readonly T[]) => os.map(o => ({ ...o, toss: o.toss + delta }));
+      expect(validSplash({ ...r, tossed: r.tossed + delta, toss: shift(r.toss), objects: shift(r.objects) }), `delta ${delta}`).toBe(false);
+    }
   });
 
   it('a stretch off its step\'s pace, or with the wrong number of objects, fails', () => {
@@ -509,5 +518,11 @@ describe('planted faults', () => {
     expect(freeCheckProblems('thirteen', { ...good, sliced: 13 }, false)).toEqual([]);
     expect(freeCheckProblems('puffed', { ...good, puffers: 1 }, false).some(p => /puffer/.test(p))).toBe(true);
     expect(freeCheckProblems('helped', good, true).some(p => /helped/.test(p))).toBe(true);
+    // A negative or fractional score is not "over the most", whatever the most is.
+    for (const most of [Infinity, 40]) for (const score of [-1, 10.5]) {
+      const got = freeCheckProblems('odd', { ...good, score }, false, most);
+      expect(got, `${score} with most ${most}`).toEqual([`odd: ${score} points, not a whole number from 0`]);
+    }
+    expect(freeCheckProblems('high', { ...good, score: 41 }, false, 40)).toEqual(['high: 41 points, over the most, 40']);
   });
 });

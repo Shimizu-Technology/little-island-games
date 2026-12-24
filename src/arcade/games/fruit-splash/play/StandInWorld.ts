@@ -13,8 +13,8 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { disposeScene } from '../../../kit3d/scene';
-import { BAND_HALF, MAX_FINGERS, REACH_TOP } from '../splash/tuning';
-import { DEPTH, TRAIL_TICKS, type SplashFrame } from './frame';
+import { BAND_HALF, REACH_TOP } from '../splash/tuning';
+import { DEPTH, TRAIL_SLOTS, TRAIL_TICKS, type SplashFrame } from './frame';
 import type { SplashWorld } from './world';
 
 /** Island fruit colours by look: papaya, mango, star apple, lime. */
@@ -66,7 +66,7 @@ export class StandInWorld implements SplashWorld {
       this.halves.push(this.add(half));
     }
     for (let i = 0; i < POOL; i++) this.splashes.push(this.add(new Mesh(new CircleGeometry(1, 20, 0, Math.PI), new MeshBasicMaterial({ color: '#E8FAFF', transparent: true }))));
-    for (let i = 0; i < MAX_FINGERS; i++) {
+    for (let i = 0; i < TRAIL_SLOTS; i++) {
       const g = new BufferGeometry();
       g.setAttribute('position', new BufferAttribute(new Float32Array(TRAIL_POINTS * 3), 3));
       const line = new Line(g, new LineBasicMaterial({ color: TRAIL, depthTest: false, transparent: true, opacity: 0.9 }));

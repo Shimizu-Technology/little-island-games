@@ -1,0 +1,480 @@
+/**
+ * Fruit Splash's 3D lagoon (splash p1.14; spec-fruit-splash "View", "Trail and cut", "Performance"; design note §3 and
+ * Amendment 1). A fixed view out over our own Guam lagoon from the shore, on the shared arcade 3D kit, drawn from
+ * `SplashFrame` alone: it never reads or changes the engine's state, so swapping it for the stand-in changes no round.
+ *
+ * - **The camera** (three/camera.ts) stands straight in front of the launch plane and frames the view's whole screen
+ *   with a lens shift. It never moves, zooms or shakes; it changes only when the screen does.
+ * - **What is drawn is what can be cut.** Each whole fruit and puffer fish is centred on the launch plane at the
+ *   engine's place, at the engine's radius (three/pieces.ts keeps every point inside it).
+ * - **Crossing fruit: one depth-isolated pass per toss.** The frame lists whole objects oldest toss first. Each group of
+ *   one toss goes on its own layer: the oldest on layer 0 with the scenery, the halves and the Islander, the next on
+ *   layer 1, and so on. `render` draws layer 0, then clears depth before each later group, so a rising fruit from the
+ *   next toss is drawn whole over a fruit still falling from the one before and never cuts into it. The trail has its
+ *   own last layer, drawn after the last group on every frame that has one, with no depth test. The sky is a mesh, so
+ *   `scene.background` stays null (a background colour would clear the picture on every pass), and every light is on
+ *   every whole-object layer.
+ * - **The waterline.** Every whole-object material (body and ink) carries one clipping plane through the waterline and
+ *   the camera's eye, so no pixel of a whole object is drawn below the screen's waterline in any pass. The water, sky
+ *   and shore are drawn first and write no depth: they never hide what stands in front of them.
+ * - **Splits.** Each half shows the fruit's inside, at DEPTH.halves behind every whole object, drawn where `halfAt`
+ *   puts it, and glides behind the basket's front rim into it.
+ * - **The Islander** is built from the child's saved look, facing the lagoon's camera, fitted inside the view's
+ *   Islander place (never over the band), with the woven basket in the hand on the band's side.
+ * - **The drawing budget:** each fruit look's halves are one instanced mesh; whole objects come from a fixed pool; the
+ *   trail ribbons are fixed buffers rewritten each frame. Nothing is made after the constructor but a new look's rig,
+ *   and `dispose` frees everything, each exactly once.
+ */
+import {
+  BufferAttribute, BufferGeometry, Box3, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, Quaternion, Scene, Vector3,
+  type Material, type MeshLambertMaterial, type Object3D, type WebGLRenderer,
+} from 'three';
+import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
+import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
+import { addLights } from '../../../kit3d/scene';
+import type { IslanderLook } from '../../../../islander/look';
+import { DEPTH, TRAIL_SLOTS, TRAIL_TICKS, type SplashFrame } from '../play/frame';
+import { TRAIL_SECONDS, trailRibbon } from '../play/trail';
+import { TICKS_PER_SECOND } from '../splash/tuning';
+import type { SplashWorld } from '../play/world';
+import { atDepth, CAMERA_DISTANCE, FAR, NEAR, onLaunchPlane, splashCamera, waterlinePlane } from './camera';
+import {
+  BASKET_HANDLE, basketGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonGeometry, INK, pufferGeometry, shoreGeometry, skyGeometry, sprayGeometry, waterGeometry,
+} from './pieces';
+
+/** Whole objects drawn at once: two tosses of up to three, with room to spare. */
+export const WHOLE_SLOTS = 8;
+/** Halves drawn at once, of each fruit look. */
+export const HALF_SLOTS = 16;
+/** The trail's own layer, after every whole-object layer. Whole-object groups use layers 0 to WHOLE_SLOTS − 1. */
+export const TRAIL_LAYER = 31;
+/** The Islander and basket fill this share of the view's Islander place, so they never touch its edges. */
+export const ISLANDER_FIT = 0.985;
+/** In front of the launch plane: the sandbar and the Islander, and the basket in their hand, nearer still. */
+const ISLANDER_Z = DEPTH.shore + 0.04, BASKET_Z = DEPTH.shore + 0.1;
+/** The view's sideways Islander place is 0.30 H tall: the basket is drawn at its size there and scaled with the place. */
+const SIDE_PLACE = 0.3;
+/** The trail: the most points drawn per trail. */
+const TRAIL_POINTS = TRAIL_TICKS + 2;
+
+export type SplashFrameStats = { drawCalls: number; triangles: number };
+type Slot = { lit: Mesh; ink: Mesh };
+
+export class LagoonWorld implements SplashWorld {
+  readonly scene = new Scene();
+  readonly camera = new PerspectiveCamera(30, 1, NEAR, FAR);
+  readonly materials: SceneMaterials = createMaterials({ curved: false });
+  /** The whole objects' own lit and ink materials, cloned from the scene's: only they carry the waterline plane. */
+  readonly wholeLit: MeshLambertMaterial;
+  readonly wholeInk: MeshBasicMaterial;
+  readonly waterline: Plane;
+  /** Whole-object slots: slot k draws the frame's k-th whole object. */
+  readonly whole: Slot[] = [];
+  /** Halves, one instanced mesh per fruit look. */
+  readonly halves: InstancedMesh[] = [];
+  readonly trails: Mesh<BufferGeometry, MeshBasicMaterial>[] = [];
+  readonly spray: InstancedMesh;
+  readonly water: Mesh;
+  readonly sky: Mesh;
+  readonly shore: Mesh;
+  islander: IslanderRig;
+  /** The Islander's root, placed and scaled into the view's Islander place each frame. */
+  readonly islanderRoot = new Group();
+  readonly basket = new Group();
+  /** How many whole-object groups (tosses) the last frame drew, and whether it drew a trail. */
+  groups = 0;
+  trailShown = false;
+
+  private readonly fixedGeometries: BufferGeometry[] = [];
+  private readonly extraMaterials: Material[] = [];
+  private readonly fruitGeos: { lit: BufferGeometry; ink: BufferGeometry }[] = [];
+  private readonly pufferGeo: { lit: BufferGeometry; ink: BufferGeometry };
+  private cameraKey = '';
+  private placeKey = '';
+  /** The rig's own height and half-width in its metres, in its rest pose (shadow left out). */
+  private rigSize = { height: 1, half: 0.3 };
+  private readonly m = new Matrix4();
+  private readonly q = new Quaternion();
+  private readonly v = new Vector3();
+  private readonly s = new Vector3();
+  private readonly z = new Vector3(0, 0, 1);
+  private readonly edge = new Float32Array(TRAIL_POINTS * 4);
+
+  constructor(look: IslanderLook) {
+    const m = this.materials;
+    const w = waterlinePlane();
+    this.waterline = new Plane(new Vector3(w.normal[0], w.normal[1], w.normal[2]), w.constant);
+    this.wholeLit = m.lit.clone();
+    this.wholeInk = m.ink.clone();
+    this.wholeLit.clippingPlanes = [this.waterline];
+    this.wholeInk.clippingPlanes = [this.waterline];
+    this.extraMaterials.push(this.wholeLit, this.wholeInk);
+    // A sky mesh, never a background colour: a Color background clears the picture on every pass.
+    this.scene.background = null;
+    addLights(this.scene);
+    const own = <G extends BufferGeometry>(g: G) => { this.fixedGeometries.push(g); return g; };
+
+    // The lagoon: sky, far islands and reef, water to every edge, and the sandbar. Drawn first, writing no depth.
+    const backdrop = (geo: BufferGeometry, order: number) => {
+      const mat = new MeshBasicMaterial({ vertexColors: true, depthWrite: false, fog: false });
+      this.extraMaterials.push(mat);
+      const mesh = new Mesh(own(geo), mat);
+      mesh.renderOrder = order;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      return mesh;
+    };
+    this.sky = backdrop(skyGeometry(), -4);
+    backdrop(horizonGeometry(), -3);
+    this.water = backdrop(waterGeometry(CAMERA_DISTANCE - 0.2), -2);
+    this.shore = new Mesh(own(shoreGeometry()), m.lit);
+    this.scene.add(this.shore);
+
+    // Whole fruit and puffer fish: a pool of slots, each with its lit body and ink outline on the clipped materials.
+    for (let k = 0; k < FRUIT_LOOKS; k++) { const lit = own(fruitGeometry(k)); this.fruitGeos.push({ lit, ink: own(inflate(lit, INK)) }); }
+    const puffer = own(pufferGeometry());
+    this.pufferGeo = { lit: puffer, ink: own(inflate(puffer, INK)) };
+    for (let i = 0; i < WHOLE_SLOTS; i++) {
+      const lit = new Mesh(this.fruitGeos[0].lit, this.wholeLit), ink = new Mesh(this.fruitGeos[0].ink, this.wholeInk);
+      for (const mesh of [lit, ink]) { mesh.visible = false; mesh.frustumCulled = false; this.scene.add(mesh); }
+      this.whole.push({ lit, ink });
+    }
+
+    // Halves: one instanced mesh per fruit look, on the scene's lit material (never clipped: a half may glide below
+    // the waterline to a basket on the shore).
+    for (let k = 0; k < FRUIT_LOOKS; k++) {
+      const mesh = new InstancedMesh(own(halfGeometry(k)), m.lit, HALF_SLOTS);
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.halves.push(mesh);
+    }
+
+    // A missed fruit's spray on the water.
+    const sprayMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, side: DoubleSide });
+    this.extraMaterials.push(sprayMat);
+    this.spray = new InstancedMesh(own(sprayGeometry()), sprayMat, WHOLE_SLOTS);
+    this.spray.count = 0;
+    this.spray.frustumCulled = false;
+    this.scene.add(this.spray);
+
+    // The trail: a ribbon per finger slot, on its own last layer, no depth test, the same for everyone.
+    const trailMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: DoubleSide });
+    this.extraMaterials.push(trailMat);
+    // Three vertices a point: the left edge, the middle and the right edge, so the ribbon is white down the middle and
+    // sea-green at its edges, and shows on the pale sky and the water alike.
+    const index: number[] = [];
+    for (let k = 0; k + 1 < TRAIL_POINTS; k++) {
+      const [l, c, r, l2, c2, r2] = [3 * k, 3 * k + 1, 3 * k + 2, 3 * k + 3, 3 * k + 4, 3 * k + 5];
+      index.push(l, c, l2, c, c2, l2, c, r, c2, r, r2, c2);
+    }
+    for (let i = 0; i < TRAIL_SLOTS; i++) {
+      const g = own(new BufferGeometry());
+      g.setAttribute('position', new BufferAttribute(new Float32Array(TRAIL_POINTS * 3 * 3), 3));
+      g.setAttribute('color', new BufferAttribute(new Float32Array(TRAIL_POINTS * 3 * 4), 4));
+      g.setIndex(index);
+      g.setDrawRange(0, 0);
+      const mesh = new Mesh(g, trailMat);
+      mesh.layers.set(TRAIL_LAYER);
+      mesh.renderOrder = 10;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.trails.push(mesh);
+    }
+
+    // The child's own Islander with the front face, facing the lagoon's camera, and the basket they hold.
+    this.islander = this.buildRig(look);
+    this.scene.add(this.islanderRoot);
+    const basket = own(basketGeometry());
+    this.basket.add(new Mesh(basket, m.lit), new Mesh(own(inflate(basket, 0.003)), m.ink));
+    this.scene.add(this.basket);
+
+    // Every light lights every whole-object layer.
+    this.scene.traverse(o => { if ((o as { isLight?: boolean }).isLight) for (let l = 0; l < WHOLE_SLOTS; l++) o.layers.enable(l); });
+  }
+
+  private buildRig(look: IslanderLook): IslanderRig {
+    const rig = buildIslander(look, { face: true, materials: this.materials });
+    rig.root.rotation.y = Math.PI;
+    // The rig's size in its rest pose, its contact shadow left out, measured before it joins the scene: the place fits this.
+    const box = new Box3(), part = new Box3();
+    rig.root.updateMatrixWorld(true);
+    rig.root.traverse(o => { const mesh = o as Mesh; if (mesh.isMesh && mesh !== rig.shadow) box.union(part.setFromObject(mesh, true)); });
+    this.rigSize = { height: box.max.y - Math.min(0, box.min.y), half: Math.max(box.max.x, -box.min.x) };
+    this.islanderRoot.add(rig.root);
+    this.placeKey = '';
+    return rig;
+  }
+
+  /** A new look: frees only the old rig's own geometry and builds the new one in its place. */
+  setLook(look: IslanderLook): void {
+    this.islanderRoot.remove(this.islander.root);
+    this.islander.dispose();
+    this.islander = this.buildRig(look);
+  }
+
+  update(f: SplashFrame): void {
+    this.placeCamera(f);
+    this.placeIslander(f);
+    this.placeWhole(f);
+    this.placeHalves(f);
+    this.placeSpray(f);
+    this.placeTrails(f);
+  }
+
+  private placeCamera(f: SplashFrame) {
+    const key = `${f.camera.left}|${f.camera.right}|${f.camera.top}|${f.camera.bottom}`;
+    if (key === this.cameraKey) return;
+    this.cameraKey = key;
+    const p = splashCamera(f), c = this.camera;
+    c.position.set(p.x, p.y, p.z);
+    c.quaternion.identity();
+    c.fov = p.fov;
+    c.aspect = p.aspect;
+    c.setViewOffset(p.offset.fullWidth, p.offset.fullHeight, p.offset.x, p.offset.y, p.offset.width, p.offset.height);
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld(true);
+  }
+
+  /**
+   * The Islander, standing in the view's place (feet at its foot, centred), scaled to fit it whatever they wear, and the
+   * basket in the hand on the band's side with its mouth at the view's basket point, where the halves glide. Both are in
+   * front of the band. The fit is measured as drawn: the posed rig's every mesh box seen through the camera (shoes below
+   * the rig's origin and nearer parts drawn larger and lower included), corrected until it sits inside the place.
+   */
+  private placeIslander(f: SplashFrame) {
+    const p = f.islander, b = f.basket;
+    const key = `${p.x}|${p.y}|${p.width}|${p.height}|${b.x}|${b.y}`;
+    if (key === this.placeKey) return;
+    this.placeKey = key;
+    // The sandbar under the feet, as wide as the place.
+    const sand = atDepth(p.x, p.y, ISLANDER_Z - 0.02);
+    this.shore.position.set(sand.x, sand.y, sand.z);
+    this.shore.scale.setScalar(p.width * ISLANDER_FIT * sand.scale);
+    // The basket, at the place's own scale, its mouth at the basket point.
+    const size = p.height / SIDE_PLACE, mouth = atDepth(b.x, b.y, BASKET_Z);
+    this.basket.position.set(mouth.x, mouth.y, mouth.z);
+    this.basket.scale.setScalar(size * mouth.scale);
+    // A first fit from the rest pose, then measured and corrected as drawn: a few rounds settle it.
+    const root = this.islanderRoot, at = atDepth(p.x, p.y, ISLANDER_Z);
+    let fit = ISLANDER_FIT * Math.min(p.height / this.rigSize.height, p.width / 2 / Math.max(this.rigSize.half, 1e-6));
+    let foot = { x: p.x, y: p.y };
+    for (let round = 0; round < 4; round++) {
+      const place = atDepth(foot.x, foot.y, ISLANDER_Z);
+      root.position.set(place.x, place.y, place.z);
+      root.scale.setScalar(fit * at.scale);
+      this.holdBasket(f, foot, fit, size);
+      const box = this.drawnBox();
+      const tall = box.maxY - box.minY, half = Math.max(box.maxX - foot.x, foot.x - box.minX);
+      const c = Math.min(1, ISLANDER_FIT * Math.min(p.height / tall, p.width / 2 / half) / (round === 0 ? 1 : 0.999));
+      fit *= c;
+      // After scaling about the feet, lift the lowest drawn point to just above the place's foot and centre the body.
+      const low = foot.y + c * (box.minY - foot.y), mid = foot.x + c * ((box.minX + box.maxX) / 2 - foot.x);
+      foot = { x: foot.x + (p.x - mid), y: foot.y + (p.y + p.height * (1 - ISLANDER_FIT) * 0.5 - low) };
+    }
+    const place = atDepth(foot.x, foot.y, ISLANDER_Z);
+    root.position.set(place.x, place.y, place.z);
+    root.scale.setScalar(fit * at.scale);
+    this.holdBasket(f, foot, fit, size);
+  }
+
+  /** The posed rig as drawn, its contact shadow left out, in lagoon units: every mesh's box corners seen through the camera. */
+  private drawnBox() {
+    const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }, c = this.v, rig = this.islander;
+    rig.root.updateMatrixWorld(true);
+    this.islanderRoot.updateMatrixWorld(true);
+    rig.root.traverse(o => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh || mesh === rig.shadow || !mesh.visible) return;
+      const g = mesh.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const bb = g.boundingBox!;
+      for (let i = 0; i < 8; i++) {
+        c.set(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z).applyMatrix4(mesh.matrixWorld);
+        const q = onLaunchPlane(c.x, c.y, c.z);
+        box.minX = Math.min(box.minX, q.x); box.maxX = Math.max(box.maxX, q.x);
+        box.minY = Math.min(box.minY, q.y); box.maxY = Math.max(box.maxY, q.y);
+      }
+    });
+    return box;
+  }
+
+  /**
+   * The basket arm's pose: the hand on the basket's handle, the elbow out. The rig faces the camera, so its right arm
+   * (its +x) is on the screen's left. The arm on the basket's side reaches, the other hangs at the side. `foot` is the
+   * lagoon point the rig's feet stand on and `fit` the lagoon units per rig metre there.
+   */
+  private holdBasket(f: SplashFrame, foot: { x: number; y: number }, fit: number, size: number) {
+    const r = this.islander, right = f.basket.x < foot.x;
+    const [arm, fore, other, otherFore] = right ? [r.armR, r.foreR, r.armL, r.foreL] : [r.armL, r.foreL, r.armR, r.foreR];
+    // The rig's +x side for this arm (the rig is turned to face the camera, so its +x is the screen's −x).
+    const out = right ? 1 : -1;
+    // The handle's top in the rig's own metres from its feet, and the shoulder: the spine's joints up from the hips.
+    const tx = -(f.basket.x - foot.x) / fit, ty = (f.basket.y + BASKET_HANDLE * size - foot.y) / fit;
+    const sx = arm.position.x, sy = r.hips.position.y + r.spine.position.y + arm.position.y;
+    // Two bones: the upper arm (0.25 m) and the forearm to the hand (0.28 m), the elbow bent outward.
+    const a = 0.25, b = 0.28, dx = tx - sx, dy = ty - sy;
+    const d = Math.max(1e-3, Math.min(a + b - 1e-3, Math.hypot(dx, dy))), phi = Math.atan2(dy, dx);
+    const gamma = Math.acos(Math.max(-1, Math.min(1, (a * a + d * d - b * b) / (2 * a * d))));
+    const alpha = phi + out * gamma, ex = sx + a * Math.cos(alpha), ey = sy + a * Math.sin(alpha);
+    const beta = Math.atan2(ty - ey, tx - ex);
+    // A joint hangs along −y; turning it by θ about z points it at θ − 90° from +x.
+    arm.rotation.set(0, 0, alpha + Math.PI / 2);
+    fore.rotation.set(0, 0, beta - alpha);
+    // The other arm hangs relaxed at the side, a little out.
+    other.rotation.set(0, 0, -out * 0.12);
+    otherFore.rotation.set(0, 0, -out * 0.08);
+  }
+
+  /** Whole objects at the engine's places, each toss's group on its own layer, oldest first. */
+  private placeWhole(f: SplashFrame) {
+    let group = -1, toss = Number.NaN;
+    this.whole.forEach((slot, i) => {
+      const o = f.objects[i];
+      slot.lit.visible = slot.ink.visible = !!o;
+      if (!o) return;
+      if (o.toss !== toss) { toss = o.toss; group = Math.min(group + 1, WHOLE_SLOTS - 1); }
+      const geo = o.kind === 'puffer' ? this.pufferGeo : this.fruitGeos[o.look] ?? this.fruitGeos[0];
+      for (const [mesh, g] of [[slot.lit, geo.lit], [slot.ink, geo.ink]] as const) {
+        mesh.geometry = g;
+        mesh.position.set(o.x, o.y, DEPTH.whole);
+        mesh.scale.setScalar(o.r);
+        // A slow tumble: the body stays a ball of the engine's radius whichever way it turns.
+        mesh.rotation.set(0.3, o.spin * 0.6, o.spin);
+        mesh.layers.set(group);
+      }
+    });
+    this.groups = group + 1;
+  }
+
+  /** Each half where `halfAt` puts it, behind every whole object, its inside facing the camera, its cut along the swipe. */
+  private placeHalves(f: SplashFrame) {
+    const counts = this.halves.map(() => 0);
+    for (const h of f.halves) {
+      const look = h.look >= 0 && h.look < FRUIT_LOOKS ? h.look : 0, mesh = this.halves[look], i = counts[look];
+      if (i >= HALF_SLOTS) continue;
+      const at = atDepth(h.x, h.y, DEPTH.halves);
+      this.q.setFromAxisAngle(this.z, h.angle + (h.side === 0 ? 0 : Math.PI));
+      this.m.compose(this.v.set(at.x, at.y, at.z), this.q, this.s.setScalar(h.r * at.scale));
+      mesh.setMatrixAt(i, this.m);
+      counts[look] = i + 1;
+    }
+    this.halves.forEach((mesh, k) => { mesh.count = counts[k]; mesh.instanceMatrix.needsUpdate = true; });
+  }
+
+  private placeSpray(f: SplashFrame) {
+    let n = 0;
+    for (const s of f.splashes) {
+      if (n >= WHOLE_SLOTS) break;
+      const grow = 0.08 + 0.3 * s.age, at = atDepth(s.x, 0, DEPTH.whole);
+      this.m.compose(this.v.set(at.x, at.y, at.z), this.q.identity(), this.s.set(grow * at.scale, grow * at.scale * (1 - s.age), 1));
+      this.spray.setMatrixAt(n++, this.m);
+    }
+    this.spray.count = n;
+    this.spray.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Each trail as a ribbon on the launch plane, drawn at DEPTH.trail where its points are: wide and bright at the head. */
+  private placeTrails(f: SplashFrame) {
+    const edge = this.edge;
+    this.trailShown = false;
+    this.trails.forEach((mesh, i) => {
+      const t = f.trails[i], n = t ? trailRibbon(t.points, edge, TRAIL_POINTS) : 0;
+      mesh.visible = n > 1;
+      if (n < 2) { mesh.geometry.setDrawRange(0, 0); return; }
+      this.trailShown = true;
+      const pos = mesh.geometry.getAttribute('position') as BufferAttribute, col = mesh.geometry.getAttribute('color') as BufferAttribute;
+      const from = t.points.length - n;
+      for (let k = 0; k < n; k++) {
+        const p = t.points[from + k], fade = Math.max(0, 1 - p.age / TRAIL_SECONDS);
+        // A sea-spray sparkle: every few ticks a brighter band down the trail's middle.
+        const glint = Math.round((p.age * TICKS_PER_SECOND) / 3) % 2 ? 0.9 : 1;
+        const vertices = [[edge[k * 4], edge[k * 4 + 1]], [p.x, p.y], [edge[k * 4 + 2], edge[k * 4 + 3]]];
+        vertices.forEach(([x, y], e) => {
+          const at = atDepth(x, y, DEPTH.trail), middle = e === 1;
+          pos.setXYZ(3 * k + e, at.x, at.y, at.z);
+          if (middle) col.setXYZW(3 * k + e, glint, glint, glint, 0.35 + 0.6 * fade);
+          else col.setXYZW(3 * k + e, 0.17, 0.7, 0.82, 0.15 + 0.6 * fade);
+        });
+      }
+      pos.needsUpdate = col.needsUpdate = true;
+      mesh.geometry.setDrawRange(0, (n - 1) * 12);
+    });
+  }
+
+  /**
+   * Layer 0 (the scenery, the halves, the Islander and the oldest toss's whole objects), then each later toss's group
+   * after clearing depth, then the trail last with no depth test, on every frame that has one. The renderer and the
+   * camera are put back however a pass ends.
+   */
+  render(renderer: WebGLRenderer): void {
+    // The waterline plane is set on the whole objects' own materials, which three clips only with local clipping on.
+    renderer.localClippingEnabled = true;
+    const layers = this.camera.layers;
+    layers.set(0);
+    renderer.render(this.scene, this.camera);
+    const clears = renderer.autoClear;
+    try {
+      renderer.autoClear = false;
+      for (let g = 1; g < this.groups; g++) {
+        renderer.clearDepth();
+        layers.set(g);
+        renderer.render(this.scene, this.camera);
+      }
+      if (this.trailShown) {
+        layers.set(TRAIL_LAYER);
+        renderer.render(this.scene, this.camera);
+      }
+    } finally {
+      layers.set(0);
+      renderer.autoClear = clears;
+    }
+  }
+
+  /** Draw calls and triangles this frame costs, every layer's pass together, read from the scene graph. */
+  measureFrameStats(): SplashFrameStats {
+    let drawCalls = 0, triangles = 0;
+    this.scene.traverseVisible(o => {
+      const m = o as Mesh;
+      if (!m.isMesh) return;
+      const inst = o as InstancedMesh, n = inst.isInstancedMesh ? inst.count : 1;
+      if (n <= 0) return;
+      const idx = m.geometry.getIndex(), pos = m.geometry.getAttribute('position');
+      const count = Math.min(idx ? idx.count : pos ? pos.count : 0, m.geometry.drawRange.count);
+      if (count <= 0) return;
+      drawCalls += 1;
+      triangles += Math.floor(count / 3) * n;
+    });
+    return { drawCalls, triangles };
+  }
+
+  /** Geometries and materials this world owns, in or out of the scene graph (for the disposal checks). */
+  ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } {
+    const m = this.materials;
+    return { geometries: [...this.fixedGeometries], materials: [...this.extraMaterials, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow] };
+  }
+
+  /** Frees every geometry, instance buffer and material, each exactly once. The Islander frees only its own geometry. */
+  dispose(): void {
+    const rigOwn = new Set<BufferGeometry>();
+    this.islander.root.traverse(o => { const mesh = o as Mesh; if (mesh.isMesh) rigOwn.add(mesh.geometry); });
+    this.islander.dispose();
+    const geometries = new Set<BufferGeometry>(), materials = new Set<Material>(), instanced = new Set<InstancedMesh>();
+    this.scene.traverse((o: Object3D) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      geometries.add(mesh.geometry);
+      for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(mat);
+      if ((o as InstancedMesh).isInstancedMesh) instanced.add(o as InstancedMesh);
+    });
+    const own = this.ownedResources();
+    for (const g of own.geometries) geometries.add(g);
+    for (const mat of own.materials) materials.add(mat);
+    for (const g of rigOwn) geometries.delete(g);
+    for (const i of instanced) i.dispose();
+    for (const g of geometries) g.dispose();
+    for (const mat of materials) mat.dispose();
+    this.fixedGeometries.length = 0;
+  }
+}
