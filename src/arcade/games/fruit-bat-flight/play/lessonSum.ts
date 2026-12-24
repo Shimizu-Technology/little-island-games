@@ -25,7 +25,7 @@ import { CanopyLessonRound, canopyLesson } from './lesson';
 export const LESSON_SUM = { size: 22, maxScale: 1.3, padX: 14, padY: 4, border: 2, inset: 8 } as const;
 /** A line's height over its size for the system font (San Francisco draws 1.19). */
 const LINE = 1.2;
-/** A ring as drawn, from its centre (H): rim, glow, grow and pop included (three/tavi.ts measures it the same way). */
+/** A ring as drawn, from its centre (H): rim, glow, grow and pop included. */
 export const RING_REACH_H = 1.5 * RING_RADIUS;
 /** The farthest ahead of the glider a ring ever stands (H): a new question's rings, as the glider starts to drift to them. */
 const RINGS_AHEAD = DRIFT + GAP;

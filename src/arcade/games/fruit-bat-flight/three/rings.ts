@@ -13,7 +13,7 @@ export type FlightRingsExtra = {
   readonly numbers: readonly [number, number, number];
   /** Ring centres (H). */
   readonly heights: readonly [number, number, number];
-  /** The ring the glider is heading for, or null when nothing is chosen yet. */
+  /** The ring Tavi is heading for, or null when nothing is chosen yet. */
   readonly chosen: FlightRingIndex | null;
   /** The ring flown through and whether it was right (a wrong ring pops gently), or null. */
   readonly result?: { readonly index: FlightRingIndex; readonly right: boolean; readonly clock: number } | null;

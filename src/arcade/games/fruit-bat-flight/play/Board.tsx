@@ -171,7 +171,7 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   const tap = useCallback(() => run.tap(), [run]);
   const finish = useCallback(() => run.finish(), [run]);
   const endless = level === 'endless';
-  // Where the Islander rides Tavi (#463), the label says Tavi, not the glider.
+  // The Islander rides Tavi (#463), so the label says Tavi.
   const label = useMemo(() => surfaceLabel(endless), [endless]);
   const wide = width > height;
   const inset = { left: overlayInsets?.left ?? 0, right: overlayInsets?.right ?? 0, bottom: overlayInsets?.bottom ?? 0 };

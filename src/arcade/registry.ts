@@ -98,7 +98,7 @@ export const splashWorlds: readonly ArcadeWorld[] = [
 export const allArcadeGames: readonly ArcadeGame<ArcadeId>[] = [
   { id: "palm-patrol", name: "Palm Patrol", tagline: "Coconut tosses. Dizzy beetles. Happy palms!", color: "#28684B", surface: "#DBEABD", subject: "math", twoPlayer: false, worlds: palmWorlds, hero: "Coco the grove keeper" },
   { id: "beach-ball", name: "Beach Ball", tagline: "One beach. Two buddies. A whole lot of splash.", color: "#24667E", surface: "#FFE3B5", subject: "math", twoPlayer: true, worlds: beachWorlds, hero: "Bibi, the beach-paddle opponent" },
-  // The tagline and hero line follow the ride (play/whole.ts): these as shipped, the glider's with it off (tests only).
+  // The tagline and hero line are the ride's (play/whole.ts).
   withFlightWholeGame({ id: "fruit-bat-flight", name: "Fruit Bat Flight", tagline: "Tap to lift. Ride high through a glowing forest.", color: "#51456F", surface: "#E7DCEF", subject: "math", twoPlayer: false, worlds: flightWorlds, hero: "Your Islander rides Tavi the fruit bat" }),
   { id: "lagoon-run", name: "Lagoon Run", tagline: "A shell trail, a sea breeze, and you.", color: "#326C83", surface: "#D9ECEB", subject: "math", twoPlayer: false, worlds: runWorlds, hero: "Your Islander, the lagoon runner" },
   { id: "rail-parade", name: "Rail Parade", tagline: "Tiny chicks. One grand island parade.", color: "#365D45", surface: "#DBEAC3", subject: "reading", twoPlayer: false, worlds: railWorlds, hero: "Rilla the Guam rail" },

@@ -218,7 +218,7 @@ const ROLL_AT: P3 = (() => {
 })();
 
 /**
- * The woven saddle in a glider design's colours: a two-tone check over Tavi's back, a striped blanket edge in
+ * The woven saddle in a saddle design's colours: a two-tone check over Tavi's back, a striped blanket edge in
  * the two band colours with straw binding, a stitched seat pad, a woven roll behind the rider and a little horn
  * in front, the blanket's back corners with tassels, and the woven collar with the strap ring the rider holds.
  * Every piece lies on Tavi's torso or just above it.

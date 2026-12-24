@@ -134,7 +134,7 @@ export const ORB_SCREEN_X_LANDSCAPE = 0.78;
 /** Wind streaks stay out of this band around the rider (world units behind and ahead of the oval centre): the rider reaches 1.2 behind and 1.0 ahead, a full-size ribbon 0.37 sideways. */
 export const WIND_KEEP_OUT_BEHIND = 1.75;
 export const WIND_KEEP_OUT_AHEAD = 1.55;
-/** Wind streaks sit behind the rider plane (the glider reaches z = +-0.66). */
+/** Wind streaks sit behind the rider plane. */
 export const WIND_STREAK_Z = -1.4;
 /** Tailwind dashes run in two bands, near the leaves and near the clouds (H), behind the trees. */
 export const TAILWIND_BANDS: readonly (readonly [number, number])[] = [
@@ -448,7 +448,7 @@ export class FlightWorld {
     return this.viewScratch;
   }
 
-  /** Nose angle (degrees) the glider was drawn at on the last update. */
+  /** Nose angle (degrees) the rider was drawn at on the last update. */
   get noseAngleDeg(): number {
     return this.currentNoseAngleDeg;
   }
@@ -1020,7 +1020,7 @@ export class FlightWorld {
     const spanY = WORLD_H + 1.6;
     const left = camX - view.visibleWorldWidth * 0.48;
     const right = camX + view.visibleWorldWidth * 0.48;
-    // Streaks share the screen outside the band around the glider, so they never cover it.
+    // Streaks share the screen outside the band around the rider, so they never cover it.
     const behindLen = Math.max(0, riderX - WIND_KEEP_OUT_BEHIND - left);
     const aheadStart = riderX + WIND_KEEP_OUT_AHEAD;
     const aheadLen = Math.max(0, right - aheadStart);
@@ -1052,7 +1052,7 @@ export class FlightWorld {
 
   /**
    * Dawn Canopy's tailwind pulse: soft see-through breeze dashes near the leaves and the clouds, behind the
-   * trees, longer and faster as the pulse speeds the glider up and shorter and slower as it eases. Its own
+   * trees, longer and faster as the pulse speeds the flight up and shorter and slower as it eases. Its own
    * shape, tint and material: never a gust's bright curled streak. Under Reduce Motion the forest draws none:
    * the board's HUD shows a still chevron in one of three sizes beside the gust's still arrow (play/StillCue.tsx).
    */
@@ -1095,7 +1095,7 @@ export class FlightWorld {
     const spacing = span / d.count;
     const lo = d.band[0] * WORLD_H;
     const height = (d.band[1] - d.band[0]) * WORLD_H;
-    // Drifting decoration blows back past the glider; falling decoration falls straight down.
+    // Drifting decoration blows back past the rider; falling decoration falls straight down.
     const shift = d.motion === 'drift' ? -clock * 0.9 : 0;
     const first = Math.floor((camX - span / 2 - shift) / spacing);
     const last = Math.ceil((camX + span / 2 - shift) / spacing);
