@@ -6,6 +6,10 @@
  * The screen, the store and the play table are the app's own; Tall Order's board is a stand-in this file finishes
  * with a result from the real engine. The board's own drags are tests/order-board.test.tsx.
  *
+ * order p1.06 (issue #502): each level card shows its two proved star targets, in points, before a round draws its
+ * seed, on a phone, the iPad in both orientations and the web at 390 and 1280 px, at text size 1 and the largest; and a
+ * level's round plays only a seed the bot proved.
+ *
  * order p1.05 (issue #501): the Helper switch on the start card and the Pause sheet, with Tall Order's own Helper line;
  * the choice reaches the round and survives closing and reopening the game.
  */
@@ -18,7 +22,8 @@ import { arcadeGames, arcadeShelfGames } from '../src/arcade/registry';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import { orderResult } from '../src/arcade/games/tall-order/order/engine';
-import { ORDER_HELPER } from '../src/arcade/games/tall-order/play/entry';
+import { ORDER_HELPER, orderPlay } from '../src/arcade/games/tall-order/play/entry';
+import { orderLevel, orderLevels } from '../src/arcade/games/tall-order/order/levels';
 import { play as playRound } from './helpers/order-driver';
 import type { ArcadeGame, ArcadeId } from '../src/arcade/types';
 
@@ -216,6 +221,33 @@ describe('Tall Order, switched on in this test', () => {
     await open();
     await act(async () => { press('Choose w1-1'); });
     expect(helper()[0].props.value).toBe(true);
+  });
+
+  it('each level card shows its two star targets in points before a seed is drawn, on every screen and at the largest text size (UX-01)', async () => {
+    // A phone, the iPad held upright and sideways, and the web at 390 and 1280 px; text size 1 and iOS's largest (AX5).
+    const views = [{ width: 390, height: 844 }, { width: 744, height: 1133 }, { width: 1133, height: 744 }, { width: 390, height: 800 }, { width: 1280, height: 800 }];
+    for (const view of views) for (const fontScale of [1, 3.12]) for (const id of ['w1-1', 'w1-8'] as const) {
+      Object.assign(viewport, view, { fontScale });
+      const level = orderLevel(id)!, where = `${id} ${view.width}x${view.height} at ${fontScale}x`;
+      await open();
+      await act(async () => { press(`Choose ${id}`); });
+      // No round yet: no board, so no seed drawn.
+      expect(boards(), where).toHaveLength(0);
+      const lines = root!.root.findAll(n => String(n.type) === 'Copy' && /^Reach \d+ points$/.test(textOf(n)));
+      expect(lines.map(textOf), where).toEqual([`Reach ${level.targets[0]} points`, `Reach ${level.targets[1]} points`]);
+      // Each line wraps in its own row rather than being cut off, and stays short: at most "Reach 999 points".
+      for (const line of lines) { expect(line.props.numberOfLines, where).toBeUndefined(); expect(line.props.style.flex, where).toBe(1); expect(textOf(line).length).toBeLessThanOrEqual(16); }
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+    Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
+  });
+
+  it('a level\'s round plays only a seed the bot proved, whatever number the screen draws; Free Play keeps the drawn one', () => {
+    const element = (level: unknown, seed: number) => (orderPlay.Board({ level, seed } as never) as React.ReactElement<{ children: React.ReactElement<{ seed: number }> }>).props.children.props.seed;
+    for (const level of orderLevels) for (const drawn of [0, 1, 7, 123456789, 0xffffffff]) expect(level.seeds, level.id).toContain(element(level, drawn));
+    expect(new Set(Array.from({ length: 64 }, (_, i) => element(orderLevels[0], i))).size).toBe(orderLevels[0].seeds.length);
+    expect(element('endless', 4242)).toBe(4242);
   });
 
   it('Back returns to where the child came from: the card to the map, the map to the arcade', async () => {
