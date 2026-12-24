@@ -10,7 +10,8 @@
  * again at that same tick. The resuming tap is the reader's tap here: a finger's tap is stale and cuts nothing
  * (tests/splash-run.test.ts), but it takes a swipe id, which would make the two states differ in ids alone.
  *
- * It proves every served seed, Helper off, on, and switched mid-round, in normal CI (about 2.5 s on a laptop).
+ * Normal CI proves one served seed of every level for each Helper mode (off, on, and switched mid-round); every served
+ * seed runs in full only under LITTLE_ISLAND_SLOW_QA=1.
  */
 import { describe, expect, it } from 'vitest';
 import { objectAt, type SplashObject } from '../src/arcade/games/fruit-splash/splash/arc';

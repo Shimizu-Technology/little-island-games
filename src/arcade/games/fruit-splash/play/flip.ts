@@ -25,8 +25,12 @@ export class FlipWatch {
   private heardCount = 0;
   private asking = false;
   constructor(private readonly onFlip: () => void) {}
-  /** The listener reports `now`. */
+  /**
+   * The listener reports `now`. Only a report `seen` keeps counts: an unknown one (a phone lying flat) says nothing
+   * about the screen, so it never makes an ask's answer stale.
+   */
   heard(now: number) {
+    if (now === ORIENTATION.unknown) return;
     this.heardCount++;
     this.seen(now);
   }
