@@ -158,7 +158,7 @@ describe('a catch: the settle bounce, "+1" and a light tap', () => {
     orderFeel('tap');
     orderFeel('success');
     await vi.waitFor(() => expect(felt.calls).toEqual([['tap'], ['success']]));
-    // Planted fault: ignoring the effects switch fails the second `given`.
+    // Planted fault: ignoring the sound switch fails the gating check.
   });
 });
 

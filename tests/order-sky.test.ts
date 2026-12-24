@@ -16,8 +16,8 @@ import { MOST_FALLING, SAND_KEPT, type OrderFruit, type OrderState } from '../sr
 import { createFree } from '../src/arcade/games/tall-order/order/free';
 import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { bendStep, catchPiece, createBend } from '../src/arcade/games/tall-order/order/tower';
-import { FRUIT_SIZE } from '../src/arcade/games/tall-order/order/tuning';
-import { endSceneAt, endStart, endView, endZoom, DIP_OUT_SECONDS } from '../src/arcade/games/tall-order/three/endView';
+import { FRUIT_SIZE, STEP_HEIGHT } from '../src/arcade/games/tall-order/order/tuning';
+import { endSceneAt, endSeconds, endStart, endView, endZoom, DIP_OUT_SECONDS } from '../src/arcade/games/tall-order/three/endView';
 import { bounceHop } from '../src/arcade/games/tall-order/three/feel';
 import { FRUIT_COLOURS, FRUIT_DEPTH, fruitGeometry, weatherGeometry } from '../src/arcade/games/tall-order/three/pieces';
 import { SKY_LOOKS, WEATHER_FAR, WEATHER_LOOKS, WEATHER_NEAR, WEATHER_PIECES } from '../src/arcade/games/tall-order/three/sky';
@@ -103,8 +103,8 @@ describe('every Home sky and weather, drawn in 3D', () => {
     expect(new Set(timesOfDay.map(t => SKY_LOOKS[t].beach)).size).toBe(timesOfDay.length);
     console.log('least outline contrast by sky and weather:', report);
     world.dispose();
-    // Planted faults: the night sky with the day's dark ink fails the outline at night; the day's palm greens as they
-    // were (#2F8740) fail it on the iPad held sideways, where a crown reaches into the envelope.
+    // Planted faults: the night sky with the day's dark ink fails the outline at night; the palm greens as they
+    // were (#3F9A48/#2F8740) fail it at sunset on the iPhone upright (2.17), where a crown reaches into the envelope.
   });
 
   it('the weather stays behind the fruit, the tower and the Islander, drawn solid and depth-tested, so it never covers them', () => {
@@ -125,7 +125,7 @@ describe('every Home sky and weather, drawn in 3D', () => {
       expect(world.weatherMat.depthTest && world.weatherMat.depthWrite && !world.weatherMat.transparent).toBe(true);
     }
     world.dispose();
-    // Planted fault: WEATHER_NEAR at 0.05 (in front of the fruit plane) fails the first and third checks.
+    // Planted fault: WEATHER_NEAR at 0.3 (in front of the fruit plane) fails the depth checks.
   });
 
   it('never drifts sideways while no breeze blows: each piece only falls straight down (fireflies only glow)', () => {
@@ -144,7 +144,7 @@ describe('every Home sky and weather, drawn in 3D', () => {
       else expect(fell.filter(d => d > 0).length).toBeGreaterThan(WEATHER_PIECES * 0.9);
     }
     world.dispose();
-    // Planted fault: Beach Ball's sideways sway for snow and leaves (x += sin(t)) fails the x check.
+    // Planted fault: a sideways drift with time (x += 0.05 t) fails the x check.
   });
 
   it('never looks like a fruit in shape, size or colour', () => {
@@ -173,7 +173,7 @@ describe('every Home sky and weather, drawn in 3D', () => {
       world.dispose();
     }
     console.log('weather colour, least CIEDE2000 from a fruit:', report);
-    // Planted fault: a firefly 0.06 H across fails the size checks; leaves in lime's green fail the colour check.
+    // Planted fault: snow flakes 0.06 H across fail the size checks.
   });
 });
 
@@ -208,7 +208,7 @@ describe('the six fruit, told apart without colour vision under every sky', () =
     }
     console.log('fruit outline overlap, most', most.toFixed(2), report.join('; '));
     for (const r of report) expect(Number(r.split(' ')[1]), r).toBeLessThan(0.85);
-    // Planted fault: drawing lime as mango's plain oval (no nubs) fails mango/lime.
+    // Planted fault: drawing papaya as a plain round ball (no neck, no stem) fails papaya/lime at 0.89.
   });
 
   it('and in colour under every sky, for normal sight; for colour-blind sight the shapes above still tell them apart', () => {
@@ -247,7 +247,7 @@ describe('the catch feel in 3D', () => {
     world.update({ state: { ...s, free: { ...s.free!, bounce: { ...bounce, at: s.tick - 2000 } } }, framing: f, reducedMotion: false, dt: 1 / 60 });
     expect(FRUIT_KINDS.flatMap(k => instances(world.fruit[k].lit)).length).toBe(6);
     world.dispose();
-    // Planted fault: drawing the hop on its own unclipped mesh fails the material checks (and the draw budget's count).
+    // Planted fault: leaving the clip window off the fruit's materials fails the clipping check.
   });
 });
 
@@ -323,6 +323,37 @@ describe('Reduce Motion in the scene', () => {
       for (let t = 0; t < 6; t += 0.1) expect(endSceneAt(h, t, true).scene.walk).toBe(0);
     }
   });
+
+  it('through a tall Free Play tower and its end, under weather, on the phone upright, the iPad both ways and the web at 390 and 1280', () => {
+    const world = new StandWorld(defaultLook), n = 160, h = n * STEP_HEIGHT;
+    const s: OrderState = { ...roundAt(0, towerOf(n)), level: 'endless', free: createFree(3).free };
+    const shown = endSeconds(h, true);
+    for (const label of ['iPhone 15 upright', 'iPad mini upright', 'iPad mini sideways', 'web 390', 'web 1280']) {
+      const f = framingOf(viewNamed(label), true);
+      for (const atmosphere of [{ timeOfDay: 'night', weather: 'snow' }, { timeOfDay: 'sunset', weather: 'fireflies' }, { timeOfDay: 'day', weather: 'rain' }] as Atmosphere[]) {
+        const tag = `${label} ${atmosphere.timeOfDay} ${atmosphere.weather}`, still = atmosphere.weather === 'fireflies';
+        const cameras = new Set<string>(), held = new Map<string, number[][]>();
+        const draw = (end?: ReturnType<typeof endSceneAt>['scene']) => {
+          world.update({ state: s, framing: f, reducedMotion: true, dt: 1 / 30, atmosphere, end });
+          expect(world.weather.count, tag).toBe(still ? WEATHER_PIECES : 0);
+          // Fireflies hang still in each frame the end shows; at the cut, wholly faded, they come round into the new view.
+          const camera = world.camera.position.toArray().map(v => v.toFixed(6)).join();
+          cameras.add(camera);
+          if (still) { const now = matrices(world.weather); if (!held.has(camera)) held.set(camera, now); expect(now, tag).toEqual(held.get(camera)); }
+        };
+        for (let i = 0; i < 10; i++) draw();
+        for (let t = 0; t <= shown + 1; t += 1 / 30) {
+          const end = endSceneAt(h, t, true).scene;
+          expect(end.walk, tag).toBe(0);
+          draw(end);
+        }
+        // The round and the end show two frames, the start and the whole tower, with a fade between: never a glide or a pan.
+        expect(cameras.size, tag).toBeLessThanOrEqual(2);
+      }
+    }
+    world.dispose();
+    // Planted fault: the end under Reduce Motion taking the gliding path (endView without `reduceMotion`) fails the camera count.
+  });
 });
 
 describe('the drawing budget and GPU memory, with weather on', () => {
@@ -374,7 +405,7 @@ describe('the drawing budget and GPU memory, with weather on', () => {
     expect([...all].filter(r => freed.get(r) !== 1).map(r => `${r.type} x${freed.get(r) ?? 0}`)).toEqual([]);
     // Every weather's piece was made and freed: at least one geometry a change of weather.
     expect(all.size).toBeGreaterThan(50);
-    // Planted fault: keeping the weather's first geometry in fixedGeometries frees it twice.
+    // Planted fault: skipping the old piece's dispose on a change of weather leaves it never freed.
   });
 });
 
