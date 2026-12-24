@@ -149,7 +149,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         onResponderGrant={grant} onResponderStart={e => feed('down', e)} onResponderMove={e => feed('move', e)}
         onResponderRelease={e => feed('up', e)} onResponderEnd={e => feed('up', e)} onResponderTerminate={lift} onResponderTerminationRequest={letGo}
         accessible accessibilityLabel={`Tall Order. Catch ${need} ${FRUIT_NAMES[s.card.kind]}. ${s.card.got} caught. Score ${s.score}.`}/>
-      {frame.finish && !ended ? <View testID="order-finish" accessible accessibilityRole="button" accessibilityLabel="Finish" onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false} onResponderRelease={finish}
+      {frame.finish && !ended ? <View testID="order-finish" accessible accessibilityRole="button" accessibilityLabel="Finish" onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false} onResponderRelease={finish} onAccessibilityTap={finish}
         style={{ position: 'absolute', left: frame.finish.x0, top: frame.finish.y0, width: frame.finish.x1 - frame.finish.x0, height: frame.finish.y1 - frame.finish.y0, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 2, borderColor: '#E8D8BE', backgroundColor: '#FFF8E4' }}>
         <Text maxFontSizeMultiplier={frame.finishText} style={{ fontSize: 15, color: '#24414A' }}>Finish</Text></View> : null}
     </View>
@@ -163,7 +163,9 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
 function OrderCard({ frame, kind, got, need, score }: { frame: OrderFraming; kind: FruitKind; got: number; need: number; score: number }) {
   const c = frame.card;
   return (
-    <View testID="order-card" style={{ position: 'absolute', left: c.x0, top: c.y0, width: c.x1 - c.x0, height: c.y1 - c.y0, borderRadius: 14, backgroundColor: '#FFF8E4', paddingHorizontal: CARD.pad, paddingTop: CARD.pad }}>
+    // Hidden from screen readers: the board's own label carries the order. Only the card is hidden, so a live region
+    // beside it (the order count) is still heard.
+    <View testID="order-card" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', left: c.x0, top: c.y0, width: c.x1 - c.x0, height: c.y1 - c.y0, borderRadius: 14, backgroundColor: '#FFF8E4', paddingHorizontal: CARD.pad, paddingTop: CARD.pad }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: CARD.gap, height: CARD.picture }}>
         <View testID="order-card-rio" style={{ width: CARD.rio, height: CARD.rio, borderRadius: CARD.rio / 2, backgroundColor: '#6B7B86', alignItems: 'center', justifyContent: 'center' }}>
           <Text maxFontSizeMultiplier={1} style={{ fontSize: 11, color: '#FFFDF8' }}>Rio</Text>

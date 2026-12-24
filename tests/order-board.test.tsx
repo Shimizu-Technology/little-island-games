@@ -218,4 +218,22 @@ describe('the stand-in board', () => {
     expect(orderFraming(393, 852, { top: 59, bottom: 34 }, 1, false, 59 + 48).mode).toBe('controls');
     // Planted fault: deciding the header again from the arena's own size puts the card at y 4 under a 638 pt arena.
   });
+
+  it('with VoiceOver, a double-tap on Finish finishes, and the order card is hidden: the board\'s label carries the order', async () => {
+    const onResult = vi.fn();
+    const surface = await board('endless', onResult);
+    const card = root!.root.findByProps({ testID: 'order-card' });
+    expect([card.props.accessibilityElementsHidden, card.props.importantForAccessibility]).toEqual([true, 'no-hide-descendants']);
+    // Only the card is hidden, never the layer around it, where a live region may stand beside the card.
+    const layer = root!.root.findAll(n => n.type === 'View' && n.props.pointerEvents === 'none' && n.findAll(m => m.props.testID === 'order-card').length > 0);
+    expect(layer.length).toBeGreaterThan(0);
+    for (const l of layer) expect([l.props.accessibilityElementsHidden, l.props.importantForAccessibility]).toEqual([undefined, undefined]);
+    expect(surface.props.accessibilityLabel).toMatch(/^Tall Order\. Catch \d+ \w+\. \d+ caught\. Score \d+\.$/);
+    const finish = root!.root.findByProps({ testID: 'order-finish' });
+    expect(finish.props.accessibilityRole).toBe('button');
+    await act(async () => { finish.props.onAccessibilityTap(); });
+    await act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'stopped' }), false);
+    // Planted faults: Finish without onAccessibilityTap, or the card left in the screen reader's path, each fail here.
+  });
 });

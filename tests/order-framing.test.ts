@@ -298,5 +298,16 @@ describe('side safe areas and small windows', () => {
     expect(orderFraming(1280, 800, {}, 1, true).landscape).toBe(true);
     // Planted fault: the side layout on every view wider than tall leaves 320 × 310 Free Play a 1 pt playfield.
   });
-});
 
+  it('under a usual header forced by overlayTop, a wider-than-tall arena keeps the card above the playfield, and the header off the envelope', () => {
+    // An upright tablet window's usual header (62 pt), over an arena cut shorter than it is wide.
+    for (const [w, h] of [[600, 580], [700, 600], [1133, 744]]) for (const freePlay of [false, true]) {
+      const f = orderFraming(w, h, {}, 1, freePlay, 62), tag = `${w} × ${h}${freePlay ? ', Free Play' : ''}`;
+      expect(f.mode, tag).toBe('overlay');
+      expect(f.landscape, tag).toBe(false);
+      expect(f.envelope.y0, tag).toBeGreaterThanOrEqual(62 + KEEP);
+      expect(overlaps(f.band, f.envelope), tag).toBe(false);
+    }
+    // Planted fault: the side layout under an overlay header puts 600 × 580's envelope at y 4, under the 62 pt header.
+  });
+});

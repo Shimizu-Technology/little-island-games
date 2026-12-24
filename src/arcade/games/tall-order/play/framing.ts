@@ -184,7 +184,8 @@ export function orderFraming(width: number, height: number, insetsIn: Partial<In
     return { finish, card, cardUnderBar, H: Math.max(1, Math.min(FILL_MAX * height, (height - bottom - need) / (1 + EDGE_CLEAR), safe / ENVELOPE_WIDTH)) };
   };
   let layout = above(), landscape = false;
-  if (width > height) { const b = beside(); if (b.H >= layout.H) { layout = b; landscape = true; } }
+  // Beside the envelope only under the controls corners: a usual header laid across the top would cover it.
+  if (width > height && mode === 'controls') { const b = beside(); if (b.H >= layout.H) { layout = b; landscape = true; } }
   const { finish, card, cardUnderBar, H } = layout;
 
   const line = height - bottom - EDGE_CLEAR * H, fieldTop = line - H, half = (ENVELOPE_WIDTH / 2) * H;
