@@ -51,6 +51,13 @@ export const MAX_FINGERS = 4;
 export const FIRST_TOSS_TICKS = 360;
 /** A round tosses for 60 s: no toss leaves after this tick. */
 export const ROUND_TICKS = 60 * TICKS_PER_SECOND;
+/** A sleepy puffer fish is 0.16 H across, and never flies Helper's way: Helper's toss brings none. */
+export const PUFFER_SIZE = 0.16;
+/** Slicing one takes away 3 points; the score never goes below 0, and the round goes on. */
+export const PUFFER_COST = 3;
+/** Free Play is built from proved stretches 20 s long. */
+export const STRETCH_TICKS = 20 * TICKS_PER_SECOND;
+
 /** The 3, 2, 1 count after the resuming tap: about 1.5 s. */
 export const COUNT_TICKS = 360;
 /** Splits and splashes stay in the state this long, so the view can play their halves and spray. */
