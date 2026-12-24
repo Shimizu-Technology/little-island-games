@@ -76,6 +76,8 @@ function reprove(level: SplashLevel, seed: number) {
 describe('World 1 proofs', () => {
   it('sets each level\'s targets at ⌊0.5⌋ and ⌊0.7⌋ of the lowest best score across its seeds, and stores them', () => {
     expect([SECOND_SHARE, THIRD_SHARE, SHAKY_THIRD, SEEDS_PER_LEVEL]).toEqual([0.5, 0.7, 8, 8]);
+    // From the lowest of differing bests, rounded down: 0.5 × 61 is 30.5 and 0.7 × 61 is 42.7.
+    expect(targetsFrom([75, 61, 70])).toEqual([30, 42]);
     for (const level of splashLevels) {
       const e = entry(level), bests = e.seeds.map(s => s.off.score);
       expect({ lowest: e.lowest, targets: e.targets }, level.id).toEqual(TARGETS[level.id]);
