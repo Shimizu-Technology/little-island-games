@@ -31,7 +31,7 @@ import { arcadeShelfArt } from "../src/arcade/shelfArt";
 import { carryButtons, closetCopy, closetTitle, closetWords, type ClosetWords } from "../src/arcade/presentation";
 import { arcadeGames } from "../src/arcade/registry";
 import { tallOrderGame } from "../src/arcade/games/tall-order/play/game";
-import { playableArcadeIds, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
+import { playableArcadeIds, type ArcadeGame, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
 import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
 import { LAUNCHER_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcherLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
@@ -345,7 +345,7 @@ describe("Tall Order's Trays closet", () => {
     let root: TestRenderer.ReactTestRenderer | undefined;
     const progress: GameProgress = { stars: {}, openWorlds: ["w1"], best: 0, outfit: "sunhat", unlockedOutfits: ["island", "sunhat", "explorer"], coached: true };
     await act(async () => {
-      root = TestRenderer.create(<IslanderLookContext.Provider value={defaultLook}><OutfitCloset game={tallOrderGame} person={{ ...emptyArcadeLearner(), games: { "tall-order": progress } }} onSelect={() => {}} /></IslanderLookContext.Provider>);
+      root = TestRenderer.create(<IslanderLookContext.Provider value={defaultLook}><OutfitCloset game={tallOrderGame as ArcadeGame} person={{ ...emptyArcadeLearner(), games: { "tall-order": progress } }} onSelect={() => {}} /></IslanderLookContext.Provider>);
     });
     const tree = root!.root, text = textOf(tree);
     const labels = tree.findAll(n => typeof n.props.label === "string" && typeof n.props.onPress === "function").map(n => n.props.label as string);

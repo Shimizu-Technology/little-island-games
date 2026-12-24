@@ -16,7 +16,7 @@ import { ArcadeArt } from "../src/arcade/Art";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
 import { emptyArcadeLearner, emptyGameProgress, openedWorlds, outfitIds, type GameProgress, type OutfitId } from "../src/arcade/progress";
-import { playableArcade } from "../src/arcade/types";
+import { playableArcade, type ArcadeGame } from "../src/arcade/types";
 import { tallOrderGame } from "../src/arcade/games/tall-order/play/game";
 import { OrderCompanionArt, PICTURE_FRUIT } from "../src/arcade/games/tall-order/play/pictures";
 import { TRAY_DESIGNS } from "../src/arcade/games/tall-order/three/trayLook";
@@ -134,7 +134,7 @@ describe("the Trays closet's cards", () => {
   it("a tap chooses the tray and never moves the chosen card: every card keeps its place, order and width (UI-07)", async () => {
     let chosen: OutfitId = "island";
     const picked: OutfitId[] = [];
-    const closet = () => <OutfitCloset game={tallOrderGame} person={{ ...emptyArcadeLearner(), games: { "tall-order": progress(chosen) } }} onSelect={id => picked.push(id)}/>;
+    const closet = () => <OutfitCloset game={tallOrderGame as ArcadeGame} person={{ ...emptyArcadeLearner(), games: { "tall-order": progress(chosen) } }} onSelect={id => picked.push(id)}/>;
     const root = await draw(closet());
     const before = cards(root.root).map(c => ({ width: c.props.style.width, name: labels(c)[0].props.label.split(",")[0] }));
     expect(before.map(c => c.name)).toEqual(outfitIds.map(id => TRAY_DESIGNS[id].name));
