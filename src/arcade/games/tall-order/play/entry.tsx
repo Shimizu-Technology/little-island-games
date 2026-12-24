@@ -38,6 +38,9 @@ export const orderPlay: ArcadePlay = {
   teachingDetail: () => ORDER_TEACHING,
   helperDetail: ORDER_HELPER,
   learningSkill: () => null,
+  // The level card, map and Pause sheet picture the child's Islander holding their chosen tray, and the result the tray
+  // by itself beside them (play/pictures.tsx, drawn through the arcade medallion once the game is switched on).
+  heroWithIslander: () => true,
   // Phones play upright; the iPad plays both ways (play/upright.ts).
   lockUpright: lockOrderUpright,
   // The header is chosen from the window's size and text size (play/header.ts), and the round draws edge to edge, so
@@ -53,6 +56,6 @@ export const orderPlay: ArcadePlay = {
     const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? orderLevels[0];
     // A level plays only a seed the planning bot proved (order/proved.ts); Free Play gets its own proofs later.
     const seed = level === 'endless' ? p.seed : servedSeed(level, p.seed);
-    return <Suspense fallback={null}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} onTone={p.onTone} atmosphere={p.atmosphere}/></Suspense>;
+    return <Suspense fallback={null}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} onTone={p.onTone} atmosphere={p.atmosphere} outfit={p.outfit}/></Suspense>;
   },
 };

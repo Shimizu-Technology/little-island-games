@@ -41,7 +41,8 @@ function screenBox(world: StandWorld, f: OrderFraming, root: { updateWorldMatrix
   const out: Box = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity }, v = new Vector3();
   root.traverse(o => {
     const m = o as Mesh;
-    if (!m.isMesh || m.material !== world.materials.lit) return;
+    // The lit pieces: Rio's and the rock's own material, or the tray's, tinted for the sky as the scenery is.
+    if (!m.isMesh || (m.material !== world.materials.lit && m.material !== world.sceneryLit)) return;
     const p = m.geometry.getAttribute('position');
     for (let i = 0; i < p.count; i++) {
       const s = toScreen(world, f, v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld));
@@ -90,7 +91,7 @@ describe('the end view on the 3D beach', () => {
           const tag = `${look.accessory}/${look.hat}/${look.hairStyle} ${v.label}${freePlay ? ' Free Play' : ''}, ${n} fruit, tray ${tray}`;
           const b = faceBox(world, glasses ? bare : null, fz, tray, end.bottomH);
           const face: Box = { x0: fz.middle + (tray + b.minX) * fz.H, x1: fz.middle + (tray + b.maxX) * fz.H, y0: fz.line - (b.maxY - end.bottomH) * fz.H, y1: fz.line - (b.minY - end.bottomH) * fz.H };
-          const t = world.tray.children.find(c => (c as Mesh).visible && (c as Mesh).material === world.materials.lit) as Mesh;
+          const t = world.tray.children.find(c => (c as Mesh).visible && (c as Mesh).material === world.sceneryLit) as Mesh;
           const tb = screenBox(world, f, t);
           for (const [what, r] of [['face', face], ['tray', tb]] as const) {
             expect(r.x0, `${what} ${tag}`).toBeGreaterThanOrEqual(f.envelope.x0 - 1e-6);
