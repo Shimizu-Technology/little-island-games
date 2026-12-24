@@ -25,7 +25,7 @@ import { EYEWEAR, everyLook, faceBox, widestFaces, framingOf, ORDER_VIEWS, round
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 /** The numbers, written out: the face's reach and clearance, the lean budget, the tray's range and Helper's tray. */
-const REACH = 0.14, CLEARANCE = 0.075, BUDGET = 0.02, RANGE = 0.12, HALF = FRUIT_SIZE / 2, MOST_RIG = 0.18, FLOAT = 1e-12;
+const THIRD_LEAN = 0.03, REACH = 0.14, CLEARANCE = 0.075, BUDGET = 0.02, RANGE = 0.12, HALF = FRUIT_SIZE / 2, MOST_RIG = 0.18, FLOAT = 1e-12;
 /** The family's devices as each is held in play, with their pixels a point. */
 const FAMILY = [{ label: 'iPhone 15 upright', px: 3 }, { label: 'iPad mini upright', px: 2 }, { label: 'iPad mini sideways', px: 2 }] as const;
 
@@ -91,6 +91,8 @@ describe('the Islander\'s front face on the 3D beach', () => {
     const report: Record<string, { tray: number; helper: boolean; H: number[]; pt: number[] }[]> = {};
     // Every wardrobe and eyewear item's box, over the family's views, both tray ends and Helper's tray (in H).
     const items: Record<string, number[]> = {};
+    // Fruit #3 (#541 review): the real face box against the third fruit at its full 0.03 H lean, the closest it comes.
+    const third = { clearance: Infinity, pt: Infinity, reach: 0, dy: 0, box: [] as number[], at: '', meets: false, leastPt: Infinity, leastPtAt: '' };
     for (const look of everyLook()) {
       const glasses = (EYEWEAR as readonly string[]).includes(look.accessory);
       world.setLook(look);
@@ -117,6 +119,14 @@ describe('the Islander\'s front face on the 3D beach', () => {
           if (b.minX < edge.inner) Object.assign(edge, { inner: b.minX, innerAt: `${label}, tray ${tray}` });
           if (b.maxX > edge.outer) Object.assign(edge, { outer: b.maxX, outerAt: `${label}, tray ${tray}` });
           edge.top = Math.max(edge.top, b.maxY); edge.bottom = Math.min(edge.bottom, b.minY);
+          {
+            const y = fruitMiddle(2), dy = y < b.minY ? b.minY - y : y > b.maxY ? y - b.maxY : 0;
+            const meets = dy < HALF, reach = meets ? Math.sqrt(HALF * HALF - dy * dy) + THIRD_LEAN : -Infinity;
+            const clearance = b.minX - reach;
+            expect(clearance, `${tag}: fruit #3 reaches ${reach} H`).toBeGreaterThan(0);
+            if (clearance * f.H < third.leastPt) Object.assign(third, { leastPt: clearance * f.H, leastPtAt: `${label}, tray ${tray}` });
+            if (clearance < third.clearance) Object.assign(third, { clearance, pt: clearance * f.H, reach, dy, meets, box: [b.minX, b.maxX, b.minY, b.maxY], at: `${label}, tray ${tray}, ${JSON.stringify(look)}` });
+          }
           const item = (Object.keys(look) as (keyof IslanderLook)[]).filter(k => look[k] !== defaultLook[k]).map(k => `${k}=${String(look[k])}`).join(', ') || 'default';
           const u = items[item] ??= [Infinity, -Infinity, Infinity, -Infinity];
           items[item] = [Math.min(u[0], b.minX), Math.max(u[1], b.maxX), Math.min(u[2], b.minY), Math.max(u[3], b.maxY)];
@@ -133,6 +143,11 @@ describe('the Islander\'s front face on the 3D beach', () => {
     console.log('measured lean of the lowest fruit (H):', leans.lean, 'at tray', leans.end);
     console.log('face boxes [minX, maxX, minY, maxY] from the tray\'s centre and line:', JSON.stringify(report, null, 1));
     console.log('each item\'s face box [minX, maxX, minY, maxY] in H, over the family views, tray ends and Helper\'s tray:\n' + Object.entries(items).map(([k, v]) => `${k}: [${v.join(', ')}]`).join('\n'));
+    console.log('fruit #3 at 0.03 H lean, closest case (unrounded):', third);
+    // Fruit #3 meets the face's height (its span starts at 0.04 H) and, at its whole 0.03 H lean, still leaves the face clear.
+    expect(leans.lean[2]).toBeLessThanOrEqual(THIRD_LEAN + FLOAT);
+    expect(third.meets).toBe(true);
+    expect(third.clearance).toBeGreaterThan(0.005);
     // The margins, pinned: the worst value is the second fruit's whole 0.02 H lean (LINK_CAP twice), level with the
     // face's middle, so the lean budget is used exactly and its margin is 0. The face itself keeps clear of both edges.
     expect(worst.fruit).toBe(1);
