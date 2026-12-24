@@ -1,6 +1,10 @@
 /**
  * splash p1.08 (issue #476): `SplashFrame`, the contract the stand-in board and the 3D lagoon share (design note §3),
  * and the stand-in world built from it without a screen.
+ *
+ * splash p1.10 (issue #478, amendment 1): whole objects carry their round-global `toss`, listed flat, oldest toss
+ * first, in level rounds (where two tosses' fruit may cross) and across Free Play's whole run; the stand-in draws its
+ * discs in that order (`renderOrder` 1 + slot, after the halves at 0, writing no depth).
  */
 import { describe, expect, it } from 'vitest';
 import { DEPTH, splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
@@ -8,7 +12,8 @@ import { GLIDE_END, halfAt } from '../src/arcade/games/fruit-splash/play/halves'
 import { StandInWorld } from '../src/arcade/games/fruit-splash/play/StandInWorld';
 import { splashView } from '../src/arcade/games/fruit-splash/play/view';
 import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
-import { splashReduce } from '../src/arcade/games/fruit-splash/splash/engine';
+import { createSplash, splashReduce, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
+import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { down, fixed, move, round, runTo, tossesOf } from './fixtures/splash';
 
@@ -56,3 +61,55 @@ describe('a frame from a real round', () => {
     world.dispose();
   });
 });
+
+describe('whole objects by toss', () => {
+  it('carry a round-global toss that never decreases along the list, oldest toss first, and never restarts in Free Play', () => {
+    const view = splashView(844, 330);
+    let groups = 0;
+    const rounds: [SplashState, number][] = [[createSplash(splashLevel('w1-8'), splashLevel('w1-8').seeds[3], true), 2 ** 30], [createSplash('endless', 9, false), 200 * TICKS_PER_SECOND]];
+    for (const [s0, end] of rounds) {
+      let last = -1;
+      runTo(s0, end, fixed(1 / 60), s => {
+        const f = splashFrame(s, view, 0, false);
+        const tosses = f.objects.map(o => o.toss);
+        expect(tosses).toEqual([...tosses].sort((a, b) => a - b));
+        for (const o of f.objects) expect(o.toss).toBe(s.objects.find(x => x.id === o.id)!.toss);
+        expect(new Set(tosses).size).toBeLessThanOrEqual(2);
+        if (new Set(tosses).size === 2) groups++;
+        if (tosses.length) {
+          expect(Math.max(...tosses)).toBeGreaterThanOrEqual(last);
+          last = Math.max(...tosses);
+          expect(last).toBeLessThan(s.tossed);
+        }
+      });
+      // Free Play's count runs on past every 20 s, one toss each 2.6 s.
+      if (s0.level === 'endless') expect(last).toBeGreaterThan(70);
+    }
+    // W1-8 with Helper has fruit from two tosses in the air together.
+    expect(groups).toBeGreaterThan(0);
+  });
+
+  it('draws in list order on the stand-in: disc k after the halves, writing no depth, showing the k-th whole object', () => {
+    const world = new StandInWorld();
+    world.fruit.forEach((disc, k) => {
+      expect(disc.renderOrder).toBe(1 + k);
+      expect(disc.material.depthWrite).toBe(false);
+      expect(disc.material.depthTest).toBe(true);
+    });
+    for (const half of world.halves) expect(half.renderOrder).toBe(0);
+    let crossing: SplashState | null = null;
+    runTo(createSplash(splashLevel('w1-8'), splashLevel('w1-8').seeds[3], true), 2 ** 30, fixed(1 / 60), x => {
+      if (!crossing && new Set(x.objects.map(o => o.toss)).size === 2) crossing = x;
+    });
+    expect(crossing).not.toBeNull();
+    const f = splashFrame(crossing!, splashView(844, 330), 0, false);
+    world.update(f);
+    f.objects.forEach((o, k) => {
+      expect(world.fruit[k].visible).toBe(true);
+      expect([world.fruit[k].position.x, world.fruit[k].position.y]).toEqual([o.x, o.y]);
+    });
+    expect(world.fruit[f.objects.length].visible).toBe(false);
+    world.dispose();
+  });
+});
+

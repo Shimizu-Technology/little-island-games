@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import type { WebGLRenderer } from 'three';
 import { useReducedMotion } from '../../../../components/motion';
@@ -12,6 +12,8 @@ import { splashFrame } from './frame';
 import { SplashHud } from './Hud';
 import { SplashRun, type SplashFixed, type SplashHud as Hud } from './run';
 import { createSplashWorld } from './choose';
+import { escapeKey, type EscapeKey } from './keys';
+import { useFlip } from './useFlip';
 import { SplashSurface } from './Surface';
 import { NO_INSETS, screenToLagoon, splashView, type Insets } from './view';
 import { SURFACE_LABEL, TAP_TO_CONTINUE } from './words';
@@ -41,6 +43,9 @@ const fixedOf = (f: SplashFixed): ArcadeFixedResult => ({ result: plainResult(f.
  * board is drawn each frame from the engine's state through `SplashFrame` (frame.ts), and touches reach the engine as
  * lagoon points through the view's mapping (view.ts). The score, Free Play's Finish and sideways the board's own Pause
  * (Hud.tsx), "Tap to continue" and the count are drawn above the touch surface, as its siblings.
+ *
+ * splash p1.10: any change of size (an iPad turned between upright and sideways) freezes the round as Pause does; a
+ * 180° flip that keeps the size ends every touch and plays on (useFlip.ts). On the web, Escape opens Pause (keys.ts).
  */
 export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height }: SplashBoardProps) {
   const reduced = useReducedMotion();
@@ -67,6 +72,28 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
     size.current = { width, height };
     run.hold();
   }, [run, width, height]);
+
+  // A 180° flip that keeps the size: every touch ends as if lifted, and the round plays on.
+  useFlip(useCallback(() => run.flip(), [run]), active);
+
+  // On the web, Escape opens Pause, on the way up, while the round is in front.
+  const pauseNow = useRef(onPause);
+  useLayoutEffect(() => { pauseNow.current = onPause; }, [onPause]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !active || typeof window === 'undefined') return;
+    const held = { escape: false };
+    const key = (e: KeyboardEvent) => { escapeKey(held, e as unknown as EscapeKey, () => pauseNow.current?.()); };
+    // An Escape that went down before the window lost focus opens nothing when it comes up later.
+    const blur = () => { held.escape = false; };
+    window.addEventListener('keydown', key);
+    window.addEventListener('keyup', key);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('keyup', key);
+      window.removeEventListener('blur', blur);
+    };
+  }, [active]);
 
   const clock = useRef(0);
   const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {

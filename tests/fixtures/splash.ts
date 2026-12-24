@@ -63,7 +63,7 @@ export function withFruit(s: SplashState, places: readonly { x: number; y: numbe
     // Rising through y: t = (vy - sqrt(vy² - 2 g y)) / g, rounded to a whole tick.
     const t = Math.max(1, Math.round(((vy - Math.sqrt(vy * vy - 2 * PULL * p.y)) / PULL) * TICKS_PER_SECOND));
     const launch = s.tick - t;
-    return { id: s.nextId + i, kind: 'fruit', look: i % 4, launch, land: landTick(launch, vy, PULL), x0: p.x, vx: 0, vy, pull: PULL, r };
+    return { id: s.nextId + i, kind: 'fruit', look: i % 4, toss: Math.max(0, s.tossed - 1), launch, land: landTick(launch, vy, PULL), x0: p.x, vx: 0, vy, pull: PULL, r };
   });
   return { ...s, objects: [...s.objects, ...objects], nextId: s.nextId + places.length };
 }

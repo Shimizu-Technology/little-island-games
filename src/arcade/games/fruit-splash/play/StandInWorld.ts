@@ -3,6 +3,10 @@
  * orthographic camera whose bounds are the whole board in lagoon units, so a drawn fruit sits exactly where it can be
  * cut. Fruit are discs, halves are half discs behind them, the water hides everything below the waterline, and each
  * finger's trail is a line drawn last. The 3D lagoon replaces it in splash p1.14, against the same `SplashFrame`.
+ *
+ * Whole fruit draw in the frame's list order, oldest toss first: disc slot k has `renderOrder` 1 + k, after the halves
+ * (0), and writes no depth, so a fruit rising from the next toss is drawn whole over one still falling from the one
+ * before. Each disc still tests depth against the halves behind it and the water in front of it.
  */
 import {
   BufferAttribute, BufferGeometry, CircleGeometry, Color, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry, Scene,
@@ -22,8 +26,9 @@ const POOL = 8, HALF_POOL = 16, TRAIL_POINTS = TRAIL_TICKS + 2;
 export class StandInWorld implements SplashWorld {
   readonly scene = new Scene();
   readonly camera = new OrthographicCamera(-1, 1, 1, -1, -10, 10);
-  private readonly fruit: Mesh<CircleGeometry, MeshBasicMaterial>[] = [];
-  private readonly halves: Mesh<CircleGeometry, MeshBasicMaterial>[] = [];
+  /** The whole-fruit discs, slot by slot: slot k draws the frame's k-th whole object. */
+  readonly fruit: Mesh<CircleGeometry, MeshBasicMaterial>[] = [];
+  readonly halves: Mesh<CircleGeometry, MeshBasicMaterial>[] = [];
   private readonly trails: Line<BufferGeometry, LineBasicMaterial>[] = [];
   private readonly splashes: Mesh<CircleGeometry, MeshBasicMaterial>[] = [];
   private readonly basket: Mesh<PlaneGeometry, MeshBasicMaterial>;
@@ -48,8 +53,16 @@ export class StandInWorld implements SplashWorld {
     const shore = new Mesh(new PlaneGeometry(0.4, 0.06), new MeshBasicMaterial({ color: SHORE }));
     shore.name = 'shore';
     this.scene.add(shore);
-    for (let i = 0; i < POOL; i++) this.fruit.push(this.add(new Mesh(new CircleGeometry(1, 32), new MeshBasicMaterial({ color: FRUIT_COLORS[0] }))));
-    for (let i = 0; i < HALF_POOL; i++) this.halves.push(this.add(new Mesh(new CircleGeometry(1, 24, 0, Math.PI), new MeshBasicMaterial({ color: INSIDE_COLORS[0] }))));
+    for (let i = 0; i < POOL; i++) {
+      const disc = new Mesh(new CircleGeometry(1, 32), new MeshBasicMaterial({ color: FRUIT_COLORS[0], depthWrite: false }));
+      disc.renderOrder = 1 + i;
+      this.fruit.push(this.add(disc));
+    }
+    for (let i = 0; i < HALF_POOL; i++) {
+      const half = new Mesh(new CircleGeometry(1, 24, 0, Math.PI), new MeshBasicMaterial({ color: INSIDE_COLORS[0] }));
+      half.renderOrder = 0;
+      this.halves.push(this.add(half));
+    }
     for (let i = 0; i < POOL; i++) this.splashes.push(this.add(new Mesh(new CircleGeometry(1, 20, 0, Math.PI), new MeshBasicMaterial({ color: '#E8FAFF', transparent: true }))));
     for (let i = 0; i < MAX_FINGERS; i++) {
       const g = new BufferGeometry();

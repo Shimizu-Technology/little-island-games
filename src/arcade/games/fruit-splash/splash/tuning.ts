@@ -28,6 +28,13 @@ export const SIDEWAYS = 0.05;
 export const CLUSTER_TICKS = 36;
 /** Helper's fruit are 10% bigger on the same launch points, so a plan keeps the band and its room at that size. */
 export const HELPER_SIZE = 1.1;
+/** Helper's pull on a whole fruit, in H/s²: slower fruit that hang at least 2.4 s. */
+export const HELPER_PULL = 1.05;
+/** Helper's highest points, in H: higher than without it, from the same apex code. */
+export const HELPER_APEX: readonly [number, number] = [0.78, 0.84];
+/** A toss of three fruit leaves from launch points within 0.45 H, its fruit at most 0.235 H across (Helper's 10% more). */
+export const THREE_FRUIT_WIDTH = 0.45;
+export const THREE_FRUIT_SIZE = 0.235;
 
 /** A cut is tested against each fruit's circle plus this margin. */
 export const CUT_MARGIN = 0.02;
