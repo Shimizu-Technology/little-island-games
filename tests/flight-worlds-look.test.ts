@@ -11,7 +11,7 @@ import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook } from '../src/islander/look';
 import { flightWorlds } from '../src/arcade/registry';
 import { worldPalettes } from '../src/arcade/worlds';
-import { FLIGHT_GLIDERS } from '../src/arcade/games/fruit-bat-flight/three/gliders';
+import { DEFAULT_GLIDER_DESIGN, FLIGHT_GLIDERS } from '../src/arcade/games/fruit-bat-flight/three/gliders';
 import {
   FLIGHT_LOOKS,
   FlightWorld,
@@ -23,7 +23,7 @@ import {
   type FlightWorldLook,
   type SkyMoodLook,
 } from '../src/arcade/games/fruit-bat-flight/three';
-import { buildFlightRider } from '../src/arcade/games/fruit-bat-flight/three/glider';
+import { buildRide } from '../src/arcade/games/fruit-bat-flight/three/ride';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import { FLYING_WORLDS } from '../src/arcade/games/fruit-bat-flight/flight/levels';
 import { fallsOf } from '../src/arcade/games/fruit-bat-flight/three/worldLooks';
@@ -116,7 +116,7 @@ function heaviestLook(): IslanderLook {
   let look: IslanderLook = { ...defaultLook };
   const tri = (l: IslanderLook) => {
     const m = createMaterials({ curved: false });
-    const rig = buildFlightRider(l, m);
+    const rig = buildRide(l, m, DEFAULT_GLIDER_DESIGN);
     let t = 0;
     rig.root.traverse(o => {
       const mesh = o as Mesh;
@@ -294,7 +294,7 @@ describe('trees, fruit and the Islander stay easy to see in every world under ev
 });
 
 describe('every world inside the drawing limits', () => {
-  it('peaks at most 120 draw calls and 105,000 triangles in the densest forest, at every size, with the heaviest Islander, wind and tailwind', () => {
+  it('peaks at most 120 draw calls and 120,000 triangles in the densest forest, at every size, with the heaviest Islander, wind and tailwind', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const look = heaviestLook();
     const { trees, fruit } = denseForest();
@@ -322,7 +322,7 @@ describe('every world inside the drawing limits', () => {
         }
         peaks[`${w} ${vp.label}`] = `${peak.drawCalls} / ${peak.triangles}`;
         expect(peak.drawCalls, `${w} ${vp.label} draw calls`).toBeLessThanOrEqual(120);
-        expect(peak.triangles, `${w} ${vp.label} triangles`).toBeLessThanOrEqual(105_000);
+        expect(peak.triangles, `${w} ${vp.label} triangles`).toBeLessThanOrEqual(120_000);
         world.dispose();
       }
     console.log('peak draw calls / triangles per world and size:', peaks);

@@ -1,8 +1,8 @@
 /**
  * p2.04 (issue #188), as it is since the 2D flight was retired (p1.13, issue #197): Fruit Bat Flight plays only the 3D
  * flight. Every level keeps the 2D game's id, name, place and tree count, with the new game's own cards, goals, words,
- * board and Pause meter, and no flap, wings or one heart anywhere. The switch that chose between the two is gone;
- * tests/flight-ride-switch.test.ts pins the one that is left (RIDE_LOOK).
+ * board and Pause meter, and no flap, wings or one heart anywhere. The switch that chose between the two is gone,
+ * and so is the one that chose the ride (p1.13b): every mode rides Tavi.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';

@@ -61,7 +61,6 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const FROZEN = fixture('test-4.0.0-21.json'), MID = fixture('mid-worlds-4.0.0-21.json');
 const LEARNERS = ['nova', 'pip', 'wren', 'family'] as const;
 const FIFTEEN = 4048, TWENTY_EIGHT = 4049;
-const EVERY = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 /** What the app read from this save before the 2D game went, written once (tests/flight-retired-2d-saves.test.ts). */
 const READ_BEFORE = (JSON.parse(readFileSync('tests/fixtures/flight-saves/read-before-p1.13.json', 'utf8')) as Record<string, { flight: Record<string, { continue: string | null; open: string[]; dares: number[] }> }>)['mid-worlds-4.0.0-21.json'].flight;
 
@@ -74,11 +73,9 @@ const PLAN: [id: string, levels: LevelId[], stars: 1 | 2 | 3][] = [
   ['wren', ['learn-1', 'learn-2', 'learn-3', 'learn-4'], 3],
 ];
 
-/** The app's modules, loaded fresh, with the ride as play/switch.ts ships it. */
+/** The app's modules, loaded fresh. */
 async function loadIn() {
   vi.resetModules();
-  const sw = await import('../src/arcade/games/fruit-bat-flight/play/switch');
-  expect([...sw.RIDE_LOOK]).toEqual(EVERY);
   const React = await import('react');
   const renderer = await import('react-test-renderer');
   return {

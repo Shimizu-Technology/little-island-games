@@ -9,7 +9,7 @@ import { RailShelfArt } from "./games/rail-parade/play/pictures";
  * illustrated one, one row a game. It sits beside Art.tsx rather than in it, so the icons load only these
  * rows and no test that stands in for Art.tsx loses them. A row gives nothing until its game wants the new
  * picture. Palm Patrol's shows the child's Islander with Coco's launcher under a palm frond. Fruit Bat Flight's shows the child's Islander
- * riding Tavi (#466), or the woven glider and Tavi with the ride off (tests only): the shelf is the whole game's, not one world's.
+ * riding Tavi (#466): the shelf is the whole game's, not one world's.
  * Rail Parade's shows the child's
  * Islander leading Rilla and her chicks. The stickers never read this table: they keep drawing the illustrated picture.
  * A listed picture is drawing code only (the module is checked by tests/arcade-art-imports.test.ts).

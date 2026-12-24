@@ -38,11 +38,9 @@ const testBuild = fixture('test-4.0.0-21.json'), familyBuild = fixture('family-3
 const FIFTEEN = 4048, TWENTY_EIGHT = 4049, ALL_OUTFITS = ['island', 'sunhat', 'explorer', 'starlight'];
 const proofs: FlightProofs = JSON.parse(readFileSync('tests/fixtures/flight-proofs.json', 'utf8'));
 
-/** The app's modules, loaded fresh, with the ride as play/switch.ts ships it. */
+/** The app's modules, loaded fresh. Every mode rides Tavi, and so does the whole game. */
 async function loadIn() {
   vi.resetModules();
-  // Every mode rides Tavi, and so does the whole game, so these saves are read and written with the ride on.
-  expect((await import('../src/arcade/games/fruit-bat-flight/play/rideLook')).wholeGameRides()).toBe(true);
   const React = await import('react');
   const renderer = await import('react-test-renderer');
   return {

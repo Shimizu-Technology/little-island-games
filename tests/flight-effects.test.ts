@@ -15,7 +15,7 @@ import { flightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels'
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import {
-  BLINK_PERIOD, createFlightEffectsSlot, FlightWorld, HIT_WOBBLE_SECONDS, landingBurstX, WORLD_H,
+  BLINK_PERIOD, createEmptyEffectsSlot, createFlightEffectsSlot, FlightWorld, HIT_WOBBLE_SECONDS, landingBurstX, WORLD_H,
   type FlightEffectsExtra, type FlightSceneFrame,
 } from '../src/arcade/games/fruit-bat-flight/three';
 
@@ -27,9 +27,9 @@ type Kind = 'hit' | 'cloud' | 'leaves' | 'landing';
 const mesh = (world: FlightWorld, name: string) => world.effects.root.getObjectByName(name) as InstancedMesh | Mesh;
 const pool = (world: FlightWorld, kind: Kind) => mesh(world, `flight-effects.${kind}`) as InstancedMesh;
 
-/** A still scene with the real effects slot, fed one frame at a time, as FlightStage feeds it. */
-function still(reducedMotion = false) {
-  const world = new FlightWorld('w1', defaultLook, { effects: createFlightEffectsSlot });
+/** A still scene with the real effects slot (or `effects`), fed one frame at a time, as FlightStage feeds it. */
+function still(reducedMotion = false, effects = createFlightEffectsSlot) {
+  const world = new FlightWorld('w1', defaultLook, { effects });
   let clock = 0;
   const frame = (o: { protected?: boolean; effects?: FlightEffectsExtra; step?: number; y?: number } = {}) => {
     const step = o.step ?? FRAME;
@@ -273,8 +273,8 @@ describe('protection', () => {
 
 describe('the landing burst', () => {
   /** Where each landing particle and the raised landing puff start, on the frame a landing ahead of the drawn rider comes. */
-  function landAhead(raised: boolean) {
-    const world = new FlightWorld('w1', defaultLook, { raised, effects: createFlightEffectsSlot });
+  function landAhead() {
+    const world = new FlightWorld('w1', defaultLook, { effects: createFlightEffectsSlot });
     const frame = (clock: number, effects?: FlightEffectsExtra) =>
       world.update({ islander: { x: 1, y: 0.05, secondsSinceLift: 0.4, hovering: false }, trees: [], fruit: [], width: 390, height: 844, clock, reducedMotion: false, effects }, FRAME);
     frame(1);
@@ -289,16 +289,10 @@ describe('the landing burst', () => {
     return { xs, puffXs, drawnX };
   }
 
-  it('starts at the ride\'s drawn landing with the raised look, and at the rules\' landing x with it off, as today', () => {
-    const off = landAhead(false), on = landAhead(true);
-    expect(off.drawnX).toBeCloseTo(1 * WORLD_H, 6);
+  it('starts at the ride\'s drawn landing: the leaves and the raised puff both start under the rider as drawn', () => {
+    const on = landAhead();
     expect(on.drawnX).toBeCloseTo(1 * WORLD_H, 6);
-    // Off: today's burst, at the rules' x, ahead of the rider.
-    expect(off.xs.length).toBeGreaterThan(0);
-    for (const x of off.xs) expect(x).toBeCloseTo(1.15 * WORLD_H, 5);
-    expect(off.puffXs).toEqual([]);
-    // On: the leaves and the raised puff both start under the rider as drawn.
-    expect(on.xs.length).toBe(off.xs.length);
+    expect(on.xs.length).toBeGreaterThan(0);
     for (const x of on.xs) expect(x).toBeCloseTo(on.drawnX, 5);
     expect(on.puffXs.length).toBeGreaterThan(0);
     for (const x of on.puffXs) expect(x).toBeCloseTo(on.drawnX, 5);
@@ -325,14 +319,17 @@ describe('Reduce Motion', () => {
 
 describe('the drawing limits', () => {
   it('adds at most five draw calls and two thousand triangles at its busiest, and frees everything it made', () => {
-    const plain = still(), busy = still();
+    // The plain scene has no effects slot but the same frames, so the raised forest's own sparkles and puffs (drawn
+    // from the same moments) are in both: what is left is the slot's own.
+    const plain = still(false, createEmptyEffectsSlot), busy = still();
     plain.frame();
     const at = busy.frame() + FRAME;
     let peak = { drawCalls: 0, triangles: 0 };
     for (let i = 0; i < 20; i++) {
       const c = at + i * FRAME;
-      plain.frame({ protected: true });
-      busy.frame({ protected: true, effects: { hit: { clock: at, x: 1, y: 0.4, treeX: 1.05 }, collected: [], soft: { clock: c - (c % 0.1), kind: (['cloud', 'leaves', 'landing'] as const)[i % 3], x: 1, y: 0.5 } } });
+      const effects: FlightEffectsExtra = { hit: { clock: at, x: 1, y: 0.4, treeX: 1.05 }, collected: [], soft: { clock: c - (c % 0.1), kind: (['cloud', 'leaves', 'landing'] as const)[i % 3], x: 1, y: 0.5 } };
+      plain.frame({ protected: true, effects });
+      busy.frame({ protected: true, effects });
       const a = plain.world.measureFrameStats(), b = busy.world.measureFrameStats();
       if (b.triangles - a.triangles > peak.triangles) peak = { drawCalls: b.drawCalls - a.drawCalls, triangles: b.triangles - a.triangles };
     }

@@ -1,7 +1,7 @@
 /**
  * Tavi the Mariana fruit bat's colours (p2.09, issue #193), the same Tavi as the shelf's painted
  * one: dark brown wings, a warm brown body, a golden mantle over his neck and shoulders, big ears with
- * pink insides and round dark eyes. The 3D Tavi (tavi.ts) and the flat pictures (play/drawing.ts)
+ * pink insides and round dark eyes. The 3D Tavi (ride.ts) and the flat pictures (play/drawing.ts)
  * share them. Tavi wears no hat in the new game.
  * Constants only: the pictures load this file (tests/arcade-art-imports.test.ts).
  */
