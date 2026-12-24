@@ -1,17 +1,22 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import Constants from 'expo-constants';
 import type { WebGLRenderer } from 'three';
 import { useReducedMotion } from '../../../../components/motion';
 import { Text } from '../../../../components/Text';
+import { useActiveIslanderLook } from '../../../../islander/active';
 import { GLStage } from '../../../kit3d/GLStage';
+import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { ArcadeFixedResult } from '../../../plays';
 import type { ArcadeLevel, ArcadeResult } from '../../../types';
 import type { SplashResult } from '../splash/engine';
 import { splashFrame } from './frame';
 import { SplashHud } from './Hud';
 import { SplashRun, type SplashFixed, type SplashHud as Hud } from './run';
-import { createSplashWorld } from './choose';
+import { createSplashWorld, type SplashStage } from './choose';
+import { FrameClock, showFrameMeter, splashTally } from './meter';
+import { TrailMemory } from './trail';
 import { escapeKey, type EscapeKey } from './keys';
 import { useFlip } from './useFlip';
 import { SplashSurface } from './Surface';
@@ -32,28 +37,40 @@ export type SplashBoardProps = {
   onPause?: () => void;
   width: number;
   height: number;
+  /** Which world draws the round: the 3D lagoon, or the stand-in board (choose.ts, `SPLASH_WORLD`). */
+  stage?: SplashStage;
 };
+
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /** The shared result card takes the plain result: `helped` goes beside it. */
 export const plainResult = ({ helped: _, ...r }: SplashResult): ArcadeResult => r;
 const fixedOf = (f: SplashFixed): ArcadeFixedResult => ({ result: plainResult(f.result), helped: f.helped });
 
 /**
- * One Fruit Splash round on the stand-in board (splash p1.08), drawn edge to edge in the view for its screen (view.ts, splash p1.13). The round lives outside React (run.ts), the
+ * One Fruit Splash round, drawn edge to edge in the view for its screen (view.ts, splash p1.13) by the 3D lagoon (splash
+ * p1.14) or the stand-in board (splash p1.08), as choose.ts says. The round lives outside React (run.ts), the
  * board is drawn each frame from the engine's state through `SplashFrame` (frame.ts), and touches reach the engine as
  * lagoon points through the view's mapping (view.ts). The score, Free Play's Finish and sideways the board's own Pause
  * (Hud.tsx), "Tap to continue" and the count are drawn above the touch surface, as its siblings.
  *
  * splash p1.10: any change of size (an iPad turned between upright and sideways) freezes the round as Pause does; a
  * 180° flip that keeps the size ends every touch and plays on (useFlip.ts). On the web, Escape opens Pause (keys.ts).
+ *
+ * splash p1.14: the Islander is built from the child's saved look as the round starts and keeps it for the round. A
+ * lifted finger's trail fades out over 0.18 s (trail.ts). In Little Island Dev, the frames drawn while the round plays
+ * count into the Pause sheet's frame meter.
  */
-export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height }: SplashBoardProps) {
+export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height, stage }: SplashBoardProps) {
   const reduced = useReducedMotion();
+  const look = useActiveIslanderLook();
   const { fontScale } = useWindowDimensions();
   const [run] = useState(() => new SplashRun({ level: level === 'endless' ? level : level.id, seed, helper }));
-  // One world per round: the board is keyed by round.
-  const [world] = useState(createSplashWorld);
+  // One world per round: the board is keyed by round, and the Islander keeps the look the round started with.
+  const [world] = useState(() => createSplashWorld(look, stage));
   useEffect(() => () => world.dispose(), [world]);
+  const [lifted] = useState(() => new TrailMemory());
+  const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
   const [hud, setHud] = useState<Hud>(() => run.currentHud);
   const { top, bottom, left, right } = overlayInsets;
   const view = useMemo(() => splashView(width, height, { top, bottom, left, right }, overlayTop, fontScale), [width, height, top, bottom, left, right, overlayTop, fontScale]);
@@ -96,12 +113,14 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
   }, [active]);
 
   const clock = useRef(0);
-  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
+  const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
-    if (dt > 0 && run.state.hold === 'none') clock.current += dt;
-    world.update(splashFrame(run.state, view, clock.current, reduced));
+    const s = run.state, playing = dt > 0 && s.hold === 'none' && s.phase === 'play';
+    if (dt > 0 && s.hold === 'none') clock.current += dt;
+    world.update(splashFrame(s, view, clock.current, reduced, lifted.see(s)));
     world.render(renderer);
-  }, [run, world, view, reduced]);
+    meter?.frame(shown?.() ?? now(), playing, splashTally());
+  }, [run, world, view, reduced, lifted, meter]);
 
   // Touches arrive in points from the board's top-left; the rules take lagoon points.
   const touch = useMemo(() => ({

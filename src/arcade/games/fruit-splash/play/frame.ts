@@ -7,16 +7,19 @@ import { objectAt } from '../splash/arc';
 import type { SplashState } from '../splash/engine';
 import { TICKS_PER_SECOND } from '../splash/tuning';
 import { halfAt, type Half } from './halves';
+import { TRAIL_SLOTS, trailPoints } from './trail';
 import { screenToLagoon, type SplashView } from './view';
 
 /**
- * Drawing order is depth, set once here and used by every world. Whole fruit sit on the launch plane; halves behind
- * it, so they never cover a whole fruit; the shore and basket in front; the water surface in front of the whole band,
- * hiding any body below the waterline; the trail is drawn last, with no depth test.
+ * Drawing order is depth, set once here and used by every world, in H. Whole fruit and puffer fish are centred on the
+ * launch plane (z = 0). Each half's nearest point is at `halves` or behind it: behind the largest Helper fruit's rear
+ * (its radius, 0.1474 H, ridges, stems and spikes included), so no half ever covers a whole fruit, on the flat stand-in
+ * or in the 3D lagoon. Flip is behind the halves, out in the waves. The water surface and the shore, the Islander and
+ * the basket are in front of the band; the Islander is never over it (view.ts), and a half falls behind the basket's
+ * front rim into it. The trail is drawn last, with no depth test.
  */
-export const DEPTH = { whole: 0, halves: -0.05, flip: -0.5, water: 0.1, shore: 0.2, trail: 0.3 } as const;
-/** The trail shows the finger's last 0.18 s (spec: "Trail and cut"). */
-export const TRAIL_TICKS = Math.round(0.18 * TICKS_PER_SECOND);
+export const DEPTH = { whole: 0, halves: -0.16, flip: -0.5, water: 0.1, shore: 0.2, trail: 0.3 } as const;
+export { TRAIL_SLOTS, TRAIL_TICKS } from './trail';
 /** How long a missed fruit's splash shows, in seconds. */
 export const SPLASH_SECONDS = 0.5;
 /** How long a big splash stays in the frame for Flip's cheer, in seconds. */
@@ -49,7 +52,11 @@ export type SplashFrame = {
   readonly reduced: boolean;
 };
 
-export function splashFrame(s: SplashState, view: SplashView, _clock: number, reduced: boolean): SplashFrame {
+/**
+ * The frame for the engine's state on this view. `lifted` are the trails of fingers that have just lifted, still
+ * fading (trail.ts, `TrailMemory`); they draw after the fingers still down, up to `TRAIL_SLOTS` trails in all.
+ */
+export function splashFrame(s: SplashState, view: SplashView, _clock: number, reduced: boolean, lifted: readonly FrameTrail[] = []): SplashFrame {
   // Oldest toss first; within a toss, in launch order (the state keeps both already, and the sort keeps them so).
   const objects = [...s.objects].sort((a, b) => a.toss - b.toss || a.id - b.id).map(o => {
     const at = objectAt(o, s.tick);
@@ -66,10 +73,8 @@ export function splashFrame(s: SplashState, view: SplashView, _clock: number, re
       if (t < PUFF_SECONDS) puffs.push({ x: e.x, y: e.y, age: t });
     } else if (!reduced && t < SPLASH_SECONDS) splashes.push({ x: e.x, age: t });
   }
-  const trails = s.hands.fingers.filter(f => !f.stale).map(f => ({
-    finger: f.id,
-    points: f.trace.filter(p => s.tick - p.t <= TRAIL_TICKS).map(p => ({ x: p.x, y: p.y, age: (s.tick - p.t) / TICKS_PER_SECOND })),
-  })).filter(t => t.points.length > 1);
+  const live = s.hands.fingers.filter(f => !f.stale).map(f => ({ finger: f.id, points: trailPoints(f.trace, s.tick) })).filter(t => t.points.length > 1);
+  const trails = [...live, ...lifted].slice(0, TRAIL_SLOTS);
   const r = view.islander, feet = screenToLagoon(view, r.x + r.width / 2, r.y + r.height);
   const islander = { x: feet.x, y: feet.y, width: r.width / view.H, height: r.height / view.H };
   return { camera: view.camera, objects, halves, trails, flip: null, basket: view.basket, islander, splashes, bigSplashes, puffs, reduced };

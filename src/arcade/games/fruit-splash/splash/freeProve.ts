@@ -79,11 +79,17 @@ export function proveFreePair(p: FreePair, helper: boolean, switchAt?: { tick: n
   return { check: checkOf(run, seen, sliced, from), strokes: run.strokes.map(r => r.stroke), run };
 }
 
-/** The most points a pair's run can score: every fruit it can toss before Finish in a big splash, 2 points each. */
+/**
+ * The most points a pair's run can score: 2 points (the fruit and its share of a big splash) for every fruit the run
+ * tosses before Finish. That is every fruit of the earlier and the later stretch, and of the stretch after them only
+ * the fruit that leave before Finish goes in, so the bound holds no fruit that never flies.
+ */
 export function pairMost(p: FreePair): number {
-  const fruit = (step: number, seed: number) => stretchOf(step, seed).tosses.flatMap(t => t.objects).filter(o => o.kind === 'fruit').length;
-  const later = p.before ? firstStretch(p) + 1 : firstStretch(p);
-  return 2 * ((p.before ? fruit(p.before.step, p.before.seed) : 0) + fruit(p.step, p.seed) + fruit(stepOf(later + 1), fillerSeed(stepOf(later + 1))));
+  const fruitOf = (step: number, seed: number) => stretchOf(step, seed).tosses.flatMap(t => t.objects).filter(o => o.kind === 'fruit');
+  const later = p.before ? firstStretch(p) + 1 : firstStretch(p), { until } = pairStart(p, false);
+  const after = stepOf(later + 1), at = (later + 1) * STRETCH_TICKS;
+  const filler = fruitOf(after, fillerSeed(after)).filter(o => at + o.launch < until).length;
+  return 2 * ((p.before ? fruitOf(p.before.step, p.before.seed).length : 0) + fruitOf(p.step, p.seed).length + filler);
 }
 
 /** Why a run does not prove its stretch; empty when it does. `most` bounds its score (pairMost). */
@@ -95,7 +101,8 @@ export function freeCheckProblems(name: string, c: FreeCheck, helped: boolean, m
   else if (10 * c.sliced < FREE_SLICED_TENTHS * c.fruit) out.push(`${name}: sliced ${c.sliced} of ${c.fruit} fruit, under seven tenths`);
   if (!c.band) out.push(`${name}: an object leaves the band`);
   if (c.helped !== helped) out.push(`${name}: the round ${helped ? 'does not count' : 'counts'} as helped`);
-  if (!Number.isInteger(c.score) || c.score < 0 || c.score > most) out.push(`${name}: ${c.score} points${most < Infinity ? `, over the most, ${most}` : ''}`);
+  if (!Number.isInteger(c.score) || c.score < 0) out.push(`${name}: ${c.score} points, not a whole number from 0`);
+  else if (c.score > most) out.push(`${name}: ${c.score} points, over the most, ${most}`);
   return out;
 }
 
