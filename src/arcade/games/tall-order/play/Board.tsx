@@ -2,14 +2,16 @@
  * Tall Order's stand-in board: plain views over the real engine, until the 3D beach comes (`order p1.09`). It draws the
  * order card, the falling fruit, the tray and its bending tower with each order's ribbon, and the missed fruit in the
  * sand, under the engine's climbing camera. The tower's bend is the engine's; only the settle's bounce is drawing. A
- * finger, a mouse or a pen drags the tray; only its sideways position counts. The round runs on the arcade's shared
- * loop, so pausing, a sheet or leaving the app stops it exactly where it is. Nothing of a round is saved.
+ * finger, a mouse or a pen drags the tray; only its sideways position counts. On the web the arrow keys (and A and D)
+ * move it too, and Escape pauses. The round runs on the arcade's shared loop, so pausing, a sheet or leaving the app
+ * stops it exactly where it is. Coming back, and after the screen changes size (an iPad turned), the engine holds the
+ * round until a tap, then counts 3, 2, 1. Nothing of a round is saved.
  *
  * Everything is placed by the view seam (framing.ts): the playfield, the card, Finish and the sand, which reaches the
  * screen's edges. A touch that starts on Back, Pause or Finish works the control and never steers.
  */
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
+import { Platform, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useArcadeLoop } from '../../../loop';
 import type { ArcadeResult } from '../../../types';
 import { cameraBottom } from '../order/camera';
@@ -18,8 +20,9 @@ import type { FruitKind, OrderLevel } from '../order/levels';
 import { bottomAt } from '../order/plan';
 import { pieceOffsets, settleBounce } from '../order/tower';
 import { ENVELOPE_WIDTH } from '../three/view';
-import { FALL_SPEED, FRUIT_SIZE, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
+import { COUNT_TICKS, FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import { CARD, controls, fruitShown, inside, orderFraming, type Insets, type OrderFraming } from './framing';
+import { heldDirection, orderKeyAction } from './keys';
 import { touchInput, type OrderField, type TouchKind } from './touch';
 
 export const FRUIT_COLOURS: Record<FruitKind, string> = {
@@ -28,6 +31,10 @@ export const FRUIT_COLOURS: Record<FruitKind, string> = {
 export const FRUIT_NAMES: Record<FruitKind, string> = {
   mango: 'mango', banana: 'banana', papaya: 'papaya', starfruit: 'starfruit', breadfruit: 'breadfruit', lime: 'lime',
 };
+
+export const TAP_TO_CONTINUE = 'Tap to continue';
+/** The number the 3, 2, 1 count shows, or null when it isn't counting. */
+export const countShown = (s: Pick<OrderState, 'hold' | 'count'>) => (s.hold === 'count' && s.count > 0 ? Math.ceil((s.count * 3) / COUNT_TICKS) : null);
 
 /** The play envelope is 0.52 H wide; a narrow board scales down to keep it whole (framing.ts). */
 const ENVELOPE = ENVELOPE_WIDTH;
@@ -46,11 +53,13 @@ export type OrderBoardProps = {
   overlayInsets?: Partial<Insets>;
   onResult: (result: ArcadeResult, helped?: boolean) => void;
   onEnd?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
+  /** The shared screen's Pause, for Escape on the web. */
+  onPause?: () => void;
 };
 
 type Touch = { identifier?: number | string; locationX: number; locationY: number; pageX?: number; pageY?: number };
 
-export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd }: OrderBoardProps) {
+export function OrderBoard({ level, seed, helper, active, width, height, overlayTop, overlayInsets, onResult, onEnd, onPause }: OrderBoardProps) {
   const initial = useMemo(() => createOrder(level, seed, helper), [level, seed]); // eslint-disable-line react-hooks/exhaustive-deps
   const { snapshot: s, dispatch, state } = useArcadeLoop<OrderState, OrderInput>({ initial, step: orderStep, reduce: orderReduce, input: TICK, active, measureBudget: false });
   const { fontScale } = useWindowDimensions();
@@ -64,11 +73,77 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   useEffect(() => {
     if (active && state.current.helper !== helper) dispatch({ type: 'helper', on: helper });
   }, [active, helper, dispatch, state]);
-  // While the round is paused, covered or in the background, the loop drops every touch, a lift or a cancel included.
-  // So whenever it plays again, no finger from before steers: only a new touch takes the tray.
+  // The steering keys held down on the web, last pressed last. Only a key pressed while the round plays goes in, and a
+  // hold empties it, so a key from before a pause, or one pressed while it waits for the tap or counts, never steers:
+  // when the count ends it is empty, and only a key pressed after the count moves the tray.
+  const held = useRef<('left' | 'right')[]>([]);
+  // While the round is paused, covered or in the background, the loop stands still and drops every touch, a lift or a
+  // cancel included. So whenever it plays again, the engine's own pause lets go of the tray and the keys, and the round
+  // waits for a tap, then counts 3, 2, 1: no finger or key from before steers, only a new one after the count.
+  const was = useRef(active);
   useEffect(() => {
-    if (active) dispatch({ type: 'cancel' });
+    if (active && !was.current) { held.current.length = 0; dispatch({ type: 'pause' }); dispatch({ type: 'resume' }); }
+    was.current = active;
   }, [active, dispatch]);
+  // Any change of size mid-round (an iPad turned) holds the round the same way. A phone stays upright, so it never does.
+  const size = useRef({ width, height });
+  useEffect(() => {
+    if (size.current.width === width && size.current.height === height) return;
+    size.current = { width, height };
+    const now = state.current;
+    if (now.phase === 'play' && now.tick > 0) { held.current.length = 0; dispatch({ type: 'pause' }); dispatch({ type: 'resume' }); }
+  }, [width, height, dispatch, state]);
+  // The web's keys, only while the round plays: arrows (and A and D) steer, Space and Enter tap, Escape pauses. A held
+  // key's repeats change nothing. When the window loses focus or the page is hidden, no key-up will come, so every key
+  // lets go then.
+  const pauseRef = useRef(onPause);
+  useEffect(() => { pauseRef.current = onPause; }, [onPause]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !active || typeof window === 'undefined') return;
+    const keys = held.current;
+    let escape = false;
+    const steer = () => dispatch({ type: 'keys', dir: heldDirection(keys) });
+    // Held by Pause, nothing steers: any key pressed now waits for its next press after the count.
+    const playing = () => {
+      if (state.current.hold === 'none') return true;
+      keys.length = 0;
+      return false;
+    };
+    const down = (e: KeyboardEvent) => {
+      const action = orderKeyAction(e);
+      if (!action) return;
+      e.preventDefault();
+      if (action === 'pause') { escape = true; return; }
+      if (e.repeat) return;
+      if (action === 'tap') { dispatch({ type: 'tap' }); return; }
+      if (playing() && !keys.includes(action)) { keys.push(action); steer(); }
+    };
+    const up = (e: KeyboardEvent) => {
+      const action = orderKeyAction({ key: e.key, code: e.code });
+      if (action === 'pause') { if (escape && orderKeyAction(e)) { e.preventDefault(); pauseRef.current?.(); } escape = false; return; }
+      if (action !== 'left' && action !== 'right') return;
+      const i = keys.indexOf(action);
+      if (i >= 0) { keys.splice(i, 1); if (playing()) steer(); }
+    };
+    const release = () => {
+      escape = false;
+      keys.length = 0;
+      dispatch({ type: 'keys', dir: 0 });
+      dispatch({ type: 'cancel' });
+    };
+    const hidden = () => { if (typeof document !== 'undefined' && document.hidden) release(); };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', release);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', release);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', hidden);
+      keys.length = 0;
+    };
+  }, [active, dispatch, state]);
   useEffect(() => {
     const result = orderResult(s);
     if (result) onEnd?.({ result, helped: result.helped });
@@ -113,8 +188,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   // The surface never claims a touch that started on a control.
   const claim = (e: GestureResponderEvent) => !touchesOf(e).some(onControl);
 
-  const cam = cameraBottom(s.camera, s.height, s.tick), px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
-  const fruit = frame.fruit, need = s.card.need, sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
+  const cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
+  const fruit = frame.fruit, need = s.card.need, trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s), sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
   // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit bounces as it settles.
   const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = settleBounce(s.bend, s.tick);
   const towerX = (i: number) => s.tray.x + (i >= straight ? bent[i - straight] : 0);
@@ -129,17 +204,21 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         {s.sand.map((f, i) => <Fruit key={`sand-${i}`} kind={f.kind} size={fruit * 0.8} x={px(f.x)} y={frame.line + Math.min(sandDepth / 2, frame.H * 0.03)}/>)}
         {shownTower.map(f => <Fruit key={`tower-${f.i}`} kind={f.kind} size={fruit} x={px(towerX(f.i))} y={py(f.y)}/>)}
         {s.ribbons.filter(r => r * STEP_HEIGHT >= cam && r * STEP_HEIGHT <= cam + 1).map(r => <View key={`ribbon-${r}`} testID="order-ribbon" style={{ position: 'absolute', left: px(towerX(r - 1)) - fruit * 0.6, width: fruit * 1.2, top: py(r * STEP_HEIGHT) - 3, height: 6, borderRadius: 3, backgroundColor: '#3C8D3A' }}/>)}
-        <View testID="order-tray" style={{ position: 'absolute', left: px(s.tray.x - TRAY_WIDTH / 2), width: TRAY_WIDTH * frame.H, top: py(0), height: Math.max(6, 0.03 * frame.H), borderRadius: 4, backgroundColor: '#9A6B3C' }}/>
+        <View testID="order-tray" style={{ position: 'absolute', left: px(s.tray.x - trayWidth / 2), width: trayWidth * frame.H, top: py(0), height: Math.max(6, 0.03 * frame.H), borderRadius: 4, backgroundColor: '#9A6B3C' }}/>
         {/* Once the camera climbs, the tray's shadow on the playfield's bottom shows where the tray is. */}
-        {cam > 0 ? <View testID="order-shadow" style={{ position: 'absolute', left: px(s.tray.x - TRAY_WIDTH / 2), width: TRAY_WIDTH * frame.H, top: frame.line - 3, height: 6, borderRadius: 3, backgroundColor: '#24414A44' }}/> : null}
+        {cam > 0 ? <View testID="order-shadow" style={{ position: 'absolute', left: px(s.tray.x - trayWidth / 2), width: trayWidth * frame.H, top: frame.line - 3, height: 6, borderRadius: 3, backgroundColor: '#24414A44' }}/> : null}
         {/* Falling fruit are drawn only below the playfield's top edge, so they slide in through it, even during an ease. */}
         <View testID="order-window" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop, bottom: 0, overflow: 'hidden' }}>
           {s.fruit.map(f => {
-            const bottom = bottomAt(f.from, f.at, s.tick, FALL_SPEED);
+            const bottom = bottomAt(f.from, f.at, s.tick, f.fall);
             return fruitShown(frame, f.x, bottom, cam) ? <Fruit key={`fall-${f.n}`} kind={f.kind} size={fruit} x={px(f.x)} y={py(bottom + FRUIT_SIZE / 2) - frame.fieldTop}/> : null;
           })}
         </View>
         <OrderCard frame={frame} kind={s.card.kind} got={s.card.got} need={need} score={s.score}/>
+        {/* The tap and the 3, 2, 1 count stand in the playfield. The count is a live region beside the hidden card, so a
+            screen reader hears each number. */}
+        {s.hold === 'tap' && !ended ? <View testID="order-tap" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.35, alignItems: 'center' }}><Text style={{ fontSize: 24, color: '#24414A' }}>{TAP_TO_CONTINUE}</Text></View> : null}
+        {count !== null && !ended ? <View testID="order-count" accessibilityLiveRegion="polite" accessibilityLabel={`${count}`} style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.3, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.2} style={{ fontSize: 64, fontWeight: '900', color: '#24414A' }}>{count}</Text></View> : null}
         {ended ? <View testID="order-picnic" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.3, alignItems: 'center' }}><Text style={{ fontSize: 28, color: '#24414A' }}>Picnic time!</Text></View> : null}
       </View>
       {/* The steering surface lies under the controls, never around them: a touch that starts on Finish is Finish's
@@ -148,7 +227,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         onStartShouldSetResponder={claim} onMoveShouldSetResponder={claim}
         onResponderGrant={grant} onResponderStart={e => feed('down', e)} onResponderMove={e => feed('move', e)}
         onResponderRelease={e => feed('up', e)} onResponderEnd={e => feed('up', e)} onResponderTerminate={lift} onResponderTerminationRequest={letGo}
-        accessible accessibilityLabel={`Tall Order. Catch ${need} ${FRUIT_NAMES[s.card.kind]}. ${s.card.got} caught. Score ${s.score}.`}/>
+        accessible accessibilityLabel={`Tall Order. Catch ${need} ${FRUIT_NAMES[s.card.kind]}. ${s.card.got} caught. Score ${s.score}.`}
+        onAccessibilityTap={() => dispatch({ type: 'tap' })}/>
       {frame.finish && !ended ? <View testID="order-finish" accessible accessibilityRole="button" accessibilityLabel="Finish" onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false} onResponderRelease={finish} onAccessibilityTap={finish}
         style={{ position: 'absolute', left: frame.finish.x0, top: frame.finish.y0, width: frame.finish.x1 - frame.finish.x0, height: frame.finish.y1 - frame.finish.y0, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 2, borderColor: '#E8D8BE', backgroundColor: '#FFF8E4' }}>
         <Text maxFontSizeMultiplier={frame.finishText} style={{ fontSize: 15, color: '#24414A' }}>Finish</Text></View> : null}

@@ -4,14 +4,28 @@
  * in the play table while off, as a switched-off game's may, and nothing lists or routes to it until the switch
  * turns it on, which tests and a local dev setup may do.
  *
- * The shared header stays above the board, and the round keeps inside the safe areas; the sideways hold, the game's
- * own header mode and edge-to-edge drawing are splash p1.13's. Nothing here runs at load: the board loads lazily.
+ * splash p1.13: a phone holds the screen sideways, either way round, while the game's screen is open (`lockSideways`,
+ * phones only), and every round draws edge to edge. Sideways the shared header is hidden and the board draws its own
+ * Pause, score and Finish beside the band; upright (an iPad, a narrow window) the header shows only Back and Pause.
+ * The line between the two is the view's own (`splashLayout`), so the header and the board always agree. Nothing here
+ * runs at load: the board loads lazily, and the orientation module only when a phone is about to be locked.
  */
 import React from 'react';
-import type { ArcadePlay } from '../../../plays';
+import { lockSideways } from '../../../hold';
+import type { ArcadeBoardProps, ArcadePlay } from '../../../plays';
 import { servedSeed, splashLevel, splashLevels } from '../splash/levels';
 import { LazySplashBoard } from './lazy';
+import { splashLayout, type Insets } from './view';
 import { SPLASH_CLEARED, SPLASH_HELPER, SPLASH_SPEECH, SPLASH_TEACHING, splashGoal } from './words';
+
+/**
+ * An edge-to-edge round gets the screen's whole safe-area insets (ArcadeScreen passes them as `overlayInsets`), the top
+ * one included, though the shared type names only the sides and the bottom. The view needs the top too: sideways, with
+ * no header, it is the top clearance's start.
+ */
+export const insetsOf = (i: ArcadeBoardProps['overlayInsets']): Insets | undefined => i && {
+  top: 'top' in i && typeof i.top === 'number' ? i.top : 0, bottom: i.bottom, left: i.left, right: i.right,
+};
 
 export function splashPlay(): ArcadePlay {
   return {
@@ -24,8 +38,11 @@ export function splashPlay(): ArcadePlay {
     helperDetail: SPLASH_HELPER,
     // Phase 1 has no learning world.
     learningSkill: () => null,
+    edgeToEdge: () => true,
+    headerMode: (_level, view) => splashLayout(view.width, view.height) === 'side' ? 'hidden' : 'controls',
+    lockSideways,
     // A level's round plays one of the seeds it serves; Free Play takes any.
     Board: p => <LazySplashBoard level={p.level === 'endless' ? p.level : splashLevel(p.level.id)} seed={p.level === 'endless' ? p.seed : servedSeed(splashLevel(p.level.id), p.seed)} helper={p.helper} active={p.active}
-      onResult={p.onResult} onEnd={p.onEnd} overlayTop={p.overlayTop} width={p.width} height={p.height}/>,
+      onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} overlayTop={p.overlayTop} overlayInsets={insetsOf(p.overlayInsets)} width={p.width} height={p.height}/>,
   };
 }

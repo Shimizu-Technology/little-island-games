@@ -256,7 +256,7 @@ describe('polyphonic arcade audio', () => {
     voices.forEach(p => expect(p.pause).not.toHaveBeenCalled());
     finish(voices[1]); await flush(); audio.tone('flight-flap'); expect(voices[1].play).toHaveBeenCalledTimes(2);
   });
-  // Fruit Bat ships its checkpoint (p1.17: World 1 and Endless), so it loads the 3D forest's 15 sounds over today's
+  // Fruit Bat ships step 2 (every mode on), so it loads the 3D forest's 15 sounds over today's
   // 29 players (the lift with four voices): 47. With its switch empty it loads today's 29, checked below.
   it.each([
     ['lagoon-run', 42], ['fruit-bat-flight', 47], ['crab-crossing', 35], ['rail-parade', 22], ['shell-song', 30],
@@ -271,7 +271,7 @@ describe('polyphonic arcade audio', () => {
   });
   it("bounds fruit-bat-flight's eager players at today's 29 with its switch empty, and puts the shipped modes back", async () => {
     const served = FLIGHT_3D as Set<string>, shipped = [...served];
-    expect(shipped).toEqual(['w1', 'endless']);
+    expect(shipped).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     served.clear();
     try {
       await act(async () => { tree = create(<AudioHarness game="fruit-bat-flight"/>); });

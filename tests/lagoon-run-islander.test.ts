@@ -8,6 +8,7 @@ import { createMaterials } from '../src/arcade/kit3d/paint';
 import { KITES } from '../src/arcade/games/lagoon-run/kites';
 import { outfitIds } from '../src/arcade/progress';
 import { closetTitle } from '../src/arcade/presentation';
+import { arcadeGames } from '../src/arcade/registry';
 import { swipeReset, swipeStep, swipeTrack, SWIPE_START, SWIPE_TURN } from '../src/arcade/games/lagoon-run/three/laneSwipe';
 
 // The rig reads garment rules from the SVG wardrobe module; no SVG is drawn here.
@@ -66,7 +67,12 @@ describe('Lagoon Run kites', () => {
   });
   it('dresses no stock hero: the closet is called Kites', () => {
     expect(closetTitle({ id: 'lagoon-run', hero: 'Your Islander, the lagoon runner' })).toBe('Kites');
-    expect(closetTitle({ id: 'fruit-bat-flight', hero: 'Poko the fruit bat' })).toBe('Dress Poko');
+    // Fruit Bat's closet has its own row at its step 2, as it ships: "Saddles", whatever the hero is called.
+    expect(closetTitle({ id: 'fruit-bat-flight', hero: 'Poko the fruit bat' })).toBe('Saddles');
+    // A game with no closet row of its own still gets the outfit closet, named for its hero.
+    const crab = arcadeGames.find(g => g.id === 'crab-crossing')!;
+    expect(crab.hero).toBe('Kiko the land crab');
+    expect(closetTitle(crab)).toBe('Dress Kiko');
   });
 });
 

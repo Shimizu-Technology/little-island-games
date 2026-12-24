@@ -18,7 +18,7 @@ const ALL = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
 const sevenOfEight = ALL.map((off) => [`all but ${off}`, ALL.filter((mode) => mode !== off)] as const);
 
 /** SHA-256 of the sorted words, one to a line, as program/4.0's own files give them with the switch empty: the
- * list every state of Fruit Bat's switch must keep, the checkpoint the app ships (p1.17) included. With World 1 on, program/4.0 itself let
+ * list every state of Fruit Bat's switch must keep, the checkpoint (p1.17) and step 2, which the app ships, included. With World 1 on, program/4.0 itself let
  * GOLDEN in, from the golden fruit dares' words (#343, issue #192); the frozen dares closed that.
  */
 const PROGRAM_4_WORDS = { count: 1894, sha256: '001b6ad5036673f5076bf7d234c23f72f528de700376d9fb38b181c2786aa3e7' };
@@ -29,13 +29,19 @@ afterEach(() => {
   vi.resetModules();
 });
 
-/** Fresh modules with exactly these Fruit Bat modes on. */
-async function withModes(on: readonly string[]) {
+/** Fresh modules with exactly these Fruit Bat modes on, and the ride's switch as shipped unless `ride` names its modes. */
+async function withModes(on: readonly string[], ride?: readonly string[]) {
   vi.resetModules();
-  const { FLIGHT_3D } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
+  const { FLIGHT_3D, RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
   const served = FLIGHT_3D as Set<string>;
   served.clear();
   for (const mode of on) served.add(mode);
+  if (ride) {
+    const riding = RIDE_LOOK as Set<string>;
+    riding.clear();
+    for (const mode of ride) riding.add(mode);
+  }
+  return { FLIGHT_3D, RIDE_LOOK };
 }
 async function words(on: readonly string[]) {
   await withModes(on);
@@ -101,8 +107,15 @@ describe("Fruit Bat's entry in the registry", () => {
       expect(JSON.stringify(entry)).toBe(JSON.stringify(PROGRAM_4_ENTRY));
     });
 
-  it('changes only the tagline and the hero line at step 2', async () => {
-    await withModes(ALL);
+  it('changes only the tagline and the hero line at step 2, riding Tavi as shipped', async () => {
+    const { RIDE_LOOK } = await withModes(ALL);
+    expect([...RIDE_LOOK].sort()).toEqual([...ALL].sort());
+    const entry = (await import('../src/arcade/registry')).arcadeGames.find((g) => g.id === 'fruit-bat-flight')!;
+    expect({ ...entry }).toEqual({ ...PROGRAM_4_ENTRY, tagline: 'Tap to lift. Ride high through a glowing forest.', hero: 'Your Islander rides Tavi the fruit bat' });
+  });
+
+  it('changes only the tagline and the hero line at step 2 with the ride emptied (the gliders\' words)', async () => {
+    await withModes(ALL, []);
     const entry = (await import('../src/arcade/registry')).arcadeGames.find((g) => g.id === 'fruit-bat-flight')!;
     expect({ ...entry }).toEqual({ ...PROGRAM_4_ENTRY, tagline: 'Tap to lift. Fly high through a glowing forest.', hero: 'Your Islander, flying with Tavi the fruit bat' });
   });

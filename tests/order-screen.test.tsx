@@ -5,6 +5,9 @@
  * buttons (Play again and the map after W1-8, never a hidden level), and the map's Back returns to the shelf.
  * The screen, the store and the play table are the app's own; Tall Order's board is a stand-in this file finishes
  * with a result from the real engine. The board's own drags are tests/order-board.test.tsx.
+ *
+ * order p1.05 (issue #501): the Helper switch on the start card and the Pause sheet, with Tall Order's own Helper line;
+ * the choice reaches the round and survives closing and reopening the game.
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
@@ -15,6 +18,7 @@ import { arcadeGames, arcadeShelfGames } from '../src/arcade/registry';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import { orderResult } from '../src/arcade/games/tall-order/order/engine';
+import { ORDER_HELPER } from '../src/arcade/games/tall-order/play/entry';
 import { play as playRound } from './helpers/order-driver';
 import type { ArcadeGame, ArcadeId } from '../src/arcade/types';
 
@@ -126,7 +130,8 @@ async function open() {
 }
 /** From the level map to the level card, then one tap on its start button (through "Show me" on a first round). */
 async function start(id: 'w1-1' | 'w1-8' | 'endless') {
-  await act(async () => { press(`Choose ${id}`); });
+  // On the level card already, its start button is there; otherwise choose the level on the map first.
+  if (!buttonText('Show me & play') && !buttonText('Let’s play')) await act(async () => { press(`Choose ${id}`); });
   const go = buttonText('Show me & play') ?? buttonText('Let’s play');
   await act(async () => { go!.props.onPress(); });
   if (root!.root.findAllByType('button').some(n => n.children.includes('Teach play'))) await act(async () => { press('Teach play'); });
@@ -182,6 +187,35 @@ describe('Tall Order, switched on in this test', () => {
     await finish('endless');
     expect(saved().arcade.scores).toEqual([expect.objectContaining({ game: 'tall-order', score: 9 })]);
     expect(tester().games['tall-order'].stars).toEqual({});
+  });
+
+  it('the Helper switch, with Tall Order\'s own line, is on the start card and the Pause sheet, reaches the round and survives reopening', async () => {
+    const helper = () => root!.root.findAll(n => String(n.type) === 'ToggleRow' && n.props.label === 'Helper');
+    await open();
+    await act(async () => { press('Choose w1-1'); });
+    expect(helper()).toHaveLength(1);
+    expect(helper()[0].props).toMatchObject({ detail: ORDER_HELPER, value: false });
+    await act(async () => { helper()[0].props.onChange(true); });
+    await settle();
+    expect(helper()[0].props.value).toBe(true);
+    await start('w1-1');
+    expect(boards()[0].props.helper).toBe(true);
+    // The Pause sheet has the same switch; switched off there, the round hears it.
+    await act(async () => { labelled('Pause')!.props.onPress(); });
+    await settle();
+    expect(root!.root.findAll(n => String(n.type) === 'sheet' && n.props.title === 'Your game is paused')).toHaveLength(1);
+    expect(helper().map(h => h.props.detail)).toEqual([ORDER_HELPER]);
+    await act(async () => { helper()[0].props.onChange(false); });
+    await settle();
+    expect(boards()[0].props.helper).toBe(false);
+    await act(async () => { helper()[0].props.onChange(true); });
+    await settle();
+    // Closed and opened again, the choice is kept.
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    await open();
+    await act(async () => { press('Choose w1-1'); });
+    expect(helper()[0].props.value).toBe(true);
   });
 
   it('Back returns to where the child came from: the card to the map, the map to the arcade', async () => {

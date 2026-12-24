@@ -3,8 +3,9 @@
  * FLIGHT_3D empty, a child sees exactly today's Fruit Bat Flight: today's levels, cards,
  * goals, world notes, finish title, Helper text, dares, intro and lesson keys, and the old 2D board.
  * Switched on in a test, Sunset Forest and Endless play the new flight with their own cards and
- * words, while Worlds 2 to 6 and Number Canopy keep everything as today. The app ships at that checkpoint
- * (p1.17): the first test pins it, and tests/flight-checkpoint.test.tsx loads the app with the real switch.
+ * words, while Worlds 2 to 6 and Number Canopy keep everything as today. That was the checkpoint (p1.17, step 1);
+ * the app now ships step 2, every mode on: the first test pins it, tests/flight-ride-switch.test.ts pins both
+ * switches, and tests/flight-checkpoint.test.tsx holds step 1 with the switches injected.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -82,11 +83,12 @@ const everyMode = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as co
 const flightDares = (m: Loaded) => m.dares.arcadeDares.filter((d) => d.game === 'fruit-bat-flight').map((d) => [d.level, d.title, d.detail]);
 
 describe('with the switch empty (the off-switch test)', () => {
-  it('ships with Sunset Forest and Endless switched on, and nothing else (p1.17, the checkpoint)', async () => {
+  it('ships with every mode switched on: all six worlds, Number Canopy and Endless (step 2, the gate build)', async () => {
     const mod = await import('../src/arcade/games/fruit-bat-flight/play/choose');
-    expect([...mod.FLIGHT_3D]).toEqual(['w1', 'endless']);
+    expect([...mod.FLIGHT_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
+    expect(mod.flightWholeGame()).toBe(true);
     // The set itself lives in play/switch.ts (it imports nothing, so shared tables can read it); choose.ts re-exports it.
-    expect(readFileSync('src/arcade/games/fruit-bat-flight/play/switch.ts', 'utf8')).toMatch(/export const FLIGHT_3D: ReadonlySet<string> = new Set\(\['w1', 'endless'\]\);/);
+    expect(readFileSync('src/arcade/games/fruit-bat-flight/play/switch.ts', 'utf8')).toMatch(/export const FLIGHT_3D: ReadonlySet<string> = new Set\(\['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'\]\);/);
     expect(mod.FLIGHT_3D).toBe((await import('../src/arcade/games/fruit-bat-flight/play/switch')).FLIGHT_3D);
   });
 
@@ -328,11 +330,11 @@ describe('with every mode switched on in a test (p2.07, issue #191)', () => {
 });
 
 describe('playsFlight3D reads the switch alone, and gives the old rule\'s answer for every level (p1.17)', () => {
-  it.each([['empty', []], ['as it ships', null], ['every mode on', m0Modes()]] as [string, (WorldId | 'endless')[] | null][])('with the switch %s', async (_, on) => {
+  it.each([['empty', [], 0], ['at step 1 (World 1 and Endless)', ['w1', 'endless'], 9], ['as it ships', null, 57], ['every mode on', m0Modes(), 57]] as [string, (WorldId | 'endless')[] | null, number][])('with the switch %s', async (_, on, count) => {
     vi.resetModules();
     const choose = await import('../src/arcade/games/fruit-bat-flight/play/choose');
     const served = choose.FLIGHT_3D as Set<WorldId | 'endless'>;
-    if (on === null) expect([...served]).toEqual(['w1', 'endless']);
+    if (on === null) expect([...served]).toEqual(m0Modes());
     else {
       served.clear();
       for (const w of on) served.add(w);
@@ -351,7 +353,7 @@ describe('playsFlight3D reads the switch alone, and gives the old rule\'s answer
     expect(app.map((l) => (l === 'endless' ? l : l.id))).toEqual(ids.map((l) => (l === 'endless' ? l : l.id)));
     for (const l of app) expect(choose.playsFlight3D(l), l === 'endless' ? l : l.id).toBe(rule(l));
     // And it says yes exactly where the switch is on: none, World 1's 8 levels and Endless, or all 57.
-    expect(cheap.filter(Boolean)).toHaveLength(on === null ? 9 : on.length ? 57 : 0);
+    expect(cheap.filter(Boolean)).toHaveLength(count);
   });
 });
 
