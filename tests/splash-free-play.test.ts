@@ -370,6 +370,14 @@ describe('the bot on every stretch', () => {
     expect(stored).toHaveLength(258);
   }, 120000);
 
+  it('catches a stored run the engine no longer replays to: a score, a sliced count, the band or helped changed', () => {
+    const p = stored[1];
+    expect(replayProblems(p, [true])).toEqual([]);
+    const bad: StoredPair = { ...p, on: { ...p.on, score: p.on.score + 1, sliced: p.on.sliced - 1, band: false, helped: false } };
+    const got = replayProblems(bad, [true]).join('\n');
+    for (const want of [/score \d+, stored/, /sliced \d+, stored/, /leaves the band/, /helped is wrong/]) expect(got).toMatch(want);
+  });
+
   it('re-proves a fixed sample in full, one stretch of every step with every join into it, and matches what is stored', () => {
     expect(sample).toHaveLength(1 + 6 * 5 + 12);
     for (const p of sample) {
