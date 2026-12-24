@@ -211,11 +211,6 @@ const FLIGHT = 'src/arcade/games/fruit-bat-flight';
  * lines included.
  */
 const RETIRED = [['RIDE', '_LOOK'], ['rides', 'Tavi'], ['picture', 'Rides'], ['wholeGame', 'Rides'], ['buildFlight', 'Rider'], ['createTavi', 'Slot']].map(parts => parts.join(''));
-/**
- * Two shared files keep one stale comment each that names the switch: their comment lines were outside p1.13b's
- * approved shared hunks. Only a comment line is let through, one at most per file.
- */
-const STALE_COMMENT = new Set(['src/arcade/plays.tsx', 'src/arcade/presentation.ts']);
 
 describe('the glider era is retired (p1.13b)', () => {
   it('has no switch, no glider-era words file and no glider or companion Tavi', () => {
@@ -229,9 +224,7 @@ describe('the glider era is retired (p1.13b)', () => {
       if (!/\.(ts|tsx|js|jsx|mjs)$/.test(file)) continue;
       for (const line of readFileSync(file, 'utf8').split('\n')) if (RETIRED.some(word => line.includes(word))) hits.push({ file, line: line.trim() });
     }
-    const comment = (line: string) => line.startsWith('//') || line.startsWith('*') || line.startsWith('/*');
-    expect(hits.filter(h => !(STALE_COMMENT.has(h.file) && comment(h.line)))).toEqual([]);
-    for (const file of STALE_COMMENT) expect(hits.filter(h => h.file === file).length, file).toBeLessThanOrEqual(1);
+    expect(hits).toEqual([]);
   });
 });
 

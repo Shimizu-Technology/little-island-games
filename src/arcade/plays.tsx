@@ -266,7 +266,7 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     headerMode: flightHeaderMode,
     goal: level => level !== "endless" && level.world === "learn" ? "Fly through the answer." : flightGoal(level === "endless" ? level : flyingLevel(level.id)!),
     Scene: p => <Scenery game="fruit-bat-flight" world={p.world}/>,
-    // Where the mode rides (RIDE_LOOK), the lesson shows the Islander riding Tavi in their outfit's saddle.
+    // The lesson shows the Islander riding Tavi in their outfit's saddle.
     // With no level, Number Canopy's lesson when learning, else the flying one.
     Teach: p => <LazyFlightLesson learning={p.level ? p.level !== "endless" && p.level.world === "learn" : p.learning} active={p.active} outfit={p.outfit}/>,
     teachingDetail: (learning, _together, level) => flightTeaching(learning, level),

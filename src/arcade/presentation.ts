@@ -62,7 +62,7 @@ export type ClosetWords = {
  * outfit closet below. Lagoon Run's runner is the child's own Islander, so its unlocks are kites instead
  * of outfits for a stock hero. Palm Patrol's unlocks are Coco's launcher and basket designs, which the
  * child's Islander uses (spec decision Q1). Fruit Bat Flight's unlocks are saddles for Tavi, which the child's Islander
- * rides on (#466); with the ride off (RIDE_LOOK emptied, tests only) they are gliders. Each saddle keeps its outfit's id.
+ * rides on (#466). Each saddle keeps its outfit's id.
  * A row is handed the game the closet is for, when there is one.
  * Canoe Cargo's closet keeps today's words ("Dress Poko", from the registry's hero)
  * and pictures Poko himself in each outfit in place of the canoe picture and its outfit badge. Rail Parade's closet keeps
