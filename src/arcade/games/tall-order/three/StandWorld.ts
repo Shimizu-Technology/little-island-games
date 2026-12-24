@@ -14,9 +14,13 @@
  * - **The Islander** stands behind the fruit plane on one fixed side, so falling fruit always draw in front of them.
  * - **The drawing budget:** each kind of fruit is one instanced pair (lit and ink), the ribbons another, and everything
  *   below the top kept fruit is one merged column. Every resource it replaces is freed, and `dispose` frees the rest.
+ * - **The end view** (order p1.10; three/endView.ts) moves the camera down the tower and zooms it out, with the
+ *   falling-fruit window off. A tall tower's dip draws one mid-sky veil over the scene, never the scene twice. Rio
+ *   stands on a rock beside the stand and the picnic's cloth lies on the sand, both only in the end view, outside the
+ *   play envelope; then the Islander carries the tower off to the picnic.
  */
 import {
-  BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, Quaternion, Scene, Vector3,
+  BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Scene, Vector3,
   type Material, type MeshLambertMaterial, type WebGLRenderer,
 } from 'three';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
@@ -30,8 +34,10 @@ import { bottomAt } from '../order/plan';
 import { KEPT_PIECES, pieceOffsets, settleBounce } from '../order/tower';
 import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import {
-  cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, INK, ribbonGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry,
+  cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, INK, PICNIC_AT, picnicGeometry, ribbonGeometry, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
+  shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry,
 } from './pieces';
+import { PICNIC_WALK, type EndScene } from './endView';
 import { BEACH_SKY, cameraPose, CLOUDS_FROM, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
 import { fruitWindow } from './window';
 
@@ -41,6 +47,8 @@ export const FRUIT_SLOTS = KEPT_PIECES + MOST_FALLING + SAND_KEPT;
 export const CLOUD_SLOTS = 40;
 /** Clouds sit in rows this far apart, from CLOUDS_FROM up, three to a row, this far behind the fruit plane. */
 export const CLOUD_ROW = 0.45, CLOUD_DEPTH = -1.6;
+/** Rio's one hop as the picnic's cheer begins (none under Reduce Motion): how long it takes, and how high, in H. */
+export const RIO_HOP_SECONDS = 0.3, RIO_HOP_HEIGHT = 0.025;
 /** Missed fruit lie in the sand this far behind the fruit plane, between the tray and the stand. */
 export const SAND_FRUIT_DEPTH = -0.5;
 /** The tray's hand: where it holds the tray from under its inner side, in the rig's metres from the spine. */
@@ -55,9 +63,12 @@ export type OrderSceneFrame = {
   readonly reducedMotion: boolean;
   /** Seconds since the last frame that moved play (0 while held). */
   readonly dt: number;
-  /** The end view's camera bottom, in place of the engine's (order p1.10). The falling-fruit window is off then. */
-  readonly endBottom?: number;
+  /** The end view (order p1.10): its camera in place of the engine's, with the falling-fruit window off. */
+  readonly end?: OrderEndFrame;
 };
+
+/** The end view's frame (three/endView.ts, `endSceneAt`): the camera, the dip, the walk to the picnic and its cheer. */
+export type OrderEndFrame = EndScene;
 
 export type OrderFrameStats = { drawCalls: number; triangles: number };
 
@@ -93,6 +104,12 @@ export class StandWorld {
   readonly sand: Mesh;
   readonly stand: Group = new Group();
   readonly palms: Group = new Group();
+  /** Rio on a rock beside the stand, and the picnic: drawn only in the end view. */
+  readonly rio: Group = new Group();
+  readonly rioBird: Group = new Group();
+  readonly picnic: Group = new Group();
+  /** The dip's mid-sky veil, just in front of the camera: one draw over the scene, shown only while it dips. */
+  readonly veil: Mesh;
   /** The camera as last placed. */
   pose: CameraPose = cameraPose({ width: 393, height: 852, H: 639, middle: 196.5, line: 780 }, 0);
   /** The camera's bottom edge last drawn, in H above the tray's line. */
@@ -176,6 +193,24 @@ export class StandWorld {
     // The child's own Islander, with the front face, turned to face the beach, holding the tray out to the side.
     this.islander = this.buildRig(look);
     this.scene.add(this.islanderRoot);
+
+    // The end view's own pieces: Rio on a rock beside the stand, the picnic's cloth, and the dip's veil.
+    const rock = own(rockGeometry()), bird = own(rioGeometry()), cloth = own(picnicGeometry());
+    this.rioBird.add(new Mesh(bird, m.lit), new Mesh(own(inflate(bird, INK)), m.ink));
+    this.rioBird.position.y = RIO_ROCK_TOP;
+    this.rio.add(new Mesh(rock, m.lit), new Mesh(own(inflate(rock, INK)), m.ink), this.rioBird);
+    this.rio.visible = false;
+    this.scene.add(this.rio);
+    this.picnic.add(new Mesh(cloth, m.lit), new Mesh(own(inflate(cloth, INK)), m.ink));
+    this.picnic.visible = false;
+    this.scene.add(this.picnic);
+    const veilMat = new MeshBasicMaterial({ color: MID_SKY, transparent: true, opacity: 0, depthWrite: false, depthTest: false });
+    this.extraMaterials.push(veilMat);
+    this.veil = new Mesh(own(new PlaneGeometry(1, 1)), veilMat);
+    this.veil.visible = false;
+    this.veil.renderOrder = 10;
+    this.veil.frustumCulled = false;
+    this.scene.add(this.veil);
   }
 
   private buildRig(look: IslanderLook): IslanderRig {
@@ -229,9 +264,11 @@ export class StandWorld {
   }
 
   update(frame: OrderSceneFrame): void {
-    const { state: s, framing: f, reducedMotion: rm } = frame;
-    this.placeGround(f);
-    const cam = frame.endBottom ?? cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks);
+    const { state: s, framing: f0, reducedMotion: rm, end } = frame;
+    this.placeGround(f0);
+    // The end view zooms out about the tray's line: the playfield then shows `zoom` H, its line where it always is.
+    const f: ViewFrame = end && end.zoom !== 1 ? { ...f0, H: f0.H / end.zoom } : f0;
+    const cam = end ? end.bottomH : cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks);
     this.bottom = cam;
     const pose = (this.pose = cameraPose(f, cam));
     const c = this.camera;
@@ -248,25 +285,50 @@ export class StandWorld {
     const w = fruitWindow(pose, cam);
     this.window.normal.set(w.normal[0], w.normal[1], w.normal[2]);
     this.window.constant = w.constant;
-    const clip = frame.endBottom === undefined ? [this.window] : [];
+    const clip = end === undefined ? [this.window] : [];
     if (this.fruitLit.clippingPlanes?.length !== clip.length) { this.fruitLit.clippingPlanes = clip; this.fruitInk.clippingPlanes = [...clip]; }
 
     (this.scene.background as Color).copy(skyAt(cam, sky));
 
-    // The tray and the Islander holding it.
-    const tray = s.tray.x, width = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH;
+    // The tray and the Islander holding it; at the end the Islander carries the tower off toward the picnic.
+    const walk = end ? PICNIC_WALK * end.walk : 0, tray = s.tray.x + walk, width = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH;
     this.tray.position.set(tray, 0, 0);
     for (const p of this.trayPieces) p.lit.visible = p.ink.visible = p.width === width;
     this.placeIslander(pose, tray, frame.dt, rm);
 
-    // Once the camera climbs, the tray's shadow at the playfield's bottom shows where the tray is.
-    this.shadow.visible = cam > 0;
+    // Once the camera climbs in play, the tray's shadow at the playfield's bottom shows where the tray is.
+    this.shadow.visible = cam > 0 && !end;
     this.shadow.position.set(tray, cam + SHADOW_LIFT + SHADOW_HALF, 0);
     this.shadow.scale.set(width, 1, 1);
 
-    this.placeFruit(s, rm, pose, f);
-    this.placeColumn(s);
+    this.placeEnd(pose, end, rm);
+    this.placeFruit(s, rm, pose, f, walk, end !== undefined);
+    this.placeColumn(s, walk);
     this.placeClouds(pose, f);
+  }
+
+  /**
+   * The end view's beach: the sand, the stand, the palms, Rio's rock and the picnic follow the Islander's feet as the
+   * camera moves (the Islander is drawn as if in the fruit plane, so their root moves with the camera). Rio hops once as
+   * the picnic's cheer begins, never under Reduce Motion. The veil dips the picture to the mid-sky tint.
+   */
+  private placeEnd(pose: CameraPose, end: OrderEndFrame | undefined, rm: boolean) {
+    const lift = end ? islanderPlace(pose, 0).y - this.ground : 0;
+    this.sand.position.y = this.ground + lift;
+    this.stand.position.y = this.ground + lift;
+    this.palms.position.y = lift;
+    this.rio.visible = this.picnic.visible = end !== undefined;
+    this.rio.position.set(RIO_AT[0], this.ground + lift, RIO_AT[1]);
+    this.picnic.position.set(PICNIC_AT[0], this.ground + lift, PICNIC_AT[1]);
+    const hop = end && !rm && end.cheer >= 0 && end.cheer < RIO_HOP_SECONDS ? Math.sin((end.cheer / RIO_HOP_SECONDS) * Math.PI) * RIO_HOP_HEIGHT : 0;
+    this.rioBird.position.y = RIO_ROCK_TOP + hop;
+    const dip = end?.dip ?? 0, veil = this.veil, mat = veil.material as MeshBasicMaterial;
+    veil.visible = dip > 0;
+    mat.opacity = dip;
+    // Just in front of the camera, covering its whole view with a margin.
+    const near = 0.5, high = 2 * near * Math.tan((pose.fov * Math.PI) / 360) * 1.2;
+    veil.position.set(pose.x, pose.y, pose.z - near);
+    veil.scale.set(high * pose.aspect, high, 1);
   }
 
   /** The Islander, on the tray's fixed side, drawn as if in the fruit plane, stepping as they follow the tray. */
@@ -289,7 +351,7 @@ export class StandWorld {
     r.body.position.y = Math.abs(Math.sin(this.stepPhase)) * 0.015 * this.stepping;
   }
 
-  private placeFruit(s: OrderState, rm: boolean, pose: CameraPose, f: ViewFrame) {
+  private placeFruit(s: OrderState, rm: boolean, pose: CameraPose, f: ViewFrame, walk: number, ended: boolean) {
     // Kept tower fruit and ribbons out of the camera's view are left out of the frame; everything in view is drawn.
     const half = f.height / f.H / 2 + FRUIT_SIZE * 2, seen = (y: number) => y >= pose.y - half && y <= pose.y + half;
     const counts = Object.fromEntries(FRUIT_KINDS.map(k => [k, 0])) as Record<FruitKind, number>;
@@ -305,17 +367,19 @@ export class StandWorld {
     };
     const r = FRUIT_SIZE / 2;
     // The tower's kept fruit, each at its bent place; the top one bounces as it settles (drawing only; none under Reduce Motion).
+    const trayX = s.tray.x + walk;
     const bent = pieceOffsets(s.bend, s.tick, s.tray.x), kept = bent.length, straight = s.height - kept, base = s.height - s.tower.length;
     const bounce = rm ? 0 : settleBounce(s.bend, s.tick);
     for (let k = 0; k < kept; k++) {
       const i = straight + k, kind = s.tower[i - base];
       const y = (i + 1) * STEP_HEIGHT - r + (i === s.height - 1 ? bounce : 0);
-      if (kind && seen(y)) put(kind, s.tray.x + bent[k], y, 0);
+      if (kind && seen(y)) put(kind, trayX + bent[k], y, 0);
     }
-    // The falling fruit, straight down at the engine's places.
-    for (const f of s.fruit) put(f.kind, f.x, bottomAt(f.from, f.at, s.tick, f.fall) + r, 0);
+    // The falling fruit, straight down at the engine's places. A Free Play round finished with fruit in the air leaves
+    // them out of its end view: only the tower goes to the picnic.
+    if (!ended) for (const f of s.fruit) put(f.kind, f.x, bottomAt(f.from, f.at, s.tick, f.fall) + r, 0);
     // The missed fruit, lying in the sand where they fell.
-    for (const f of s.sand) put(f.kind, f.x, this.ground + r * 0.8, SAND_FRUIT_DEPTH, true);
+    for (const f of s.sand) put(f.kind, f.x, this.sand.position.y + r * 0.8, SAND_FRUIT_DEPTH, true);
     for (const kind of FRUIT_KINDS) {
       const p = this.fruit[kind];
       p.lit.count = p.ink.count = counts[kind];
@@ -326,7 +390,7 @@ export class StandWorld {
     for (const h of s.ribbons) {
       const k = h - 1 - straight;
       if (k < 0 || k >= kept || n >= KEPT_PIECES || !seen(h * STEP_HEIGHT)) continue;
-      this.m.compose(this.v.set(s.tray.x + bent[k], h * STEP_HEIGHT, 0), this.q.identity(), this.s.set(1, 1, 1));
+      this.m.compose(this.v.set(trayX + bent[k], h * STEP_HEIGHT, 0), this.q.identity(), this.s.set(1, 1, 1));
       this.ribbons.lit.setMatrixAt(n, this.m);
       this.ribbons.ink.setMatrixAt(n, this.m);
       n++;
@@ -336,7 +400,7 @@ export class StandWorld {
   }
 
   /** Below the top kept fruit the tower stands straight on the tray, drawn as one merged column with its ribbon bands. */
-  private placeColumn(s: OrderState) {
+  private placeColumn(s: OrderState, walk: number) {
     const merged = Math.max(0, s.height - KEPT_PIECES), base = s.height - s.tower.length;
     const below = s.ribbons.filter(r => r <= merged);
     const key = `${merged}|${base}|${below.join(',')}`;
@@ -348,7 +412,7 @@ export class StandWorld {
       this.column.geometry = merged > 0 ? columnGeometry(kinds, below) : new BufferGeometry();
     }
     this.column.visible = merged > 0;
-    this.column.position.set(s.tray.x, 0, 0);
+    this.column.position.set(s.tray.x + walk, 0, 0);
   }
 
   /** Clouds from CLOUDS_FROM up, three to a row, as far up as the camera sees: a cloud sky however high the tower goes. */

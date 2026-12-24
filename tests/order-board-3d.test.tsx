@@ -90,7 +90,8 @@ async function script(stage: 'beach' | 'stand-in') {
   await run(6);
   const finish = root!.root.findByProps({ testID: 'order-finish' });
   await act(async () => { finish.props.onResponderRelease(); });
-  await run(2);
+  // The 3D beach shows its end view and the picnic's beat (order p1.10) before the result: under 4 s for this tower.
+  await run(4);
   await act(async () => { vi.advanceTimersByTime(2000); });
   const states = runtime.states.map(s => JSON.stringify(s));
   await act(async () => { root!.unmount(); });

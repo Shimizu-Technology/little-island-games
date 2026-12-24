@@ -8,7 +8,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Box3, Color, Matrix4, Mesh, PerspectiveCamera, Raycaster, Vector2, Vector3, type BufferGeometry, type InstancedMesh, type Material, type Object3D } from 'three';
-import { accessories, defaultLook, hairStyles, hats, outfits, shoes, type IslanderLook } from '../src/islander/look';
+import { defaultLook, type IslanderLook } from '../src/islander/look';
 import { islanderStyle } from '../src/arcade/kit3d/islander';
 import { cameraBottom, catchLine } from '../src/arcade/games/tall-order/order/camera';
 import { MOST_FALLING, SAND_KEPT, type OrderFruit, type OrderState } from '../src/arcade/games/tall-order/order/engine';
@@ -21,6 +21,7 @@ import { StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
 import { FACE_MIDDLE, ISLANDER_SIDE, MID_SKY } from '../src/arcade/games/tall-order/three/view';
 import type { OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { everyLook, framingOf, ORDER_VIEWS, roundAt, toScreen, towerOf, viewNamed } from './helpers/order-3d';
+import { heaviestLook } from './helpers/order-heaviest';
 import { play } from './helpers/order-driver';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -392,20 +393,6 @@ describe('the tray\'s shadow once the camera climbs', () => {
   });
 });
 
-/** The heaviest Islander a child can choose: each category's heaviest option, combined (as tests/beach-3d-scene.test.ts). */
-function heaviestLook(): IslanderLook {
-  const count = (world: StandWorld) => { let t = 0; world.islander.root.traverse(o => { const m = o as Mesh; if (m.isMesh) t += (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position').count) / 3; }); return t; };
-  const world = new StandWorld(defaultLook);
-  let look: IslanderLook = { ...defaultLook, brows: 'bold', lashes: 'lashes', cheeks: 'rosy', freckles: 'freckles' };
-  const pick = <K extends keyof IslanderLook>(key: K, options: readonly IslanderLook[K][]) => {
-    let best = options[0], most = -1;
-    for (const option of options) { world.setLook({ ...look, [key]: option }); const t = count(world); if (t > most) { most = t; best = option; } }
-    look = { ...look, [key]: best };
-  };
-  pick('hairStyle', hairStyles); pick('hat', hats); pick('outfit', outfits); pick('accessory', accessories); pick('shoes', shoes);
-  world.dispose();
-  return look;
-}
 /** A 600-fruit tower whose kinds change every fruit: the merged column's most colour bands. */
 const alternating = (n: number): FruitKind[] => Array.from({ length: n }, (_, i) => FRUIT_KINDS[i % FRUIT_KINDS.length]);
 

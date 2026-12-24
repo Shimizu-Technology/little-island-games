@@ -22,6 +22,8 @@ import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
 
 vi.mock('react-native', () => ({ View: 'View', Text: 'Text', useWindowDimensions: () => ({ width: 390, height: 700, fontScale: 1 }), AppState: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'web' } }));
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
+// The board reads Reduce Motion for Rio's cheer on the card (play/Rio.tsx); tests/order-end-board.test.tsx turns it on.
+vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 // These tests draw the stand-in board (stage "stand-in"); the 3D beach has its own (tests/order-board-3d.test.tsx).
 vi.mock('../src/arcade/games/tall-order/play/Beach', () => ({ OrderBeach: () => null }));
 // A round already under way, for the climbed-camera test: the board starts from it instead of a fresh round.
