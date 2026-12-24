@@ -21,7 +21,7 @@
  * carries one fruit, and the pair comes later. Pairs are drawn so a round never needs two in a row, so the delay
  * always has somewhere to land; a toss that still has nowhere to go sends the planner back to draw the toss before it.
  *
- * Free Play draws one plain fruit at a time at W1-1's pace until its proved stretches arrive (splash p1.12).
+ * Free Play's stretches (stretches.ts) draw their tosses with `drawStretchToss`.
  */
 import { nextRandom } from '../../../types';
 import { flown, objectAt, type PlannedObject, type SplashObject } from './arc';
@@ -219,15 +219,17 @@ export function roundPlan(level: SplashLevel, seed: number): readonly Toss[] {
 }
 
 /**
- * Free Play's next toss: one plain fruit at W1-1's pace, inside the band with Helper and without. At that pace every
- * fruit, Helper's included (at most 2.53 s in the air), is down before the next toss leaves 2.6 s later.
+ * One toss of `count` fruit for a Free Play stretch (stretches.ts), ids from `firstId`, leaving at `tick`: inside the
+ * band with Helper and without, a pair side by side and reached by one 0.8 H/s stroke both ways. It is placed anywhere
+ * its band allows (fruit from back-to-back tosses may cross; only a puffer fish keeps clear, which the stretch planner
+ * checks). Null when no draw fits.
  */
-export function freePlayToss(rng: number, id: number, tick: number): { rng: number; objects: PlannedObject[] } {
+export function drawStretchToss(rng: number, firstId: number, tick: number, count: 1 | 2): { rng: number; objects: PlannedObject[] | null } {
   for (let k = 0; k < REDRAWS; k++) {
-    const d = drawShape(rng, id, tick, 1);
+    const d = drawShape(rng, firstId, tick, count);
     rng = d.rng;
-    if (d.shape) return { rng, objects: placed(d.shape, lerp(d.shape.lo, d.shape.hi, d.shape.pick)) };
+    if (!d.shape || (count === 2 && !pairReaches(d.shape.at0))) continue;
+    return { rng, objects: placed(d.shape, lerp(d.shape.lo, d.shape.hi, d.shape.pick)) };
   }
-  // A single fruit always fits the band, so this is never reached.
-  return { rng, objects: [{ id, kind: 'fruit', look: 0, launch: tick, x0: 0, vx: 0, u: 0, r: SIZE[0] / 2 }] };
+  return { rng, objects: null };
 }

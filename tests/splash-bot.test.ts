@@ -107,6 +107,22 @@ describe('the planning bot', () => {
     }
   });
 
+  it('with refusePuffers off, goes on past a puffer fish to tell every fruit a stroke already played has cut', () => {
+    // Fruit either side of a puffer fish, on one level line: the stroke passes through all three.
+    const objects = [
+      { id: 0, kind: 'fruit', x: -0.3, y: 0.7, vx: 0, vy: 0, r: 0.11, pull: 1.3 },
+      { id: 1, kind: 'puffer', x: 0, y: 0.7, vx: 0, vy: 0, r: 0.08, pull: 1.3 },
+      { id: 2, kind: 'fruit', x: 0.3, y: 0.7, vx: 0, vy: 0, r: 0.11, pull: 1.3 },
+    ];
+    const live = objects.map(o => ({ o, puffer: o.kind === 'puffer' }));
+    const across: Stroke = { down: 100, from: [-614, 717], step: [51, 0], samples: 25 };
+    expect(strokePoint(across, 24).x).toBeCloseTo(0.596, 3);
+    // Refused, the line is worth nothing and stops at the puffer fish: only the fruit before it is told.
+    expect(strokeValue(across, live, 100)).toEqual({ points: -1, cut: [0] });
+    // With refusePuffers off it goes on: both fruit, cut within 0.3 s of each other, one big splash, never the puffer fish.
+    expect(strokeValue(across, live, 100, { refusePuffers: false })).toEqual({ points: 4, cut: [0, 2] });
+  });
+
   it('cuts a pair as one big splash where the engine would', () => {
     // Two fruit side by side at their tops: one stroke through both is worth 2 fruit and 2 bonus.
     const s = withFruit(round(3), [{ x: -0.12, y: 0.75 }, { x: 0.12, y: 0.75 }]);

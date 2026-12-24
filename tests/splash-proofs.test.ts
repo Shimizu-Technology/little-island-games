@@ -52,9 +52,8 @@ const TARGETS: Record<string, { lowest: number; targets: [number, number] }> = {
 function replayProblems(level: SplashLevel, s: StoredSeed): string[] {
   const out: string[] = [];
   for (const [helper, text, want] of [[false, s.offStrokes, s.off.score], [true, s.onStrokes, s.on.score]] as const) {
-    const end = replay(level, s.seed, helper, decodeStrokes(text)), result = splashResult(end);
+    const strokes = decodeStrokes(text), end = replay(level, s.seed, helper, strokes), result = splashResult(end);
     const name = `${level.id} seed ${s.seed} Helper ${helper ? 'on' : 'off'}`;
-    const strokes = decodeStrokes(text);
     for (const p of strokeProblems(strokes)) out.push(`${name}: ${p}`);
     if (end.phase !== 'done' || !result) { out.push(`${name}: the round never ends`); continue; }
     if (end.score !== want) out.push(`${name}: replays to ${end.score} points, stored ${want}`);

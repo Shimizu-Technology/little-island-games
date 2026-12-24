@@ -238,7 +238,20 @@ export type PlayOptions = {
   switchAt?: { tick: number; on: boolean };
   /** Sees every state the run reaches, on the 60 Hz grid. */
   watch?: (s: SplashState) => void;
+  /** Free Play: Finish goes in on this tick (on the 60 Hz grid), closing every chain; a Free Play run needs one. */
+  until?: number;
+  /**
+   * Free Play's proofs: the seeds of the stretches it plays, from the start's stretch on, in place of its seeded
+   * picks, so a stretch is played after each stretch that can come before it. Each is set before its first toss.
+   */
+  stretches?: readonly number[];
 };
+
+/** A Free Play state with its stretch due next set to the given one, when it has not been drawn yet. */
+function forced(s: SplashState, base: number, stretches: readonly number[] | undefined): SplashState {
+  const f = s.free, seed = f ? stretches?.[f.stretch - base] : undefined;
+  return f && f.seed < 0 && seed !== undefined ? { ...s, free: { ...f, seed } } : s;
+}
 /** A played stroke, with the tick it was decided on and the tick of the sight it was planned from. */
 export type Played = { stroke: Stroke; decided: number; sight: number };
 export type Run = { state: SplashState; strokes: Played[]; switchAt?: { tick: number; on: boolean } };
@@ -273,14 +286,25 @@ function stepTo(s: SplashState, tick: number): SplashState {
 
 /** Plays a round of `level` from `seed` with the bot. */
 export function playRound(level: SplashLevel, seed: number, helper: boolean, opts: PlayOptions = {}): Run {
-  const shake = opts.shaky === undefined ? () => 0 : shakeOf(seed, opts.shaky), margin = opts.shaky === undefined ? 0 : SHAKE_TICKS;
-  let s = createSplash(level, seed, helper);
+  return playFrom(createSplash(level, seed, helper), opts);
+}
+
+/** The bot plays on from `start`, a round's state on the 60 Hz grid: to the round's end, or in Free Play to `until`. */
+export function playFrom(start: SplashState, opts: PlayOptions = {}): Run {
+  if (start.level === 'endless' && opts.until === undefined) throw new Error('A Free Play run needs a tick to finish on');
+  const shake = opts.shaky === undefined ? () => 0 : shakeOf(start.seed, opts.shaky), margin = opts.shaky === undefined ? 0 : SHAKE_TICKS;
+  const base = start.free?.stretch ?? 0;
+  let s = forced(start, base, opts.stretches);
   const sights = new Map<number, Sight>(), strokes: Played[] = [];
   const cues = cuesOf([], opts.switchAt);
   let plan: (Plan & { sight: number; seen: string }) | null = null, lift = -Infinity, busyUntil = -Infinity;
-  for (let w = 0; s.phase === 'play'; w += SAMPLE_TICKS) {
-    s = stepTo(s, w);
+  for (let w = start.tick; s.phase === 'play'; w += SAMPLE_TICKS) {
+    s = forced(stepTo(s, w), base, opts.stretches);
     if (s.phase !== 'play') break;
+    if (opts.until !== undefined && w >= opts.until) {
+      s = splashReduce(s, { type: 'finish' });
+      break;
+    }
     opts.watch?.(s);
     sights.set(w, sightOf(s));
     sights.delete(w - REACTION_TICKS - SAMPLE_TICKS);
@@ -319,11 +343,21 @@ export function playRound(level: SplashLevel, seed: number, helper: boolean, opt
 
 /** Plays stored strokes back through the engine to the round's end. */
 export function replay(level: SplashLevel, seed: number, helper: boolean, strokes: readonly Stroke[], switchAt?: { tick: number; on: boolean }, watch?: (s: SplashState) => void): SplashState {
-  const cues = cuesOf(strokes, switchAt);
-  let s = createSplash(level, seed, helper);
-  for (let w = 0; s.phase === 'play'; w += SAMPLE_TICKS) {
-    s = stepTo(s, w);
+  return replayFrom(createSplash(level, seed, helper), strokes, { switchAt, watch });
+}
+
+/** Plays stored strokes back through the engine from `start`: to the round's end, or in Free Play to `until`. */
+export function replayFrom(start: SplashState, strokes: readonly Stroke[], opts: Pick<PlayOptions, 'switchAt' | 'watch' | 'until' | 'stretches'> = {}): SplashState {
+  if (start.level === 'endless' && opts.until === undefined) throw new Error('A Free Play replay needs a tick to finish on');
+  const cues = cuesOf(strokes, opts.switchAt), watch = opts.watch, base = start.free?.stretch ?? 0;
+  let s = forced(start, base, opts.stretches);
+  for (let w = start.tick; s.phase === 'play'; w += SAMPLE_TICKS) {
+    s = forced(stepTo(s, w), base, opts.stretches);
     if (s.phase !== 'play') break;
+    if (opts.until !== undefined && w >= opts.until) {
+      s = splashReduce(s, { type: 'finish' });
+      break;
+    }
     watch?.(s);
     for (const input of cues.get(w) ?? []) s = splashReduce(s, input);
   }

@@ -3,6 +3,8 @@
  * makes each world different"). The map shows World 1 and Free Play only, because the level list holds World 1 alone
  * (presentation.ts `shownWorlds`).
  *
+ * Free Play's ramp and its proved stretches are stretches.ts's.
+ *
  * World 1 is fruit only. Its pace runs from 1 toss every 2.6 s at level 1 to 1–2 fruit (1.5 on average) every 2.0 s
  * at level 8, with two-fruit tosses from level 3. Each level's recipe fixes how many of its tosses carry two fruit, so
  * every seed of a level has exactly the same objects per toss; the seed chooses which tosses they are.
@@ -49,8 +51,6 @@ export const WORLD_ONE: readonly TossRecipe[] = [
   { tossTicks: 501, pairs: 12 },
   { tossTicks: 480, pairs: 15 },
 ];
-/** Free Play keeps W1-1's pace until its proved stretches arrive (splash p1.12). */
-export const FREE_PLAY_RECIPE: TossRecipe = WORLD_ONE[0];
 /** Seeds each World 1 level serves (the build lead's call: 8 per level). */
 export const SEEDS_PER_LEVEL = 8;
 

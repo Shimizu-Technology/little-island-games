@@ -3,7 +3,8 @@
  * map's level buttons start W1-1 from its level card in one tap, a round's real result is saved as stars and best
  * under the usual level ids with nothing of the round itself saved, the result offers its usual buttons (Play again
  * and the map after W1-8, never a hidden level), Free Play keeps a score and no stars, and the map's Back returns to
- * the shelf. The screen, the store and the play table are the app's own; Fruit Splash's board is a stand-in this file
+ * the shelf. splash p1.12 (issue #480): a real Free Play round with puffer fish, finished, keeps its score on the
+ * family board under the chosen player name, with no level stars, and Back returns to the map showing it (UX-05). The screen, the store and the play table are the app's own; Fruit Splash's board is a stand-in this file
  * finishes with a result from the real engine. The board itself is tests/splash-board.test.tsx.
  */
 import React, { createContext } from 'react';
@@ -18,6 +19,7 @@ import { createSplash, splashResult } from '../src/arcade/games/fruit-splash/spl
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { SPLASH_HELPER } from '../src/arcade/games/fruit-splash/play/words';
 import { fixed, play as playRound, sweepScript } from './fixtures/splash';
+import { playFrom } from '../src/arcade/games/fruit-splash/splash/bot';
 import type { ArcadeGame, ArcadeId } from '../src/arcade/types';
 
 // Fruit Splash switched on, as a local dev setup may: deleted from the off list. Tall Order stays off.
@@ -187,6 +189,39 @@ describe('Fruit Splash, switched on in this test', () => {
     expect(saved().arcade.scores).toEqual([expect.objectContaining({ game: 'fruit-splash', score: result.score })]);
     expect(result.score).toBeGreaterThan(0);
     expect(tester().games['fruit-splash'].stars).toEqual({});
+  });
+
+  it('a real Free Play round with puffer fish, finished, keeps its score under the chosen player name; Back returns to the map, where the family board shows it (UX-05)', async () => {
+    await open();
+    await act(async () => { press('Choose endless'); });
+    const name = root!.root.findAll(n => String(n.type) === 'TextInput' && n.props.accessibilityLabel === 'Free-play player name')[0];
+    await act(async () => { name.props.onChangeText('Player Two'); });
+    // The level card's start button, through "Show me" on a first round.
+    const go = buttonText('Show me & play') ?? buttonText('Let’s play');
+    await act(async () => { go!.props.onPress(); });
+    if (root!.root.findAllByType('button').some(n => n.children.includes('Teach play'))) await act(async () => { press('Teach play'); });
+    await settle();
+    expect(boards()).toHaveLength(1);
+    const board = boards()[0];
+    expect(board.props.level).toBe('endless');
+    // 60 s of Free Play on the real engine, played by the planning bot, which leaves every puffer fish alone, then Finish.
+    const end = playFrom(createSplash('endless', board.props.seed, false), { until: 60 * 240 }).state;
+    const result = splashResult(end)!;
+    expect(end.puffed).toBe(0);
+    expect(end.missed).toBeGreaterThan(0);
+    expect(result).toMatchObject({ cleared: false, outcome: 'stopped', stars: 0 });
+    expect(result.score).toBeGreaterThan(20);
+    await act(async () => { board.props.onEnd?.({ result, helped: result.helped }); board.props.onResult(result, result.helped); });
+    await settle();
+    expect(saved().arcade.scores).toEqual([expect.objectContaining({ game: 'fruit-splash', name: 'Player Two', score: result.score })]);
+    expect(tester().games['fruit-splash'].stars).toEqual({});
+    // Back returns to the map, and the family board there shows the score under the name.
+    await act(async () => { labelled('Map')!.props.onPress(); });
+    await settle();
+    expect(boards()).toHaveLength(0);
+    expect(root!.root.findAllByType('button').some(n => n.children.includes('Choose w1-1'))).toBe(true);
+    const lines = root!.root.findAll(n => String(n.type) === 'Copy').map(textOf);
+    expect(lines).toContain(`Player Two · ${result.score} points`);
   });
 
   it("shows Fruit Splash's own Helper line by the Helper switch on the start card and on the Pause sheet, and the switch reaches the round", async () => {

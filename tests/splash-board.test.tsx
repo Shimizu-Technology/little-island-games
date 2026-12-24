@@ -9,6 +9,10 @@
  * upright the shared header has Pause. Each control stands in the view's own rect, clear of the band, and the status bar
  * is hidden while the board is up and given back when it goes.
  *
+ * splash p1.12 (issue #480): Free Play's −3 where a puffer fish is sliced, and Finish on every screen: on screen, at least
+ * 44 pt, clear of the band, outside the touch surface, a drag that starts on it slicing nothing, and Finish ending the
+ * round with a result that awards no stars.
+ *
  * splash p1.10 (issue #478): a 180° flip that keeps the size ends every touch as if lifted and plays on, while turning
  * the iPad between upright and sideways freezes the round for the tap; on the web, Escape opens Pause.
  */
@@ -20,7 +24,7 @@ import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { lagoonToScreen, splashView } from '../src/arcade/games/fruit-splash/play/view';
 import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
-import { round, tossesOf } from './fixtures/splash';
+import { createSplash, round, tossesOf } from './fixtures/splash';
 import { SplashRun } from '../src/arcade/games/fruit-splash/play/run';
 
 const runtime = vi.hoisted(() => ({
@@ -329,5 +333,76 @@ describe('the stand-in board', () => {
     act(() => { root!.update(<SplashBoard {...props} active={false}/>); });
     expect(keys.get('keydown')?.size ?? 0).toBe(0);
     expect(keys.get('blur')?.size ?? 0).toBe(0);
+  });
+});
+
+describe('Free Play on the stand-in board', () => {
+  const handlersOf = () => root!.root.findAll(n => typeof n.type !== 'string' && typeof n.props.down === 'function')[0].props;
+  const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === 'string' ? c : textOf(c))).join('');
+
+  it('shows −3 where a sliced puffer fish was cut, for 0.8 s, and the score stays at 0', () => {
+    mount('endless');
+    const puffer = tossesOf(createSplash('endless', 5, false), 60 * TICKS_PER_SECOND).find(o => o.kind === 'puffer')!;
+    expect(puffer.launch).toBeGreaterThanOrEqual(20 * TICKS_PER_SECOND);
+    const apex = puffer.launch + Math.round((puffer.vy / puffer.pull) * TICKS_PER_SECOND), at = Math.floor(apex / 4) * 4;
+    // 60 Hz frames are 4 ticks each: on to the frame before the puffer fish's highest point.
+    for (let k = 0; k < at / 4; k++) frame(1 / 60);
+    const view = splashView(W, H), p = objectAt(puffer, at);
+    const a = lagoonToScreen(view, p.x - 0.12, p.y), b = lagoonToScreen(view, p.x + 0.12, p.y);
+    act(() => { const h = handlersOf(); h.down(1, a.x, a.y); h.move(1, b.x, b.y); h.up(1); });
+    frame(1 / 60);
+    const cost = byId('splash-puff')!;
+    expect(textOf(cost)).toBe('−3');
+    // Centred over the cut, above it, touching nothing.
+    expect(cost.props.pointerEvents).toBe('none');
+    expect(cost.props.style.left + cost.props.style.width / 2).toBeCloseTo(lagoonToScreen(view, p.x, p.y).x, 0);
+    expect(inside(cost, byId('splash-touch')!)).toBe(false);
+    expect(byId('splash-score')!.props.accessibilityLabel).toBe('0 points');
+    for (let k = 0; k < 46; k++) frame(1 / 60);
+    expect(byId('splash-puff')).toBeDefined();
+    frame(1 / 60);
+    expect(byId('splash-puff')).toBeUndefined();
+  });
+
+  // A phone held sideways (it always is: lockSideways), the iPad mini both ways, and the web at 390 and 1280 px.
+  const screens = [
+    { name: 'iPhone 15 sideways', width: 852, height: 393, overlayInsets: { top: 0, bottom: 21, left: 59, right: 59 } },
+    { name: 'small phone sideways', width: 667, height: 375 },
+    { name: 'iPad mini upright', width: 744, height: 1133, overlayTop: 72, overlayInsets: { top: 24, bottom: 20, left: 0, right: 0 } },
+    { name: 'iPad mini sideways', width: 1133, height: 744, overlayInsets: { top: 24, bottom: 20, left: 0, right: 0 } },
+    { name: 'web 390 px', width: 390, height: 844, overlayTop: 48 },
+    { name: 'web 1280 px', width: 1280, height: 800 },
+  ];
+  for (const sc of screens) it(`Finish is on screen, at least 44 pt and clear of the band on the ${sc.name}; a drag from it slices nothing, and it ends the round with no stars`, () => {
+    const onResult = vi.fn(), onEnd = vi.fn();
+    const props = { level: 'endless' as const, seed: 5, helper: false, active: true, onResult, onEnd, onPause: vi.fn(), ...sc };
+    act(() => { root = create(<SplashBoard {...props}/>); });
+    const i = sc.overlayInsets ?? { top: 0, bottom: 0, left: 0, right: 0 };
+    const view = splashView(sc.width, sc.height, i, sc.overlayTop ?? 0, 1), f = view.finish, band = view.band;
+    const finish = byId('splash-finish')!;
+    expect(finish.props.style).toEqual(expect.objectContaining({ left: f.x, top: f.y, width: f.width, height: f.height }));
+    expect(f.x).toBeGreaterThanOrEqual(i.left);
+    expect(f.y).toBeGreaterThanOrEqual(i.top);
+    expect(f.x + f.width).toBeLessThanOrEqual(sc.width - i.right);
+    expect(f.y + f.height).toBeLessThanOrEqual(sc.height - i.bottom);
+    expect(Math.min(f.width, f.height)).toBeGreaterThanOrEqual(44);
+    const apart = f.x + f.width <= band.x || band.x + band.width <= f.x || f.y + f.height <= band.y || band.y + band.height <= f.y;
+    expect(apart).toBe(true);
+    expect(inside(finish, byId('splash-touch')!)).toBe(false);
+    // A drag that starts on Finish never touches down on the surface: its moves across a fruit slice nothing.
+    const first = tossesOf(createSplash('endless', 5, false))[0];
+    const apex = first.launch + Math.round((first.vy / first.pull) * TICKS_PER_SECOND);
+    for (let k = 0; k < Math.floor(apex / 4); k++) frame(1 / 60);
+    const p = objectAt(first, Math.floor(apex / 4) * 4), a = lagoonToScreen(view, p.x - 0.3, p.y), b = lagoonToScreen(view, p.x + 0.3, p.y);
+    act(() => { const h = handlersOf(); h.move(7, f.x + f.width / 2, f.y + f.height / 2); h.move(7, a.x, a.y); h.move(7, b.x, b.y); h.up(7); });
+    frame(1 / 60);
+    expect(byId('splash-score')!.props.accessibilityLabel).toBe('0 points');
+    // Finish ends the round: the result is fixed, then reported, with no stars.
+    act(() => { root!.root.findAll(n => String(n.type) === 'Button' && n.props.label === 'Finish')[0].props.onPress(); });
+    frame(1 / 60);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onResult).toHaveBeenCalledTimes(1);
+    expect(onResult.mock.calls[0][0]).toMatchObject({ cleared: false, outcome: 'stopped', stars: 0, score: 0 });
+    expect(byId('splash-finish')).toBeUndefined();
   });
 });
