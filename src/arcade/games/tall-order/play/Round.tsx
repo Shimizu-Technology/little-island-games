@@ -12,7 +12,8 @@ import { OrderBoard, type OrderBoardProps } from './Board';
 /** The app's haptics setting: it follows the sound and effects switches together, as Home's does (HD-04). */
 export const orderHaptics = (settings: Pick<Settings, 'sound' | 'effects'>) => settings.sound && settings.effects !== false;
 /** The feel helper loads the first time a round vibrates; a helper that can't load vibrates nothing, as feel() itself allows. */
-export const orderFeel = (kind: Feel) => { void import('../../../../components/feel').then(m => m.feel(kind)).catch(() => {}); };
+let helper: Promise<typeof import('../../../../components/feel')> | null = null;
+export const orderFeel = (kind: Feel) => { void (helper ??= import('../../../../components/feel')).then(m => m.feel(kind)).catch(() => {}); };
 
 export function OrderRound(p: Omit<OrderBoardProps, 'onFeel'>) {
   const settings = useStore().save.settings;
