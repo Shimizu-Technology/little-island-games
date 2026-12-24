@@ -1,7 +1,7 @@
 import { BufferGeometry, Euler, Group, InstancedMesh, Matrix4, Mesh, Quaternion, RingGeometry, Vector3 } from 'three';
 import { ball, box, merge, paint, type SceneMaterials } from '../../../kit3d/paint';
 import type { FlightFruitKind, FlightRiderPlacement, FlightSlot } from './frame';
-import type { FlightRiderRig } from './glider';
+import type { FlightRiderRig } from './ride';
 import { WORLD_H } from './view';
 
 /** A tree hit (#192: leaf burst, wobble and soft bump at the trunk). */

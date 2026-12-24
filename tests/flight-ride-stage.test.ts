@@ -21,7 +21,7 @@ describe('the stage the lesson asks for', () => {
     const raisedOf = (s: InstanceType<typeof FlightStage>) => (s.world as unknown as { raised: unknown }).raised;
     try {
       for (const [name, stage] of [['flying', flying], ['canopy', canopy]] as const) {
-        expect(stage.world.ride, name).not.toBeNull();
+        expect(stage.world.rider, name).not.toBeNull();
         expect(raisedOf(stage), name).not.toBeNull();
       }
       expect(canopy.world.rings.root.name).toBe('flight-rings');

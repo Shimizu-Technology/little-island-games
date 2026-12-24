@@ -1,17 +1,42 @@
 /**
- * The four glider designs (spec: Gliders; p2.09, issue #193). Stars unlock them at today's counts
- * (0, 12, 30 and 60), and each saved outfit opens as one glider, in order: Island friend, Sun hat,
- * Ocean explorer, Starlight. A glider is unlocked and chosen exactly as its outfit is: the save keeps
- * the outfit's id, with no new field and no changed one. The Islander's own look never changes.
+ * The four saddle designs (spec: Saddles; p2.09, issue #193): woven saddles for Tavi (amendment 2, three/ride.ts)
+ * under their saddle names (Pandanus Weave, Sunrise Weave, Reef Weave, Night Sky Weave). Stars unlock them at
+ * today's counts (0, 12, 30 and 60), and each saved outfit opens as one saddle, in order: Island friend, Sun hat,
+ * Ocean explorer, Starlight. A saddle is unlocked and chosen exactly as its outfit is: the save keeps the outfit's
+ * id, with no new field and no changed one. The Islander's own look never changes.
  *
- * Colours only, so the 3D glider (glider.ts) and the flat pictures (play/pictures.tsx) draw the same
- * glider. With Fruit Bat's ride (amendment 2, three/ride.ts) each design is a woven saddle for Tavi in the
- * same colours, under its saddle name (Pandanus Weave, Sunrise Weave, Reef Weave, Night Sky Weave), chosen
- * the same way from the same outfit. Type imports only: the pictures load this file, so it holds no 3D library, rules or saves
+ * Colours only, so the 3D saddle (ride.ts) and the flat pictures (play/pictures.tsx) draw the same one. Types and
+ * constants only: the pictures load this file, so it holds no 3D library, rules or saves
  * (tests/arcade-art-imports.test.ts).
  */
 import type { OutfitId } from '../../../progress';
-import type { GliderDesign } from './glider';
+
+export type GliderDesignId = OutfitId;
+
+/**
+ * A saddle's design: its colours, so the saddle can be swapped without touching the Islander rig or the pose.
+ * `name`, `underside` and `midrib` were the glider's own (p2.09) and nothing draws them now; they stay in the data
+ * because the closet and the pictures pass the whole design as a prop, and their drawings are pinned byte for byte
+ * (tests/arcade-closet-words.test.tsx).
+ */
+export type GliderDesign = {
+  readonly id: GliderDesignId;
+  readonly name: string;
+  /** Its name as a woven saddle for Tavi (amendment 2), shown in the closet's "Saddles". */
+  readonly saddle: string;
+  /** Two leaf greens woven in a check, and the glider's underside. */
+  readonly weaveLight: string;
+  readonly weaveDeep: string;
+  readonly underside: string;
+  /** The woven band: two alternating colours. */
+  readonly bandA: string;
+  readonly bandB: string;
+  /** Straw binding along both edges, the glider's midrib, the struts and the bar. */
+  readonly edge: string;
+  readonly midrib: string;
+  readonly strut: string;
+  readonly bar: string;
+};
 
 /** The woven pandanus leaf every Islander starts with (p2.03). */
 const PANDANUS: GliderDesign = {
@@ -75,7 +100,10 @@ export const FLIGHT_GLIDERS: Readonly<Record<OutfitId, GliderDesign>> = {
   },
 };
 
-/** The glider the Islander flies for a saved outfit: the same choice, in the same order. */
+/** The default saddle (p2.03): the one Island friend opens. */
+export const DEFAULT_GLIDER_DESIGN: GliderDesign = PANDANUS;
+
+/** The saddle Tavi wears for a saved outfit: the same choice, in the same order. */
 export function flightGlider(outfit: OutfitId): GliderDesign {
   return FLIGHT_GLIDERS[outfit] ?? PANDANUS;
 }

@@ -16,7 +16,6 @@ import type { WorldId } from '../../../types';
 import type { FlightView as RulesView } from '../flight/engine';
 import type { FlightCheerReason } from '../three/companion';
 import { createFlightEffectsSlot, type FlightCollectEvent, type FlightHitEvent, type FlightSoftTouchEvent } from '../three/effects';
-import { createEmptyCompanionSlot } from '../three/companion';
 import { FlightWorld, type FlightWorldOptions } from '../three/FlightWorld';
 import type { FlightFruitData, FlightSceneFrame, FlightTailwindData, FlightTreeData, FlightWindData } from '../three/frame';
 import type { FlightRingsExtra } from '../three/rings';
@@ -71,8 +70,8 @@ export class FlightStage {
   constructor({ world, look, atmosphere, scenery, ...slots }: FlightStageOptions) {
     this.scenery = scenery && scenery.length > 1 ? scenery : [];
     const first = this.scenery.length ? this.scenery[0] : world;
-    // The Islander rides Tavi (amendment 2, #461), so no second bat flies alongside, through the raised forest (#462).
-    this.world = new FlightWorld(first, look, { atmosphere, effects: createFlightEffectsSlot, ride: true, raised: true, companion: createEmptyCompanionSlot, ...slots });
+    // The Islander rides Tavi (amendment 2, #461) through the raised forest (#462): FlightWorld always draws both.
+    this.world = new FlightWorld(first, look, { atmosphere, effects: createFlightEffectsSlot, ...slots });
     this.frame = {
       islander: { x: 0, y: 0.5, secondsSinceLift: 0, hovering: true, visible: true, protected: false },
       trees: [],

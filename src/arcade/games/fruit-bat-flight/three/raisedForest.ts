@@ -1,8 +1,7 @@
 /**
  * The raised forest (spec amendment 2, "The look"; issue #462): Sunset Forest and Endless drawn at Lagoon
  * Run's level, in our own style, and Worlds 2 to 6 the same way, each from its own palette in worldLooks.ts
- * (#465): one engine, each world's data. It is a layer of the forest (FlightWorld) and is built only when the
- * flight asks for it (`FlightWorldOptions.raised`, from the `RIDE_LOOK` switch): with it off the scene is today's.
+ * (#465): one engine, each world's data. It is a layer of the forest (FlightWorld), built in every flight.
  *
  * - Light: a warm key light, a rim light from behind and a fill, per Home sky, from the world's own palette.
  * - Depth: haze veils between the distance layers, and light shafts through the canopy.
@@ -106,20 +105,6 @@ export const SOFT_PARTS_MAX = 8;
 const OVAL_R = (ISLANDER_OVAL_W * WORLD_H) / 2;
 
 /**
- * The stand-in's soft parts (for a flight without the ride: today's glider), at a level nose, relative to the oval centre (world units, x forward, y up),
- * from the ride prototype's measurements (fruit-bat-ride-proto NOTES.md): the two heads about 0.25 u outside
- * the oval (the oval's semi-axes are 0.3 u), forward and above, and the wing tips, which reach at most 1.25 u
- * from the oval centre (the drawing's extent there: 0.70 back, 1.23 front, 0.83 below and 1.19 above).
- */
-export const STAND_IN_SOFT_PARTS: readonly SoftPart[] = [
-  { x: 0.05, y: 0.55, r: 0.16 }, // the Islander's head, on top
-  { x: 0.55, y: 0.05, r: 0.16 }, // Tavi's head, forward
-  { x: -0.25, y: 1.12, r: 0.1 }, // wing tip, top of the upstroke
-  { x: -0.4, y: -0.7, r: 0.1 }, // wing tip, foot of the downstroke
-  { x: 1.08, y: 0.33, r: 0.1 }, // wing tip, forward sweep
-];
-
-/**
  * Where the rider's soft parts (heads and wing tips) and its hit oval are this frame, in world units: the
  * leaf flick's one seam with the ride.
  *
@@ -127,26 +112,18 @@ export const STAND_IN_SOFT_PARTS: readonly SoftPart[] = [
  * as drawn this frame (wingbeat, nose angle, hover bob and hit wobble included). It takes either shape:
  * - a few discs (`SoftPart`: centre and radius), at most `SOFT_PARTS_MAX` (the ride's are 6); or
  * - one box round the heads and wings (`SoftBox`: left, right, bottom, top).
- * Either is taken as given. Without the ride, the stand-in poses `STAND_IN_SOFT_PARTS` about the drawn oval
- * centre by the nose angle. The oval is always the rider's own drawn centre.
+ * Either is taken as given. The oval is always the rider's own drawn centre.
  */
-export function riderSoftReach(rider: FlightRiderPlacement, out: SoftReach, posed?: readonly SoftPart[] | SoftBox | null): SoftReach {
+export function riderSoftReach(rider: FlightRiderPlacement, out: SoftReach, posed: readonly SoftPart[] | SoftBox): SoftReach {
   out.count = 0;
   out.oval.x = rider.worldX;
   out.oval.y = rider.worldY;
   out.oval.r = OVAL_R;
-  if (posed && 'left' in posed) {
+  if ('left' in posed) {
     setShape(out, (posed.left + posed.right) / 2, (posed.bottom + posed.top) / 2, 0, Math.abs(posed.right - posed.left) / 2, Math.abs(posed.top - posed.bottom) / 2);
     return out;
   }
-  if (posed) {
-    for (let i = 0; i < posed.length && i < SOFT_PARTS_MAX; i++) setShape(out, posed[i].x, posed[i].y, posed[i].r, 0, 0);
-    return out;
-  }
-  const a = (rider.noseDeg * Math.PI) / 180,
-    c = Math.cos(a),
-    sn = Math.sin(a);
-  for (const p of STAND_IN_SOFT_PARTS) setShape(out, rider.worldX + p.x * c - p.y * sn, rider.worldY + p.x * sn + p.y * c, p.r, 0, 0);
+  for (let i = 0; i < posed.length && i < SOFT_PARTS_MAX; i++) setShape(out, posed[i].x, posed[i].y, posed[i].r, 0, 0);
   return out;
 }
 
@@ -188,10 +165,9 @@ export const OVAL_RESTART_AFTER = FLICK_SECONDS / 3;
 /** The keys of the world's own raised shapes (FlightWorld builds them, one a step, with the world's scenery). */
 export const RAISED_WORLD_PARTS = ['raisedCanopyA', 'raisedCanopyB', 'raisedFern', 'raisedBush', 'raisedFringeLow', 'raisedFringeHigh', 'raisedSkirtR', 'raisedSkirtL'] as const;
 
-/** Builders for a world's raised shapes, one a step; a world without a raised look gets empty shapes. */
+/** Builders for a world's raised shapes, one a step. */
 export function raisedWorldSteps(L: FlightWorldLook, put: (key: string, g: BufferGeometry) => void): (() => void)[] {
   const R = L.raised;
-  if (!R) return [() => RAISED_WORLD_PARTS.forEach(k => put(k, emptyGeometry()))];
   return [
     () => put('raisedCanopyA', canopyClumpGeometry(R, 3)),
     () => put('raisedCanopyB', canopyClumpGeometry(R, 20)),
@@ -207,12 +183,11 @@ export function raisedWorldSteps(L: FlightWorldLook, put: (key: string, g: Buffe
 /** The haze, tinted by the Home sky (one step with the world's sky shapes). */
 export function raisedSkySteps(L: ResolvedFlightLook, put: (key: string, g: BufferGeometry) => void): (() => void)[] {
   const R = L.raised;
-  return [() => put('raisedHaze', R ? hazeVeilsGeometry(R.skies[L.atmosphere.timeOfDay] ?? R.skies.day) : emptyGeometry())];
+  return [() => put('raisedHaze', hazeVeilsGeometry(R.skies[L.atmosphere.timeOfDay] ?? R.skies.day))];
 }
 
 /** A fuller trunk: the world's own trunk with the raised vine and moss (all inside the counted width). */
-export function raisedTrunkSteps(L: FlightWorldLook): ((base: BufferGeometry, variant: number) => BufferGeometry) | null {
-  if (!L.raised) return null;
+export function raisedTrunkSteps(L: FlightWorldLook): (base: BufferGeometry, variant: number) => BufferGeometry {
   return (base, variant) => {
     const vine = trunkVineGeometry(L, variant);
     const out = merge([base, vine]);
@@ -222,8 +197,8 @@ export function raisedTrunkSteps(L: FlightWorldLook): ((base: BufferGeometry, va
   };
 }
 
-/** The raised sky look for the world's current Home sky, or null when the world has none. */
-export const raisedSky = (L: ResolvedFlightLook): RaisedSkyLook | null => (L.raised ? (L.raised.skies[L.atmosphere.timeOfDay] ?? L.raised.skies.day) : null);
+/** The raised sky look for the world's current Home sky. */
+export const raisedSky = (L: ResolvedFlightLook): RaisedSkyLook => L.raised.skies[L.atmosphere.timeOfDay] ?? L.raised.skies.day;
 
 const emptyGeometry = () => new BufferGeometry();
 
@@ -297,19 +272,17 @@ export type RaisedFrameInput = {
   readonly camX: number;
   readonly bounds: VisibleFlightXBounds;
   readonly rider: FlightRiderPlacement;
-  /** The ride's own soft parts this frame (#468), posed and in world units; absent (no ride), the stand-in's. */
-  readonly softParts?: readonly SoftPart[] | SoftBox | null;
+  /** The ride's own soft parts this frame (#468), posed and in world units. */
+  readonly softParts: readonly SoftPart[] | SoftBox;
 };
 
 /**
  * The raised layer. FlightWorld owns it: it hands it the world's raised shapes (`applyWorld`, `applySky`),
- * its lights (`applyLights`) and each frame (`update`). A world without a raised look hides it all.
+ * its lights (`applyLights`) and each frame (`update`).
  */
 export class RaisedForest {
   readonly root = new Group();
   readonly rim: DirectionalLight;
-  /** Whether the current world has a raised look. */
-  active = false;
 
   private readonly veils: Mesh;
   private readonly shafts: InstancedMesh;
@@ -399,7 +372,6 @@ export class RaisedForest {
     this.puffs = instanced('raised.puffs', this.keep(puffRingGeometry()), this.puffMat, RAISED_POOL.puffs, 9);
     this.all = [this.shafts, ...this.canopy, this.bushes, this.ferns, this.fringeLow, this.fringeHigh, this.skirtR, this.skirtL, this.glows, this.twinkles, this.sparks, this.puffs];
     this.root.add(this.veils, ...this.all);
-    this.root.visible = false;
   }
 
   private keep<G extends BufferGeometry>(g: G): G {
@@ -408,7 +380,7 @@ export class RaisedForest {
   }
 
   /** The world's raised shapes (built by `raisedWorldSteps`): the world owns and frees them. */
-  applyWorld(parts: ReadonlyMap<string, BufferGeometry>, look: FlightWorldLook): void {
+  applyWorld(parts: ReadonlyMap<string, BufferGeometry>): void {
     const get = (k: string) => parts.get(k)!;
     this.canopy[0].geometry = get('raisedCanopyA');
     this.canopy[1].geometry = get('raisedCanopyB');
@@ -418,8 +390,6 @@ export class RaisedForest {
     this.fringeHigh.geometry = get('raisedFringeHigh');
     this.skirtR.geometry = get('raisedSkirtR');
     this.skirtL.geometry = get('raisedSkirtL');
-    this.active = !!look.raised;
-    this.root.visible = this.active;
   }
 
   /** The haze for the Home sky (built by `raisedSkySteps`): the world owns and frees it. */
@@ -427,12 +397,8 @@ export class RaisedForest {
     this.veils.geometry = parts.get('raisedHaze')!;
   }
 
-  /** The key, fill and rim for the sky, or the rim off when the world has no raised look. */
-  applyLights(sky: RaisedSkyLook | null): void {
-    if (!sky) {
-      this.rim.intensity = 0;
-      return;
-    }
+  /** The key, fill and rim for the sky. */
+  applyLights(sky: RaisedSkyLook): void {
     this.rim.color.set(sky.rim);
     this.rim.intensity = sky.rimIntensity;
     this.shaftMat.color.set(sky.shaft);
@@ -443,20 +409,18 @@ export class RaisedForest {
 
   update({ frame, view, camX, bounds, rider, softParts }: RaisedFrameInput): void {
     for (const m of this.all) m.count = 0;
-    if (this.active) {
-      const clock = frame.clock;
-      const reduced = frame.reducedMotion;
-      // A new flight on the same scene starts its clock again: nothing carries over.
-      if (clock < this.lastClock) this.forget();
-      this.lastClock = clock;
-      this.veils.position.set(camX, 0, 0);
-      this.placeShafts(view, camX, clock, reduced);
-      this.placeCanopy(view, camX, clock, reduced);
-      this.placeUndergrowth(view, camX, clock, reduced);
-      this.placeFringes(frame, bounds, rider, softParts ?? null, clock, reduced);
-      this.placeGlows(frame, bounds, clock, reduced);
-      this.placeBursts(frame.effects, clock, reduced, rider);
-    }
+    const clock = frame.clock;
+    const reduced = frame.reducedMotion;
+    // A new flight on the same scene starts its clock again: nothing carries over.
+    if (clock < this.lastClock) this.forget();
+    this.lastClock = clock;
+    this.veils.position.set(camX, 0, 0);
+    this.placeShafts(view, camX, clock, reduced);
+    this.placeCanopy(view, camX, clock, reduced);
+    this.placeUndergrowth(view, camX, clock, reduced);
+    this.placeFringes(frame, bounds, rider, softParts, clock, reduced);
+    this.placeGlows(frame, bounds, clock, reduced);
+    this.placeBursts(frame.effects, clock, reduced, rider);
     for (const m of this.all) {
       m.visible = m.count > 0;
       if (m.count > 0) m.instanceMatrix.needsUpdate = true;
@@ -562,7 +526,7 @@ export class RaisedForest {
    * entering that box has its own latch: it starts a flick, or restarts one older than `OVAL_RESTART_AFTER`,
    * however recently a soft part flicked the edge, so a body passing through the leaves always gets a reaction.
    */
-  private placeFringes(frame: FlightSceneFrame, bounds: VisibleFlightXBounds, rider: FlightRiderPlacement, softParts: readonly SoftPart[] | SoftBox | null, clock: number, reduced: boolean): void {
+  private placeFringes(frame: FlightSceneFrame, bounds: VisibleFlightXBounds, rider: FlightRiderPlacement, softParts: readonly SoftPart[] | SoftBox, clock: number, reduced: boolean): void {
     const reach = riderSoftReach(rider, this.reach, softParts);
     const near = FLICK_REACH_H * WORLD_H;
     for (let i = 0; i < frame.trees.length; i++) {

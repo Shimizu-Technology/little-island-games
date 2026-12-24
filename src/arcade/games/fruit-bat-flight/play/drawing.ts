@@ -5,7 +5,7 @@
  * Tavi wears no hat, whatever the saved outfit: nothing here reads one.
  * Shapes only: the pictures load this file (tests/arcade-art-imports.test.ts).
  */
-import type { GliderDesign } from '../three/glider';
+import type { GliderDesign } from '../three/gliders';
 import { TAVI_COLOURS as T } from '../three/taviLook';
 
 /** One filled or stroked path. */

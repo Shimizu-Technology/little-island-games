@@ -11,7 +11,7 @@ import { equation } from '../../scrolling/content';
 import { TICKS_PER_SECOND } from '../flight/tuning';
 import type { OutfitId } from '../../../progress';
 import { flightGlider } from '../three/gliders';
-import { createRaisedRingsSlot, type FlightRingsExtra } from '../three/rings';
+import { createRingsSlot, type FlightRingsExtra } from '../three/rings';
 import { projectFlightPoint } from '../three/view';
 import { CanopyLessonRound, FlightLessonRound, canopyLesson, flightLesson } from './lesson';
 import { LESSON_SUM, TAP_GROW, TAP_SIZE, lessonSumBox, lessonSumLayout, lessonSums, type LessonSumLayout } from './lessonSum';
@@ -48,7 +48,7 @@ function show(learning: boolean, look: ReturnType<typeof useActiveIslanderLook>,
   const round = learning ? new CanopyLessonRound(canopyLesson()) : new FlightLessonRound(flightLesson());
   const stage = new FlightStage({
     // The rings are Number Canopy's board's own (play/canopyStage.ts).
-    world: 'w1', look, ...(learning ? { rings: createRaisedRingsSlot } : {}), gliderDesign: flightGlider(outfit),
+    world: 'w1', look, ...(learning ? { rings: createRingsSlot } : {}), gliderDesign: flightGlider(outfit),
   });
   if (framing) stage.setClearTop(framing.clearTop);
   return { round, stage, rest: 0, covered: false, learning, reduced, framing, outfit };

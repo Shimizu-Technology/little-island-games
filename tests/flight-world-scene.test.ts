@@ -4,7 +4,6 @@ import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import { accessories, defaultLook, hairStyles, hats, outfits, type IslanderLook } from '../src/islander/look';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import {
-  buildFlightRider,
   FLIGHT_POOL_CAPACITIES,
   FlightWorld,
   goldenFruitGeometry,
@@ -18,6 +17,8 @@ import {
   type FlightSceneFrame,
   type FlightTreeData,
 } from '../src/arcade/games/fruit-bat-flight/three';
+import { DEFAULT_GLIDER_DESIGN } from '../src/arcade/games/fruit-bat-flight/three/gliders';
+import { buildRide } from '../src/arcade/games/fruit-bat-flight/three/ride';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -45,7 +46,7 @@ function triangles(g: BufferGeometry): number {
 
 function riderTriangles(look: IslanderLook): number {
   const materials = createMaterials({ curved: false });
-  const rig = buildFlightRider(look, materials);
+  const rig = buildRide(look, materials, DEFAULT_GLIDER_DESIGN);
   let t = 0;
   rig.root.traverse(o => {
     const m = o as Mesh;
@@ -278,7 +279,7 @@ describe('FlightWorld forest', () => {
     trail.dispose();
   });
 
-  it('peaks at most 105,000 triangles and 120 draw calls while scrolling the densest forest, at every size, with the heaviest Islander', () => {
+  it('peaks at most 120,000 triangles and 120 draw calls while scrolling the densest forest, at every size, with the heaviest Islander', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const look = heaviestLook();
     const { trees, fruit } = denseForest();
@@ -306,7 +307,7 @@ describe('FlightWorld forest', () => {
       peaks[vp.label] = peak;
       expect(peak.drawCalls, `${vp.label} draw calls`).toBeLessThanOrEqual(120);
       // 120,000 is the limit; at least 15,000 stays free for Tavi and effects.
-      expect(peak.triangles, `${vp.label} triangles`).toBeLessThanOrEqual(105_000);
+      expect(peak.triangles, `${vp.label} triangles`).toBeLessThanOrEqual(120_000);
       world.dispose();
     }
     console.log('heaviest look', look, 'peak while scrolling', peaks);

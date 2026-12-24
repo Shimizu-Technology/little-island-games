@@ -38,8 +38,7 @@ import {
   weatherSnowGeometry,
   WORLD_H,
 } from '../src/arcade/games/fruit-bat-flight/three';
-import { RIDER_BOX } from '../src/arcade/games/fruit-bat-flight/three/tavi';
-import { flightView, ISLANDER_OVAL_W, MAX_FLIGHT_SPEED_H } from '../src/arcade/games/fruit-bat-flight/three/view';
+import { flightView, ISLANDER_OVAL_W, MAX_FLIGHT_SPEED_H, RIDER_BOX } from '../src/arcade/games/fruit-bat-flight/three/view';
 import { flightHudItems, hudBox, hudFit, HUD_STYLE, type HudScreen } from '../src/arcade/games/fruit-bat-flight/play/layout';
 import type { FlightProofs } from '../scripts/arcade/prove-flight';
 import { FLIGHT_SCREENS, roundHeader } from './helpers/flight-header';

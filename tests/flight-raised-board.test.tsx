@@ -68,7 +68,7 @@ const { FlightBoard3D } = await import('../src/arcade/games/fruit-bat-flight/pla
 const { CanopyBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
 const { flightLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/levels');
 const { canopyLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/canopy');
-const { createRaisedRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
+const { createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
 
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
@@ -114,7 +114,7 @@ describe('what the boards ask the stage for', () => {
 
   it('Number Canopy\'s board asks for Sunset Forest and the raised rings', async () => {
     const stage = await mount(<CanopyBoard3D level={canopyLevel('learn-1')!} seed={1} helper={false} active onResult={() => {}} onTone={() => {}} width={390} height={844} />);
-    expect(stage).toMatchObject({ world: 'w1', rings: createRaisedRingsSlot });
+    expect(stage).toMatchObject({ world: 'w1', rings: createRingsSlot });
     expect(stage.asked).toEqual(['atmosphere', 'gliderDesign', 'look', 'rings', 'world']);
   });
 });

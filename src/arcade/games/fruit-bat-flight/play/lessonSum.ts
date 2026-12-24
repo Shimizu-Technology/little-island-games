@@ -17,8 +17,7 @@
  */
 import { equation } from '../../scrolling/content';
 import { DRIFT, GAP, RING_RADIUS, RING_Y } from '../flight/canopy';
-import { RIDER_BOX } from '../three/tavi';
-import { WORLD_H, flightView, projectFlightPoint } from '../three/view';
+import { RIDER_BOX, WORLD_H, flightView, projectFlightPoint } from '../three/view';
 import { KEEP, textWidth, type Box } from './layout';
 import { CanopyLessonRound, canopyLesson } from './lesson';
 

@@ -5,11 +5,11 @@
  */
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { IslanderLook } from '../../../../islander/look';
-import type { GliderDesign } from '../three/glider';
-import { createRaisedRingsSlot } from '../three/rings';
+import type { GliderDesign } from '../three/gliders';
+import { createRingsSlot } from '../three/rings';
 import { FlightStage } from './scene';
 
 export function createCanopyStage(look: IslanderLook, atmosphere: Atmosphere | undefined, gliderDesign: GliderDesign): FlightStage {
   // In the raised light the rings' faces take a little light of their own, so the numbers read clearly.
-  return new FlightStage({ world: 'w1', look, atmosphere, rings: createRaisedRingsSlot, gliderDesign });
+  return new FlightStage({ world: 'w1', look, atmosphere, rings: createRingsSlot, gliderDesign });
 }

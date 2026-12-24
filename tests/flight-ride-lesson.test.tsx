@@ -8,7 +8,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlightView } from '../src/arcade/games/fruit-bat-flight/flight/engine';
-import type { GliderDesign } from '../src/arcade/games/fruit-bat-flight/three/glider';
+import type { GliderDesign } from '../src/arcade/games/fruit-bat-flight/three/gliders';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 
 const rt = vi.hoisted(() => ({
@@ -44,7 +44,7 @@ const { FlightShowMe } = await import('../src/arcade/games/fruit-bat-flight/play
 const { FlightLessonRound, flightLesson } = await import('../src/arcade/games/fruit-bat-flight/play/lesson');
 const { FLIGHT_GLIDERS } = await import('../src/arcade/games/fruit-bat-flight/three/gliders');
 const W = await import('../src/arcade/games/fruit-bat-flight/play/lessonWords');
-const { createRaisedRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
+const { createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
 
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
@@ -112,9 +112,9 @@ describe('the ride lesson', () => {
   it('shows Number Canopy\'s ride waiting by the rings, with its own words', async () => {
     await act(async () => { tree = create(<FlightShowMe learning outfit="explorer"/>); });
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
-    expect(rt.stages[0].options).toEqual({ world: 'w1', look: 'look', gliderDesign: FLIGHT_GLIDERS.explorer, rings: createRaisedRingsSlot });
+    expect(rt.stages[0].options).toEqual({ world: 'w1', look: 'look', gliderDesign: FLIGHT_GLIDERS.explorer, rings: createRingsSlot });
     // The raised rings, as Number Canopy's board draws them in the raised forest (#465).
-    expect(rt.stages[0].options.rings).toBe(createRaisedRingsSlot);
+    expect(rt.stages[0].options.rings).toBe(createRingsSlot);
     expect(label()).toBe(W.RIDE_CANOPY_LESSON_LABEL);
   });
 
@@ -124,7 +124,7 @@ describe('the ride lesson', () => {
     lastGL().onFrame({} as never, 330, 248, 1 / 60);
     expect(lastGL().active).toBe(false);
     expect(rt.stages).toHaveLength(1);
-    expect(rt.stages[0].options).toEqual({ world: 'w1', look: 'look', gliderDesign: FLIGHT_GLIDERS.sunhat, rings: createRaisedRingsSlot });
+    expect(rt.stages[0].options).toEqual({ world: 'w1', look: 'look', gliderDesign: FLIGHT_GLIDERS.sunhat, rings: createRingsSlot });
     // The still is a hover in front of the rings (the canopy stage draws the wait as a hover: play/canopyRun.ts).
     const views = rt.stages[0].views, still = views[views.length - 1];
     expect(still.phase).toBe('hover');

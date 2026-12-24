@@ -28,7 +28,7 @@ import { endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
 import { buildRide } from '../src/arcade/games/fruit-bat-flight/three/ride';
-import { createRaisedRingsSlot, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
+import { createRingsSlot, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import { wantsTap } from './helpers/flight';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -114,7 +114,7 @@ const STAGES: readonly { name: string; build: (who: Who) => FlightStage; fly: 'l
   {
     name: 'canopy lesson',
     fly: 'canopy',
-    build: (who: Who) => new FlightStage({ world: 'w1', look: who.look, rings: createRaisedRingsSlot, gliderDesign: flightGlider(who.outfit) }),
+    build: (who: Who) => new FlightStage({ world: 'w1', look: who.look, rings: createRingsSlot, gliderDesign: flightGlider(who.outfit) }),
   },
 ];
 

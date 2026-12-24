@@ -1,12 +1,11 @@
 /**
  * The child's Islander rides Tavi (spec amendment 2: "The Islander rides Tavi", Tavi, Saddles; issue #461).
- * It replaces the hanging glider rider (glider.ts) when Fruit Bat's `RIDE_LOOK` switch is on; with it off
- * nothing here is built.
+ * Every flight draws it (p1.13b retired the hanging glider rider).
  *
  * Tavi carries the child's own saved Islander on a woven saddle between his shoulders. He keeps his own face
- * and colours (taviLook.ts); the saddle takes the chosen glider design's colours. The rig has the shape of
- * `FlightRiderRig`, so the world and the effects slot treat it as they treat the glider: `root` sits on the
- * centre of the touch oval and the hit wobble turns `root` and `gliderMount`.
+ * and colours (taviLook.ts); the saddle takes the chosen design's colours (gliders.ts). The rig has the shape of
+ * `FlightRiderRig`, which the world and the effects slot read: `root` sits on the centre of the touch oval and
+ * the hit wobble turns `root` and `gliderMount`.
  *
  * Fit to the unchanged hit oval (0.06 H, a circle of 0.3 world units): the solid bodies (Tavi's torso, and
  * the Islander's body and hips) sit inside it. Both heads, the wings, the legs, the ears, the saddle and its
@@ -21,14 +20,49 @@ import type { IslanderLook } from '../../../../islander/look';
 import { buildIslander, type IslanderMaterials, type IslanderRig } from '../../../kit3d/islander';
 import { ball, box, cone, cyl, merge, outlined, paint, rbox } from '../../../kit3d/paint';
 import type { FlightSceneFrame, FlightTreeData } from './frame';
-import type { FlightRiderPoseInput, FlightRiderRig, GliderDesign } from './glider';
+import type { GliderDesign } from './gliders';
 import { rod, tube } from './pieces';
 import { TAVI_COLOURS as C } from './taviLook';
 import { WORLD_H } from './view';
 
 type P3 = [number, number, number];
 
-/** The rider's scale (the glider's Islander is 0.92), and how much bigger their head is drawn so the face reads. */
+/** What the world and the effects slot read of the rider (the ride's rig has this shape and more). */
+export type FlightRiderRig = {
+  /** Placed at the centre of the touch oval (never rotated). */
+  readonly root: Group;
+  /** Turns the whole ride by part of the nose angle about the oval centre. */
+  readonly bodyPivot: Group;
+  /** Tavi's presentation turn. */
+  readonly gliderPivot: Group;
+  /** The child's own kit3d Islander rig (face: true). */
+  readonly islander: IslanderRig;
+  /** The roll group the hit wobble turns. */
+  readonly gliderMount: Group;
+  gliderDesign: GliderDesign;
+  /** Swap the saddle (frees the previous saddle geometry, leaves the Islander untouched). */
+  setGliderDesign(design: GliderDesign): void;
+  /** Free the Islander rig and the current saddle geometry (never the shared scene materials). */
+  dispose(): void;
+};
+
+/** What the world hands the rider's pose each frame. */
+export type FlightRiderPoseInput = {
+  worldX: number;
+  worldY: number;
+  secondsSinceLift: number;
+  hovering: boolean;
+  fromAngleDeg?: number;
+  /** Nose angle already eased by the world (degrees); when absent it comes from the lift curve. */
+  noseDeg?: number;
+  /** Weight of the hover bob and hover pose, 0..1, eased by the world; defaults to 1 hovering, 0 flying. */
+  hoverBlend?: number;
+  clock: number;
+  reducedMotion: boolean;
+  visible?: boolean;
+};
+
+/** The rider's scale (the glider's Islander was 0.92), and how much bigger their head is drawn so the face reads. */
 export const RIDE_ISLANDER_SCALE = 0.54;
 export const RIDE_HEAD_BOOST = 1.54;
 

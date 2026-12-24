@@ -86,7 +86,7 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/Surface', () => ({
 const { flightTally, resetFlightTally } = await import('../src/arcade/games/fruit-bat-flight/play/meter');
 const { CanopyBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
 const { canopyLevel, canopyQuestions, answerRing, RING_Y, RING_RADIUS, WAIT_TICKS } = await import('../src/arcade/games/fruit-bat-flight/flight/canopy');
-const { createRaisedRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
+const { createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
 const { FLIGHT_GLIDERS } = await import('../src/arcade/games/fruit-bat-flight/three/gliders');
 const { projectFlightPoint, flightView } = await import('../src/arcade/games/fruit-bat-flight/three/view');
 const { describeQuestion, CANOPY_SURFACE_LABEL, ringLabel, sayRight, sayWrong } = await import('../src/arcade/games/fruit-bat-flight/play/canopyWords');
@@ -188,7 +188,7 @@ describe('the board', () => {
     // The scene: Sunset Forest, with the rings slot and the numbers of the first question. Number Canopy rides Tavi,
     // so the rings are the raised ones (tests/flight-raised-board.test.tsx).
     expect(runtime.options!.world).toBe('w1');
-    expect(runtime.options!.rings).toBe(createRaisedRingsSlot);
+    expect(runtime.options!.rings).toBe(createRingsSlot);
     // With no outfit given, the Islander rides in the Pandanus Weave saddle (#193).
     expect(runtime.options!.gliderDesign).toBe(FLIGHT_GLIDERS.island);
     expect(runtime.rings!.numbers).toEqual(QS[0].choices);

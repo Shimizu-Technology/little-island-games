@@ -23,7 +23,6 @@ import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller'
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import {
-  buildFlightRider,
   flightView,
   FlightWorld,
   MAX_FLIGHT_SPEED_H,
@@ -37,10 +36,13 @@ import {
   type FlightSceneFrame,
   type FlightTreeData,
   type FlightWorldLook,
+  type FlightWorldOptions,
 } from '../src/arcade/games/fruit-bat-flight/three';
-import { FLICK_REACH_H, FLICK_SECONDS, FRINGE_LIMIT_H, OVAL_RESTART_AFTER, ovalInFringe, riderSoftReach, shapeGap, SKIRT_LIMIT_H, softPartNear, softReach, STAND_IN_SOFT_PARTS, type RaisedForest, type SoftBox } from '../src/arcade/games/fruit-bat-flight/three/raisedForest';
+import { FLICK_REACH_H, FLICK_SECONDS, FRINGE_LIMIT_H, OVAL_RESTART_AFTER, ovalInFringe, riderSoftReach, shapeGap, SKIRT_LIMIT_H, softPartNear, softReach, type RaisedForest, type RaisedFrameInput, type SoftBox, type SoftPart } from '../src/arcade/games/fruit-bat-flight/three/raisedForest';
 import { FRINGE_DEPTH, SKIRT_REACH } from '../src/arcade/games/fruit-bat-flight/three/raisedPieces';
 import { createFlightEffectsSlot } from '../src/arcade/games/fruit-bat-flight/three/effects';
+import { DEFAULT_GLIDER_DESIGN } from '../src/arcade/games/fruit-bat-flight/three/gliders';
+import { buildRide } from '../src/arcade/games/fruit-bat-flight/three/ride';
 import { wantsTap } from './helpers/flight';
 
 /*
@@ -62,11 +64,6 @@ const TODAY_WEATHER: Record<(typeof weatherKinds)[number], readonly number[]> = 
   rain: [0, 0, 30, 0],
   fireflies: [0, 0, 0, 20],
 };
-/** Proof, while the old scene can still be built (p1.13b's first commit): a frozen value is the live one, rounded up. */
-const asToday = (live: number, frozen: number, what: string) => {
-  expect(live, `${what}: frozen at or above today`).toBeLessThanOrEqual(frozen);
-  expect(live, `${what}: frozen within 1e-6 of today`).toBeGreaterThan(frozen - 1e-6);
-};
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -85,7 +82,7 @@ const SIZES = [
 ] as const;
 
 type Batch = { mesh: InstancedMesh };
-type Layer = Pick<RaisedForest, 'flicksStarted' | 'flickAge' | 'rim' | 'root' | 'active'> & {
+type Layer = Pick<RaisedForest, 'flicksStarted' | 'flickAge' | 'rim' | 'root'> & {
   canopy: InstancedMesh[];
   ferns: InstancedMesh;
   bushes: InstancedMesh;
@@ -219,18 +216,52 @@ function fringeBox(tree: FlightTreeData, edge: 'low' | 'high'): [number, number,
   return [(tree.x - tree.width / 2) * WORLD_H - SKIRT_REACH, (tree.x + tree.width / 2) * WORLD_H + SKIRT_REACH, y0, y1];
 }
 
-/** How far the rider's soft parts, as the world placed the rider this frame, are from an edge's fringe box (H). Negative: overlapping. */
+/**
+ * The flick's own rules are checked with these soft parts handed to it in place of the ride's: the stand-in it was
+ * tuned on before the ride (kept here since p1.13b took it out of three/raisedForest.ts), at a level nose, relative to
+ * the oval centre (world units). The ride's own discs are checked below ("with the ride, flicks an edge ...").
+ */
+const STAND_IN_SOFT_PARTS: readonly SoftPart[] = [
+  { x: 0.05, y: 0.55, r: 0.16 },
+  { x: 0.55, y: 0.05, r: 0.16 },
+  { x: -0.25, y: 1.12, r: 0.1 },
+  { x: -0.4, y: -0.7, r: 0.1 },
+  { x: 1.08, y: 0.33, r: 0.1 },
+];
+/** The stand-in's parts posed about where the world drew the rider this frame, by its nose angle. */
+function standIn(world: FlightWorld): SoftPart[] {
+  const r = world.riderPlacementNow,
+    a = (r.noseDeg * Math.PI) / 180,
+    c = Math.cos(a),
+    sn = Math.sin(a);
+  return STAND_IN_SOFT_PARTS.map(p => ({ x: r.worldX + p.x * c - p.y * sn, y: r.worldY + p.x * sn + p.y * c, r: p.r }));
+}
+/** A world whose flick is handed the stand-in's parts each frame. */
+function standInWorld(options: FlightWorldOptions = {}): FlightWorld {
+  const world = new FlightWorld('w1', defaultLook, options);
+  handSoftParts(world, () => standIn(world));
+  return world;
+}
+
+/** How far the stand-in's soft parts, as the world placed the rider this frame, are from an edge's fringe box (H). Negative: overlapping. */
 function softGapH(world: FlightWorld, tree: FlightTreeData, edge: 'low' | 'high'): number {
-  const reach = riderSoftReach(world.riderPlacementNow, softReach());
+  const reach = riderSoftReach(world.riderPlacementNow, softReach(), standIn(world));
   let gap = Infinity;
   for (let i = 0; i < reach.count; i++) gap = Math.min(gap, shapeGap(reach.parts[i], ...fringeBox(tree, edge)));
   return gap / WORLD_H;
 }
 
-/** The lowest and highest any soft part reaches from the drawn oval centre (world units), as the world placed the rider. */
+/** Hand the raised layer `parts()` in place of the ride's own discs each frame, for a test of the flick's seam. */
+function handSoftParts(world: FlightWorld, parts: () => readonly SoftPart[] | SoftBox): void {
+  const raised = (world as unknown as { raised: { update(r: RaisedFrameInput): void } }).raised;
+  const update = raised.update.bind(raised);
+  raised.update = (r: RaisedFrameInput) => update({ ...r, softParts: parts() });
+}
+
+/** The lowest and highest any of the stand-in's soft parts reaches from the drawn oval centre (world units), as the world placed the rider. */
 function softSpan(world: FlightWorld): { below: number; above: number } {
   const r = world.riderPlacementNow;
-  const reach = riderSoftReach(r, softReach());
+  const reach = riderSoftReach(r, softReach(), standIn(world));
   let below = 0,
     above = 0;
   for (let i = 0; i < reach.count; i++) {
@@ -301,7 +332,7 @@ describe('the raised forest', () => {
     const report: Record<string, { canopyLowest: number; fernHighest: number; bushHighest: number }> = {};
     for (const size of [...SIZES, { label: 'phone portrait', w: 390, h: 844, clear: 0.24 }, { label: 'widest', w: 1366, h: 600, clear: 0.11 }]) {
       for (const clearTop of [0, size.clear]) {
-        const world = new FlightWorld('w1', defaultLook, { raised: true });
+        const world = new FlightWorld('w1', defaultLook);
         let canopyLowest = Infinity,
           fernHighest = -Infinity,
           bushHighest = -Infinity,
@@ -348,7 +379,7 @@ describe('the raised forest', () => {
       expect(view.aheadH, size.label).toBeGreaterThanOrEqual(REQUIRED_AHEAD_H - 1e-9);
       // A widest tree whose near side meets the oval's front in 1.5 s at top speed is drawn on screen now, raised look on.
       const x = 2 + ISLANDER_OVAL_W / 2 + MAX_FLIGHT_SPEED_H * MIN_LOOKAHEAD_SECONDS + 0.045;
-      const world = new FlightWorld('w1', defaultLook, { raised: true });
+      const world = new FlightWorld('w1', defaultLook);
       world.update(sceneFrame({ islander: { x: 2, y: 0.5, secondsSinceLift: 0.3, hovering: false }, trees: [{ x, width: 0.09, openingY: 0.5, openingHeight: 0.3 }], width: size.w, height: size.h, clearTop: size.clear }), FRAME);
       expect(world.currentView.aheadH).toBeCloseTo(view.aheadH, 12);
       let nearSide = Infinity;
@@ -359,7 +390,7 @@ describe('the raised forest', () => {
     }
   });
 
-  it('flicks an edge for 0.3 s when a soft part of the rider comes within 0.02 H of the trunk at it, by distance and never by a hit', () => {
+  it('flicks an edge for 0.3 s when a soft part handed to it comes within 0.02 H of the trunk at it, by distance and never by a hit', () => {
     const tree: FlightTreeData = { x: 1.2, width: 0.08, openingY: 0.5, openingHeight: 0.38 };
     const low = tree.openingY - tree.openingHeight / 2;
     const at = (y: number, clock: number, hit = false) =>
@@ -369,7 +400,7 @@ describe('the raised forest', () => {
         clock,
         effects: { hit: hit ? { clock, x: tree.x, y, treeX: tree.x } : null, collected: [] },
       });
-    const world = new FlightWorld('w1', defaultLook, { raised: true, effects: createFlightEffectsSlot });
+    const world = standInWorld({ effects: createFlightEffectsSlot });
     // In the opening's middle: every soft part stays more than 0.02 H from the trunk at both edges.
     world.update(at(tree.openingY, 1), FRAME);
     expect(softGapH(world, tree, 'low')).toBeGreaterThan(FLICK_REACH_H);
@@ -400,7 +431,7 @@ describe('the raised forest', () => {
     world.dispose();
   });
 
-  it('flicks nothing on a clean pass through the middle of any opening, nose up or down, and nothing for a protected rider far below or above an edge', () => {
+  it('flicks nothing for the stand-in\'s parts on a clean pass through the middle of any opening, nose up or down, and nothing for a protected rider far below or above an edge', () => {
     // Every opening height the W1 levels and an Endless run serve, at the widest trunk.
     const heights = new Set<number>();
     for (const level of [...Array.from({ length: 8 }, (_, i) => flightLevel(`w1-${i + 1}`)!), 'endless' as const]) {
@@ -411,7 +442,7 @@ describe('the raised forest', () => {
     for (const open of heights) {
       const tree: FlightTreeData = { x: 2, width: 0.09, openingY: 0.5, openingHeight: open };
       for (const lift of [0.05, 0.3, 1.5]) {
-        const world = new FlightWorld('w1', defaultLook, { raised: true });
+        const world = standInWorld();
         for (let k = 0; k <= 40; k++) {
           const x = tree.x - 0.3 + (k / 40) * 0.6;
           world.update(sceneFrame({ islander: { x, y: tree.openingY, secondsSinceLift: lift, hovering: false }, trees: [tree], clock: 1 + k / 60 }), FRAME);
@@ -423,7 +454,7 @@ describe('the raised forest', () => {
     // A protected rider passes through the trunk well below the lower edge and well above the upper edge.
     const tree: FlightTreeData = { x: 2, width: 0.09, openingY: 0.5, openingHeight: smallest };
     for (const y of [tree.openingY - smallest / 2 - 0.22, tree.openingY + smallest / 2 + 0.22]) {
-      const world = new FlightWorld('w1', defaultLook, { raised: true });
+      const world = standInWorld();
       for (let k = 0; k <= 40; k++) {
         const x = tree.x - 0.3 + (k / 40) * 0.6;
         world.update(sceneFrame({ islander: { x, y, secondsSinceLift: 0.3, hovering: false, protected: true }, trees: [tree], clock: 1 + k / 60 }), FRAME);
@@ -438,16 +469,9 @@ describe('the raised forest', () => {
   it('flicks by the ride\'s own posed soft parts, discs or one box, when it hands them over (the seam #461 and #468 fill)', () => {
     const rider = { x: 0, y: 0, worldX: 3, worldY: 4, noseDeg: 90, hoverBlend: 0, hovering: false, visible: true, protected: false };
     const out = softReach();
-    // The stand-in: its parts posed about the drawn oval centre by the nose angle, none past 1.25 u from it.
-    riderSoftReach(rider, out);
-    expect(out.count).toBe(STAND_IN_SOFT_PARTS.length);
-    for (let i = 0; i < out.count; i++) {
-      const p = STAND_IN_SOFT_PARTS[i];
-      expect(out.parts[i].x).toBeCloseTo(3 - p.y, 9);
-      expect(out.parts[i].y).toBeCloseTo(4 + p.x, 9);
-      expect(Math.hypot(p.x, p.y) + p.r).toBeLessThanOrEqual(1.25 + 1e-9);
-    }
-    // The oval is the rider's own drawn centre, 0.06 H across.
+    // No soft parts handed over: none at all, and the oval is the rider's own drawn centre, 0.06 H across.
+    riderSoftReach(rider, out, []);
+    expect(out.count).toBe(0);
     expect(out.oval).toEqual({ x: 3, y: 4, r: 0.3 });
     // The ride's own discs: taken as given.
     riderSoftReach(rider, out, [{ x: 1, y: 2, r: 0.1 }]);
@@ -471,9 +495,9 @@ describe('the raised forest', () => {
   it('flicks when the rider\'s oval passes into a skirt\'s leaves, even with no soft part near', () => {
     const tree: FlightTreeData = { x: 2, width: 0.07, openingY: 0.5, openingHeight: 0.32 };
     const low = tree.openingY - tree.openingHeight / 2;
-    const world = new FlightWorld('w1', defaultLook, { raised: true });
+    const world = new FlightWorld('w1', defaultLook);
     // The ride hands no soft parts: only the oval can reach the fringe.
-    (world as unknown as { raisedInput: { softParts: readonly never[] } }).raisedInput.softParts = [];
+    handSoftParts(world, () => []);
     const fly = (xH: number, yH: number, clock: number) => world.update(sceneFrame({ islander: { x: xH, y: yH, secondsSinceLift: 0.3, hovering: false, protected: true }, trees: [tree], clock }), FRAME);
     // Beside the trunk, level with the skirt, short of its leaves: nothing.
     const besideX = tree.x - tree.width / 2 - (SKIRT_REACH + 0.32) / WORLD_H;
@@ -500,23 +524,24 @@ describe('the raised forest', () => {
     world.dispose();
   });
 
-  it('flicks when the oval passes through skirt leaves even after a soft part flicked the edge earlier on the same pass, with the stand-in discs and with a box', () => {
+  it('flicks when the oval passes through skirt leaves even after a soft part flicked the edge earlier on the same pass, with the ride\'s own discs and with a box', () => {
     const tree: FlightTreeData = { x: 2, width: 0.08, openingY: 0.5, openingHeight: 0.34 };
     const low = tree.openingY - tree.openingHeight / 2;
     const leftSide = tree.x - tree.width / 2,
       rightSide = tree.x + tree.width / 2;
     const ovalR = (ISLANDER_OVAL_W * WORLD_H) / 2;
     /** Fly a path at `speed` (H/s) and report when a soft part first flicked the lower edge and the flick on each frame the oval overlaps drawn leaves of `skirt`. */
-    const pass = (soft: 'stand-in' | 'box', skirt: 'skirtL' | 'skirtR', from: number, to: number, speed: number, yAt: (x: number) => number) => {
-      const world = new FlightWorld('w1', defaultLook, { raised: true });
-      const input = (world as unknown as { raisedInput: { softParts?: SoftBox | null } }).raisedInput;
+    const pass = (soft: 'ride' | 'box', skirt: 'skirtL' | 'skirtR', from: number, to: number, speed: number, yAt: (x: number) => number) => {
+      const world = new FlightWorld('w1', defaultLook);
+      let box: SoftBox | null = null;
+      if (soft === 'box') handSoftParts(world, () => box!);
       let firstFlick: number | null = null;
       const overlaps: { clock: number; age: number | null }[] = [];
       for (let n = 0, x = from; x <= to; n++, x = from + speed * n * FRAME) {
         const clock = 1 + n * FRAME,
           y = yAt(x);
         // #468's one box round heads and wings, measured about the oval centre: 0.70 u back, 1.23 u ahead, 0.83 u below, 1.19 u above.
-        if (soft === 'box') input.softParts = { left: x * WORLD_H - 0.7, right: x * WORLD_H + 1.23, bottom: y * WORLD_H - 0.83, top: y * WORLD_H + 1.19 };
+        box = { left: x * WORLD_H - 0.7, right: x * WORLD_H + 1.23, bottom: y * WORLD_H - 0.83, top: y * WORLD_H + 1.19 };
         world.update(sceneFrame({ islander: { x, y, secondsSinceLift: 0.3, hovering: false, protected: true }, trees: [tree], clock }), FRAME);
         const L = layer(world);
         if (firstFlick === null && L.flicksStarted > 0) firstFlick = clock;
@@ -538,10 +563,10 @@ describe('the raised forest', () => {
     };
     const cases = {
       // Toward the trunk, level with the skirt: the forward wing tip (or the box's leading edge) reaches the fringe first.
-      'stand-in approach into the left skirt': pass('stand-in', 'skirtL', leftSide - 0.3, leftSide - 0.02, 0.22, () => low - 0.02),
+      'ride approach into the left skirt': pass('ride', 'skirtL', leftSide - 0.3, leftSide - 0.02, 0.22, () => low - 0.02),
       'box approach into the left skirt': pass('box', 'skirtL', leftSide - 0.3, leftSide - 0.02, 0.25, () => low - 0.02),
       // Over the lower edge (the low wing tip keeps the edge latched), then a dip into the right skirt just past the trunk.
-      'stand-in exit dip into the right skirt': pass('stand-in', 'skirtR', tree.x - 0.12, rightSide + 0.05, 0.25, x => {
+      'ride exit dip into the right skirt': pass('ride', 'skirtR', tree.x - 0.12, rightSide + 0.05, 0.25, x => {
         const u = Math.min(1, Math.max(0, (x - rightSide) / 0.02));
         return low + 0.05 - u * 0.07;
       }),
@@ -569,7 +594,7 @@ describe('the raised forest', () => {
       x1 = wx + w / 2 + SKIRT_REACH;
     const near = FLICK_REACH_H * WORLD_H;
     const gap = (d: { x: number; y: number; r: number }) => shapeGap({ ...d, hw: 0, hh: 0 }, x0, x1, lowY - FRINGE_DEPTH, lowY);
-    const world = new FlightWorld('w1', defaultLook, { raised: true, ride: true, effects: createFlightEffectsSlot });
+    const world = new FlightWorld('w1', defaultLook, { effects: createFlightEffectsSlot });
     // The ride's discs: Tavi's head, the rider's head, then each wing's arm and hand.
     let before: { x: number; y: number; r: number }[] = [];
     let found = false;
@@ -577,7 +602,7 @@ describe('the raised forest', () => {
     for (let n = 0; n < 600 && !found; n++) {
       const clock = 1 + n * FRAME;
       world.update(sceneFrame({ islander: { x: tree.x, y: tree.openingY - n * 0.0015, secondsSinceLift: 0.3, hovering: false, protected: true }, trees: [tree], clock }), FRAME);
-      const discs = world.riderSoftParts!.map(d => ({ ...d }));
+      const discs = world.riderSoftParts.map(d => ({ ...d }));
       expect(discs.length).toBe(6);
       if (layer(world).flicksStarted > 0) {
         found = true;
@@ -613,7 +638,7 @@ describe('the raised forest', () => {
       return out;
     };
     for (const reducedMotion of [true, false]) {
-      const world = new FlightWorld('w1', defaultLook, { raised: true, effects: createFlightEffectsSlot });
+      const world = new FlightWorld('w1', defaultLook, { effects: createFlightEffectsSlot });
       const shots: number[][] = [];
       const riders: number[] = [];
       for (const [k, clock] of [1, 1.37, 2.9].entries()) {
@@ -668,7 +693,7 @@ describe('the raised forest', () => {
       c = new Vector3();
     for (const timeOfDay of ['day', 'sunset'] as const) {
       for (const size of [SIZES[0], SIZES[3]]) {
-        const world = new FlightWorld('w1', defaultLook, { raised: true, effects: createFlightEffectsSlot, atmosphere: { timeOfDay, weather: 'clear' } });
+        const world = new FlightWorld('w1', defaultLook, { effects: createFlightEffectsSlot, atmosphere: { timeOfDay, weather: 'clear' } });
         world.update(
           sceneFrame({
             islander: { x: 1.2, y: 0.5, secondsSinceLift: 0.3, hovering: false },
@@ -728,7 +753,7 @@ describe('the raised forest', () => {
         for (const edge of [0.02, 0.98]) {
           // Two of the flick's widest moments into the opening, and at rest after it, where the skirt spreads widest.
           for (const age of [FLICK_SECONDS / 6, FLICK_SECONDS / 2, FLICK_SECONDS * 2]) {
-            const world = new FlightWorld('w1', defaultLook, { raised: true });
+            const world = standInWorld();
             const tree: FlightTreeData = { x: 3, width: 0.09, openingY, openingHeight: 0.28 };
             // Start the flick with the rider at the lower edge, then fly on so the tree stands at the screen's edge.
             const low = openingY - tree.openingHeight / 2;
@@ -778,7 +803,7 @@ describe('the raised forest', () => {
       for (let k = 1; k <= 5; k++) fruit.push({ x: x + (spacing * k) / 6, y: y + Math.sin(k) * 0.03, kind: 'trail' });
     }
     type Peak = { drawCalls: number; triangles: number };
-    const peaks: Record<string, Peak & { today: Peak; withRide: Peak }> = {};
+    const peaks: Record<string, Peak> = {};
     // Each with the header's share of the top the board clears (Board.tsx `clearShare`, as SIZES above): the view
     // widens to keep the playfield below it, so leaving it out under-counts landscape by about 1,500 triangles.
     for (const vp of [
@@ -791,9 +816,9 @@ describe('the raised forest', () => {
       { label: '1366x768', width: 1366, height: 768, clear: 0.11 },
       { label: '2400x1000 wider than any device', width: 2400, height: 1000, clear: 0.11 },
     ]) {
-      // The raised forest with today's glider, today's scene, and the forest with the ride (#468).
-      const counts = [{ raised: true }, { raised: false }, { raised: true, ride: true }].map(on => {
-        const world = new FlightWorld('w1', look, { ...on, effects: createFlightEffectsSlot, atmosphere: { timeOfDay: 'sunset', weather: 'rain' } });
+      // The raised forest with the ride (#468).
+      const counts = [0].map(() => {
+        const world = new FlightWorld('w1', look, { effects: createFlightEffectsSlot, atmosphere: { timeOfDay: 'sunset', weather: 'rain' } });
         let peak = { drawCalls: 0, triangles: 0 };
         for (let s = 0; s <= 48; s++) {
           const clock = 4 + s / 60;
@@ -819,16 +844,11 @@ describe('the raised forest', () => {
         world.dispose();
         return peak;
       });
-      peaks[vp.label] = { ...counts[0], today: counts[1], withRide: counts[2] };
+      peaks[vp.label] = counts[0];
       expect(counts[0].drawCalls, `${vp.label} draw calls`).toBeLessThanOrEqual(120);
       expect(counts[0].triangles, `${vp.label} triangles`).toBeLessThanOrEqual(120_000);
-      // The ride (#461, about 11,000) still has to fit under 120,000: on every phone the raised forest alone stays at or under 90,000.
-      if (vp.width <= 932) expect(counts[0].triangles, `${vp.label} triangles, room for the ride`).toBeLessThanOrEqual(90_000);
-      // And with the ride itself, the whole scene stays inside the budget everywhere.
-      expect(counts[2].drawCalls, `${vp.label} draw calls with the ride`).toBeLessThanOrEqual(120);
-      expect(counts[2].triangles, `${vp.label} triangles with the ride`).toBeLessThanOrEqual(120_000);
     }
-    console.log('raised forest peak while scrolling the densest forest (heaviest Islander, effects busy), with today\'s and with the ride', peaks);
+    console.log('raised forest peak while scrolling the densest forest (heaviest Islander, effects busy), with the ride', peaks);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -890,52 +910,27 @@ describe('the raised forest', () => {
     for (const timeOfDay of timesOfDay) {
       for (const weather of weatherKinds) {
         const atmosphere = { timeOfDay, weather };
-        const raised = new FlightWorld('w1', defaultLook, { raised: true, atmosphere });
-        const today = new FlightWorld('w1', defaultLook, { atmosphere });
-        for (const w of [raised, today]) w.update(sceneFrame({ trees: [], atmosphere, clock: 3 }), FRAME);
+        const raised = new FlightWorld('w1', defaultLook, { atmosphere });
+        raised.update(sceneFrame({ trees: [], atmosphere, clock: 3 }), FRAME);
         const r = light(raised),
-          t = TODAY_LIGHT[timeOfDay],
-          was = light(today);
-        asToday(was.front, t.front, `${timeOfDay} ${weather} front`);
-        asToday(was.contrast, t.contrast, `${timeOfDay} ${weather} contrast`);
+          t = TODAY_LIGHT[timeOfDay];
         report[`${timeOfDay} ${weather}`] = { front: +r.front.toFixed(3), today: +t.front.toFixed(3), contrast: +r.contrast.toFixed(3), todayContrast: +t.contrast.toFixed(3) };
         expect(r.front, `${timeOfDay} ${weather}: nearly as bright`).toBeGreaterThanOrEqual(t.front * 0.85);
         expect(r.contrast, `${timeOfDay} ${weather}: more shading`).toBeGreaterThan(t.contrast);
         expect(layer(raised).rim.intensity, `${timeOfDay} rim light`).toBeGreaterThan(0);
         // The same weather shows as today.
         const shown = (w: FlightWorld) => ['weatherLeaves', 'weatherSnow', 'weatherRain', 'weatherFireflies'].map(k => (w as unknown as Record<string, Batch>)[k].mesh.count);
-        expect(shown(today)).toEqual(TODAY_WEATHER[weather]);
         expect(shown(raised)).toEqual(TODAY_WEATHER[weather]);
         const sky = resolveFlightLook('w1', atmosphere).raised!.skies[timeOfDay];
         expect(Math.max(...sky.hazeStrength), 'haze stays soft').toBeLessThanOrEqual(0.55);
         raised.dispose();
-        today.dispose();
       }
     }
     console.log('light on a face toward the camera, and key-to-fill contrast, raised and today', Object.fromEntries(timesOfDay.map(d => [d, report[`${d} ${weatherKinds[0]}`]])));
   });
 
-  it('draws a world without a raised look as today, even with the look on (Worlds 2 to 6 have their own since #465: tests/flight-raised-worlds.test.ts)', () => {
-    // Each of Worlds 2 to 6 in turn with its raised look taken away for this test: the forest falls back to today's drawing.
+  it('flies a raised forest throughout Endless: it passes through all six worlds, and each has its own raised look', () => {
     const looks = FLIGHT_LOOKS as Record<string, FlightWorldLook>;
-    for (const id of ['w2', 'w3', 'w4', 'w5', 'w6'] as const) {
-      const real = looks[id];
-      looks[id] = { ...real, raised: undefined };
-      try {
-        const raised = new FlightWorld(id, defaultLook, { raised: true });
-        const today = new FlightWorld(id, defaultLook);
-        const trees: FlightTreeData[] = [{ x: 1.3, width: 0.08, openingY: 0.5, openingHeight: 0.3 }];
-        for (const w of [raised, today]) w.update(sceneFrame({ trees, clock: 2 }), FRAME);
-        expect(layer(raised).root.visible).toBe(false);
-        expect(raised.measureFrameStats()).toEqual(today.measureFrameStats());
-        expect(inside(raised).sunLight.color.getHex()).toBe(inside(today).sunLight.color.getHex());
-        expect(inside(raised).sunLight.position.toArray()).toEqual(inside(today).sunLight.position.toArray());
-        raised.dispose();
-        today.dispose();
-      } finally {
-        looks[id] = real;
-      }
-    }
     // As shipped at step 2, Endless passes through all six worlds, and each has its own raised look, so it flies a
     // raised forest throughout.
     expect(endlessScenery()).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
@@ -945,7 +940,7 @@ describe('the raised forest', () => {
 
 function riderTriangles(look: IslanderLook): number {
   const materials = createMaterials({ curved: false });
-  const rig = buildFlightRider(look, materials);
+  const rig = buildRide(look, materials, DEFAULT_GLIDER_DESIGN);
   let t = 0;
   rig.root.traverse(o => {
     const m = o as Mesh;

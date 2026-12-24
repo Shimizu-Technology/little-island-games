@@ -11,8 +11,7 @@ import Svg, { Path } from 'react-native-svg';
 import type { OutfitId } from '../../../progress';
 import { Islander } from '../../../../islander/rig/Islander';
 import { useIslanderLook } from '../../../../islander/lookContext';
-import { flightGlider } from '../three/gliders';
-import type { GliderDesign } from '../three/glider';
+import { flightGlider, type GliderDesign } from '../three/gliders';
 import { RIDE_BOX, RIDE_SEAT, rideShapes, type Shape } from './drawing';
 
 const paths = (shapes: readonly Shape[]) => shapes.map((s, i) => <Path key={i} d={s.d} fill={s.fill ?? 'none'} stroke={s.stroke} strokeWidth={s.stroke ? s.width ?? 1 : undefined}
