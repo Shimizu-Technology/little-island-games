@@ -15,9 +15,9 @@
  * - the bot plays every stretch after every stretch that can come before it, Helper off and on, slicing no puffer fish
  *   and at least seven tenths of the stretch's fruit.
  *
- * Normal CI runs every structural check in full, replays every stored pair through the real engine (Helper alternating
- * pair by pair), and re-proves one stretch of every step with all its joins. LITTLE_ISLAND_SLOW_QA=1 replays and
- * re-proves every pair with Helper off and on.
+ * Normal CI runs every structural check in full, checks the bounds and strokes of every stored run, replays both stored
+ * runs of every pair through the real engine, and re-proves one stretch of every step with all its joins.
+ * LITTLE_ISLAND_SLOW_QA=1 re-proves every pair with Helper off and on.
  */
 import { describe, expect, it } from 'vitest';
 import { landTick, launchSpeed, type SplashObject } from '../src/arcade/games/fruit-splash/splash/arc';
@@ -327,10 +327,9 @@ describe('the bot on every stretch', () => {
     for (const p of stored) expect(storedProblems(p)).toEqual([]);
   });
 
-  it('catches a tampered run outside the sample and the replay: sliced past its fruit, a score past the most, or strokes twice as fast', () => {
+  it('catches a tampered run outside the sample without the replay: sliced past its fruit, a score past the most, or strokes twice as fast', () => {
     const p = stored[0];
     expect(sample.some(q => key(q) === key(p))).toBe(false);
-    expect(stored.indexOf(p) % 2 === 1).toBe(false); // normal CI replays its Helper-off run only
     const tamper = (on: Partial<StoredPair['on']>): StoredPair => ({ ...p, on: { ...p.on, ...on } });
     const fast = encodeStrokes(decodeStrokes(p.on.strokes).map(k => ({ ...k, step: [2 * k.step[0], 2 * k.step[1]] as const })));
     expect(storedProblems(tamper({ sliced: 999 })).join()).toMatch(/sliced 999 of 8 fruit/);
@@ -363,10 +362,8 @@ describe('the bot on every stretch', () => {
     return out;
   }
 
-  // The engine replay is the costly part: normal CI replays every pair once, Helper alternating pair by pair, and slow
-  // QA replays both. The cheap checks above run on every stored run.
-  it('replays every stored pair through the real engine to what is stored, its strokes inside the bot\'s limits', () => {
-    stored.forEach((p, i) => expect(replayProblems(p, SLOW_QA ? [false, true] : [i % 2 === 1])).toEqual([]));
+  it('replays both stored runs of every pair through the real engine to what is stored', () => {
+    for (const p of stored) expect(replayProblems(p, [false, true])).toEqual([]);
     expect(stored).toHaveLength(258);
   }, 120000);
 
