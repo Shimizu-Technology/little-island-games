@@ -11,6 +11,7 @@ import { ball, box, capsule, cone, cyl, merge, paint } from '../../../kit3d/pain
 import type { FruitKind } from '../order/levels';
 import { FRUIT_SIZE, STEP_HEIGHT } from '../order/tuning';
 import { WEATHER_LOOKS, type WeatherShape } from './sky';
+import { TRAY_DESIGNS, type TrayDesign } from './trayLook';
 
 /** Each kind's colour, its darker shade and its leaf. Hex only (patches/three+0.187.0.patch). */
 export const FRUIT_COLOURS: Record<FruitKind, string> = {
@@ -94,15 +95,18 @@ export function fruitGeometry(kind: FruitKind): BufferGeometry {
 /** The tray's depth front to back, and how deep it is below its line. Its front and back stay close to the fruit plane. */
 export const TRAY_DEPTH = 0.06;
 export const TRAY_DROP = 0.05;
-/** The woven tray, `width` H across: its top is the tray's line (y = 0), centred on its middle. */
-export function trayGeometry(width: number): BufferGeometry {
-  const parts: BufferGeometry[] = [box(width, TRAY_DROP * 0.7, TRAY_DEPTH, [0, -TRAY_DROP * 0.35 - TRAY_DROP * 0.3, 0], '#9A6B3C')];
-  // The weave: a light rim at the top and alternating strands down the front.
-  parts.push(box(width, TRAY_DROP * 0.3, TRAY_DEPTH, [0, -TRAY_DROP * 0.15, 0], '#C89A5C'));
+/**
+ * The woven tray, `width` H across: its top is the tray's line (y = 0), centred on its middle. A design (three/trayLook.ts)
+ * changes only its colours: every design has the same pieces in the same places, so none widens the tray.
+ */
+export function trayGeometry(width: number, design: TrayDesign = TRAY_DESIGNS.island): BufferGeometry {
+  const parts: BufferGeometry[] = [box(width, TRAY_DROP * 0.7, TRAY_DEPTH, [0, -TRAY_DROP * 0.35 - TRAY_DROP * 0.3, 0], design.body)];
+  // The weave: a light rim at the top and the design's strands down the front.
+  parts.push(box(width, TRAY_DROP * 0.3, TRAY_DEPTH, [0, -TRAY_DROP * 0.15, 0], design.rim));
   const strands = Math.max(3, Math.round(width / 0.03));
   for (let i = 0; i < strands; i++) {
     const x = -width / 2 + ((i + 0.5) * width) / strands;
-    parts.push(box(width / strands * 0.45, TRAY_DROP * 0.62, 0.004, [x, -TRAY_DROP * 0.62, TRAY_DEPTH / 2 + 0.001], i % 2 ? '#B0814A' : '#7E5530'));
+    parts.push(box(width / strands * 0.45, TRAY_DROP * 0.62, 0.004, [x, -TRAY_DROP * 0.62, TRAY_DEPTH / 2 + 0.001], design.strands[(i + 1) % design.strands.length]));
   }
   return merge(parts);
 }

@@ -48,6 +48,7 @@ import { SKY_LOOKS, WEATHER_LOOKS, WEATHER_PIECES, weatherPieces, type SkyId, ty
 import { PICNIC_WALK, type EndScene } from './endView';
 import { BEACH_SKY, cameraPose, CLOUDS_FROM, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
 import { fruitWindow } from './window';
+import { trayDesignFor, type TrayDesign, type TrayDesignId } from './trayLook';
 
 /** Every fruit a kind may need at once: the kept tower, the most ever falling and the missed ones in the sand. */
 export const FRUIT_SLOTS = KEPT_PIECES + MOST_FALLING + SAND_KEPT;
@@ -157,7 +158,11 @@ export class StandWorld {
   private readonly ambient: AmbientLight;
   private readonly sun: DirectionalLight;
 
-  constructor(look: IslanderLook) {
+  /** The tray design this beach draws, kept for the round as the look is (three/trayLook.ts). */
+  readonly design: TrayDesign;
+
+  constructor(look: IslanderLook, design: TrayDesignId | TrayDesign = 'island') {
+    this.design = typeof design === 'string' ? trayDesignFor(design) : design;
     const m = this.materials;
     this.fruitLit = m.lit.clone();
     this.fruitInk = m.ink.clone();
@@ -206,9 +211,10 @@ export class StandWorld {
     this.column.frustumCulled = false;
     this.scene.add(this.column);
 
-    // The tray, at both widths, and its shadow for once the camera climbs.
+    // The tray, at both widths, and its shadow for once the camera climbs. The tray is lit as the scenery is, tinted for
+    // the sky (white by day and at sunset), so at night its pale weave stays dark enough behind the fruit's light ink.
     for (const width of [TRAY_WIDTH, HELPER_TRAY_WIDTH]) {
-      const geo = own(trayGeometry(width)), lit = new Mesh(geo, m.lit), ink = new Mesh(own(inflate(geo, INK)), m.ink);
+      const geo = own(trayGeometry(width, this.design)), lit = new Mesh(geo, this.sceneryLit), ink = new Mesh(own(inflate(geo, INK)), m.ink);
       this.tray.add(lit, ink);
       this.trayPieces.push({ width, lit, ink });
     }

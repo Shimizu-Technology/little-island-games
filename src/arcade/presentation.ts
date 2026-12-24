@@ -5,6 +5,7 @@ import { KITES } from "./games/lagoon-run/kites";
 import { LAUNCHER_DESIGNS } from "./games/palm-patrol/three/launcherLook";
 import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
 import { PADDLE_DESIGNS } from "./games/beach-ball/three/paddleLook";
+import { TRAY_DESIGNS } from "./games/tall-order/three/trayLook";
 /** No historical best is reclassified as a level-only or free-play-only score. */
 export const bestLabel = "Best across all modes";
 /** "Back to" names only a playable game; a switched-off one is no game to go back to. */
@@ -68,7 +69,8 @@ export type ClosetWords = {
  * and pictures Poko himself in each outfit in place of the canoe picture and its outfit badge. Rail Parade's closet keeps
  * the words "Dress Rilla" and pictures the child's Islander leading Rilla in each outfit, with her
  * chicks behind. Beach Ball's unlocks
- * are the paddle designs the child's Islander uses, each pictured by itself.
+ * are the paddle designs the child's Islander uses, each pictured by itself. Tall Order's are the woven tray designs
+ * the child's Islander carries, in the Trays closet: its words say carry, and none names Rio.
  */
 export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => ClosetWords | undefined>> = {
   "lagoon-run": () => ({
@@ -89,9 +91,13 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
     choose: "Use it", chosen: "Using", chooseLabel: "choose paddle", chosenLabel: "using", picture: "alone",
   }),
   "rail-parade": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "rail-parade")!), picture: "pair" }),
+  "tall-order": () => ({
+    title: "Trays", ...carryButtons, intro: "Trays open with your stars. Your Islander carries the one you choose.",
+    name: id => TRAY_DESIGNS[id].name, chooseLabel: "choose tray", picture: "pair",
+  }),
 };
 
-/** The buttons a `carry` closet shows, and what a screen reader hears on the chosen one. No game's row uses it yet. */
+/** The buttons a `carry` closet shows, and what a screen reader hears on the chosen one. Tall Order's Trays closet uses them. */
 export const carryButtons = { verb: "carry", choose: "Carry it", chosen: "Carrying", chosenLabel: "carrying" } as const satisfies Partial<ClosetWords>;
 
 /** The outfit closet's words, for a game with no words of its own: its hero wears the unlocks. */

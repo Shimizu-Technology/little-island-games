@@ -1,6 +1,9 @@
 /**
  * order p1.02 (issue #498): Tall Order's own level map, drawn by the app's real LevelMap with Tall Order's descriptor and
  * its own level list: World 1 and Free Play only, World 1's eight levels, and no next level past W1-8, never W2-1.
+ *
+ * order p1.12 (issue #508): the map pictures the child's Islander holding the tray chosen in the Trays closet, and its
+ * closet button says "Trays".
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
@@ -33,7 +36,7 @@ vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: true, use
 vi.mock('../src/components/Audio', () => ({ AudioPreferences: createContext({}) }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', Copy: 'Copy', Heading: 'Heading', PressableScale: 'PressableScale', Chip: 'Chip', IconButton: 'IconButton', styles: {} }));
 vi.mock('../src/arcade/Art', () => ({ ArcadeArt: () => null, StarDisplay: () => null }));
-vi.mock('../src/arcade/Juice', () => ({ Hero: () => null, HudPill: () => null }));
+vi.mock('../src/arcade/Juice', () => ({ Hero: (p: object) => React.createElement('hero', p), HudPill: () => null }));
 vi.mock('../src/arcade/PlayScene', () => ({ PlayScene: () => null }));
 vi.mock('../src/arcade/TreasureArt', () => ({ ChestArt: () => null }));
 vi.mock('../src/arcade/DareCard', () => ({ DareMark: () => null }));
@@ -67,7 +70,7 @@ afterEach(async () => {
 const game = tallOrderGame as ArcadeGame;
 async function map(person: ArcadeLearner = emptyArcadeLearner()) {
   await act(async () => {
-    root = TestRenderer.create(<LevelMap game={game} person={person} levels={orderPlay.levels} onLevel={() => {}} onOutfits={() => {}} onChest={() => {}}/>);
+    root = TestRenderer.create(<LevelMap game={game} person={person} levels={orderPlay.levels} onLevel={() => {}} onOutfits={() => {}} onChest={() => {}} heroWithIslander={orderPlay.heroWithIslander}/>);
   });
 }
 const tabs = () => root!.root.findByProps({ testID: 'arcade-world-tabs' }).findAll(n => String(n.type) === 'Button').map(textOf);
@@ -90,5 +93,19 @@ describe('Tall Order\'s level map', () => {
     await map(person);
     expect(playNext()).toEqual([]);
     expect(tabs()).toEqual(['World 1']);
+  });
+
+  it('pictures the Islander holding the chosen tray, and its closet button says Trays', async () => {
+    for (const outfit of ['island', 'sunhat'] as const) {
+      const person = emptyArcadeLearner();
+      const stars = { 'w1-1': 3, 'w1-2': 3, 'w1-3': 3, 'w1-4': 3 } as const;
+      person.games['tall-order'] = { ...emptyGameProgress(), stars, outfit, unlockedOutfits: ['island', 'sunhat'] };
+      await map(person);
+      expect(root!.root.findAll(n => String(n.type) === 'hero').map(n => ({ outfit: n.props.outfit, companion: n.props.companion }))).toEqual([{ outfit, companion: 'pair' }]);
+      expect(textOf(root!.root)).toContain('Trays');
+      expect(textOf(root!.root)).not.toMatch(/Dress Rio/);
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
   });
 });

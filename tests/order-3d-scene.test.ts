@@ -150,7 +150,7 @@ describe('hit accuracy: drawn and tested places agree within 1% of H, with the b
         }
         // On the empty tray the catch line is the tray's top, and the tray is drawn where the engine has it.
         if (n === 0) {
-          const tray = world.tray.children.find(c => (c as Mesh).visible && (c as Mesh).material === world.materials.lit) as Mesh;
+          const tray = world.tray.children.find(c => (c as Mesh).visible && (c as Mesh).material === world.sceneryLit) as Mesh;
           const d = drawn(world, f, tray);
           check(d.maxY, catchLine(0), `${tag}: tray's line`);
           check((d.minX + d.maxX) / 2, s.tray.x, `${tag}: tray middle`);
@@ -261,7 +261,7 @@ describe('the Islander', () => {
         const f = framingOf(v);
         for (const tray of [-0.12, 0.12]) for (const helper of [false, true]) {
           world.update({ state: roundAt(tray, towerOf(2), helper), framing: f, reducedMotion: true, dt: 0 });
-          const t = world.tray.children.find(c => (c as Mesh).visible && (c as Mesh).material === world.materials.lit) as Mesh, d = drawn(world, f, t);
+          const t = world.tray.children.find(c => (c as Mesh).visible && (c as Mesh).material === world.sceneryLit) as Mesh, d = drawn(world, f, t);
           expect(d.maxX - d.minX).toBeCloseTo(helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, 2);
           expect(f.middle + d.minX * f.H, v.label).toBeGreaterThanOrEqual(f.envelope.x0 - 1);
           expect(f.middle + d.maxX * f.H, v.label).toBeLessThanOrEqual(f.envelope.x1 + 1);

@@ -9,6 +9,7 @@ import Arcade from '../src/app/arcade';
 import { ArcadeLobby } from '../src/arcade/ArcadeScreen';
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress } from '../src/arcade/progress';
 import { arcadeShelfGames } from '../src/arcade/registry';
+import { arcadeOffIds } from '../src/arcade/types';
 import { hasArcadeArt } from '../src/art/illustrated';
 import { GameIcon } from '../src/components/GameIcon';
 import { arcadeShelfArt } from '../src/arcade/shelfArt';
@@ -93,9 +94,32 @@ beforeEach(() => {
 });
 afterEach(async () => { if (screen) await act(async () => screen.unmount()); vi.unstubAllGlobals(); });
 
-it('bundles exactly the nine shelf illustrations as 512×512 WebPs with alpha', () => {
+/**
+ * Switched-off games whose illustration is already bundled for the day they are turned on (Tall Order since order
+ * p1.14). Their pictures draw nowhere while they stay in `arcadeOffIds`.
+ */
+const OFF_WITH_ART = ['tall-order'] as const;
+/** The folder holds exactly the shelf games' illustrations and the switched-off games' listed above, nothing else. */
+const expectArtFiles = (files: readonly string[]) =>
+  expect([...files].sort()).toEqual([...games.map(game => game.id), ...OFF_WITH_ART].map(id => `${id}.webp`).sort());
+
+it('bundles exactly the nine shelf illustrations, and the switched-off games\' own, as 512×512 WebPs with alpha', () => {
   expect(games).toHaveLength(9);
-  expect(readdirSync(artDir).sort()).toEqual(games.map(game => `${game.id}.webp`).sort());
+  expectArtFiles(readdirSync(artDir));
+  // An illustration with no game behind it still fails the folder check.
+  expect(() => expectArtFiles([...readdirSync(artDir), 'coconut-drop.webp'])).toThrow();
+  for (const id of OFF_WITH_ART) {
+    expect(arcadeOffIds, id).toContain(id);
+    // While the game is off, nothing finds its picture.
+    expect(hasArcadeArt(id), id).toBe(false);
+    const bytes = readFileSync(artPath(id)), header = bytes.subarray(0, 30);
+    expect(header.toString('ascii', 8, 16), id).toBe('WEBPVP8X');
+    expect(header[20] & 0x10, id).toBe(0x10);
+    expect([header.readUIntLE(24, 3) + 1, header.readUIntLE(27, 3) + 1], id).toEqual([512, 512]);
+    // No larger than the largest shelf illustration (Crab Crossing's, 52,860 bytes).
+    expect(bytes.length, id).toBeLessThanOrEqual(52_860);
+  }
+  expect(hasArcadeArt('tall-order')).toBe(false);
   for (const { id } of games) {
     expect(hasArcadeArt(id), id).toBe(true);
     const header = readFileSync(artPath(id)).subarray(0, 30);

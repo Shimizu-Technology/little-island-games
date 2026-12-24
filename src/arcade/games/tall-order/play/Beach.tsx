@@ -2,7 +2,8 @@
  * Tall Order's 3D beach in a round (order p1.09): the shared kit's GL stage drawing the engine's state each frame
  * (three/StandWorld.ts). The round itself runs on the board's loop, exactly as on the stand-in board; this only draws
  * it. The child's own Islander is built from their saved look as the round starts and keeps it for the round. In Little
- * Island Dev, the frames it draws while the round plays count into the Pause sheet's frame meter.
+ * Island Dev, the frames it draws while the round plays count into the Pause sheet's frame meter; the Show me lesson's
+ * beach (`measure` false) never counts.
  *
  * When the round ends it plays the end view (order p1.10; three/endView.ts) on its own clock, the frames it draws, so a
  * pause holds it where it is. It tells the board when the picnic's beat begins and when it is over.
@@ -22,6 +23,7 @@ import type { OrderState } from '../order/engine';
 import { STEP_HEIGHT } from '../order/tuning';
 import { endSceneAt } from '../three/endView';
 import { StandWorld, type OrderEndFrame } from '../three/StandWorld';
+import type { TrayDesignId } from '../three/trayLook';
 import type { ViewFrame } from '../three/view';
 import { FrameClock, orderTally, showFrameMeter } from './meter';
 
@@ -32,13 +34,13 @@ export type EndBeat = 'picnic' | 'done';
 /** The end's own clock: seconds since the round ended, the tower's height in H, and where the camera stood then. */
 type EndClock = { t: number; h: number; from: number; beat: 0 | 1 | 2 };
 
-export function OrderBeach({ state, framing, active, onBeat, atmosphere }: { state: MutableRefObject<OrderState>; framing: ViewFrame; active: boolean; onBeat?: (beat: EndBeat) => void; atmosphere?: Atmosphere }) {
+export function OrderBeach({ state, framing, active, onBeat, atmosphere, design = 'island', measure = true }: { state: MutableRefObject<OrderState>; framing: ViewFrame; active: boolean; onBeat?: (beat: EndBeat) => void; atmosphere?: Atmosphere; design?: TrayDesignId; measure?: boolean }) {
   const reduced = useReducedMotion();
   const look = useActiveIslanderLook();
-  // One beach per round: the board is keyed by round, and the Islander keeps the look the round started with.
-  const [world] = useState(() => new StandWorld(look));
+  // One beach per round: the board is keyed by round, and the Islander keeps the look and the tray the round started with.
+  const [world] = useState(() => new StandWorld(look, design));
   useEffect(() => () => world.dispose(), [world]);
-  const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
+  const [meter] = useState(() => (measure && showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
   const { width, height, H, middle, line } = framing;
   const end = useRef<EndClock | null>(null);
   const beat = useRef(onBeat);
