@@ -6,19 +6,24 @@
  *
  * The snapshot is `tests/fixtures/foundation-off-switch-6854d2d8.json`. It was written by this same file run on that
  * head (LITTLE_ISLAND_WRITE_OFF_SWITCH=1), so this file reads nothing the head didn't have.
+ *
+ * Everything's "Try today" row is chosen by the day (`dailySuggestions` defaults to `dayNumber()`, a UTC day), so the
+ * file pins Date, and only Date, to the day the snapshot was written (23 Dec 2026, UTC). Faking timers as well would
+ * stall the renderer's effects.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { crossingTestBuild, keptPlaces, type RawSave } from './helpers/kept-saves';
 import { allLevelIds, arcadeIds } from '../src/arcade/types';
 import { arcadeGames, arcadeShelfGames } from '../src/arcade/registry';
 import { arcadeDareCatalog } from '../src/arcade/dares';
 import { emptyArcadeLearner, offeredSticker, stickerIds } from '../src/arcade/progress';
 import { badgesFor, shownMilestones } from '../src/badges/engine';
-import { homeContinue, shelfGames } from '../src/learn/home';
+import { dailySuggestions, homeContinue, shelfGames } from '../src/learn/home';
+import { dayNumber } from '../src/learn/skills';
 import { gameDestination, registeredDestinations } from '../src/learn/destinations';
 import { personFor } from '../src/personalization/model';
 import { parseSave, type Save } from '../src/state/validation';
@@ -48,6 +53,8 @@ vi.mock('../src/arcade/RenderSpike', () => ({ RenderSpike: () => null }));
 const HEAD = '6854d2d8';
 const file = `tests/fixtures/foundation-off-switch-${HEAD}.json`;
 const NEW = ['fruit-splash', 'tall-order'];
+/** The UTC day the snapshot was written on: 2026-12-23, 06:42 UTC (16:42 +10:00, commit af161857). */
+const SNAPSHOT_DAY = '2026-12-23T12:00:00.000Z';
 
 /** The kept-places save (tests/helpers/kept-saves.ts) with one of the new games in all six places. */
 const placesWith = (id: string): RawSave => JSON.parse(JSON.stringify(keptPlaces()).replaceAll('sea-kite', id));
@@ -143,6 +150,20 @@ async function snapshot() {
 }
 
 describe('with both new games switched off, every list is what it was at the program head', () => {
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(SNAPSHOT_DAY)); });
+  afterAll(() => { vi.useRealTimers(); });
+
+  it('reads the day the snapshot was written, whatever day it runs', () => {
+    // Without the pin this fails on every day but 23 Dec 2026 (UTC): the snapshot would then compare today's
+    // "Try today" row, not the off switch.
+    expect(dayNumber()).toBe(dayNumber(Date.parse(SNAPSHOT_DAY)));
+    expect(new Date().toISOString().slice(0, 10)).toBe('2026-12-23');
+    // And the pin is needed: the row really changes from one day to the next.
+    const save = parseSave(crossingTestBuild());
+    const day = dayNumber();
+    expect([1, 2, 3].some(step => dailySuggestions(save, day + step).join() !== dailySuggestions(save, day).join())).toBe(true);
+  });
+
   it(`matches the snapshot taken at ${HEAD}`, async () => {
     const now = JSON.parse(JSON.stringify(await snapshot()));
     if (process.env.LITTLE_ISLAND_WRITE_OFF_SWITCH === '1') writeFileSync(file, `${JSON.stringify(now, null, 1)}\n`);
