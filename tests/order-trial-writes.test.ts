@@ -1,0 +1,151 @@
+/**
+ * order p1.15 (issue #511): the writes that can't happen, with Tall Order switched on in this test only, as its family
+ * trial will switch it on. Rounds are played on the real engine (a W1 round, a helped W1 round with Helper switched on
+ * and off mid-round, and a Free Play round), and each finish goes through the app's own save action
+ * (`applyArcadeAction`) on the 4.0.0 (21) test build's save, which also holds an unknown game in all six places.
+ *
+ * - Nothing written that the foundation build would reject: every save written with the switch on reads under this
+ *   build with the switch off (the foundation build's own rules, loaded fresh), and writes back to the same bytes.
+ * - No round in progress saved: the save holds the round's stars, best and Free Play score, never the round itself.
+ * - Free Play never awards level stars, even when a finish claims some.
+ * - A helped round never counts as independent: Tall Order has no dares and no learning levels, so a finish carries
+ *   no help credit at all (the screen sends help only with a dare), and the practice notes, learning notes and Challenge progress stay byte for byte.
+ * - No data for an unknown game is deleted or rewritten.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import type { ArcadeId } from '../src/arcade/types';
+import type { OrderState } from '../src/arcade/games/tall-order/order/engine';
+import { createOrder, orderReduce, orderResult, orderStep } from '../src/arcade/games/tall-order/order/engine';
+import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
+import { orderLevels } from '../src/arcade/games/tall-order/order/levels';
+import { KEPT, keptEntries, keptPlaces } from './helpers/kept-saves';
+import { play } from './helpers/order-driver';
+
+const ID = 'tall-order';
+/** The issue's rules, and the numbers they rest on. */
+const ISSUE = { freePlaySeconds: 30, owner: 'nova' } as const;
+
+const switchedOn = async () => {
+  const actual = await vi.importActual<typeof import('../src/arcade/types')>('../src/arcade/types');
+  const off = ['fruit-splash'];
+  const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
+  return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId: (id: unknown) => actual.keptArcadeId(id) && !playableArcade(id) };
+};
+/** The save rules, loaded fresh with the switch on (the trial build) or as this build ships them (the foundation build). */
+async function build(on: boolean) {
+  vi.resetModules();
+  if (on) vi.doMock('../src/arcade/types', switchedOn); else vi.doUnmock('../src/arcade/types');
+  // One at a time, in the app's own order: loading them side by side can meet a module half-loaded.
+  const types = await import('../src/arcade/types');
+  const validation = await import('../src/state/validation');
+  const profiles = await import('../src/state/profiles');
+  const saveAction = await import('../src/arcade/saveAction');
+  const dares = await import('../src/arcade/dares');
+  return { playable: types.playableArcade(ID), parseSave: validation.parseSave, encodeSave: profiles.encodeSave, applyArcadeAction: saveAction.applyArcadeAction, daresFor: dares.daresFor };
+}
+
+/** Free Play on the real engine for 30 s, the tray under the lowest fruit, then Finish. */
+function freePlay(seed: number): OrderState {
+  let s = orderStep(createOrder('endless', seed, false), { type: 'down', id: 1, x: 0 }, 0);
+  for (let tick = 0; tick < ISSUE.freePlaySeconds * 240 && s.phase === 'play'; tick++) {
+    const next = [...s.fruit].sort((a, b) => bottomAt(a.from, a.at, s.tick, a.fall) - bottomAt(b.from, b.at, s.tick, b.fall))[0];
+    if (next) s = orderStep(s, { type: 'move', id: 1, x: next.x }, 0);
+    s = orderStep(s, { type: 'tick' }, 1 / 240);
+  }
+  return orderReduce(s, { type: 'finish' });
+}
+
+/** The save the 4.0.0 (21) test build wrote, with an unknown game kept in all six places. */
+const start = () => JSON.stringify(keptPlaces());
+
+/** Plays and saves three Tall Order rounds as the screen does, with the switch on, and gives back every save written. */
+async function trial() {
+  const on = await build(true);
+  expect(on.playable).toBe(true);
+  const expected = { epoch: 0, learner: ISSUE.owner };
+  const first = on.parseSave(start());
+  expect(first.learning?.active).toBe(ISSUE.owner);
+  const w1 = orderResult(play('w1-1', 1).state)!;
+  const helped = orderResult(play('w1-2', 1, () => true, { switches: [{ frame: 120, on: true }, { frame: 600, on: false }] }).state)!;
+  const free = orderResult(freePlay(3))!;
+  // As ArcadeScreen's saveRound builds a finish: help is carried only with a dare, and Tall Order offers none.
+  const finish = (level: 'w1-1' | 'w1-2' | 'endless', r: typeof w1, round: string) => {
+    const dare = level === 'endless' ? [] : on.daresFor(ID, level);
+    return { type: 'finish' as const, game: ID as ArcadeId, level, stars: r.cleared ? r.stars : 0, score: r.score, round, name: 'Nova', ...(dare.length ? { dare: dare[0].slot, helped: r.helped } : {}) };
+  };
+  const saves = [first];
+  for (const [level, r, round] of [['w1-1', w1, 'order-1'], ['w1-2', helped, 'order-2'], ['endless', free, 'order-3']] as const) {
+    saves.push(on.applyArcadeAction(saves.at(-1)!, finish(level, r, round), expected, 0));
+    // Every finish is accepted, so each case below reads real writes.
+    expect(saves.at(-1), `${level} was refused`).not.toBe(saves.at(-2));
+  }
+  return { on, w1, helped, free, saves, raw: saves.map(s => on.encodeSave(s)) };
+}
+
+describe('Tall Order switched on: the writes that can\'t happen', () => {
+  it('saves each round\'s stars and best, and the Free Play score, under the usual places', async () => {
+    const { w1, helped, free, saves } = await trial();
+    expect(w1.stars).toBeGreaterThan(0);
+    expect(helped.helped).toBe(true);
+    expect(free.score).toBeGreaterThan(0);
+    const last = saves.at(-1)!, progress = last.arcade!.people[ISSUE.owner].games[ID as never] as unknown as { stars: Record<string, number>; best: number };
+    expect(progress.stars).toEqual({ 'w1-1': w1.stars, 'w1-2': helped.stars });
+    expect(progress.best).toBe(Math.max(w1.score, helped.score, free.score));
+    expect(last.arcade!.scores).toContainEqual({ game: ID, name: 'Nova', score: free.score });
+  });
+
+  it('writes nothing the foundation build would reject: each save reads with the switch off and writes back the same bytes', async () => {
+    const { raw } = await trial();
+    const off = await build(false);
+    expect(off.playable).toBe(false);
+    for (const [i, bytes] of raw.entries()) {
+      const read = off.parseSave(bytes);
+      expect(off.encodeSave(read), `save ${i}`).toBe(bytes);
+    }
+  });
+
+  it('saves no round in progress: no session, and none of the round\'s own state', async () => {
+    const { saves, raw } = await trial();
+    for (const save of saves) expect(save.arcade!.people[ISSUE.owner].session).toBeUndefined();
+    const game = (bytes: string) => JSON.stringify(JSON.parse(bytes).arcade.people[ISSUE.owner].games[ID] ?? {});
+    for (const bytes of raw) expect(game(bytes)).not.toMatch(/"(tower|fruit|outcomes|tray|camera|carry|tick|plan|card|free|sand)"/);
+    // The round's only keys are the arcade's usual ones.
+    expect(Object.keys(JSON.parse(raw.at(-1)!).arcade.people[ISSUE.owner].games[ID]).sort()).toEqual(['best', 'coached', 'openWorlds', 'outfit', 'stars', 'unlockedOutfits']);
+  });
+
+  it('never awards level stars in Free Play, even for a finish that claims some', async () => {
+    const { on, saves } = await trial();
+    const before = saves.at(-1)!, stars = () => (before.arcade!.people[ISSUE.owner].games[ID as never] as unknown as { stars: object }).stars;
+    const claimed = on.applyArcadeAction(before, { type: 'finish', game: ID as ArcadeId, level: 'endless', stars: 3, score: 5, round: 'order-4', name: 'Nova' }, { epoch: 0, learner: ISSUE.owner }, 0);
+    expect((claimed.arcade!.people[ISSUE.owner].games[ID as never] as unknown as { stars: object }).stars).toEqual(stars());
+    expect(saves[2].arcade!.people[ISSUE.owner].games[ID as never]).toMatchObject({ stars: (saves[3].arcade!.people[ISSUE.owner].games[ID as never] as unknown as { stars: object }).stars });
+  });
+
+  it('never counts a helped round as independent: no dare, no learning level, and every help record unchanged', async () => {
+    const { on, saves, raw } = await trial();
+    // No learning level either: tests/order-trial-on.test.tsx checks `learningSkill` is null on every level.
+    for (const level of orderLevels) expect(on.daresFor(ID, level.id)).toEqual([]);
+    expect(orderLevels.some(level => level.world === 'learn')).toBe(false);
+    const records = (bytes: string) => { const s = JSON.parse(bytes); return JSON.stringify([s.practiceNotes, s.learning, Object.values(s.profiles.people).map((p: unknown) => (p as { challenge: unknown }).challenge)]); };
+    expect(saves).toHaveLength(4);
+    for (const bytes of raw) expect(records(bytes)).toBe(records(raw[0]));
+  });
+
+  it('keeps an unknown game\'s data byte for byte', async () => {
+    const { raw } = await trial();
+    const kept = keptEntries(raw[0], KEPT);
+    expect(kept.scores.length + Object.values(kept.progress).filter(Boolean).length).toBeGreaterThan(0);
+    for (const bytes of raw) expect(keptEntries(bytes, KEPT)).toEqual(kept);
+  });
+});
+
+describe('the switch as this build ships it', () => {
+  it('is untouched by this file: the real module matches types.ts\'s source', async () => {
+    vi.resetModules(); vi.doUnmock('../src/arcade/types');
+    const real = await vi.importActual<typeof import('../src/arcade/types')>('../src/arcade/types');
+    const listed = JSON.parse(/export const arcadeOffIds = (\[[^\]]*\])/.exec(readFileSync('src/arcade/types.ts', 'utf8'))![1]) as string[];
+    expect([...real.arcadeOffIds]).toEqual(listed);
+    expect(real.playableArcade(ID)).toBe(!listed.includes(ID));
+  });
+});
