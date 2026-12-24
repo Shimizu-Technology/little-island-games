@@ -33,9 +33,10 @@ function expectPlayEntry(game: ArcadeGame, play: ArcadePlay, marks: GameMarks) {
     const title = typeof play.clearedTitle === "function" ? play.clearedTitle(level) : play.clearedTitle;
     expect(typeof title).toBe("string");
     expect(title.length).toBeGreaterThan(0);
-    // As it ships, only Fruit Bat's rounds draw out past the safe areas, every one of them since its step 2 (every
-    // mode on; World 1 and Endless at its checkpoint, p1.17): `edgeToEdge` is each game's own per-level choice.
-    const flight3D = game.id === "fruit-bat-flight";
+    // As it ships, only Fruit Bat's and Tall Order's rounds draw out past the safe areas: Fruit Bat's every one since
+    // its step 2 (every mode on; World 1 and Endless at its checkpoint, p1.17), and Tall Order's beach every level and
+    // Free Play (play/entry.tsx). `edgeToEdge` is each game's own per-level choice.
+    const flight3D = game.id === "fruit-bat-flight" || game.id === "tall-order";
     expect(play.edgeToEdge?.(level) ?? false, `${game.id} ${level === "endless" ? level : level.id}`).toBe(flight3D);
   }
   // All 56 levels, or World 1's eight for a game marked World-1-first (tests/helpers/game-marks.ts).

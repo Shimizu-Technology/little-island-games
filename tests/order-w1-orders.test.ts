@@ -258,7 +258,7 @@ describe('World 1\'s difficulty rows, while switched off', () => {
     expect(boundaryIssues([], harder)).toContain('Helper makes tall-order w1-2 fall harder: 0.32 → 0.34');
   });
 
-  it('keeps the game switched off', () => {
-    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
+  it('is switched on: only Fruit Splash stays off', () => {
+    expect([...arcadeOffIds]).toEqual(['fruit-splash']);
   });
 });

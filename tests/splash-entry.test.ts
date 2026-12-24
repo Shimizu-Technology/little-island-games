@@ -44,6 +44,6 @@ describe("Fruit Splash's play entry", () => {
   });
 
   it('stays switched off', () => {
-    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
+    expect([...arcadeOffIds]).toEqual(['fruit-splash']);
   });
 });

@@ -99,6 +99,8 @@ const PROGRAM_4_0: Record<PlayableArcadeId, string> = {
   "fruit-bat-flight": "44cd344540010ea139313c4a336cbbc883de6c7dd39d31afdfda123e242e8d45",
   "lagoon-run": "6791036898209e5d71d178fd53ceabf3d1816aaaac6f081856b0797a88bec8a1",
   "canoe-cargo": "fbad93723881c4b5b8689af5be5c12e433a45370097d01f884a96599638d52e7",
+  // program/4.0 had no Tall Order. Its Trays closet, as the switch-on draws it, is its own expectation below.
+  "tall-order": "38a30c3c972e3d5d267829a783dc73ebeee50bef5c2b2fe796821aa168bfac86",
 };
 
 /** A learner with every outfit open and Sun hat chosen, so the closet shows every kind of button. */
@@ -153,8 +155,10 @@ describe("every game's closet", () => {
     expect(arcadeGames.map(g => g.id).sort()).toEqual([...playableArcadeIds].sort());
     const now: Record<string, string> = {};
     for (const id of playableArcadeIds) now[id] = (await closet(id)).hash;
-    const { "canoe-cargo": cargo, "fruit-bat-flight": bat, ...others } = now, { "canoe-cargo": cargoBefore, "fruit-bat-flight": batBefore, ...before } = PROGRAM_4_0;
+    const { "canoe-cargo": cargo, "fruit-bat-flight": bat, "tall-order": trays, ...others } = now, { "canoe-cargo": cargoBefore, "fruit-bat-flight": batBefore, "tall-order": traysNow, ...before } = PROGRAM_4_0;
     expect(others).toEqual(before);
+    // Tall Order's Trays closet, new with its switch-on.
+    expect(trays).toBe(traysNow);
     // Canoe Cargo's closet draws Poko in each outfit (below), no longer program/4.0's canoe.
     expect(cargo).not.toBe(cargoBefore);
     // Fruit Bat's is its Saddles closet (pinned below), since program/4.0's "Dress Tavi" went with the 2D game (p1.13).
@@ -172,8 +176,8 @@ describe("every game's closet", () => {
   });
 
   it("gives every game program/4.0's closet title on the map button and the sheet", async () => {
-    for (const game of arcadeGames) expect(closetTitle(game), game.id).toBe(game.id === "fruit-bat-flight" ? "Saddles" : oldTitle(game));
-    // Fruit Bat's was program/4.0's "Dress Tavi"; it is "Saddles".
+    for (const game of arcadeGames) expect(closetTitle(game), game.id).toBe(game.id === "fruit-bat-flight" ? "Saddles" : game.id === "tall-order" ? "Trays" : oldTitle(game));
+    // Fruit Bat's was program/4.0's "Dress Tavi"; it is "Saddles". Tall Order, new since program/4.0, has "Trays".
   });
 
   it("has a row only for games with their own words; Fruit Bat Flight's is Saddles", async () => {
@@ -257,7 +261,9 @@ describe("the shelf and Home icon, and the stickers", () => {
   it("gives Palm Patrol, Rail Parade and Fruit Bat Flight their own shelf and Home picture, and keeps every other game's", async () => {
     // Rail Parade always draws its own (tests/rail-rilla-pictures.test.tsx), and so does Palm Patrol.
     for (const id of ["palm-patrol", "rail-parade"] as const) expect(arcadeShelfArt(id, 74), id).toBeDefined();
-    for (const id of playableArcadeIds.filter(id => !["palm-patrol", "rail-parade", "fruit-bat-flight"].includes(id))) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
+    for (const id of playableArcadeIds.filter(id => !["palm-patrol", "rail-parade", "fruit-bat-flight", "tall-order"].includes(id))) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
+    // Tall Order draws its own picture too (tests/order-trays-pictures.test.tsx).
+    expect(arcadeShelfArt("tall-order", 74)).toBeDefined();
     // Fruit Bat draws its own, the ride (tests/flight-saddles.test.tsx).
     expect(arcadeShelfArt("fruit-bat-flight", 74)).toBeDefined();
   });
@@ -286,20 +292,23 @@ describe("today's nine closets, as they ship", () => {
     "fruit-bat-flight": "71f050ef250d5af2be0f5a17f61f5e61430b7df7c37752c9815c8f6af25fea79",
     "lagoon-run": "6791036898209e5d71d178fd53ceabf3d1816aaaac6f081856b0797a88bec8a1",
     "canoe-cargo": "5e5cdad1ad5969908648f84e0ecd9fc00d978393824ba62920e565126964a74f",
+    "tall-order": "38a30c3c972e3d5d267829a783dc73ebeee50bef5c2b2fe796821aa168bfac86",
   };
-  /** How each game's closet says the child takes up an unlock, as it ships. No game carries yet. */
+  /** How each game's closet says the child takes up an unlock, as it ships. Only Tall Order's trays carry. */
   const VERBS: Record<PlayableArcadeId, ClosetWords["verb"]> = {
     "reef-builder": "wear", "shell-song": "wear", "rail-parade": "wear", "crab-crossing": "wear", "palm-patrol": "use",
-    "beach-ball": "use", "fruit-bat-flight": "ride", "lagoon-run": "fly", "canoe-cargo": "wear",
+    "beach-ball": "use", "fruit-bat-flight": "ride", "lagoon-run": "fly", "canoe-cargo": "wear", "tall-order": "carry",
   };
 
-  it("draws all nine closets as they ship, each with its own words and verb, and none says carry", async () => {
+  it("draws all nine closets as they ship, each with its own words and verb, and none says carry; Tall Order's trays carry", async () => {
     const now: Record<string, string> = {}, verbs: Record<string, string> = {};
     for (const game of arcadeGames) {
       const drawn = await closet(game.id);
       now[game.id] = drawn.hash;
       verbs[game.id] = closetCopy(game).verb;
-      expect(drawn.text, game.id).not.toMatch(/carry|carrying/i);
+      // Today's nine say no carry; Tall Order's trays are the one closet that does.
+      if (game.id === "tall-order") expect(drawn.text, game.id).toMatch(/carry|carrying/i);
+      else expect(drawn.text, game.id).not.toMatch(/carry|carrying/i);
     }
     expect(Object.keys(now).sort()).toEqual([...playableArcadeIds].sort());
     expect(now).toEqual(SHIPPED);

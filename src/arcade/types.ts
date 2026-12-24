@@ -6,7 +6,7 @@ export type ArcadeId = typeof arcadeIds[number];
  * Turning a game on means deleting its id from this list. Both new games are switched off: saves may name them,
  * and their data is kept exactly as an unknown game's is.
  */
-export const arcadeOffIds = ["fruit-splash", "tall-order"] as const satisfies readonly ArcadeId[];
+export const arcadeOffIds = ["fruit-splash"] as const satisfies readonly ArcadeId[];
 export type PlayableArcadeId = Exclude<ArcadeId, typeof arcadeOffIds[number]>;
 /** Known to this build and switched on. Every action, list, route and badge count reads this. */
 export const playableArcade = (id: unknown): id is PlayableArcadeId => arcadeIds.includes(id as ArcadeId) && !(arcadeOffIds as readonly string[]).includes(id as string);

@@ -73,7 +73,7 @@ describe('QA-25 reproducible scope and execution ledger', () => {
     const all = JSON.parse(/export const arcadeIds = (\[[^\]]*\])/.exec(source)![1]) as string[];
     const off = /export const arcadeOffIds = (\[[^\]]*\])/.exec(source)![1];
     for (const id of JSON.parse(off) as string[]) { expect(inventory.arcade).not.toContain(id); expect(inventory.games).not.toContain(id); }
-    expect(inventory.arcade).toHaveLength(9);
+    expect(inventory.arcade).toHaveLength(10);
     // Every game switched on: the reader allows the empty list, and a game with no scope row then fails closed,
     // so growing the scope stays each game's own integration step.
     writeFileSync(types, source.replace(`export const arcadeOffIds = ${off}`, 'export const arcadeOffIds = []'));

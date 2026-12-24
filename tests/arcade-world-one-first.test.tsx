@@ -20,6 +20,8 @@ import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import type { ArcadeGame, ArcadeLevel } from '../src/arcade/types';
 import { dressWorldOneFirst, WORLD_ONE_FIRST_BOARD, WORLD_ONE_FIRST_ID } from './helpers/world-one-first';
+import { isWorldOneFirst } from './helpers/game-marks';
+import { orderOwnWeather } from '../src/arcade/games/tall-order/play/entry';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
@@ -159,8 +161,8 @@ describe('own weather', () => {
     expect(weatherInArena()).toBe(0);
   });
 
-  it('every game today that is not Fruit Bat Flight still has the layer over its board, in a level and in Free Play', async () => {
-    for (const g of arcadeGames.filter(g => g.id !== 'fruit-bat-flight')) {
+  it('every game today that is not Fruit Bat Flight or Tall Order still has the layer over its board, in a level and in Free Play', async () => {
+    for (const g of arcadeGames.filter(g => g.id !== 'fruit-bat-flight' && g.id !== 'tall-order')) {
       expect(arcadePlays[g.id].ownWeather, g.id).toBeUndefined();
       await open(g);
       await play('w1-1');
@@ -170,6 +172,19 @@ describe('own weather', () => {
       expect(weatherInArena(), `${g.id} endless`).toBe(1);
       await act(async () => { root!.unmount(); });
       root = undefined;
+    }
+  });
+});
+
+describe('Tall Order\'s weather', () => {
+  it('draws its own weather on the 3D beach, in World 1 and Free Play, and no 2D layer over its board', async () => {
+    expect(arcadePlays['tall-order'].ownWeather).toBe(orderOwnWeather);
+    for (const level of [...arcadePlays['tall-order'].levels, 'endless' as const]) expect(orderOwnWeather(level), level === 'endless' ? level : level.id).toBe(true);
+    await open(game('tall-order'));
+    for (const id of ['w1-1', 'endless'] as const) {
+      await play(id);
+      expect(weatherInArena(), id).toBe(0);
+      await clear(); await backToMap();
     }
   });
 });
@@ -236,8 +251,17 @@ describe('next level', () => {
     expect(textOf(root!.root)).toContain('Level\u00a02');
   });
 
+  it('Tall Order offers no W2-1 after W1-8: Play again and the map', async () => {
+    await open(game('tall-order'));
+    await play('w1-8');
+    await clear();
+    expect(buttonText('Next level')).toBeUndefined();
+    expect(buttons()).toEqual(expect.arrayContaining(['Play again', 'Map']));
+  });
+
   it('every game today still offers W2-1 after W1-8', async () => {
-    for (const g of arcadeGames) {
+    // A World-1-first game has no World 2 yet: Tall Order's case is below.
+    for (const g of arcadeGames.filter(g => !isWorldOneFirst(g.id))) {
       await open(g);
       await play('w1-8');
       await clear();
@@ -267,8 +291,9 @@ describe('shelf card', () => {
     expect(shown[shelf.findIndex(g => g.id === WORLD_ONE_FIRST_ID)]).toBe('0 stars · 0/1 worlds explored');
   });
 
-  it('today\'s cards still count seven worlds', async () => {
+  it('today\'s cards still count seven worlds, and Tall Order\'s counts its one', async () => {
     await lobby();
-    expect(cards()).toEqual(arcadeShelfGames().map(() => '0 stars · 0/7 worlds explored'));
+    expect(cards()).toEqual(arcadeShelfGames().map(g => isWorldOneFirst(g.id) ? '0 stars · 0/1 worlds explored' : '0 stars · 0/7 worlds explored'));
+    expect(arcadeShelfGames().filter(g => isWorldOneFirst(g.id)).map(g => g.id)).toEqual(['tall-order']);
   });
 });
