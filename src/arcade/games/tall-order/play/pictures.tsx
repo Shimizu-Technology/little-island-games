@@ -17,7 +17,9 @@ import { Islander } from '../../../../islander/rig/Islander';
 import { useIslanderLook } from '../../../../islander/lookContext';
 import { trayDesignFor, type TrayDesign } from '../three/trayLook';
 
-const INK = '#2E211B';
+/** The pictures' outline ink. */
+export const PICTURE_INK = '#2E211B';
+const INK = PICTURE_INK;
 /**
  * The short tower's fruit, bottom to top: mango, banana and papaya, in the 3D fruit's own colours
  * (three/pieces.ts `FRUIT_COLOURS`; tests/order-trays.test.ts keeps them the same).

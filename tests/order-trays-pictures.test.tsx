@@ -3,10 +3,11 @@
  *
  * - The pictures are proved in the game folder, rendered directly: `OrderCompanionArt`, pair and alone, for each of the
  *   four trays, happy on and off. The pair is the child's own Islander, in their own look, holding the chosen tray with a
- *   short tower, and Rio on the rock; alone, it is the tray and its tower by themselves. Only the tray changes.
+ *   short tower, and Rio on the rock; alone, it is the tray and its tower by themselves with Rio on the rock (order
+ *   p1.14). Only the tray changes.
  * - While the game is switched off, the arcade medallion draws nothing of Tall Order's own: asked for the pair, it still
  *   draws the reef fish (the medallion's entry stays dormant until the game is turned on).
- * - The shelf icon stays as it is: Tall Order has none of its own.
+ * - The shelf icon is the child's Islander with the first tray (order p1.14), drawn only once the game is switched on.
  * - The closet's tap never moves the chosen card (UI-07): every card keeps its place, order and width.
  */
 import React from "react";
@@ -77,10 +78,10 @@ describe("Tall Order's still pictures, drawn directly", () => {
       expect(tree.findAll(n => String(n.type) === "Circle" && PICTURE_FRUIT.includes(n.props.fill)).map(n => n.props.fill)).toEqual([...PICTURE_FRUIT]);
       const islanders = tree.findAll(n => String(n.type) === "Islander");
       if (alone) {
-        // By itself: no Islander and no Rio; sparkles only after a good round.
+        // By itself: no Islander, but Rio on the rock (order p1.14); sparkles only after a good round.
         expect(host(tree, "order-hero-alone")).toHaveLength(1);
         expect(islanders).toHaveLength(0);
-        expect(host(tree, "order-rio-art")).toHaveLength(0);
+        expect(host(tree, "order-rio-art")).toHaveLength(1);
         expect(tree.findAll(n => String(n.type) === "Path" && n.props.fill === "#FFD95A")).toHaveLength(happy ? 2 : 0);
       } else {
         // With the Islander, in their own look whatever the tray, and Rio on the rock.
@@ -117,8 +118,15 @@ describe("Tall Order's still pictures, drawn directly", () => {
     }
   });
 
-  it("the shelf icon stays as it is: Tall Order has none of its own", () => {
-    expect(arcadeShelfArt("tall-order", 74)).toBeUndefined();
+  it("the shelf icon is the child's Islander holding the first tray, with Rio on the rock", async () => {
+    const shelf = arcadeShelfArt("tall-order", 74);
+    expect(shelf).toBeDefined();
+    const root = await draw(shelf!), tree = root.root;
+    expect(host(tree, "order-shelf-art")).toHaveLength(1);
+    expect(host(tree, "order-tray-art-island")).toHaveLength(1);
+    expect(host(tree, "order-rio-art")).toHaveLength(1);
+    expect(tree.findAll(n => String(n.type) === "Islander").map(n => n.props.look)).toEqual([own]);
+    await act(async () => root.unmount());
   });
 });
 
