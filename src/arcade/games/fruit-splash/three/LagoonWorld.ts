@@ -21,26 +21,39 @@
  *   puts it, and glides behind the basket's front rim into it.
  * - **The Islander** is built from the child's saved look, facing the lagoon's camera, fitted inside the view's
  *   Islander place (never over the band), with the woven basket in the hand on the band's side.
+ * - **Flip** (splash p1.15; play/dolphin.ts) swims out in the waves behind the band, his nearest point behind the
+ *   halves' plane, so the depth test never lets him cover a whole fruit or puffer fish. He is drawn on an unlit material
+ *   each sky tints, clipped at the water's surface so only what is above the water shows. He is never cut, touched,
+ *   dressed or fed: nothing but his own body is ever part of him.
+ * - **A sliced puffer fish** puffs up grumpy where it was cut and rolls back into the sea, behind every whole object, as
+ *   the board shows its −3. **A sliced fruit** sprays a few drops of juice behind the whole objects. Neither ever covers
+ *   a whole fruit or puffer fish.
+ * - **Home's sky and weather** (three/sky.ts): the sky, water, islands and reef are painted again in place for the sky,
+ *   with the lights, Flip's tint and the whole objects' ink. The weather falls straight down behind the play, all in one
+ *   instanced draw, and stops at the water.
  * - **The drawing budget:** each fruit look's halves are one instanced mesh; whole objects come from a fixed pool; the
- *   trail ribbons are fixed buffers rewritten each frame. Nothing is made after the constructor but a new look's rig,
- *   and `dispose` frees everything, each exactly once.
+ *   trail ribbons are fixed buffers rewritten each frame. Nothing is made after the constructor but a new look's rig
+ *   and a new weather's piece, and `dispose` frees everything, each exactly once.
  */
 import {
-  BufferAttribute, BufferGeometry, Box3, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, Quaternion, Scene, Vector3,
-  type Material, type MeshLambertMaterial, type Object3D, type WebGLRenderer,
+  BufferAttribute, BufferGeometry, Box3, Color, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, Quaternion, Scene, Vector3,
+  type AmbientLight, type DirectionalLight, type HemisphereLight, type Material, type MeshLambertMaterial, type Object3D, type WebGLRenderer,
 } from 'three';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
 import { addLights } from '../../../kit3d/scene';
 import type { IslanderLook } from '../../../../islander/look';
-import { DEPTH, TRAIL_SLOTS, TRAIL_TICKS, type SplashFrame } from '../play/frame';
+import { FLIP_LENGTH } from '../play/dolphin';
+import { DEPTH, JUICE_SECONDS, PUFF_SECONDS, TRAIL_SLOTS, TRAIL_TICKS, type SplashFrame } from '../play/frame';
 import { TRAIL_SECONDS, trailRibbon } from '../play/trail';
-import { TICKS_PER_SECOND } from '../splash/tuning';
+import { PUFFER_SIZE, TICKS_PER_SECOND } from '../splash/tuning';
 import type { SplashWorld } from '../play/world';
 import { atDepth, CAMERA_DISTANCE, FAR, NEAR, onLaunchPlane, splashCamera, waterlinePlane } from './camera';
 import {
-  BASKET_HANDLE, basketGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonGeometry, INK, pufferGeometry, shoreGeometry, skyGeometry, sprayGeometry, waterGeometry,
+  BASKET_HANDLE, basketGeometry, dolphinGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonColour, horizonGeometry, INK, INSIDE_COLOURS, juiceGeometry, puffedGeometry,
+  pufferGeometry, repaint, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
 } from './pieces';
+import { LAGOON_SKIES, WEATHER_LOOKS, WEATHER_PIECES, type SkyId, type WeatherId } from './sky';
 
 /** Whole objects drawn at once: two tosses of up to three, with room to spare. */
 export const WHOLE_SLOTS = 8;
@@ -56,6 +69,14 @@ const ISLANDER_Z = DEPTH.shore + 0.04, BASKET_Z = DEPTH.shore + 0.1;
 const SIDE_PLACE = 0.3;
 /** The trail: the most points drawn per trail. */
 const TRAIL_POINTS = TRAIL_TICKS + 2;
+/** Sliced puffer fish drawn at once, puffed up and rolling back into the sea. */
+export const PUFF_SLOTS = 4;
+/** How much a sliced puffer fish puffs up, and how long it takes before it rolls back into the sea (s). */
+export const PUFF_GROW = 1.35, PUFF_GROW_SECONDS = 0.2, PUFF_ROLL_FROM = 0.25;
+/** Juice drops from each sliced fruit, and drops drawn at once. */
+export const JUICE_DROPS = 6, JUICE_SLOTS = 48;
+/** The juice's depth: just behind the halves' plane, so behind every whole object. */
+const JUICE_Z = DEPTH.halves - 0.01;
 
 export type SplashFrameStats = { drawCalls: number; triangles: number };
 type Slot = { lit: Mesh; ink: Mesh };
@@ -77,6 +98,26 @@ export class LagoonWorld implements SplashWorld {
   readonly water: Mesh;
   readonly sky: Mesh;
   readonly shore: Mesh;
+  readonly horizon: Mesh;
+  /** Flip the dolphin, out in the waves: his own unlit material, tinted for the sky and clipped at the water's surface. */
+  readonly flip: Mesh<BufferGeometry, MeshBasicMaterial>;
+  readonly flipRoot = new Group();
+  /** The water's surface (world y = 0): Flip and the puffed puffer fish show only above it. */
+  readonly seaSurface = new Plane(new Vector3(0, 1, 0), 0);
+  /** Sliced puffer fish, puffed up and rolling back into the sea, on their own materials clipped at the water's surface. */
+  readonly puffs: Slot[] = [];
+  readonly seaLit: MeshLambertMaterial;
+  readonly seaInk: MeshBasicMaterial;
+  /** Juice drops, coloured by each fruit's inside. */
+  readonly juice: InstancedMesh;
+  /** Home's weather: every piece in one instanced draw, its geometry the weather's and its colour the sky's. */
+  readonly weather: InstancedMesh;
+  readonly weatherMat: MeshBasicMaterial;
+  /** The sky and weather last drawn. */
+  skyId: SkyId = 'day';
+  weatherId: WeatherId = 'clear';
+  /** The scene's three lights (kit3d/scene.ts `addLights`), set for each sky. */
+  readonly lights: { hemi: HemisphereLight; ambient: AmbientLight; sun: DirectionalLight };
   islander: IslanderRig;
   /** The Islander's root, placed and scaled into the view's Islander place each frame. */
   readonly islanderRoot = new Group();
@@ -98,6 +139,8 @@ export class LagoonWorld implements SplashWorld {
   private readonly v = new Vector3();
   private readonly s = new Vector3();
   private readonly z = new Vector3(0, 0, 1);
+  private readonly euler = new Euler();
+  private readonly colour = new Color();
   private readonly edge = new Float32Array(TRAIL_POINTS * 4);
 
   constructor(look: IslanderLook) {
@@ -125,7 +168,7 @@ export class LagoonWorld implements SplashWorld {
       return mesh;
     };
     this.sky = backdrop(skyGeometry(), -4);
-    backdrop(horizonGeometry(), -3);
+    this.horizon = backdrop(horizonGeometry(), -3);
     this.water = backdrop(waterGeometry(CAMERA_DISTANCE - 0.2), -2);
     this.shore = new Mesh(own(shoreGeometry()), m.lit);
     this.scene.add(this.shore);
@@ -149,6 +192,45 @@ export class LagoonWorld implements SplashWorld {
       this.scene.add(mesh);
       this.halves.push(mesh);
     }
+
+    // Flip, out in the waves behind the band, above the water's surface only.
+    const flipMat = new MeshBasicMaterial({ vertexColors: true });
+    flipMat.clippingPlanes = [this.seaSurface];
+    this.extraMaterials.push(flipMat);
+    this.flip = new Mesh(own(dolphinGeometry()), flipMat);
+    this.flip.frustumCulled = false;
+    this.flipRoot.add(this.flip);
+    this.scene.add(this.flipRoot);
+
+    // Sliced puffer fish, puffed up: behind every whole object, above the water's surface only.
+    this.seaLit = m.lit.clone();
+    this.seaInk = m.ink.clone();
+    this.seaLit.clippingPlanes = [this.seaSurface];
+    this.seaInk.clippingPlanes = [this.seaSurface];
+    this.extraMaterials.push(this.seaLit, this.seaInk);
+    const puffed = own(puffedGeometry()), puffedInk = own(inflate(puffed, INK));
+    for (let i = 0; i < PUFF_SLOTS; i++) {
+      const lit = new Mesh(puffed, this.seaLit), ink = new Mesh(puffedInk, this.seaInk);
+      for (const mesh of [lit, ink]) { mesh.visible = false; mesh.frustumCulled = false; this.scene.add(mesh); }
+      this.puffs.push({ lit, ink });
+    }
+
+    // A sliced fruit's juice, behind the whole objects.
+    const juiceMat = new MeshBasicMaterial({ color: '#FFFFFF' });
+    this.extraMaterials.push(juiceMat);
+    this.juice = new InstancedMesh(own(juiceGeometry()), juiceMat, JUICE_SLOTS);
+    for (let i = 0; i < JUICE_SLOTS; i++) this.juice.setColorAt(i, new Color('#FFFFFF'));
+    this.juice.count = 0;
+    this.juice.frustumCulled = false;
+    this.scene.add(this.juice);
+
+    // Home's weather, behind the play. Its piece follows the weather (applySky); solid and depth-tested.
+    this.weatherMat = new MeshBasicMaterial({ color: '#FFFFFF' });
+    this.extraMaterials.push(this.weatherMat);
+    this.weather = new InstancedMesh(new BufferGeometry(), this.weatherMat, WEATHER_PIECES);
+    this.weather.count = 0;
+    this.weather.frustumCulled = false;
+    this.scene.add(this.weather);
 
     // A missed fruit's spray on the water.
     const sprayMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, side: DoubleSide });
@@ -192,6 +274,41 @@ export class LagoonWorld implements SplashWorld {
 
     // Every light lights every whole-object layer.
     this.scene.traverse(o => { if ((o as { isLight?: boolean }).isLight) for (let l = 0; l < WHOLE_SLOTS; l++) o.layers.enable(l); });
+    const light = <T>(test: (o: Object3D) => boolean) => this.scene.children.find(test) as T;
+    this.lights = {
+      hemi: light<HemisphereLight>(o => !!(o as HemisphereLight).isHemisphereLight),
+      ambient: light<AmbientLight>(o => !!(o as AmbientLight).isAmbientLight),
+      sun: light<DirectionalLight>(o => !!(o as DirectionalLight).isDirectionalLight),
+    };
+    this.applySky('day', 'clear', true);
+  }
+
+  /** Home's sky and weather: the lagoon painted again in place, the lights, Flip's tint, the ink, and the weather's piece and colour. */
+  private applySky(skyId: SkyId, weatherId: WeatherId, force = false) {
+    if (force || skyId !== this.skyId) {
+      const L = LAGOON_SKIES[skyId];
+      repaint(this.sky.geometry, skyColour(L), false);
+      repaint(this.water.geometry, waterColour(L), false);
+      repaint(this.horizon.geometry, horizonColour(L), true);
+      this.lights.hemi.color.set(L.hemi.sky);
+      this.lights.hemi.groundColor.set(L.hemi.ground);
+      this.lights.hemi.intensity = L.hemi.intensity;
+      this.lights.ambient.intensity = L.ambient;
+      this.lights.sun.color.set(L.sun.color);
+      this.lights.sun.intensity = L.sun.intensity;
+      this.flip.material.color.set(L.flip);
+      this.wholeInk.color.set(L.ink);
+      this.seaInk.color.set(L.ink);
+      this.skyId = skyId;
+    }
+    if (weatherId !== this.weatherId) {
+      // The piece it replaces is freed here, once.
+      const old = this.weather.geometry;
+      this.weather.geometry = weatherId === 'clear' ? new BufferGeometry() : weatherGeometry(weatherId);
+      old.dispose();
+      this.weatherId = weatherId;
+    }
+    if (weatherId !== 'clear') this.weatherMat.color.set(WEATHER_LOOKS[weatherId].colour[skyId]);
   }
 
   private buildRig(look: IslanderLook): IslanderRig {
@@ -215,12 +332,79 @@ export class LagoonWorld implements SplashWorld {
   }
 
   update(f: SplashFrame): void {
+    this.applySky(f.sky, f.weather);
     this.placeCamera(f);
     this.placeIslander(f);
     this.placeWhole(f);
     this.placeHalves(f);
     this.placeSpray(f);
+    this.placeFlip(f);
+    this.placePuffs(f);
+    this.placeJuice(f);
+    this.placeWeather(f);
     this.placeTrails(f);
+  }
+
+  /** Flip where his pose puts him, out in the waves: nose to flukes along the screen, pitched, and rolled along his body. */
+  private placeFlip(f: SplashFrame) {
+    const d = f.flip;
+    this.flipRoot.position.set(d.x, d.y, d.z);
+    this.flipRoot.rotation.copy(this.euler.set(d.roll, 0, d.pitch, 'ZXY'));
+    this.flipRoot.scale.setScalar(FLIP_LENGTH);
+  }
+
+  /**
+   * Each sliced puffer fish where it was cut: it puffs up, then rolls back into the sea, away from the band's middle,
+   * sinking below the water's surface by the time its −3 goes. Its nearest point stays on the halves' plane, behind every
+   * whole object. Under Reduce Motion it sinks without rolling.
+   */
+  private placePuffs(f: SplashFrame) {
+    const r = (PUFFER_SIZE / 2) * PUFF_GROW, z = DEPTH.halves - r;
+    this.puffs.forEach((slot, i) => {
+      const p = f.puffs[i];
+      slot.lit.visible = slot.ink.visible = !!p;
+      if (!p) return;
+      const grow = 1 + (PUFF_GROW - 1) * Math.min(1, p.age / PUFF_GROW_SECONDS), side = p.x < 0 ? -1 : 1;
+      const u = Math.max(0, Math.min(1, (p.age - PUFF_ROLL_FROM) / (PUFF_SECONDS - PUFF_ROLL_FROM)));
+      const at = atDepth(p.x + side * 0.08 * u, p.y * (1 - u * u) - 0.3 * u * u, z);
+      for (const mesh of [slot.lit, slot.ink]) {
+        mesh.position.set(at.x, at.y, at.z);
+        mesh.scale.setScalar((PUFFER_SIZE / 2) * grow * at.scale);
+        mesh.rotation.set(0, 0, f.reduced ? 0 : -side * u * Math.PI * 1.5);
+      }
+    });
+  }
+
+  /** Each sliced fruit's juice: a few drops flying out from the cut and falling, in the colour of the fruit's inside. */
+  private placeJuice(f: SplashFrame) {
+    let n = 0;
+    for (const j of f.juice) {
+      const base = Math.atan2(j.dy, j.dx), fade = 1 - j.age / JUICE_SECONDS, flesh = INSIDE_COLOURS[j.look] ?? INSIDE_COLOURS[0];
+      for (let k = 0; k < JUICE_DROPS && n < JUICE_SLOTS; k++) {
+        const a = base + Math.PI / 2 + ((k / JUICE_DROPS) * 2 - 1) * 1.4 + (k % 2 ? Math.PI : 0), d = 0.04 + 0.5 * j.age;
+        const at = atDepth(j.x + Math.cos(a) * d, j.y + Math.sin(a) * d - 1.2 * j.age * j.age, JUICE_Z), size = 0.024 * fade * at.scale;
+        this.m.compose(this.v.set(at.x, at.y, at.z), this.q.identity(), this.s.set(size, size, 1));
+        this.juice.setMatrixAt(n, this.m);
+        this.juice.setColorAt(n, this.colour.set(flesh));
+        n++;
+      }
+    }
+    this.juice.count = n;
+    this.juice.instanceMatrix.needsUpdate = true;
+    if (this.juice.instanceColor) this.juice.instanceColor.needsUpdate = true;
+  }
+
+  /** Home's weather, falling straight down behind the play; none of the rain, snow or leaves under Reduce Motion. */
+  private placeWeather(f: SplashFrame) {
+    f.weatherPieces.forEach((p, i) => {
+      if (i >= WEATHER_PIECES) return;
+      const k = (CAMERA_DISTANCE - p.z) / CAMERA_DISTANCE;
+      this.q.setFromAxisAngle(this.z, p.turn);
+      this.m.compose(this.v.set(p.x, p.y, p.z), this.q, this.s.set(p.scale * k, p.scale * k, 1));
+      this.weather.setMatrixAt(i, this.m);
+    });
+    this.weather.count = Math.min(WEATHER_PIECES, f.weatherPieces.length);
+    this.weather.instanceMatrix.needsUpdate = true;
   }
 
   private placeCamera(f: SplashFrame) {
@@ -452,7 +636,7 @@ export class LagoonWorld implements SplashWorld {
   /** Geometries and materials this world owns, in or out of the scene graph (for the disposal checks). */
   ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } {
     const m = this.materials;
-    return { geometries: [...this.fixedGeometries], materials: [...this.extraMaterials, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow] };
+    return { geometries: [...this.fixedGeometries, this.weather.geometry], materials: [...this.extraMaterials, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow] };
   }
 
   /** Frees every geometry, instance buffer and material, each exactly once. The Islander frees only its own geometry. */
