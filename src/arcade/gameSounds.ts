@@ -1,5 +1,6 @@
 import type { AudioSource } from "expo-audio";
 import type { ArcadeId } from "./types";
+import { orderGameSounds } from "./games/tall-order/play/tones";
 
 /**
  * A game's own sound clips. `tones` maps each cue to a loader, called only when that game opens, so no other game
@@ -20,4 +21,6 @@ export type GameSounds = {
  * its file to the export's tone list in `scripts/export-public.mjs` and to `scripts/public-audio-receipt.json`, in
  * the same change.
  */
-export const gameSounds: Partial<Record<ArcadeId, GameSounds>> = {};
+export const gameSounds: Partial<Record<ArcadeId, GameSounds>> = {
+  "tall-order": orderGameSounds,
+};
