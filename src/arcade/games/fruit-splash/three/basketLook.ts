@@ -5,10 +5,12 @@
  * still pictures (`play/pictures.tsx`) draw from the same names and colours.
  *
  * A design changes only colours: every design is drawn on the same basket, with the same weave, rim and handle, so no
- * design ever widens the basket nor moves the Islander's hand or face. Hex only (patches/three+0.187.0.patch).
- *
- * Work in progress (splash p1.16): the colours are provisional until the colour bars are measured through the real
- * camera; the first design keeps today's basket.
+ * design ever widens the basket nor moves the Islander's hand or face. Each colour keeps every fruit's and the puffer
+ * fish's ink outline at least 3:1 under every Home sky (the dark ink by day and at sunset, the light ink at night) and
+ * stays at least 15 CIEDE2000 from every fruit's and the puffer fish's colour (tests/splash-baskets.test.ts). The
+ * straw-brown basket of splash p1.14 read as the yellow fruit and too dark behind the ink, so every design is a pale weave
+ * in a colour no fruit has, tinted and lifted for each sky by the basket's own material (three/sky.ts `basket`,
+ * `basketGlow`). Hex only (patches/three+0.187.0.patch).
  */
 import type { OutfitId } from '../../../progress';
 
@@ -31,14 +33,14 @@ export type BasketDesign = {
 };
 
 export const BASKET_DESIGNS: Record<BasketDesignId, BasketDesign> = {
-  // The basket every child starts with: sun-dried pandan, one over one.
-  island: { id: 'island', name: 'Pandan weave', sides: ['#C89A5C', '#9A6B3C'], inside: '#5A3A1E', bottom: '#7E5530', rim: ['#B0814A', '#D7AE72'], handle: ['#8E6235', '#B0814A'] },
-  // Sunrise-dyed strands under a pale rim.
-  sunhat: { id: 'sunhat', name: 'Sunrise weave', sides: ['#D8B8C8', '#B890A8'], inside: '#5E3A4C', bottom: '#8A6078', rim: ['#C8A0B8', '#E6D0DC'], handle: ['#A07890', '#C8A0B8'] },
-  // Reef-blue and sea-green strands.
-  explorer: { id: 'explorer', name: 'Reef weave', sides: ['#A8C8D4', '#7EA4B4'], inside: '#2E4A56', bottom: '#5A7E8C', rim: ['#8EB0BE', '#C8DCE4'], handle: ['#6A8E9C', '#8EB0BE'] },
-  // Night-lilac strands, one over one.
-  starlight: { id: 'starlight', name: 'Starry weave', sides: ['#C4B8DC', '#9C8CBC'], inside: '#3E3456', bottom: '#6E6090', rim: ['#AC9ECC', '#DCD4EC'], handle: ['#8476A8', '#AC9ECC'] },
+  // The basket every child starts with: sun-bleached pandan, cream and sand strands, one over one.
+  island: { id: 'island', name: 'Pandan weave', sides: ['#F0E4D0', '#E4D4BC'], inside: '#DCCCB4', bottom: '#DED0B8', rim: ['#E8DCC6', '#F6EEE0'], handle: ['#DED0B8', '#EAE0CC'] },
+  // Sunrise-rose strands under a pale rim.
+  sunhat: { id: 'sunhat', name: 'Sunrise weave', sides: ['#F4D2DC', '#EAC0CE'], inside: '#E2B8C6', bottom: '#E4BAC8', rim: ['#EECAD6', '#FAE6EC'], handle: ['#E4BAC8', '#EECAD6'] },
+  // Pale sea-mint strands, like the reef's shallows.
+  explorer: { id: 'explorer', name: 'Reef weave', sides: ['#DCF2DC', '#CCE8D0'], inside: '#C4E0C8', bottom: '#C6E2CA', rim: ['#D4EED6', '#EEF8EE'], handle: ['#C6E2CA', '#D6EED8'] },
+  // Pale starry-lilac strands, one over one.
+  starlight: { id: 'starlight', name: 'Starry weave', sides: ['#EADAF4', '#DECCEE'], inside: '#D6C4E8', bottom: '#D8C6EA', rim: ['#E4D4F2', '#F4ECFA'], handle: ['#D8C6EA', '#E6D8F2'] },
 };
 
 export const BASKET_DESIGN_IDS = Object.keys(BASKET_DESIGNS) as BasketDesignId[];

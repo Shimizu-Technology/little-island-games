@@ -128,6 +128,8 @@ export class LagoonWorld implements SplashWorld {
   readonly basket = new Group();
   /** The basket design chosen in the Baskets closet (three/basketLook.ts): it changes the basket's colours only. */
   readonly design: BasketDesign;
+  /** The basket's own lit material, cloned from the scene's, tinted for the sky (three/sky.ts `basket`). */
+  readonly basketLit: MeshLambertMaterial;
   /** How many whole-object groups (tosses) the last frame drew, and whether it drew a trail. */
   groups = 0;
   trailShown = false;
@@ -152,13 +154,14 @@ export class LagoonWorld implements SplashWorld {
   constructor(look: IslanderLook, design?: OutfitId) {
     const m = this.materials;
     this.design = basketDesignFor(design);
+    this.basketLit = m.lit.clone();
     const w = waterlinePlane();
     this.waterline = new Plane(new Vector3(w.normal[0], w.normal[1], w.normal[2]), w.constant);
     this.wholeLit = m.lit.clone();
     this.wholeInk = m.ink.clone();
     this.wholeLit.clippingPlanes = [this.waterline];
     this.wholeInk.clippingPlanes = [this.waterline];
-    this.extraMaterials.push(this.wholeLit, this.wholeInk);
+    this.extraMaterials.push(this.wholeLit, this.wholeInk, this.basketLit);
     // A sky mesh, never a background colour: a Color background clears the picture on every pass.
     this.scene.background = null;
     addLights(this.scene);
@@ -277,7 +280,7 @@ export class LagoonWorld implements SplashWorld {
     this.islander = this.buildRig(look);
     this.scene.add(this.islanderRoot);
     const basket = own(basketGeometry(this.design));
-    this.basket.add(new Mesh(basket, m.lit), new Mesh(own(inflate(basket, 0.003)), m.ink));
+    this.basket.add(new Mesh(basket, this.basketLit), new Mesh(own(inflate(basket, 0.003)), m.ink));
     this.scene.add(this.basket);
 
     // Every light lights every whole-object layer.
@@ -307,6 +310,8 @@ export class LagoonWorld implements SplashWorld {
       this.flip.material.color.set(L.flip);
       this.wholeInk.color.set(L.ink);
       this.seaInk.color.set(L.ink);
+      this.basketLit.color.set(L.basket);
+      this.basketLit.emissive.set(L.basketGlow);
       this.skyId = skyId;
     }
     if (weatherId !== this.weatherId) {
