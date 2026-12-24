@@ -23,14 +23,15 @@ import { DEPTH, splashFrame, type SplashFrame } from '../src/arcade/games/fruit-
 import { FLIP_Z, REST_Y, type Dolphin } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { lagoonToScreen, type SplashView } from '../src/arcade/games/fruit-splash/play/view';
 import { LagoonWorld, PUFF_GROW } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { FLIP_COLOURS, FRUIT_LOOKS, fruitGeometry, pufferGeometry, SKINS, weatherGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
+import { FLIP_COLOURS, FRUIT_LOOKS, INK, fruitGeometry, pufferGeometry, SKINS, weatherGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, WEATHER_FAR, WEATHER_LOOKS, WEATHER_NEAR, WEATHER_PIECES, weatherPieces, type SkyId } from '../src/arcade/games/fruit-splash/three/sky';
-import { createSplash } from '../src/arcade/games/fruit-splash/splash/engine';
+import { createSplash, splashReduce } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
-import { BAND_HALF, PUFFER_SIZE, REACH_TOP, SIZE } from '../src/arcade/games/fruit-splash/splash/tuning';
+import { BAND_HALF, PUFFER_SIZE, REACH_TOP, SIZE, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { apart, contrast, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
 import { devices, viewOf } from './helpers/splash-devices';
 import { frameOn, LARGEST_R, worldPoints } from './helpers/splash-3d';
+import { down, fixed, move, runTo, up, withFruit } from './fixtures/splash';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -203,7 +204,7 @@ describe('every Home sky and weather, drawn in the 3D lagoon', () => {
   it('the weather stays behind the play: behind every whole object, half, juice drop and puffed puffer fish, solid and depth-tested', () => {
     const world = new LagoonWorld(defaultLook);
     // The play's deepest point: a puffed puffer fish's rear, its nearest on the halves' plane; a half's dome; the juice.
-    const puffRear = DEPTH.halves - 2 * (PUFFER_SIZE / 2) * PUFF_GROW, halfRear = DEPTH.halves - 0.7 * LARGEST_R;
+    const puffRear = DEPTH.halves - 2 * (PUFFER_SIZE / 2) * PUFF_GROW * (1 + INK), halfRear = DEPTH.halves - 0.7 * LARGEST_R;
     expect(WEATHER_NEAR).toBeLessThan(Math.min(puffRear, halfRear, -LARGEST_R));
     for (const d of devices) for (const weather of WEATHERS) {
       const v = viewOf(d);
@@ -286,6 +287,37 @@ describe('every Home sky and weather, drawn in the 3D lagoon', () => {
     expect(world.weather.count).toBe(0);
     world.update(splashFrame(s, v, 4, false, [], { timeOfDay: 'night', weather: 'rain' }));
     expect(world.weather.count).toBe(WEATHER_PIECES);
+    world.dispose();
+  });
+
+  it('UI-06: every sky and weather, and Reduce Motion through a big splash under a weather other than clear, on a phone sideways both ways, the iPad both ways and the web at 390 and 1280', () => {
+    const views = devices.filter(d => /^iPhone 15 sideways, (one|other) way round, text 1$|^iPad mini (upright|sideways), text 1$|^narrow web window$|^web, 1280 wide$/.test(d.label));
+    expect(views.map(d => d.width)).toEqual(expect.arrayContaining([852, 744, 1133, 390, 1280]));
+    expect(views).toHaveLength(6);
+    const world = new LagoonWorld(defaultLook);
+    for (const d of views) for (const atmosphere of ATMOSPHERES) {
+      const v = viewOf(d);
+      let s = runTo(createSplash(splashLevel('w1-3'), splashLevel('w1-3').seeds[0], false), 20 * TICKS_PER_SECOND, fixed(1 / 60));
+      s = withFruit(s, [{ x: -0.12, y: 0.5 }, { x: 0.12, y: 0.5 }]);
+      s = splashReduce(splashReduce(splashReduce(s, down(1, -0.4, 0.5)), move(1, 0.4, 0.5)), up(1));
+      expect(s.events.some(e => e.kind === 'bigSplash'), d.label).toBe(true);
+      for (const reduced of [false, true]) {
+        const at = runTo(s, s.tick + 24, fixed(1 / 60)), f = splashFrame(at, v, 21, reduced, [], atmosphere);
+        world.update(f);
+        const tag = `${d.label} ${atmosphere.timeOfDay} ${atmosphere.weather} ${reduced ? 'Reduce Motion' : ''}`;
+        // Flip cheers the big splash either way; the halves glide to the basket either way.
+        expect(f.flip.pose, tag).toBe('cheer');
+        expect(world.halves.reduce((n, h) => n + h.count, 0), tag).toBeGreaterThanOrEqual(4);
+        // Reduce Motion: no juice, no splashes, no rain, snow or leaves; fireflies still there, holding still.
+        const falls = atmosphere.weather !== 'clear' && WEATHER_LOOKS[atmosphere.weather].removedByReduceMotion;
+        expect(world.juice.count, tag).toBe(reduced ? 0 : f.juice.length * 6);
+        expect(world.spray.count, tag).toBe(reduced ? 0 : Math.min(f.splashes.length, 8));
+        expect(world.weather.count, tag).toBe(atmosphere.weather === 'clear' || (reduced && falls) ? 0 : WEATHER_PIECES);
+        if (!reduced) expect(f.juice.length, tag).toBeGreaterThan(0);
+        const st = world.measureFrameStats();
+        expect(st.drawCalls <= 120 && st.triangles <= 120_000, tag).toBe(true);
+      }
+    }
     world.dispose();
   });
 

@@ -359,7 +359,8 @@ export class LagoonWorld implements SplashWorld {
    * whole object. Under Reduce Motion it sinks without rolling.
    */
   private placePuffs(f: SplashFrame) {
-    const r = (PUFFER_SIZE / 2) * PUFF_GROW, z = DEPTH.halves - r;
+    // Its nearest point, ink outline included, on the halves' plane at its fullest.
+    const r = (PUFFER_SIZE / 2) * PUFF_GROW, z = DEPTH.halves - r * (1 + INK);
     this.puffs.forEach((slot, i) => {
       const p = f.puffs[i];
       slot.lit.visible = slot.ink.visible = !!p;
