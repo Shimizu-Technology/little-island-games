@@ -105,7 +105,7 @@ describe('the falling-fruit window', () => {
     for (const shared of [world.materials.lit, world.materials.ink, world.materials.shadow, world.materials.glow]) expect(shared.clippingPlanes?.length ?? 0).toBe(0);
     // The Islander, the palms and the tray draw with the scene's shared materials, never the clipped ones.
     for (const part of [world.islanderRoot, world.palms, world.tray]) part.traverse(o => { const mat = (o as Mesh).material; if (mat) expect(clipped.has(mat as Material)).toBe(false); });
-    world.update({ state: easing(0.05, [fruitAt(0, 0, 1, 2000)]), framing: f, reducedMotion: true, dt: 0, endBottom: 0 });
+    world.update({ state: easing(0.05, [fruitAt(0, 0, 1, 2000)]), framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom: 1, dip: 0, walk: 0, cheer: -1 } });
     expect(world.fruitLit.clippingPlanes ?? []).toHaveLength(0);
     expect(world.fruitInk.clippingPlanes ?? []).toHaveLength(0);
     world.update({ state: easing(0.05), framing: f, reducedMotion: true, dt: 0 });
