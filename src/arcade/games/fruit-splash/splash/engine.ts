@@ -14,20 +14,22 @@
  * - A level tosses for 60 s; the round ends when the last fruit is down, always cleared, with at least 1 star.
  *   Free Play tosses until Finish.
  * - Pause lifts every finger and freezes the round; resume waits for a tap, then a 3, 2, 1 count of 1.5 s.
- *
- * Helper is recorded but does not yet change the arcs (splash p1.10).
+ * - Helper is fixed per toss when it leaves (arc.ts): its fruit are 10% bigger, under a pull of 1.05 H/s², with a
+ *   highest point of 0.78–0.84 H, at the same times from the same launch points, and its toss brings no puffer fish.
+ *   Switching it changes the next toss, never one in the air. The round counts as helped from the first moment
+ *   Helper was on.
  */
 import type { ArcadeEngine, ArcadeResult, LevelId } from '../../../types';
 import { validLevelId } from '../../../types';
-import { objectAt, type SplashObject } from './arc';
+import { objectAt, tossFlown, type SplashObject } from './arc';
 import { segmentHits, type Point } from './cut';
 import { cloneHands, emptyHands, MAX_IGNORED, MAX_TRACE, releaseAll, restTick, touchDown, touchMove, touchUp, type Hands, type Stroke } from './fingers';
 import { closeChains, joinChain, type BigSplash, type Chain } from './chains';
 import { FREE_PLAY_RECIPE, roundTosses, splashLevel, splashLevels, type SplashLevel, type TossRecipe } from './levels';
 import { freePlayToss, roundPlan } from './tosses';
 import {
-  APEX, BAND_HALF, CHAIN_TICKS, CLUSTER_TICKS, COUNT_TICKS, CUT_MARGIN, EVENT_TICKS, FIRST_TOSS_TICKS, MAX_FINGERS, MAX_STEP_SECONDS, PULL, ROUND_TICKS, SIDEWAYS,
-  SIZE, TICK_SLACK, TICKS_PER_SECOND,
+  APEX, BAND_HALF, CHAIN_TICKS, CLUSTER_TICKS, COUNT_TICKS, CUT_MARGIN, EVENT_TICKS, FIRST_TOSS_TICKS, HELPER_APEX, HELPER_PULL, HELPER_SIZE, MAX_FINGERS,
+  MAX_STEP_SECONDS, PULL, ROUND_TICKS, SIDEWAYS, SIZE, TICK_SLACK, TICKS_PER_SECOND,
 } from './tuning';
 
 export type SplashHold = 'none' | 'paused' | 'tap' | 'count';
@@ -60,7 +62,7 @@ export type SplashState = {
   tossTicks: number;
   /** Tosses made so far. */
   tossed: number;
-  /** The latest toss as it was tossed, sliced fruit included: its later fruit launch from it, and the next toss keeps clear of it. */
+  /** The latest toss as it flies, in the variant Helper fixed when it left, sliced fruit included: its later fruit launch from it. */
   toss: SplashObject[];
   nextId: number;
   /** Fruit in the air, in launch order. */
@@ -247,11 +249,12 @@ function tick(s: SplashState) {
   s.tick++;
   if (s.nextToss >= 0 && s.tick >= s.nextToss) {
     const endless = s.level === 'endless';
+    // Helper is fixed for the whole toss as it leaves: a switch changes the next toss, never one in the air.
     if (endless) {
-      const t = freePlayToss(s.rng, s.nextId, s.tick, s.toss);
+      const t = freePlayToss(s.rng, s.nextId, s.tick);
       s.rng = t.rng;
-      s.toss = t.objects;
-    } else s.toss = roundPlan(splashLevel(s.level as LevelId), s.seed)[s.tossed].objects.map(o => ({ ...o }));
+      s.toss = tossFlown(t.objects, s.helper, s.tossed);
+    } else s.toss = tossFlown(roundPlan(splashLevel(s.level as LevelId), s.seed)[s.tossed].objects, s.helper, s.tossed);
     s.nextId += s.toss.length;
     s.tossed++;
     s.nextToss += s.tossTicks;
@@ -324,15 +327,23 @@ const REACH = 1000;
 const MAX_TICK = 2 ** 31;
 const EPS = 1e-9;
 
-/** An arc a toss can make: its shape, its size, speed and highest point inside the tables, and its body in the band. */
+/** Whether an arc flies Helper's way: its pull says which, and its size and highest point must then agree. */
+const helperArc = (o: Pick<SplashObject, 'pull'>) => o.pull === HELPER_PULL;
+
+/**
+ * An arc a toss can make, in either variant: its shape and toss index, its size, speed and highest point inside that
+ * variant's table (Helper's 10% bigger, under 1.05 H/s², 0.78–0.84 H high), and its body in the band.
+ */
 function validArc(v: unknown): v is SplashObject {
-  if (!exact(v, ['id', 'kind', 'look', 'launch', 'land', 'x0', 'vx', 'vy', 'pull', 'r'])) return false;
-  if (v.kind !== 'fruit' || !int(v.id, 0, MAX_TICK) || !int(v.look, 0, 3) || !int(v.launch, 1, MAX_TICK) || !int(v.land, 1, MAX_TICK)) return false;
-  if (!num(v.pull, PULL, PULL) || !num(v.r, SIZE[0] / 2 - EPS, SIZE[1] / 2 + EPS) || !num(v.vx, -SIDEWAYS - EPS, SIDEWAYS + EPS)) return false;
-  const lo = Math.sqrt(2 * PULL * APEX[0]), hi = Math.sqrt(2 * PULL * APEX[1]);
+  if (!exact(v, ['id', 'kind', 'look', 'toss', 'launch', 'land', 'x0', 'vx', 'vy', 'pull', 'r'])) return false;
+  if (v.kind !== 'fruit' || !int(v.id, 0, MAX_TICK) || !int(v.look, 0, 3) || !int(v.toss, 0, MAX_TICK) || !int(v.launch, 1, MAX_TICK) || !int(v.land, 1, MAX_TICK)) return false;
+  if (v.pull !== PULL && v.pull !== HELPER_PULL) return false;
+  const helper = v.pull === HELPER_PULL, grow = helper ? HELPER_SIZE : 1, apex = helper ? HELPER_APEX : APEX, pull = v.pull as number;
+  if (!num(v.r, (grow * SIZE[0]) / 2 - EPS, (grow * SIZE[1]) / 2 + EPS) || !num(v.vx, -SIDEWAYS - EPS, SIDEWAYS + EPS)) return false;
+  const lo = Math.sqrt(2 * pull * apex[0]), hi = Math.sqrt(2 * pull * apex[1]);
   if (!num(v.vy, lo - EPS, hi + EPS)) return false;
   // Its whole body inside the band at launch and on its landing tick, which bounds the whole straight sideways path.
-  const air = (2 * v.vy) / PULL, end = (v.x0 as number) + (v.vx * ((v.land as number) - (v.launch as number))) / TICKS_PER_SECOND;
+  const air = (2 * v.vy) / pull, end = (v.x0 as number) + (v.vx * ((v.land as number) - (v.launch as number))) / TICKS_PER_SECOND;
   if (!num(v.x0, -BAND_HALF + v.r - EPS, BAND_HALF - v.r + EPS) || !num(end, -BAND_HALF + v.r - EPS, BAND_HALF - v.r + EPS)) return false;
   return v.land === v.launch + Math.ceil(air * TICKS_PER_SECOND);
 }
@@ -384,7 +395,7 @@ function validEvent(v: unknown, tick: number): v is SplashEvent {
   if (!int(v.id, 0, MAX_TICK)) return false;
   if (v.kind === 'splash') return exact(v, ['kind', 'tick', 'id', 'x']) && num(v.x, -BAND_HALF, BAND_HALF);
   return v.kind === 'split' && exact(v, ['kind', 'tick', 'id', 'look', 'x', 'y', 'r', 'dx', 'dy', 'finger', 'swipe'])
-    && int(v.look, 0, 3) && num(v.x, -BAND_HALF, BAND_HALF) && num(v.y, -1, 1) && num(v.r, SIZE[0] / 2 - EPS, SIZE[1] / 2 + EPS)
+    && int(v.look, 0, 3) && num(v.x, -BAND_HALF, BAND_HALF) && num(v.y, -1, 1) && num(v.r, SIZE[0] / 2 - EPS, (HELPER_SIZE * SIZE[1]) / 2 + EPS)
     && num(v.dx, -1 - EPS, 1 + EPS) && num(v.dy, -1 - EPS, 1 + EPS) && int(v.finger, -MAX_TICK, MAX_TICK) && int(v.swipe, 0, MAX_TICK);
 }
 
@@ -407,13 +418,14 @@ function openChainFruit(v: unknown, hands: Hands, tick: number): number {
 }
 
 /**
- * The latest toss as tossed: up to `most` fruit (one in Free Play, two in a level) with consecutive ids ending at
- * `nextId`, the first leaving on the toss's own tick and the rest within 0.15 s; any fruit of it already launched and
- * still in the air is that same arc.
+ * The latest toss as tossed: up to `most` fruit (one in Free Play, two in a level), all its `index` and all one
+ * variant, with consecutive ids ending at `nextId`, the first leaving on the toss's own tick and the rest within
+ * 0.15 s; any fruit of it already launched and still in the air is that same arc.
  */
-function validToss(v: unknown, most: number, tossTick: number, nextId: number, tick: number, objects: readonly SplashObject[]): v is SplashObject[] {
+function validToss(v: unknown, most: number, index: number, tossTick: number, nextId: number, tick: number, objects: readonly SplashObject[]): v is SplashObject[] {
   if (!Array.isArray(v) || v.length < 1 || v.length > most || !v.every(validArc)) return false;
   const toss = v as SplashObject[];
+  if (toss.some(o => o.toss !== index || helperArc(o) !== helperArc(toss[0]))) return false;
   if (toss.some((o, i) => o.id !== nextId - toss.length + i || o.launch < tossTick || o.launch > tossTick + CLUSTER_TICKS || (i > 0 && o.launch < toss[i - 1].launch))) return false;
   if (toss[0].launch !== tossTick) return false;
   for (const o of toss) {
@@ -444,10 +456,17 @@ export function validSplash(v: unknown): v is SplashState {
   if (!int(extra, 0, pairs) || pairs - extra > last - tossed) return false;
   if (!Array.isArray(v.objects) || v.objects.length > MAX_OBJECTS || !v.objects.every(o => validObject(o, tick))) return false;
   const objects = v.objects as SplashObject[];
-  if (objects.some((o, i) => o.id >= nextId || (i > 0 && o.id <= objects[i - 1].id))) return false;
-  if (tossed === 0 ? !(Array.isArray(v.toss) && !v.toss.length && !nextId) : !validToss(v.toss, endless ? 1 : 2, FIRST_TOSS_TICKS + (tossed - 1) * tossTicks, nextId, tick, objects)) return false;
-  // A level's round tosses exactly its seed's plan.
-  if (!endless && (v.rng !== v.seed || (tossed > 0 && !samePlan(v.toss as SplashObject[], roundPlan(splashLevel(v.level as LevelId), v.seed as number)[tossed - 1].objects)))) return false;
+  // Fruit in the air in launch order, oldest toss first, from the latest two tosses at most.
+  if (objects.some((o, i) => o.id >= nextId || o.toss >= tossed || o.toss < tossed - 2 || (i > 0 && (o.id <= objects[i - 1].id || o.toss < objects[i - 1].toss)))) return false;
+  if (tossed === 0 ? !(Array.isArray(v.toss) && !v.toss.length && !nextId) : !validToss(v.toss, endless ? 1 : 2, tossed - 1, FIRST_TOSS_TICKS + (tossed - 1) * tossTicks, nextId, tick, objects)) return false;
+  // Helper's arcs only in a helped round.
+  if (!v.helped && [...objects, ...(v.toss as SplashObject[])].some(helperArc)) return false;
+  // A level's round tosses exactly its seed's plan, in the variant its toss left in.
+  if (!endless && v.rng !== v.seed) return false;
+  if (!endless && tossed > 0) {
+    const toss = v.toss as SplashObject[];
+    if (!samePlan(toss, tossFlown(roundPlan(splashLevel(v.level as LevelId), v.seed as number)[tossed - 1].objects, helperArc(toss[0]), tossed - 1))) return false;
+  }
   const waiting = (v.toss as SplashObject[]).filter(o => o.launch > tick).length;
   if (!validHands(v.hands, tick, v.hold !== 'none')) return false;
   if (!int(v.sliced, 0, MAX_TICK) || !int(v.missed, 0, MAX_TICK) || !int(v.bonus, 0, MAX_TICK) || !int(v.bigSplashes, 0, MAX_TICK)) return false;
@@ -455,7 +474,7 @@ export function validSplash(v: unknown): v is SplashState {
   if (open < 0) return false;
   // Every big splash paid at least 2, and its fruit and the open chains' together are no more than the fruit sliced;
   // the score is the fruit plus the bonus.
-  if ((v.bonus as number) < 2 * (v.bigSplashes as number) || (v.bonus as number) + open > (v.sliced as number)) return false;
+  if ((v.bonus as number) < 2 * (v.bigSplashes as number) || ((v.bonus as number) > 0 && v.bigSplashes === 0) || (v.bonus as number) + open > (v.sliced as number)) return false;
   if (!int(v.score, 0, SCORE_CAP) || v.score !== Math.min(SCORE_CAP, (v.sliced as number) + (v.bonus as number))) return false;
   if ((v.sliced as number) + (v.missed as number) + objects.length + waiting !== nextId) return false;
   if (!Array.isArray(v.events) || v.events.length > MAX_EVENTS || !v.events.every(e => validEvent(e, tick))) return false;
