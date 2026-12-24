@@ -1,39 +1,39 @@
 /**
- * World 1's tosses (spec-fruit-splash: "Tosses"; design note §4). A toss is one or two fruit here (World 1 has no
- * puffer fish). Each fruit is a plain arc inside the band. A toss's fruit fly as a cluster: they leave within 0.15 s
- * of each other, from launch points within 0.3 H, their highest points within 0.1 H, side by side with the same
- * sideways speed so they never bump, close enough that one unhurried stroke takes them all.
+ * World 1's tosses (spec-fruit-splash: "Tosses", "Helper"; design note §4). A toss is one or two fruit here (World 1
+ * has no puffer fish). Each fruit is planned variant-neutral (arc.ts): Helper fixes how it flies when its toss
+ * leaves, on the same launch tick, launch point and sideways speed. A toss's fruit fly as a cluster: they leave
+ * within 0.15 s of each other, from launch points within 0.3 H, their highest points within 0.1 H, side by side with
+ * the same sideways speed so they never bump in either variant, close enough that one unhurried stroke takes them all.
  *
- * A level's round is planned whole from its seed (`roundPlan`), so its tosses never depend on what a child cuts, and
- * the engine and the checks read the same plan. Toss by toss:
+ * A level's round is planned whole from its seed (`roundPlan`), so its tosses never depend on what a child cuts or
+ * on Helper, and the engine and the checks read the same plan. Toss by toss:
  *
  * 1. whether it carries two fruit: at random, so that exactly the recipe's pairs come in the round;
- * 2. its sizes, highest points, sideways speed and launch offsets, a pair redrawn until one 0.8 H/s stroke reaches
- *    both;
- * 3. where it sits: inside the band, never within bumping distance of a fruit still in the air from the toss before,
- *    and leaving the next toss somewhere to go. Band and room are kept at Helper's 10% bigger sizes, on the same
- *    launch points.
+ * 2. its sizes, apex codes, sideways speed and launch offsets, a pair redrawn until one 0.8 H/s stroke reaches both,
+ *    with Helper and without;
+ * 3. where it sits: inside the band with Helper's bigger, longer-flying fruit and without, never within bumping
+ *    distance of a fruit still falling from the toss before (on the plain arcs, at Helper's sizes), and leaving the
+ *    next toss somewhere to go.
  *
- * A pair that has nowhere to go behind a pair still in the air is delayed: that toss carries one fruit, and the pair
- * comes later. Pairs are drawn so a round never needs two in a row, so the delay always has somewhere to land; a toss
- * that still has nowhere to go sends the planner back to draw the toss before it again.
- * Under one pull, two fruit in the air at once always pass the same height at some moment, so each needs its own
- * lane across the band then; a pair behind a pair needs four.
+ * Fruit from back-to-back tosses may cross (spec change 1): the room kept from the toss before is the planner's own
+ * choice, so a toss that would meet a falling one is placed or delayed, as before; the checks (checks.ts) need only
+ * the same toss never to bump. A pair that has nowhere to go behind a pair still in the air is delayed: that toss
+ * carries one fruit, and the pair comes later. Pairs are drawn so a round never needs two in a row, so the delay
+ * always has somewhere to land; a toss that still has nowhere to go sends the planner back to draw the toss before it.
  *
- * Free Play draws one plain fruit at a time at W1-1's pace until its proved stretches arrive (splash p1.12). Helper's
- * higher, slower fruit arrive in splash p1.10.
+ * Free Play draws one plain fruit at a time at W1-1's pace until its proved stretches arrive (splash p1.12).
  */
 import { nextRandom } from '../../../types';
-import { landTick, launchSpeed, objectAt, type SplashObject } from './arc';
+import { flown, objectAt, type PlannedObject, type SplashObject } from './arc';
 import { CLUSTER_WIDTH, reaches, room } from './checks';
 import { roundTosses, type SplashLevel } from './levels';
-import { APEX, BAND_HALF, CLUSTER_TICKS, FIRST_TOSS_TICKS, HELPER_SIZE, PULL, SIDEWAYS, SIZE, TICKS_PER_SECOND } from './tuning';
+import { APEX, BAND_HALF, CLUSTER_TICKS, FIRST_TOSS_TICKS, HELPER_SIZE, SIDEWAYS, SIZE, TICKS_PER_SECOND } from './tuning';
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 /** How many island fruit the views can draw. */
 export const FRUIT_LOOKS = 4;
-/** A pair's highest points are drawn this close, inside the spec's 0.1 H. */
-const CLUSTER_APEX = 0.09;
+/** A pair's apex codes are drawn this close: 0.09 H apart at most without Helper, inside the spec's 0.1 H. */
+const CLUSTER_U = 0.09 / (APEX[1] - APEX[0]);
 /** The room between a pair's bodies at Helper's size, side by side: never touching, close enough to take in one stroke. */
 const PAIR_GAP: readonly [number, number] = [0.01, 0.04];
 /** The least room between any two bodies in the air, in H, at Helper's size: they never bump. */
@@ -43,22 +43,24 @@ const REDRAWS = 16;
 /** Places tried for a toss so the next one still fits. */
 const PLACES = 24;
 
-/** One toss: when it leaves, and its objects in launch order. */
-export type Toss = { readonly tick: number; readonly objects: readonly SplashObject[] };
+/** One planned toss: when it leaves, and its objects in launch order, before Helper fixes how they fly. */
+export type Toss = { readonly tick: number; readonly objects: readonly PlannedObject[] };
 
-/** A toss drawn but not yet placed: every fruit's arc with the toss sitting at x = 0, and where it may sit. */
-type Shape = { readonly at0: readonly SplashObject[]; readonly lo: number; readonly hi: number; readonly pick: number };
+/** A toss drawn but not yet placed: every fruit with the toss sitting at x = 0, and where it may sit. */
+type Shape = { readonly at0: readonly PlannedObject[]; readonly lo: number; readonly hi: number; readonly pick: number };
 
 /** The toss moved sideways to `x`. */
-const placed = (s: Shape, x: number): SplashObject[] => s.at0.map(o => ({ ...o, x0: o.x0 + x }));
+const placed = (s: Shape, x: number): PlannedObject[] => s.at0.map(o => ({ ...o, x0: o.x0 + x }));
+/** How the planner sees a toss fly: the plain arcs (the toss's index does not matter to it). */
+const plain = (objects: readonly PlannedObject[]) => objects.map(o => flown(o, false, 0));
 
 /** Draws one toss of `count` fruit leaving at `tick`, ids from `firstId`; null when it cannot fit the band or the cluster. */
 function drawShape(rng: number, firstId: number, tick: number, count: 1 | 2): { rng: number; shape: Shape | null } {
-  let u: number, side: number, gap: number, pick: number;
-  [rng, u] = nextRandom(rng);
-  const vx = lerp(-SIDEWAYS, SIDEWAYS, u);
-  let apexLo: number = APEX[0], apexHi: number = APEX[1];
-  const at0: SplashObject[] = [];
+  let v: number, side: number, gap: number, pick: number;
+  [rng, v] = nextRandom(rng);
+  const vx = lerp(-SIDEWAYS, SIDEWAYS, v);
+  let uLo = 0, uHi = 1;
+  const at0: PlannedObject[] = [];
   let across = 0;
   for (let i = 0; i < count; i++) {
     let a: number, b: number, k: number, d: number;
@@ -66,33 +68,36 @@ function drawShape(rng: number, firstId: number, tick: number, count: 1 | 2): { 
     [rng, b] = nextRandom(rng);
     [rng, k] = nextRandom(rng);
     [rng, d] = nextRandom(rng);
-    const apex = lerp(apexLo, apexHi, b);
+    const u = lerp(uLo, uHi, b);
     if (i === 0) {
-      apexLo = Math.max(APEX[0], apex - CLUSTER_APEX);
-      apexHi = Math.min(APEX[1], apex + CLUSTER_APEX);
+      uLo = Math.max(0, u - CLUSTER_U);
+      uHi = Math.min(1, u + CLUSTER_U);
     }
-    const r = lerp(SIZE[0], SIZE[1], a) / 2, vy = launchSpeed(apex, PULL), offset = i === 0 ? 0 : Math.round(d * CLUSTER_TICKS), launch = tick + offset;
+    const r = lerp(SIZE[0], SIZE[1], a) / 2, offset = i === 0 ? 0 : Math.round(d * CLUSTER_TICKS), launch = tick + offset;
     if (i === 1) {
       [rng, side] = nextRandom(rng);
       [rng, gap] = nextRandom(rng);
       across = (side < 0.5 ? -1 : 1) * (HELPER_SIZE * (at0[0].r + r) + lerp(PAIR_GAP[0], PAIR_GAP[1], gap));
     }
-    // Side by side: the second fruit is `across` from the first on every tick, so its launch point allows for the
-    // drift it missed by leaving later.
-    at0.push({ id: firstId + i, kind: 'fruit', look: Math.min(FRUIT_LOOKS - 1, Math.floor(k * FRUIT_LOOKS)), launch, land: landTick(launch, vy, PULL), x0: across + (vx * offset) / TICKS_PER_SECOND, vx, vy, pull: PULL, r });
+    // Side by side: the second fruit is `across` from the first on every tick, in either variant (both share the
+    // sideways speed), so its launch point allows for the drift it missed by leaving later.
+    at0.push({ id: firstId + i, kind: 'fruit', look: Math.min(FRUIT_LOOKS - 1, Math.floor(k * FRUIT_LOOKS)), launch, x0: across + (vx * offset) / TICKS_PER_SECOND, vx, u, r });
   }
   [rng, pick] = nextRandom(rng);
   // A pair's launch points within 0.3 H.
   if (count === 2 && Math.abs(at0[1].x0 - at0[0].x0) > CLUSTER_WIDTH) return { rng, shape: null };
-  // Every body, at Helper's size, inside the band over its whole flight, its landing tick included.
+  // Every body inside the band over its whole flight, its landing tick included, with Helper and without.
   let lo = -Infinity, hi = Infinity;
-  for (const o of at0) {
-    const start = o.x0, end = o.x0 + (o.vx * (o.land - o.launch)) / TICKS_PER_SECOND, r = HELPER_SIZE * o.r;
-    lo = Math.max(lo, -BAND_HALF + r - Math.min(start, end));
-    hi = Math.min(hi, BAND_HALF - r - Math.max(start, end));
+  for (const helper of [false, true]) for (const o of at0.map(p => flown(p, helper, 0))) {
+    const start = o.x0, end = o.x0 + (o.vx * (o.land - o.launch)) / TICKS_PER_SECOND;
+    lo = Math.max(lo, -BAND_HALF + o.r - Math.min(start, end));
+    hi = Math.min(hi, BAND_HALF - o.r - Math.max(start, end));
   }
   return { rng, shape: lo <= hi ? { at0, lo, hi, pick } : null };
 }
+
+/** Both fruit of a pair taken by one straight 0.8 H/s stroke, with Helper and without. */
+const pairReaches = (at0: readonly PlannedObject[]) => [false, true].every(helper => reaches(at0.map(p => flown(p, helper, 0))));
 
 /**
  * The stretches of places in [lo, hi] where the shape keeps every body at least `BUMP_CLEAR` from every body of
@@ -101,7 +106,7 @@ function drawShape(rng: number, firstId: number, tick: number, count: 1 | 2): { 
  */
 function freeAt(s: Shape, before: readonly SplashObject[]): [number, number][] {
   const out: [number, number][] = [];
-  for (const o of s.at0) for (const p of before) {
+  for (const o of plain(s.at0)) for (const p of before) {
     const reach = HELPER_SIZE * (o.r + p.r) + BUMP_CLEAR;
     for (let t = Math.max(o.launch, p.launch); t < Math.min(o.land, p.land); t++) {
       const a = objectAt(o, t), b = objectAt(p, t), dy = a.y - b.y;
@@ -138,43 +143,43 @@ function places(free: readonly [number, number][], share: number): number[] {
   return shares.sort((a, b) => Math.abs(a - share) - Math.abs(b - share)).map(at);
 }
 
-const clear = (objects: readonly SplashObject[], before: readonly SplashObject[]) => objects.every(o => before.every(p => room(o, p, 0, HELPER_SIZE) >= BUMP_CLEAR));
+const clear = (objects: readonly PlannedObject[], before: readonly SplashObject[]) => plain(objects).every(o => before.every(p => room(o, p, 0, HELPER_SIZE) >= BUMP_CLEAR));
 
-/** The most pairs `m` tosses can carry with none in a row, the toss before them a pair or not. */
-export const mostPairs = (m: number, afterPair: boolean) => (afterPair ? Math.floor(m / 2) : Math.ceil(m / 2));
+/** The most pairs `m` tosses can carry with none in a row, after a single toss. */
+export const mostPairs = (m: number) => Math.ceil(m / 2);
 
 /**
  * A stand-in for the toss that comes next, to keep it somewhere to go: one of the biggest fruit thrown straight at
  * the middle height, or two side by side when the next toss must be a pair.
  */
 function nextOne(tick: number, pair: boolean): Shape {
-  const r = SIZE[1] / 2, vy = launchSpeed((APEX[0] + APEX[1]) / 2, PULL), across = pair ? 2 * HELPER_SIZE * r + PAIR_GAP[0] : 0;
-  const fruit = (id: number, x0: number): SplashObject => ({ id, kind: 'fruit', look: 0, launch: tick, land: landTick(tick, vy, PULL), x0, vx: 0, vy, pull: PULL, r });
+  const r = SIZE[1] / 2, across = pair ? 2 * HELPER_SIZE * r + PAIR_GAP[0] : 0;
+  const fruit = (id: number, x0: number): PlannedObject => ({ id, kind: 'fruit', look: 0, launch: tick, x0, vx: 0, u: 0.5, r });
   return { at0: pair ? [fruit(-2, 0), fruit(-1, across)] : [fruit(-1, 0)], lo: -BAND_HALF + HELPER_SIZE * r, hi: BAND_HALF - HELPER_SIZE * r - across, pick: 0.5 };
 }
 
 /** Every toss a level's round makes from `seed`: the round's fixed plan, whatever a child cuts. */
 function planRound(level: SplashLevel, seed: number): Toss[] {
   const recipe = level.recipe, n = roundTosses(recipe.tossTicks);
-  if (recipe.pairs > mostPairs(n, false)) throw new Error(`${level.id}: ${recipe.pairs} pairs in ${n} tosses need two in a row`);
+  if (recipe.pairs > mostPairs(n)) throw new Error(`${level.id}: ${recipe.pairs} pairs in ${n} tosses need two in a row`);
   let rng = seed >>> 0, left = recipe.pairs, id = 0, backs = 0;
   const out: Toss[] = [];
   for (let i = 0; i < n; ) {
-    const tick = FIRST_TOSS_TICKS + i * recipe.tossTicks, before = i ? out[i - 1].objects : [];
+    const tick = FIRST_TOSS_TICKS + i * recipe.tossTicks, before = i ? plain(out[i - 1].objects) : [];
     // One fruit here would leave the pairs still to come no room without two in a row: this toss must be a pair.
-    const must = left > mostPairs(n - i - 1, false);
+    const must = left > mostPairs(n - i - 1);
     /** The toss drawn and placed with `count` fruit, or null when it has nowhere to go. */
-    const fit = (count: 1 | 2): SplashObject[] | null => {
-      const after = left - (count === 2 ? 1 : 0), next = i + 1 < n ? nextOne(tick + recipe.tossTicks, after > mostPairs(n - i - 2, false)) : null;
+    const fit = (count: 1 | 2): PlannedObject[] | null => {
+      const after = left - (count === 2 ? 1 : 0), next = i + 1 < n ? nextOne(tick + recipe.tossTicks, after > mostPairs(n - i - 2)) : null;
       for (let k = 0; k < REDRAWS; k++) {
         const d = drawShape(rng, id, tick, count);
         rng = d.rng;
-        if (!d.shape || (count === 2 && !reaches(d.shape.at0[0], d.shape.at0[1]))) continue;
+        if (!d.shape || (count === 2 && !pairReaches(d.shape.at0))) continue;
         const free = freeAt(d.shape, before);
         // Of the places this toss may sit, the first that leaves the next toss somewhere to go.
         for (const x of free.length ? places(free, d.shape.pick) : []) {
           const here = placed(d.shape, x);
-          if (clear(here, before) && (!next || freeAt(next, here).length)) return here;
+          if (clear(here, before) && (!next || freeAt(next, plain(here)).length)) return here;
         }
       }
       return null;
@@ -213,18 +218,16 @@ export function roundPlan(level: SplashLevel, seed: number): readonly Toss[] {
   return plan;
 }
 
-/** Free Play's next toss: one plain fruit at W1-1's pace, clear of the toss before. */
-export function freePlayToss(rng: number, id: number, tick: number, before: readonly SplashObject[]): { rng: number; objects: SplashObject[] } {
+/**
+ * Free Play's next toss: one plain fruit at W1-1's pace, inside the band with Helper and without. At that pace every
+ * fruit, Helper's included (at most 2.53 s in the air), is down before the next toss leaves 2.6 s later.
+ */
+export function freePlayToss(rng: number, id: number, tick: number): { rng: number; objects: PlannedObject[] } {
   for (let k = 0; k < REDRAWS; k++) {
     const d = drawShape(rng, id, tick, 1);
     rng = d.rng;
-    if (!d.shape) continue;
-    const free = freeAt(d.shape, before);
-    if (!free.length) continue;
-    const here = placed(d.shape, places(free, d.shape.pick)[0]);
-    if (clear(here, before)) return { rng, objects: here };
+    if (d.shape) return { rng, objects: placed(d.shape, lerp(d.shape.lo, d.shape.hi, d.shape.pick)) };
   }
-  // W1-1's pace leaves every fruit down before the next toss, so this is never reached.
-  const vy = launchSpeed(APEX[0], PULL);
-  return { rng, objects: [{ id, kind: 'fruit', look: 0, launch: tick, land: landTick(tick, vy, PULL), x0: 0, vx: 0, vy, pull: PULL, r: SIZE[0] / 2 }] };
+  // A single fruit always fits the band, so this is never reached.
+  return { rng, objects: [{ id, kind: 'fruit', look: 0, launch: tick, x0: 0, vx: 0, u: 0, r: SIZE[0] / 2 }] };
 }

@@ -8,6 +8,9 @@
  * (labelled, a sibling of the touch surface, calling `onPause`, and where a screen reader goes back to after a sheet);
  * upright the shared header has Pause. Each control stands in the view's own rect, clear of the band, and the status bar
  * is hidden while the board is up and given back when it goes.
+ *
+ * splash p1.10 (issue #478): a 180° flip that keeps the size ends every touch as if lifted and plays on, while turning
+ * the iPad between upright and sideways freezes the round for the tap; on the web, Escape opens Pause.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -18,9 +21,20 @@ import { lagoonToScreen, splashView } from '../src/arcade/games/fruit-splash/pla
 import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { round, tossesOf } from './fixtures/splash';
+import { SplashRun } from '../src/arcade/games/fruit-splash/play/run';
 
-const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, bars: new Set<object>(), focus: [] as unknown[] }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
+const runtime = vi.hoisted(() => ({
+  gl: null as null | { onFrame: GLFrame; active: boolean }, bars: new Set<object>(), focus: [] as unknown[], os: 'ios',
+  // The screen's orientation as expo-screen-orientation reports it, and the listeners it would call.
+  orientation: 3, listeners: new Set<(e: { orientationInfo: { orientation: number } }) => void>(),
+  // Every getOrientationAsync call, and the answers a test holds back (null answers at once with `orientation`).
+  asks: 0, held: null as null | ((now: number) => void)[],
+}));
+vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
+vi.mock('expo-screen-orientation', () => ({
+  getOrientationAsync: () => { runtime.asks++; return runtime.held ? new Promise<number>(r => { runtime.held!.push(r); }) : Promise.resolve(runtime.orientation); },
+  addOrientationChangeListener: (l: (e: { orientationInfo: { orientation: number } }) => void) => { runtime.listeners.add(l); return { remove: () => { runtime.listeners.delete(l); } }; },
+}));
 // The status bar records which boards hold it hidden, as the native stack of mounted bars does.
 vi.mock('expo-status-bar', async () => {
   const { useEffect } = await import('react');
@@ -37,8 +51,8 @@ const renderer = { render() {} } as never;
 const frame = (dt: number) => act(() => { runtime.gl!.onFrame(renderer, 1, 1, dt); });
 const W = 844, H = 330;
 let root: ReactTestRenderer | undefined;
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); runtime.focus.length = 0; });
-afterEach(() => { act(() => root?.unmount()); root = undefined; vi.unstubAllGlobals(); });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); runtime.focus.length = 0; runtime.os = 'ios'; runtime.orientation = 3; runtime.asks = 0; runtime.held = null; });
+afterEach(() => { act(() => root?.unmount()); root = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function mount(level: 'w1-1' | 'endless', onResult = vi.fn(), onEnd = vi.fn(), active = true) {
   const props = { level: level === 'endless' ? level : splashLevel(level), seed: 5, helper: false, active, onResult, onEnd, width: W, height: H };
@@ -144,5 +158,176 @@ describe('the stand-in board', () => {
     expect(root!.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityLabel === 'Pause')).toHaveLength(0);
     expect(byId('splash-score')!.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ top: expect.any(Number) })]));
     expect(byId('splash-score')!.props.style[0].top).toBeGreaterThanOrEqual(48);
+  });
+
+  it('a 180° flip ends every touch as if lifted and plays on: the finger down through it cuts nothing until it touches again', async () => {
+    mount('w1-1');
+    const first = tossesOf(round(5))[0];
+    const apex = first.launch + Math.round((first.vy / first.pull) * TICKS_PER_SECOND);
+    const flips = vi.spyOn(SplashRun.prototype, 'flip');
+    // The orientation module loads lazily; let it subscribe.
+    await act(async () => {});
+    expect(runtime.listeners.size).toBe(1);
+    for (let k = 0; k < apex - 20; k++) frame(1 / TICKS_PER_SECOND);
+    const handlers = root!.root.findAll(n => typeof n.type !== 'string' && typeof n.props.down === 'function')[0].props;
+    const view = splashView(W, H), at = objectAt(first, apex);
+    const a = lagoonToScreen(view, at.x - 0.3, at.y), b = lagoonToScreen(view, at.x + 0.3, at.y);
+    act(() => { handlers.down(1, a.x, a.y); });
+    frame(1 / 60);
+    // Landscape left to landscape right: the same size, so no freeze.
+    runtime.orientation = 4;
+    act(() => { for (const l of runtime.listeners) l({ orientationInfo: { orientation: 4 } }); });
+    expect(flips).toHaveBeenCalledTimes(1);
+    for (let k = 0; k < 20; k++) frame(1 / TICKS_PER_SECOND);
+    act(() => { handlers.move(1, b.x, b.y); });
+    frame(1 / 60);
+    expect(byId('splash-score')!.props.accessibilityLabel).toBe('0 points');
+    expect(byId('splash-tap')).toBeUndefined();
+    expect(byId('splash-count')).toBeUndefined();
+    // A new touchdown cuts again.
+    const c = lagoonToScreen(view, objectAt(first, apex + 8).x - 0.3, objectAt(first, apex + 8).y), d = lagoonToScreen(view, objectAt(first, apex + 8).x + 0.3, objectAt(first, apex + 8).y);
+    act(() => { handlers.up(1); handlers.down(2, c.x, c.y); handlers.move(2, d.x, d.y); });
+    frame(1 / 60);
+    expect(byId('splash-score')!.props.accessibilityLabel).toBe('1 point');
+  });
+
+  it('on Android, notices a flip by asking the orientation four times a second, where no listener call comes, and flips once', async () => {
+    runtime.os = 'android';
+    const flips = vi.spyOn(SplashRun.prototype, 'flip');
+    vi.useFakeTimers();
+    try {
+      mount('w1-1');
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      const first = tossesOf(round(5))[0];
+      const apex = first.launch + Math.round((first.vy / first.pull) * TICKS_PER_SECOND);
+      for (let k = 0; k < apex - 20; k++) frame(1 / TICKS_PER_SECOND);
+      const handlers = root!.root.findAll(n => typeof n.type !== 'string' && typeof n.props.down === 'function')[0].props;
+      const view = splashView(W, H), at = objectAt(first, apex);
+      const a = lagoonToScreen(view, at.x - 0.3, at.y), b = lagoonToScreen(view, at.x + 0.3, at.y);
+      act(() => { handlers.down(1, a.x, a.y); });
+      frame(1 / 60);
+      runtime.orientation = 4;
+      await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+      expect(flips).toHaveBeenCalledTimes(1);
+      for (let k = 0; k < 16; k++) frame(1 / TICKS_PER_SECOND);
+      // The finger was let go: the stroke through the fruit cuts nothing, and nothing froze.
+      act(() => { handlers.move(1, b.x, b.y); });
+      frame(1 / 60);
+      expect(byId('splash-tap')).toBeUndefined();
+      expect(byId('splash-score')!.props.accessibilityLabel).toBe('0 points');
+      // More asks, the same orientation: no more flips.
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(flips).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('on iOS asks once, to learn where it starts, and never polls: the listener hears every turn', async () => {
+    vi.useFakeTimers();
+    try {
+      mount('w1-1');
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(runtime.asks).toBe(1);
+      expect(runtime.listeners.size).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('flips once when the listener hears a turn before an older ask comes back with the orientation from before it', async () => {
+    const flips = vi.spyOn(SplashRun.prototype, 'flip');
+    runtime.held = [];
+    mount('w1-1');
+    await act(async () => {});
+    expect(runtime.asks).toBe(1);
+    // The ask went out sideways-left; the listener then hears sideways-left, then the turn to sideways-right.
+    act(() => { for (const l of runtime.listeners) l({ orientationInfo: { orientation: 3 } }); });
+    act(() => { for (const l of runtime.listeners) l({ orientationInfo: { orientation: 4 } }); });
+    expect(flips).toHaveBeenCalledTimes(1);
+    // The ask's stale answer comes back: it is dropped, not a turn back.
+    await act(async () => { runtime.held!.shift()!(3); });
+    expect(flips).toHaveBeenCalledTimes(1);
+  });
+
+  it("on Android, a slow ask is never stacked, and asking stops behind Pause and when the board goes", async () => {
+    runtime.os = 'android';
+    runtime.held = [];
+    vi.useFakeTimers();
+    try {
+      const { props } = mount('w1-1');
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      // The first ask has not come back: no second one goes out.
+      expect(runtime.asks).toBe(1);
+      await act(async () => { runtime.held!.shift()!(3); await vi.advanceTimersByTimeAsync(260); });
+      expect(runtime.asks).toBe(2);
+      runtime.held = null;
+      act(() => { root!.update(<SplashBoard {...props} active={false}/>); });
+      const asked = runtime.asks;
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(runtime.asks).toBe(asked);
+      expect(runtime.listeners.size).toBe(0);
+      act(() => { root!.update(<SplashBoard {...props} active/>); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(runtime.asks).toBeGreaterThan(asked);
+      act(() => root!.unmount());
+      root = undefined;
+      const gone = runtime.asks;
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(runtime.asks).toBe(gone);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('freezes the round for the tap when the iPad turns between upright and sideways, and stops listening when the board goes', async () => {
+    const props = { level: splashLevel('w1-1'), seed: 5, helper: false, active: true, onResult: vi.fn(), onEnd: vi.fn(), width: 1133, height: 744 };
+    act(() => { root = create(<SplashBoard {...props}/>); });
+    await act(async () => {});
+    for (let k = 0; k < 100; k++) frame(1 / 60);
+    act(() => { root!.update(<SplashBoard {...props} width={744} height={1133}/>); });
+    expect(byId('splash-tap')).toBeDefined();
+    act(() => root!.unmount());
+    root = undefined;
+    expect(runtime.listeners.size).toBe(0);
+  });
+
+  it('on the web, Escape opens Pause as it comes up, only while the round is in front, never from a text field or with a modifier', () => {
+    runtime.os = 'web';
+    const keys = new Map<string, Set<(e: unknown) => void>>();
+    vi.stubGlobal('window', {
+      addEventListener: (t: string, f: (e: unknown) => void) => { if (!keys.has(t)) keys.set(t, new Set()); keys.get(t)!.add(f); },
+      removeEventListener: (t: string, f: (e: unknown) => void) => { keys.get(t)?.delete(f); },
+    });
+    const press = (type: 'keydown' | 'keyup', target: unknown = null, mods: object = {}) => act(() => { for (const f of keys.get(type) ?? []) f({ type, key: 'Escape', code: 'Escape', target, preventDefault() {}, ...mods }); });
+    const onPause = vi.fn();
+    const props = { level: splashLevel('w1-1'), seed: 5, helper: false, active: true, onResult: vi.fn(), onEnd: vi.fn(), onPause, width: W, height: H };
+    act(() => { root = create(<SplashBoard {...props}/>); });
+    press('keydown');
+    expect(onPause).not.toHaveBeenCalled();
+    press('keyup');
+    expect(onPause).toHaveBeenCalledTimes(1);
+    // A keyup with no keydown here (the one that closed the sheet) opens nothing.
+    press('keyup');
+    expect(onPause).toHaveBeenCalledTimes(1);
+    press('keydown', { tagName: 'INPUT' });
+    press('keyup', { tagName: 'INPUT' });
+    expect(onPause).toHaveBeenCalledTimes(1);
+    // Escape with Ctrl, Cmd or Alt is a shortcut, not the board's: down or up, it opens nothing.
+    for (const mods of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+      press('keydown', null, mods);
+      press('keyup', null, mods);
+      press('keydown');
+      press('keyup', null, mods);
+    }
+    expect(onPause).toHaveBeenCalledTimes(1);
+    // An Escape held while the window loses focus opens nothing when it comes up.
+    press('keydown');
+    act(() => { for (const f of keys.get('blur') ?? []) f({ type: 'blur' }); });
+    press('keyup');
+    expect(onPause).toHaveBeenCalledTimes(1);
+    act(() => { root!.update(<SplashBoard {...props} active={false}/>); });
+    expect(keys.get('keydown')?.size ?? 0).toBe(0);
+    expect(keys.get('blur')?.size ?? 0).toBe(0);
   });
 });
