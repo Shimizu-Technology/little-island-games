@@ -1,0 +1,116 @@
+/**
+ * order p1.15 (issue #511): the QA ledger's Tall Order trial section says no more than the build does.
+ *
+ * - There is exactly one Tall Order trial section, and it comes before "Native family-preview build path (Library 3.0)".
+ * - While `src/arcade/types.ts` lists `tall-order` as off, the section says the build ships it switched off, and never
+ *   that it is on for families.
+ * - Each device-only check is on a line that says "Not run, for the lead", and no such line says "passed": a browser or
+ *   test result is never written up as a device pass.
+ *
+ * docs/ is left out of the public export, so these cases skip there.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { exportedTree } from './helpers/exported-tree';
+import * as types from '../src/arcade/types';
+
+const HEADING = '## Tall Order: Phase 1 trial checks (order p1.15)';
+const NATIVE = '## Native family-preview build path (Library 3.0)';
+const NOT_RUN = 'Not run, for the lead';
+
+/** The device-only checks, each found by words its line must hold. */
+const DEVICE_ONLY: readonly (readonly [string, readonly string[]])[] = [
+  ['phone upright, and the rotation given back', ['phone upright', 'rotation given back']],
+  ['the iPad in both orientations, turned mid-round', ['iPad in both orientations', 'middle of a round']],
+  ['a hard tray drag along the bottom on an iPhone', ['iPhone', 'hard tray drag']],
+  ['frame rate on a device', ['frame rate on a device']],
+  ['moving back to the foundation build', ['moving back to the foundation build']],
+];
+
+const offListed = (source: string) => JSON.parse(/export const arcadeOffIds = (\[[^\]]*\])/.exec(source)![1]) as string[];
+
+/** The section's lines, from its heading to the next `## ` heading. */
+export function trialSection(ledger: string): string[] {
+  const lines = ledger.split('\n');
+  const start = lines.indexOf(HEADING);
+  if (start < 0) return [];
+  const end = lines.findIndex((line, i) => i > start && line.startsWith('## '));
+  return lines.slice(start, end < 0 ? undefined : end);
+}
+
+/** Every rule the ledger breaks, as words; empty when it keeps them all. */
+export function ledgerIssues(ledger: string, typesSource: string): string[] {
+  const issues: string[] = [];
+  const lines = ledger.split('\n');
+  const at = lines.flatMap((line, i) => (line === HEADING ? [i] : []));
+  if (at.length !== 1) issues.push(`${at.length} Tall Order trial sections, not one`);
+  const native = lines.indexOf(NATIVE);
+  if (native < 0) issues.push('no Native family-preview heading');
+  else if (at.length === 1 && at[0] > native) issues.push('the Tall Order trial section comes after the Native family-preview heading');
+  const section = trialSection(ledger);
+  const text = section.join('\n');
+  if (offListed(typesSource).includes('tall-order')) {
+    if (!/ships Tall Order switched off/.test(text)) issues.push('the section doesn\'t say this build ships Tall Order switched off');
+    if (/\bon for families\b|switched on for (the )?famil/i.test(text)) issues.push('the section says Tall Order is on for families');
+  }
+  for (const [check, words] of DEVICE_ONLY) {
+    const found = section.filter(line => words.every(w => line.toLowerCase().includes(w.toLowerCase())));
+    if (!found.some(line => line.includes(NOT_RUN))) issues.push(`${check}: no "${NOT_RUN}" line`);
+  }
+  for (const line of section) if (line.includes(NOT_RUN) && /passed/i.test(line)) issues.push(`a "${NOT_RUN}" line says passed: ${line}`);
+  return issues;
+}
+
+describe.skipIf(exportedTree)('the Tall Order trial section of docs/QA.md (issue #511)', () => {
+  const ledger = readFileSync('docs/QA.md', 'utf8');
+  const source = readFileSync('src/arcade/types.ts', 'utf8');
+
+  it('keeps every rule', () => {
+    expect(ledgerIssues(ledger, source)).toEqual([]);
+    expect(trialSection(ledger).length).toBeGreaterThan(10);
+  });
+
+  it('catches a device check written as passed', () => {
+    const flipped = ledger.replace(`- ${NOT_RUN}: frame rate on a device`, `- ${NOT_RUN}: frame rate on a device, passed`);
+    expect(flipped).not.toBe(ledger);
+    expect(ledgerIssues(flipped, source)).toEqual([expect.stringContaining('says passed')]);
+  });
+
+  it('catches a device check that drops "Not run, for the lead"', () => {
+    const dropped = ledger.replace(`- ${NOT_RUN}: on an iPhone, a hard tray drag`, '- Checked: on an iPhone, a hard tray drag');
+    expect(dropped).not.toBe(ledger);
+    expect(ledgerIssues(dropped, source)).toEqual([expect.stringContaining('a hard tray drag along the bottom on an iPhone')]);
+  });
+
+  it('catches a second section, or one moved after the Native heading', () => {
+    const lines = ledger.split('\n');
+    const section = trialSection(ledger);
+    const twice = [...lines, '', ...section].join('\n');
+    expect(ledgerIssues(twice, source)).toContain('2 Tall Order trial sections, not one');
+    const start = lines.indexOf(HEADING);
+    const rest = [...lines.slice(0, start), ...lines.slice(start + section.length)];
+    const moved = [...rest, '', ...section].join('\n');
+    expect(ledgerIssues(moved, source)).toContain('the Tall Order trial section comes after the Native family-preview heading');
+    expect(ledgerIssues(rest.join('\n'), source)).toContain('0 Tall Order trial sections, not one');
+  });
+
+  it('catches a switched-off build written up as on for families', () => {
+    const on = ledger.replace('This build ships Tall Order switched off', 'This build has Tall Order on for families');
+    expect(on).not.toBe(ledger);
+    const issues = ledgerIssues(on, source);
+    expect(issues).toContain('the section doesn\'t say this build ships Tall Order switched off');
+    expect(issues).toContain('the section says Tall Order is on for families');
+    // Once types.ts switches it on, the "switched off" wording is no longer required.
+    const switchedOn = source.replace(/export const arcadeOffIds = \[[^\]]*\]/, 'export const arcadeOffIds = ["fruit-splash"]');
+    expect(switchedOn).not.toBe(source);
+    expect(ledgerIssues(on, switchedOn)).toEqual([]);
+  });
+});
+
+describe('the switch as this build ships it', () => {
+  it('the real module matches types.ts\'s source', () => {
+    const listed = offListed(readFileSync('src/arcade/types.ts', 'utf8'));
+    expect([...types.arcadeOffIds]).toEqual(listed);
+    expect(types.playableArcade('tall-order')).toBe(!listed.includes('tall-order'));
+  });
+});
