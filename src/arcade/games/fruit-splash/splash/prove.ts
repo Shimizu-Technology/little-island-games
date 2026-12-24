@@ -55,7 +55,7 @@ export function checkRun(run: Run, objects: readonly SplashObject[]): RunCheck {
 /** A run of the bot that keeps every object it saw, for the band and puffer checks. */
 export function proveRun(level: SplashLevel, seed: number, helper: boolean, opts: Parameters<typeof playRound>[3] = {}) {
   const seen = new Map<number, SplashObject>();
-  const run = playRound(level, seed, helper, { ...opts, watch: s => { for (const o of s.objects) if (!seen.has(o.id)) seen.set(o.id, o); } });
+  const run = playRound(level, seed, helper, { ...opts, watch: s => { for (const o of s.objects) if (!seen.has(o.id)) seen.set(o.id, o); opts.watch?.(s); } });
   return { run, check: checkRun(run, [...seen.values()]) };
 }
 

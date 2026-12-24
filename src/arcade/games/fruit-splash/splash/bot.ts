@@ -9,6 +9,12 @@
  *   before the first fruit's cut circle and lifting 0.04 H after the last, starting on a 1/15 s grid over the next
  *   second. It keeps the stroke worth the most points, big-splash bonus included, then the one that finishes first,
  *   then the line nearest horizontal; any line within 0.04 H of a puffer fish's cut circle is refused.
+ * - It swipes a fruit only once it is near the top of its rise or falling (rising under 0.25 H/s when the finger gets
+ *   there), as a child waits for a fruit to hang. Without that, the earliest-finish rule swipes each fruit the moment
+ *   it is seen, before a cluster's later fruit are in sight, and the bot's best (and so every target) would leave out
+ *   most big splashes.
+ * - It decides a stroke on the last 60 Hz frame it can: the touchdown is then within the shaky margin, and it plans
+ *   again before that whenever it sees an object it had not seen.
  * - Its finger sends a sample 60 times a second (every 4 ticks), the coarsest a phone sends, and every sample sits on
  *   a 1/1024 H grid, so a stored run replays exactly.
  * - It lifts for at least 0.15 s between strokes, and decides each stroke at least 0.35 s after what it saw.
@@ -36,8 +42,8 @@ export const SAMPLE_TICKS = TICKS_PER_SECOND / 60;
 /** The fastest it swipes, and the slowest, in H/s. */
 export const MAX_SPEED = 3;
 export const MIN_SPEED = 0.8;
-/** The speeds it tries. */
-export const SPEEDS: readonly number[] = [0.8, 1.35, 1.9, 2.45, 3];
+/** The speeds it tries: five, evenly from the slowest to the fastest (0.8, 1.35, 1.9, 2.45 and 3 H/s). */
+export const SPEEDS: readonly number[] = [MIN_SPEED, 1.35, 1.9, 2.45, MAX_SPEED];
 /** Start times: every 1/15 s over the next second. */
 export const START_STEP = TICKS_PER_SECOND / 15;
 export const STARTS = 15;
@@ -340,4 +346,26 @@ export function decodeStrokes(text: string): Stroke[] {
 /** Whether every object of a run stayed inside the band: its body at launch and where it comes down. */
 export function bandHolds(objects: readonly SplashObject[]): boolean {
   return objects.every(o => [o.launch, o.land].every(t => Math.abs(objectAt(o, t).x) + o.r <= BAND_HALF + 1e-9));
+}
+
+/**
+ * Why a run's strokes break the bot's limits; empty when they keep them. Each stroke samples every 4 ticks (60 Hz),
+ * moves no faster than 3 H/s between samples, touches down no sooner than it was decided, and was planned from a
+ * sight at least 0.35 s older than that decision; between strokes the finger is lifted at least 0.15 s.
+ */
+export function playedProblems(strokes: readonly Played[]): string[] {
+  const out: string[] = [], most = (MAX_SPEED * SAMPLE_TICKS) / TICKS_PER_SECOND;
+  strokes.forEach((p, n) => {
+    const k = p.stroke;
+    if (k.down % SAMPLE_TICKS) out.push(`stroke ${n} touches down off the 60 Hz grid`);
+    if (k.samples < 2) out.push(`stroke ${n} has ${k.samples} sample`);
+    for (let i = 1; i < k.samples; i++) {
+      const a = strokePoint(k, i - 1), b = strokePoint(k, i);
+      if (Math.hypot(b.x - a.x, b.y - a.y) > most) { out.push(`stroke ${n} moves faster than 3 H/s`); break; }
+    }
+    if (k.down < p.decided) out.push(`stroke ${n} touches down before it was decided`);
+    if (p.decided - p.sight < REACTION_TICKS) out.push(`stroke ${n} was decided under 0.35 s after what it saw`);
+    if (n > 0 && k.down - liftOf(strokes[n - 1].stroke) < LIFT_TICKS) out.push(`stroke ${n} touches down under 0.15 s after the lift before`);
+  });
+  return out;
 }
