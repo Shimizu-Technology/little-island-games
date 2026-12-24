@@ -31,7 +31,7 @@ FLIGHT_DARES=1 FLIGHT_OUT=/tmp/save.json npx vitest run tests/flight-producer.te
 
 Both runs were repeated and wrote the same bytes.
 
-`tests/flight-saves.test.ts` opens both saves through the app's Store with the off switch empty, at the checkpoint (`w1`, `endless`) and with every mode on, and checks the same values and stored bytes in each. It then checks a save this build writes after new flights (every mode on) against the previous version's own Arcade and Challenge rules (`../crossing-saves/previous-rules.mjs`, from the 4.0.0 (21) test build). To check a whole save in an older version, run that test with `FLIGHT_NEW_SAVE=<file>` and parse that file with the older version's own `parseSave`.
+`tests/flight-saves.test.ts` opens both saves through the app's Store as the game ships, and checks their values and stored bytes. Until p1.13 retired the 2D game it did so three times: with the off switch empty, at the checkpoint (`w1`, `endless`) and with every mode on. It then checks a save this build writes after new flights against the previous version's own Arcade and Challenge rules (`../crossing-saves/previous-rules.mjs`, from the 4.0.0 (21) test build). To check a whole save in an older version, run that test with `FLIGHT_NEW_SAVE=<file>` and parse that file with the older version's own `parseSave`.
 
 `tests/flight-saves.test.ts` pins these bytes. Don't regenerate them with newer engines; add a new fixture instead.
 
