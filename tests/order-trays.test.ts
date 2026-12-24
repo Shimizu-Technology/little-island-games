@@ -116,12 +116,12 @@ describe('the chosen tray on the 3D beach', () => {
       world.islander.root.traverse(o => { const m = o as Mesh; if (m.isMesh) out.push([m.name, ARRAYS(m.geometry), hex((m.material as MeshLambertMaterial).color)]); });
       return JSON.stringify(out);
     };
-    const plain = new StandWorld(heaviestLook());
+    const look = heaviestLook(), plain = new StandWorld(look);
     plain.update({ state: roundAt(0.05, towerOf(3)), framing: f, reducedMotion: true, dt: 0 });
     const rig = rigOf(plain), place = plain.islanderRoot.position.toArray();
     plain.dispose();
     for (const id of TRAY_DESIGN_IDS) for (const helper of [false, true]) {
-      const world = new StandWorld(heaviestLook(), id);
+      const world = new StandWorld(look, id);
       world.update({ state: roundAt(0.05, towerOf(3), helper), framing: f, reducedMotion: true, dt: 0 });
       expect(world.design.id).toBe(id);
       const [lit] = drawnTray(world);
