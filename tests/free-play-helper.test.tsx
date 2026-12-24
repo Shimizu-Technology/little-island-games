@@ -5,8 +5,8 @@
  * the switch empty every game's Free Play line is word for word what program/4.0 showed.
  * PP1.17 retired Palm Patrol's 2D game and its switch: Palm Patrol has one entry, the 3D grove's, which opts in, so
  * its Free Play line is checked on its own below. Canoe Cargo has only its 3D hold since its 2D game was retired
- * (CC1.18): it gives its own Free Play line, checked on its own below too. p1.17 ships Fruit Bat's switch with World 1
- * and Endless (its checkpoint), so it is emptied and checked on its own (tests/helpers/flight-switch.ts).
+ * (CC1.18): it gives its own Free Play line, checked on its own below too. Fruit Bat's switch ships every mode on
+ * (step 2), so it is emptied and checked on its own (tests/helpers/flight-switch.ts).
  * BB1.25 retired Beach Ball's 2D game and its switch: Beach Ball has one entry, the 3D beach's, which opts in, so its
  * Free Play line is checked on its own below.
  */
@@ -158,8 +158,8 @@ describe('with the switches empty', () => {
 });
 
 describe('Fruit Bat with Endless switched on', () => {
-  it('shows the new Endless Helper words as it ships at the checkpoint (World 1 and Endless, p1.17)', async () => {
-    expect(flightShipped.modes).toEqual(['w1', 'endless']);
+  it('shows the new Endless Helper words as it ships at step 2 (every mode on)', async () => {
+    expect(flightShipped.modes).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     for (const mode of flightShipped.modes!) served.add(mode as WorldId | 'endless');
     const s = await freePlayHelper(game('fruit-bat-flight'));
     expect(s.card).toEqual([FLIGHT_ENDLESS_HELPER]);

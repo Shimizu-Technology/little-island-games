@@ -86,7 +86,7 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/Surface', () => ({
 const { flightTally, resetFlightTally } = await import('../src/arcade/games/fruit-bat-flight/play/meter');
 const { CanopyBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
 const { canopyLevel, canopyQuestions, answerRing, RING_Y, RING_RADIUS, WAIT_TICKS } = await import('../src/arcade/games/fruit-bat-flight/flight/canopy');
-const { createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
+const { createRaisedRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
 const { FLIGHT_GLIDERS } = await import('../src/arcade/games/fruit-bat-flight/three/gliders');
 const { projectFlightPoint, flightView } = await import('../src/arcade/games/fruit-bat-flight/three/view');
 const { describeQuestion, CANOPY_SURFACE_LABEL, ringLabel, sayRight, sayWrong } = await import('../src/arcade/games/fruit-bat-flight/play/canopyWords');
@@ -185,9 +185,11 @@ describe('the board', () => {
     expect(all((n) => /heart/i.test(String(n.props.testID ?? '')) || /heart/i.test(String(n.props.accessibilityLabel ?? '')))).toHaveLength(0);
     expect(JSON.stringify(tree!.toJSON())).not.toMatch(/♥|heart/i);
     expect(runtime.surface.at(-1)!.label).toBe(CANOPY_SURFACE_LABEL);
-    // The scene: Sunset Forest, with the rings slot and the numbers of the first question.
+    // The scene: Sunset Forest, with the rings slot and the numbers of the first question. As shipped at step 2 Number
+    // Canopy rides Tavi, so the rings are the raised ones; with 'learn' out of RIDE_LOOK they are today's
+    // (tests/flight-raised-board.test.tsx).
     expect(runtime.options!.world).toBe('w1');
-    expect(runtime.options!.rings).toBe(createRingsSlot);
+    expect(runtime.options!.rings).toBe(createRaisedRingsSlot);
     // With no outfit given, the Islander flies the woven leaf glider (#193).
     expect(runtime.options!.gliderDesign).toBe(FLIGHT_GLIDERS.island);
     expect(runtime.rings!.numbers).toEqual(QS[0].choices);

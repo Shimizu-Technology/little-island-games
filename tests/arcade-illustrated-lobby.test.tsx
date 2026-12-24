@@ -13,6 +13,7 @@ import { hasArcadeArt } from '../src/art/illustrated';
 import { GameIcon } from '../src/components/GameIcon';
 import { arcadeShelfArt } from '../src/arcade/shelfArt';
 import { PalmShelfArt } from '../src/arcade/games/palm-patrol/play/pictures';
+import { FLIGHT_3D, RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { styles } from '../src/components/ui';
 import { addLearner } from '../src/learn/learners';
 import { emptySave } from '../src/state/validation';
@@ -135,6 +136,11 @@ it('shows Palm Patrol\'s own shelf picture, and every other game\'s as before', 
     if (id === 'palm-patrol') {
       expect(icon.findAllByType(PalmShelfArt)).toHaveLength(1);
       expect(icon.findAllByType(Image)).toHaveLength(0);
+    } else if (id === 'fruit-bat-flight') {
+      // Fruit Bat ships its step 2 (every mode on and riding Tavi), so it draws its own picture, the Islander riding Tavi.
+      expect(icon.findAllByType(PalmShelfArt), id).toHaveLength(0);
+      expect(icon.findAll(n => n.props.testID === 'flight-shelf-ride' && typeof n.type === 'string'), id).toHaveLength(1);
+      expect(icon.findAllByType(Image), id).toHaveLength(0);
     } else if (id === 'rail-parade') {
       // Rail Parade ships with every mode on (p1.12, issue #221), so it draws its own picture, not a painted one.
       expect(icon.findAllByType(PalmShelfArt), id).toHaveLength(0);
@@ -144,6 +150,17 @@ it('shows Palm Patrol\'s own shelf picture, and every other game\'s as before', 
       expect(icon.findAllByType(PalmShelfArt), id).toHaveLength(0);
       expect(icon.findByType(Image).props.source, id).toBe(artPath(id));
     }
+  }
+  // With its switches emptied, Fruit Bat's is the painted picture, as before.
+  const sets = [FLIGHT_3D, RIDE_LOOK] as Set<string>[], shipped = sets.map(set => [...set]);
+  for (const set of sets) set.clear();
+  try {
+    expect(arcadeShelfArt('fruit-bat-flight', 120)).toBeUndefined();
+    await act(async () => screen.unmount());
+    await mount(<GameIcon id="fruit-bat-flight" size={120}/>);
+    expect(screen.root.findByType(Image).props.source).toBe(artPath('fruit-bat-flight'));
+  } finally {
+    sets.forEach((set, i) => { for (const mode of shipped[i]) set.add(mode); });
   }
 });
 
@@ -182,9 +199,10 @@ it.each([[1, 'row'], [2, 'column']] as const)('keeps all nine cards and lobby ac
   const sentence = screen.root.find(node => node.type === View && node.props.testID === 'arcade-learner');
   expect(sentence.props.accessibilityLabel).toBe('Mina · 1 island stickers');
   expect(screen.root.findAll(node => String(node.type) === 'SaveStatus')).toHaveLength(1);
-  // A game that draws its own still (Rail Parade since p1.12, Palm Patrol since PP1.16) shows no illustrated image.
+  // A game that draws its own still (Rail Parade since p1.12, Palm Patrol since PP1.16, Fruit Bat at its step 2) shows
+  // no illustrated image.
   const own = (id: string) => !!arcadeShelfArt(id as never, 120);
-  expect(games.filter(game => own(game.id)).map(game => game.id)).toEqual(['rail-parade', 'palm-patrol']);
+  expect(games.filter(game => own(game.id)).map(game => game.id)).toEqual(['fruit-bat-flight', 'rail-parade', 'palm-patrol']);
   expect(screen.root.findAllByType(Image).map(art => art.props.source)).toEqual(games.filter(game => !own(game.id)).map(game => artPath(game.id)));
   for (const game of games) {
     const play = button(`Play ${game.name}, open level map`);

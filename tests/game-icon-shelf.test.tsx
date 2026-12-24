@@ -6,6 +6,8 @@
  * its icon shows the Islander with the coconut launcher under a palm frond, byte for byte as program/4.0 drew
  * it with every world on. The frond stays inside the tile's rounded corners.
  * Rail Parade's icon shows the Islander leading Rilla and her chicks, byte for byte as build 26 drew it.
+ * Fruit Bat Flight ships its step 2 (every mode on and riding Tavi), so its icon is its own, the Islander riding Tavi
+ * (tests/flight-saddles.test.tsx); with its switches emptied it draws its illustrated picture as program/4.0 did.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -18,6 +20,18 @@ import { hasArcadeArt } from "../src/art/illustrated";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeIds, playableArcadeIds, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
 import { FROND_SHAPE } from "../src/arcade/games/palm-patrol/play/pictures";
+import { FLIGHT_3D, RIDE_LOOK } from "../src/arcade/games/fruit-bat-flight/play/switch";
+
+/** Fruit Bat's two switches, emptied for `fn` and put back as shipped after: its icon as program/4.0 drew it. */
+async function flightOff<T>(fn: () => Promise<T>): Promise<T> {
+  const sets = [FLIGHT_3D, RIDE_LOOK] as Set<string>[], shipped = sets.map(set => [...set]);
+  for (const set of sets) set.clear();
+  try {
+    return await fn();
+  } finally {
+    sets.forEach((set, i) => { for (const mode of shipped[i]) set.add(mode); });
+  }
+}
 
 vi.mock("react-native", () => ({
   View: "View",
@@ -94,14 +108,28 @@ describe("every game's icon", () => {
     expect(shelfIds().sort()).toEqual([...playableArcadeIds].sort());
     const now: Record<string, string> = { "rail-parade": await iconHash("rail-parade"), "palm-patrol": await iconHash("palm-patrol") };
     for (const id of shelfIds().filter(id => id !== "rail-parade" && id !== "palm-patrol")) {
-      for (const size of SIZES) for (const bare of [false, true]) {
-        const drawn = await icon(id, size, bare);
-        expect(drawn.images, `${id} ${size} ${bare}`).toEqual([`assets/art/arcade/${id}.webp`]);
-        expect(drawn.shelf, `${id} ${size}`).toBe(0);
-      }
-      now[id] = await iconHash(id);
+      // Fruit Bat's illustrated picture is drawn with its switches emptied; it ships its own (below).
+      const drawIt = async () => {
+        for (const size of SIZES) for (const bare of [false, true]) {
+          const drawn = await icon(id, size, bare);
+          expect(drawn.images, `${id} ${size} ${bare}`).toEqual([`assets/art/arcade/${id}.webp`]);
+          expect(drawn.shelf, `${id} ${size}`).toBe(0);
+        }
+        now[id] = await iconHash(id);
+      };
+      await (id === "fruit-bat-flight" ? flightOff(drawIt) : drawIt());
     }
     expect(now).toEqual(PROGRAM_4_0);
+  });
+
+  it("draws Fruit Bat's own picture as it ships (step 2), the Islander riding Tavi, and no illustrated one", async () => {
+    for (const size of SIZES) for (const bare of [false, true]) {
+      let root: TestRenderer.ReactTestRenderer | undefined;
+      await act(async () => { root = TestRenderer.create(<GameIcon id="fruit-bat-flight" size={size} bare={bare} />); });
+      expect(root!.root.findAllByType(Image), `${size} ${bare}`).toHaveLength(0);
+      expect(root!.root.findAll(n => n.props.testID === "flight-shelf-ride" && typeof n.type === "string"), `${size} ${bare}`).toHaveLength(1);
+      await act(async () => root!.unmount());
+    }
   });
 });
 

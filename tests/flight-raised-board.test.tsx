@@ -1,8 +1,8 @@
 /**
  * #462: the flying board hands the `RIDE_LOOK` switch to the forest, for World 1 and Endless. Emptied (the switch-off
  * proof) it asks for today's forest; with a mode in it, for the raised one in that mode. At step 2 (#465) every
- * world's levels and Endless ask for it. Number Canopy's board asks for it, with the raised rings, exactly when 'learn'
- * is in the switch, and today's forest and rings with it out, as shipped. The "Show me" lessons ask only when told to
+ * world's levels and Endless ask for it, as shipped. Number Canopy's board asks for it, with the raised rings, exactly
+ * when 'learn' is in the switch (as shipped at step 2), and today's forest and rings with it out. The "Show me" lessons ask only when told to
  * ride (tests/flight-ride-lesson.test.tsx). The forest itself is covered by tests/flight-raised-forest.test.ts, and
  * Number Canopy's ride by tests/flight-ride-canopy.test.ts.
  */
@@ -112,6 +112,7 @@ const flightBoard = (level: ReturnType<typeof flightLevel> | 'endless') => (
 
 describe('the flying board and RIDE_LOOK', () => {
   it('asks for today\'s forest with the switch emptied, and the raised forest in each mode the switch holds, as shipped too', async () => {
+    expect([...shipped].sort(), 'step 2 ships every mode riding').toEqual(['endless', 'learn', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
     for (const modes of [[], shipped, ['w1', 'endless'], ['w1'], ['endless']]) {
       turn(modes);
       const w1 = await mount(flightBoard(flightLevel('w1-1')));
@@ -132,20 +133,29 @@ describe('the flying board and RIDE_LOOK', () => {
         for (const n of [1, 8]) expect(await mount(flightBoard(flightLevel(`${w}-${n}`))), `${w}-${n}`).toMatchObject({ world: w, raised: true });
       }
       expect(await mount(flightBoard('endless'))).toMatchObject({ world: 'w1', raised: true, scenery: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] });
-      // As shipped (step 1), Worlds 2 to 6 still ask for today's forest.
+      // As shipped (step 2) it is the same: every world's levels and Endless ask for the raised forest.
       flight.clear();
       for (const m of flightShipped) flight.add(m);
       turn(shipped);
-      for (const w of ['w2', 'w3', 'w4', 'w5', 'w6'] as const) expect(await mount(flightBoard(flightLevel(`${w}-1`))), `${w} as shipped`).toMatchObject({ world: w, raised: false });
+      for (const w of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] as const) expect(await mount(flightBoard(flightLevel(`${w}-1`))), `${w} as shipped`).toMatchObject({ world: w, raised: true });
+      expect(await mount(flightBoard('endless')), 'Endless as shipped').toMatchObject({ world: 'w1', raised: true, scenery: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] });
+      // At step 1 (World 1 and Endless in both switches, injected here), Worlds 2 to 6 still ask for today's forest.
+      const stepOne = ['w1', 'endless'];
+      flight.clear();
+      for (const m of stepOne) flight.add(m);
+      turn(stepOne);
+      for (const w of ['w2', 'w3', 'w4', 'w5', 'w6'] as const) expect(await mount(flightBoard(flightLevel(`${w}-1`))), `${w} at step 1`).toMatchObject({ world: w, raised: false });
+      expect(await mount(flightBoard('endless')), 'Endless at step 1').toMatchObject({ world: 'w1', raised: true, scenery: ['w1'] });
     } finally {
       flight.clear();
       for (const m of flightShipped) flight.add(m);
     }
   });
 
-  it('Number Canopy\'s board asks for the raised forest and rings exactly when \'learn\' is in the switch, and today\'s as shipped', async () => {
+  it('Number Canopy\'s board asks for the raised forest and rings exactly when \'learn\' is in the switch, as shipped at step 2, and today\'s at step 1', async () => {
     const canopy = () => mount(<CanopyBoard3D level={canopyLevel('learn-1')!} seed={1} helper={false} active onResult={() => {}} onTone={() => {}} width={390} height={844} />);
-    for (const modes of [[], shipped, ['learn'], [...shipped, 'learn']]) {
+    expect(shipped, 'Number Canopy rides as shipped').toContain('learn');
+    for (const modes of [[], shipped, ['learn'], ['w1', 'endless'], ['w1', 'endless', 'learn']]) {
       turn(modes);
       const stage = await canopy(), on = modes.includes('learn');
       expect(stage, `Number Canopy with ${modes.join('+') || 'none'}`).toMatchObject({ world: 'w1', raised: on, rings: on ? createRaisedRingsSlot : createRingsSlot });

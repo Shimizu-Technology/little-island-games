@@ -33,7 +33,7 @@ vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 // Canoe Cargo builds its entry from its switch as plays.tsx loads (its levels and its Free Play opt-in), so its
 // switch is emptied before that, as it was when these words were recorded, and its worlds go back at the end.
-// Fruit Bat Flight ships World 1 and Endless on (p1.17), whose lesson words follow the level, so its switch is
+// Fruit Bat Flight ships every mode on (step 2), whose lesson words follow the level, so its switch is
 // emptied the same way (tests/helpers/flight-switch.ts). tests/flight-lesson-switch.test.ts holds its 3D words.
 vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => (await import("./helpers/flight-switch")).emptyFlightSwitch(await importOriginal()));
 afterAll(restoreFlightSwitch);
@@ -48,7 +48,7 @@ describe("lesson and Helper copy by level", () => {
     // tests/cargo-lesson-text.test.ts, tests/cargo-play.test.ts and tests/beach-paddle-words.test.ts), so they are not
     // checked here. Until BB1.25 Beach Ball was checked here with its switch emptied, which gave the 2D game's words.
     // Fruit Bat Flight's switch is emptied, so every level reads today's words.
-    expect(flightShipped.modes).toEqual(["w1", "endless"]);
+    expect(flightShipped.modes).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     expect(FLIGHT_3D.size).toBe(0);
     const helped = checkEveryGame();
     // A Free Play Helper line from the screen is checked, alone and together, not skipped.
