@@ -232,6 +232,31 @@ describe('Fruit Splash, switched on in this test', () => {
     } finally { Object.assign(viewport, { width: 390, height: 844 }); }
   });
 
+  it('shows the level card\'s two star targets in points before a seed is drawn, at 390 and 1280 wide and at the largest text', async () => {
+    const LARGEST = 3.12;
+    for (const size of [{ width: 390, height: 844, fontScale: 1 }, { width: 1280, height: 800, fontScale: 1 }, { width: 390, height: 844, fontScale: LARGEST }, { width: 1280, height: 800, fontScale: LARGEST }]) {
+      Object.assign(viewport, size);
+      try {
+        await open();
+        await act(async () => { press('Choose w1-8'); });
+        const label = `${size.width} wide, text ${size.fontScale}`;
+        // No round yet: the card shows the level's targets before any seed is drawn.
+        expect(boards(), label).toHaveLength(0);
+        const copy = root!.root.findAll(n => String(n.type) === 'Copy');
+        const lines = copy.map(textOf);
+        expect(lines, label).toEqual(expect.arrayContaining(['Finish the round', 'Reach 37 points', 'Reach 52 points']));
+        // Each target line takes the card's width and wraps at any text size: nothing cuts it short.
+        for (const n of copy.filter(c => /^Reach \d+ points$/.test(textOf(c)))) {
+          expect(n.props.numberOfLines, label).toBeUndefined();
+          expect(n.props.adjustsFontSizeToFit, label).toBeUndefined();
+          expect(n.props.style.flex, label).toBe(1);
+        }
+        await act(async () => { root!.unmount(); });
+        root = undefined;
+      } finally { Object.assign(viewport, { width: 390, height: 844, fontScale: 1 }); }
+    }
+  });
+
   it('Back returns to where the child came from: the card to the map, the map to the arcade', async () => {
     await open();
     await act(async () => { press('Choose w1-1'); });

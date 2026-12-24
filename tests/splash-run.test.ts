@@ -177,6 +177,20 @@ describe('turning the screen', () => {
     expect(flips).toBe(2);
   });
 
+  it('keeps the startup ask\'s answer when the listener reports an unknown orientation while it is out', () => {
+    const { landscapeLeft: left, landscapeRight: right, unknown } = ORIENTATION;
+    let flips = 0;
+    const watch = new FlipWatch(() => { flips++; });
+    // The startup ask goes out; a phone lying flat reports unknown before it comes back.
+    const startup = watch.ask()!;
+    watch.heard(unknown);
+    watch.answered(startup, left);
+    expect(flips).toBe(0);
+    // The answer was kept, so the first 180° turn is heard as one flip.
+    watch.heard(right);
+    expect(flips).toBe(1);
+  });
+
   it('keeps one ask out at a time, and a failed ask frees the next', () => {
     const watch = new FlipWatch(() => {});
     const first = watch.ask();
