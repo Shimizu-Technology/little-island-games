@@ -89,6 +89,8 @@ vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMet
 vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
+// Tall Order's own frame meter on the Pause sheet (Little Island Dev only) is tests/order-board-3d.test.tsx's.
+vi.mock('../src/arcade/games/tall-order/play/PauseMeter', () => ({ OrderPauseMeter: () => null }));
 vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
 vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));

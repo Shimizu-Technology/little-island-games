@@ -133,6 +133,7 @@ describe("one play table for the arcade", () => {
     const { CrossingLesson } = await import("../src/arcade/games/crab-crossing/play/ShowMe");
     const { LazyParadeLesson } = await import("../src/arcade/games/rail-parade/play/lazy");
     const { Rehearsal } = await import("../src/arcade/games/scrolling/Teaching");
+    const { LazyFlightLesson } = await import("../src/arcade/games/fruit-bat-flight/play/lessonEntry");
     const { BeachLessonLazy } = await import("../src/arcade/games/beach-ball/play/entry");
     const { CargoLesson3D } = await import("../src/arcade/games/canoe-cargo/play/entry");
     const { PalmLesson3D } = await import("../src/arcade/games/palm-patrol/play/entry");
@@ -149,7 +150,8 @@ describe("one play table for the arcade", () => {
       // Rail Parade's lesson is a round of the 3D parade, Clever Chicks' when learning.
       expect(teach("rail-parade", learning)).toEqual({ type: LazyParadeLesson, props: { outfit: "sunhat", active: true, ...(learning ? { learning: true } : {}) } });
       expect(teach("lagoon-run", learning)).toEqual({ type: Rehearsal, props: { game: "lagoon-run", learning } });
-      expect(teach("fruit-bat-flight", learning)).toEqual({ type: Rehearsal, props: { game: "fruit-bat-flight", learning } });
+      // Fruit Bat's lesson is a round of the 3D ride since p1.13 retired the 2D game, Number Canopy's when learning.
+      expect(teach("fruit-bat-flight", learning)).toEqual({ type: LazyFlightLesson, props: { learning, active: true, ride: true, outfit: "sunhat" } });
       // Palm Patrol's lesson is a round of the 3D grove (PP1.17 retired the 2D one), Number Grove's when learning.
       const palm = teach("palm-patrol", learning) as { type: unknown; props: { fallback: unknown; children: { type: unknown; props: object } } };
       expect([palm.type, palm.props.fallback, palm.props.children.type]).toEqual([Suspense, null, PalmLesson3D]);

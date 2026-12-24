@@ -1,20 +1,12 @@
 /**
- * Fruit Bat Flight's gliders and whole-game surfaces (p2.09, issue #193), in the off switch's three
- * states (spec: "Two steps on"):
- *
- * - empty: every surface exactly today's;
- * - the checkpoint, Sunset Forest and Endless on (step 1, p1.17): the pictures of those modes show the child's
- *   Islander on their glider with Tavi; the closet, its outfits and hats, the shelf and Home icon,
- *   the tagline and the hero line stay today's;
- * - step 2, every mode on: the closet is "Gliders", each saved outfit opening as its glider at the
- *   same stars, the shelf and Home icon are the glider and Tavi, the tagline and hero line are new,
- *   and Tavi wears no hat anywhere. The app ships step 2 with the ride on as well, so its closet is "Saddles"
- *   (tests/flight-saddles.test.tsx); this file empties the ride's switch and holds the gliders' step 2.
+ * Fruit Bat Flight's gliders and whole-game surfaces (p2.09, issue #193) with the ride off: the glider era, build 30's
+ * look. The app ships the ride on (tests/flight-saddles.test.tsx: the closet is "Saddles"); this file empties the
+ * ride's switch as it loads (tests/helpers/ride-switch.ts) and holds the gliders: the closet is "Gliders", each saved
+ * outfit opening as its glider at the same stars, the shelf and Home icon are the glider and Tavi, the tagline and hero
+ * line are the glider's, every world's pictures show the child's Islander on their glider with Tavi, and Tavi wears no
+ * hat anywhere. The 2D flight and its switch were retired (p1.13, issue #197), so there is no other state.
  *
  * No save field is added or changed: choosing a glider saves the outfit id it always saved.
- *
- * The play table and the dares are built from the switch as they load, so this file empties it as it loads
- * (tests/helpers/flight-switch.ts) and each test switches on the state it names.
  */
 import React, { createContext } from "react";
 import { Image, View } from "react-native";
@@ -29,10 +21,8 @@ import { arcadeGames } from "../src/arcade/registry";
 import { closetCopy, closetTitle } from "../src/arcade/presentation";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, openedWorlds, outfitIds, outfitNames, outfitStars, type GameProgress, type OutfitId } from "../src/arcade/progress";
 import { flightLevels } from "../src/arcade/games/scrolling/content";
-import { FLIGHT_3D, FLIGHT_EVERY_MODE, flightWholeGame, playsFlight3D } from "../src/arcade/games/fruit-bat-flight/play/choose";
 import { FLIGHT_HERO, FLIGHT_TAGLINE } from "../src/arcade/games/fruit-bat-flight/play/whole";
 import { gliderShapes, taviShapes } from "../src/arcade/games/fruit-bat-flight/play/drawing";
-import { FLIGHT_3D as SWITCH, flightWholeGame as switchWholeGame } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import { FLIGHT_GLIDERS } from "../src/arcade/games/fruit-bat-flight/three/gliders";
 import { GameIcon } from "../src/components/GameIcon";
 import { IslanderLookContext } from "../src/islander/lookContext";
@@ -40,8 +30,7 @@ import { defaultLook, type IslanderLook } from "../src/islander/look";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave, parseSave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
-import type { LevelId, WorldId } from "../src/arcade/types";
-import { flightShipped, restoreFlightSwitch } from "./helpers/flight-switch";
+import type { LevelId } from "../src/arcade/types";
 import { restoreRideSwitch } from "./helpers/ride-switch";
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
@@ -89,13 +78,9 @@ vi.mock("react-native", () => {
     AppState: { addEventListener: () => ({ remove() {} }) },
   };
 });
-// The glider era's pictures: the ride's switch is emptied too (tests/helpers/ride-switch.ts; it ships on since #464, and
+// The glider era's pictures: the ride's switch is emptied (tests/helpers/ride-switch.ts; it ships on since #464, and
 // tests/flight-ride-pictures.test.tsx draws the ride's pictures).
-vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => {
-  const real = (await import("./helpers/ride-switch")).emptyRideSwitch(await importOriginal());
-  return (await import("./helpers/flight-switch")).emptyFlightSwitch(real);
-});
-afterAll(restoreFlightSwitch);
+vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => (await import("./helpers/ride-switch")).emptyRideSwitch(await importOriginal()));
 afterAll(restoreRideSwitch);
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("react-native-svg", () => ({
@@ -145,23 +130,6 @@ vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: () => null })
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 
-type Mode = WorldId | "endless";
-const STATES = {
-  empty: [] as Mode[],
-  checkpoint: ["w1", "endless"] as Mode[],
-  "all on": [...FLIGHT_EVERY_MODE],
-} as const;
-type State = keyof typeof STATES;
-/** Switches the given modes on, for this test only, from the set this file emptied as it loaded. */
-function switchTo(state: State) {
-  const on = FLIGHT_3D as Set<Mode>;
-  on.clear();
-  for (const mode of STATES[state]) on.add(mode);
-}
-
-const TODAY = "assets/art/arcade/fruit-bat-flight.webp";
-const TODAY_TAGLINE = "Little wings. A glowing forest adventure.";
-const TODAY_HERO = "Tavi the fruit bat";
 const flight = () => arcadeGames.find(g => g.id === "fruit-bat-flight")!;
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
 const count = (n: ReactTestInstance, type: string) => n.findAll(x => x.type === type).length;
@@ -227,72 +195,14 @@ beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
   saveWith(emptyGameProgress());
-  switchTo("empty");
 });
 afterEach(async () => {
   await unmount();
-  switchTo("empty");
   vi.unstubAllGlobals();
 });
 
-describe("the whole game waits for step 2", () => {
-  it("ships at step 2, and step 2 means every world, Number Canopy and Endless", () => {
-    expect(flightShipped.modes).toEqual(STATES["all on"]);
-    expect(FLIGHT_EVERY_MODE).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
-    for (const state of ["empty", "checkpoint"] as const) {
-      switchTo(state);
-      expect(flightWholeGame(), state).toBe(false);
-    }
-    // One mode short of every mode is still not step 2.
-    switchTo("all on");
-    (FLIGHT_3D as Set<Mode>).delete("learn");
-    expect(flightWholeGame()).toBe(false);
-    switchTo("all on");
-    expect(flightWholeGame()).toBe(true);
-  });
-
-  for (const state of ["empty", "checkpoint"] as const) {
-    it(`${state}: keeps today's tagline, hero line, closet name and words`, () => {
-      switchTo(state);
-      const game = flight();
-      expect(game.tagline).toBe(TODAY_TAGLINE);
-      expect(game.hero).toBe(TODAY_HERO);
-      expect(closetTitle(game)).toBe("Dress Tavi");
-      expect(closetCopy(game).picture).toBeUndefined();
-      // The registry entry reads as today's, key for key.
-      expect({ ...game }).toEqual({ id: "fruit-bat-flight", name: "Fruit Bat Flight", tagline: TODAY_TAGLINE, color: "#51456F", surface: "#E7DCEF", subject: "math", twoPlayer: false, worlds: game.worlds, hero: TODAY_HERO });
-    });
-
-    it(`${state}: the closet shows today's outfits, names, star counts and hats on Tavi`, async () => {
-      switchTo(state);
-      await act(async () => { root = TestRenderer.create(closet(progressWith(30, "sunhat"))); });
-      const text = textOf(root!.root);
-      expect(text).toContain("Dress Tavi");
-      expect(text).toContain("Outfits open with your stars.");
-      for (const id of outfitIds) expect(text).toContain(outfitNames[id]);
-      expect(labelled("Sun hat, wearing").length).toBeGreaterThan(0);
-      expect(labelled("Ocean explorer, choose outfit").length).toBeGreaterThan(0);
-      expect(labelled("Starlight, opens at 60 stars").length).toBeGreaterThan(0);
-      expect(images(root!.root)).toEqual(outfitIds.map(() => TODAY));
-      // Tavi keeps his hats here until step 2: the sun hat, the snorkel and the starlight badges.
-      expect(badges(root!.root).map(b => b.props.testID)).toEqual(["outfit-badge-sunhat", "outfit-badge-explorer", "outfit-badge-starlight"]);
-      expect(byPrefix(root!.root, "flight-hero-")).toHaveLength(0);
-      expect(text).not.toContain("Glider");
-    });
-
-    it(`${state}: the shelf and Home icon keep today's picture`, async () => {
-      switchTo(state);
-      for (const bare of [false, true]) {
-        await act(async () => { root = TestRenderer.create(<GameIcon id="fruit-bat-flight" size={74} bare={bare} />); });
-        expect(images(root!.root)).toEqual([TODAY]);
-        expect(byPrefix(root!.root, "flight-")).toHaveLength(0);
-        await unmount();
-      }
-    });
-  }
-
-  it("all on: the closet is called Gliders and speaks of flying, the tagline is new, and the hero line names the child's Islander", () => {
-    switchTo("all on");
+describe("the whole game with the ride off", () => {
+  it("the closet is called Gliders and speaks of flying, the tagline is the glider's, and the hero line names the child's Islander", () => {
     const game = flight();
     expect(game.tagline).toBe(FLIGHT_TAGLINE);
     expect(game.hero).toBe(FLIGHT_HERO);
@@ -306,37 +216,27 @@ describe("the whole game waits for step 2", () => {
     expect(words).not.toMatch(/wear|dress|outfit|hat/i);
   });
 
-  it("all on: the shelf and Home icon are the glider and Tavi; stickers keep today's pictures", async () => {
-    const stickerSources: Record<string, unknown[]> = {};
-    for (const state of ["empty", "all on"] as const) {
-      switchTo(state);
-      for (const bare of [false, true]) {
-        await act(async () => { root = TestRenderer.create(<GameIcon id="fruit-bat-flight" size={74} bare={bare} />); });
-        if (state === "empty") expect(images(root!.root), `${state} ${bare}`).toEqual([TODAY]);
-        else {
-          // Drawn from the same shapes as the pictures: the woven glider and a hatless Tavi, and no painting.
-          const [art] = byPrefix(root!.root, "flight-shelf-art");
-          expect(images(root!.root), `${state} ${bare}`).toEqual([]);
-          const drawn = art.findAll(x => String(x.type) === "Path").map(x => x.props.d);
-          expect(drawn).toEqual([...gliderShapes(FLIGHT_GLIDERS.island), ...taviShapes()].map(x => x.d));
-          expect(count(root!.root, "Islander")).toBe(0);
-        }
-        await unmount();
-      }
-      await act(async () => { root = TestRenderer.create(<View><StickerArt id="flying-fox" /><StickerArt id="jelly-light" /></View>); });
-      stickerSources[state] = images(root!.root);
+  it("the shelf and Home icon are the glider and Tavi; stickers keep their illustrated pictures", async () => {
+    for (const bare of [false, true]) {
+      await act(async () => { root = TestRenderer.create(<GameIcon id="fruit-bat-flight" size={74} bare={bare} />); });
+      // Drawn from the same shapes as the pictures: the woven glider and a hatless Tavi, and no painting.
+      const [art] = byPrefix(root!.root, "flight-shelf-art");
+      expect(images(root!.root), `${bare}`).toEqual([]);
+      const drawn = art.findAll(x => String(x.type) === "Path").map(x => x.props.d);
+      expect(drawn).toEqual([...gliderShapes(FLIGHT_GLIDERS.island), ...taviShapes()].map(x => x.d));
+      expect(count(root!.root, "Islander")).toBe(0);
       await unmount();
     }
-    expect(stickerSources["all on"]).toEqual(stickerSources.empty);
-    expect(stickerSources.empty.length).toBeGreaterThan(0);
+    await act(async () => { root = TestRenderer.create(<View><StickerArt id="flying-fox" /><StickerArt id="jelly-light" /></View>); });
+    expect(images(root!.root)).toHaveLength(2);
+    await unmount();
   });
 });
 
-describe("the gliders at step 2", () => {
+describe("the gliders", () => {
   it("gives the four outfits four gliders with new names, in today's order and at today's stars: 0, 12, 30 and 60", () => {
     expect(outfitIds).toEqual(["island", "sunhat", "explorer", "starlight"]);
     expect(outfitIds.map(id => outfitStars[id])).toEqual([0, 12, 30, 60]);
-    switchTo("all on");
     const words = closetCopy(flight());
     const names = outfitIds.map(id => words.name(id));
     expect(names).toEqual(outfitIds.map(id => FLIGHT_GLIDERS[id].name));
@@ -352,7 +252,6 @@ describe("the gliders at step 2", () => {
   });
 
   it("shows each saved outfit as its glider in the closet, unlocked and chosen as before, with the child's Islander and Tavi", async () => {
-    switchTo("all on");
     const chosen: OutfitId[] = [];
     await act(async () => { root = TestRenderer.create(closet(progressWith(30, "sunhat"), id => chosen.push(id))); });
     const text = textOf(root!.root);
@@ -380,8 +279,7 @@ describe("the gliders at step 2", () => {
 
   it("saves the chosen glider as the outfit id it always saved: no new save field and no changed one", async () => {
     /** Opens the closet on the real screen, chooses the third unlock, and returns the save as written. */
-    const choose = async (state: State, title: string, label: string) => {
-      switchTo(state);
+    const choose = async (title: string, label: string) => {
       saveWith(progressWith(30, "sunhat"));
       await act(async () => { root = TestRenderer.create(screen()); });
       const open = root!.root.findAll(n => typeof n.props.onPress === "function" && textOf(n).includes(title))[0];
@@ -392,20 +290,18 @@ describe("the gliders at step 2", () => {
       await unmount();
       return JSON.parse(db.raw!);
     };
-    const today = await choose("empty", "Dress Tavi", "Ocean explorer, choose outfit");
-    const step2 = await choose("all on", "Gliders", "Reef Wave, choose glider");
+    const step2 = await choose("Gliders", "Reef Wave, choose glider");
     const record = (save: { arcade: { people: { tester: { games: Record<string, GameProgress> } } } }) => save.arcade.people.tester.games["fruit-bat-flight"];
-    expect(record(today).outfit).toBe("explorer");
-    // The same record, field for field, and the same save around it.
-    expect(record(step2)).toEqual(record(today));
+    // The same record, field for field, with only the outfit id chosen.
+    const want = { ...progressWith(30, "sunhat"), outfit: "explorer" };
+    expect(record(step2)).toEqual(want);
     const shape = (v: unknown): unknown => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, shape((v as Record<string, unknown>)[k])])) : typeof v;
-    expect(shape(step2)).toEqual(shape(today));
-    expect(parseSave(JSON.stringify(step2)).arcade!.people.tester.games["fruit-bat-flight"]).toEqual(record(today));
+    expect(shape(record(step2))).toEqual(shape(want));
+    expect(parseSave(JSON.stringify(step2)).arcade!.people.tester.games["fruit-bat-flight"]).toEqual(want);
     expect(JSON.stringify(step2)).not.toMatch(/glider|tavi/i);
   });
 
-  it("draws the same Tavi, hatless, with every glider, and gives the 2D board no hat either", async () => {
-    switchTo("all on");
+  it("draws the same Tavi, hatless, with every glider, and every board flies the saved outfit's glider", async () => {
     const tavis = { pair: new Set<string>(), alone: new Set<string>() };
     for (const companion of ["pair", "alone"] as const) {
       for (const outfit of outfitIds) {
@@ -424,54 +320,34 @@ describe("the gliders at step 2", () => {
     expect(tavis.pair.size).toBe(1);
     expect(tavis.alone.size).toBe(1);
     expect(JSON.stringify(taviShapes())).not.toMatch(/hat/i);
-    // A world the new rules don't describe yet keeps the old board even at step 2 (play/choose.ts): there Tavi flies bare too.
     const p = { seed: 1, helper: false, active: true, outfit: "starlight", onResult: () => {}, onTone: () => {}, onSay: () => false, debug: false, width: 390, height: 700, overlayTop: 0, family: { mode: "solo", strength: "gentle", names: ["Wren"] }, scores: [] };
     const play = arcadePlays["fruit-bat-flight"];
     const board = (level: unknown) => play.Board({ ...p, level } as never) as unknown as { type: unknown; props: Record<string, unknown> };
-    const old = play.levels.filter(l => !playsFlight3D(l));
-    for (const level of old) expect(board(level).props.outfit, level.id).toBe("island");
-    for (const level of play.levels.filter(l => playsFlight3D(l))) expect(board(level).props.outfit, level.id).toBe("starlight");
-    // With the switch empty, today's board wears today's outfit.
-    switchTo("empty");
-    for (const level of [play.level("w1-1"), play.level("w6-8")]) expect(board(level).props.outfit).toBe("starlight");
+    for (const level of [...play.levels, "endless" as const]) expect(board(level).props.outfit, level === "endless" ? level : level.id).toBe("starlight");
   });
 
-  it("puts all of the new words in the word games' list already, and takes none of today's out", async () => {
-    const lexicon = async (state: State) => {
-      // A fresh load with the real switch (tests/helpers/flight-switch.ts), set here by hand.
+  it("puts all of the glider's words in the word games' list already, the same list with the ride on or off", async () => {
+    const lexicon = async (ride: boolean) => {
+      // A fresh load with the real switch, set here by hand and put back.
       vi.doUnmock("../src/arcade/games/fruit-bat-flight/play/switch");
       vi.resetModules();
-      const choose = await import("../src/arcade/games/fruit-bat-flight/play/choose");
-      const on = choose.FLIGHT_3D as Set<Mode>;
-      on.clear();
-      for (const mode of STATES[state]) on.add(mode);
+      const on = (await import("../src/arcade/games/fruit-bat-flight/play/switch")).RIDE_LOOK as Set<string>;
+      const shipped = [...on];
+      if (!ride) on.clear();
       const words = new Set((await import("../src/wordgames/lexicon")).getWordLexicon());
       on.clear();
+      for (const mode of shipped) on.add(mode);
       return words;
     };
-    const today = await lexicon("empty"), step2 = await lexicon("all on");
+    const off = await lexicon(false), on = await lexicon(true);
     // No word leaves the list (that would refuse a child's saved word game) and none joins it; tests/flight-lexicon.test.ts pins the list itself.
-    expect([...step2].sort()).toEqual([...today].sort());
-    for (const word of FLIGHT_TAGLINE.toUpperCase().split(/[^A-Z]+/).filter(w => w.length >= 3)) expect(today.has(word), word).toBe(true);
-  });
-
-  it("reads the switch from play/switch.ts, which imports nothing, and counts every mode there", () => {
-    expect(SWITCH).toBe(FLIGHT_3D);
-    // Its own list of modes is the arcade's: switching each one off alone leaves step 2.
-    switchTo("all on");
-    expect(switchWholeGame()).toBe(true);
-    for (const mode of FLIGHT_EVERY_MODE) {
-      (FLIGHT_3D as Set<Mode>).delete(mode);
-      expect(switchWholeGame(), mode).toBe(false);
-      (FLIGHT_3D as Set<Mode>).add(mode);
-    }
-    expect(switchWholeGame).toBe(flightWholeGame);
+    expect([...on].sort()).toEqual([...off].sort());
+    for (const word of FLIGHT_TAGLINE.toUpperCase().split(/[^A-Z]+/).filter(w => w.length >= 3)) expect(off.has(word), word).toBe(true);
   });
 });
 
-describe("the pictures follow the switch, world by world", () => {
-  it("shows the Islander on the glider with Tavi on the map for a world that plays the new game, and today's picture for one that doesn't", async () => {
-    switchTo("checkpoint");
+describe("the pictures in every world", () => {
+  it("shows the Islander on the glider with Tavi on the map in every world", async () => {
     const person = emptyArcadeLearner();
     person.games["fruit-bat-flight"] = progressWith(60, "starlight");
     const play = arcadePlays["fruit-bat-flight"];
@@ -483,25 +359,19 @@ describe("the pictures follow the switch, world by world", () => {
         </IslanderLookContext.Provider>,
       );
     });
-    await pressTab("World 1");
-    let banner = root!.root.findByProps({ testID: "arcade-hero-banner" });
-    expect(banner.findByProps({ testID: "flight-hero-pair" })).toBeDefined();
-    expect(count(banner, "Islander")).toBe(1);
-    islanderIsTheChild(banner);
-    expect(gliders(banner)).toEqual(["starlight"]);
-    expect(badges(banner)).toHaveLength(0);
-    for (const world of ["World 2", "Discover"]) {
+    for (const world of ["World 1", "World 2", "World 6", "Discover"]) {
       await pressTab(world);
-      banner = root!.root.findByProps({ testID: "arcade-hero-banner" });
-      expect(byPrefix(banner, "flight-hero-"), world).toHaveLength(0);
-      expect(count(banner, "Islander"), world).toBe(0);
-      expect(images(banner), world).toEqual([TODAY]);
-      expect(badges(banner).length, world).toBeGreaterThan(0);
+      const banner = root!.root.findByProps({ testID: "arcade-hero-banner" });
+      expect(banner.findByProps({ testID: "flight-hero-pair" }), world).toBeDefined();
+      expect(count(banner, "Islander"), world).toBe(1);
+      islanderIsTheChild(banner);
+      expect(gliders(banner), world).toEqual(["starlight"]);
+      expect(badges(banner), world).toHaveLength(0);
+      expect(images(banner), world).toEqual([]);
     }
   });
 
   it("World 1's card, Pause sheet and result show the Islander's glider and Tavi, one Islander on the result; the round flies the saved outfit's glider", async () => {
-    switchTo("checkpoint");
     saveWith(progressWith(60, "starlight"));
     await act(async () => { root = TestRenderer.create(screen()); });
     await pressTab("World 1");
@@ -537,47 +407,7 @@ describe("the pictures follow the switch, world by world", () => {
     expect(images(result)).toEqual([]);
   });
 
-  it("a world still off keeps today's card, Pause sheet, result and board", async () => {
-    switchTo("checkpoint");
-    saveWith(progressWith(60, "starlight"));
-    await act(async () => { root = TestRenderer.create(screen()); });
-    await pressTab("World 2");
-    await act(async () => { root!.root.findByProps({ testID: "level-w2-1" }).props.onPress(); });
-    const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
-    expect(byPrefix(card, "flight-")).toHaveLength(0);
-    expect(count(card, "Islander")).toBe(0);
-    expect(images(card)).toEqual([TODAY]);
-
-    const dock = root!.root.findByProps({ testID: "arcade-start-dock" });
-    await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
-    await skipLesson();
-    expect(root!.root.findAll(n => String(n.type) === "mock-flight")).toHaveLength(0);
-    const board = root!.root.findAll(n => String(n.type) === "mock-scroll")[0];
-    expect(board.props.outfit).toBe("starlight");
-
-    await act(async () => { root!.root.findAll(n => n.props.accessibilityLabel === "Pause" && typeof n.props.onPress === "function")[0].props.onPress(); });
-    const [sheet] = pauseSheet();
-    expect(byPrefix(sheet, "flight-")).toHaveLength(0);
-    expect(images(sheet)).toEqual([TODAY]);
-    await act(async () => { (board.props.onResult as (r: object) => void)({ cleared: true, stars: 3, score: 280, detail: "Fruit 20" }); });
-    const result = root!.root.findByProps({ testID: "arcade-result-screen" });
-    expect(byPrefix(result, "flight-")).toHaveLength(0);
-    expect(images(result)).toEqual([TODAY]);
-  });
-
-  it("with the switch empty, World 1 keeps today's card and board", async () => {
-    saveWith(progressWith(60, "starlight"));
-    await act(async () => { root = TestRenderer.create(screen()); });
-    await pressTab("World 1");
-    await act(async () => { root!.root.findByProps({ testID: "level-w1-1" }).props.onPress(); });
-    const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
-    expect(byPrefix(card, "flight-")).toHaveLength(0);
-    expect(images(card)).toEqual([TODAY]);
-    expect(badges(card).map(b => b.props.testID)).toEqual(["outfit-badge-starlight"]);
-  });
-
-  it("Endless shows the Islander on the glider with Tavi on its card at the checkpoint", async () => {
-    switchTo("checkpoint");
+  it("Endless shows the Islander on the glider with Tavi on its card", async () => {
     saveWith(emptyGameProgress(), true);
     await act(async () => { root = TestRenderer.create(screen()); });
     const free = root!.root.findByProps({ testID: "arcade-free-play-card" });

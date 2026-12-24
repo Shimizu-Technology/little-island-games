@@ -7,12 +7,10 @@
  * The "before" values come from the unchanged short calls on the same entries.
  */
 import type React from "react";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { arcadePlays, type ArcadePlay } from "../src/arcade/plays";
-import { FLIGHT_3D } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import type { ArcadeTeachProps } from "../src/arcade/PlayTeaching";
 import { playableArcadeIds, type ArcadeId, type ArcadeLevel } from "../src/arcade/types";
-import { flightShipped, restoreFlightSwitch } from "./helpers/flight-switch";
 import { gameMarks, shippedLevelIds, worldOneFirstMarks, type GameMarks } from "./helpers/game-marks";
 import { worldOneFirst, WORLD_ONE_FIRST_ID } from "./helpers/world-one-first";
 // The table is read in Node, so the native drawings it names are stand-ins that draw nothing.
@@ -33,11 +31,8 @@ vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 // Canoe Cargo builds its entry from its switch as plays.tsx loads (its levels and its Free Play opt-in), so its
 // switch is emptied before that, as it was when these words were recorded, and its worlds go back at the end.
-// Fruit Bat Flight ships every mode on (step 2), whose lesson words follow the level, so its switch is
-// emptied the same way (tests/helpers/flight-switch.ts). tests/flight-lesson-switch.test.ts holds its 3D words.
-vi.mock("../src/arcade/games/fruit-bat-flight/play/switch", async importOriginal => (await import("./helpers/flight-switch")).emptyFlightSwitch(await importOriginal()));
-afterAll(restoreFlightSwitch);
-
+// Fruit Bat Flight has only its 3D game since p1.13: its words are the ride's, and its no-level words are the ride's
+// too, so the short form gives the same. tests/flight-ride-words.test.ts holds them.
 
 const onTone = () => {};
 
@@ -47,9 +42,7 @@ describe("lesson and Helper copy by level", () => {
     // (tests/rail-lesson-text.test.ts, tests/patrol-lesson-text.test.ts, tests/patrol-entry.test.ts,
     // tests/cargo-lesson-text.test.ts, tests/cargo-play.test.ts and tests/beach-paddle-words.test.ts), so they are not
     // checked here. Until BB1.25 Beach Ball was checked here with its switch emptied, which gave the 2D game's words.
-    // Fruit Bat Flight's switch is emptied, so every level reads today's words.
-    expect(flightShipped.modes).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
-    expect(FLIGHT_3D.size).toBe(0);
+    // Fruit Bat Flight is checked as it ships: the ride's words at every level and with none.
     const helped = checkEveryGame();
     // A Free Play Helper line from the screen is checked, alone and together, not skipped.
     expect(helped.has("reef-builder endless alone")).toBe(true);

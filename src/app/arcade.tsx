@@ -3,7 +3,7 @@ import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams } from "expo-router";
 import { ArcadeGameScreen, ArcadeLobby } from "../arcade/ArcadeScreen";
-import { FLIGHT_CHROME_TINT } from "../arcade/games/fruit-bat-flight/presentation";
+import { FLIGHT_CHROME_TINT } from "../arcade/games/fruit-bat-flight/play/chrome";
 import { RenderSpike } from "../arcade/RenderSpike";
 import { arcadeGames } from "../arcade";
 import { useStore } from "../state/Store";

@@ -3,10 +3,9 @@
  * updating and freeing the forest without a screen). World 1's own checks are tests/flight-raised-forest.test.ts;
  * these hold every other world to the same rules.
  *
- * Worlds 2 to 6 show the raised look at step 2 of the off switch, when every mode is in both FLIGHT_3D and RIDE_LOOK,
- * and the app ships step 2 (tests/flight-ride-switch.test.ts pins it). Each test here that needs the switches still
- * sets them for itself (`stepTwo`, or `stepOne` for the look checkpoint's World 1 and Endless) and puts the shipped
- * sets back after.
+ * Worlds 2 to 6 show the raised look when they are in RIDE_LOOK, and the app ships every mode in it (step 2;
+ * tests/flight-ride-switch.test.ts pins it). Each test here that needs the switch still sets it for itself (`stepTwo`,
+ * or `stepOne` for the look checkpoint's World 1 and Endless) and puts the shipped set back after.
  *
  * - Each world has its own raised look, in its own palette and idea, under the same light rules as World 1.
  * - Over real bot flights of each world's moving and breathing levels, the drawn trunk edges stay within 1% of H of
@@ -27,7 +26,7 @@ import { createMaterials } from '../src/arcade/kit3d/paint';
 import { flightLevel, FLYING_WORLDS, type FlightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
 import { ENDLESS_SCENERY_TREES, FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
-import { FLIGHT_3D, RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
+import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { ridesTavi } from '../src/arcade/games/fruit-bat-flight/play/rideLook';
 import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
@@ -59,16 +58,16 @@ const SIZES = [
   { label: '744x1133 iPad mini portrait', w: 744, h: 1133, clear: 0.14 },
 ] as const;
 
-/** Step 2 of the off switch, held for one test: every mode in FLIGHT_3D and RIDE_LOOK. The shipped sets come back after. */
+/** Step 2, held for one test: every mode in RIDE_LOOK. The shipped set comes back after. */
 function stepTwo<T>(fn: () => T): T {
   return withModes(ALL_MODES, fn);
 }
-/** Step 1, the look checkpoint: only World 1 and Endless in both sets, until `fn` returns. */
+/** The look checkpoint: only World 1 and Endless in RIDE_LOOK, until `fn` returns. */
 function stepOne<T>(fn: () => T): T {
   return withModes(['w1', 'endless'], fn);
 }
 function withModes<T>(modes: readonly string[], fn: () => T): T {
-  const sets = [FLIGHT_3D, RIDE_LOOK] as Set<string>[];
+  const sets = [RIDE_LOOK] as Set<string>[];
   const before = sets.map(s => [...s]);
   for (const s of sets) {
     s.clear();
@@ -371,10 +370,9 @@ describe('each of Worlds 2 to 6 has its own raised look', () => {
   });
 });
 
-describe('step 2 of the off switch: every world rides Tavi through its own raised forest', () => {
+describe('step 2: every world rides Tavi through its own raised forest', () => {
   it('as shipped (step 2), Worlds 2 to 6 ride Tavi through their own raised forest, and Endless passes through all six', () => {
     for (const w of RAISED_WORLDS) {
-      expect(FLIGHT_3D.has(w), w).toBe(true);
       expect(RIDE_LOOK.has(w), w).toBe(true);
       expect(ridesTavi({ world: w }), w).toBe(true);
       const stage = levelStage(flightLevel(`${w}-1`)!);
@@ -384,16 +382,15 @@ describe('step 2 of the off switch: every world rides Tavi through its own raise
     expect(endlessScenery(), 'Endless passes through all six worlds as shipped').toEqual(['w1', ...RAISED_WORLDS]);
   });
 
-  it('at step 1 (World 1 and Endless only), Worlds 2 to 6 keep today\'s forest and no raised look, ride or new flight', () => {
+  it('with only World 1 and Endless riding, Worlds 2 to 6 keep the forest that isn\'t raised, and no ride', () => {
     stepOne(() => {
       for (const w of RAISED_WORLDS) {
         expect(RIDE_LOOK.has(w), w).toBe(false);
         expect(ridesTavi({ world: w }), w).toBe(false);
         const stage = levelStage(flightLevel(`${w}-1`)!);
-        expect(inside(stage.world).raised, `${w} at step 1`).toBeNull();
+        expect(inside(stage.world).raised, `${w} at the look checkpoint`).toBeNull();
         stage.dispose();
       }
-      expect(endlessScenery(), 'Endless keeps Sunset Forest\'s scenery at step 1').toEqual(['w1']);
     });
   });
 

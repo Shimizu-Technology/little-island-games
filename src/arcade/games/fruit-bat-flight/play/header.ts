@@ -27,9 +27,7 @@ import { arcadeGames, flightWorlds } from '../../../registry';
 import { headerLines, PHONE_SHORT_SIDE, ROUND_HEADER_CHROME, roundHeaderText } from '../../../roundHeaderFit';
 import { flightLevels, type FlightLevel } from '../flight/levels';
 import { flightView } from '../three/view';
-import { playsFlight3D } from './choose';
 import { flightHudItems, hudBox, playfieldTopLimit, type HudScreen } from './layout';
-import { FLIGHT_DARE_WORDS } from './words';
 
 /**
  * The tallest top safe area a phone held upright has (the Dynamic Island iPhones: 59 to 62 pt). Where a caller gives
@@ -53,7 +51,7 @@ const gameName = () => arcadeGames.find((g) => g.id === 'fruit-bat-flight')?.nam
 
 /**
  * The round lines a flying round can show, as ArcadeScreen writes them: Free play for Endless; a level's own line
- * and, for each of its dares, that line with the dare, in today's words and in the new flight's.
+ * and, for each of its dares, that line with the dare's title.
  */
 export function flightRoundLines(round: Pick<FlightLevel, 'id' | 'world' | 'index'> | 'endless'): string[] {
   if (round === 'endless') return ['Free play'];
@@ -61,8 +59,6 @@ export function flightRoundLines(round: Pick<FlightLevel, 'id' | 'world' | 'inde
   const titles = new Set<string>();
   for (const dare of arcadeDares) if (dare.game === 'fruit-bat-flight' && dare.level === round.id) {
     titles.add(dare.title);
-    const flight = (FLIGHT_DARE_WORDS as Partial<Record<string, readonly [string, string]>>)[dare.level];
-    if (flight) titles.add(flight[0]);
   }
   return [own, ...[...titles].map((t) => `${own}\u00a0· Dare: ${t}`)];
 }
@@ -124,7 +120,7 @@ export function flightRoundHeaderMode(view: FlightHeaderView): 'controls' | 'ove
   return leavesNoRoom(view.width, view.height, view.fontScale ?? 1, top) ? 'controls' : 'overlay';
 }
 
-/** Fruit Bat's header for a round: undefined where today's 2D flight plays, which keeps its own header. */
-export function flightHeaderMode(level: Pick<ArcadeLevel, 'id' | 'world'> | 'endless', view: FlightHeaderView): ArcadeHeaderMode | undefined {
-  return playsFlight3D(level) ? flightRoundHeaderMode(view) : undefined;
+/** Fruit Bat's header for a round: the same for every level on this window (ArcadePlay.headerMode). */
+export function flightHeaderMode(_level: Pick<ArcadeLevel, 'id' | 'world'> | 'endless', view: FlightHeaderView): ArcadeHeaderMode {
+  return flightRoundHeaderMode(view);
 }

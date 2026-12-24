@@ -20,14 +20,14 @@ import { courseFor, hpOf, patrolLevel, patrolLevels } from "./games/palm-patrol/
 import { groveLevel } from "./games/palm-patrol/patrol/numberGrove";
 import { beachLevels } from "./games/beach-ball/play/levels";
 import { beachNextServe, courtOf as beachCourtOf, createBeachPlay, paddleWidth as beachPaddleWidth } from "./games/beach-ball/play/engine";
-import { createFlight, flightGap, flightSpeed } from "./games/fruit-bat-flight/engine";
 import { createRun, runSpeed } from "./games/lagoon-run/engine";
-import { flightLevels, runLevels } from "./games/scrolling/content";
+import { runLevels } from "./games/scrolling/content";
 import { createCargo3D, rowClock, tideEvery } from "./games/canoe-cargo/cargo/engine";
 import { cargoTarget, tideRule, voyageSum } from "./games/canoe-cargo/cargo/pace";
 import { CLOCK_PER_TICK, COLS } from "./games/canoe-cargo/cargo/tuning";
 import { flightWorldTable } from "./games/fruit-bat-flight/flight/difficulty";
-import { allLevelIds, playableArcadeIds, worldOf, type ArcadeId, type LevelId, type PlayableArcadeId, type WorldId } from "./types";
+import { canopyLevels } from "./games/fruit-bat-flight/flight/canopy";
+import { allLevelIds, playableArcadeIds, type ArcadeId, type LevelId, type PlayableArcadeId } from "./types";
 
 /** "up": a larger value is harder. "down": a smaller value is harder. */
 export type Direction = "up" | "down";
@@ -204,27 +204,15 @@ function table(game: PlayableArcadeId): GameTable {
         ];
       }),
     };
-    case "fruit-bat-flight": return {
-      game, metrics: [
-        ...runtime("speed", "Flight speed", "up", "reaction"),
-        ...runtime("gap", "Opening", "down", "hazard"),
-        { id: "gates", label: "Palms to pass", harder: "up", kind: "workload" },
-        ...runtime("interval", "Gate interval", "down", "spawn", "s"),
-      ],
-      rows: flightLevels.map(l => {
-        // Speed rises with palms passed and, from World 6, sways; the sway peaks at time π/4.8.
-        // From World 5 the opening sways too; it is narrowest at time 3π/4.
-        const s = createFlight(l, 42, false), fast = flightSpeed({ ...s, passed: l.target, time: Math.PI / 4.8 });
-        return { level: l.id, values: { speed: round(flightSpeed(s)), speedPeak: round(fast), gap: round(flightGap(s)), gapPeak: round(flightGap({ ...s, time: Math.PI * 3 / 4 })), gates: l.target, interval: round(l.spacing / flightSpeed(s)), intervalPeak: round(l.spacing / fast) } };
-      }),
-      helper: flightLevels.flatMap(l => {
-        const off = createFlight(l, 42, false), on = createFlight(l, 42, true);
-        return [
-          { level: l.id, metric: "speed", off: round(flightSpeed(off)), on: round(flightSpeed(on)), harder: "up" as const },
-          { level: l.id, metric: "gap", off: round(flightGap(off)), on: round(flightGap(on)), harder: "down" as const },
-        ];
-      }),
-    };
+    case "fruit-bat-flight": {
+      // The 3D flight's table, read from the seeds each flying level serves (flight/difficulty.ts), and Number
+      // Canopy's eight levels, which have no openings to fly: only the answers to find, as "Trees to pass".
+      const flying = flightWorldTable();
+      return {
+        ...flying,
+        rows: [...flying.rows, ...canopyLevels.map(l => ({ level: l.id, values: { narrowest: null, shortest: null, biggest: null, typical: null, trees: l.target } }))],
+      };
+    }
     case "lagoon-run": return {
       game, metrics: [
         ...runtime("speed", "Run speed", "up", "reaction"),
@@ -361,37 +349,6 @@ export function boundaryIssues(notes: readonly EasingNote[], tables = boundaryTa
   return issues;
 }
 
-/**
- * Fruit Bat Flight's tables and reasons with the worlds in `on` switched to the new flight
- * (spec-fruit-bat: the difficulty table and AR-07 rows). A world still on the old version keeps the
- * old table's rows and reasons; a switched-on world gets the new table's (flight/difficulty.ts) and
- * the reasons in `flightNotes`. A reason at a world's first level stays only while that world and
- * the one before it play the same version, so the old AR-07 exception retires as its worlds switch
- * on. A Fruit Bat table left with no rows is dropped, so `on` can be the switch itself (Endless has
- * no rows). With nothing on, this is exactly today's table and reasons.
- */
-export function withFlightWorlds(on: ReadonlySet<WorldId | "endless">, flightNotes: readonly EasingNote[], tables = boundaryTables(), notes: readonly EasingNote[] = [], fresh?: GameTable): { tables: GameTable[]; notes: EasingNote[] } {
-  const isOn = (level: LevelId) => on.has(worldOf(level)),
-    before = (level: LevelId): LevelId | null => {
-      const [w, n] = level.split("-");
-      if (w === "learn" || n !== "1" || w === "w1") return null;
-      return `w${Number(w.slice(1)) - 1}-8` as LevelId;
-    },
-    // A note at a level belongs to the version both it and the level before it play.
-    keeps = (n: EasingNote, version: boolean) => isOn(n.level) === version && (before(n.level) === null || isOn(before(n.level)!) === version),
-    flight = (t: GameTable) => t.game === "fruit-bat-flight";
-  // Endless has no rows, so with no world on this is today's table.
-  if (![...on].some((mode) => mode !== "endless")) return { tables: [...tables], notes: [...notes] };
-  // The new table has rows only for the flying worlds, so with none of them on (Number Canopy alone) it is not built;
-  // the old table still gives up the rows of every mode that is on.
-  const next = [...on].some((mode) => mode !== "endless" && mode !== "learn") ? (fresh ?? flightWorldTable()) : null;
-  const old = tables.map((t) => (flight(t) ? { ...t, rows: t.rows.filter((r) => !isOn(r.level)), helper: t.helper.filter((h) => !isOn(h.level)) } : t));
-  return {
-    tables: [...old, ...(next ? [{ ...next, rows: next.rows.filter((r) => isOn(r.level)), helper: next.helper.filter((h) => isOn(h.level)) }] : [])].filter((t) => !flight(t) || t.rows.length > 0),
-    notes: [...notes.filter((n) => n.game !== "fruit-bat-flight" || keeps(n, false)), ...flightNotes.filter((n) => keeps(n, true))],
-  };
-}
-
 const fmt = (v: number | null) => v == null ? "—" : String(v);
 /** The arcade table's title and introduction. */
 const arcadeHead = () => [
@@ -407,7 +364,7 @@ const arcadeHead = () => [
 export function boundaryMarkdown(notes: readonly EasingNote[], tables = boundaryTables(), head: readonly string[] = arcadeHead()): string {
   const lines = [...head];
   for (const t of tables) {
-    // Each table's own easings: two Fruit Bat tables (old and new flight) share a game id at switch-on.
+    // Each table's own easings.
     const own = easings([t]);
     lines.push(`## ${t.game}`, "", `| Level | ${t.metrics.map(m => `${m.label}${m.unit ? ` (${m.unit})` : ""} ${m.harder === "up" ? "▲" : "▼"}`).join(" | ")} |`, `|---|${t.metrics.map(() => "---:").join("|")}|`);
     for (const r of t.rows) lines.push(`| ${r.level} | ${t.metrics.map(m => `${fmt(r.values[m.id])}${own.some(e => e.level === r.level && e.metric === m.id) ? " ↓" : ""}`).join(" | ")} |`);

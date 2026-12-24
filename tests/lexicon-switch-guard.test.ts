@@ -93,7 +93,6 @@ describe("the save word list and the games' 3D switches", () => {
   it('finds every switch', () => {
     expect(switches.map(({ name, game }) => ({ name, game }))).toEqual(expect.arrayContaining([
       { name: 'CROSSING_3D', game: 'crab-crossing' },
-      { name: 'FLIGHT_3D', game: 'fruit-bat-flight' },
     ]));
     expect(Object.keys(KNOWN).filter((name) => !switches.some((s) => s.name === name))).toEqual([]);
   });

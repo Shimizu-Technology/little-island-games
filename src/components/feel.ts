@@ -30,7 +30,7 @@ export const toneFeel: Record<string, Feel> = { tap: "tap", match: "select", win
 
 /** Action vocabulary shared by arcade callers; old feel(kind) calls remain valid. */
 export const arcadeFeel: Record<string, Feel> = {
-  'flight-flap': 'soft', 'flight-fruit': 'tap', 'flight-clear': 'success', 'flight-bump': 'heavy',
+  'flight-clear': 'success',
   'crab-hop': 'tap', 'crab-goal': 'success',
   'crossing-blocked': 'soft', 'crossing-car-bump': 'heavy', 'crossing-tram-bump': 'heavy', 'crossing-splash': 'medium', 'crossing-milestone': 'success',
   'lagoon-snap': 'soft', 'lagoon-jump': 'medium', 'lagoon-roll': 'medium', 'lagoon-lane': 'soft',

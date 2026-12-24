@@ -25,3 +25,76 @@ export const FACE_TOP = FACE_FRUIT * STEP_HEIGHT;
  * screen's bottom edge (spec-tall-order L86), so a finger on the tray stays out of the home-indicator strip.
  */
 export const EDGE_CLEAR = 0.06;
+
+/*
+ * The 3D beach's view (order p1.09; design note order p1.01, sections 3, 5 and 6). One world unit is one playfield
+ * height (H). The fruit plane is z = 0: x is the engine's x (0 at the envelope's middle) and y the engine's height above
+ * the tray's line. The camera looks straight along -z from CAMERA_DISTANCE in front of it, and only ever moves straight
+ * up and down: no turn, no tilt, no shake. Its field of view is set from the view seam, so in the fruit plane one H on
+ * screen is exactly the seam's H in points, and the engine's (0, cam) lands on the seam's (middle, line). What the
+ * engine tests is where it is drawn.
+ */
+
+/** How far in front of the fruit plane the camera stands, in H. Far enough that the beach's depth bends the view little. */
+export const CAMERA_DISTANCE = 3.2;
+
+/** The seam's numbers the camera needs: the screen, points per H, and where the envelope's middle and the tray's line are. */
+export type ViewFrame = { readonly width: number; readonly height: number; readonly H: number; readonly middle: number; readonly line: number };
+/** The camera, with its bottom edge at `cam`: where it stands, its vertical field of view in degrees, and its aspect. */
+export type CameraPose = { readonly x: number; readonly y: number; readonly z: number; readonly fov: number; readonly aspect: number };
+
+/** The camera with the playfield's bottom edge at `cam` H above the tray's line. Only `y` ever changes with `cam`. */
+export function cameraPose(f: ViewFrame, cam: number): CameraPose {
+  const halfHigh = f.height / f.H / 2;
+  return {
+    x: (f.width / 2 - f.middle) / f.H,
+    y: cam + (f.line - f.height / 2) / f.H,
+    z: CAMERA_DISTANCE,
+    fov: (2 * Math.atan(halfHigh / CAMERA_DISTANCE) * 180) / Math.PI,
+    aspect: f.width / f.height,
+  };
+}
+
+/** How much a thing `z` H behind the fruit plane shrinks on screen toward the camera's axis: 1 in the fruit plane. */
+export const depthScale = (z: number) => CAMERA_DISTANCE / (CAMERA_DISTANCE - z);
+
+/**
+ * The Islander (spec-tall-order "Islander"; design note section 6). They stand behind the fruit plane, so every falling
+ * fruit draws in front of them, on ISLANDER_SIDE of the tray, always the same side. Their front face is drawn at
+ * RIG_SCALE H a metre, as seen in the fruit plane: the rig is scaled up by its depth to make up for the distance.
+ *
+ * - The tray's line is at their shoulder: SHOULDER metres up the rig.
+ * - The face's middle sits FACE_MIDDLE from the tray's centre, halfway between FACE_CLEARANCE and FACE_REACH, so the
+ *   front face (about 0.36 m wide, 0.059 H) keeps about 0.003 H inside both.
+ * - Its lowest part is about 0.025 H and its highest about 0.057 H above the tray's line: beside the first and second
+ *   fruit, under the third fruit's widest point (design note section 6; tests/order-face.test.ts measures it).
+ */
+export const ISLANDER_SIDE = 1 as const;
+export const RIG_SCALE = 0.165;
+export const SHOULDER = 1.26;
+export const FACE_MIDDLE = (FACE_CLEARANCE + FACE_REACH) / 2;
+/** The depth of the Islander's face plane (the front of the head), behind the fruit plane. */
+export const FACE_PLANE = -0.085;
+/** The rig's head: its front surface's distance in front of the rig's root, in rig metres (islander.ts, head scale 1.16). */
+export const HEAD_FRONT = 0.2 * 1.16;
+
+/** The Islander's root, as the scene places it: x, y and z in the world, and the rig's scale. */
+export type IslanderPlace = { readonly x: number; readonly y: number; readonly z: number; readonly scale: number };
+
+/**
+ * Where the Islander stands with the tray at `tray` and the camera at `pose`. The root is placed so its face plane is
+ * drawn exactly as if it stood in the fruit plane: the root's drawn place is under the face's middle, at the feet,
+ * SHOULDER below the tray's line.
+ */
+export function islanderPlace(pose: Pick<CameraPose, 'x' | 'y'>, tray: number): IslanderPlace {
+  const k = depthScale(FACE_PLANE), scale = RIG_SCALE / k;
+  const drawnX = tray + ISLANDER_SIDE * FACE_MIDDLE, drawnY = -SHOULDER * RIG_SCALE;
+  return { x: pose.x + (drawnX - pose.x) / k, y: pose.y + (drawnY - pose.y) / k, z: FACE_PLANE - HEAD_FRONT * scale, scale };
+}
+
+/** The backdrop climbs with the tower: palm tops from about 1 H up, clouds from about 2 H up, then a cloud sky. */
+export const PALM_TOPS = 1;
+export const CLOUDS_FROM = 2;
+/** The beach sky at the start, and the mid-sky tint of the cloud sky above (the tall-tower dip fades to it, order p1.10). */
+export const BEACH_SKY = '#BFE6F2';
+export const MID_SKY = '#9CC8E4';

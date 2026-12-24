@@ -68,7 +68,7 @@ vi.mock('../src/arcade/games/fruit-bat-flight/play/scene', async () => {
 const { FlightBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/Board');
 const { CanopyBoard3D } = await import('../src/arcade/games/fruit-bat-flight/play/CanopyBoard');
 const { FlightShowMe } = await import('../src/arcade/games/fruit-bat-flight/play/ShowMe');
-const { FLIGHT_3D, RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
+const { RIDE_LOOK } = await import('../src/arcade/games/fruit-bat-flight/play/switch');
 const { flightLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/levels');
 const { canopyLevel } = await import('../src/arcade/games/fruit-bat-flight/flight/canopy');
 const { createRaisedRingsSlot, createRingsSlot } = await import('../src/arcade/games/fruit-bat-flight/three/rings');
@@ -122,37 +122,21 @@ describe('the flying board and RIDE_LOOK', () => {
     }
   });
 
-  it('at step 2 (every mode in FLIGHT_3D and RIDE_LOOK, #465), asks for the raised forest in every world\'s levels and in Endless through all six worlds', async () => {
-    const flight = FLIGHT_3D as Set<string>;
-    const flightShipped = [...flight];
+  it('at step 2 (every mode in RIDE_LOOK, #465), asks for the raised forest in every world\'s levels and in Endless through all six worlds', async () => {
     const all = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
-    try {
-      for (const m of all) flight.add(m);
-      turn(all);
-      for (const w of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] as const) {
-        for (const n of [1, 8]) expect(await mount(flightBoard(flightLevel(`${w}-${n}`))), `${w}-${n}`).toMatchObject({ world: w, raised: true });
-      }
-      expect(await mount(flightBoard('endless'))).toMatchObject({ world: 'w1', raised: true, scenery: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] });
-      // As shipped (step 2) it is the same: every world's levels and Endless ask for the raised forest.
-      flight.clear();
-      for (const m of flightShipped) flight.add(m);
-      turn(shipped);
-      for (const w of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] as const) expect(await mount(flightBoard(flightLevel(`${w}-1`))), `${w} as shipped`).toMatchObject({ world: w, raised: true });
-      expect(await mount(flightBoard('endless')), 'Endless as shipped').toMatchObject({ world: 'w1', raised: true, scenery: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] });
-      // At step 1 (World 1 and Endless in both switches, injected here), Worlds 2 to 6 still ask for today's forest.
-      const stepOne = ['w1', 'endless'];
-      flight.clear();
-      for (const m of stepOne) flight.add(m);
-      turn(stepOne);
-      for (const w of ['w2', 'w3', 'w4', 'w5', 'w6'] as const) expect(await mount(flightBoard(flightLevel(`${w}-1`))), `${w} at step 1`).toMatchObject({ world: w, raised: false });
-      expect(await mount(flightBoard('endless')), 'Endless at step 1').toMatchObject({ world: 'w1', raised: true, scenery: ['w1'] });
-    } finally {
-      flight.clear();
-      for (const m of flightShipped) flight.add(m);
+    expect(shipped, 'as shipped').toEqual(all);
+    turn(all);
+    for (const w of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] as const) {
+      for (const n of [1, 8]) expect(await mount(flightBoard(flightLevel(`${w}-${n}`))), `${w}-${n}`).toMatchObject({ world: w, raised: true });
     }
+    expect(await mount(flightBoard('endless'))).toMatchObject({ world: 'w1', raised: true, scenery: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] });
+    // With only World 1 and Endless riding, Worlds 2 to 6 ask for the forest that isn't raised; Endless still passes through all six.
+    turn(['w1', 'endless']);
+    for (const w of ['w2', 'w3', 'w4', 'w5', 'w6'] as const) expect(await mount(flightBoard(flightLevel(`${w}-1`))), `${w} with World 1 and Endless riding`).toMatchObject({ world: w, raised: false });
+    expect(await mount(flightBoard('endless')), 'Endless with World 1 and Endless riding').toMatchObject({ world: 'w1', raised: true, scenery: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'] });
   });
 
-  it('Number Canopy\'s board asks for the raised forest and rings exactly when \'learn\' is in the switch, as shipped at step 2, and today\'s at step 1', async () => {
+  it('Number Canopy\'s board asks for the raised forest and rings exactly when \'learn\' is in the switch, as shipped at step 2', async () => {
     const canopy = () => mount(<CanopyBoard3D level={canopyLevel('learn-1')!} seed={1} helper={false} active onResult={() => {}} onTone={() => {}} width={390} height={844} />);
     expect(shipped, 'Number Canopy rides as shipped').toContain('learn');
     for (const modes of [[], shipped, ['learn'], ['w1', 'endless'], ['w1', 'endless', 'learn']]) {
