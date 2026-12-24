@@ -245,7 +245,13 @@ describe('the stand-in board', () => {
     press('keydown', { tagName: 'INPUT' });
     press('keyup', { tagName: 'INPUT' });
     expect(onPause).toHaveBeenCalledTimes(1);
+    // An Escape held while the window loses focus opens nothing when it comes up.
+    press('keydown');
+    act(() => { for (const f of keys.get('blur') ?? []) f({ type: 'blur' }); });
+    press('keyup');
+    expect(onPause).toHaveBeenCalledTimes(1);
     act(() => { root!.update(<SplashBoard {...props} active={false}/>); });
     expect(keys.get('keydown')?.size ?? 0).toBe(0);
+    expect(keys.get('blur')?.size ?? 0).toBe(0);
   });
 });

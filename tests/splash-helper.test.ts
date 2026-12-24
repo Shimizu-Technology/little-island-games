@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { objectAt, tossFlown, type PlannedObject, type SplashObject } from '../src/arcade/games/fruit-splash/splash/arc';
-import { createSplash, splashReduce, splashResult, validSplash, type SplashInput, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
+import { createSplash, splashReduce, splashResult, validSplash, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel, splashLevels, type SplashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { roundPlan } from '../src/arcade/games/fruit-splash/splash/tosses';
 import { BAND_HALF, ROUND_TICKS, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';

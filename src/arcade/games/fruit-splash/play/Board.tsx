@@ -83,11 +83,15 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
     if (Platform.OS !== 'web' || !active || typeof window === 'undefined') return;
     const held = { escape: false };
     const key = (e: KeyboardEvent) => { escapeKey(held, e as unknown as EscapeKey, () => pauseNow.current?.()); };
+    // An Escape that went down before the window lost focus opens nothing when it comes up later.
+    const blur = () => { held.escape = false; };
     window.addEventListener('keydown', key);
     window.addEventListener('keyup', key);
+    window.addEventListener('blur', blur);
     return () => {
       window.removeEventListener('keydown', key);
       window.removeEventListener('keyup', key);
+      window.removeEventListener('blur', blur);
     };
   }, [active]);
 
