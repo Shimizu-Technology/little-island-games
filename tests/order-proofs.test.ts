@@ -66,8 +66,12 @@ function proveMisses(level: OrderLevel, seed: number, helper: boolean, kinds?: r
     issues.push(...proveMiss(level, seed, helper, p).issues);
     count++;
   }
-  return { count, issues };
+  // The all-caught round every miss round starts from: three miss rounds a fruit, and its score.
+  return { count, issues, all: base.drops.length * 3, score: base.state.score };
 }
+
+/** Whether a target is within its share of a best, compared in whole tenths, never in floating point (0.7 × 90 < 63). */
+const withinShare = (target: number, tenths: number, best: number) => 10 * target <= tenths * best;
 
 /** Proves a level from scratch: the first SERVED_SEEDS candidate seeds every proof holds on, and their targets. */
 function proveLevel(level: OrderLevel): { level: ProvedLevel; seeds: ProvedSeed[] } {
@@ -142,7 +146,7 @@ describe.skipIf(WRITE)('the stored proofs', () => {
       const bests = provedSeeds()[level.id].map(r => Math.min(r.off, r.on)), lowest = Math.min(...bests);
       expect(level.targets, level.id).toEqual([Math.floor((ISSUE.second * 10 * lowest) / 10), Math.floor((ISSUE.third * 10 * lowest) / 10)]);
       // Rounded down, a target is never above its share of any seed's best.
-      for (const best of bests) { expect(level.targets[0], level.id).toBeLessThanOrEqual(ISSUE.second * best); expect(level.targets[1], level.id).toBeLessThanOrEqual(ISSUE.third * best); }
+      for (const best of bests) { expect(withinShare(level.targets[0], SECOND_TENTHS, best), level.id).toBe(true); expect(withinShare(level.targets[1], THIRD_TENTHS, best), level.id).toBe(true); }
       expect(level.goals, level.id).toEqual(['Finish the round', `Reach ${level.targets[0]} points`, `Reach ${level.targets[1]} points`]);
     }
     // The targets never get easier from W1-1 to W1-8.
@@ -158,6 +162,11 @@ describe.skipIf(WRITE)('the stored proofs', () => {
     // Exactly, where floating point would fall a hair short: 0.7 × 110 and 0.5 × 7.
     expect(starTargets([110])).toEqual([55, 77]);
     expect(starTargets([7])).toEqual([3, 4]);
+    // 63 is exactly seven tenths of 90, where 0.7 × 90 in floating point is 62.99999999999999: the share check says yes.
+    expect(starTargets([90])).toEqual([45, 63]);
+    expect(withinShare(63, THIRD_TENTHS, 90)).toBe(true);
+    expect(withinShare(64, THIRD_TENTHS, 90)).toBe(false);
+    expect(withinShare(45, SECOND_TENTHS, 90)).toBe(true);
     // Planted fault: targets from the mean (103.3) give [51, 72], and the line above fails.
   });
 
@@ -189,9 +198,12 @@ describe.skipIf(WRITE)('re-proving', () => {
     const issues: string[] = [];
     let rounds = 0;
     for (const level of MISS_SAMPLE) for (const helper of [false, true]) {
-      const r = proveMisses(level, level.seeds[0], helper, undefined, missPick(level));
+      const r = proveMisses(level, level.seeds[0], helper, undefined, missPick(level)), stored = provedSeeds()[level.id][0];
       issues.push(...r.issues);
       rounds += r.count;
+      // The rounds the misses start from match the stored proof: as many miss rounds, and the same score as the bot's.
+      expect(r.all, `${level.id} Helper ${helper ? 'on' : 'off'}`).toBe(stored.misses[helper ? 'on' : 'off']);
+      expect(r.score, `${level.id} Helper ${helper ? 'on' : 'off'}`).toBe(stored[helper ? 'on' : 'off']);
     }
     expect(issues).toEqual([]);
     expect(rounds).toBeGreaterThanOrEqual(3 * 2 * 3 * 4);

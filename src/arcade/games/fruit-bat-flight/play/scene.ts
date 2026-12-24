@@ -1,8 +1,9 @@
 /**
  * The flight as drawn: the engine's view in, one 3D frame out. It joins the rules (flight/) to the
- * forest (three/). Tavi, effects and the rings come in through FlightWorld's slots, each from its own
- * module (three/tavi.ts, three/effects.ts, three/rings.ts), so their tickets change only those.
- * Tavi (p2.09) reads the rules' next opening and the cheers the flight brings (play/cheers.ts).
+ * forest (three/). Every stage draws the child's Islander riding Tavi through the raised forest (#462, #463). The
+ * effects and the rings come in through FlightWorld's slots, each from its own module (three/effects.ts,
+ * three/rings.ts), so their tickets change only those. Tavi's cheer (three/ride.ts) reads the cheers the flight brings
+ * (play/cheers.ts).
  * The effects slot is the flight's own (p2.08): a frame's moments (play/moments.ts) start its hit
  * burst and soft touches.
  * The frame loop calls `update` and `render`; nothing here touches React. No allocation per frame
@@ -13,11 +14,8 @@ import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { IslanderLook } from '../../../../islander/look';
 import type { WorldId } from '../../../types';
 import type { FlightView as RulesView } from '../flight/engine';
-import type { FlightCheerReason, FlightNextOpening } from '../three/companion';
+import type { FlightCheerReason } from '../three/companion';
 import { createFlightEffectsSlot, type FlightCollectEvent, type FlightHitEvent, type FlightSoftTouchEvent } from '../three/effects';
-import { createTaviSlot } from '../three/tavi';
-import { createEmptyCompanionSlot } from '../three/companion';
-import { RIDE_LOOK } from './switch';
 import { FlightWorld, type FlightWorldOptions } from '../three/FlightWorld';
 import type { FlightFruitData, FlightSceneFrame, FlightTailwindData, FlightTreeData, FlightWindData } from '../three/frame';
 import type { FlightRingsExtra } from '../three/rings';
@@ -31,7 +29,7 @@ type Frame = Omit<Mutable<FlightSceneFrame>, 'islander' | 'trees' | 'fruit' | 'w
   fruit: Mutable<FlightFruitData>[];
   wind: Mutable<FlightWindData> | null;
   effects: { hit: FlightHitEvent | null; collected: FlightCollectEvent[]; soft: FlightSoftTouchEvent | null };
-  companion: { cheer: { clock: number; reason: FlightCheerReason } | null; next: Mutable<FlightNextOpening> | null };
+  companion: { cheer: { clock: number; reason: FlightCheerReason } | null };
 };
 const SOFT: Partial<Record<FlightMoment['cue'], FlightSoftTouchEvent['kind']>> = { cloud: 'cloud', leaves: 'leaves', land: 'landing' };
 
@@ -53,13 +51,7 @@ export type FlightStageOptions = {
   scenery?: readonly WorldId[];
   look: IslanderLook;
   atmosphere?: Atmosphere;
-  /**
-   * Whether the Islander rides Tavi, where the caller knows the mode better than the stage's world, rings and scenery
-   * tell it: the Show me lesson, drawn in Sunset Forest for any level (#463). Left out, the switch decides.
-   */
-  ride?: boolean;
-  /** Tavi flies with every stage unless a caller passes its own companion slot. */
-} & Pick<FlightWorldOptions, 'companion' | 'effects' | 'rings' | 'gliderDesign' | 'raised'>;
+} & Pick<FlightWorldOptions, 'effects' | 'rings' | 'gliderDesign'>;
 
 export class FlightStage {
   readonly world: FlightWorld;
@@ -67,7 +59,6 @@ export class FlightStage {
   private readonly treePool: Mutable<FlightTreeData>[] = [];
   private readonly fruitPool: Mutable<FlightFruitData>[] = [];
   private readonly windRecord: Mutable<FlightWindData> = { direction: 1, state: 'coming', secondsRemaining: 0 };
-  private readonly nextRecord: Mutable<FlightNextOpening> = { x: 0, width: 0, openingY: 0.5, openingHeight: 0 };
   private clock = 0;
   private clearTop = 0;
   private wantClear = 0;
@@ -76,21 +67,18 @@ export class FlightStage {
   private readonly scenery: readonly WorldId[];
   private reached = 0;
 
-  constructor({ world, look, atmosphere, scenery, ride: rides, ...slots }: FlightStageOptions) {
+  constructor({ world, look, atmosphere, scenery, ...slots }: FlightStageOptions) {
     this.scenery = scenery && scenery.length > 1 ? scenery : [];
     const first = this.scenery.length ? this.scenery[0] : world;
-    // Amendment 2 (#461): where the ride is on, the Islander rides Tavi, so no second bat flies alongside. The mode
-    // is the switch's own id: Endless comes with its scenery, Number Canopy ('learn') with its rings, a level with its world.
-    const mode = scenery ? 'endless' : slots.rings ? 'learn' : world;
-    const ride = (rides ?? RIDE_LOOK.has(mode)) ? { ride: true, companion: createEmptyCompanionSlot } : { companion: createTaviSlot };
-    this.world = new FlightWorld(first, look, { atmosphere, effects: createFlightEffectsSlot, ...ride, ...slots });
+    // The Islander rides Tavi (amendment 2, #461) through the raised forest (#462): FlightWorld always draws both.
+    this.world = new FlightWorld(first, look, { atmosphere, effects: createFlightEffectsSlot, ...slots });
     this.frame = {
       islander: { x: 0, y: 0.5, secondsSinceLift: 0, hovering: true, visible: true, protected: false },
       trees: [],
       fruit: [],
       wind: null,
       effects: { hit: null, collected: [], soft: null },
-      companion: { cheer: null, next: null },
+      companion: { cheer: null },
       width: 1,
       height: 1,
       clearTop: 0,
@@ -139,14 +127,6 @@ export class FlightStage {
     this.take(moments);
     // Tavi's latest cheer stays in the frame, stamped with the scene clock, so he starts each once.
     if (cheers.length) f.companion.cheer = { clock: this.clock, reason: cheers[cheers.length - 1] };
-    if (v.next) {
-      const n = this.nextRecord;
-      n.x = v.next.x;
-      n.width = v.next.width;
-      n.openingY = v.next.mid;
-      n.openingHeight = v.next.open;
-      f.companion.next = n;
-    } else f.companion.next = null;
     if (!this.drawn || !movingPhase(v.phase)) this.clearTop = this.wantClear;
     this.drawn = true;
     const isl = f.islander;

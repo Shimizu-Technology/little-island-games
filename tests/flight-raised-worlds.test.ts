@@ -3,9 +3,7 @@
  * updating and freeing the forest without a screen). World 1's own checks are tests/flight-raised-forest.test.ts;
  * these hold every other world to the same rules.
  *
- * Worlds 2 to 6 show the raised look when they are in RIDE_LOOK, and the app ships every mode in it (step 2;
- * tests/flight-ride-switch.test.ts pins it). Each test here that needs the switch still sets it for itself (`stepTwo`,
- * or `stepOne` for the look checkpoint's World 1 and Endless) and puts the shipped set back after.
+ * Every world rides Tavi through its own raised forest, as the board builds it (Board.tsx).
  *
  * - Each world has its own raised look, in its own palette and idea, under the same light rules as World 1.
  * - Over real bot flights of each world's moving and breathing levels, the drawn trunk edges stay within 1% of H of
@@ -17,6 +15,7 @@
  * - Every world stays inside the drawing limits at four sizes, a 2-minute Endless run is reported, and ten flights
  *   in a row grow nothing.
  */
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { BufferGeometry, Color, Matrix4, Vector3, type InstancedMesh, type Light, type Material, type Mesh, type Object3D, type Texture } from 'three';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
@@ -26,27 +25,54 @@ import { createMaterials } from '../src/arcade/kit3d/paint';
 import { flightLevel, FLYING_WORLDS, type FlightLevel } from '../src/arcade/games/fruit-bat-flight/flight/levels';
 import { FlightRun } from '../src/arcade/games/fruit-bat-flight/play/controller';
 import { ENDLESS_SCENERY_TREES, FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
-import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
 import { endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
-import { ridesTavi } from '../src/arcade/games/fruit-bat-flight/play/rideLook';
-import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
+import { FLIGHT_GLIDERS, flightGlider, type GliderDesign } from '../src/arcade/games/fruit-bat-flight/three/gliders';
 import { buildRide } from '../src/arcade/games/fruit-bat-flight/three/ride';
-import type { GliderDesign } from '../src/arcade/games/fruit-bat-flight/three/glider';
 import { FLIGHT_LOOKS, FlightWorld, resolveFlightLook, WORLD_H, type FlightFruitData, type FlightSceneFrame, type FlightTreeData } from '../src/arcade/games/fruit-bat-flight/three';
 import { SUNSET_FOREST_RAISED, type FlightWorldLook, type RaisedForestLook } from '../src/arcade/games/fruit-bat-flight/three/look';
-import { FLICK_SECONDS, FRINGE_LIMIT_H, SKIRT_LIMIT_H, type RaisedForest } from '../src/arcade/games/fruit-bat-flight/three/raisedForest';
+import { FLICK_SECONDS, FRINGE_LIMIT_H, RAISED_WORLD_PARTS, SKIRT_LIMIT_H, type RaisedForest } from '../src/arcade/games/fruit-bat-flight/three/raisedForest';
 import { createFlightEffectsSlot } from '../src/arcade/games/fruit-bat-flight/three/effects';
 import { TAVI_COLOURS } from '../src/arcade/games/fruit-bat-flight/three/taviLook';
 import { toScreen } from './helpers/ride';
 import { wantsTap } from './helpers/flight';
 
+/*
+ * Today's side of the "as today" checks below: what the world drew without the raised look, worked out at ae202802
+ * (p1.13's merge, build 34) from the old scene while it could still be built, and written in. Each is rounded up in
+ * its sixth decimal, so no bar is lower than it was. The scene they measured is gone (p1.13b): never recompute them.
+ */
+/** Each world's lights today under each time of day (the weather never changes them): a camera-facing face, and key to fill. */
+const TODAY_LIGHT = {
+  w2: { day: { front: 2.602558, contrast: 2.69238 }, sunset: { front: 2.14169, contrast: 2.612003 }, night: { front: 2.246724, contrast: 2.598983 } },
+  w3: { day: { front: 2.579337, contrast: 2.899355 }, sunset: { front: 2.184654, contrast: 2.640695 }, night: { front: 2.06277, contrast: 2.596983 } },
+  w4: { day: { front: 2.634891, contrast: 2.797211 }, sunset: { front: 2.18726, contrast: 2.638338 }, night: { front: 2.190067, contrast: 2.613481 } },
+  w5: { day: { front: 2.557283, contrast: 2.894211 }, sunset: { front: 2.21507, contrast: 2.577595 }, night: { front: 2.040245, contrast: 2.538338 } },
+  w6: { day: { front: 2.501615, contrast: 2.788527 }, sunset: { front: 2.049173, contrast: 2.598785 }, night: { front: 2.094288, contrast: 2.594025 } },
+} as const;
+/** The Home weather each kind of sky shows: leaves, snow, rain and fireflies, as many as each batch draws. */
+const TODAY_WEATHER: Record<(typeof weatherKinds)[number], readonly number[]> = {
+  clear: [0, 0, 0, 0],
+  leaves: [20, 0, 0, 0],
+  snow: [0, 20, 0, 0],
+  rain: [0, 0, 30, 0],
+  fireflies: [0, 0, 0, 20],
+};
+/**
+ * The wind streaks and tailwind dashes each windy level drew without the raised look, every fifth frame of the bot's
+ * flight: a sha256 over each frame's number, batch, count, visibility and instance matrices.
+ */
+const TODAY_WIND = {
+  'w4-1': '7ba91ab2f3d38342a6c8db79e369f1a5a2fe57045cb6168299ee40f0a2d3c5e6',
+  'w4-8': 'c12ad0bc6b0dfbb1eaa5e80f32068008dc2e047f6f49d22b76186975dcfab74b',
+  'w5-8': 'f2138b73fbd9944d0719b042e3ebb3b6e428e126b82b89ab0b3a2e60ed867497',
+  'w6-1': 'bbd04e75c16d751c2242382feb9b9b13673b2ecbba2a0dc21827b03db2952d6c',
+  'w6-8': 'cfe290efdd96c6f153d042d92f82ab12765a4537f4f6b71b26881148dcbb39ce',
+} as const;
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 const FRAME = 1 / 60;
 /** Worlds 2 to 6: the worlds this ticket raises. */
 const RAISED_WORLDS = FLYING_WORLDS.filter(w => w !== 'w1');
-/** Every mode by id: step 2 of the off switch puts each in both sets. */
-const ALL_MODES = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const;
 const SLOW = process.env.LITTLE_ISLAND_SLOW_HOST === '1';
 const LONG = SLOW ? 1_800_000 : 600_000;
 
@@ -58,33 +84,8 @@ const SIZES = [
   { label: '744x1133 iPad mini portrait', w: 744, h: 1133, clear: 0.14 },
 ] as const;
 
-/** Step 2, held for one test: every mode in RIDE_LOOK. The shipped set comes back after. */
-function stepTwo<T>(fn: () => T): T {
-  return withModes(ALL_MODES, fn);
-}
-/** The look checkpoint: only World 1 and Endless in RIDE_LOOK, until `fn` returns. */
-function stepOne<T>(fn: () => T): T {
-  return withModes(['w1', 'endless'], fn);
-}
-function withModes<T>(modes: readonly string[], fn: () => T): T {
-  const sets = [RIDE_LOOK] as Set<string>[];
-  const before = sets.map(s => [...s]);
-  for (const s of sets) {
-    s.clear();
-    for (const m of modes) s.add(m);
-  }
-  try {
-    return fn();
-  } finally {
-    sets.forEach((s, i) => {
-      s.clear();
-      for (const m of before[i]) s.add(m);
-    });
-  }
-}
-
 type Batch = { mesh: InstancedMesh };
-type Layer = Pick<RaisedForest, 'flicksStarted' | 'flickAge' | 'rim' | 'root' | 'active'> & {
+type Layer = Pick<RaisedForest, 'flicksStarted' | 'flickAge' | 'rim' | 'root'> & {
   canopy: InstancedMesh[];
   ferns: InstancedMesh;
   bushes: InstancedMesh;
@@ -107,7 +108,7 @@ type Inside = {
   ambientLight: Light;
   windStreaks: Batch;
   tailwindStreaks: Batch;
-  pending: { id: string; steps: unknown[]; next: number } | null;
+  pending: { id: string; world: Map<string, unknown>; sky: Map<string, unknown>; steps: unknown[]; next: number } | null;
 };
 const inside = (w: FlightWorld) => w as unknown as Inside;
 const layer = (w: FlightWorld) => inside(w).raised!;
@@ -132,13 +133,12 @@ function draw(stage: FlightStage, run: FlightRun, width: number, height: number,
   stage.update(run.view(), FRAME, width, height, false, sky, run.moments, run.cheers, run.tailwind());
 }
 
-/** As the board builds a level's stage (Board.tsx): its world, raised when RIDE_LOOK holds it. */
-const levelStage = (level: FlightLevel, look: IslanderLook = defaultLook) =>
-  new FlightStage({ world: level.world, look, gliderDesign: flightGlider('island'), raised: RIDE_LOOK.has(level.world) });
-/** As the board builds Endless's stage: the switched-on worlds' scenery, raised when RIDE_LOOK holds 'endless'. */
+/** As the board builds a level's stage (Board.tsx): its world, ridden through its raised forest. */
+const levelStage = (level: FlightLevel, look: IslanderLook = defaultLook) => new FlightStage({ world: level.world, look, gliderDesign: flightGlider('island') });
+/** As the board builds Endless's stage: every world's scenery, ridden through the raised forest. */
 const endlessStage = (look: IslanderLook = defaultLook) => {
   const scenery = endlessScenery();
-  return new FlightStage({ world: scenery[0], scenery, look, gliderDesign: flightGlider('island'), raised: RIDE_LOOK.has('endless') });
+  return new FlightStage({ world: scenery[0], scenery, look, gliderDesign: flightGlider('island') });
 };
 
 const _v = new Vector3();
@@ -349,20 +349,18 @@ describe('each of Worlds 2 to 6 has its own raised look', () => {
       for (const timeOfDay of timesOfDay) {
         for (const weather of weatherKinds) {
           const atmosphere = { timeOfDay, weather };
-          const raised = new FlightWorld(w, defaultLook, { raised: true, atmosphere });
-          const today = new FlightWorld(w, defaultLook, { atmosphere });
-          for (const x of [raised, today]) x.update(sceneFrame({ trees: [], atmosphere, clock: 3 }), FRAME);
+          const raised = new FlightWorld(w, defaultLook, { atmosphere });
+          raised.update(sceneFrame({ trees: [], atmosphere, clock: 3 }), FRAME);
           const r = light(raised),
-            t = light(today);
-          expect(layer(raised).active, `${w}: the raised look is drawn`).toBe(true);
+            t = TODAY_LIGHT[w][timeOfDay];
+          expect(layer(raised).root.visible, `${w}: the raised look is drawn`).toBe(true);
           expect(r.front, `${w} ${timeOfDay} ${weather}: nearly as bright`).toBeGreaterThanOrEqual(t.front * 0.85);
           expect(r.contrast, `${w} ${timeOfDay} ${weather}: more shading`).toBeGreaterThan(t.contrast);
           expect(layer(raised).rim.intensity, `${w} ${timeOfDay} rim light`).toBeGreaterThan(0);
           const shown = (x: FlightWorld) => ['weatherLeaves', 'weatherSnow', 'weatherRain', 'weatherFireflies'].map(k => (x as unknown as Record<string, Batch>)[k].mesh.count);
-          expect(shown(raised)).toEqual(shown(today));
+          expect(shown(raised)).toEqual(TODAY_WEATHER[weather]);
           if (weather === weatherKinds[0]) report[`${w} ${timeOfDay}`] = `front ${r.front.toFixed(2)} (today ${t.front.toFixed(2)}), contrast ${r.contrast.toFixed(2)} (today ${t.contrast.toFixed(2)})`;
           raised.dispose();
-          today.dispose();
         }
       }
     }
@@ -373,8 +371,6 @@ describe('each of Worlds 2 to 6 has its own raised look', () => {
 describe('step 2: every world rides Tavi through its own raised forest', () => {
   it('as shipped (step 2), Worlds 2 to 6 ride Tavi through their own raised forest, and Endless passes through all six', () => {
     for (const w of RAISED_WORLDS) {
-      expect(RIDE_LOOK.has(w), w).toBe(true);
-      expect(ridesTavi({ world: w }), w).toBe(true);
       const stage = levelStage(flightLevel(`${w}-1`)!);
       expect(inside(stage.world).raised, `${w} as shipped`).not.toBeNull();
       stage.dispose();
@@ -382,69 +378,22 @@ describe('step 2: every world rides Tavi through its own raised forest', () => {
     expect(endlessScenery(), 'Endless passes through all six worlds as shipped').toEqual(['w1', ...RAISED_WORLDS]);
   });
 
-  it('with only World 1 and Endless riding, Worlds 2 to 6 keep the forest that isn\'t raised, and no ride', () => {
-    stepOne(() => {
-      for (const w of RAISED_WORLDS) {
-        expect(RIDE_LOOK.has(w), w).toBe(false);
-        expect(ridesTavi({ world: w }), w).toBe(false);
-        const stage = levelStage(flightLevel(`${w}-1`)!);
-        expect(inside(stage.world).raised, `${w} at the look checkpoint`).toBeNull();
+  it('at step 2, every level of Worlds 2 to 6 builds the raised look in its own world, with the ride', () => {
+    for (const w of RAISED_WORLDS) {
+      for (const n of [1, 8]) {
+        const stage = levelStage(flightLevel(`${w}-${n}`)!);
+        const trees: FlightTreeData[] = [{ x: 1.3, width: 0.08, openingY: 0.5, openingHeight: 0.3 }];
+        stage.world.update(sceneFrame({ trees, fruit: [{ x: 1.3, y: 0.5, kind: 'golden' }], clock: 2 }), FRAME);
+        const L = layer(stage.world);
+        expect(stage.world.rider, `${w}-${n} rides Tavi`).not.toBeNull();
+        expect(L.root.visible, `${w}-${n} draws its raised look`).toBe(true);
+        expect(stage.world.look.raised, `${w}-${n} in its own palette`).toBe(FLIGHT_LOOKS[w]!.raised);
+        expect(L.fringeLow.count + L.fringeHigh.count, `${w}-${n} fringes`).toBe(2);
+        expect(L.glows.count, `${w}-${n} golden fruit glows`).toBe(1);
+        expect(L.canopy[0].count + L.canopy[1].count, `${w}-${n} canopy`).toBeGreaterThan(0);
         stage.dispose();
       }
-    });
-  });
-
-  it('with the look off, a world\'s raised data changes nothing: drawn with raised off, each world equals itself with its raised look taken away, under every Home sky', () => {
-    const looks = FLIGHT_LOOKS as Record<string, FlightWorldLook>;
-    const lights = (w: FlightWorld) => {
-      const out: string[] = [];
-      w.scene.traverse(o => {
-        const l = o as Light & { groundColor?: Color };
-        if (l.isLight) out.push(`${l.type} ${l.color.getHexString()} ${l.groundColor?.getHexString() ?? ''} ${l.intensity} ${l.position.toArray().join(',')} ${l.visible}`);
-      });
-      return out;
-    };
-    const trees: FlightTreeData[] = [{ x: 1.3, width: 0.08, openingY: 0.5, openingHeight: 0.3 }];
-    for (const id of RAISED_WORLDS)
-      for (const timeOfDay of timesOfDay) {
-        const atmosphere = { timeOfDay, weather: 'clear' } as const;
-        const shipped = new FlightWorld(id, defaultLook, { atmosphere });
-        const real = looks[id];
-        looks[id] = { ...real, raised: undefined };
-        let bare: FlightWorld;
-        try {
-          bare = new FlightWorld(id, defaultLook, { atmosphere });
-        } finally {
-          looks[id] = real;
-        }
-        for (const w of [shipped, bare]) w.update(sceneFrame({ trees, atmosphere, clock: 2 }), FRAME);
-        expect(inside(shipped).raised, `${id} ${timeOfDay}`).toBeNull();
-        expect(shipped.measureFrameStats(), `${id} ${timeOfDay}`).toEqual(bare.measureFrameStats());
-        expect(lights(shipped), `${id} ${timeOfDay}`).toEqual(lights(bare));
-        shipped.dispose();
-        bare.dispose();
-      }
-  });
-
-  it('at step 2, every level of Worlds 2 to 6 builds the raised look in its own world, with the ride', () => {
-    stepTwo(() => {
-      for (const w of RAISED_WORLDS) {
-        expect(ridesTavi({ world: w }), w).toBe(true);
-        for (const n of [1, 8]) {
-          const stage = levelStage(flightLevel(`${w}-${n}`)!);
-          const trees: FlightTreeData[] = [{ x: 1.3, width: 0.08, openingY: 0.5, openingHeight: 0.3 }];
-          stage.world.update(sceneFrame({ trees, fruit: [{ x: 1.3, y: 0.5, kind: 'golden' }], clock: 2 }), FRAME);
-          const L = layer(stage.world);
-          expect(stage.world.ride, `${w}-${n} rides Tavi`).not.toBeNull();
-          expect(L.active && L.root.visible, `${w}-${n} draws its raised look`).toBe(true);
-          expect(stage.world.look.raised, `${w}-${n} in its own palette`).toBe(FLIGHT_LOOKS[w]!.raised);
-          expect(L.fringeLow.count + L.fringeHigh.count, `${w}-${n} fringes`).toBe(2);
-          expect(L.glows.count, `${w}-${n} golden fruit glows`).toBe(1);
-          expect(L.canopy[0].count + L.canopy[1].count, `${w}-${n} canopy`).toBeGreaterThan(0);
-          stage.dispose();
-        }
-      }
-    });
+    }
   });
 });
 
@@ -454,58 +403,56 @@ const FLOWN = RAISED_WORLDS.flatMap(w => [1, 8].map(n => flightLevel(`${w}-${n}`
 describe('fringes on moving and breathing openings, over real bot flights', () => {
   it.each(RAISED_WORLDS)('%s: trunk edges within 1% of H, every fringe moving with its opening, at most 0.02 H into it and its skirt at most 0.04 H past the trunk, at every phase', w => {
     const worst = { side: 0, edge: 0, fringeSide: 0, skirtSide: 0, fringeInto: 0, fringes: 0, flicked: 0, moved: 0, breathed: 0 };
-    stepTwo(() => {
-      for (const size of [SIZES[0], SIZES[1], SIZES[2]]) {
-        for (const level of FLOWN.filter(l => l.world === w)) {
-          const stage = levelStage(level);
-          stage.setClearTop(size.clear);
-          const first = new Map<number, { mid: number; open: number }>();
-          const seen = new Set<number>();
-          let frame = 0,
-            flickFrame = -1e9,
-            started = 0;
-          for (const run of botFlight(level, 60 * 90)) {
-            const v = run.view();
-            draw(stage, run, size.w, size.h);
-            for (const t of v.trees) {
-              seen.add(t.index);
-              const f = first.get(t.index);
-              if (!f) first.set(t.index, { mid: t.mid, open: t.open });
-              else {
-                worst.moved = Math.max(worst.moved, Math.abs(t.mid - f.mid));
-                worst.breathed = Math.max(worst.breathed, Math.abs(t.open - f.open));
-              }
+    for (const size of [SIZES[0], SIZES[1], SIZES[2]]) {
+      for (const level of FLOWN.filter(l => l.world === w)) {
+        const stage = levelStage(level);
+        stage.setClearTop(size.clear);
+        const first = new Map<number, { mid: number; open: number }>();
+        const seen = new Set<number>();
+        let frame = 0,
+          flickFrame = -1e9,
+          started = 0;
+        for (const run of botFlight(level, 60 * 90)) {
+          const v = run.view();
+          draw(stage, run, size.w, size.h);
+          for (const t of v.trees) {
+            seen.add(t.index);
+            const f = first.get(t.index);
+            if (!f) first.set(t.index, { mid: t.mid, open: t.open });
+            else {
+              worst.moved = Math.max(worst.moved, Math.abs(t.mid - f.mid));
+              worst.breathed = Math.max(worst.breathed, Math.abs(t.open - f.open));
             }
-            if (layer(stage.world).flicksStarted !== started) {
-              started = layer(stage.world).flicksStarted;
-              flickFrame = frame;
-            }
-            // Every frame while a fringe flicks (its widest moments), else every seventh, so openings are caught at many phases.
-            const flicking = frame - flickFrame <= FLICK_SECONDS * 60 + 1;
-            if (frame++ % 7 && !flicking) continue;
-            const trees = v.trees.map(t => ({ x: t.x, width: t.width, openingY: t.mid, openingHeight: t.open }));
-            const e = trunkError(stage.world, trees);
-            const f = fringeOverreach(stage.world, trees);
-            const tag = `${size.label} ${level.id} frame ${frame}`;
-            expect(e.side, `${tag} trunk side`).toBeLessThan(0.01);
-            expect(e.edge, `${tag} opening edge`).toBeLessThan(0.01);
-            expect(f.side, `${tag} collar past the trunk's side`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
-            expect(f.skirtSide, `${tag} skirt past the trunk's side`).toBeLessThanOrEqual(SKIRT_LIMIT_H);
-            expect(f.into, `${tag} fringe into the opening`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
-            expect(f.skirts, `${tag} a skirt spray each side of each edge`).toBe(f.count * 2);
-            worst.side = Math.max(worst.side, e.side);
-            worst.edge = Math.max(worst.edge, e.edge);
-            worst.fringeSide = Math.max(worst.fringeSide, f.side);
-            worst.skirtSide = Math.max(worst.skirtSide, f.skirtSide);
-            worst.fringeInto = Math.max(worst.fringeInto, f.into);
-            worst.fringes += f.count;
           }
-          worst.flicked += layer(stage.world).flicksStarted;
-          expect(seen.size, `${size.label} ${level.id} serves its trees`).toBeGreaterThanOrEqual(12);
-          stage.dispose();
+          if (layer(stage.world).flicksStarted !== started) {
+            started = layer(stage.world).flicksStarted;
+            flickFrame = frame;
+          }
+          // Every frame while a fringe flicks (its widest moments), else every seventh, so openings are caught at many phases.
+          const flicking = frame - flickFrame <= FLICK_SECONDS * 60 + 1;
+          if (frame++ % 7 && !flicking) continue;
+          const trees = v.trees.map(t => ({ x: t.x, width: t.width, openingY: t.mid, openingHeight: t.open }));
+          const e = trunkError(stage.world, trees);
+          const f = fringeOverreach(stage.world, trees);
+          const tag = `${size.label} ${level.id} frame ${frame}`;
+          expect(e.side, `${tag} trunk side`).toBeLessThan(0.01);
+          expect(e.edge, `${tag} opening edge`).toBeLessThan(0.01);
+          expect(f.side, `${tag} collar past the trunk's side`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
+          expect(f.skirtSide, `${tag} skirt past the trunk's side`).toBeLessThanOrEqual(SKIRT_LIMIT_H);
+          expect(f.into, `${tag} fringe into the opening`).toBeLessThanOrEqual(FRINGE_LIMIT_H);
+          expect(f.skirts, `${tag} a skirt spray each side of each edge`).toBe(f.count * 2);
+          worst.side = Math.max(worst.side, e.side);
+          worst.edge = Math.max(worst.edge, e.edge);
+          worst.fringeSide = Math.max(worst.fringeSide, f.side);
+          worst.skirtSide = Math.max(worst.skirtSide, f.skirtSide);
+          worst.fringeInto = Math.max(worst.fringeInto, f.into);
+          worst.fringes += f.count;
         }
+        worst.flicked += layer(stage.world).flicksStarted;
+        expect(seen.size, `${size.label} ${level.id} serves its trees`).toBeGreaterThanOrEqual(12);
+        stage.dispose();
       }
-    });
+    }
     // The openings really moved (Firefly Grove on) and breathed (Rainforest Falls on) under the fringes.
     if (w !== 'w2') expect(worst.moved, `${w} openings drift`).toBeGreaterThan(0.015);
     if (w === 'w5' || w === 'w6') expect(worst.breathed, `${w} openings breathe`).toBeGreaterThan(0.005);
@@ -518,7 +465,7 @@ describe('fringes on moving and breathing openings, over real bot flights', () =
     const report: Record<string, string> = {};
     for (const w of RAISED_WORLDS) {
       for (const size of [...SIZES, { label: 'widest', w: 1366, h: 600, clear: 0.11 }]) {
-        const world = new FlightWorld(w, defaultLook, { raised: true });
+        const world = new FlightWorld(w, defaultLook);
         let canopyLowest = Infinity,
           undergrowthHighest = -Infinity,
           drawn = 0;
@@ -550,37 +497,32 @@ describe('fringes on moving and breathing openings, over real bot flights', () =
 describe('gusts, wind streaks and the tailwind still read clearly', () => {
   it('draw exactly as without the raised look, frame by frame, over real bot flights of every world with wind', () => {
     const report: Record<string, { streakFrames: number; tailwindFrames: number }> = {};
-    stepTwo(() => {
-      // Trade Wind Ridge brings gusts; Rainforest Falls keeps them; Dawn Canopy adds the tailwind.
-      for (const id of ['w4-1', 'w4-8', 'w5-8', 'w6-1', 'w6-8'] as const) {
-        const level = flightLevel(id)!;
-        const raised = levelStage(level);
-        const today = new FlightStage({ world: level.world, look: defaultLook, gliderDesign: flightGlider('island'), raised: false });
-        for (const s of [raised, today]) s.setClearTop(SIZES[0].clear);
-        const counts = { streakFrames: 0, tailwindFrames: 0 };
-        let frame = 0;
-        for (const run of botFlight(level, 60 * 80)) {
-          draw(raised, run, SIZES[0].w, SIZES[0].h);
-          draw(today, run, SIZES[0].w, SIZES[0].h);
-          if (frame++ % 5) continue;
-          for (const k of ['windStreaks', 'tailwindStreaks'] as const) {
-            const a = inside(raised.world)[k].mesh,
-              b = inside(today.world)[k].mesh;
-            expect(a.count, `${id} frame ${frame} ${k}`).toBe(b.count);
-            expect(Array.from(a.instanceMatrix.array.slice(0, a.count * 16)), `${id} frame ${frame} ${k} placed as today`).toEqual(Array.from(b.instanceMatrix.array.slice(0, b.count * 16)));
-            expect(a.visible).toBe(b.visible);
-          }
-          if (inside(raised.world).windStreaks.mesh.count > 0) counts.streakFrames++;
-          if (inside(raised.world).tailwindStreaks.mesh.count > 0) counts.tailwindFrames++;
+    // Trade Wind Ridge brings gusts; Rainforest Falls keeps them; Dawn Canopy adds the tailwind. TODAY_WIND is
+    // the forest that isn't raised, drawn at ae202802 over these same flights.
+    for (const id of ['w4-1', 'w4-8', 'w5-8', 'w6-1', 'w6-8'] as const) {
+      const level = flightLevel(id)!;
+      const raised = levelStage(level);
+      raised.setClearTop(SIZES[0].clear);
+      const counts = { streakFrames: 0, tailwindFrames: 0 };
+      const hash = createHash('sha256');
+      let frame = 0;
+      for (const run of botFlight(level, 60 * 80)) {
+        draw(raised, run, SIZES[0].w, SIZES[0].h);
+        if (frame++ % 5) continue;
+        for (const k of ['windStreaks', 'tailwindStreaks'] as const) {
+          const m = inside(raised.world)[k].mesh;
+          hash.update(`${frame} ${k} ${m.count} ${m.visible}\n`).update(new Uint8Array(m.instanceMatrix.array.buffer, m.instanceMatrix.array.byteOffset, m.count * 16 * 4));
         }
-        expect(counts.streakFrames, `${id}: wind streaks shown`).toBeGreaterThan(0);
-        if (level.world === 'w6') expect(counts.tailwindFrames, `${id}: the tailwind shown`).toBeGreaterThan(0);
-        report[id] = counts;
-        raised.dispose();
-        today.dispose();
+        if (inside(raised.world).windStreaks.mesh.count > 0) counts.streakFrames++;
+        if (inside(raised.world).tailwindStreaks.mesh.count > 0) counts.tailwindFrames++;
       }
-    });
-    console.log('frames (every fifth) with wind streaks and tailwind dashes drawn, raised and today alike', report);
+      expect(counts.streakFrames, `${id}: wind streaks shown`).toBeGreaterThan(0);
+      if (level.world === 'w6') expect(counts.tailwindFrames, `${id}: the tailwind shown`).toBeGreaterThan(0);
+      report[id] = counts;
+      expect(hash.digest('hex'), `${id}: wind and tailwind drawn as today`).toBe(TODAY_WIND[id]);
+      raised.dispose();
+    }
+    console.log('frames (every fifth) with wind streaks and tailwind dashes drawn, as today', report);
   }, LONG);
 });
 
@@ -595,14 +537,13 @@ function litColour(world: FlightWorld, albedo: string): Color {
 }
 
 /**
- * Everything the rider can be seen against in a world and sky: its sky and far land, and with the raised look each of
- * those under all the haze too (the veils' strengths at their foot, together).
+ * Everything the rider can be seen against in a world and sky: its sky and far land, and each of those under all the
+ * raised forest's haze too (the veils' strengths at their foot, together).
  */
-function riderBackdrop(world: FlightWorld, raised: boolean): Color[] {
+function riderBackdrop(world: FlightWorld): Color[] {
   const S = world.look.sky;
   const plain = [S.skyTop, S.skyMid, S.skyHorizon, S.ridgeFar, S.ridgeFarHaze, S.ridgeNear, S.ridgeNearHaze, S.farTree, S.farTreeHaze, S.fogColor].map(hex => new Color(hex));
-  if (!raised) return plain;
-  const H = world.look.raised!.skies[world.look.atmosphere.timeOfDay];
+  const H = world.look.raised.skies[world.look.atmosphere.timeOfDay];
   const all = 1 - H.hazeStrength.reduce((p, a) => p * (1 - a), 1);
   return plain.flatMap(c => [c, c.clone().lerp(new Color(H.haze), all)]);
 }
@@ -612,8 +553,8 @@ const RIDER = { 'Tavi wing': TAVI_COLOURS.wing, 'Tavi body': TAVI_COLOURS.body, 
 const TAVI_BROWNS = [TAVI_COLOURS.wing, TAVI_COLOURS.body];
 
 /** The least contrast of the lit rider against its backdrop, and of each lit skin tone against Tavi's lit browns (CIE76). */
-function riderContrast(world: FlightWorld, raised: boolean) {
-  const back = riderBackdrop(world, raised);
+function riderContrast(world: FlightWorld) {
+  const back = riderBackdrop(world);
   let onBackdrop = { value: Infinity, what: '' },
     faceOnTavi = { value: Infinity, what: '' };
   for (const [name, hex] of Object.entries(RIDER)) {
@@ -633,7 +574,7 @@ function riderContrast(world: FlightWorld, raised: boolean) {
 
 /** The head ellipsoid's drawn height (px): the face, chin to crown, without hair or hat (as tests/flight-ride.test.ts). */
 function faceHeight(stage: FlightStage, size: { w: number; h: number }): number {
-  const head = stage.world.ride!.islander.head,
+  const head = stage.world.rider.islander.head,
     e = head.matrixWorld.elements;
   const ext = Math.hypot(e[1] * 0.2, e[5] * 0.204, e[9] * 0.196);
   const c = new Vector3(0, 0.16, 0).applyMatrix4(head.matrixWorld);
@@ -644,10 +585,10 @@ function faceHeight(stage: FlightStage, size: { w: number; h: number }): number 
 
 describe('the rider stays readable in every world\'s light, under every Home sky', () => {
   it('keeps the lit rider as clear against each world\'s raised backdrop, and the face against Tavi\'s brown, as the accepted Sunset Forest at its hardest', () => {
-    const at = (w: (typeof FLYING_WORLDS)[number], timeOfDay: (typeof timesOfDay)[number], raised = true) => {
-      const world = new FlightWorld(w, defaultLook, { raised, ride: true, atmosphere: { timeOfDay, weather: 'clear' } });
+    const at = (w: (typeof FLYING_WORLDS)[number], timeOfDay: (typeof timesOfDay)[number]) => {
+      const world = new FlightWorld(w, defaultLook, { atmosphere: { timeOfDay, weather: 'clear' } });
       world.update(sceneFrame({ trees: [], clock: 2, atmosphere: { timeOfDay, weather: 'clear' } }), FRAME);
-      const c = riderContrast(world, raised);
+      const c = riderContrast(world);
       world.dispose();
       return c;
     };
@@ -659,11 +600,9 @@ describe('the rider stays readable in every world\'s light, under every Home sky
     for (const w of RAISED_WORLDS)
       for (const t of timesOfDay) {
         const c = at(w, t);
-        // Today's value is reported only for comparison: every world meets Sunset Forest's bar on its own. Where a
-        // sunset sky sits close to the palest skin (Firefly Grove, Trade Wind Ridge, Dawn Canopy), its deeper amber
-        // key does it (worldLooks.ts).
-        const today = at(w, t, false).onBackdrop.value;
-        report[`${w} ${t}`] = `backdrop ${c.onBackdrop.value.toFixed(1)} (today ${today.toFixed(1)}; ${c.onBackdrop.what}), face on Tavi ${c.faceOnTavi.value.toFixed(2)} (${c.faceOnTavi.what})`;
+        // Every world meets Sunset Forest's bar on its own. Where a sunset sky sits close to the palest skin (Firefly
+        // Grove, Trade Wind Ridge, Dawn Canopy), its deeper amber key does it (worldLooks.ts).
+        report[`${w} ${t}`] = `backdrop ${c.onBackdrop.value.toFixed(1)} (${c.onBackdrop.what}), face on Tavi ${c.faceOnTavi.value.toFixed(2)} (${c.faceOnTavi.what})`;
         if (c.onBackdrop.value < bar.onBackdrop - 1e-9) short.push(`${w} ${t}: ${c.onBackdrop.what} ${c.onBackdrop.value.toFixed(2)}, needs ${bar.onBackdrop.toFixed(2)}`);
         if (c.faceOnTavi.value < bar.faceOnTavi - 1e-9) short.push(`${w} ${t}: ${c.faceOnTavi.what} ${c.faceOnTavi.value.toFixed(3)}`);
       }
@@ -673,28 +612,26 @@ describe('the rider stays readable in every world\'s light, under every Home sky
 
   it('keeps the face at least 20 px tall at 390x844 and 12 px at 844x390 in every world, turned to the child', () => {
     const least: Record<string, number> = {};
-    stepTwo(() => {
-      for (const w of RAISED_WORLDS) {
-        for (const [size, bar] of [[SIZES[0], 20], [SIZES[1], 12]] as const) {
-          const level = flightLevel(`${w}-1`)!;
-          const stage = levelStage(level);
-          stage.setClearTop(size.clear);
-          let face = Infinity,
-            toward = Infinity,
-            frame = 0;
-          for (const run of botFlight(level, 60 * 25)) {
-            draw(stage, run, size.w, size.h);
-            if (frame++ % 6 || !stage.world.ride!.root.visible) continue;
-            face = Math.min(face, faceHeight(stage, size));
-            toward = Math.min(toward, new Vector3(0, 0, -1).transformDirection(stage.world.ride!.islander.head.matrixWorld).z);
-          }
-          least[`${w} ${size.label}`] = +face.toFixed(1);
-          expect(face, `${w} ${size.label}`).toBeGreaterThanOrEqual(bar);
-          expect(toward, `${w} ${size.label}: the face toward the child`).toBeGreaterThan(0.3);
-          stage.dispose();
+    for (const w of RAISED_WORLDS) {
+      for (const [size, bar] of [[SIZES[0], 20], [SIZES[1], 12]] as const) {
+        const level = flightLevel(`${w}-1`)!;
+        const stage = levelStage(level);
+        stage.setClearTop(size.clear);
+        let face = Infinity,
+          toward = Infinity,
+          frame = 0;
+        for (const run of botFlight(level, 60 * 25)) {
+          draw(stage, run, size.w, size.h);
+          if (frame++ % 6 || !stage.world.rider.root.visible) continue;
+          face = Math.min(face, faceHeight(stage, size));
+          toward = Math.min(toward, new Vector3(0, 0, -1).transformDirection(stage.world.rider.islander.head.matrixWorld).z);
         }
+        least[`${w} ${size.label}`] = +face.toFixed(1);
+        expect(face, `${w} ${size.label}`).toBeGreaterThanOrEqual(bar);
+        expect(toward, `${w} ${size.label}: the face toward the child`).toBeGreaterThan(0.3);
+        stage.dispose();
       }
-    });
+    }
     console.log('least face height (px) per world', least);
   }, LONG);
 
@@ -715,7 +652,7 @@ describe('the rider stays readable in every world\'s light, under every Home sky
     };
     for (const w of RAISED_WORLDS) {
       for (const reducedMotion of [true, false]) {
-        const world = new FlightWorld(w, defaultLook, { raised: true, ride: true, effects: createFlightEffectsSlot });
+        const world = new FlightWorld(w, defaultLook, { effects: createFlightEffectsSlot });
         const shots: number[][] = [];
         const riders: number[] = [];
         for (const [k, clock] of [1, 1.37, 2.9].entries()) {
@@ -771,33 +708,31 @@ function probe(): number {
 describe('Endless at step 2', () => {
   it('travels through every world\'s scenery, each with its raised look prepared ahead and swapped in whole, without a hitch', () => {
     const changes: { tree: number; from: string; to: string; prepared: boolean; built: number }[] = [];
-    stepTwo(() => {
-      expect(endlessScenery(), 'every world at step 2').toEqual([...FLYING_WORLDS]);
-      const stage = endlessStage();
-      expect(inside(stage.world).raised, 'Endless asks for the raised forest').not.toBeNull();
-      stage.setClearTop(SIZES[2].clear);
-      let wasPrepared: string | null = null;
-      let last: string = stage.world.worldId;
-      // With Helper on (wider openings and five hearts) the test pilot flies far enough to reach the sixth world.
-      for (const run of botFlight('endless', 60 * 400, 7, true)) {
-        const before = probe();
-        draw(stage, run, SIZES[2].w, SIZES[2].h);
-        const built = probe() - before - 1;
-        const now = stage.world.worldId;
-        if (now !== last) {
-          expect(built, `${last} to ${now}: the change frame builds nothing`).toBe(0);
-          const L = layer(stage.world);
-          // On the change frame the new world's raised look is already drawn, in its own palette.
-          expect(L.active && L.root.visible, `${now}: raised on the change frame`).toBe(true);
-          expect(stage.world.look.raised, `${now}: its own raised look`).toBe(FLIGHT_LOOKS[now]!.raised);
-          expect(L.fringeLow.count + L.fringeHigh.count, `${now}: fringes on the change frame`).toBeGreaterThan(0);
-          changes.push({ tree: run.view().next?.index ?? -1, from: last, to: now, prepared: wasPrepared === now, built });
-          last = now;
-        }
-        wasPrepared = stage.world.preparedWorld;
+    expect(endlessScenery(), 'every world at step 2').toEqual([...FLYING_WORLDS]);
+    const stage = endlessStage();
+    expect(inside(stage.world).raised, 'Endless asks for the raised forest').not.toBeNull();
+    stage.setClearTop(SIZES[2].clear);
+    let wasPrepared: string | null = null;
+    let last: string = stage.world.worldId;
+    // With Helper on (wider openings and five hearts) the test pilot flies far enough to reach the sixth world.
+    for (const run of botFlight('endless', 60 * 400, 7, true)) {
+      const before = probe();
+      draw(stage, run, SIZES[2].w, SIZES[2].h);
+      const built = probe() - before - 1;
+      const now = stage.world.worldId;
+      if (now !== last) {
+        expect(built, `${last} to ${now}: the change frame builds nothing`).toBe(0);
+        const L = layer(stage.world);
+        // On the change frame the new world's raised look is already drawn, in its own palette.
+        expect(L.root.visible, `${now}: raised on the change frame`).toBe(true);
+        expect(stage.world.look.raised, `${now}: its own raised look`).toBe(FLIGHT_LOOKS[now]!.raised);
+        expect(L.fringeLow.count + L.fringeHigh.count, `${now}: fringes on the change frame`).toBeGreaterThan(0);
+        changes.push({ tree: run.view().next?.index ?? -1, from: last, to: now, prepared: wasPrepared === now, built });
+        last = now;
       }
-      stage.dispose();
-    });
+      wasPrepared = stage.world.preparedWorld;
+    }
+    stage.dispose();
     console.log('Endless scenery changes at step 2', changes);
     // Every world in turn, then round to Sunset Forest again.
     expect(changes.slice(0, 6).map(c => c.to)).toEqual(['w2', 'w3', 'w4', 'w5', 'w6', 'w1']);
@@ -809,48 +744,44 @@ describe('Endless at step 2', () => {
 
   it('prepares each world\'s raised look a piece a frame: its steps include the raised shapes and haze, and a ready world swaps in building nothing', () => {
     for (const w of RAISED_WORLDS) {
-      const world = new FlightWorld('w1', defaultLook, { raised: true });
-      const plain = new FlightWorld('w1', defaultLook);
+      const world = new FlightWorld('w1', defaultLook);
       world.prepareWorld(w);
-      plain.prepareWorld(w);
-      // Eight raised world shapes and the sky's haze, on top of today's steps.
-      expect(inside(world).pending!.steps.length - inside(plain).pending!.steps.length, w).toBe(9);
       for (let f = 0; f < 60 && world.preparedWorld !== w; f++) world.update(sceneFrame({ trees: [], clock: 1 + f / 60 }), FRAME);
       expect(world.preparedWorld, w).toBe(w);
+      // The eight raised world shapes and the sky's haze are among the steps built ahead.
+      for (const k of RAISED_WORLD_PARTS) expect(inside(world).pending!.world.has(k), `${w} ${k}`).toBe(true);
+      expect(inside(world).pending!.sky.has('raisedHaze'), w).toBe(true);
       // A ready world swaps in building nothing: no geometry is made between these two probes but the second probe.
       const a = probe();
       world.setWorld(w);
       expect(probe() - a, `${w}: the swap built nothing`).toBe(1);
       expect(inside(world).pending, w).toBeNull();
-      expect(layer(world).active && layer(world).root.visible, w).toBe(true);
+      expect(layer(world).root.visible, w).toBe(true);
       expect(world.look.raised, w).toBe(FLIGHT_LOOKS[w]!.raised);
       world.dispose();
-      plain.dispose();
     }
   });
 
   it('reports peak and mean draw calls and triangles over a real 2-minute Endless run at step 2 at iPad mini landscape, inside the limits', () => {
     const stats = { frames: 0, peakCalls: 0, peakTriangles: 0, sumCalls: 0, sumTriangles: 0, rounds: 0, worlds: new Set<string>() };
     const { look } = heaviestRide();
-    stepTwo(() => {
-      // Two minutes of flying, across restarts as the family plays it: each new round its own stage, under a new sky.
-      for (let round = 0; stats.frames < 60 * 120; round++) {
-        const stage = endlessStage(look);
-        stage.setClearTop(SIZES[2].clear);
-        stats.rounds++;
-        for (const run of botFlight('endless', 60 * 120 - stats.frames, 11 + round)) {
-          draw(stage, run, SIZES[2].w, SIZES[2].h, { timeOfDay: timesOfDay[round % 3], weather: 'leaves' });
-          const s = stage.world.measureFrameStats();
-          stats.worlds.add(stage.world.worldId);
-          stats.frames++;
-          stats.peakCalls = Math.max(stats.peakCalls, s.drawCalls);
-          stats.peakTriangles = Math.max(stats.peakTriangles, s.triangles);
-          stats.sumCalls += s.drawCalls;
-          stats.sumTriangles += s.triangles;
-        }
-        stage.dispose();
+    // Two minutes of flying, across restarts as the family plays it: each new round its own stage, under a new sky.
+    for (let round = 0; stats.frames < 60 * 120; round++) {
+      const stage = endlessStage(look);
+      stage.setClearTop(SIZES[2].clear);
+      stats.rounds++;
+      for (const run of botFlight('endless', 60 * 120 - stats.frames, 11 + round)) {
+        draw(stage, run, SIZES[2].w, SIZES[2].h, { timeOfDay: timesOfDay[round % 3], weather: 'leaves' });
+        const s = stage.world.measureFrameStats();
+        stats.worlds.add(stage.world.worldId);
+        stats.frames++;
+        stats.peakCalls = Math.max(stats.peakCalls, s.drawCalls);
+        stats.peakTriangles = Math.max(stats.peakTriangles, s.triangles);
+        stats.sumCalls += s.drawCalls;
+        stats.sumTriangles += s.triangles;
       }
-    });
+      stage.dispose();
+    }
     const mean = { drawCalls: +(stats.sumCalls / stats.frames).toFixed(1), triangles: Math.round(stats.sumTriangles / stats.frames) };
     console.log('2-minute Endless at step 2, 1133x744 iPad mini landscape, heaviest Islander, floating leaves', { frames: stats.frames, rounds: stats.rounds, peak: { drawCalls: stats.peakCalls, triangles: stats.peakTriangles }, mean, worlds: [...stats.worlds] });
     expect(stats.frames).toBe(60 * 120);
@@ -933,7 +864,7 @@ describe('every raised world inside the drawing limits', () => {
       for (const timeOfDay of timesOfDay)
         for (const weather of weatherKinds)
           for (const vp of sizes) {
-            const world = new FlightWorld(w, look, { raised: true, ride: true, gliderDesign: glider, effects: createFlightEffectsSlot, atmosphere: { timeOfDay, weather } });
+            const world = new FlightWorld(w, look, { gliderDesign: glider, effects: createFlightEffectsSlot, atmosphere: { timeOfDay, weather } });
             let peak = { drawCalls: 0, triangles: 0 };
             for (let s = 0; s <= 48; s++) {
               const clock = 4 + s / 60;
@@ -971,51 +902,49 @@ describe('every raised world inside the drawing limits', () => {
 
   it('grows nothing over ten flights in a row in each world, and leaves nothing behind after each', () => {
     const report: Record<string, number[]> = {};
-    stepTwo(() => {
-      for (const w of RAISED_WORLDS) {
-        const live = { geometries: new Set<BufferGeometry>(), materials: new Set<Material>(), textures: new Set<Texture>(), instanced: new Set<InstancedMesh>() };
-        const track = <T extends { addEventListener(type: 'dispose', fn: () => void): void }>(set: Set<T>, item: T) => {
-          if (set.has(item)) return;
-          set.add(item);
-          item.addEventListener('dispose', () => set.delete(item));
-        };
-        const watch = (root: Object3D) =>
-          root.traverse(o => {
-            const mesh = o as Mesh;
-            if (!mesh.isMesh) return;
-            track(live.geometries, mesh.geometry);
-            for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-              track(live.materials, mat);
-              for (const value of Object.values(mat)) if ((value as Texture | null)?.isTexture) track(live.textures, value as Texture);
-            }
-            if ((o as InstancedMesh).isInstancedMesh) track(live.instanced, o as InstancedMesh);
-          });
-        const peaks: number[] = [];
-        for (let n = 0; n < 10; n++) {
-          const level = flightLevel(`${w}-${(n % 8) + 1}`)!;
-          const sky = n % 2 ? { timeOfDay: 'night' as const, weather: 'rain' as const } : { timeOfDay: 'sunset' as const, weather: 'clear' as const };
-          const stage = levelStage(level);
-          let peak = 0,
-            frame = 0;
-          for (const run of botFlight(level, 60 * 12)) {
-            draw(stage, run, n % 2 ? 844 : 390, n % 2 ? 390 : 844, frame > 300 ? { timeOfDay: 'day', weather: 'leaves' } : sky);
-            if (frame++ % 30 === 0) {
-              watch(stage.world.scene);
-              peak = Math.max(peak, live.geometries.size + live.materials.size + live.textures.size + live.instanced.size);
-            }
+    for (const w of RAISED_WORLDS) {
+      const live = { geometries: new Set<BufferGeometry>(), materials: new Set<Material>(), textures: new Set<Texture>(), instanced: new Set<InstancedMesh>() };
+      const track = <T extends { addEventListener(type: 'dispose', fn: () => void): void }>(set: Set<T>, item: T) => {
+        if (set.has(item)) return;
+        set.add(item);
+        item.addEventListener('dispose', () => set.delete(item));
+      };
+      const watch = (root: Object3D) =>
+        root.traverse(o => {
+          const mesh = o as Mesh;
+          if (!mesh.isMesh) return;
+          track(live.geometries, mesh.geometry);
+          for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            track(live.materials, mat);
+            for (const value of Object.values(mat)) if ((value as Texture | null)?.isTexture) track(live.textures, value as Texture);
           }
-          expect(layer(stage.world).active, `${w} flight ${n + 1} raised`).toBe(true);
-          stage.dispose();
-          expect(live.geometries.size, `${w}: geometries left after flight ${n + 1}`).toBe(0);
-          expect(live.materials.size, `${w}: materials left after flight ${n + 1}`).toBe(0);
-          expect(live.textures.size, `${w}: textures left after flight ${n + 1}`).toBe(0);
-          expect(live.instanced.size, `${w}: instanced meshes left after flight ${n + 1}`).toBe(0);
-          peaks.push(peak);
+          if ((o as InstancedMesh).isInstancedMesh) track(live.instanced, o as InstancedMesh);
+        });
+      const peaks: number[] = [];
+      for (let n = 0; n < 10; n++) {
+        const level = flightLevel(`${w}-${(n % 8) + 1}`)!;
+        const sky = n % 2 ? { timeOfDay: 'night' as const, weather: 'rain' as const } : { timeOfDay: 'sunset' as const, weather: 'clear' as const };
+        const stage = levelStage(level);
+        let peak = 0,
+          frame = 0;
+        for (const run of botFlight(level, 60 * 12)) {
+          draw(stage, run, n % 2 ? 844 : 390, n % 2 ? 390 : 844, frame > 300 ? { timeOfDay: 'day', weather: 'leaves' } : sky);
+          if (frame++ % 30 === 0) {
+            watch(stage.world.scene);
+            peak = Math.max(peak, live.geometries.size + live.materials.size + live.textures.size + live.instanced.size);
+          }
         }
-        expect(Math.max(...peaks), `${w}: no growth`).toBe(Math.max(peaks[0], peaks[1]));
-        report[w] = peaks;
+        expect(layer(stage.world).root.visible, `${w} flight ${n + 1} raised`).toBe(true);
+        stage.dispose();
+        expect(live.geometries.size, `${w}: geometries left after flight ${n + 1}`).toBe(0);
+        expect(live.materials.size, `${w}: materials left after flight ${n + 1}`).toBe(0);
+        expect(live.textures.size, `${w}: textures left after flight ${n + 1}`).toBe(0);
+        expect(live.instanced.size, `${w}: instanced meshes left after flight ${n + 1}`).toBe(0);
+        peaks.push(peak);
       }
-    });
+      expect(Math.max(...peaks), `${w}: no growth`).toBe(Math.max(peaks[0], peaks[1]));
+      report[w] = peaks;
+    }
     console.log('live geometries, materials, textures and instanced meshes at their peak in each of ten flights', report);
   }, LONG);
 
@@ -1038,7 +967,7 @@ describe('every raised world inside the drawing limits', () => {
       });
     const sizes: number[] = [];
     for (let round = 0; round < 3; round++) {
-      const world = new FlightWorld('w1', defaultLook, { raised: true, ride: true, atmosphere: { timeOfDay: 'day', weather: 'clear' } });
+      const world = new FlightWorld('w1', defaultLook, { atmosphere: { timeOfDay: 'day', weather: 'clear' } });
       watch(world.scene);
       for (const [k, w] of [...RAISED_WORLDS, 'w1' as const].entries()) {
         if (k % 2 === 0) {
@@ -1048,7 +977,7 @@ describe('every raised world inside the drawing limits', () => {
         }
         world.setWorld(w);
         world.update(sceneFrame({ trees: [{ x: 1.3, width: 0.08, openingY: 0.5, openingHeight: 0.3 }], clock: 2 }), FRAME);
-        expect(layer(world).active, w).toBe(true);
+        expect(layer(world).root.visible, w).toBe(true);
         watch(world.scene);
         if (k === RAISED_WORLDS.length - 1) world.setAtmosphere({ timeOfDay: 'night', weather: 'rain' });
       }

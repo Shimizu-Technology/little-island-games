@@ -1,16 +1,12 @@
 /**
- * Amendment 2, #463: the words, spoken intros and "Show me" that go with the ride. Each mode follows its own id in
- * RIDE_LOOK (Number Canopy follows 'learn'); the 2D flight and its switch were retired (p1.13, issue #197):
- *
- * - (a) RIDE_LOOK emptied, the switch-off proof: every mode keeps build 30's glider lesson and words, and speaks the
- *   ride's intro, since the checkpoint's glider intros were deleted with the look checkpoint (#464);
- * - (b) one mode riding alone: each mode follows its own id;
- * - (c) everything on, as the app ships: every world rides, and Number Canopy gets the ride's math intro and lesson.
- *   With no level (the map, a closed card) the words and lesson are the ride's, Number Canopy's when learning.
+ * Amendment 2, #463: the words, spoken intros and "Show me" that go with the ride. Every world and Endless rides, and
+ * Number Canopy gets the ride's math intro and lesson. With no level (the map, a closed card) the words and lesson are
+ * the ride's, Number Canopy's when learning. The 2D flight and its switch were retired (p1.13, issue #197), and the
+ * glider with its ride switch (p1.13b).
  *
  * Also: the ride's words never say glider, flap or wings, never make the bat the player and never say one heart in
- * free play; the checkpoint's glider lines are gone, with their clips, voice map and receipt entries, and no switch
- * state resolves them; the ride's keys are recorded in both voices.
+ * free play; the checkpoint's glider lines are gone, with their clips, voice map and receipt entries, and nothing
+ * resolves them; the ride's keys are recorded in both voices.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -34,28 +30,21 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 
 afterEach(() => vi.resetModules());
 
-const EVERY = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'];
-
-/** The app's modules as they load with exactly these modes in RIDE_LOOK. */
-async function withModes(ride: string[]) {
+/** The app's modules, loaded fresh. */
+async function load() {
   vi.resetModules();
-  const sw = await import('../src/arcade/games/fruit-bat-flight/play/switch');
-  const r = sw.RIDE_LOOK as Set<string>;
-  r.clear();
-  for (const m of ride) r.add(m);
   const { arcadePlays } = await import('../src/arcade/plays');
   return {
     play: arcadePlays['fruit-bat-flight'],
     words: await import('../src/arcade/games/fruit-bat-flight/play/lessonWords'),
-    ride: await import('../src/arcade/games/fruit-bat-flight/play/rideLook'),
     flightWords: await import('../src/arcade/games/fruit-bat-flight/play/words'),
     LazyFlightLesson: (await import('../src/arcade/games/fruit-bat-flight/play/lessonEntry')).LazyFlightLesson,
   };
 }
-type Loaded = Awaited<ReturnType<typeof withModes>>;
+type Loaded = Awaited<ReturnType<typeof load>>;
 type El = { type: unknown; props: Record<string, unknown> };
 
-// The checkpoint's glider words, written out.
+// The checkpoint's glider words, written out: nothing shows them now.
 const GLIDER_CANOPY_TEACH = 'Your glider waits by three rings. Tap the ring with the answer to fly through it. Take as long as you like.';
 const GLIDER_TEACH = 'Tap anywhere to lift your glider. Let it glide down: the leaves are soft. Tap again to rise through each opening.';
 const RIDE_INTRO = 'arcade-ride-intro';
@@ -79,57 +68,24 @@ function surfaces(m: Loaded, level: ArcadeLevel | 'endless' | undefined, mapLear
     lesson: el.type === m.LazyFlightLesson ? el.props : 'other',
   };
 }
-const levelsOf = (m: Loaded, world: string) => m.play.levels.filter((l) => l.world === world);
-
-describe('(a) RIDE_LOOK emptied, the switch-off proof', () => {
-  it('rides nowhere', async () => {
-    const m = await withModes([]);
-    for (const mode of EVERY) expect(m.ride.ridesTavi(mode === 'endless' ? 'endless' : { world: mode }), mode).toBe(false);
-    expect(m.ride.pictureRides()).toBe(false);
-  });
-
-  it('keeps build 30\'s glider lesson and words in every mode, and on the map, with the ride\'s intro', async () => {
-    const m = await withModes([]);
-    for (const level of [...m.play.levels, 'endless' as const]) {
-      const canopy = level !== 'endless' && level.world === 'learn';
-      expect(surfaces(m, level), String(level === 'endless' ? level : level.id)).toEqual(canopy
-        ? { key: RIDE_MATH, detail: GLIDER_CANOPY_TEACH, lesson: { learning: true, active: true } }
-        : { key: RIDE_INTRO, detail: GLIDER_TEACH, lesson: { learning: false, active: true } });
-      expect([m.words.RIDE_TEACHING, m.words.RIDE_CANOPY_TEACHING]).not.toContain(surfaces(m, level).detail);
-    }
-    expect(surfaces(m, undefined)).toEqual({ key: RIDE_INTRO, detail: GLIDER_TEACH, lesson: { learning: false, active: true } });
-    expect(surfaces(m, undefined, true)).toEqual({ key: RIDE_MATH, detail: GLIDER_CANOPY_TEACH, lesson: { learning: true, active: true } });
-    expect(m.flightWords.surfaceLabel(false, m.ride.ridesTavi({ world: 'w1' }))).toMatch(/glider/);
-  });
-});
-
-describe('(b) one mode riding alone', () => {
-  it('follows each mode\'s own id: Endless can ride while World 1 keeps the glider\'s lesson and words', async () => {
-    const e = await withModes(['endless']);
-    expect(surfaces(e, 'endless')).toEqual({ key: RIDE_INTRO, detail: e.words.RIDE_TEACHING, lesson: { learning: false, active: true, ride: true, outfit: 'explorer' } });
-    expect(e.flightWords.surfaceLabel(true, e.ride.ridesTavi('endless'))).toMatch(/Tavi/);
-    for (const level of levelsOf(e, 'w1')) expect(surfaces(e, level), level.id).toEqual({ key: RIDE_INTRO, detail: GLIDER_TEACH, lesson: { learning: false, active: true } });
-    // The map has no world: it rides only when every mode does.
-    expect(surfaces(e, undefined).detail).toBe(GLIDER_TEACH);
-  });
-});
-
-describe('(c) everything on, as shipped', () => {
+describe('every mode rides', () => {
   it('rides in every world and Endless, and Number Canopy has the ride\'s math intro and lesson', async () => {
-    const m = await withModes(EVERY);
+    const m = await load();
     for (const level of [...m.play.levels, 'endless' as const]) {
       const s = surfaces(m, level), canopy = level !== 'endless' && level.world === 'learn';
       expect(s, String(level === 'endless' ? level : level.id)).toEqual(canopy
-        ? { key: RIDE_MATH, detail: m.words.RIDE_CANOPY_TEACHING, lesson: { learning: true, active: true, ride: true, outfit: 'explorer' } }
-        : { key: RIDE_INTRO, detail: m.words.RIDE_TEACHING, lesson: { learning: false, active: true, ride: true, outfit: 'explorer' } });
+        ? { key: RIDE_MATH, detail: m.words.RIDE_CANOPY_TEACHING, lesson: { learning: true, active: true, outfit: 'explorer' } }
+        : { key: RIDE_INTRO, detail: m.words.RIDE_TEACHING, lesson: { learning: false, active: true, outfit: 'explorer' } });
+      expect([GLIDER_TEACH, GLIDER_CANOPY_TEACH]).not.toContain(s.detail);
     }
-    expect(m.ride.pictureRides()).toBe(true);
+    expect(m.flightWords.surfaceLabel(false)).toMatch(/Tavi/);
+    expect(m.flightWords.surfaceLabel(true)).toMatch(/Tavi/);
   });
 
   it('gives the ride\'s words and lesson with no level too, Number Canopy\'s when learning', async () => {
-    const m = await withModes(EVERY);
-    expect(surfaces(m, undefined)).toEqual({ key: RIDE_INTRO, detail: m.words.RIDE_TEACHING, lesson: { learning: false, active: true, ride: true, outfit: 'explorer' } });
-    expect(surfaces(m, undefined, true)).toEqual({ key: RIDE_MATH, detail: m.words.RIDE_CANOPY_TEACHING, lesson: { learning: true, active: true, ride: true, outfit: 'explorer' } });
+    const m = await load();
+    expect(surfaces(m, undefined)).toEqual({ key: RIDE_INTRO, detail: m.words.RIDE_TEACHING, lesson: { learning: false, active: true, outfit: 'explorer' } });
+    expect(surfaces(m, undefined, true)).toEqual({ key: RIDE_MATH, detail: m.words.RIDE_CANOPY_TEACHING, lesson: { learning: true, active: true, outfit: 'explorer' } });
   });
 });
 
@@ -137,9 +93,9 @@ describe('the ride\'s words', () => {
   const speech = JSON.parse(readFileSync('scripts/arcade-speech.json', 'utf8')) as Record<string, string>;
 
   it('never say glider, flap or wings, never make the bat the player, never say one heart in free play', async () => {
-    const m = await withModes(EVERY);
+    const m = await load();
     const w = m.words, label = m.flightWords.surfaceLabel;
-    const lines = [w.RIDE_TEACHING, w.RIDE_CANOPY_TEACHING, w.RIDE_LESSON_LABEL, w.RIDE_CANOPY_LESSON_LABEL, label(false, true), label(true, true), speech[RIDE_INTRO], speech[RIDE_MATH]];
+    const lines = [w.RIDE_TEACHING, w.RIDE_CANOPY_TEACHING, w.RIDE_LESSON_LABEL, w.RIDE_CANOPY_LESSON_LABEL, label(false), label(true), speech[RIDE_INTRO], speech[RIDE_MATH]];
     for (const whole of lines) {
       expect(whole, 'present').toBeTruthy();
       // The game's own name is no bat as the player.
@@ -195,18 +151,16 @@ describe('the checkpoint\'s glider intros are deleted (#464)', () => {
     }
   });
 
-  it('and no switch state speaks them, nor exports them from the lesson\'s words', async () => {
-    for (const ride of [[], ['w1', 'endless'], ['endless'], EVERY]) {
-      const m = await withModes(ride);
-      for (const level of [...m.play.levels, 'endless' as const]) {
-        const learning = level !== 'endless' && level.world === 'learn';
-        for (const key of [m.play.speech(learning, false, level), m.play.speech(learning, true, level), (m.play.startSpeech ?? m.play.speech)(learning, false, level)]) {
-          expect(GLIDER_KEYS, `${ride}`).not.toContain(key);
-        }
+  it('and nothing speaks them, nor exports them from the lesson\'s words', async () => {
+    const m = await load();
+    for (const level of [...m.play.levels, 'endless' as const]) {
+      const learning = level !== 'endless' && level.world === 'learn';
+      for (const key of [m.play.speech(learning, false, level), m.play.speech(learning, true, level), (m.play.startSpeech ?? m.play.speech)(learning, false, level)]) {
+        expect(GLIDER_KEYS).not.toContain(key);
       }
-      expect(GLIDER_KEYS).not.toContain(m.play.speech(false, false));
-      expect(GLIDER_KEYS).not.toContain(m.play.speech(true, false));
-      expect(Object.values(m.words)).not.toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^${GLIDER}-`))]));
     }
+    expect(GLIDER_KEYS).not.toContain(m.play.speech(false, false));
+    expect(GLIDER_KEYS).not.toContain(m.play.speech(true, false));
+    expect(Object.values(m.words)).not.toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^${GLIDER}-`))]));
   });
 });

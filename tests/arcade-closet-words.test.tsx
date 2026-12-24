@@ -15,8 +15,8 @@
  *
  * Fruit Bat A2.6 (issue #466): at Fruit Bat's step 2 with the ride (every mode on its new flight and riding), its row
  * is the Saddles closet, verb "ride". Fruit Bat ships step 2, so as it ships its closet is "Saddles". Since its 2D
- * game went (p1.13), program/4.0's "Dress Tavi" closet is gone too: with the ride emptied (`rideOff`, tests only)
- * its row is the glider era's "Gliders".
+ * game went (p1.13), program/4.0's "Dress Tavi" closet is gone too, and the glider era's "Gliders" with the glider
+ * (p1.13b).
  */
 import { createHash } from "node:crypto";
 import React from "react";
@@ -29,7 +29,6 @@ import { carryButtons, closetCopy, closetTitle, closetWords, type ClosetWords } 
 import { arcadeGames } from "../src/arcade/registry";
 import { playableArcadeIds, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
 import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
-import { RIDE_LOOK } from "../src/arcade/games/fruit-bat-flight/play/switch";
 import { LAUNCHER_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcherLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook } from "../src/islander/look";
@@ -98,17 +97,6 @@ const PROGRAM_4_0: Record<PlayableArcadeId, string> = {
   "canoe-cargo": "fbad93723881c4b5b8689af5be5c12e433a45370097d01f884a96599638d52e7",
 };
 
-/** Fruit Bat's ride, emptied for `fn` and put back as shipped after: the glider era (tests only). */
-async function rideOff<T>(fn: () => T | Promise<T>): Promise<T> {
-  const ride = RIDE_LOOK as Set<string>, shipped = [...ride];
-  ride.clear();
-  try {
-    return await fn();
-  } finally {
-    for (const mode of shipped) ride.add(mode);
-  }
-}
-
 /** A learner with every outfit open and Sun hat chosen, so the closet shows every kind of button. */
 function person(game: ArcadeId) {
   const progress: GameProgress = { stars: {}, openWorlds: ["w1"], best: 0, outfit: "sunhat", unlockedOutfits: ["island", "sunhat", "explorer"], coached: true };
@@ -165,10 +153,8 @@ describe("every game's closet", () => {
     expect(others).toEqual(before);
     // Canoe Cargo's closet draws Poko in each outfit (below), no longer program/4.0's canoe.
     expect(cargo).not.toBe(cargoBefore);
-    // Fruit Bat's is its Saddles closet (pinned below), since program/4.0's "Dress Tavi" went with the 2D game (p1.13),
-    // and the glider era's is not program/4.0's either.
+    // Fruit Bat's is its Saddles closet (pinned below), since program/4.0's "Dress Tavi" went with the 2D game (p1.13).
     expect(bat).not.toBe(batBefore);
-    expect(await rideOff(async () => (await closet("fruit-bat-flight")).hash)).not.toBe(batBefore);
   });
 
   it("keeps Rail Parade's closet words, picturing the child's Islander leading Rilla in each outfit", async () => {
@@ -183,19 +169,16 @@ describe("every game's closet", () => {
 
   it("gives every game program/4.0's closet title on the map button and the sheet", async () => {
     for (const game of arcadeGames) expect(closetTitle(game), game.id).toBe(game.id === "fruit-bat-flight" ? "Saddles" : oldTitle(game));
-    // Fruit Bat's was program/4.0's "Dress Tavi"; as it ships it is "Saddles", and "Gliders" with the ride emptied.
-    const flight = arcadeGames.find(g => g.id === "fruit-bat-flight")!;
-    expect(await rideOff(() => closetTitle(flight))).toBe("Gliders");
+    // Fruit Bat's was program/4.0's "Dress Tavi"; it is "Saddles".
   });
 
-  it("has a row only for games with their own words; Fruit Bat Flight's is Saddles as shipped, and Gliders with the ride emptied", async () => {
+  it("has a row only for games with their own words; Fruit Bat Flight's is Saddles", async () => {
     expect(Object.keys(closetWords).sort()).toEqual(["beach-ball", "canoe-cargo", "fruit-bat-flight", "lagoon-run", "palm-patrol", "rail-parade"]);
     // Rail Parade's row keeps its outfit words and pictures the Islander leading Rilla.
     expect(closetWords["rail-parade"]!()).toMatchObject({ title: "Dress Rilla", picture: "pair" });
     // Palm Patrol's row speaks of launchers and pictures each with the child's Islander.
     expect(closetWords["palm-patrol"]!()).toMatchObject({ title: "Launchers", verb: "use", picture: "pair" });
-    // Fruit Bat Flight's row is the Gliders row with the ride emptied; it ships step 2, where it is the Saddles row (below).
-    expect(await rideOff(() => closetWords["fruit-bat-flight"]!())).toMatchObject({ title: "Gliders", verb: "fly" });
+    // Fruit Bat Flight's row is the Saddles row (below).
     expect(closetWords["fruit-bat-flight"]!()).toMatchObject({ title: "Saddles", verb: "ride" });
     // Canoe Cargo's row keeps the outfit words and pictures Poko alone.
     expect(closetWords["canoe-cargo"]!()).toMatchObject({ title: "Dress Poko", verb: "wear", choose: "Wear it", picture: "alone" });
@@ -268,9 +251,8 @@ describe("the shelf and Home icon, and the stickers", () => {
     // Rail Parade always draws its own (tests/rail-rilla-pictures.test.tsx), and so does Palm Patrol.
     for (const id of ["palm-patrol", "rail-parade"] as const) expect(arcadeShelfArt(id, 74), id).toBeDefined();
     for (const id of playableArcadeIds.filter(id => !["palm-patrol", "rail-parade", "fruit-bat-flight"].includes(id))) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
-    // Fruit Bat draws its own, with the ride or without (tests/flight-saddles.test.tsx, tests/flight-gliders.test.tsx).
+    // Fruit Bat draws its own, the ride (tests/flight-saddles.test.tsx).
     expect(arcadeShelfArt("fruit-bat-flight", 74)).toBeDefined();
-    expect(await rideOff(() => arcadeShelfArt("fruit-bat-flight", 74))).toBeDefined();
   });
 
   it('draws the "coconut" and "sun-coral" stickers byte for byte as program/4.0 did', async () => {
@@ -350,20 +332,8 @@ describe("a closet that says carry", () => {
 });
 
 describe("Fruit Bat Flight's closet with the ride", () => {
-  const EVERY = ["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"];
-  const ride = RIDE_LOOK as Set<string>;
-  const shipped = [...ride];
-  const put = (set: Set<string>, modes: readonly string[]) => { set.clear(); for (const m of modes) set.add(m); };
-  afterEach(() => { put(ride, shipped); });
-
-  it("is the Saddles row, verb ride, only when every mode rides", async () => {
-    // As it ships (step 2), every mode rides: the pin above holds the Saddles closet and "ride".
-    expect([...ride]).toEqual(EVERY);
-    expect(closetWords["fruit-bat-flight"]!()).toMatchObject({ title: "Saddles", verb: "ride" });
-    // With only World 1 and Endless riding (tests only), the row is the glider era's.
-    put(ride, ["w1", "endless"]);
-    expect(closetWords["fruit-bat-flight"]!()).toMatchObject({ title: "Gliders", verb: "fly" });
-    put(ride, EVERY);
+  it("is the Saddles row, verb ride", async () => {
+    // The pin above holds the Saddles closet and "ride".
     const game = arcadeGames.find(g => g.id === "fruit-bat-flight")!;
     expect(closetWords["fruit-bat-flight"]!()).toMatchObject({ title: "Saddles", verb: "ride", choose: "Ride on it", chosen: "Riding", chooseLabel: "choose saddle", chosenLabel: "riding", picture: "pair" });
     expect(closetTitle(game)).toBe("Saddles");
@@ -371,8 +341,5 @@ describe("Fruit Bat Flight's closet with the ride", () => {
     expect(text).toContain("Saddles open with your stars. Your Islander rides Tavi on the one you choose.");
     expect(text).not.toMatch(/wear|outfit|Dress|carry|glider/i);
     expect(labels).toEqual(["Pandanus Weave, choose saddle", "Sunrise Weave, riding", "Reef Weave, choose saddle", `Night Sky Weave, opens at ${outfitStars.starlight} stars`]);
-    // One mode short of riding is not step 2's ride.
-    ride.delete("learn");
-    expect(closetCopy(game).verb).not.toBe("ride");
   });
 });

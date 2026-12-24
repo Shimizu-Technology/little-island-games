@@ -209,7 +209,7 @@ describe('validation', () => {
       { ...mid, card: { ...mid.card, got: mid.card.need } },
       { ...mid, score: mid.score + 2 },
       { ...end, score: end.score + 1 },
-      { ...mid, plan: { ...mid.plan, card: { ...mid.plan.card, need: 0 } } },
+      { ...mid, plan: { ...mid.plan!, card: { ...mid.plan!.card, need: 0 } } },
       // One more finished order, with its ribbon and bonus, than the catches can fill.
       { ...open, orders: open.orders + 1, ribbons: [...open.ribbons, open.height], card: { ...open.card, index: open.card.index + 1 }, score: open.score + open.card.need },
     ];

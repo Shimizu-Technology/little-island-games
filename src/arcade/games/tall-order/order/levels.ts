@@ -6,7 +6,7 @@
  * The pace falls in seven even steps (384, 370, 357, 343, 329, 315, 302 and 288 ticks), and orders are 2, 2, 3, 3, 4,
  * 4, 5 and 5 fruit, so each takes about 3 to 8 s. Each level serves only the seeds the planning bot proved, and its two
  * star targets come from those proofs (prove.ts, proved.ts): about half and seven tenths of the lowest of the bot's best
- * scores across its seeds. Free Play plays W1-1's pace without a clock until it gets its own rules.
+ * scores across its seeds. Free Play has its own rules and clock (free.ts).
  */
 import type { ArcadeLevel, LevelId } from '../../../types';
 import { provedLevels } from './proved';
@@ -55,5 +55,5 @@ export function servedSeed(level: OrderLevel, entropy: number): number {
   return level.seeds[(entropy >>> 0) % level.seeds.length];
 }
 
-/** The rules a round plays by: its level's, or W1-1's in Free Play. */
+/** The rules a round plays by: its level's, or W1-1's in Free Play, whose own ramp starts at W1-1's pace (free.ts). */
 export const roundRules = (level: LevelId | 'endless'): OrderLevel => (level === 'endless' ? orderLevels[0] : orderLevel(level)!);

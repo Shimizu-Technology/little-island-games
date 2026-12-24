@@ -21,18 +21,6 @@ import { hasArcadeArt } from "../src/art/illustrated";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeIds, playableArcadeIds, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
 import { FROND_SHAPE } from "../src/arcade/games/palm-patrol/play/pictures";
-import { RIDE_LOOK } from "../src/arcade/games/fruit-bat-flight/play/switch";
-
-/** Fruit Bat's ride, emptied for `fn` and put back as shipped after: the glider era (tests only). */
-async function rideOff<T>(fn: () => Promise<T>): Promise<T> {
-  const ride = RIDE_LOOK as Set<string>, shipped = [...ride];
-  ride.clear();
-  try {
-    return await fn();
-  } finally {
-    for (const mode of shipped) ride.add(mode);
-  }
-}
 
 vi.mock("react-native", () => ({
   View: "View",
@@ -130,15 +118,6 @@ describe("every game's icon", () => {
       expect(root!.root.findAll(n => n.props.testID === "flight-shelf-ride" && typeof n.type === "string"), `${size} ${bare}`).toHaveLength(1);
       await act(async () => root!.unmount());
     }
-  });
-
-  it("draws Fruit Bat's own picture with the ride emptied too (tests only), never the illustrated one", async () => {
-    await rideOff(async () => {
-      for (const size of SIZES) for (const bare of [false, true]) {
-        const drawn = await icon("fruit-bat-flight", size, bare);
-        expect(drawn.images, `${size} ${bare}`).toEqual([]);
-      }
-    });
   });
 });
 

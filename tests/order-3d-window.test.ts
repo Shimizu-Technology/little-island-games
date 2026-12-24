@@ -33,7 +33,7 @@ function easing(offset: number, fruit: OrderFruit[] = []): OrderState {
   const s = roundAt(0, towerOf(CAUGHT));
   return { ...s, camera: { from: followBottom(CAUGHT) - offset, at: s.tick }, fruit };
 }
-const fruitAt = (n: number, x: number, bottom: number, tick: number): OrderFruit => ({ n, kind: FRUIT_KINDS[n % 6], order: 0, x, at: tick, from: bottom, fall: 0.32 });
+const fruitAt = (n: number, x: number, bottom: number, tick: number): OrderFruit => ({ n, kind: FRUIT_KINDS[n % 6], order: 0, x, at: tick, from: bottom, fall: 0.32, tag: 'needed' });
 
 describe('the falling-fruit window', () => {
   it('test 1: points on the plane at z = -0.1, 0 and +0.1 H land on the playfield\'s top within 0.5 pt', () => {

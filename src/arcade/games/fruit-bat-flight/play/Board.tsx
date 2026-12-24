@@ -23,12 +23,10 @@ import { drawFlightFrame } from './frame';
 import { liftKey } from './keys';
 import { FrameClock, flightTally, showFrameMeter } from './meter';
 import { CALLOUT_TEXT_MAX, COUNT_TEXT_MAX, HUD_STYLE, finishItem, finishSpot, flightHudItems, flightKeepBoxes, hudBox, hudFit, stillSpots, type Box, type StillSpots } from './layout';
-import { ridesTavi } from './rideLook';
 import { FlightStage } from './scene';
 import { flightTone } from './sounds';
 import { StillCue } from './StillCue';
 import { FlightSurface } from './Surface';
-import { RIDE_LOOK } from './switch';
 import { flightTerminal, surfaceLabel } from './words';
 
 export type FlightBoardProps = {
@@ -86,8 +84,8 @@ export function framePoints(w: number, h: number, width: number, height: number)
 }
 
 /**
- * World 1 and Endless in 3D (spec: "The off switch"): the child's own Islander flies the woven leaf
- * glider. The flight lives outside React (controller.ts); React draws the HUD (Endless's Finish in it),
+ * The flying worlds and Endless in 3D: the child's own Islander rides Tavi through the raised forest (#462, #463), in
+ * the saddle the saved outfit maps to. The flight lives outside React (controller.ts); React draws the HUD (Endless's Finish in it),
  * "Tap to fly" and the 3, 2, 1 count from what the flight publishes.
  */
 export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit = 'island', best = null, onResult, onEnd, onTone, overlayTop = 0, overlayInsets, width, height }: FlightBoardProps) {
@@ -96,17 +94,16 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   // The pilot is the child's own Islander; a round keeps the look it started with.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
-  // A round keeps the glider and the best it started with.
+  // A round keeps the saddle and the best it started with.
   const [glider] = useState(() => flightGlider(outfit));
   const [run] = useState(() => new FlightRun(level, seed, helper, best));
   const stage = useMemo(
     // A level flies through its own world; Endless travels through all six worlds, 25 trees each
-    // (play/choose.ts). Tavi flies alongside (three/tavi.ts).
+    // (play/choose.ts).
     () => {
-      // The raised forest (A2, #462) follows RIDE_LOOK for this mode and shows in each world that has a raised look.
-      if (level !== 'endless') return new FlightStage({ world: level.world, look, atmosphere, gliderDesign: glider, raised: RIDE_LOOK.has(level.world) });
+      if (level !== 'endless') return new FlightStage({ world: level.world, look, atmosphere, gliderDesign: glider });
       const scenery = endlessScenery();
-      return new FlightStage({ world: scenery[0], scenery, look, atmosphere, gliderDesign: glider, raised: RIDE_LOOK.has('endless') });
+      return new FlightStage({ world: scenery[0], scenery, look, atmosphere, gliderDesign: glider });
     },
     // One stage per round: the board is keyed by round. A new sky reaches it through the frame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -174,8 +171,8 @@ export function FlightBoard3D({ level, seed, helper, active, atmosphere, outfit 
   const tap = useCallback(() => run.tap(), [run]);
   const finish = useCallback(() => run.finish(), [run]);
   const endless = level === 'endless';
-  // Where the Islander rides Tavi (#463), the label says Tavi, not the glider.
-  const label = useMemo(() => surfaceLabel(endless, ridesTavi(level)), [endless, level]);
+  // The Islander rides Tavi (#463), so the label says Tavi.
+  const label = useMemo(() => surfaceLabel(endless), [endless]);
   const wide = width > height;
   const inset = { left: overlayInsets?.left ?? 0, right: overlayInsets?.right ?? 0, bottom: overlayInsets?.bottom ?? 0 };
 

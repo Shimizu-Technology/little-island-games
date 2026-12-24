@@ -3,8 +3,8 @@
  * behind the game's own switch (switch.ts, `ORDER_3D`), as the plain stand-in board the rules were first built on. Both
  * draw the same round from the same state, and every touch, key and pause below works the same on both. The stand-in
  * draws the falling fruit, the tray and its bending tower with each order's ribbon, and the missed fruit in the sand,
- * under the engine's climbing camera; over either, the board draws the order card, the tap, the 3, 2, 1 count and
- * Free Play's Finish. The tower's bend is the engine's; only the settle's bounce is drawing. A
+ * under the engine's climbing camera, and Free Play's tower top wobbling as an unneeded fruit bounces off it; over
+ * either, the board draws the order card, the tap, the 3, 2, 1 count, a bounce's "−2" and Free Play's Finish. The tower's bend is the engine's; only the settle's bounce is drawing. A
  * finger, a mouse or a pen drags the tray; only its sideways position counts. On the web the arrow keys (and A and D)
  * move it too, and Escape pauses. The round runs on the arcade's shared loop, so pausing, a sheet or leaving the app
  * stops it exactly where it is. Coming back, and after the screen changes size (an iPad turned), the engine holds the
@@ -21,7 +21,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Platform, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useArcadeLoop } from '../../../loop';
 import type { ArcadeResult } from '../../../types';
-import { cameraBottom } from '../order/camera';
+import { cameraBottom, catchLine } from '../order/camera';
+import { bounceShown, bounceWobble } from '../order/free';
+import { cardParts, type CardPart } from '../order/orders';
 import { createOrder, orderReduce, orderResult, orderStep, type OrderInput, type OrderState } from '../order/engine';
 import type { FruitKind, OrderLevel } from '../order/levels';
 import { bottomAt } from '../order/plan';
@@ -60,6 +62,10 @@ export const countShown = (s: Pick<OrderState, 'hold' | 'count'>) => (s.hold ===
 const ENVELOPE = ENVELOPE_WIDTH;
 
 const TICK: OrderInput = { type: 'tick' };
+/** How long the celebration plays before the result shows. */
+export const CELEBRATION_MS = 1500;
+/** What a bounce that cost points shows over the tower top. */
+export const BOUNCE_TEXT = '−2';
 
 export type OrderBoardProps = {
   level: OrderLevel | 'endless';
@@ -197,8 +203,9 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
     const result = orderResult(s);
     if (!result || !active || reported.current) return;
     if (stage === 'beach' && beat === 'done') { report.current(); return; }
-    // On the 3D beach the end view and the picnic's beat come first; the stand-in plays a short beat, then the result.
-    const timer = setTimeout(() => report.current(), stage === 'beach' ? END_BACKSTOP_MS : result.cleared ? 1500 : 0);
+    // On the 3D beach the end view and the picnic's beat come first (a backstop timer covers a GL view that never draws
+    // them); the stand-in plays the celebration's short beat, at a round's end and when Free Play is finished.
+    const timer = setTimeout(() => report.current(), stage === 'beach' ? END_BACKSTOP_MS : CELEBRATION_MS);
     return () => clearTimeout(timer);
   }, [s, active, stage, beat]);
 
@@ -233,10 +240,10 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const claim = (e: GestureResponderEvent) => !touchesOf(e).some(onControl);
 
   const cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
-  const fruit = frame.fruit, need = s.card.need, trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s), sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
+  const fruit = frame.fruit, parts = cardParts(s.card), bounced = s.free?.bounce ?? null, wobble = bounceWobble(bounced, s.tick), trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s), sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
   // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit bounces as it settles.
   const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = settleBounce(s.bend, s.tick);
-  const towerX = (i: number) => s.tray.x + (i >= straight ? bent[i - straight] : 0);
+  const towerX = (i: number) => s.tray.x + (i >= straight ? bent[i - straight] : 0) + (i === s.height - 1 ? wobble : 0);
   const below = s.height - s.tower.length, shownTower = s.tower.map((kind, k) => ({ kind, i: below + k, y: (below + k + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 + (below + k === s.height - 1 ? bounce : 0) })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
   const ended = s.phase !== 'play';
   // Rio cheers on the card each time the engine finishes an order (its count of finished orders goes up), and at the
@@ -267,7 +274,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
           })}
         </View>
         </> : null}
-        <OrderCard frame={frame} kind={s.card.kind} got={s.card.got} need={need} score={s.score} rio={rio}/>
+        <OrderCard frame={frame} parts={parts} score={s.score} rio={rio}/>
+        {bounceShown(bounced, s.tick) && !ended ? <View testID="order-bounce" style={{ position: 'absolute', left: px(bounced!.x) - 30, width: 60, top: py(catchLine(s.height) + FRUIT_SIZE) - 16, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.3} style={{ fontSize: 22, fontWeight: '900', color: '#B23A2A' }}>{BOUNCE_TEXT}</Text></View> : null}
         {/* The tap and the 3, 2, 1 count stand in the playfield. The count is a live region beside the hidden card, so a
             screen reader hears each number. */}
         {s.hold === 'tap' && !ended ? <View testID="order-tap" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.35, alignItems: 'center' }}><Text style={{ fontSize: 24, color: '#24414A' }}>{TAP_TO_CONTINUE}</Text></View> : null}
@@ -285,7 +293,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         onStartShouldSetResponder={claim} onMoveShouldSetResponder={claim}
         onResponderGrant={grant} onResponderStart={e => feed('down', e)} onResponderMove={e => feed('move', e)}
         onResponderRelease={e => feed('up', e)} onResponderEnd={e => feed('up', e)} onResponderTerminate={lift} onResponderTerminationRequest={letGo}
-        accessible accessibilityLabel={`Tall Order. Catch ${need} ${FRUIT_NAMES[s.card.kind]}. ${s.card.got} caught. Score ${s.score}.`}
+        accessible accessibilityLabel={`Tall Order. Catch ${parts.map(p => `${p.need} ${FRUIT_NAMES[p.kind]}`).join(' and ')}. ${parts.reduce((sum, p) => sum + p.got, 0)} caught. Score ${s.score}.`}
         onAccessibilityTap={() => { if (state.current.phase !== 'play') report.current(); else dispatch({ type: 'tap' }); }}/>
       {frame.finish && !ended ? <View testID="order-finish" accessible accessibilityRole="button" accessibilityLabel="Finish" onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false} onResponderRelease={finish} onAccessibilityTap={finish}
         style={{ position: 'absolute', left: frame.finish.x0, top: frame.finish.y0, width: frame.finish.x1 - frame.finish.x0, height: frame.finish.y1 - frame.finish.y0, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 2, borderColor: '#E8D8BE', backgroundColor: '#FFF8E4' }}>
@@ -295,11 +303,11 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
 }
 
 /**
- * The order card, where the view seam places it: Rio's picture (Rio.tsx), cheering when an order is finished, the
+ * The order card, where the view seam places it: Rio's picture (Rio.tsx), cheering when an order is finished, each
  * kind's picture with its count on it, and the score under them. The pictures keep their size at every text size;
  * only the numbers grow, up to 2x.
  */
-function OrderCard({ frame, kind, got, need, score, rio }: { frame: OrderFraming; kind: FruitKind; got: number; need: number; score: number; rio: RioPose }) {
+function OrderCard({ frame, parts, score, rio }: { frame: OrderFraming; parts: readonly CardPart[]; score: number; rio: RioPose }) {
   const c = frame.card;
   return (
     // Hidden from screen readers: the board's own label carries the order. Only the card is hidden, so a live region
@@ -309,10 +317,10 @@ function OrderCard({ frame, kind, got, need, score, rio }: { frame: OrderFraming
         <View testID="order-card-rio" style={{ width: CARD.rio, height: CARD.rio }}>
           <RioPicture size={CARD.rio} pose={rio}/>
         </View>
-        <View testID="order-card-picture" style={{ width: CARD.picture, height: CARD.picture, alignItems: 'center', justifyContent: 'center' }}>
+        {parts.map(({ kind, got, need }) => <View key={kind} testID="order-card-picture" style={{ width: CARD.picture, height: CARD.picture, alignItems: 'center', justifyContent: 'center' }}>
           <Fruit kind={kind} size={CARD.picture}/>
           <Text maxFontSizeMultiplier={CARD.textMax} style={{ position: 'absolute', fontSize: 13, color: '#24414A' }}>{`${got}/${need}`}</Text>
-        </View>
+        </View>)}
       </View>
       <Text maxFontSizeMultiplier={CARD.textMax} style={{ marginTop: CARD.below, fontSize: 12, lineHeight: CARD.scoreLine, color: '#24414A' }}>{`${score}`}</Text>
     </View>

@@ -31,14 +31,37 @@ export function orderNeed(length: number, start: number, windowTicks: number | n
   return Math.min(length, END_CAP_LENGTH);
 }
 
-/** The card on screen: its order number, its one kind, how many it needs and how many it has. */
-export type Card = { index: number; kind: FruitKind; need: number; got: number };
+/** One kind on a card: the kind, how many the card needs of it and how many it has. */
+export type CardPart = { kind: FruitKind; need: number; got: number };
+/**
+ * The card on screen: its order number, its first kind, how many it needs of it and how many it has, and its other
+ * kinds (`more`). World 1's cards have one kind, so `more` is empty; Free Play's have two from 20 s (free.ts).
+ */
+export type Card = CardPart & { index: number; more: CardPart[] };
+
+/** Every kind on a card, its first kind first. */
+export const cardParts = (card: CardPart & { more?: readonly CardPart[] }): CardPart[] => [{ kind: card.kind, need: card.need, got: card.got }, ...(card.more ?? [])];
+/** How many fruit the whole order needs: its length. */
+export const cardNeed = (card: CardPart & { more?: readonly CardPart[] }) => cardParts(card).reduce((sum, p) => sum + p.need, 0);
+/** How many fruit the card has. */
+export const cardGot = (card: CardPart & { more?: readonly CardPart[] }) => cardParts(card).reduce((sum, p) => sum + p.got, 0);
+/** Whether the card has every fruit it asks for. */
+export const cardDone = (card: CardPart & { more?: readonly CardPart[] }) => cardParts(card).every(p => p.got >= p.need);
+/** Whether the card needs this kind now: it asks for it and doesn't have them all yet. */
+export const needsNow = (card: CardPart & { more?: readonly CardPart[] }, kind: FruitKind) => cardParts(card).some(p => p.kind === kind && p.got < p.need);
 
 /**
- * A World 1 fruit judged as it lands: every fruit World 1 drops is needed. A kind the card on screen needs now ticks it
- * (+1). Any other needed fruit, one whose order is finished or whose place another fruit already filled, stacks as a
- * plain catch (+1) and ticks nothing. A fruit dropped as needed never costs points.
+ * The first step of judging a fruit as it lands (spec-tall-order L131-L135): a kind the card on screen needs now ticks
+ * it (+1), whatever the fruit's tag says. In World 1 every fruit is needed, so any other fruit, one whose order is
+ * finished or whose place another fruit already filled, stacks as a plain catch (+1) and ticks nothing. A fruit dropped
+ * as needed never costs points. Free Play's unneeded fruit are judged in free.ts (`freeLanding`).
  */
-export function landing(card: Pick<Card, 'kind' | 'need' | 'got'>, kind: FruitKind): { ticks: boolean; points: 1 } {
-  return { ticks: kind === card.kind && card.got < card.need, points: 1 };
+export function landing(card: CardPart & { more?: readonly CardPart[] }, kind: FruitKind): { ticks: boolean; points: 1 } {
+  return { ticks: needsNow(card, kind), points: 1 };
+}
+
+/** The card with one more of `kind`, which it needs now. */
+export function tickCard(card: Card, kind: FruitKind): Card {
+  if (card.kind === kind && card.got < card.need) return { ...card, got: card.got + 1, more: card.more.map(p => ({ ...p })) };
+  return { ...card, more: card.more.map(p => (p.kind === kind && p.got < p.need ? { ...p, got: p.got + 1 } : { ...p })) };
 }

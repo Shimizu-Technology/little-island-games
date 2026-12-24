@@ -20,7 +20,7 @@ import {
   planFlightLesson,
   type FlightLessonScript,
 } from '../src/arcade/games/fruit-bat-flight/play/lesson';
-import { CANOPY_LESSON_LABEL, CANOPY_TEACHING, FLIGHT_LESSON_LABEL, FLIGHT_TEACHING } from '../src/arcade/games/fruit-bat-flight/play/lessonWords';
+import { RIDE_CANOPY_LESSON_LABEL, RIDE_CANOPY_TEACHING, RIDE_LESSON_LABEL, RIDE_TEACHING } from '../src/arcade/games/fruit-bat-flight/play/lessonWords';
 
 type Replay = { states: FlightState[]; cues: { tick: number; cue: FlightCue }[] };
 /** The script's taps through the bare engine, one state per lesson tick (index = tick). */
@@ -197,11 +197,10 @@ describe("Number Canopy's lesson", () => {
   });
 });
 
-// The checkpoint's glider intros were deleted at the look checkpoint (#464); the ride's intros that replace them are
-// held to the same words in tests/flight-ride-words.test.ts. These are the glider lesson's own words, kept for a
-// world on the new flight with the ride switched off.
+// The lessons' own words: the Islander rides Tavi (#463). The ride's intros are held to the same words in
+// tests/flight-ride-words.test.ts.
 describe('the words under the lessons', () => {
-  const lines = [FLIGHT_TEACHING, CANOPY_TEACHING, FLIGHT_LESSON_LABEL, CANOPY_LESSON_LABEL];
+  const lines = [RIDE_TEACHING, RIDE_CANOPY_TEACHING, RIDE_LESSON_LABEL, RIDE_CANOPY_LESSON_LABEL];
 
   it('never say flap, wings, the bat as the player, or one heart in free play', () => {
     for (const line of lines) {
@@ -211,17 +210,17 @@ describe('the words under the lessons', () => {
   });
 
   it('say what the lessons show, in short words', () => {
-    // Flying: a tap lifts the glider, the leaves are soft, taps rise through the openings.
-    expect(FLIGHT_TEACHING).toMatch(/tap/i);
-    expect(FLIGHT_TEACHING).toMatch(/lift/i);
-    expect(FLIGHT_TEACHING).toMatch(/leaves are soft/i);
-    expect(FLIGHT_TEACHING).toMatch(/opening/i);
-    expect(FLIGHT_LESSON_LABEL).toMatch(/Islander/);
-    expect(FLIGHT_LESSON_LABEL).toMatch(/no heart is lost/);
-    expect(FLIGHT_LESSON_LABEL).toMatch(/two|another/);
-    // Number Canopy: the glider waits; a tap on the answer ring flies through.
-    expect(CANOPY_TEACHING).toMatch(/ring with the answer/i);
-    expect(CANOPY_TEACHING).toMatch(/fly through/i);
-    expect(CANOPY_LESSON_LABEL).toMatch(/ring with the answer/i);
+    // Flying: a tap lifts Tavi, the leaves are soft, taps rise through the openings.
+    expect(RIDE_TEACHING).toMatch(/tap/i);
+    expect(RIDE_TEACHING).toMatch(/lift/i);
+    expect(RIDE_TEACHING).toMatch(/leaves are soft/i);
+    expect(RIDE_TEACHING).toMatch(/opening/i);
+    expect(RIDE_LESSON_LABEL).toMatch(/Islander/);
+    expect(RIDE_LESSON_LABEL).toMatch(/no heart is lost/);
+    expect(RIDE_LESSON_LABEL).toMatch(/two|another/);
+    // Number Canopy: Tavi waits; a tap on the answer ring flies through.
+    expect(RIDE_CANOPY_TEACHING).toMatch(/ring with the answer/i);
+    expect(RIDE_CANOPY_TEACHING).toMatch(/fly through/i);
+    expect(RIDE_CANOPY_LESSON_LABEL).toMatch(/ring with the answer/i);
   });
 });

@@ -38,9 +38,6 @@ const constantFiles = new Set([
   "src/arcade/games/fruit-bat-flight/three/gliders.ts",
   "src/arcade/games/fruit-bat-flight/three/taviLook.ts",
   "src/arcade/games/fruit-bat-flight/play/drawing.ts",
-  // Which modes ride Tavi (#463): it reads only Fruit Bat's switch, which imports nothing and holds only Sets.
-  "src/arcade/games/fruit-bat-flight/play/rideLook.ts",
-  "src/arcade/games/fruit-bat-flight/play/switch.ts",
   // Beach Ball's paddle designs (#284).
   "src/arcade/games/beach-ball/three/paddleLook.ts",
 ]);

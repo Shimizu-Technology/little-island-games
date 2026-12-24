@@ -116,7 +116,7 @@ describe("Fruit Bat Flight's words, as it ships", () => {
     const closet = closetWords['fruit-bat-flight']!()!;
     for (const [field, value] of Object.entries(closet)) if (typeof value === 'string') say(`closet ${field}`, value);
     for (const id of outfitIds) say(`closet ${id}`, closet.name(id));
-    for (const endless of [false, true]) say(`surface ${endless ? 'endless' : 'level'}`, surfaceLabel(endless, true));
+    for (const endless of [false, true]) say(`surface ${endless ? 'endless' : 'level'}`, surfaceLabel(endless));
     for (const [name, value] of Object.entries(lesson)) if (typeof value === 'string') say(`lesson ${name}`, value);
     for (const value of [FLIGHT_SAY.tapToFly, FLIGHT_SAY.hit(0), FLIGHT_SAY.hit(1), FLIGHT_SAY.hit(4), FLIGHT_SAY.hearts(1), FLIGHT_SAY.trees(5, 12), FLIGHT_SAY.trees(40, null)]) say('voice', value);
     expect(clean()).toBeGreaterThan(30);

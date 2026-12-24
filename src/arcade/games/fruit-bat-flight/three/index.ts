@@ -2,7 +2,6 @@ export * from './view';
 export * from './frame';
 export * from './look';
 export * from './pieces';
-export * from './glider';
 export * from './companion';
 export * from './effects';
 export * from './rings';

@@ -66,7 +66,7 @@ function bentRound(n: number, to: number, ticks: number, extra: Partial<OrderSta
   const s = roundAt(x, towerOf(n));
   return { ...s, bend: { ...b, settle: n ? { at: s.tick - 1000, x } : null }, ...extra };
 }
-const falling = (n: number, kind: FruitKind, x: number, bottom: number, tick: number): OrderFruit => ({ n, kind, order: 0, x, at: tick, from: bottom, fall: 0.32 });
+const falling = (n: number, kind: FruitKind, x: number, bottom: number, tick: number): OrderFruit => ({ n, kind, order: 0, x, at: tick, from: bottom, fall: 0.32, tag: 'needed' });
 
 describe('the camera', () => {
   it('moves only straight up and down: never turned, tilted or shaken, on every view', () => {

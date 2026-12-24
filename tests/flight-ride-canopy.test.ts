@@ -1,12 +1,12 @@
 /**
  * #465 (spec amendment 2): Number Canopy rides Tavi in the raised Sunset Forest, on the scene seam, without a screen.
- * The ride switch is read as it ships, with 'learn' in it (tests/flight-ride-switch.test.ts pins it). Each stage is built as the board builds it
+ * Each stage is built as the board builds it
  * (play/canopyStage.ts), and each round is played by the real rules (play/canopyRun.ts) with a scripted child: every
  * ring position chosen, the hover, a move and the wait, a change of mind, stepping with taps away from the rings, a
  * wrong ring and its drift back, and flying through.
  *
  * - The ride shows at step 2 (Tavi carries the Islander, the saddle mapped from the outfit, no second bat, the raised
- *   forest), and with 'learn' out of RIDE_LOOK the stage is exactly the glider's.
+ *   forest).
  * - The wings never cover more than half of a ring for longer than 0.2 s, measured as tests/flight-ride.test.ts
  *   measures the golden fruit: the wings' drawn triangles projected through the scene's camera into a grid.
  * - The rings stay readable: the number on its face keeps at least today's contrast under the raised light, under every
@@ -28,17 +28,46 @@ import { createCanopyStage } from '../src/arcade/games/fruit-bat-flight/play/can
 import { CanopyLessonRound, canopyLesson } from '../src/arcade/games/fruit-bat-flight/play/lesson';
 import { LESSON_SUM, lessonSumLayout, RING_REACH_H } from '../src/arcade/games/fruit-bat-flight/play/lessonSum';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
-import { RIDE_LOOK } from '../src/arcade/games/fruit-bat-flight/play/switch';
-import { ridesTavi } from '../src/arcade/games/fruit-bat-flight/play/rideLook';
-import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
-import { createRaisedRingsSlot, createRingsSlot, RING_OUTER_H, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
-import { buildFlightRider } from '../src/arcade/games/fruit-bat-flight/three';
+import { DEFAULT_GLIDER_DESIGN, FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
+import { createRingsSlot, RING_OUTER_H, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
+import { buildRide } from '../src/arcade/games/fruit-bat-flight/three/ride';
 import type { ResolvedFlightLook } from '../src/arcade/games/fruit-bat-flight/three/look';
 import { TAVI_COLOURS } from '../src/arcade/games/fruit-bat-flight/three/taviLook';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import { RIDER_BOX, WORLD_H } from '../src/arcade/games/fruit-bat-flight/three/view';
 import { lessonBox, WIDE_LESSON } from '../src/arcade/lessonBox';
 import { allMeshes, discCover, fillMeshes, Grid, toScreen } from './helpers/ride';
+
+/*
+ * Today's side of the "as today" checks below: what the world drew without the raised look, worked out at ae202802
+ * (p1.13's merge, build 34) from the old scene while it could still be built, and written in. Each is rounded up in
+ * its sixth decimal, so no bar is lower than it was. The scene they measured is gone (p1.13b): never recompute them.
+ */
+/**
+ * Number Canopy's first round today under each time of day (the weather never changes them): the number on its face
+ * against the face, and each ring's rim against its face (WCAG contrast).
+ */
+const TODAY_RINGS = {
+  day: { digit: 9.889746, rims: [1.633579, 2.559788, 2.195761] },
+  sunset: { digit: 9.138786, rims: [1.563812, 2.344433, 2.262192] },
+  night: { digit: 8.650853, rims: [1.705831, 2.74432, 2.057862] },
+} as const;
+/** The light on a camera-facing surface of the rider today (luminance). */
+const TODAY_FRONT = { day: 0.812088, sunset: 0.679034, night: 0.677953 } as const;
+/** The rider's colours today: the Islander's against Tavi's brown, and each against the forest behind (WCAG contrast). */
+const TODAY_APART = {
+  day: { islanderOnTavi: 1.629907, islanderOnForest: 1.452954, taviOnForest: 2.597277 },
+  sunset: { islanderOnTavi: 1.61679, islanderOnForest: 1.462452, taviOnForest: 2.326975 },
+  night: { islanderOnTavi: 1.747899, islanderOnForest: 1.584466, taviOnForest: 2.132958 },
+} as const;
+/** The Home weather each kind of sky shows: leaves, snow, rain and fireflies, as many as each batch draws. */
+const TODAY_WEATHER: Record<(typeof weatherKinds)[number], readonly number[]> = {
+  clear: [0, 0, 0, 0],
+  leaves: [20, 0, 0, 0],
+  snow: [0, 20, 0, 0],
+  rain: [0, 0, 30, 0],
+  fireflies: [0, 0, 0, 20],
+};
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -66,7 +95,7 @@ const RIDER_CONTRAST = { islanderOnTavi: 1.5, islanderOnForest: 1.4, taviOnFores
 const SLOW = process.env.LITTLE_ISLAND_SLOW_HOST === '1' ? 1_800_000 : 600_000;
 
 type Inside = {
-  raised: { active: boolean; root: Object3D; rim: DirectionalLight; shafts: InstancedMesh; canopy: InstancedMesh[]; ferns: InstancedMesh; bushes: InstancedMesh; sparks: InstancedMesh; puffs: InstancedMesh; veils: Mesh; flicksStarted: number } | null;
+  raised: { root: Object3D; rim: DirectionalLight; shafts: InstancedMesh; canopy: InstancedMesh[]; ferns: InstancedMesh; bushes: InstancedMesh; sparks: InstancedMesh; puffs: InstancedMesh; veils: Mesh; flicksStarted: number };
   sunLight: DirectionalLight;
   hemiLight: Light & { groundColor: Color };
   ambientLight: Light;
@@ -179,15 +208,10 @@ const ROUNDS: readonly { level: CanopyLevel; seed: number }[] = [
 ];
 
 describe('the ride in Number Canopy at step 2', () => {
-  it("reads 'learn' in the ride switch, as it ships", () => {
-    expect(RIDE_LOOK.has('learn')).toBe(true);
-    expect(ridesTavi({ world: 'learn' })).toBe(true);
-  });
-
   it('carries the Islander on Tavi, in the saddle each outfit maps to, through the raised forest, with no second bat', () => {
     for (const outfit of SADDLES) {
       const stage = canopyStage(PORTRAIT, defaultLook, outfit);
-      const rig = stage.world.ride;
+      const rig = stage.world.rider;
       expect(rig, `${outfit}: the ride`).not.toBeNull();
       expect(rig!.kind).toBe('ride');
       expect(stage.world.rider).toBe(rig);
@@ -195,14 +219,13 @@ describe('the ride in Number Canopy at step 2', () => {
       const d = FLIGHT_GLIDERS[outfit], colours = hexes((rig!.saddle.children[0] as Mesh).geometry);
       for (const c of [d.weaveLight, d.weaveDeep, d.bandA, d.bandB, d.edge]) expect(colours.has(c.toUpperCase()), `${outfit} ${c}`).toBe(true);
       expect(d.saddle, outfit).toMatch(/Weave$/);
-      // No Tavi flies alongside: the companion slot is the empty one.
-      expect(stage.world.companion.root.name, outfit).toBe('flight-companion-slot');
-      expect(stage.world.companion.root.children).toHaveLength(0);
+      // No Tavi flies alongside: the scene holds no companion at all.
+      expect(stage.world.scene.getObjectByName('flight-tavi'), outfit).toBeUndefined();
+      expect(stage.world.scene.getObjectByName('flight-companion-slot'), outfit).toBeUndefined();
       const seen = newSeen();
       for (const { i } of playRound(stage, canopyLevels[0], 7, PORTRAIT, seen, { seconds: 6 })) if (i === 30) break;
-      expect(inside(stage).raised?.active, `${outfit}: the raised forest`).toBe(true);
-      expect(inside(stage).raised!.root.visible).toBe(true);
-      expect(inside(stage).raised!.rim.intensity).toBeGreaterThan(0);
+      expect(inside(stage).raised.root.visible, `${outfit}: the raised forest`).toBe(true);
+      expect(inside(stage).raised.rim.intensity).toBeGreaterThan(0);
       stage.dispose();
     }
   });
@@ -230,46 +253,12 @@ describe('the ride in Number Canopy at step 2', () => {
     stage.dispose();
   }, SLOW);
 
-  it("with 'learn' out of RIDE_LOOK, the stage is exactly the glider's: the glider, Tavi alongside, the glider's light", () => {
-    const ride = RIDE_LOOK as Set<string>;
-    ride.delete('learn');
-    try {
-      expect(ridesTavi({ world: 'learn' })).toBe(false);
-      const off = canopyStage(PORTRAIT, defaultLook, 'sunhat', SKIES[0]);
-      // Today's call, as CanopyBoard.tsx made it before #465.
-      const today = new FlightStage({ world: 'w1', look: defaultLook, atmosphere: SKIES[0], rings: createRingsSlot, gliderDesign: flightGlider('sunhat') });
-      today.setClearTop(PORTRAIT.clear);
-      expect(off.world.ride).toBeNull();
-      expect(inside(off).raised).toBeNull();
-      expect(off.world.companion.root.name).not.toBe('flight-companion-slot');
-      // Today's rings: every face in the shared lit paint, none giving off light of its own.
-      for (const k of RINGS) {
-        const face = off.world.rings.root.getObjectByName(`flight-ring-${k}`)!.children[0] as Mesh;
-        expect(face.material, `ring ${k} face`).toBe(off.world.materials.lit);
-      }
-      const a = newSeen(), b = newSeen();
-      const one = playRound(off, canopyLevels[0], 7, PORTRAIT, a, { sky: SKIES[0] }), two = playRound(today, canopyLevels[0], 7, PORTRAIT, b, { sky: SKIES[0] });
-      for (let i = 0; i < 600; i++) {
-        const x = one.next(), y = two.next();
-        if (x.done || y.done) break;
-        if (i % 20) continue;
-        expect(off.world.measureFrameStats(), `frame ${i}`).toEqual(today.world.measureFrameStats());
-        expect(off.world.riderPlacementNow).toEqual(today.world.riderPlacementNow);
-      }
-      expect(inside(off).sunLight.color.getHex()).toBe(inside(today).sunLight.color.getHex());
-      expect(inside(off).sunLight.intensity).toBe(inside(today).sunLight.intensity);
-      off.dispose();
-      today.dispose();
-    } finally {
-      ride.add('learn');
-    }
-  });
 });
 
 describe("the wings and Number Canopy's rings", () => {
   /** Per ring, the longest run (s) in which the wings cover more than half of it, and the most covered, over `frames`. */
   function longestCover(stage: FlightStage, size: Size, frames: Iterable<Played>) {
-    const rig = stage.world.ride!, wings = allMeshes([rig.nearShoulder, rig.farShoulder]);
+    const rig = stage.world.rider, wings = allMeshes([rig.nearShoulder, rig.farShoulder]);
     const grid = new Grid(130, 0.5);
     const reach = new Box3(), corner = new Vector3(), onScreen: [number, number] = [0, 0];
     /** The wings' box as drawn this frame, on the screen (px): a ring wholly outside it is not covered at all. */
@@ -376,7 +365,7 @@ function lightOn(stage: FlightStage, normal: Vector3): Color {
   const w = inside(stage), out = new Color(0, 0, 0);
   out.add(w.ambientLight.color.clone().multiplyScalar(w.ambientLight.intensity));
   out.add(w.hemiLight.groundColor.clone().lerp(w.hemiLight.color, 0.5 * normal.y + 0.5).multiplyScalar(w.hemiLight.intensity));
-  for (const light of [w.sunLight, w.raised?.rim]) {
+  for (const light of [w.sunLight, w.raised.rim]) {
     if (!light || light.intensity <= 0) continue;
     const toLight = light.position.clone().sub(light.target.position).normalize();
     out.add(light.color.clone().multiplyScalar(light.intensity * Math.max(0, toLight.dot(normal))));
@@ -414,25 +403,19 @@ describe('the rings stay readable in the raised light', () => {
     let least = Infinity;
     for (const sky of SKIES) {
       const raised = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      // Today's Number Canopy under the same sky: 'learn' out of RIDE_LOOK while it is built.
-      (RIDE_LOOK as Set<string>).delete('learn');
-      const today = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      (RIDE_LOOK as Set<string>).add('learn');
-      for (const s of [raised, today]) for (const _ of playRound(s, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 3 })) void _;
-      expect(inside(raised).raised!.active).toBe(true);
-      expect(inside(today).raised).toBeNull();
-      const r = ringColours(raised), t = ringColours(today);
-      const cr = contrast(r.face, r.digit), ct = contrast(t.face, t.digit);
+      for (const _ of playRound(raised, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 3 })) void _;
+      expect(inside(raised).raised.root.visible).toBe(true);
+      const r = ringColours(raised), t = TODAY_RINGS[sky.timeOfDay];
+      const cr = contrast(r.face, r.digit), ct = t.digit;
       report_[`${sky.timeOfDay} ${sky.weather}`] = { raised: +cr.toFixed(2), today: +ct.toFixed(2) };
       least = Math.min(least, cr);
       lower.push(...(cr < ct - 1e-9 ? [`${sky.timeOfDay} ${sky.weather}: ${cr.toFixed(2)} against today's ${ct.toFixed(2)}`] : []));
       // Each ring's rim keeps today's contrast with its face too, so its edge reads as well as today.
       r.rims.forEach((rim, i) => {
-        const now = contrast(rim, r.face), was = contrast(t.rims[i], t.face);
+        const now = contrast(rim, r.face), was = t.rims[i];
         if (now < was - 1e-9) lower.push(`${sky.timeOfDay} ${sky.weather} ring ${i} rim: ${now.toFixed(2)} against ${was.toFixed(2)}`);
       });
       raised.dispose();
-      today.dispose();
     }
     report('ring number on its face, contrast by sky (raised against today)', JSON.stringify(report_));
     // Measured under every sky first, so a failure names each one the raised light makes less clear.
@@ -507,32 +490,28 @@ describe('the rider stays readable', () => {
     const shown = new Set<string>();
     for (const sky of SKIES) {
       const raised = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      (RIDE_LOOK as Set<string>).delete('learn');
-      const today = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      (RIDE_LOOK as Set<string>).add('learn');
-      for (const s of [raised, today]) for (const _ of playRound(s, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 2 })) void _;
+      for (const _ of playRound(raised, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 2 })) void _;
       const lum = (c: Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
       // The rider faces the child three-quarters on: the light on a camera-facing surface, and on one turned from the key.
-      const front = lum(lightOn(raised, TOWARD_CAMERA)), todayFront = lum(lightOn(today, TOWARD_CAMERA));
+      const front = lum(lightOn(raised, TOWARD_CAMERA)), todayFront = TODAY_FRONT[sky.timeOfDay];
       const away = inside(raised).sunLight.position.clone().negate().normalize();
       const shade = lum(lightOn(raised, away));
-      rows[`${sky.timeOfDay} ${sky.weather}`] = { front: +front.toFixed(3), today: +todayFront.toFixed(3), rim: +inside(raised).raised!.rim.intensity.toFixed(2) };
+      rows[`${sky.timeOfDay} ${sky.weather}`] = { front: +front.toFixed(3), today: +todayFront.toFixed(3), rim: +inside(raised).raised.rim.intensity.toFixed(2) };
       expect(front, `${sky.timeOfDay} ${sky.weather}: nearly as bright`).toBeGreaterThanOrEqual(todayFront * 0.85);
       expect(front / shade, `${sky.timeOfDay} ${sky.weather}: shading`).toBeGreaterThan(1.2);
-      expect(inside(raised).raised!.rim.intensity, `${sky.timeOfDay} rim`).toBeGreaterThan(0);
+      expect(inside(raised).raised.rim.intensity, `${sky.timeOfDay} rim`).toBeGreaterThan(0);
       // The same weather shows as today: leaves, snow, rain and fireflies, each batch as many as today's.
       const weather = (s: FlightStage) => WEATHER.map(k => inside(s)[k].mesh.count);
-      expect(weather(raised), `${sky.timeOfDay} ${sky.weather}: weather`).toEqual(weather(today));
+      expect(weather(raised), `${sky.timeOfDay} ${sky.weather}: weather`).toEqual(TODAY_WEATHER[sky.weather]);
       WEATHER.forEach((k, i) => weather(raised)[i] > 0 && shown.add(k));
       // Every lit part of the ride, as Number Canopy draws it, has its ink outline beside it (the face has its own ink features).
-      const rig = raised.world.ride!, { lit, ink } = raised.world.materials;
+      const rig = raised.world.rider, { lit, ink } = raised.world.materials;
       rig.root.traverse(o => {
         const m = o as Mesh;
         if (!m.isMesh || m.material !== lit || o.parent === rig.islander.head) return;
         expect(m.parent!.children.some(s => (s as Mesh).isMesh && (s as Mesh).material === ink), `${sky.timeOfDay}: ${o.parent!.name}`).toBe(true);
       });
       raised.dispose();
-      today.dispose();
     }
     // Each kind of weather was drawn under some sky, so the comparison above is not of empty batches.
     expect([...shown].sort()).toEqual([...WEATHER].sort());
@@ -549,12 +528,11 @@ describe('the rider stays readable', () => {
       const light = lightOn(stage, TOWARD_CAMERA), lit = (hex: string) => new Color(hex).multiply(light);
       const clearest = (colours: Color[], against: Color) => Math.max(...colours.map(c => contrast(c, against)));
       // Behind the playfield: the sky top to horizon, the far and near hills and the far trees (unlit, drawn as painted),
-      // and, where this stage draws the raised forest, the same seen through its haze at its thickest. The world's look
-      // holds the raised palette whether or not the layer is on, so the layer decides (as FlightWorld.ts does).
+      // and the same seen through the raised forest's haze at its thickest.
       const { sky, raised, atmosphere } = inside(stage).look;
       const behind = BACKDROP.map(k => new Color(sky[k]));
-      const haze = inside(stage).raised?.active && raised ? (raised.skies[atmosphere.timeOfDay] ?? raised.skies.day) : null;
-      if (haze) behind.push(...behind.map(c => c.clone().lerp(new Color(haze.haze), Math.max(...haze.hazeStrength))));
+      const haze = raised.skies[atmosphere.timeOfDay] ?? raised.skies.day;
+      behind.push(...behind.map(c => c.clone().lerp(new Color(haze.haze), Math.max(...haze.hazeStrength))));
       const tavi = [TAVI_COLOURS.wing, TAVI_COLOURS.body, TAVI_COLOURS.mantle].map(lit), brown = lit(TAVI_COLOURS.body);
       let islanderOnTavi = Infinity, islanderOnForest = Infinity;
       for (const skin of Object.values(skinTones)) for (const outfit of OUTFIT_COLOURS) {
@@ -568,12 +546,9 @@ describe('the rider stays readable', () => {
     const short: string[] = [];
     for (const sky of SKIES) {
       const raised = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      (RIDE_LOOK as Set<string>).delete('learn');
-      const today = canopyStage(PORTRAIT, defaultLook, 'island', sky);
-      (RIDE_LOOK as Set<string>).add('learn');
-      for (const s of [raised, today]) for (const _ of playRound(s, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 2 })) void _;
-      expect(inside(raised).raised!.active).toBe(true);
-      const r = measure(raised), t = measure(today), name = `${sky.timeOfDay} ${sky.weather}`;
+      for (const _ of playRound(raised, canopyLevels[0], 7, PORTRAIT, newSeen(), { sky, seconds: 2 })) void _;
+      expect(inside(raised).raised.root.visible).toBe(true);
+      const r = measure(raised), t = TODAY_APART[sky.timeOfDay], name = `${sky.timeOfDay} ${sky.weather}`;
       rows[name] = {};
       for (const k of Object.keys(RIDER_CONTRAST) as (keyof typeof RIDER_CONTRAST)[]) {
         rows[name][k] = `${r[k].toFixed(2)} / ${t[k].toFixed(2)}`;
@@ -583,7 +558,6 @@ describe('the rider stays readable', () => {
         if (r[k] < t[k] * 0.9) short.push(`${name} ${k}: ${r[k].toFixed(2)} against today's ${t[k].toFixed(2)}`);
       }
       raised.dispose();
-      today.dispose();
     }
     report('rider contrast by sky (raised / today)', JSON.stringify(rows));
     // Measured under every sky first, so a failure names each one.
@@ -746,7 +720,7 @@ describe("the math lesson's ride", () => {
 
   /** The lesson's stage as ShowMe.tsx builds it for Number Canopy with the ride (tests/flight-ride-lesson.test.tsx pins the options). */
   const lessonStage = (clearTop: number, outfit: OutfitId) => {
-    const stage = new FlightStage({ world: 'w1', look: defaultLook, rings: createRaisedRingsSlot, ride: true, gliderDesign: flightGlider(outfit), raised: true });
+    const stage = new FlightStage({ world: 'w1', look: defaultLook, rings: createRingsSlot, gliderDesign: flightGlider(outfit) });
     stage.setClearTop(clearTop);
     return stage;
   };
@@ -779,7 +753,7 @@ describe("the math lesson's ride", () => {
       expect(inside(stage).raised).not.toBeNull();
       let worst = Infinity;
       for (const { rings } of playLesson(stage, w, h, framing.drop, false)) {
-        expect(inside(stage).raised!.active).toBe(true);
+        expect(inside(stage).raised.root.visible).toBe(true);
         for (const k of RINGS) {
           const x = rings.x * WORLD_H, y = rings.heights[k] * WORLD_H, reach = RING_REACH_H * WORLD_H;
           const top = toScreen(stage.world.camera, w, h, x, y + reach, 0), bottom = toScreen(stage.world.camera, w, h, x, y - reach, 0);
@@ -795,7 +769,7 @@ describe("the math lesson's ride", () => {
           worst = Math.min(worst, h - bottom[1], gap);
         }
         // The ride as drawn stays inside the picture, top to bottom.
-        box.setFromObject(stage.world.ride!.root);
+        box.setFromObject(stage.world.rider.root);
         const a = toScreen(stage.world.camera, w, h, box.min.x, box.max.y, 0), b = toScreen(stage.world.camera, w, h, box.max.x, box.min.y, 0);
         expect(a[1], `${w}x${h}: the ride below the top`).toBeGreaterThanOrEqual(0);
         expect(b[1], `${w}x${h}: the ride above the foot`).toBeLessThanOrEqual(h);
@@ -815,8 +789,8 @@ describe("the math lesson's ride", () => {
         expect(v.x).toBeCloseTo(hoverX(v.index), 9);
         const p = stage.world.riderPlacementNow;
         expect(p.worldX + RIDER_BOX.front, `${w}x${h}: in front of the rings`).toBeLessThan((rings.x - RING_OUTER_H) * WORLD_H);
-        expect(inside(stage).raised!.active).toBe(true);
-        expect(inside(stage).raised!.shafts.count).toBe(0);
+        expect(inside(stage).raised.root.visible).toBe(true);
+        expect(inside(stage).raised.shafts.count).toBe(0);
         // Every ring on screen, top to bottom.
         for (const k of RINGS) {
           const c = toScreen(stage.world.camera, w, h, rings.x * WORLD_H, rings.heights[k] * WORLD_H, 0);
@@ -832,7 +806,7 @@ describe("the math lesson's ride", () => {
 
 function riderTriangles(look: IslanderLook): number {
   const materials = createMaterials({ curved: false });
-  const rig = buildFlightRider(look, materials);
+  const rig = buildRide(look, materials, DEFAULT_GLIDER_DESIGN);
   let t = 0;
   rig.root.traverse(o => {
     const m = o as Mesh;
