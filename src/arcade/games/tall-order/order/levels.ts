@@ -4,10 +4,12 @@
  * W1-8; orders grow from 2 to 5 fruit.
  *
  * The pace falls in seven even steps (384, 370, 357, 343, 329, 315, 302 and 288 ticks), and orders are 2, 2, 3, 3, 4,
- * 4, 5 and 5 fruit, so each takes about 3 to 8 s. The star targets are provisional until they are proved (`order
- * p1.06`). Free Play plays W1-1's pace without a clock until it gets its own rules.
+ * 4, 5 and 5 fruit, so each takes about 3 to 8 s. Each level serves only the seeds the planning bot proved, and its two
+ * star targets come from those proofs (prove.ts, proved.ts): about half and seven tenths of the lowest of the bot's best
+ * scores across its seeds. Free Play plays W1-1's pace without a clock until it gets its own rules.
  */
 import type { ArcadeLevel, LevelId } from '../../../types';
+import { provedLevels } from './proved';
 import { ticks } from './tuning';
 
 /** The island fruit, each its own colour and shape. */
@@ -21,14 +23,16 @@ export type OrderLevel = ArcadeLevel & {
   orderLength: number;
   /** Points for the 2nd and 3rd stars. */
   targets: readonly [number, number];
+  /** The seeds the bot proved, Helper off and on. Nothing else is served. */
+  seeds: readonly number[];
 };
 
 const LENGTHS = [2, 2, 3, 3, 4, 4, 5, 5] as const;
-/** Provisional targets, about half and seven tenths of the score with every fruit caught (tests/order-engine.test.ts). */
-const TARGETS: readonly (readonly [number, number])[] = [[50, 70], [51, 71], [54, 76], [55, 77], [58, 81], [61, 85], [62, 87], [66, 92]];
 
 export const orderLevels: readonly OrderLevel[] = LENGTHS.map((orderLength, i) => {
-  const index = i + 1, pace = 1.6 - (0.4 * i) / 7, targets = TARGETS[i];
+  const index = i + 1, pace = 1.6 - (0.4 * i) / 7, proved = provedLevels[`w1-${index}`];
+  // Before a level is first proved it serves nothing, and its targets are 0 (tests/order-proofs.test.ts refuses that).
+  const targets: readonly [number, number] = proved?.targets ?? [0, 0];
   return {
     id: `w1-${index}` as LevelId,
     world: 'w1',
@@ -38,11 +42,18 @@ export const orderLevels: readonly OrderLevel[] = LENGTHS.map((orderLength, i) =
     paceTicks: ticks(pace),
     orderLength,
     targets,
+    seeds: proved?.seeds ?? [],
   };
 });
 
 /** World 1's level for an id, or undefined for any level this game doesn't ship yet. */
 export const orderLevel = (id: LevelId): OrderLevel | undefined => orderLevels.find(level => level.id === id);
+
+/** The seed a level's round plays, from any number the screen draws: always one the bot proved. */
+export function servedSeed(level: OrderLevel, entropy: number): number {
+  if (!level.seeds.length) throw new Error(`Tall Order ${level.id} has no proved seeds`);
+  return level.seeds[(entropy >>> 0) % level.seeds.length];
+}
 
 /** The rules a round plays by: its level's, or W1-1's in Free Play. */
 export const roundRules = (level: LevelId | 'endless'): OrderLevel => (level === 'endless' ? orderLevels[0] : orderLevel(level)!);

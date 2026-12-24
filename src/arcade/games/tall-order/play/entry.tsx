@@ -5,7 +5,7 @@
 import React, { Suspense } from 'react';
 import type { ArcadePlay } from '../../../plays';
 import type { LevelId } from '../../../types';
-import { orderLevel, orderLevels } from '../order/levels';
+import { orderLevel, orderLevels, servedSeed } from '../order/levels';
 import { orderRoundHeaderMode } from './framing';
 import { resetOrderTally } from './meter';
 import { lockOrderUpright } from './upright';
@@ -43,6 +43,8 @@ export const orderPlay: ArcadePlay = {
   onMap: resetOrderTally,
   Board: p => {
     const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? orderLevels[0];
-    return <Suspense fallback={null}><OrderBoard level={level} seed={p.seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause}/></Suspense>;
+    // A level plays only a seed the planning bot proved (order/proved.ts); Free Play gets its own proofs later.
+    const seed = level === 'endless' ? p.seed : servedSeed(level, p.seed);
+    return <Suspense fallback={null}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause}/></Suspense>;
   },
 };
