@@ -306,7 +306,7 @@ describe('FlightWorld forest', () => {
       }
       peaks[vp.label] = peak;
       expect(peak.drawCalls, `${vp.label} draw calls`).toBeLessThanOrEqual(120);
-      // 120,000 is the limit; at least 15,000 stays free for Tavi and effects.
+      // 120,000 is the ceiling for the whole raised world with the ride on it (p1.13b: the ride is always there).
       expect(peak.triangles, `${vp.label} triangles`).toBeLessThanOrEqual(120_000);
       world.dispose();
     }

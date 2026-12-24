@@ -225,7 +225,6 @@ describe('the ride in Number Canopy at step 2', () => {
       const seen = newSeen();
       for (const { i } of playRound(stage, canopyLevels[0], 7, PORTRAIT, seen, { seconds: 6 })) if (i === 30) break;
       expect(inside(stage).raised.root.visible, `${outfit}: the raised forest`).toBe(true);
-      expect(inside(stage).raised.root.visible).toBe(true);
       expect(inside(stage).raised.rim.intensity).toBeGreaterThan(0);
       stage.dispose();
     }

@@ -12,8 +12,11 @@
  * `tests/fixtures/flight-one-look-ae202802.json` was written once at ae202802 by running this file with
  * FLIGHT_RECORD set to its path. It is never regenerated: a change that means to change Fruit Bat's look says so,
  * and is reviewed as one.
+ *
+ * It also pins the glider era's retirement (p1.13b): its files are gone, nothing under `src` names its switch or its
+ * rider, and every stage, in every mode, flies the ride through the raised forest on every frame it samples.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { Color, Light, Mesh } from 'three';
 import type { Atmosphere } from '../src/atmosphere/palette';
@@ -27,6 +30,7 @@ import { createCanopyStage } from '../src/arcade/games/fruit-bat-flight/play/can
 import { endlessScenery } from '../src/arcade/games/fruit-bat-flight/play/choose';
 import { FlightStage } from '../src/arcade/games/fruit-bat-flight/play/scene';
 import { FLIGHT_GLIDERS, flightGlider } from '../src/arcade/games/fruit-bat-flight/three/gliders';
+import type { RaisedForest } from '../src/arcade/games/fruit-bat-flight/three/raisedForest';
 import { buildRide } from '../src/arcade/games/fruit-bat-flight/three/ride';
 import { createRingsSlot, type FlightRingsExtra } from '../src/arcade/games/fruit-bat-flight/three/rings';
 import { wantsTap } from './helpers/flight';
@@ -137,6 +141,18 @@ const lightsOf = (stage: FlightStage) => {
   return out;
 };
 const sample = (stage: FlightStage, frame: number): Sample => ({ frame, ...stage.world.measureFrameStats(), meshes: meshCount(stage) });
+/** Whether `o` hangs in the stage's scene. */
+const inScene = (stage: FlightStage, o: { parent: unknown }) => {
+  for (let p = o.parent as { parent: unknown } | null; p; p = p.parent as { parent: unknown } | null) if (p === stage.world.scene) return true;
+  return false;
+};
+/** The stage carries the ride, drawn, through the raised forest, drawn. */
+function ridesThroughTheForest(stage: FlightStage, where: string) {
+  const raised = (stage.world as unknown as { raised: RaisedForest }).raised;
+  expect(stage.world.rider.kind, `${where}: the ride`).toBe('ride');
+  expect(stage.world.rider.root.visible && inScene(stage, stage.world.rider.root), `${where}: the ride is drawn`).toBe(true);
+  expect(raised.root.visible && inScene(stage, raised.root), `${where}: the raised forest is drawn`).toBe(true);
+}
 /** Fly one stage at one size for its share of frames and record what it drew. */
 function fly(stage: (typeof STAGES)[number], who: Who, size: (typeof SIZES)[number]): Drawn {
   const s = stage.build(who);
@@ -160,7 +176,10 @@ function fly(stage: (typeof STAGES)[number], who: Who, size: (typeof SIZES)[numb
       Object.assign(rings, { x: now.rings.x, numbers: now.rings.numbers, heights: now.rings.heights, chosen: now.chosen, result: now.result ? { index: now.result.index, right: now.result.right, clock: now.result.seconds } : null });
       s.setRings(rings);
       s.update(run.stage(now), FRAME, size.w, size.h, false, stage.name === 'canopy lesson' ? undefined : who.sky, []);
-      if (i % 30 === 0) samples.push(sample(s, i));
+      if (i % 30 === 0) {
+        samples.push(sample(s, i));
+        ridesThroughTheForest(s, `${stage.name} ${size.label} frame ${i}`);
+      }
       worlds.add(s.world.worldId);
     }
   } else {
@@ -174,7 +193,10 @@ function fly(stage: (typeof STAGES)[number], who: Who, size: (typeof SIZES)[numb
       if (v.phase === 'start' || v.phase === 'hover' || v.phase === 'ready' || (v.phase === 'fly' && wantsTap(v))) run.tap();
       run.step(FRAME);
       s.update(run.view(), FRAME, size.w, size.h, false, stage.name === 'lesson' ? undefined : who.sky, run.moments, run.cheers, run.tailwind());
-      if (i % 30 === 0) samples.push(sample(s, i));
+      if (i % 30 === 0) {
+        samples.push(sample(s, i));
+        ridesThroughTheForest(s, `${stage.name} ${size.label} frame ${i}`);
+      }
       worlds.add(s.world.worldId);
     }
   }
@@ -182,6 +204,36 @@ function fly(stage: (typeof STAGES)[number], who: Who, size: (typeof SIZES)[numb
   s.dispose();
   return drawn;
 }
+
+const FLIGHT = 'src/arcade/games/fruit-bat-flight';
+/**
+ * The glider era's switch and rider, built from fragments so `git grep` for them finds nothing in the repo, these
+ * lines included.
+ */
+const RETIRED = [['RIDE', '_LOOK'], ['rides', 'Tavi'], ['picture', 'Rides'], ['wholeGame', 'Rides'], ['buildFlight', 'Rider'], ['createTavi', 'Slot']].map(parts => parts.join(''));
+/**
+ * Two shared files keep one stale comment each that names the switch: their comment lines were outside p1.13b's
+ * approved shared hunks. Only a comment line is let through, one at most per file.
+ */
+const STALE_COMMENT = new Set(['src/arcade/plays.tsx', 'src/arcade/presentation.ts']);
+
+describe('the glider era is retired (p1.13b)', () => {
+  it('has no switch, no glider-era words file and no glider or companion Tavi', () => {
+    for (const gone of ['play/switch.ts', 'play/rideLook.ts', 'three/glider.ts', 'three/tavi.ts']) expect(existsSync(`${FLIGHT}/${gone}`), gone).toBe(false);
+  });
+
+  it('names none of its switch or rider anywhere under src', () => {
+    const hits: { file: string; line: string }[] = [];
+    for (const name of readdirSync('src', { recursive: true, encoding: 'utf8' })) {
+      const file = `src/${name.replaceAll('\\', '/')}`;
+      if (!/\.(ts|tsx|js|jsx|mjs)$/.test(file)) continue;
+      for (const line of readFileSync(file, 'utf8').split('\n')) if (RETIRED.some(word => line.includes(word))) hits.push({ file, line: line.trim() });
+    }
+    const comment = (line: string) => line.startsWith('//') || line.startsWith('*') || line.startsWith('/*');
+    expect(hits.filter(h => !(STALE_COMMENT.has(h.file) && comment(h.line)))).toEqual([]);
+    for (const file of STALE_COMMENT) expect(hits.filter(h => h.file === file).length, file).toBeLessThanOrEqual(1);
+  });
+});
 
 describe('every stage Fruit Bat draws', () => {
   it('builds and draws exactly what it drew at ae202802: the same draw calls, triangles, meshes and lights, frame by frame', () => {
