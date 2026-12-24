@@ -161,8 +161,8 @@ export class StandWorld {
   /** The tray design this beach draws, kept for the round as the look is (three/trayLook.ts). */
   readonly design: TrayDesign;
 
-  constructor(look: IslanderLook, design: TrayDesignId = 'island') {
-    this.design = trayDesignFor(design);
+  constructor(look: IslanderLook, design: TrayDesignId | TrayDesign = 'island') {
+    this.design = typeof design === 'string' ? trayDesignFor(design) : design;
     const m = this.materials;
     this.fruitLit = m.lit.clone();
     this.fruitInk = m.ink.clone();

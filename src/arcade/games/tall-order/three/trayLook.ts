@@ -6,7 +6,9 @@
  *
  * A design changes only colours: every design is drawn on the same tray, with the same strands, so no design ever
  * widens the tray the engine tests, nor moves the Islander's hand or face. Each colour keeps the fruit's ink outline at
- * least 3:1 under every Home sky and stays clearly apart from every fruit's colour (tests/order-trays.test.ts).
+ * least 3:1 under every Home sky (the dark ink by day and at sunset, the light ink at night) and stays at least 15
+ * CIEDE2000 from every fruit's colour (tests/order-trays.test.ts). Under the sunset's warm light a straw or brown tray
+ * reads too close to the mango and too dark behind the ink, so every design is a pale, cool weave.
  * Hex only (patches/three+0.187.0.patch).
  */
 import type { OutfitId } from '../../../progress';
@@ -26,14 +28,14 @@ export type TrayDesign = {
 };
 
 export const TRAY_DESIGNS: Record<TrayDesignId, TrayDesign> = {
-  // Plain pandan, the tray every child starts with: two browns, one over one.
-  island: { id: 'island', name: 'Sand weave', body: '#9A6B3C', rim: '#C89A5C', strands: ['#B0814A', '#7E5530'] },
+  // Shell-pale pandan, the tray every child starts with: pink-grey and blue-grey strands, one over one.
+  island: { id: 'island', name: 'Shell weave', body: '#CCC0CC', rim: '#E2D8DC', strands: ['#D8CCD4', '#C8D4DC'] },
   // Berry-dyed strands, two over two, under a pale rim.
-  sunhat: { id: 'sunhat', name: 'Berry weave', body: '#8A5B57', rim: '#C99E95', strands: ['#B0707E', '#B0707E', '#7D4D58', '#7D4D58'] },
-  // Sea-blue strands between natural ones, under a pale rim.
-  explorer: { id: 'explorer', name: 'Lagoon weave', body: '#7A6A58', rim: '#B9A88E', strands: ['#5E8FB0', '#9A8468', '#4F7898', '#9A8468'] },
-  // Violet strands with a pale lilac rim, for the night sky.
-  starlight: { id: 'starlight', name: 'Starlight weave', body: '#6E6294', rim: '#A99CCB', strands: ['#8A7DBE', '#62568E'] },
+  sunhat: { id: 'sunhat', name: 'Berry weave', body: '#D4B8CC', rim: '#E6D0E0', strands: ['#E0C8D8', '#E0C8D8', '#D4B8CC', '#D4B8CC'] },
+  // Sea-blue and sea-green strands, under a pale rim.
+  explorer: { id: 'explorer', name: 'Lagoon weave', body: '#B8CCD8', rim: '#C8D4DC', strands: ['#ADC6D6', '#C2D8D8', '#B4D0D4', '#C2D8D8'] },
+  // Moonlit lilac strands, one over one, under a pale rim.
+  starlight: { id: 'starlight', name: 'Moonlight weave', body: '#C9BEDD', rim: '#DCD2E6', strands: ['#D2C8E2', '#C9BEDD'] },
 };
 
 export const TRAY_DESIGN_IDS = Object.keys(TRAY_DESIGNS) as TrayDesignId[];

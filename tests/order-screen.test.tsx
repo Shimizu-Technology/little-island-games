@@ -16,6 +16,10 @@
  *
  * order p1.05 (issue #501): the Helper switch on the start card and the Pause sheet, with Tall Order's own Helper line;
  * the choice reaches the round and survives closing and reopening the game.
+ *
+ * order p1.12 (issue #508): the tray chosen in the Trays closet is saved as the game's outfit, shows on the start card,
+ * the Pause sheet and the result (and on the map: tests/order-map.test.tsx), reaches the round, and survives closing and
+ * reopening the game (UX-05). Choosing it writes only the outfit id.
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
@@ -24,6 +28,7 @@ import { StoreProvider } from '../src/state/Store';
 import { ArcadeGameScreen, ArcadeLobby } from '../src/arcade/ArcadeScreen';
 import { arcadeGames, arcadeShelfGames } from '../src/arcade/registry';
 import { emptySave } from '../src/state/validation';
+import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedWorlds } from '../src/arcade/progress';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import { createOrder, orderReduce, orderResult, orderStep } from '../src/arcade/games/tall-order/order/engine';
 import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
@@ -75,18 +80,20 @@ vi.mock('../src/components/SaveStatus', () => ({ SaveStatus: () => null }));
 vi.mock('../src/components/Icon', () => ({ Icon: () => null }));
 vi.mock('../src/components/GameIcon', () => ({ GameIcon: () => null }));
 vi.mock('../src/arcade/Scene', () => ({ ArcadeScene: () => null }));
-vi.mock('../src/arcade/Juice', () => ({ Hero: () => null, StarReveal: () => null }));
+// The medallion is drawn as a marker, so a test reads which tray and picture each screen asks it for.
+vi.mock('../src/arcade/Juice', () => ({ Hero: (p: object) => React.createElement('hero', p), StarReveal: () => null }));
 vi.mock('../src/arcade/TreasureArt', () => ({ ChestArt: () => null }));
 vi.mock('../src/arcade/Art', () => ({ ArcadeIsland: () => null, StarDisplay: () => null }));
 vi.mock('../src/arcade/Chest', () => ({ TreasureChest: () => null }));
-vi.mock('../src/arcade/Collection', () => ({ OutfitCloset: () => null, StickerBook: () => null }));
+vi.mock('../src/arcade/Collection', () => ({ OutfitCloset: (p: object) => React.createElement('closet', p), StickerBook: () => null }));
 vi.mock('../src/arcade/Teaching', () => ({ Teaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
 vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
 vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
 vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => true }));
 // The map is a button per level this test plays; tests/arcade-world-one-first-map.test.tsx draws the real one.
-vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <>
+vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel, onOutfits }: { onLevel: (id: string) => void; onOutfits: () => void }) => <>
   {['w1-1', 'w1-2', 'w1-8', 'w2-1', 'endless'].map(id => <button key={id} onClick={() => onLevel(id)}>{`Choose ${id}`}</button>)}
+  <button onClick={onOutfits}>Open closet</button>
 </> }));
 // The real play table, with its boards and pictures stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -259,6 +266,45 @@ describe('Tall Order, switched on in this test', () => {
     await open();
     await act(async () => { press('Choose w1-1'); });
     expect(helper()[0].props.value).toBe(true);
+  });
+
+  it('the tray chosen in the Trays closet shows on the start card, the Pause sheet and the result, reaches the round, and survives reopening (UX-05)', async () => {
+    // Twelve stars in World 1: the first two trays are open, the first one chosen.
+    const stars = { 'w1-1': 3, 'w1-2': 3, 'w1-3': 3, 'w1-4': 3 } as const;
+    const before = { ...emptyGameProgress(), stars, openWorlds: openedWorlds(stars), unlockedOutfits: ['island', 'sunhat'], coached: true };
+    const raw = JSON.parse(db.raw!);
+    db.raw = JSON.stringify({ ...raw, arcade: { ...emptyArcade(), people: { tester: { ...emptyArcadeLearner(), games: { 'tall-order': before } } } } });
+    const heroes = () => root!.root.findAll(n => String(n.type) === 'hero').map(n => ({ outfit: n.props.outfit, companion: n.props.companion }));
+    await open();
+    await act(async () => { press('Open closet'); });
+    expect(root!.root.findAll(n => String(n.type) === 'sheet' && n.props.title === 'Trays')).toHaveLength(1);
+    await act(async () => { root!.root.findAll(n => String(n.type) === 'closet')[0].props.onSelect('sunhat'); });
+    await settle();
+    // Only the outfit id changed.
+    expect(tester().games['tall-order']).toEqual({ ...before, outfit: 'sunhat' });
+    // Closed and opened again, the choice is kept (UX-05).
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    await open();
+    await act(async () => { press('Choose w1-1'); });
+    // The start card: the Islander holding the chosen tray.
+    expect(heroes()).toEqual([{ outfit: 'sunhat', companion: 'pair' }]);
+    await start('w1-1');
+    expect(boards()[0].props.outfit).toBe('sunhat');
+    await act(async () => { labelled('Pause')!.props.onPress(); });
+    await settle();
+    expect(heroes()).toContainEqual({ outfit: 'sunhat', companion: 'pair' });
+    expect(heroes().every(h => h.outfit === 'sunhat')).toBe(true);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    await open();
+    await start('w1-1');
+    await finish('w1-1');
+    // The result: the tray by itself, beside the Islander already on the card.
+    expect(heroes()).toContainEqual({ outfit: 'sunhat', companion: 'alone' });
+    expect(heroes().every(h => h.outfit === 'sunhat')).toBe(true);
+    expect(tester().games['tall-order'].outfit).toBe('sunhat');
+    // Planted fault: an entry without heroWithIslander gives every picture no companion, which fails the card's check.
   });
 
   it('each level card shows its two star targets in points before a seed is drawn, on every screen and at the largest text size (UX-01)', async () => {

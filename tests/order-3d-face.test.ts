@@ -7,6 +7,8 @@
  *   least FACE_CLEARANCE (0.075 H) away, and it clears every fruit whose height meets it: a round fruit of radius r at
  *   height dy from the face's nearest edge reaches sqrt(r² − dy²) + its lean toward the face. That reach, less half a
  *   fruit, is the face's lean value, held to FACE_LEAN_BUDGET (0.02 H) with only the 1e-12 float tolerance.
+ *   It runs once for each of the four tray designs (order p1.12): a design never widens the drawn tray, so the face's
+ *   figures are the same for each.
  * - **Test 2, the view seam.** On every view, at both tray ends, the face's rect on screen stays inside the play envelope
  *   and the screen, below the top inset and the header's band, and clear of the controls and the card.
  *
@@ -18,7 +20,9 @@ import { defaultLook, type IslanderLook } from '../src/islander/look';
 import { bendStep, catchPiece, createBend, KEPT_PIECES } from '../src/arcade/games/tall-order/order/tower';
 import { FRUIT_SIZE, STEP_HEIGHT } from '../src/arcade/games/tall-order/order/tuning';
 import { controls, overlaps, type Box } from '../src/arcade/games/tall-order/play/framing';
+import { Box3 } from 'three';
 import { StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
+import { TRAY_DESIGN_IDS } from '../src/arcade/games/tall-order/three/trayLook';
 import { FACE_CLEARANCE, FACE_LEAN_BUDGET, FACE_REACH, RIG_SCALE } from '../src/arcade/games/tall-order/three/view';
 import { EYEWEAR, everyLook, faceBox, widestFaces, framingOf, ORDER_VIEWS, roundAt, towerOf, viewNamed, type ScreenBox } from './helpers/order-3d';
 
@@ -84,8 +88,15 @@ describe('the Islander\'s front face on the 3D beach', () => {
     expect(KEPT_PIECES).toBeGreaterThan(leans.lean.length);
   });
 
-  it('test 1: for every look and eyewear, at both tray ends and with Helper\'s tray, the face stays within reach and clears the fruit beside it', () => {
-    const world = new StandWorld(defaultLook), bare = new StandWorld(defaultLook);
+  it.each(TRAY_DESIGN_IDS)('test 1, tray %s: for every look and eyewear, at both tray ends and with Helper\'s tray, the face stays within reach and clears the fruit beside it', design => {
+    const world = new StandWorld(defaultLook, design), bare = new StandWorld(defaultLook, design), plain = new StandWorld(defaultLook);
+    // The design draws the very tray the first one draws: the same box at both widths.
+    for (const helper of [false, true]) {
+      for (const w of [world, plain]) w.update({ state: roundAt(0, towerOf(2), helper), framing: framingOf(viewNamed('iPhone 15 upright')), reducedMotion: true, dt: 0 });
+      const drawn = (w: StandWorld) => w.tray.children.filter(c => c.visible).reduce((box, c) => box.expandByObject(c), new Box3());
+      expect(drawn(world).equals(drawn(plain)), `${design}, helper ${helper}`).toBe(true);
+    }
+    plain.dispose();
     const worst = { value: -Infinity, fruit: -1, view: '', tray: 0, look: '' };
     const edge = { inner: Infinity, outer: -Infinity, top: -Infinity, bottom: Infinity, innerAt: '', outerAt: '' };
     const report: Record<string, { tray: number; helper: boolean; H: number[]; pt: number[] }[]> = {};
@@ -138,12 +149,12 @@ describe('the Islander\'s front face on the 3D beach', () => {
       }
     }
     world.dispose(); bare.dispose();
-    console.log('face lean value, worst (unrounded):', worst, 'margin to 0.02 H:', BUDGET - worst.value);
-    console.log('face edges (H): inner', edge.inner, edge.innerAt, 'outer', edge.outer, edge.outerAt, 'lowest', edge.bottom, 'highest', edge.top);
+    console.log(`tray ${design}: face lean value, worst (unrounded):`, worst, 'margin to 0.02 H:', BUDGET - worst.value);
+    console.log(`tray ${design}: face edges (H): inner`, edge.inner, edge.innerAt, 'outer', edge.outer, edge.outerAt, 'lowest', edge.bottom, 'highest', edge.top);
     console.log('measured lean of the lowest fruit (H):', leans.lean, 'at tray', leans.end);
     console.log('face boxes [minX, maxX, minY, maxY] from the tray\'s centre and line:', JSON.stringify(report, null, 1));
     console.log('each item\'s face box [minX, maxX, minY, maxY] in H, over the family views, tray ends and Helper\'s tray:\n' + Object.entries(items).map(([k, v]) => `${k}: [${v.join(', ')}]`).join('\n'));
-    console.log('fruit #3 at 0.03 H lean, closest case (unrounded):', third);
+    console.log(`tray ${design}: fruit #3 at 0.03 H lean, closest case (unrounded):`, third);
     // Fruit #3 meets the face's height (its span starts at 0.04 H) and, at its whole 0.03 H lean, still leaves the face clear.
     expect(leans.lean[2]).toBeLessThanOrEqual(THIRD_LEAN + FLOAT);
     expect(third.meets).toBe(true);
