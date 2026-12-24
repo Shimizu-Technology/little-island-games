@@ -18,7 +18,7 @@ import { bendStep, catchPiece, createBend, KEPT_PIECES, pieceOffsets } from '../
 import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../src/arcade/games/tall-order/order/tuning';
 import { COLUMN_UNKNOWN, FRUIT_COLOURS, FRUIT_DEPTH, PALMS } from '../src/arcade/games/tall-order/three/pieces';
 import { StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
-import { cameraPose, FACE_MIDDLE, ISLANDER_SIDE, MID_SKY } from '../src/arcade/games/tall-order/three/view';
+import { FACE_MIDDLE, ISLANDER_SIDE, MID_SKY } from '../src/arcade/games/tall-order/three/view';
 import type { OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { everyLook, framingOf, ORDER_VIEWS, roundAt, toScreen, towerOf, viewNamed } from './helpers/order-3d';
 import { play } from './helpers/order-driver';
