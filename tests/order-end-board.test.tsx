@@ -7,7 +7,8 @@
  */
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { ArcadeResult } from '../src/arcade/types';
 import { defaultLook } from '../src/islander/look';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import { orderLevel } from '../src/arcade/games/tall-order/order/levels';
@@ -52,7 +53,8 @@ async function run(seconds: number, gl = true) {
 const shown = (testID: string) => root!.root.findAllByProps({ testID }).length > 0;
 const texts = () => root!.root.findAll(n => String(n.type) === 'Text').map(n => n.children.join(''));
 
-type Props = { onResult: ReturnType<typeof vi.fn>; onTone: ReturnType<typeof vi.fn>; active?: boolean; seed?: number };
+type Props = { onResult: Mock<(result: ArcadeResult, helped?: boolean) => void>; onTone: Mock<(tone: string, haptic?: boolean) => void>; active?: boolean; seed?: number };
+const calls = () => ({ onResult: vi.fn<(result: ArcadeResult, helped?: boolean) => void>(), onTone: vi.fn<(tone: string, haptic?: boolean) => void>() });
 async function mount({ onResult, onTone, active = true, seed = 9 }: Props) {
   const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
   const element = <OrderBoard key={seed} level="endless" seed={seed} helper={false} active={active} width={390} height={700} onResult={onResult} onTone={onTone} stage="beach"/>;
@@ -68,7 +70,7 @@ const board = () => root!.root.findByProps({ testID: 'order-board' });
 
 describe('the end of a round on the 3D beach', () => {
   it('says how many fruit tall the tower was, shows the end view, then the picnic with a cheer, then the result', async () => {
-    const onResult = vi.fn(), onTone = vi.fn();
+    const { onResult, onTone } = calls();
     await mount({ onResult, onTone });
     await finish();
     await run(0.1);
@@ -94,7 +96,7 @@ describe('the end of a round on the 3D beach', () => {
   });
 
   it('a tap skips the celebration: the result shows at once, once', async () => {
-    const onResult = vi.fn(), onTone = vi.fn();
+    const { onResult, onTone } = calls();
     await mount({ onResult, onTone });
     await finish();
     await run(0.4);
@@ -109,7 +111,7 @@ describe('the end of a round on the 3D beach', () => {
   });
 
   it('with VoiceOver, a double-tap on the board skips the celebration too', async () => {
-    const onResult = vi.fn(), onTone = vi.fn();
+    const { onResult, onTone } = calls();
     await mount({ onResult, onTone });
     await finish();
     await run(0.2);
@@ -119,7 +121,7 @@ describe('the end of a round on the 3D beach', () => {
 
   it('if no frame draws the end view, the result still shows by the backstop', async () => {
     const { END_BACKSTOP_MS } = await import('../src/arcade/games/tall-order/play/Board');
-    const onResult = vi.fn(), onTone = vi.fn();
+    const { onResult, onTone } = calls();
     await mount({ onResult, onTone });
     await finish();
     await run(0.2, false);
@@ -132,7 +134,7 @@ describe('the end of a round on the 3D beach', () => {
   it('a pause holds the end view where it is; it carries on when the round comes back', async () => {
     const { StandWorld } = await import('../src/arcade/games/tall-order/three/StandWorld');
     const update = vi.spyOn(StandWorld.prototype, 'update');
-    const onResult = vi.fn(), onTone = vi.fn();
+    const { onResult, onTone } = calls();
     await mount({ onResult, onTone });
     await finish();
     await run(1);
@@ -154,7 +156,7 @@ describe('the end of a round on the 3D beach', () => {
     runtime.reduced = true;
     const { StandWorld } = await import('../src/arcade/games/tall-order/three/StandWorld');
     const update = vi.spyOn(StandWorld.prototype, 'update');
-    const onResult = vi.fn(), onTone = vi.fn();
+    const { onResult, onTone } = calls();
     await mount({ onResult, onTone });
     await finish();
     await run(endSeconds(0, true) + PICNIC_SECONDS + 0.1);
@@ -169,7 +171,7 @@ describe('the end of a round on the 3D beach', () => {
   it('Replay starts a fresh tray in at most 0.2 s: the new round\'s beach is built and draws a fresh tray on its first frame', async () => {
     const { StandWorld } = await import('../src/arcade/games/tall-order/three/StandWorld');
     const update = vi.spyOn(StandWorld.prototype, 'update');
-    const onResult = vi.fn(), onTone = vi.fn();
+    const { onResult, onTone } = calls();
     await mount({ onResult, onTone });
     await finish();
     await act(async () => { board().props.onResponderGrant({ nativeEvent: { changedTouches: [{ identifier: 1, locationX: 195, locationY: 400 }] } }); });
@@ -194,7 +196,7 @@ describe('the end of a round on the 3D beach', () => {
 
   it('a W1 level ends the same way, with its stars, once its round is over', async () => {
     const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
-    const onResult = vi.fn(), onTone = vi.fn();
+    const { onResult, onTone } = calls();
     await act(async () => { root = TestRenderer.create(<OrderBoard level={orderLevel('w1-1')!} seed={3} helper={false} active width={390} height={700} onResult={onResult} onTone={onTone} stage="beach"/>); });
     // The tray left in the middle: the round ends after its drop window, then its end view and the picnic's beat.
     await run(105);
