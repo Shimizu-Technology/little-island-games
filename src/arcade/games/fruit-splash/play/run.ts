@@ -16,6 +16,7 @@ import { createSplash, splashReduce, splashResult, splashStep, type SplashInput,
 import { splashLevel } from '../splash/levels';
 import { COUNT_TICKS, TICKS_PER_SECOND } from '../splash/tuning';
 import type { LevelId } from '../../../types';
+import { PUFF_SECONDS } from './frame';
 
 const TICK: SplashInput = { type: 'tick' };
 /** A quarter second of play: a size change before this is the arena's opening layout, not a turn. */
@@ -25,15 +26,28 @@ export const SETTLE_TICKS = TICKS_PER_SECOND / 4;
  * What the board's own words and controls show, published only when it changes. `bigSplashes` counts the round's big
  * splashes so far: Flip's cheer, its sound and VoiceOver's line read it (splash p1.15, p1.17).
  */
-export type SplashHud = { readonly score: number; readonly bigSplashes: number; readonly hold: SplashState['hold']; readonly count: 1 | 2 | 3 | null; readonly over: boolean };
+export type SplashHud = {
+  readonly score: number; readonly bigSplashes: number; readonly hold: SplashState['hold']; readonly count: 1 | 2 | 3 | null; readonly over: boolean;
+  /** The puffer fish sliced in the last 0.8 s, and where: the board shows −3 there. */
+  readonly puff: { readonly id: number; readonly x: number; readonly y: number } | null;
+};
+/** The latest puffer fish sliced, while its −3 shows. */
+function puffOf(s: SplashState): SplashHud['puff'] {
+  for (let i = s.events.length - 1; i >= 0; i--) {
+    const e = s.events[i];
+    if (e.kind === 'puff') return s.tick - e.tick < PUFF_SECONDS * TICKS_PER_SECOND ? { id: e.id, x: e.x, y: e.y } : null;
+  }
+  return null;
+}
 export const hudOf = (s: SplashState): SplashHud => ({
+  puff: puffOf(s),
   score: s.score,
   bigSplashes: s.bigSplashes,
   hold: s.hold,
   count: s.hold === 'count' && s.count > 0 ? (Math.ceil((s.count * 3) / COUNT_TICKS) as 1 | 2 | 3) : null,
   over: s.phase !== 'play',
 });
-const sameHud = (a: SplashHud, b: SplashHud) => a.score === b.score && a.bigSplashes === b.bigSplashes && a.hold === b.hold && a.count === b.count && a.over === b.over;
+const sameHud = (a: SplashHud, b: SplashHud) => a.puff?.id === b.puff?.id && a.score === b.score && a.bigSplashes === b.bigSplashes && a.hold === b.hold && a.count === b.count && a.over === b.over;
 
 export type SplashRunOptions = { level: LevelId | 'endless'; seed: number; helper: boolean };
 export type SplashFixed = { result: SplashResult; helped: boolean };

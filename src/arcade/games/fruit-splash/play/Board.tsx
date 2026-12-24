@@ -15,8 +15,8 @@ import { createSplashWorld } from './choose';
 import { escapeKey, type EscapeKey } from './keys';
 import { useFlip } from './useFlip';
 import { SplashSurface } from './Surface';
-import { NO_INSETS, screenToLagoon, splashView, type Insets } from './view';
-import { SURFACE_LABEL, TAP_TO_CONTINUE } from './words';
+import { lagoonToScreen, NO_INSETS, screenToLagoon, splashView, type Insets, type SplashView } from './view';
+import { PUFFER_COST_WORDS, SURFACE_LABEL, TAP_TO_CONTINUE } from './words';
 
 export type SplashBoardProps = {
   level: ArcadeLevel | 'endless';
@@ -125,11 +125,21 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
     {hud.count !== null && !hud.over ? <View pointerEvents="none" testID="splash-count" style={notice} accessibilityLiveRegion="polite" accessibilityLabel={`${hud.count}`}>
       <Text maxFontSizeMultiplier={1.2} style={styles.count}>{hud.count}</Text>
     </View> : null}
+    {hud.puff && !hud.over ? <PuffCost view={view} at={hud.puff}/> : null}
     <SplashHud view={view} score={hud.score} freePlay={level === 'endless'} active={active} over={hud.over} onPause={onPause} onFinish={finish}/>
   </View>;
 }
 
+/** A sliced puffer fish's −3, where it was cut, above the touch surface and touching nothing. */
+function PuffCost({ view, at }: { view: SplashView; at: { x: number; y: number } }) {
+  const p = lagoonToScreen(view, at.x, at.y), w = 0.3 * view.H;
+  return <View pointerEvents="none" testID="splash-puff" style={{ position: 'absolute', left: p.x - w / 2, width: w, top: p.y - 0.1 * view.H - 24, alignItems: 'center' }}>
+    <Text maxFontSizeMultiplier={1.2} style={styles.cost}>{PUFFER_COST_WORDS}</Text>
+  </View>;
+}
+
 const styles: Record<string, ViewStyle & TextStyle> = {
+  cost: { color: '#FFF8E8', fontSize: 30, fontWeight: '900', textShadowColor: 'rgba(16,47,57,.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
   notice: { color: '#173D4A', fontSize: 22, fontWeight: '900', textAlign: 'center', backgroundColor: 'rgba(255,248,232,.88)', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, overflow: 'hidden' },
   count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', textShadowColor: 'rgba(16,47,57,.85)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } },

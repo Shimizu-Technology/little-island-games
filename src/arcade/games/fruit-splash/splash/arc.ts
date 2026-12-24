@@ -16,8 +16,9 @@ import { APEX, HELPER_APEX, HELPER_PULL, HELPER_SIZE, PULL, TICKS_PER_SECOND } f
 export type SplashObject = {
   /** Unique in the round, in launch order. */
   id: number;
-  kind: 'fruit';
-  /** Which island fruit it is drawn as; the rules never read it. */
+  /** A fruit, or a sleepy puffer fish (spec-fruit-splash: "The sleepy puffer fish"), which costs 3 points when sliced. */
+  kind: 'fruit' | 'puffer';
+  /** Which island fruit it is drawn as (0 for a puffer fish); the rules never read it. */
   look: number;
   /** The round-global 0-based index of the toss it came from: from the round's first toss, never restarting. */
   toss: number;
@@ -37,7 +38,7 @@ export type SplashObject = {
 };
 
 /** A planned object, before Helper fixes how it flies. `r` is half its size without Helper. */
-export type PlannedObject<K extends string = 'fruit'> = {
+export type PlannedObject<K extends string = SplashObject['kind']> = {
   readonly id: number;
   readonly kind: K;
   readonly look: number;

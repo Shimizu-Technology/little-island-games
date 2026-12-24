@@ -19,6 +19,8 @@ import type { SplashWorld } from './world';
 
 /** Island fruit colours by look: papaya, mango, star apple, lime. */
 export const FRUIT_COLORS = ['#F28C38', '#F6C445', '#9B5FC0', '#7CC24A'] as const;
+/** The sleepy puffer fish, a plain grey-blue disc on the stand-in; its own look is splash p1.15's. */
+export const PUFFER_COLOR = '#6F8FA6';
 const INSIDE_COLORS = ['#FFB27A', '#FFE7A3', '#E9D6F2', '#D9F2B8'] as const;
 const SKY = '#BFE6F2', BAND = '#D7F0F6', WATER = '#2E8DA6', SHORE = '#E9D3A1', ISLANDER = '#C97B5A', BASKET = '#A0703E', TRAIL = '#FFFFFF';
 const POOL = 8, HALF_POOL = 16, TRAIL_POINTS = TRAIL_TICKS + 2;
@@ -103,7 +105,7 @@ export class StandInWorld implements SplashWorld {
       m.position.set(o.x, o.y, DEPTH.whole);
       m.scale.set(o.r, o.r, 1);
       m.rotation.z = o.spin;
-      m.material.color.set(FRUIT_COLORS[o.look] ?? FRUIT_COLORS[0]);
+      m.material.color.set(o.kind === 'puffer' ? PUFFER_COLOR : FRUIT_COLORS[o.look] ?? FRUIT_COLORS[0]);
     });
     this.halves.forEach((m, i) => {
       const h = f.halves[i];

@@ -74,7 +74,7 @@ export const up = (id: number): SplashInput => ({ type: 'up', id });
 export const valid = validSplash;
 
 /**
- * A script that swipes straight across every `every`-th fruit of a round near its highest point, from the tosses a
+ * A script that swipes straight across every `every`-th fruit of a round near its highest point, never a puffer fish, from the tosses a
  * round with no input makes (a fruit's arc never depends on the swipes). The finger touches down to the fruit's left,
  * crosses it in two 60 Hz samples, and lifts.
  */
@@ -87,7 +87,8 @@ export function sweepScript(start: SplashState, every = 1, from = 0, until = 90 
     for (const o of s.objects) if (!seenIds.has(o.id)) { seenIds.add(o.id); tosses.push(o); }
   }
   const cues: Cue[] = [];
-  tosses.filter((o, i) => i >= from && (i - from) % every === 0).forEach((o, i) => {
+  // Puffer fish are left alone, as a child leaves them.
+  tosses.filter(o => o.kind !== 'puffer').filter((o, i) => i >= from && (i - from) % every === 0).forEach((o, i) => {
     const apex = o.launch + Math.round((o.vy / o.pull) * TICKS_PER_SECOND);
     const at = (tick: number) => {
       const t = (tick - o.launch) / TICKS_PER_SECOND;
