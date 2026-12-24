@@ -11,8 +11,8 @@
  * the tuned 0.32 H/s with six of the eight miss patterns, and at the 0.33 limit with every fruit caught and with an
  * order that never finishes; and 0.27 and 0.30 on W1-1, W1-4 and W1-8, which between them run every pattern. `LITTLE_ISLAND_ORDER_REPORT=1` runs
  * every level and pattern at all four speeds, 0.32 and 0.33 on two seeds, and prints the extension table.
- * `LITTLE_ISLAND_SLOW_QA=1` sweeps every fall speed from 0.27 to 0.33 H/s in steps of 0.005 on four seeds, with every
- * level, pattern and switch.
+ * `LITTLE_ISLAND_SLOW_QA=1` sweeps every fall speed from 0.27 to 0.33 H/s in steps of 0.005 on four seeds; both run
+ * test 3 with every pattern and switch.
  */
 import { describe, expect, it } from 'vitest';
 import { cameraBottom, catchLine } from '../src/arcade/games/tall-order/order/camera';
@@ -162,9 +162,10 @@ describe('Helper switched mid-round (design note section 1, test 3)', () => {
     'on and off again and again': [{ frame: at(10), on: true }, { frame: at(30), on: false }, { frame: at(31), on: true }, { frame: at(70), on: false }],
   };
   it('drops the same list as with Helper off, judges in drop order, and counts as helped', () => {
-    for (const level of EDGES) for (const [name, p] of Object.entries(patterns(level.orderLength)).filter(([n]) => FULL || [CAUGHT, MID, CHAIN].includes(n))) {
+    for (const level of EDGES) for (const [name, p] of Object.entries(patterns(level.orderLength)).filter(([n]) => FULL || [CAUGHT, PAIR, CHAIN].includes(n))) {
       const off = once(level, 1, name, p);
-      for (const [when, switches] of Object.entries(switched)) {
+      // In CI: switched on mid-round, on then off, and on and off again and again; every schedule in the full sweeps.
+      for (const [when, switches] of Object.entries(switched).filter(([w]) => FULL || !w.startsWith('on at') && !w.startsWith('on near'))) {
         const where = `${level.id}: ${name}, ${when}`, on = play(level.id, 1, p.catches, { ...AIM, switches });
         expect(on.state.outcomes, where).toEqual(off.state.outcomes);
         expect(list(on), where).toEqual(list(off));
