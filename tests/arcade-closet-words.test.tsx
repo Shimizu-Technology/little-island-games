@@ -16,6 +16,9 @@
  * order p1.12 (issue #508): only Tall Order's row uses it. Its closet is "Trays", its words say carry, and none names
  * Rio. Tall Order is switched off, so it is none of the nine, and its closet is checked by itself below.
  *
+ * splash p1.16 (issue #484): Fruit Splash's row uses it too. Its closet is "Baskets", its words say carry, and none
+ * names Flip. Fruit Splash is switched off, so it is none of the nine either, and its closet is checked by itself below.
+ *
  * Fruit Bat A2.6 (issue #466): at Fruit Bat's step 2 with the ride (every mode on its new flight and riding), its row
  * is the Saddles closet, verb "ride". Fruit Bat ships step 2, so as it ships its closet is "Saddles". Since its 2D
  * game went (p1.13), program/4.0's "Dress Tavi" closet is gone too, and the glider era's "Gliders" with the glider
@@ -29,11 +32,12 @@ import { OutfitCloset } from "../src/arcade/Collection";
 import { StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
 import { carryButtons, closetCopy, closetTitle, closetWords, type ClosetWords } from "../src/arcade/presentation";
-import { arcadeGames } from "../src/arcade/registry";
+import { allArcadeGames, arcadeGames } from "../src/arcade/registry";
 import { tallOrderGame } from "../src/arcade/games/tall-order/play/game";
 import { playableArcadeIds, type ArcadeGame, type ArcadeId, type PlayableArcadeId } from "../src/arcade/types";
 import { emptyArcadeLearner, outfitIds, outfitNames, outfitStars, type GameProgress } from "../src/arcade/progress";
 import { LAUNCHER_DESIGNS } from "../src/arcade/games/palm-patrol/three/launcherLook";
+import { BASKET_DESIGNS } from "../src/arcade/games/fruit-splash/three/basketLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook } from "../src/islander/look";
 
@@ -177,10 +181,11 @@ describe("every game's closet", () => {
   });
 
   it("has a row only for games with their own words; Fruit Bat Flight's is Saddles", async () => {
-    expect(Object.keys(closetWords).sort()).toEqual(["beach-ball", "canoe-cargo", "fruit-bat-flight", "lagoon-run", "palm-patrol", "rail-parade", "tall-order"]);
-    // Tall Order's row is the Trays closet, the only one that says carry (below).
+    expect(Object.keys(closetWords).sort()).toEqual(["beach-ball", "canoe-cargo", "fruit-bat-flight", "fruit-splash", "lagoon-run", "palm-patrol", "rail-parade", "tall-order"]);
+    // Tall Order's row is the Trays closet and Fruit Splash's the Baskets closet, the only two that say carry (below).
     expect(closetWords["tall-order"]!()).toMatchObject({ title: "Trays", ...carryButtons, chooseLabel: "choose tray", picture: "pair" });
-    expect(Object.entries(closetWords).filter(([, row]) => row?.()?.verb === "carry").map(([id]) => id)).toEqual(["tall-order"]);
+    expect(closetWords["fruit-splash"]!()).toMatchObject({ title: "Baskets", ...carryButtons, chooseLabel: "choose basket", picture: "pair" });
+    expect(Object.entries(closetWords).filter(([, row]) => row?.()?.verb === "carry").map(([id]) => id)).toEqual(["tall-order", "fruit-splash"]);
     // Rail Parade's row keeps its outfit words and pictures the Islander leading Rilla.
     expect(closetWords["rail-parade"]!()).toMatchObject({ title: "Dress Rilla", picture: "pair" });
     // Palm Patrol's row speaks of launchers and pictures each with the child's Islander.
@@ -308,7 +313,10 @@ describe("today's nine closets, as they ship", () => {
 });
 
 describe("a closet that says carry", () => {
-  /** A test-only Baskets row, borrowing a game with no closet row of its own; it is removed again after each test. */
+  /**
+   * A test-only Baskets row, borrowing a game with no closet row of its own; it is removed again after each test. It
+   * tests the carry buttons without any game's own words; Fruit Splash's real Baskets row is checked by itself below.
+   */
   const borrowed = "reef-builder" as const;
   const baskets = (): ClosetWords => ({
     title: "Baskets", intro: "Baskets open with your stars. Your Islander carries the one you choose.", name: id => outfitNames[id],
@@ -355,6 +363,36 @@ describe("Tall Order's Trays closet", () => {
     expect(text).toContain("Carrying");
     expect(text).not.toMatch(/wear|outfit|Dress|Rio/i);
     expect(labels).toEqual(["Shell weave, choose tray", "Berry weave, carrying", "Lagoon weave, choose tray", `Moonlight weave, opens at ${outfitStars.starlight} stars`]);
+  });
+});
+
+describe("Fruit Splash's Baskets closet", () => {
+  const splash = allArcadeGames.find(g => g.id === "fruit-splash")! as ArcadeGame;
+  it("is called Baskets, says carry on every button and label, and never wear, outfit, Dress or Flip", async () => {
+    expect(closetTitle(splash)).toBe("Baskets");
+    expect(closetCopy(splash)).toMatchObject({ title: "Baskets", verb: "carry", choose: "Carry it", chosen: "Carrying", chooseLabel: "choose basket", chosenLabel: "carrying" });
+    // The registry's hero is Flip; no closet word names him.
+    expect(splash.hero).toMatch(/^Flip/);
+    let root: TestRenderer.ReactTestRenderer | undefined;
+    // All of World 1's 24 stars: the first two baskets open, the second chosen; the 30- and 60-star baskets stay locked.
+    const stars = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`w1-${i + 1}`, 3])) as GameProgress["stars"];
+    const progress: GameProgress = { stars, openWorlds: ["w1"], best: 0, outfit: "sunhat", unlockedOutfits: ["island", "sunhat"], coached: true };
+    await act(async () => {
+      root = TestRenderer.create(<IslanderLookContext.Provider value={defaultLook}><OutfitCloset game={splash} person={{ ...emptyArcadeLearner(), games: { "fruit-splash": progress } }} onSelect={() => {}} /></IslanderLookContext.Provider>);
+    });
+    const tree = root!.root, text = textOf(tree);
+    const labels = tree.findAll(n => typeof n.props.label === "string" && typeof n.props.onPress === "function").map(n => n.props.label as string);
+    await act(async () => root!.unmount());
+    expect(text).toContain("Baskets open with your stars. Your Islander carries the one you choose.");
+    expect(text).toContain("Carry it");
+    expect(text).toContain("Carrying");
+    expect(text).not.toMatch(/wear|outfit|Dress|Flip|dolphin/i);
+    expect(labels).toEqual([
+      `${BASKET_DESIGNS.island.name}, choose basket`, `${BASKET_DESIGNS.sunhat.name}, carrying`,
+      `${BASKET_DESIGNS.explorer.name}, opens at ${outfitStars.explorer} stars`, `${BASKET_DESIGNS.starlight.name}, opens at ${outfitStars.starlight} stars`,
+    ]);
+    expect(labels).toEqual(["Pandan weave, choose basket", "Sunrise weave, carrying", "Reef weave, opens at 30 stars", "Starry weave, opens at 60 stars"]);
+    // Planted fault: a Baskets row whose intro says "Flip carries the one you choose" fails the Flip check.
   });
 });
 
