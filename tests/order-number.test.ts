@@ -94,9 +94,10 @@ describe('Number Stand: the issue\'s numbers', () => {
       while (!s.fruit.length) s = orderStep(s, { type: 'tick' }, 1 / 240);
       const x = s.fruit[0].x, tray = x > 0 ? x - 0.125 : x + 0.125;
       s = { ...s, tray: { x: tray, finger: null, glide: false } };
-      const height = s.height;
-      while (s.fruit.length) s = orderStep(s, { type: 'tick' }, 1 / 240);
-      return s.height > height;
+      // Only the first fruit: the tray stays put until it lands, caught onto the tray or missed into the sand.
+      const first = s.fruit[0].n;
+      while (s.fruit.some(f => f.n === first)) s = orderStep(s, { type: 'tick' }, 1 / 240);
+      return s.height === 1;
     };
     expect(caughtWith(true)).toBe(true);
     expect(caughtWith(false)).toBe(false);

@@ -42,8 +42,9 @@ describe('Number Stand stays off for the family build until Phase 2 opens', () =
     expect(tallOrderGame.worlds.map(w => w.id)).toEqual(['w1']);
     expect(orderPlay.level('learn-1').id).toBe('w1-1');
     for (const level of orderLevels) expect(orderPlay.learningSkill(level)).toBeNull();
+    // The off list is as it was: this ticket switches nothing on or off.
     const { arcadeOffIds } = await import('../src/arcade/types');
-    expect(arcadeOffIds).toContain('tall-order');
+    expect(arcadeOffIds).toEqual(['fruit-splash']);
   });
 
   it('switched on, the entry lists Number Stand\'s eight levels and its learning world, with its goal, lesson and credit', async () => {
@@ -121,6 +122,8 @@ describe('Number Stand on a phone, the iPad both ways and the web', () => {
 });
 
 let root: TestRenderer.ReactTestRenderer | undefined;
+/** The drawn views with this testID (not the components that pass it on). */
+const drawn = (id: string) => root!.root.findAll(n => typeof n.type === 'string' && n.props.testID === id);
 let frames = new Map<number, FrameRequestCallback>(), nextFrame = 0, now = 1000;
 beforeEach(() => {
   frames = new Map();
@@ -143,14 +146,13 @@ describe('the board draws Number Stand', () => {
     const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
     await act(async () => { root = TestRenderer.create(<OrderBoard level={numberLevels[5]} seed={3} helper={false} active width={v.w} height={v.h} overlayInsets={{ top: v.top, bottom: v.bottom }} onResult={() => {}} stage="stand-in"/>); });
     await run(3);
-    const r = root!.root;
-    expect(r.findAllByProps({ testID: 'order-number-target-mark' })).toHaveLength(1);
-    expect(r.findAllByProps({ testID: 'order-number-total-mark' })).toHaveLength(1);
-    const marks = r.findAllByProps({ testID: 'order-number-fruit' });
+    expect(drawn('order-number-target-mark')).toHaveLength(1);
+    expect(drawn('order-number-total-mark')).toHaveLength(1);
+    const marks = drawn('order-number-fruit');
     expect(marks.length).toBeGreaterThan(0);
     const f = orderFraming(v.w, v.h, { top: v.top, bottom: v.bottom }, 1, false, undefined, 2);
     for (const m of marks) {
-      const mark = m.findByProps({ testID: 'order-number-mark' });
+      const mark = m.find(n => typeof n.type === 'string' && n.props.testID === 'order-number-mark');
       expect(mark.props.style.width).toBeLessThanOrEqual(f.fruit);
     }
   });
@@ -159,7 +161,7 @@ describe('the board draws Number Stand', () => {
     const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
     await act(async () => { root = TestRenderer.create(<OrderBoard level={numberLevels[0]} seed={3} helper={false} active width={390} height={844} onResult={() => {}} stage="stand-in"/>); });
     await run(3);
-    expect(root!.root.findAllByProps({ testID: 'order-number-fruit' })).toHaveLength(0);
-    expect(root!.root.findAllByProps({ testID: 'order-number-target-mark' })).toHaveLength(1);
+    expect(drawn('order-number-fruit')).toHaveLength(0);
+    expect(drawn('order-number-target-mark')).toHaveLength(1);
   });
 });
