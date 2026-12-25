@@ -19,6 +19,7 @@ vi.mock('react-native-gesture-handler', () => {
   return { Gesture: { Manual: () => chain }, GestureDetector: ({ children }: { children: unknown }) => children };
 });
 
+const { SURFACE_HINT } = await import('../src/arcade/games/crab-crossing/play/touchSurface');
 const crab = { phone: (await import('../src/arcade/games/crab-crossing/play/Surface.native')).CrossingSurface, fallback: (await import('../src/arcade/games/crab-crossing/play/Surface')).CrossingSurface };
 const rail = { phone: (await import('../src/arcade/games/rail-parade/play/Surface.native')).ParadeSurface, fallback: (await import('../src/arcade/games/rail-parade/play/Surface')).ParadeSurface };
 const bat = { phone: (await import('../src/arcade/games/fruit-bat-flight/play/Surface.native')).FlightSurface, fallback: (await import('../src/arcade/games/fruit-bat-flight/play/Surface')).FlightSurface };
@@ -35,17 +36,22 @@ function render(element: React.ReactElement, testID: string) {
   act(() => { tree = create(element); });
   return tree!.root.find(n => n.props.testID === testID && typeof n.type === 'string');
 }
-/** Sends a VoiceOver double tap the way React Native's iOS view answers it: to the tap handler, or else as a touch in the middle. */
-function iosDoubleTap(view: ReactTestInstance) {
+/**
+ * Sends a VoiceOver double tap the way React Native's iOS view answers it: to the tap handler, or else as a touch in the
+ * middle, which a disabled gesture ignores. Returns which path iOS took, so a test can require the tap handler.
+ */
+function iosDoubleTap(view: ReactTestInstance): 'reader tap' | 'middle touch' {
+  let path: 'reader tap' | 'middle touch' = 'middle touch';
   act(() => {
-    if (view.props.onAccessibilityTap) view.props.onAccessibilityTap();
-    else {
+    if (view.props.onAccessibilityTap) { path = 'reader tap'; view.props.onAccessibilityTap(); }
+    else if (gesture.on.enabled !== false) {
       const at = [{ id: 1, absoluteX: 195, absoluteY: 422 }], manager = { begin() {}, activate() {}, end() {}, fail() {} };
       type Handler = (e: { changedTouches: typeof at; allTouches: typeof at }, m: typeof manager) => void;
       (gesture.on.onTouchesDown as Handler)({ changedTouches: at, allTouches: at }, manager);
       (gesture.on.onTouchesUp as Handler | undefined)?.({ changedTouches: at, allTouches: at }, manager);
     }
   });
+  return path;
 }
 const androidActivate = (view: ReactTestInstance) => act(() => view.props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } }));
 const touches = () => ({ down: vi.fn(), move: vi.fn(), up: vi.fn(), cancel: vi.fn() });
@@ -61,7 +67,7 @@ describe('Crab Crossing', () => {
     };
     it(`${where}: an iOS double tap hops forward once, the way "activate" does, with no touch`, () => {
       const { view, to } = mount();
-      iosDoubleTap(view);
+      expect(iosDoubleTap(view)).toBe('reader tap');
       expect(to.hop.mock.calls).toEqual([['up']]);
       expect(to.check).not.toHaveBeenCalled();
       expectNoTouch(to);
@@ -70,7 +76,7 @@ describe('Crab Crossing', () => {
     });
     it(`${where}: Android's "activate" hops forward once and keeps the other actions`, () => {
       const { view, to } = mount();
-      expect(view.props).toMatchObject({ accessible: true, accessibilityRole: 'button', accessibilityLabel: 'Crossing.' });
+      expect(view.props).toMatchObject({ accessible: true, accessibilityRole: 'button', accessibilityLabel: 'Crossing.', accessibilityHint: SURFACE_HINT });
       expect(view.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(['activate', 'left', 'right', 'back', 'check']);
       androidActivate(view);
       expect(to.hop).toHaveBeenCalledTimes(1);
@@ -88,7 +94,7 @@ describe('Rail Parade', () => {
     };
     it(`${where}: an iOS double tap goes once, the way "activate" does, with no touch and no turn`, () => {
       const { view, to } = mount();
-      iosDoubleTap(view);
+      expect(iosDoubleTap(view)).toBe('reader tap');
       expect(to.go).toHaveBeenCalledTimes(1);
       expect(to.turn).not.toHaveBeenCalled();
       expectNoTouch(to);
@@ -115,7 +121,7 @@ describe('Fruit Bat Flight', () => {
     };
     it(`${where}: an iOS double tap lifts once, the way "activate" does`, () => {
       const { view, tap } = mount(true);
-      iosDoubleTap(view);
+      expect(iosDoubleTap(view)).toBe('reader tap');
       expect(tap).toHaveBeenCalledTimes(1);
       androidActivate(view);
       expect(tap).toHaveBeenCalledTimes(2);
@@ -129,7 +135,7 @@ describe('Fruit Bat Flight', () => {
     });
     it(`${where}: neither lifts while the flight is not playing`, () => {
       const { view, tap } = mount(false);
-      iosDoubleTap(view);
+      expect(iosDoubleTap(view)).toBe('reader tap');
       androidActivate(view);
       expect(tap).not.toHaveBeenCalled();
     });
