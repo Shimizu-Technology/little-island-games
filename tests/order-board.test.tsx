@@ -378,7 +378,7 @@ describe('the stand-in board', () => {
   it('Free Play draws a two-kind card and a bounce\'s "−2" over the tower top, for a short beat only', async () => {
     // Free Play on the real engine, every fruit caught, to the first bounce that cost points once the cards have two kinds.
     let s: OrderState = orderStep(freshOrder('endless', 3, false), { type: 'down', id: 1, x: 0 }, 0);
-    while (!(s.free!.bounce?.at === s.tick && s.free!.bounce.cost > 0 && s.card.more.length)) {
+    while (!(s.bounce?.at === s.tick && s.bounce.cost > 0 && s.card.more.length)) {
       const f = [...s.fruit].sort((a, b) => bottomAt(a.from, a.at, s.tick, a.fall) - bottomAt(b.from, b.at, s.tick, b.fall))[0];
       if (f) s = orderStep(s, { type: 'move', id: 1, x: f.x }, 0);
       s = orderStep(s, { type: 'tick' }, 1 / 240);

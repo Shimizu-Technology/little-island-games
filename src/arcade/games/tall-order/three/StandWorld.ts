@@ -457,7 +457,7 @@ export class StandWorld {
     // The tower's kept fruit, each at its bent place; the top one bounces as it settles (drawing only; none under Reduce Motion).
     const trayX = s.tray.x + walk;
     const bent = pieceOffsets(s.bend, s.tick, s.tray.x), kept = bent.length, straight = s.height - kept, base = s.height - s.tower.length;
-    const bounce = rm ? 0 : settleBounce(s.bend, s.tick), bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick);
+    const bounce = rm ? 0 : settleBounce(s.bend, s.tick), bounced = s.bounce, wobble = towerWobble(s.height, bounced, s.tick);
     for (let k = 0; k < kept; k++) {
       const i = straight + k, kind = s.tower[i - base], top = i === s.height - 1;
       const y = (i + 1) * STEP_HEIGHT - r + (top ? bounce : 0);

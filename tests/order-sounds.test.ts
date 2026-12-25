@@ -35,7 +35,7 @@ function round(level: 'w1-1' | 'endless', seed: number, cuts: readonly number[],
       if (s.tick === before.tick + 1) {
         if (s.height > before.height) caught.push(s.tick);
         if (s.missed > before.missed) missed.push(s.tick);
-        if ((s.free?.bounced ?? 0) > (before.free?.bounced ?? 0)) bounced.push(s.tick);
+        if (s.bounced > before.bounced) bounced.push(s.tick);
         if (s.orders > before.orders) ribbons.push(s.tick);
       }
       if (s.phase !== 'play') break;

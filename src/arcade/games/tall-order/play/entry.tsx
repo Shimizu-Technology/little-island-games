@@ -6,7 +6,7 @@
 import React, { Suspense } from 'react';
 import type { ArcadePlay } from '../../../plays';
 import type { LevelId } from '../../../types';
-import { orderLevel, orderLevels, servedSeed } from '../order/levels';
+import { orderLevel, playOrderLevels, servedSeed } from '../order/levels';
 import { orderRoundHeaderMode } from './framing';
 import { LazyOrderLesson } from './lessonEntry';
 import { resetOrderTally } from './meter';
@@ -38,8 +38,9 @@ export const ORDER_HELPER = 'Helper makes the fruit fall slower and the tray wid
 export const orderOwnWeather = (level: { world: string } | 'endless') => ORDER_3D.has(level === 'endless' ? level : level.world);
 
 export const orderPlay: ArcadePlay = {
-  levels: orderLevels,
-  level: (id: LevelId) => orderLevel(id) ?? orderLevels[0],
+  // World 1's levels; World 2's join only once Phase 2 opens on the map (order/world2.ts, ORDER_PHASE_2).
+  levels: playOrderLevels,
+  level: (id: LevelId) => orderLevel(id) ?? playOrderLevels[0],
   // The playing intro's words are written (ORDER_INTRO); its two voices are recorded at turn-on.
   speech: () => ORDER_INTRO_KEY,
   clearedTitle: 'Picnic time!',
@@ -64,7 +65,7 @@ export const orderPlay: ArcadePlay = {
   // Home's sky and weather are drawn in 3D by the board's beach, through this entry, never by the game's name.
   ownWeather: orderOwnWeather,
   Board: p => {
-    const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? orderLevels[0];
+    const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? playOrderLevels[0];
     // A level plays only a seed the planning bot proved (order/proved.ts); Free Play gets its own proofs later.
     const seed = level === 'endless' ? p.seed : servedSeed(level, p.seed);
     return <Suspense fallback={null}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} onTone={p.onTone} atmosphere={p.atmosphere} outfit={p.outfit}/></Suspense>;

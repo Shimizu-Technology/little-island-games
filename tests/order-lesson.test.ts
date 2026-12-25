@@ -36,7 +36,7 @@ function moments(script: OrderLessonScript): Moment[] {
     const s = round.state;
     out.push({
       tick: s.tick, shown: shown(s.tick), drags: round.drags, caught: s.height > before.height, ribbon: s.ribbons.length > before.ribbons.length,
-      bounce: (s.free?.bounced ?? 0) > (before.free?.bounced ?? 0), state: s,
+      bounce: s.bounced > before.bounced, state: s,
     });
   }
   return out;
@@ -91,10 +91,10 @@ describe('what each lesson leaves in or out', () => {
   it('Free Play\'s lesson shows a fruit the card doesn\'t want bouncing off, and its still shows the bounce', () => {
     const run = moments(FREE_PLAY_LESSON), bounce = run.find(m => m.bounce)!;
     expect(bounce.shown).toBe(true);
-    expect(bounce.state.free!.bounce!.kind).toBeDefined();
+    expect(bounce.state.bounce!.kind).toBeDefined();
     const still = run.find(m => m.tick === FREE_PLAY_LESSON.still)!;
-    expect(still.state.free!.bounce).not.toBeNull();
-    expect(still.tick - still.state.free!.bounce!.at).toBeLessThan(0.8 * TICKS_PER_SECOND);
+    expect(still.state.bounce).not.toBeNull();
+    expect(still.tick - still.state.bounce!.at).toBeLessThan(0.8 * TICKS_PER_SECOND);
   });
 
   it('World 1\'s lesson leaves the bounce out: no fruit it drops is unneeded, and none bounces', () => {

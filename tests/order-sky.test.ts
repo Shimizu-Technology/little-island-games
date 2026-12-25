@@ -343,7 +343,7 @@ describe('the catch feel in 3D', () => {
     const world = new StandWorld(defaultLook), f = framingOf(viewNamed('iPhone 15 upright'), true);
     const base = roundAt(0, towerOf(6)), plan = createFree(3).free;
     const bounce = { at: base.tick - 30, x: 0.04, kind: 'lime' as const, on: 6, cost: 2 };
-    const s: OrderState = { ...base, level: 'endless', free: { ...plan, bounced: 1, bounce } };
+    const s: OrderState = { ...base, level: 'endless', free: plan, bounced: 1, bounce };
     world.update({ state: s, framing: f, reducedMotion: false, dt: 1 / 60 });
     const hop = bounceHop(bounce, s.tick)!, limes = instances(world.fruit.lime.lit);
     expect(limes.some(p => Math.abs(p.x - hop.x) < 1e-6 && Math.abs(p.y - hop.y) < 1e-6)).toBe(true);
@@ -351,10 +351,10 @@ describe('the catch feel in 3D', () => {
     expect(world.fruit.lime.ink.material).toBe(world.fruitInk);
     expect(world.fruitLit.clippingPlanes).toEqual([world.window]);
     // The top fruit is drawn off its bent place by the wobble, the rest exactly where the engine has them.
-    world.update({ state: { ...s, free: { ...s.free!, bounce: { ...bounce, at: s.tick - 10 } } }, framing: f, reducedMotion: false, dt: 1 / 60 });
+    world.update({ state: { ...s, bounce: { ...bounce, at: s.tick - 10 } }, framing: f, reducedMotion: false, dt: 1 / 60 });
     const topY = 6 * 0.05 - R, top = FRUIT_KINDS.flatMap(k => instances(world.fruit[k].lit)).find(p => Math.abs(p.y - topY) < 1e-6)!;
     expect(Math.abs(top.x)).toBeGreaterThan(0.001);
-    world.update({ state: { ...s, free: { ...s.free!, bounce: { ...bounce, at: s.tick - 2000 } } }, framing: f, reducedMotion: false, dt: 1 / 60 });
+    world.update({ state: { ...s, bounce: { ...bounce, at: s.tick - 2000 } }, framing: f, reducedMotion: false, dt: 1 / 60 });
     expect(FRUIT_KINDS.flatMap(k => instances(world.fruit[k].lit)).length).toBe(6);
     world.dispose();
     // Planted fault: leaving the clip window off the fruit's materials fails the clipping check.
