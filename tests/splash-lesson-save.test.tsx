@@ -5,7 +5,8 @@
  * inside a store whose every action is counted. Through whole showings of both lessons, with the lagoon drawing each
  * frame, the lesson asks the store only for the saved Islander look, calls no store action, and the save it was given
  * (stars, best and the chosen basket included) is the same, value for value, afterwards. Nothing of the round's Little
- * Island Dev frame meter is made or counted into.
+ * Island Dev frame meter is made or counted into. Under Reduce Motion the real lagoon's GL surface is told to stop after
+ * its still, and the shared loop asks for no frame.
  */
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
@@ -17,7 +18,7 @@ import { FREE_PLAY_LESSON, lessonLength, WORLD_1_LESSON } from '../src/arcade/ga
 import { splashLevels } from '../src/arcade/games/fruit-splash/splash/levels';
 
 type GLFrame = (renderer: unknown, w: number, h: number, dt: number) => void;
-const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, save: null as unknown, reads: 0, actions: [] as string[], meter: 0, renders: 0 }));
+const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, save: null as unknown, reads: 0, actions: [] as string[], meter: 0, renders: 0, reduced: false }));
 vi.mock('react-native', () => ({
   View: 'View', Text: 'Text', useWindowDimensions: () => ({ width: 852, height: 393, fontScale: 1 }),
   AppState: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios },
@@ -26,7 +27,7 @@ vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circl
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 21, left: 59, right: 59 }) }));
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
-vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
+vi.mock('../src/components/motion', () => ({ useReducedMotion: () => runtime.reduced }));
 // Little Island Dev's frame meter is on: any clock made, frame counted or tally read is recorded.
 vi.mock('../src/arcade/games/fruit-splash/play/meter', () => ({
   showFrameMeter: () => { runtime.meter++; return true; },
@@ -62,7 +63,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
   vi.stubGlobal('cancelAnimationFrame', () => {});
   frames.length = 0; now = 0;
-  Object.assign(runtime, { gl: null, save: savedWithFruitSplash(), reads: 0, actions: [], meter: 0, renders: 0 });
+  Object.assign(runtime, { gl: null, save: savedWithFruitSplash(), reads: 0, actions: [], meter: 0, renders: 0, reduced: false });
 });
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
@@ -96,4 +97,16 @@ it('planted fault: a lesson that metered its frames as the board does would be c
   const meter = await import('../src/arcade/games/fruit-splash/play/meter');
   new meter.FrameClock().frame(0, true, meter.splashTally());
   expect(runtime.meter).toBe(3);
+});
+
+it('under Reduce Motion the real lagoon\'s GL surface draws its still and stops, and the shared loop asks for no frame', async () => {
+  runtime.reduced = true;
+  await act(async () => { root = TestRenderer.create(<SplashShowMe level={splashLevels[0]} outfit="sunhat"/>); });
+  expect(runtime.gl!.active).toBe(false);
+  expect(frames).toHaveLength(0);
+  // Planted fault's mirror: the same lesson moving keeps its surface drawing.
+  await act(async () => root!.unmount());
+  runtime.reduced = false;
+  await act(async () => { root = TestRenderer.create(<SplashShowMe level={splashLevels[0]} outfit="sunhat"/>); });
+  expect(runtime.gl!.active).toBe(true);
 });
