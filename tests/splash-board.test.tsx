@@ -34,7 +34,7 @@ const runtime = vi.hoisted(() => ({
   // Every getOrientationAsync call, and the answers a test holds back (null answers at once with `orientation`).
   asks: 0, held: null as null | ((now: number) => void)[],
 }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
+vi.mock('react-native', () => ({ View: 'View', AccessibilityInfo: {}, Platform: { get OS() { return runtime.os; } }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
 vi.mock('expo-screen-orientation', () => ({
   getOrientationAsync: () => { runtime.asks++; return runtime.held ? new Promise<number>(r => { runtime.held!.push(r); }) : Promise.resolve(runtime.orientation); },
   addOrientationChangeListener: (l: (e: { orientationInfo: { orientation: number } }) => void) => { runtime.listeners.add(l); return { remove: () => { runtime.listeners.delete(l); } }; },

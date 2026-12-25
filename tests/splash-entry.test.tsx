@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import type { ArcadeBoardProps } from '../src/arcade/plays';
 
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' } }));
+vi.mock('react-native', () => ({ View: 'View', AccessibilityInfo: {}, Platform: { OS: 'ios' } }));
 vi.mock('expo-screen-orientation', () => ({ lockAsync: () => Promise.resolve(), OrientationLock: {} }));
 
 const { splashOwnWeather, splashPlay } = await import('../src/arcade/games/fruit-splash/play/entry');

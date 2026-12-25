@@ -6,19 +6,21 @@
  *   splashes, and the count's movement while its number still changes. (Rain, snow and leaves, and still fireflies:
  *   tests/splash-lagoon-sky.test.ts; Flip still between tosses: tests/splash-flip.test.ts.)
  * - **Vibration:** the kind is a light tap (`'tap'`) on a slice and on a big splash, one a frame, and none for a miss or a
- *   puffer fish (`splashFeel`). The cues a slice and a big splash send to the arcade's cue player carry no vibration of
- *   their own (`haptic` false), checked here through the real board. The vibration itself, through the real cue player
+ *   puffer fish (`splashFeel`). The sounds the board sends to the arcade's cue player (play/sounds.ts, splash p1.17)
+ *   carry no vibration of their own (`haptic` false), checked here through the real board. The vibration itself, through the real cue player
  *   and feel helper, is checked in tests/splash-cues-audio.test.tsx.
  *
  * Planted faults (each fails a test here): Reduce Motion keeping the juice or the splashes (`!reduced &&` dropped in frame.ts); a cue or a
- * tap on a puffer fish (`after.puffed > before.puffed` as a slice); a cue or a tap on a miss; the wrong kind (`'select'`);
- * the count popping under Reduce Motion; the board's cue sent with its own vibration (`haptic` true); the board stepping the engine differently under Reduce Motion (dt × 0.999 when reduced).
+ * tap on a puffer fish (`after.puffed > before.puffed` as a slice); a slice's cue or a tap on a miss; the wrong kind (`'select'`);
+ * the count popping under Reduce Motion; the board's cue sent with its own vibration (`haptic` true); the board stepping the engine differently under Reduce Motion (dt × 0.999 when reduced); the board playing a frame's sounds before
+ * stepping it (a slice heard a frame late, splash p1.17).
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
-import { BIG_SPLASH_CUE, countScale, COUNT_POP, SLICE_CUE, splashCues, splashFeel } from '../src/arcade/games/fruit-splash/play/cues';
+import { countScale, COUNT_POP, splashFeel } from '../src/arcade/games/fruit-splash/play/cues';
+import { BIG_SPLASH_TONE, CHEER_TONE, PUFF_TONE, SLICE_TONE, splashTones as splashCues, TOSS_TONE } from '../src/arcade/games/fruit-splash/play/sounds';
 import { JUICE_SECONDS, splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { hudOf } from '../src/arcade/games/fruit-splash/play/run';
 import { lagoonToScreen, splashView } from '../src/arcade/games/fruit-splash/play/view';
@@ -29,7 +31,7 @@ import { COUNT_TICKS, PUFFER_SIZE, TICKS_PER_SECOND } from '../src/arcade/games/
 import { down, fixed, move, round, runTo, sweepScript, play, tossesOf, up, withFruit } from './fixtures/splash';
 
 const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame }, reduced: false, states: [] as string[] }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
+vi.mock('react-native', () => ({ View: 'View', AccessibilityInfo: {}, Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
 vi.mock('expo-screen-orientation', () => ({ getOrientationAsync: () => Promise.resolve(3), addOrientationChangeListener: () => ({ remove() {} }) }));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: () => {} }));
@@ -116,56 +118,66 @@ describe('vibration', () => {
     const s0 = base();
     // One fruit sliced.
     const one = swipe(withFruit(s0, [{ x: 0, y: 0.5 }]), 1, 0.5);
-    expect([splashCues(s0, one), splashFeel(s0, one)]).toEqual([[SLICE_CUE], 'tap']);
+    expect([splashCues(s0, one), splashFeel(s0, one)]).toEqual([[SLICE_TONE], 'tap']);
     // Two in one swipe: the slices on the way, then the big splash as the finger lifts, each one tap.
     let two = withFruit(s0, [{ x: -0.12, y: 0.5 }, { x: 0.12, y: 0.5 }]);
     two = splashReduce(two, down(2, -0.45, 0.5));
     const cut = splashReduce(two, move(2, 0.45, 0.5));
-    expect([splashCues(two, cut), splashFeel(two, cut)]).toEqual([[SLICE_CUE], 'tap']);
+    expect([splashCues(two, cut), splashFeel(two, cut)]).toEqual([[SLICE_TONE], 'tap']);
     const lifted = splashReduce(cut, up(2));
-    expect([splashCues(cut, lifted), splashFeel(cut, lifted)]).toEqual([[BIG_SPLASH_CUE], 'tap']);
+    expect([splashCues(cut, lifted), splashFeel(cut, lifted)]).toEqual([[BIG_SPLASH_TONE, CHEER_TONE], 'tap']);
     // Both on one frame: one tap.
-    expect([splashCues(two, lifted), splashFeel(two, lifted)]).toEqual([[BIG_SPLASH_CUE, SLICE_CUE], 'tap']);
-    // A puffer fish sliced: nothing.
+    expect([splashCues(two, lifted), splashFeel(two, lifted)]).toEqual([[SLICE_TONE, BIG_SPLASH_TONE, CHEER_TONE], 'tap']);
+    // A puffer fish sliced: its puff, and no tap.
     const puffed = swipe(withPuffer(s0, 0, 0.5), 3, 0.5);
     expect(puffed.puffed).toBeGreaterThan(s0.puffed);
-    expect([splashCues(s0, puffed), splashFeel(s0, puffed)]).toEqual([[], null]);
-    // A miss: nothing.
+    expect([splashCues(s0, puffed), splashFeel(s0, puffed)]).toEqual([[PUFF_TONE], null]);
+    // A miss: nothing of its own (only the toss splash, if a toss left meanwhile).
     const missed = runTo(withFruit(s0, [{ x: 0.2, y: 0.3 }]), s0.tick + 3 * TICKS_PER_SECOND, fixed(1 / 60));
     expect(missed.missed).toBeGreaterThan(s0.missed);
-    expect([splashCues(s0, missed), splashFeel(s0, missed)]).toEqual([[], null]);
+    expect([splashCues(s0, missed), splashFeel(s0, missed)]).toEqual([missed.tossed > s0.tossed ? [TOSS_TONE] : [], null]);
   });
 
   /** Plays a slice of the first fruit, a puffer-free stretch of play and the round's end on the real board, recording its cues. */
   function playBoard(reduced: boolean, active = true) {
     runtime.reduced = reduced;
     runtime.states = [];
-    const cues: [string, boolean | undefined][] = [], pops: number[] = [];
-    const props = { level: splashLevel('w1-1'), seed: 5, helper: false, active, onResult: () => {}, onEnd: () => {}, width: W, height: H, atmosphere: { timeOfDay: 'night' as const, weather: 'rain' as const }, onTone: (k: string, h?: boolean) => { cues.push([k, h]); } };
+    const cues: [string, boolean | undefined][] = [], pops: number[] = [], cueFrames: number[] = [];
+    let frames = 0, woken = -1;
+    const props = { level: splashLevel('w1-1'), seed: 5, helper: false, active, onResult: () => {}, onEnd: () => {}, width: W, height: H, atmosphere: { timeOfDay: 'night' as const, weather: 'rain' as const }, onTone: (k: string, h?: boolean) => { cues.push([k, h]); cueFrames.push(frames); } };
     act(() => { root = create(<SplashBoard {...props}/>); });
-    const frame = (dt: number) => act(() => { runtime.gl!.onFrame(renderer, 1, 1, dt); });
+    const frame = (dt: number) => act(() => { frames++; runtime.gl!.onFrame(renderer, 1, 1, dt); });
     const handlers = () => root!.root.findAll(n => typeof n.type !== 'string' && typeof n.props.down === 'function')[0].props;
     const first = tossesOf(round(5))[0], apex = first.launch + Math.round((first.vy / first.pull) * TICKS_PER_SECOND);
     for (let k = 0; k < apex; k++) frame(1 / TICKS_PER_SECOND);
     const view = splashView(W, H), at = objectAt(first, apex), a = lagoonToScreen(view, at.x - 0.3, at.y), b = lagoonToScreen(view, at.x + 0.3, at.y);
     act(() => { handlers().down(1, a.x, a.y); handlers().move(1, b.x, b.y); handlers().up(1); });
+    const touched = frames;
     for (let k = 0; k < 600; k++) {
       frame(1 / 60);
       const count = root!.root.findAll(n => n.props.testID === 'splash-count' && typeof n.type === 'string')[0];
       if (count) pops.push((count.children[0] as unknown as { props: { style: { transform: { scale: number }[] }[] } }).props.style[1].transform[0].scale);
-      if (k === 100) { act(() => { root!.update(<SplashBoard {...props} active={false}/>); }); act(() => { root!.update(<SplashBoard {...props} active/>); }); frame(1 / 60); act(() => { runtime.gl!.onFrame(renderer, 1, 1, 0); }); }
+      if (k === 100) { act(() => { root!.update(<SplashBoard {...props} active={false}/>); }); act(() => { root!.update(<SplashBoard {...props} active/>); }); woken = frames; frame(1 / 60); act(() => { runtime.gl!.onFrame(renderer, 1, 1, 0); }); }
       if (k === 102) act(() => { handlers().tap(); });
     }
     const states = runtime.states;
     act(() => root?.unmount());
     root = undefined;
-    return { cues, pops, states };
+    return { cues, pops, states, cueFrames, woken, touched };
   }
 
   it('the real board sends one cue for the slice, with no vibration of its own; inactive, it sends none', () => {
     const shown = playBoard(false);
-    expect(shown.cues).toEqual([[SLICE_CUE, false]]);
-    expect(playBoard(false, false).cues).toEqual([]);
+    // The slice's sound, and a toss splash for each toss that left, every one with no vibration of its own.
+    expect(shown.cues.filter(([k]) => k !== TOSS_TONE)).toEqual([[SLICE_TONE, false]]);
+    expect(shown.cues.filter(([k]) => k === TOSS_TONE).length).toBe((JSON.parse(shown.states[shown.states.length - 1]) as SplashState).tossed);
+    expect(shown.cues.every(([, h]) => h === false)).toBe(true);
+    // The slice sounds in the very frame that applies its touches, the next one drawn after them.
+    expect(shown.cueFrames[shown.cues.findIndex(([k]) => k === SLICE_TONE)]).toBe(shown.touched + 1);
+    // A board that is not in front sends nothing, until the test brings it to the front at its 100th frame.
+    const inactive = playBoard(false, false);
+    expect(inactive.cueFrames.filter(f => f <= inactive.woken)).toEqual([]);
+    expect(inactive.cues.some(([k]) => k === SLICE_TONE)).toBe(false);
   });
 
   it('under Reduce Motion the board plays the same round, frame for frame, and its count holds still', () => {
