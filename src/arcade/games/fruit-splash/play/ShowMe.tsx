@@ -16,12 +16,9 @@
  *
  * It reads no save but the child's look, and writes none: no result, no stars, no basket choice. It makes no sounds.
  */
-import React, { useEffect, useMemo, useState, type MutableRefObject } from 'react';
+import React, { useMemo, useState, type MutableRefObject } from 'react';
 import { useWindowDimensions, View } from 'react-native';
-import type { WebGLRenderer } from 'three';
 import { useReducedMotion } from '../../../../components/motion';
-import { useActiveIslanderLook } from '../../../../islander/active';
-import { GLStage } from '../../../kit3d/GLStage';
 import { useArcadeLoop } from '../../../loop';
 import { lessonThumbScale, WIDE_LESSON } from '../../../lessonBox';
 import type { OutfitId } from '../../../progress';
@@ -29,12 +26,9 @@ import type { ArcadeLevel } from '../../../types';
 import { useLessonBox } from '../../../useLessonBox';
 import type { SplashState } from '../splash/engine';
 import { TICKS_PER_SECOND } from '../splash/tuning';
-import { createSplashWorld } from './choose';
-import { splashFrame } from './frame';
 import { lessonAt, lessonFor, lessonLength, SplashLessonRound, type SplashLessonScript } from './lesson';
+import { LessonLagoon } from './LessonLagoon';
 import { lessonThumb, splashLessonView } from './lessonLayout';
-import { TrailMemory } from './trail';
-import type { SplashView } from './view';
 
 /** The finished lesson rests on its last moment for this many seconds before it starts again. */
 export const LESSON_REST = 1.2;
@@ -94,23 +88,4 @@ function LessonShowing({ script, outfit, active, reduced }: { script: SplashLess
       {active && thumb ? <View testID="splash-lesson-thumb" pointerEvents="none" style={{ position: 'absolute', left: thumb.x0, top: thumb.y0, width: thumb.x1 - thumb.x0, height: thumb.y1 - thumb.y0, borderRadius: (thumb.x1 - thumb.x0) / 2, backgroundColor: '#FFFFFFB3', borderWidth: Math.max(1.5, 2.5 * lessonThumbScale(box.height)), borderColor: '#173D4A' }}/> : null}
     </View>
   );
-}
-
-/**
- * The lagoon for one showing: the child's Islander in their saved look with the chosen basket, built once and freed when
- * the lesson goes. It draws each frame from the round's own state, through the round's own frame, and never meters.
- */
-export function LessonLagoon({ state, view, outfit, reduced }: { state: MutableRefObject<SplashState>; view: SplashView; outfit: OutfitId; reduced: boolean }) {
-  const look = useActiveIslanderLook();
-  const [world] = useState(() => createSplashWorld(look, 'lagoon', outfit));
-  useEffect(() => () => world.dispose(), [world]);
-  const [lifted] = useState(() => new TrailMemory());
-  // The stage keeps the latest of these, so each frame draws with this render's view and settings. Flip's clock is the
-  // round's own time.
-  const frame = (renderer: WebGLRenderer) => {
-    const s = state.current;
-    world.update(splashFrame(s, view, s.tick / TICKS_PER_SECOND, reduced, lifted.see(s)));
-    world.render(renderer);
-  };
-  return <GLStage onFrame={frame} active={!reduced} testID="splash-lesson-gl"/>;
 }
