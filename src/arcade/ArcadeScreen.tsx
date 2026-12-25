@@ -425,7 +425,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // the summary takes the left column and the round's own buttons start at the top of the right one, with any
   // rewards under them: Next level, Play again and Map are on screen without scrolling. Their text stops growing at
   // 2x there, as the start dock's does. Reading order stays the same as upright: summary, buttons, rewards.
-  const sideways = width > height && height <= 500, actionText = sideways ? headerTextMax : undefined;
+  // Every phone held sideways is at least 568 pt wide; a narrower short window (a small web or Stage Manager window)
+  // keeps one column, so each column is never too narrow for the buttons' words.
+  const sideways = width > height && height <= 500 && width >= 560, actionText = sideways ? headerTextMax : undefined;
   const resultColumn = (testID: string, children: React.ReactNode) => sideways
     ? <View testID={testID} style={{ flex: 1, minWidth: 0, gap: 14, alignItems: "center" }}>{children}</View>
     : children;

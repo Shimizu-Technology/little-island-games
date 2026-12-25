@@ -10,7 +10,8 @@ const pages = new WeakSet<Document>();
  *
  * As soon as a screen holding the focus is hidden from view, before the browser next checks, the focus moves to the
  * screen shown beside it: its first heading (made focusable for this, out of the Tab order), or else its first
- * control. With neither, the focus just leaves the hidden screen. A screen that took the focus itself as it opened
+ * control that is drawn and enabled (one the browser refuses to focus is skipped for the next). With neither, the
+ * focus just leaves the hidden screen. A screen that took the focus itself as it opened
  * keeps it. A part of a screen marked `aria-hidden` while it is still drawn is not a screen leaving, and is left alone.
  *
  * One watcher covers every screen. It does nothing on iOS and Android, where the navigator moves the reader itself.
@@ -24,12 +25,24 @@ export function ensureWebScreenFocus(): void {
     for (const { target, oldValue } of records) {
       const hidden = target as HTMLElement, focus = page.activeElement as HTMLElement | null;
       if (oldValue === "true" || hidden.getAttribute?.("aria-hidden") !== "true" || !focus || focus === page.body || !hidden.contains(focus) || getComputedStyle(hidden).display !== "none") continue;
-      const shown = [...(hidden.parentElement?.children ?? [])].find(screen => screen !== hidden && screen.getAttribute("aria-hidden") !== "true") as HTMLElement | undefined;
-      const usable = (el: Element) => !el.closest('[aria-hidden="true"]');
-      const heading = shown && [...shown.querySelectorAll<HTMLElement>(HEADING)].find(usable);
-      const next = heading ?? (shown && [...shown.querySelectorAll<HTMLElement>(CONTROL)].find(usable));
-      if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
-      next?.focus({ preventScroll: true });
+      const shown = [...(hidden.parentElement?.children ?? [])].find(screen => screen !== hidden && screen.getAttribute("aria-hidden") !== "true" && getComputedStyle(screen).display !== "none") as HTMLElement | undefined;
+      // Drawn and reachable: not inside anything hidden from the reader, inert, or not drawn at all.
+      const drawn = (el: HTMLElement) => {
+        if (el.closest('[aria-hidden="true"]') || el.closest("[inert]")) return false;
+        for (let e: HTMLElement | null = el; e && e !== shown?.parentElement; e = e.parentElement) {
+          const style = getComputedStyle(e);
+          if (style.display === "none" || style.visibility === "hidden") return false;
+        }
+        return true;
+      };
+      const enabled = (el: HTMLElement) => !el.hasAttribute("disabled") && el.getAttribute("aria-disabled") !== "true";
+      const headings = shown ? [...shown.querySelectorAll<HTMLElement>(HEADING)].filter(drawn) : [];
+      const controls = shown ? [...shown.querySelectorAll<HTMLElement>(CONTROL)].filter(el => drawn(el) && enabled(el)) : [];
+      for (const next of [...headings, ...controls]) {
+        if (headings.includes(next) && !next.hasAttribute("tabindex")) next.setAttribute("tabindex", "-1");
+        next.focus({ preventScroll: true });
+        if (page.activeElement === next) break;
+      }
       if (hidden.contains(page.activeElement)) focus.blur();
     }
   }).observe(page.body, { subtree: true, attributes: true, attributeFilter: ["aria-hidden"], attributeOldValue: true });

@@ -166,12 +166,26 @@ function line(text: ReactTestInstance) {
   const size = Number(style.fontSize ?? 15) * scale;
   return Math.max(size * 1.4, Number(style.lineHeight ?? 0) * scale);
 }
-/** A button's height on a line of its own: its minimum, or its label's line with its padding and border. */
-function buttonHeight(button: ReactTestInstance) {
-  const style = flat(button.props.style), label = button.find(t => String(t.type) === "Text");
-  const pad = Number(style.paddingVertical ?? 12) * 2, border = Number(style.borderWidth ?? 1.5) * 2;
-  return Math.max(Number(style.minHeight ?? 0), pad + border + line(label));
+const num = (v: unknown) => (typeof v === "number" ? v : 0);
+/** A box's own vertical padding and border, from its style: top and bottom each, as React Native resolves them. */
+function frame(style: Record<string, unknown>) {
+  const pad = (side: "Top" | "Bottom") => num(style[`padding${side}`] ?? style.paddingVertical ?? style.padding);
+  const border = (side: "Top" | "Bottom") => num(style[`border${side}Width`] ?? style.borderWidth);
+  return pad("Top") + pad("Bottom") + border("Top") + border("Bottom");
 }
+/**
+ * How tall a part of the screen draws, from its rendered styles alone: a text is its line; a row is its tallest child;
+ * a column is its children and the gaps between them; each adds its own padding and border, and keeps its height or
+ * minimum height. There is no real layout in a test, so this stands in for one, read from the same styles.
+ */
+function tall(n: ReactTestInstance): number {
+  if (String(n.type) === "Text") return line(n);
+  const style = flat(n.props.style), kids = hostKids(n), own = kids.map(tall);
+  const content = !own.length ? 0 : style.flexDirection === "row" ? Math.max(...own) : own.reduce((a, b) => a + b, 0) + num(style.gap) * (own.length - 1);
+  return Math.max(num(style.height), num(style.minHeight), content + frame(style));
+}
+/** A button's height on a line of its own: its minimum, or its label's line with its padding and border. */
+const buttonHeight = (button: ReactTestInstance) => tall(button);
 
 async function clearFirstLevel(gameId: string) {
   const game = arcadeGames.find(g => g.id === gameId)!;
@@ -196,12 +210,13 @@ function expectButtonsOnScreen(primary: string[]) {
   expect(hostKids(next)[0]).toBe(actions);
   const labels = buttonsIn(actions).map(textOf);
   expect(labels).toEqual(expect.arrayContaining([...primary, "Map"]));
-  // Above the buttons: the header (its padding, border and title line, at least the 44 pt Back) and the scroll
-  // view's 10 pt top padding. Each button on a line of its own, 10 pt apart, is the tallest they can be.
-  const header = byTestID("arcade-header"), title = header.find(t => String(t.type) === "Text" && t.props.accessibilityRole === "header");
-  const headerHeight = 8 * 2 + 1 + Math.max(44, line(title));
-  const heights = buttonsIn(actions).map(buttonHeight);
-  const bottom = headerHeight + 10 + heights.reduce((a, b) => a + b, 0) + 10 * (heights.length - 1);
+  // Above the buttons: the whole header (its padding, border and tallest control, Settings included) and the scroll
+  // view's top padding. Each button on a line of its own, as far apart as the actions' gap, is the tallest they can be.
+  const header = byTestID("arcade-header"), headerHeight = tall(header);
+  const scroller = root!.root.findAll(n => n.props.contentContainerStyle !== undefined && n.findAll(k => k === screen).length > 0).at(-1)!;
+  const scrollTop = num(flat(scroller.props.contentContainerStyle).paddingTop ?? flat(scroller.props.contentContainerStyle).paddingVertical ?? flat(scroller.props.contentContainerStyle).padding);
+  const heights = buttonsIn(actions).map(buttonHeight), gap = num(flat(actions.props.style).gap);
+  const bottom = headerHeight + scrollTop + heights.reduce((a, b) => a + b, 0) + gap * (heights.length - 1);
   // A phone held sideways keeps up to 21 pt at the bottom for its home bar.
   expect(bottom, `buttons end at ${bottom.toFixed(0)} of ${viewport.height - 21}`).toBeLessThanOrEqual(viewport.height - 21);
   // The screen reader still reads the summary first, then the round's buttons, then any reward.
@@ -245,6 +260,12 @@ describe("arcade result on a phone held sideways", () => {
     // Upright the result stays one centered column, as before.
     expect(root!.root.findAll(n => host(n) && n.props.testID === "arcade-result-summary")).toHaveLength(0);
     expect(flat(byTestID("arcade-result-screen").props.style).flexDirection).toBeUndefined();
+  });
+
+  it("a short window too narrow for two columns keeps one", async () => {
+    Object.assign(viewport, { width: 480, height: 450, fontScale: 1 });
+    await clearFirstLevel("canoe-cargo");
+    expect(root!.root.findAll(n => host(n) && n.props.testID === "arcade-result-summary")).toHaveLength(0);
   });
 
   it("an iPad held sideways is not a short screen: the result stays one column", async () => {

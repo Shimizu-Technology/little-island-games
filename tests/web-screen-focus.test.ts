@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Record_ = { target: El; oldValue: string | null };
 class El {
-  attrs = new Map<string, string>(); kids: El[] = []; parentElement: El | null = null; display = 'flex';
+  attrs = new Map<string, string>(); kids: El[] = []; parentElement: El | null = null; display = 'flex'; visibility = 'visible';
   constructor(public page: Page, public tag = 'div', attrs: Record<string, string> = {}) { for (const [k, v] of Object.entries(attrs)) this.attrs.set(k, v); }
   get children() { return this.kids; }
   add(kid: El) { this.kids.push(kid); kid.parentElement = this; return kid; }
@@ -19,8 +19,10 @@ class El {
   hasAttribute(k: string) { return this.attrs.has(k); }
   setAttribute(k: string, v: string) { const oldValue = this.getAttribute(k); this.attrs.set(k, v); this.page.changed(this, k, oldValue); }
   closest(selector: string): El | null {
-    if (selector !== '[aria-hidden="true"]') throw new Error(`unexpected selector ${selector}`);
-    for (let e: El | null = this; e; e = e.parentElement) if (e.getAttribute('aria-hidden') === 'true') return e;
+    const test = selector === '[aria-hidden="true"]' ? (e: El) => e.getAttribute('aria-hidden') === 'true'
+      : selector === '[inert]' ? (e: El) => e.hasAttribute('inert') : null;
+    if (!test) throw new Error(`unexpected selector ${selector}`);
+    for (let e: El | null = this; e; e = e.parentElement) if (test(e)) return e;
     return null;
   }
   /** Only the two lists the helper asks for. */
@@ -33,8 +35,8 @@ class El {
     walk(this);
     return all;
   }
-  get shown(): boolean { return this.display !== 'none' && (!this.parentElement || this.parentElement.shown); }
-  focus() { if (this.shown && (this.tag === 'button' || this.hasAttribute('tabindex'))) this.page.activeElement = this; }
+  get shown(): boolean { return this.display !== 'none' && this.visibility !== 'hidden' && !this.hasAttribute('inert') && (!this.parentElement || this.parentElement.shown); }
+  focus() { if (this.shown && !this.hasAttribute('disabled') && (this.tag === 'button' || this.hasAttribute('tabindex'))) this.page.activeElement = this; }
   blur() { if (this.page.activeElement === this) this.page.activeElement = this.page.body; }
 }
 class Page {
@@ -62,7 +64,7 @@ beforeEach(async () => {
   page = new Page();
   stack = page.body.add(new El(page, 'div', { id: 'root' })).add(new El(page));
   vi.stubGlobal('document', page);
-  vi.stubGlobal('getComputedStyle', (e: El) => ({ display: e.display }));
+  vi.stubGlobal('getComputedStyle', (e: El) => ({ display: e.display, visibility: e.visibility }));
   vi.stubGlobal('MutationObserver', class {
     constructor(private tell: (records: Record_[]) => void) {}
     observe(_el: El, how: { attributeFilter?: string[]; attributeOldValue?: boolean }) {
@@ -119,6 +121,35 @@ describe('the focus when the next screen opens, on the web', () => {
     await settle();
     expect(page.activeElement).toBe(page.body);
     expect(page.warnings).toEqual([]);
+  });
+
+  it('skips a heading or control that is not drawn, inert or disabled, for the first one that takes the focus', async () => {
+    let visit!: El, real!: El;
+    const from = screen(s => { visit = s.add(new El(page, 'button')); });
+    const to = screen(s => {
+      const gone = s.add(new El(page, 'div')); gone.display = 'none'; gone.add(new El(page, 'h1'));
+      const unseen = s.add(new El(page, 'h2')); unseen.visibility = 'hidden';
+      s.add(new El(page, 'div', { inert: '' })).add(new El(page, 'h2'));
+      s.add(new El(page, 'button', { disabled: '' }));
+      s.add(new El(page, 'div', { role: 'button', 'aria-disabled': 'true', tabindex: '0' }));
+      real = s.add(new El(page, 'button'));
+    });
+    visit.focus();
+    open(from, to);
+    await settle();
+    expect(page.activeElement).toBe(real);
+    expect(page.warnings).toEqual([]);
+  });
+
+  it('goes to the screen that is drawn, not a sibling that is neither hidden from the reader nor drawn', async () => {
+    let visit!: El, title!: El;
+    const from = screen(s => { visit = s.add(new El(page, 'button')); });
+    screen(s => { s.display = 'none'; s.add(new El(page, 'h1')); });
+    const to = screen(s => { title = s.add(new El(page, 'h1')); });
+    visit.focus();
+    open(from, to);
+    await settle();
+    expect(page.activeElement).toBe(title);
   });
 
   it('leaves the focus where a new screen put it as it opened', async () => {
