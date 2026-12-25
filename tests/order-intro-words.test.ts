@@ -3,10 +3,11 @@
  *
  * - The playing intro's words are in scripts/arcade-speech.json under the key Tall Order's entry speaks, word for word
  *   the entry's own `ORDER_INTRO`, with the same curly apostrophe (’) as the on-screen lesson words.
- * - It has no clip yet in either voice: scripts/learn/arcade.json (both voices are made from it) has no such line, and
- *   src/arcade/unrecorded.ts lists it, so "Hear how to play" stays quiet until the build lead records it at turn-on.
+ * - order p1.15 (#511): the build lead recorded it in both voices. scripts/learn/arcade.json (both voices are made from
+ *   it) holds the same words, both clips ship, and src/arcade/unrecorded.ts no longer lists it.
  * - The lesson and card words Tall Order shows stay as written here.
  */
+import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import speech from '../scripts/arcade-speech.json';
 import recorded from '../scripts/learn/arcade.json';
@@ -34,9 +35,10 @@ describe('Tall Order\'s playing intro', () => {
     for (const text of [ORDER_TEACHING, ORDER_FREE_TEACHING]) expect(text).not.toContain("'");
   });
 
-  it('has no clip yet in either voice, and stays quiet until it is recorded', () => {
-    expect(Object.hasOwn(clips, ORDER_INTRO_KEY)).toBe(false);
-    expect([...UNRECORDED]).toEqual([ORDER_INTRO_KEY]);
+  it('is recorded in both voices from the same words, and no longer listed as unrecorded', () => {
+    expect(clips[ORDER_INTRO_KEY]).toBe(ORDER_INTRO);
+    expect(UNRECORDED.has(ORDER_INTRO_KEY)).toBe(false);
+    for (const clip of ['assets/audio/arcade-order-intro.m4a', 'assets/audio/calm/arcade-order-intro.m4a']) expect(existsSync(clip), clip).toBe(true);
   });
 });
 
