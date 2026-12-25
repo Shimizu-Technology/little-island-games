@@ -59,10 +59,10 @@ const keep = (sh: Showing) => sh;
 export function splashLessonLabel(script: SplashLessonScript, reduced: boolean): string {
   if (script.level === 'endless') return reduced
     ? 'A fruit has just been sliced, and its halves drop into the basket your Islander holds. The puffer fish beside it is left alone.'
-    : 'Flip tosses a fruit, and one swipe slices it into the basket your Islander holds. A puffer fish is left alone and splashes back into the sea. Then one swipe slices two fruit at once: a big splash.';
+    : 'Flip tosses a fruit, and one swipe slices it into the basket your Islander holds. A puffer fish is left alone and splashes back into the sea. Then two fruit fly up together, and one swipe slices both: a big splash.';
   return reduced
-    ? 'One swipe has just sliced two fruit at once: a big splash. Their halves drop into the basket your Islander holds, and Flip leaps.'
-    : 'Flip tosses a fruit, and one swipe slices it. Its halves drop into the basket your Islander holds. Then one swipe slices two fruit at once: a big splash.';
+    ? 'Two fruit flew up together, and one swipe has just sliced both: a big splash. Their halves drop into the basket your Islander holds, and Flip leaps.'
+    : 'Flip tosses a fruit, and one swipe slices it. Its halves drop into the basket your Islander holds. Then two fruit fly up together, and one swipe slices both: a big splash.';
 }
 
 type ShowMeProps = { level?: ArcadeLevel | 'endless'; outfit?: OutfitId; active?: boolean };

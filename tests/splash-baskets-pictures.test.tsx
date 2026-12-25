@@ -6,7 +6,8 @@
  *   with Flip leaping from the waves; alone, it is the basket on the sand with Flip in the waves. Only the basket changes.
  * - While the game is switched off, the arcade medallion draws nothing of Fruit Splash's own: asked for the pair or
  *   alone picture, it still draws the reef fish (the medallion's entry stays dormant until the game is turned on).
- * - Shelf icons stay as they are: Fruit Splash has none of its own.
+ * - The shelf and Home icon's own picture is the Islander with the basket (splash p1.18), drawn only once the game is
+ *   switched on: GameIcon asks `hasArcadeArt` first, and it stays false while the game is off.
  * - The closet's tap never moves the chosen card (UI-07): every card keeps its place, order and width.
  */
 import React from "react";
@@ -19,7 +20,8 @@ import { emptyArcadeLearner, emptyGameProgress, openedWorlds, outfitIds, type Ga
 import { playableArcade, type ArcadeGame } from "../src/arcade/types";
 import { allArcadeGames } from "../src/arcade/registry";
 import { closetCopy } from "../src/arcade/presentation";
-import { PICTURE_FLIP, SplashCompanionArt } from "../src/arcade/games/fruit-splash/play/pictures";
+import { PICTURE_FLIP, SplashCompanionArt, SplashShelfArt } from "../src/arcade/games/fruit-splash/play/pictures";
+import { hasArcadeArt } from "../src/art/illustrated";
 import { BASKET_DESIGNS } from "../src/arcade/games/fruit-splash/three/basketLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook, type IslanderLook } from "../src/islander/look";
@@ -123,8 +125,11 @@ describe("Fruit Splash's still pictures, drawn directly", () => {
     }
   });
 
-  it("shelf icons stay as they are: Fruit Splash has no shelf picture of its own", () => {
-    expect(arcadeShelfArt("fruit-splash", 74)).toBeUndefined();
+  it("the shelf icon is the Islander with the basket, and stays dormant while the game is off", () => {
+    const art = arcadeShelfArt("fruit-splash", 74);
+    expect(art?.type).toBe(SplashShelfArt);
+    expect(art?.props).toEqual({ size: 74 });
+    expect(hasArcadeArt("fruit-splash")).toBe(false);
   });
 
   it("the pictures' Flip uses the 3D dolphin's own colours", async () => {

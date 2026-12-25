@@ -280,6 +280,11 @@ describe('VoiceOver', () => {
     expect(splashLessonLabel(FREE_PLAY_LESSON, true)).toMatch(/puffer fish/);
     for (const reduced of [false, true]) expect(splashLessonLabel(WORLD_1_LESSON, reduced)).not.toMatch(/puffer/);
     expect(splashLessonLabel(WORLD_1_LESSON, false)).toMatch(/big splash/);
+    // World 1's lesson plays W1-4's seed, so its big splash is what comes when two fruit fly up together, never a
+    // promise for the level the child opened (W1-1 and W1-2 toss one at a time).
+    const named = labels.filter(label => /big splash/.test(label));
+    expect(named).toHaveLength(3);
+    for (const label of named) expect(label).toMatch(/[Tt]wo fruit (fly|flew) up together/);
   });
 });
 

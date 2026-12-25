@@ -11,11 +11,11 @@ import type { ArcadeLevel } from '../../../types';
 
 export const SPLASH_SPEECH = 'arcade-splash-intro';
 /** The playing intro, word for word, for both voices. */
-export const SPLASH_INTRO = 'Flip tosses fruit up from the waves. Swipe across a fruit to slice it into your basket. Slice two with one swipe for a big splash!';
+export const SPLASH_INTRO = 'Flip tosses fruit up from the waves. Swipe across a fruit to slice it into your basket. When two fly up together, slice both with one swipe for a big splash!';
 /** The result card's title for a finished level. */
 export const SPLASH_CLEARED = 'Basket full!';
 /** The "Show me" words: World 1's lesson. */
-export const SPLASH_TEACHING = 'Swipe across a fruit to slice it, and its halves drop in your basket. Slice two with one swipe for a big splash. A fruit you miss just splashes back into the sea.';
+export const SPLASH_TEACHING = 'Swipe across a fruit to slice it, and its halves drop in your basket. When two fruit fly up together, one swipe through both makes a big splash. A fruit you miss just splashes back into the sea.';
 /** Free Play's lesson also leaves a puffer fish alone, so its words say so. */
 export const SPLASH_FREE_TEACHING = `${SPLASH_TEACHING} Leave the puffer fish alone: slicing one takes away 3 points.`;
 export const SPLASH_HELPER = 'Helper makes the fruit bigger and slower, and they float higher. No puffer fish. Same stars.';
@@ -27,7 +27,7 @@ export const PUFFER_COST_WORDS = '−3';
 /** The board's own Pause, sideways, where the shared header is hidden: its screen reader label. */
 export const PAUSE_LABEL = 'Pause';
 /** The goal line on the level card: a level's, and Free Play's. */
-export const SPLASH_GOAL = 'Swipe to slice the fruit Flip tosses. Two in one swipe make a big splash.';
+export const SPLASH_GOAL = 'Swipe to slice the fruit Flip tosses. When two fly up together, one swipe through both makes a big splash.';
 export const SPLASH_FREE_GOAL = 'Slice as many fruit as you like, and leave the puffer fish alone. Tap Finish to stop.';
 export const splashGoal = (level: ArcadeLevel | 'endless') => level === 'endless' ? SPLASH_FREE_GOAL : SPLASH_GOAL;
 export const scoreWords = (score: number) => `${score} point${score === 1 ? '' : 's'}`;
