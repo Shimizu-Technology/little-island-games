@@ -3,8 +3,9 @@
  * three, so the board, the 3D beach and the tests share it. None of it is a rule: the engine judges, scores and bends the
  * tower; this only says how a moment looks and feels.
  *
- * - **A catch** pops a "+1" just above the tower top, rising a little as it fades, and gives a light tap. It rides
- *   with the tower top as the tray moves and as the caught fruit settles (order p1.18; three/alive.ts, `topLift`).
+ * - **A catch** pops a "+1" just above where the fruit was caught, rising a little as it fades, and gives a light tap.
+ *   It rides sideways with the tower top as the tray moves (order p1.18), while the caught fruit sinks into its place
+ *   under it (three/alive.ts).
  * - **A finished order** is tied off with its leaf ribbon (drawn by the board and the beach) and gives a vibration.
  * - **Misses and bounces** give no vibration.
  * - **An unneeded fruit** bounces off the tower top: it hops up and away from the Islander's side and falls out of the
@@ -18,7 +19,7 @@ import { catchLine } from '../order/camera';
 import { bounceWobble, type FreeBounce } from '../order/free';
 import type { OrderState } from '../order/engine';
 import { FACE_FRUIT, pieceOffsets, type TowerSettle } from '../order/tower';
-import { topLift } from './alive';
+import { SETTLE_DROP } from './alive';
 import { FRUIT_SIZE, ticks, TICKS_PER_SECOND } from '../order/tuning';
 import { ENVELOPE_WIDTH, ISLANDER_SIDE } from './view';
 
@@ -33,13 +34,13 @@ export type PlusPop = { readonly x: number; readonly y: number; readonly scale: 
 /**
  * The "+1" for the last catch on this tick: where (x from the envelope's middle, y above the tray's line, both in H), its
  * size and how faded it is. It stands over the tower top (`topX`, where the top fruit is drawn now; by default where it
- * landed), just above the top fruit as it is drawn settling onto the line it raised. Null once it has gone.
+ * landed), just above where the fruit was caught: SETTLE_DROP over the line it raised. Null once it has gone.
  */
 export function plusPop(settle: TowerSettle | null, height: number, tick: number, reduceMotion: boolean, topX = settle?.x ?? 0): PlusPop | null {
   if (!settle || height === 0) return null;
   const t = (tick - settle.at) / TICKS_PER_SECOND;
   if (t < 0 || t >= PLUS_SECONDS) return null;
-  const u = t / PLUS_SECONDS, opacity = 1 - u * u, over = catchLine(height) + topLift(settle, tick, reduceMotion) + PLUS_ABOVE;
+  const u = t / PLUS_SECONDS, opacity = 1 - u * u, over = catchLine(height) + SETTLE_DROP + PLUS_ABOVE;
   if (reduceMotion) return { x: topX, y: over, scale: 1, opacity };
   const pop = t < PLUS_POP_SECONDS ? PLUS_POP + (1 - PLUS_POP) * (t / PLUS_POP_SECONDS) : 1;
   return { x: topX, y: over + PLUS_RISE * (1 - (1 - u) * (1 - u)), scale: pop, opacity };

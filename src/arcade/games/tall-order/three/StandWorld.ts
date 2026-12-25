@@ -208,11 +208,10 @@ export class StandWorld {
     this.stand.add(new Mesh(standGeo, this.sceneryLit), new Mesh(standInk, m.ink));
     this.scene.add(this.stand);
     this.standPoints = pointsOf(standInk, STAND_AT[1]);
-    // The crowns are rebuilt for each screen (placeGround), so their geometry is held only as the meshes' own, as the
+    // The crowns are built for each screen (placeGround), so their geometry is held only as the meshes' own, as the
     // trunks' is: never in fixedGeometries. The first is the crowns, as the backdrop's tests name it.
-    const crowns = crownsGeometry();
-    this.crowns = new Mesh(crowns, this.sceneryLit);
-    this.crownsInk = new Mesh(inkShell(crowns, INK), m.ink);
+    this.crowns = new Mesh(new BufferGeometry(), this.sceneryLit);
+    this.crownsInk = new Mesh(new BufferGeometry(), m.ink);
     this.palms.add(this.crowns, this.crownsInk);
     this.scene.add(this.palms);
     this.clouds = new InstancedMesh(own(cloudGeometry()), this.cloudGlow, CLOUD_SLOTS);
@@ -356,15 +355,14 @@ export class StandWorld {
     const half = f.width / f.H / 2;
     this.standX = STAND_AT[0] + edgeShift(this.standPoints.map(([x, z]) => [x + STAND_AT[0], z] as const), pose.x, half, -1);
     this.stand.position.set(this.standX, this.ground, STAND_AT[1]);
-    this.palmsAt = PALMS.map(p => {
-      const crown = crownsGeometry([p]), ink = inkShell(crown, INK), points = [...pointsOf(ink, 0), ...trunkPoints(p)];
-      crown.dispose(); ink.dispose();
-      return { ...p, x: p.x + edgeShift(points, pose.x, half, p.x < 0 ? -1 : 1) };
-    });
-    const crowns = crownsGeometry(this.palmsAt), oldCrowns = this.crowns.geometry, oldInk = this.crownsInk.geometry;
-    this.crowns.geometry = crowns;
-    this.crownsInk.geometry = inkShell(crowns, INK);
-    oldCrowns.dispose(); oldInk.dispose();
+    const palmsAt = PALMS.map((p, i) => ({ ...p, x: p.x + edgeShift(palmPoints(i), pose.x, half, p.x < 0 ? -1 : 1) }));
+    if (!this.crowns.geometry.getAttribute('position') || palmsAt.some((p, i) => p.x !== this.palmsAt[i].x)) {
+      const crowns = crownsGeometry(palmsAt), oldCrowns = this.crowns.geometry, oldInk = this.crownsInk.geometry;
+      this.crowns.geometry = crowns;
+      this.crownsInk.geometry = inkShell(crowns, INK);
+      oldCrowns.dispose(); oldInk.dispose();
+    }
+    this.palmsAt = palmsAt;
     // The trunks reach down to this screen's sand.
     if (this.trunks && this.trunksInk) { this.palms.remove(this.trunks, this.trunksInk); this.trunkGeometry?.dispose(); this.trunkInkGeometry?.dispose(); }
     this.trunkGeometry = trunksGeometry(this.ground, this.palmsAt);
@@ -650,9 +648,17 @@ function pointsOf(g: BufferGeometry, z: number): (readonly [number, number])[] {
   return out;
 }
 
-/** A palm's trunk, as (x, z) points along its lean from the sand to its crown, as wide as its widest ring and outline. */
-function trunkPoints(p: Palm): (readonly [number, number])[] {
-  const out: (readonly [number, number])[] = [], wide = 0.032 + INK;
-  for (let i = 0; i <= 8; i++) { const u = i / 8, x = p.x + p.lean * u * u; out.push([x - wide, p.z - wide], [x + wide, p.z + wide]); }
-  return out;
+/**
+ * Each palm's points as (x, z) where it stands, for placing it at the screen's edge: its crown's, widened by the outline,
+ * and its trunk's along its lean from the sand to the crown, as wide as its widest ring. The same on every screen, so
+ * worked out once.
+ */
+const palmCache: (readonly (readonly [number, number])[])[] = [];
+function palmPoints(i: number): readonly (readonly [number, number])[] {
+  if (palmCache[i]) return palmCache[i];
+  const p = PALMS[i], crown = crownsGeometry([p]), out: (readonly [number, number])[] = [], wide = 0.032 + INK;
+  for (const [x, z] of pointsOf(crown, 0)) out.push([x - INK, z], [x + INK, z]);
+  crown.dispose();
+  for (let k = 0; k <= 8; k++) { const u = k / 8, x = p.x + p.lean * u * u; out.push([x - wide, p.z - wide], [x + wide, p.z + wide]); }
+  return (palmCache[i] = out);
 }

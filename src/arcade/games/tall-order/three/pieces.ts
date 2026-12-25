@@ -19,7 +19,7 @@ import { TRAY_DESIGNS, type TrayDesign } from './trayLook';
  * lime are each at least 3:1 from the others (tests/order-alive.test.ts).
  */
 export const FRUIT_COLOURS: Record<FruitKind, string> = {
-  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#CDE86E', breadfruit: '#4C8A30', lime: '#12361A',
+  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#B8F060', breadfruit: '#4B8D2F', lime: '#0D3D15',
 };
 const LEAF = '#2F7A3A', STEM = '#6B4A2B';
 
