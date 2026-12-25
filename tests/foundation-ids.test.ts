@@ -1,9 +1,9 @@
 /**
- * splash p1.05 (issue #473): the build knows `fruit-splash` and `tall-order`, appended in that order, and both are
- * switched off by a constant. Their dare places are reserved by position, a link to one opens the arcade shelf,
+ * splash p1.05 (issue #473): the build knows `fruit-splash` and `tall-order`, appended in that order; a constant
+ * (`arcadeOffIds`) switches each off until it is turned on. Their dare places are reserved by position, a link to one opens the arcade shelf,
  * "Back to" names only playable games, the Library may not link to them, the Word Hunt and Anagrams word list stays
  * exactly 4.0.0 (21)'s with them off or on, and per-game tables demand a row for every playable game only.
- * tests/foundation-off-switch.test.tsx compares every list with the program head; tests/foundation-saves.test.ts
+ * tests/foundation-off-switch.test.tsx checks each off game is absent wherever a child looks; tests/foundation-saves.test.ts
  * keeps their save data exactly as an unknown game's.
  */
 import { readFileSync } from 'node:fs';
