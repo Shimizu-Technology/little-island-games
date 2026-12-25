@@ -75,7 +75,7 @@ describe('the ink outlines are unbroken', () => {
     expect(f.open, 'edges of the outline open to the sky').toBe(0);
     expect(f.inkParts, 'outline parts against the piece\'s parts').toBe(f.parts);
     expect(f.least).toBeGreaterThanOrEqual(INK * (1 - 1e-4));
-    // Planted fault: kit3d's inflate() in StandWorld (each copy along its own face's normal) splits 100s of corners here.
+    // Planted fault: kit3d's inflate() back in StandWorld (each copy along its own face's normal) fails every piece here.
   });
 
   it('the split outline the beach drew before is caught: each face pushed along its own normal comes apart', () => {
@@ -179,8 +179,7 @@ describe('each fruit is one shape, and its own card\'s', () => {
     console.log(`${kind}: overlap with its card ${own.toFixed(3)}; best other ${Math.max(...others.map(o => o.o)).toFixed(3)}`);
     for (const o of others) expect(own, `${kind} against the ${o.k} card`).toBeGreaterThan(o.o);
     expect(own).toBeGreaterThan(0.6);
-    // Planted faults: the old banana (stem floating above, fingers mirrored) has 2 blobs; the old starfruit slab matches
-    // the lime or breadfruit card better than the star.
+    // Planted faults: the old banana (its stem floating above the bunch) and the old starfruit slab each fail here.
   });
 });
 
