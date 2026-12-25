@@ -3,11 +3,12 @@
  * only: no rule, seed, star, save or word changes, and his pose (play/dolphin.ts) is untouched.
  *
  * - **Seated on his skin.** Every corner of his eyes, glints and smiles lies on his body, a hair off its facets
- *   (`FLIP_FACE_LIFT`; the glint twice that, over the eye): nothing floats above the beak or beside the jaw.
+ *   (`FLIP_FACE_LIFT`; the glint is part of the eye's own patch): nothing floats above the beak or beside the jaw.
  * - **Hidden on his far side.** Through the real camera on phones, an iPad and the web, at every pose he takes (each
  *   toss's leap tick by tick, a big splash's double spin, the round's end leaping again and again, resting in the waves,
  *   and Reduce Motion's poses), at three places across the band, every face mark turned away from the camera is behind
- *   his body. With marks seated, nothing of his far side can show past his outline but a hair.
+ *   his body. With marks seated, nothing of his far side can show past his outline but the lift: 0.08% of his length,
+ *   about a fifth of a point at 1280 × 800.
  *
  * Planted faults (each fails here): his old face, eyes as balls set off his skin and a smile ring standing out beside
  * his beak (the 1280 × 800 still where the far eye showed under his jaw).
@@ -121,13 +122,13 @@ describe('Flip\'s face sits on his skin and hides on his far side', () => {
     console.log(`Flip's face: ${got.count} corners, the farthest ${got.worst.toFixed(4)} off his body (his length 1), ${got.misses} off it altogether`);
     expect(got.count).toBeGreaterThan(200);
     expect(got.misses).toBe(0);
-    expect(got.worst).toBeLessThanOrEqual(2 * FLIP_FACE_LIFT + 0.0005);
+    expect(got.worst).toBeLessThanOrEqual(FLIP_FACE_LIFT + 0.0005);
   });
 
   it('planted fault: his old face, set off his skin, fails the seat', () => {
     const g = oldFace(), got = seat(g);
     g.dispose();
-    expect(got.misses > 0 || got.worst > 2 * FLIP_FACE_LIFT + 0.0005).toBe(true);
+    expect(got.misses > 0 || got.worst > FLIP_FACE_LIFT + 0.0005).toBe(true);
   });
 
   it('hides every face mark on his far side behind his body, through his whole leap, cheer, end and rest, on every device', () => {

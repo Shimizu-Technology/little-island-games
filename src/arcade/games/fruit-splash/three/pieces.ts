@@ -419,12 +419,13 @@ export function flipBodyGeometry(): BufferGeometry {
 /**
  * Flip's face (splash p1.20 home-thread review): an eye, its glint and a smile on each side, each a thin patch laid on
  * his skin, never a shape standing off it. Each mark is drawn on his side (x along him, y up) and laid onto his body's
- * own facets from that side, then lifted `FLIP_FACE_LIFT` off them (the glint twice that, over the eye), so turned any
- * way he rolls or pitches, the marks on his far side stay behind his body, and nothing shows past his outline but a
- * hair (under a pixel), yet far enough off his skin for the depth buffer to keep them in front at his distance (7.2 H
- * from the eye, about 35 times its step there). The smile curves up toward the eye, below the beak's root.
+ * own facets from that side, then lifted `FLIP_FACE_LIFT` off them (the glint is part of the eye's own patch, never
+ * stacked on it), so turned any way he rolls or pitches, the marks on his far side stay behind his body, and at his
+ * outline nothing shows past it but the lift (0.08% of his length, about a fifth of a point at 1280 × 800). They
+ * stand far enough off his skin for the depth buffer to keep them in front at his distance (7.2 H from the eye,
+ * about ten times its step there). The smile curves up toward the eye, below the beak's root.
  */
-export const FLIP_FACE_LIFT = 0.003;
+export const FLIP_FACE_LIFT = 0.0008;
 export const FLIP_EYE = { x: 0.27, y: 0.02, r: 0.02 } as const, FLIP_GLINT = { x: 0.277, y: 0.028, r: 0.007 } as const;
 export const FLIP_SMILE = { x: 0.372, y: 0.004, r: 0.03, from: Math.PI * 1.12, to: Math.PI * 1.88, width: 0.009 } as const;
 
@@ -449,9 +450,9 @@ function onFlip(body: Mesh, side: number, points: [number, number][], triangles:
   g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
   return g;
 }
-/** A round disc on Flip's side round (x, y), `r` across, in rings, for an eye or a glint. */
+/** A round disc on Flip's side round (x, y), `r` across, in rings, for his eye. */
 function flipDisc(body: Mesh, side: number, d: { x: number; y: number; r: number }, lift: number): BufferGeometry {
-  const rings = 3, steps = 12, pts: [number, number][] = [[d.x, d.y]], tris: [number, number, number][] = [];
+  const rings = 5, steps = 18, pts: [number, number][] = [[d.x, d.y]], tris: [number, number, number][] = [];
   for (let j = 1; j <= rings; j++) for (let i = 0; i < steps; i++) { const a = (i / steps) * Math.PI * 2; pts.push([d.x + (d.r * j * Math.cos(a)) / rings, d.y + (d.r * j * Math.sin(a)) / rings]); }
   const id = (j: number, i: number) => (j === 0 ? 0 : 1 + (j - 1) * steps + (i % steps));
   for (let i = 0; i < steps; i++) tris.push([0, id(1, i), id(1, i + 1)]);
@@ -485,8 +486,8 @@ export const FLIP_COLOURS = { back: '#C4DCEA', flank: '#E2EEF5', belly: '#F7FBFD
 export function dolphinGeometry(): BufferGeometry {
   const c = FLIP_COLOURS, body = flipBodyGeometry(), mesh = new Mesh(body), parts: BufferGeometry[] = [body];
   for (const side of [1, -1]) {
-    parts.push(facets(flipDisc(mesh, side, FLIP_EYE, FLIP_FACE_LIFT), () => c.eye));
-    parts.push(facets(flipDisc(mesh, side, FLIP_GLINT, 2 * FLIP_FACE_LIFT), () => c.glint));
+    // The eye, its glint the faces whose middles fall in the glint's round.
+    parts.push(facets(flipDisc(mesh, side, FLIP_EYE, FLIP_FACE_LIFT), (x, y) => (Math.hypot(x - FLIP_GLINT.x, y - FLIP_GLINT.y) <= FLIP_GLINT.r ? c.glint : c.eye)));
     parts.push(facets(flipSmile(mesh, side), () => c.eye));
   }
   return merge(parts);
