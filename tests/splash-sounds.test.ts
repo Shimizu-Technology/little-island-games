@@ -15,8 +15,7 @@
  * The clips themselves start at once, last what the bank says, and are plain PCM, the same bytes on every run.
  *
  * Planted faults (each fails a test here): a slice sound on a miss (`missed` read as `sliced`); no cheer with a big
- * splash; no toss splash; no puffer puff; a sound on the frames after the round ends (a cut read from a finished
- * round's counters); a slice clip with 10 ms of silence before it. The board playing a frame's sounds before stepping it (a slice
+ * splash; no toss splash; no puffer puff; a slice clip with 10 ms of silence before it. The board playing a frame's sounds before stepping it (a slice
  * heard a frame late) fails tests/splash-motion.test.tsx.
  */
 import { describe, expect, it } from 'vitest';
