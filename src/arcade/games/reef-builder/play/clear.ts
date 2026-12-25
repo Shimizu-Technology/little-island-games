@@ -18,7 +18,8 @@
 import { BOARD_CELLS, BOARD_SIZE } from "./corals";
 
 export type ReefClearOptions = {
-  readonly rocks?: readonly number[];
+  /** Permanent rock cell indices on the board (pass `[]` for rockless reefs). */
+  readonly rocks: readonly number[];
   readonly targetSum?: number;
   readonly fish?: readonly number[];
 };
@@ -49,8 +50,8 @@ export type SettledReefClear = {
  * Finds all simultaneously completing rows and columns on an 8×8 reef board.
  * Does not mutate its inputs.
  */
-export function clearReefLines(board: readonly number[], options: ReefClearOptions = {}): ReefClearResult {
-  const rockSet = new Set<number>(options.rocks ?? []);
+export function clearReefLines(board: readonly number[], options: ReefClearOptions): ReefClearResult {
+  const rockSet = new Set<number>(options.rocks);
   const targetSum = options.targetSum;
   const rows: number[] = [];
   const cols: number[] = [];
@@ -119,7 +120,7 @@ export function applyReefClear(
   board: readonly number[],
   appearance: readonly number[],
   fish: readonly number[],
-  options: Omit<ReefClearOptions, "fish"> = {},
+  options: Omit<ReefClearOptions, "fish">,
 ): SettledReefClear {
   const clear = clearReefLines(board, { ...options, fish });
   const nextBoard = [...board];
@@ -133,7 +134,7 @@ export function applyReefClear(
   const freedSet = new Set<number>(clear.freedFish);
   const nextFish = clear.freedFish.length > 0 ? fish.filter((origin) => !freedSet.has(origin)) : [...fish];
 
-  const rockSet = new Set<number>(options.rocks ?? []);
+  const rockSet = new Set<number>(options.rocks);
   const cleanReef =
     options.targetSum === undefined &&
     clear.count > 0 &&

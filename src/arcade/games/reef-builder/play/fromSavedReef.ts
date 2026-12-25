@@ -2,20 +2,23 @@
  * Pure conversion from a structural v2 `ReefSession` into a validated 3D round.
  *
  * Imports nothing from the 2D engine or `progress.ts`: the v2 session shape is declared
- * locally as a structural type. Looks up the 3D level by `session.state.level.id` (never
- * playing the frozen 2D level object; `"endless"` stays `"endless"`), marks every preserved
- * tray slot as `source: "converted"`, resets hearts/streak/tides, and runs one-shot
- * welcome-back settlement via `clearReefLines` directly. Never mutates its input.
+ * locally as a structural type. Looks up the 3D level by `session.state.level.id` for
+ * target/pool/hearts (never playing the frozen 2D level object; `"endless"` stays `"endless"`),
+ * keeps the session's own `rocks`, marks every preserved tray slot as `source: "converted"`,
+ * resets hearts/streak/tides, and runs one-shot welcome-back settlement via `clearReefLines`
+ * directly. Never mutates its input.
  */
 import { applyReefClear, type ReefClearResult } from "./clear";
-import { BOARD_CELLS, findCoralByCells, ROCK_VALUE, TRAY_SIZE } from "./corals";
+import { BOARD_CELLS, findCoralByCells, TRAY_SIZE } from "./corals";
 import { reef3DLevel } from "./levels3d";
 import {
   REEF_3D_SCORE_CAP,
   REEF_3D_STATE_VERSION,
   rulesForReef3DLevel,
+  validReef3DBoardAndAppearance,
   validReef3DState,
   type Reef3DLevelId,
+  type Reef3DRules,
   type Reef3DState,
   type Reef3DTrayPiece,
 } from "./state";
@@ -114,9 +117,10 @@ export function fromSavedReef(session: SavedV2ReefSession): ConvertedReef3D | nu
     return null;
   }
 
-  // Resolve 3D level solely by level id ("endless" stays "endless"; never play the frozen 2D level object).
+  // Resolve target/pool/hearts from the 3D level by id ("endless" stays "endless"),
+  // while keeping the saved session's own rocks so a future 3D rock retune never breaks conversion.
   let levelId: Reef3DLevelId;
-  let rules;
+  let rules: Reef3DRules;
   if (s.level === "endless") {
     if (session.dare !== undefined) return null;
     levelId = "endless";
@@ -126,30 +130,31 @@ export function fromSavedReef(session: SavedV2ReefSession): ConvertedReef3D | nu
     const targetLevel = reef3DLevel(s.level.id);
     if (!targetLevel) return null;
     levelId = targetLevel.id;
-    rules = rulesForReef3DLevel(targetLevel);
+
+    let sessionRocks: number[];
+    if (s.level.rocks === undefined) {
+      sessionRocks = [];
+    } else {
+      if (
+        !Array.isArray(s.level.rocks) ||
+        s.level.rocks.length >= BOARD_CELLS ||
+        !s.level.rocks.every((idx) => isInt(idx, 0, BOARD_CELLS - 1)) ||
+        new Set(s.level.rocks).size !== s.level.rocks.length
+      ) {
+        return null;
+      }
+      sessionRocks = [...s.level.rocks];
+    }
+    rules = { ...rulesForReef3DLevel(targetLevel), rocks: sessionRocks };
   }
 
-  if (!Array.isArray(s.board) || s.board.length !== BOARD_CELLS) return null;
-  if (!Array.isArray(s.appearance) || s.appearance.length !== BOARD_CELLS) return null;
   if (!Array.isArray(s.fish)) return null;
   if (!Array.isArray(s.pieces) || s.pieces.length !== TRAY_SIZE) return null;
 
   // Validate input board, appearance and fish BEFORE welcome-back settlement clears cells.
   const rockSet = new Set<number>(rules.rocks);
-  const isLearn = rules.targetSum !== undefined;
-  for (let i = 0; i < BOARD_CELLS; i++) {
-    const cell = s.board[i];
-    const app = s.appearance[i];
-    if (rockSet.has(i)) {
-      if (cell !== ROCK_VALUE || !isInt(app, 0, 3)) return null;
-    } else if (isLearn) {
-      if (!isInt(cell, 0, 9)) return null;
-      if (cell > 0 ? !isInt(app, 0, 3) : app !== -1) return null;
-    } else {
-      if (cell !== 0 && cell !== 1) return null;
-      if (cell > 0 ? !isInt(app, 0, 3) : app !== -1) return null;
-    }
-  }
+  const hasTargetSum = rules.targetSum !== undefined;
+  if (!validReef3DBoardAndAppearance(s.board, s.appearance, rockSet, hasTargetSum)) return null;
   if (new Set(s.fish).size !== s.fish.length) return null;
   if (!s.fish.every((idx) => isInt(idx, 0, BOARD_CELLS - 1) && !rockSet.has(idx) && s.board[idx] > 0)) {
     return null;

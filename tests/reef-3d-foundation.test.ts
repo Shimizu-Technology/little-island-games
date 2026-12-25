@@ -1,8 +1,17 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { allLevelIds, levelNumber, worldOf } from "../src/arcade/types";
-import { createReef, reefLevel, reefLevels, SHAPES, validReef } from "../src/arcade/games/reef-builder/engine";
+import { allLevelIds, levelNumber, nextRandom, worldOf, type WorldId } from "../src/arcade/types";
+import {
+  createReef,
+  legalReefMoves,
+  placementCells,
+  reefLevel,
+  reefLevels,
+  reefTransition,
+  SHAPES,
+  validReef,
+} from "../src/arcade/games/reef-builder/engine";
 import {
   BOARD_CELLS,
   BOARD_SIZE,
@@ -49,6 +58,17 @@ const ROOT = path.resolve(__dirname, "..");
 const PLAY_DIR = path.join(ROOT, "src/arcade/games/reef-builder/play");
 const FOUNDATION_FILES = ["corals.ts", "levels3d.ts", "clear.ts", "state.ts", "fromSavedReef.ts"] as const;
 
+/** Literal spec table for every level's line target (Worlds 1–6 and Make Ten). */
+const SPEC_LINE_TARGETS: Readonly<Record<WorldId, readonly number[]>> = {
+  w1: [3, 3, 3, 4, 4, 4, 5, 5],
+  w2: [5, 5, 5, 6, 6, 6, 7, 7],
+  w3: [7, 7, 7, 8, 8, 8, 9, 9],
+  w4: [9, 9, 9, 10, 10, 10, 11, 11],
+  w5: [11, 11, 11, 12, 12, 12, 13, 13],
+  w6: [13, 13, 13, 14, 14, 14, 15, 15],
+  learn: [2, 2, 3, 3, 4, 4, 5, 5],
+};
+
 function walkTsFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
@@ -76,10 +96,10 @@ function makeValidState(overrides: Partial<Reef3DState> = {}): Reef3DState {
     overrides.rules ??
     (levelId === "endless" ? rulesForReef3DLevel("endless") : rulesForReef3DLevel(reef3DLevel(levelId)!));
   const { board, appearance } = emptyBoard(rules.rocks);
-  const isLearn = rules.targetSum !== undefined;
+  const hasTargetSum = rules.targetSum !== undefined;
   const helper = overrides.helper ?? false;
   const helped = overrides.helped ?? helper;
-  const defaultPieces: (Reef3DTrayPiece | null)[] = isLearn
+  const defaultPieces: (Reef3DTrayPiece | null)[] = hasTargetSum
     ? [{ shape: 0, value: 6, color: 1, source: "dealt" }, { shape: 0, value: 4, color: 2, source: "dealt" }, null]
     : [
         { shape: 0, value: 1, color: 1, source: "dealt" },
@@ -238,12 +258,9 @@ describe("RB1.02 canonical 14-coral set (corals.ts)", () => {
 });
 
 describe("RB1.02 56-level 3D table and Free Play config (levels3d.ts)", () => {
-  it("exports all 56 levels with exact IDs, worlds, names, targets, pools, rocks, hearts and goals", () => {
+  it("exports all 56 levels matching the literal spec target table, pools, frozen per-level rocks, hearts and goals", () => {
     expect(reef3DLevels).toHaveLength(56);
     expect(reef3DLevelIds).toEqual(allLevelIds);
-
-    const rankByWorld = { w1: 0, w2: 1, w3: 2, w4: 3, w5: 4, w6: 5, learn: 0 } as const;
-    const expectedLearnTargets = [2, 2, 3, 3, 4, 4, 5, 5];
 
     for (let i = 0; i < reef3DLevels.length; i++) {
       const level = reef3DLevels[i];
@@ -256,10 +273,11 @@ describe("RB1.02 56-level 3D table and Free Play config (levels3d.ts)", () => {
       expect(level.world).toBe(world);
       expect(level.index).toBe(index);
       expect(level.name).toBe(v2.name);
+      expect(level.target).toBe(SPEC_LINE_TARGETS[world][index - 1]);
+      expect(Object.isFrozen(level.rocks)).toBe(true);
       expect(reef3DLevel(id)).toBe(level);
 
       if (world === "learn") {
-        expect(level.target).toBe(expectedLearnTargets[index - 1]);
         expect(level.pool).toBe(1);
         expect(level.rocks).toEqual([]);
         expect(level.hearts).toBe(0);
@@ -268,8 +286,6 @@ describe("RB1.02 56-level 3D table and Free Play config (levels3d.ts)", () => {
         expect(level.goals[0]).toBe(`Make ${level.target} lines of 10`);
         expect(level.goals.join(" ").toLowerCase()).not.toContain("heart");
       } else {
-        const rank = rankByWorld[world];
-        expect(level.target).toBe(3 + 2 * rank + Math.floor((index - 1) / 3));
         expect(level.hearts).toBe(WORLD_HEARTS);
         expect(level.helperHearts).toBe(HELPER_HEARTS);
         expect(level.targetSum).toBeUndefined();
@@ -297,11 +313,18 @@ describe("RB1.02 56-level 3D table and Free Play config (levels3d.ts)", () => {
       }
     }
 
+    // Distinct frozen rock arrays per level (never shared mutable references)
+    expect(reef3DLevel("w4-1")!.rocks).not.toBe(reef3DLevel("w4-2")!.rocks);
+    expect(reef3DLevel("w5-1")!.rocks).not.toBe(reef3DLevel("w5-4")!.rocks);
+    expect(reef3DLevel("w6-1")!.rocks).not.toBe(reef3DLevel("w6-8")!.rocks);
+
     expect(reef3DLevel("w7-1")).toBeUndefined();
     expect(reef3DLevel("endless")).toBeUndefined();
   });
 
   it("exports Free Play configuration and monotonic pool growth from 7 to 14 over 70 lines", () => {
+    expect(Object.isFrozen(REEF_3D_FREE_PLAY)).toBe(true);
+    expect(Object.isFrozen(REEF_3D_FREE_PLAY.rocks)).toBe(true);
     expect(REEF_3D_FREE_PLAY).toEqual({
       id: "endless",
       initialPool: 7,
@@ -326,7 +349,7 @@ describe("RB1.02 56-level 3D table and Free Play config (levels3d.ts)", () => {
 });
 
 describe("RB1.02 canonical rock-line clear rule (clear.ts)", () => {
-  it("clears simultaneous crossing row and column once and preserves fish origins", () => {
+  it("clears simultaneous crossing row and column once, deduplicates duplicate fish and preserves origins", () => {
     const { board, appearance } = emptyBoard();
     for (let i = 0; i < 8; i++) {
       board[3 * 8 + i] = 1; // row 3
@@ -342,7 +365,7 @@ describe("RB1.02 canonical rock-line clear rule (clear.ts)", () => {
     const beforeApp = [...appearance];
     const beforeFish = [...fish];
 
-    const settled = applyReefClear(board, appearance, fish);
+    const settled = applyReefClear(board, appearance, fish, { rocks: [] });
     expect(board).toEqual(beforeBoard);
     expect(appearance).toEqual(beforeApp);
     expect(fish).toEqual(beforeFish);
@@ -360,6 +383,10 @@ describe("RB1.02 canonical rock-line clear rule (clear.ts)", () => {
       expect(settled.appearance[idx]).toBe(-1);
     }
     expect(settled.board[0]).toBe(1);
+
+    // Duplicate fish passed to clearReefLines are reported once each with origin preserved
+    const dupFishRes = clearReefLines(board, { rocks: [], fish: [28, 28, 24, 28, 4, 24, 0, 0] });
+    expect(dupFishRes.freedFish).toEqual([28, 24, 4]);
   });
 
   it("clears rocky rows and multi-rock columns around rocks while keeping every rock intact", () => {
@@ -432,7 +459,7 @@ describe("RB1.02 canonical rock-line clear rule (clear.ts)", () => {
     board[0] = 6; // col 0: 6 + 4 = 10 too!
     appearance[0] = 3;
 
-    const settled = applyReefClear(board, appearance, [56], { targetSum: MAKE_TEN_SUM });
+    const settled = applyReefClear(board, appearance, [56], { rocks: [], targetSum: MAKE_TEN_SUM });
     expect(settled.clear.rows).toEqual([7]);
     expect(settled.clear.cols).toEqual([0]);
     expect(settled.clear.count).toBe(2);
@@ -446,17 +473,17 @@ describe("RB1.02 canonical rock-line clear rule (clear.ts)", () => {
     const b9 = emptyBoard().board;
     b9[0] = 4;
     b9[1] = 5;
-    expect(clearReefLines(b9, { targetSum: MAKE_TEN_SUM }).count).toBe(0);
+    expect(clearReefLines(b9, { rocks: [], targetSum: MAKE_TEN_SUM }).count).toBe(0);
 
     const b11 = emptyBoard().board;
     b11[0] = 5;
     b11[1] = 6;
-    expect(clearReefLines(b11, { targetSum: MAKE_TEN_SUM }).count).toBe(0);
+    expect(clearReefLines(b11, { rocks: [], targetSum: MAKE_TEN_SUM }).count).toBe(0);
   });
 });
 
 describe("RB1.02 3D round state and validReef3DState (state.ts)", () => {
-  it("accepts valid states across worlds, Free Play, Make Ten, Helper and terminal statuses", () => {
+  it("accepts valid states across worlds, Free Play, Make Ten, Helper switches and terminal statuses", () => {
     expect(validReef3DState(makeValidState())).toBe(true);
     expect(validReef3DState(makeValidState({ level: "w6-8", helper: true, helped: true, hearts: 4, tides: 1 }))).toBe(true);
     expect(validReef3DState(makeValidState({ level: "learn-4", pastTen: 3, helped: false }))).toBe(true);
@@ -472,23 +499,135 @@ describe("RB1.02 3D round state and validReef3DState (state.ts)", () => {
       ),
     ).toBe(true);
 
-    // Out of hearts on last heart (2 tides, Helper off)
+    // Helper switched on mid-round after 2 tides: 5 - 2 = 3 hearts remaining
+    expect(
+      validReef3DState(
+        makeValidState({
+          level: "w3-2",
+          helper: true,
+          helped: true,
+          tides: 2,
+          hearts: 3,
+          status: "playing",
+        }),
+      ),
+    ).toBe(true);
+
+    // Out of hearts on last heart with Helper off (2 tides)
     expect(validReef3DState(makeValidState({ level: "w2-1", hearts: 0, tides: 2, status: "over" }))).toBe(true);
+    // Out of hearts on last heart with Helper on (4 tides)
+    expect(
+      validReef3DState(
+        makeValidState({
+          level: "w2-1",
+          helper: true,
+          helped: true,
+          hearts: 0,
+          tides: 4,
+          status: "over",
+        }),
+      ),
+    ).toBe(true);
+    // Helper on with only 3 tides cannot be out of hearts yet
+    expect(
+      validReef3DState(
+        makeValidState({
+          level: "w2-1",
+          helper: true,
+          helped: true,
+          hearts: 0,
+          tides: 3,
+          status: "over",
+        }),
+      ),
+    ).toBe(false);
     // Out of hearts after turning Helper off with 3 tides already used
     expect(
       validReef3DState(makeValidState({ level: "w2-1", helper: false, helped: true, hearts: 0, tides: 3, status: "over" })),
     ).toBe(true);
   });
 
-  it("validates against embedded v1 rules so future level-table retunes never invalidate saved records", () => {
-    const retunedRecord = makeValidState({
+  it("validates against embedded v1 rules so future level, Free Play and Make Ten retunes never invalidate saved records", () => {
+    // Retuned world level
+    const retunedWorld = makeValidState({
       level: "w1-1",
-      // Hypothetical older/retuned rules completely different from current levels3d.ts W1-1
       rules: { pool: 10, target: 7, rocks: [18], hearts: 4, helperHearts: 6 },
       hearts: 4,
-      pieces: [{ shape: 9, value: 1, color: 1, source: "dealt" }, null, null], // shape 9 < embedded pool 10 (outside current W1-1 pool 7)
+      pieces: [{ shape: 9, value: 1, color: 1, source: "dealt" }, null, null], // shape 9 < embedded pool 10
     });
-    expect(validReef3DState(retunedRecord)).toBe(true);
+    expect(validReef3DState(retunedWorld)).toBe(true);
+
+    // Retuned Free Play growth rules (pool: 5, maxPool: 12, poolStepLines: 6 instead of 7/14/10)
+    const retunedEndlessRules = {
+      pool: 5,
+      maxPool: 12,
+      poolStepLines: 6,
+      target: null,
+      rocks: [],
+      hearts: 4,
+      helperHearts: 6,
+    };
+    // At 6 lines: embedded active pool is min(12, 5 + 1) = 6 -> shape 5 valid, shape 6 invalid
+    expect(effectiveReef3DPool("endless", retunedEndlessRules, 6)).toBe(6);
+    expect(
+      validReef3DState(
+        makeValidState({
+          level: "endless",
+          rules: retunedEndlessRules,
+          hearts: 4,
+          lines: 6,
+          pieces: [{ shape: 5, value: 1, color: 1, source: "dealt" }, null, null],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      validReef3DState(
+        makeValidState({
+          level: "endless",
+          rules: retunedEndlessRules,
+          hearts: 4,
+          lines: 6,
+          pieces: [{ shape: 6, value: 1, color: 1, source: "dealt" }, null, null],
+        }),
+      ),
+    ).toBe(false);
+    // At 60 lines: capped by embedded maxPool = 12 (not 14) -> shape 11 valid, shape 12 invalid
+    expect(effectiveReef3DPool("endless", retunedEndlessRules, 60)).toBe(12);
+    expect(
+      validReef3DState(
+        makeValidState({
+          level: "endless",
+          rules: retunedEndlessRules,
+          hearts: 4,
+          lines: 60,
+          pieces: [{ shape: 11, value: 1, color: 1, source: "dealt" }, null, null],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      validReef3DState(
+        makeValidState({
+          level: "endless",
+          rules: retunedEndlessRules,
+          hearts: 4,
+          lines: 60,
+          pieces: [{ shape: 12, value: 1, color: 1, source: "dealt" }, null, null],
+        }),
+      ),
+    ).toBe(false);
+
+    // Retuned Make Ten record with non-default pool, targetSum and hearts validates by shape & range
+    const retunedLearn = makeValidState({
+      level: "learn-1",
+      rules: { pool: 3, target: 4, rocks: [], hearts: 2, helperHearts: 4, targetSum: 12 },
+      hearts: 2,
+      pieces: [{ shape: 2, value: 5, color: 1, source: "dealt" }, null, null],
+    });
+    retunedLearn.board[0] = 5;
+    retunedLearn.appearance[0] = 1;
+    retunedLearn.board[1] = 6; // sum = 11 < 12 (valid under embedded targetSum: 12, would fail pinned 10)
+    retunedLearn.appearance[1] = 2;
+    expect(validReef3DState(retunedLearn)).toBe(true);
   });
 
   it("enforces pool on dealt slots while accepting all 14 corals in converted slots", () => {
@@ -606,6 +745,14 @@ describe("RB1.02 3D round state and validReef3DState (state.ts)", () => {
       { ...base, pieces: [null, null, null] },
       { ...base, fish: [0] }, // empty cell
       { ...base, lastClear: [1], lastFishCells: [2] }, // fish not in lastClear
+      // World tray slot with value !== 1 (both dealt and converted)
+      { ...base, pieces: [{ shape: 0, value: 2, color: 1, source: "dealt" }, null, null] },
+      { ...base, pieces: [{ shape: 0, value: 2, color: 1, source: "converted" }, null, null] },
+      // Dealt Make Ten slot that isn't a Polyp (rules.pool === 1)
+      makeValidState({
+        level: "learn-1",
+        pieces: [{ shape: 1, value: 4, color: 1, source: "dealt" }, null, null],
+      }),
       makeValidState({ level: "learn-1", streak: 1 }),
       makeValidState({ level: "learn-1", status: "over" }),
     ];
@@ -677,6 +824,53 @@ describe("RB1.02 pure fromSavedReef conversion (fromSavedReef.ts)", () => {
         if (slot) expect(slot.source).toBe("converted");
       }
     }
+  });
+
+  it("keeps the session's own rocks when the 3D table's rocks differ while keeping 3D target and pool", () => {
+    const base = createReef(reefLevel("w4-1"), 55, false);
+    const customRocks = [12, 30]; // differs from 3D table's w4-1 rocks [18, 45]
+    const { board, appearance } = emptyBoard(customRocks);
+    // Keep opening coral at 56..58 and pre-fill row 1 around custom rock 12
+    for (const idx of [56, 57, 58, 8, 9, 10, 11, 13, 14, 15]) {
+      board[idx] = 1;
+      appearance[idx] = 1;
+    }
+    const session: SavedV2ReefSession = {
+      version: 1,
+      game: "reef-builder",
+      round: "w4-custom-rocks",
+      state: {
+        ...base,
+        level: { id: "w4-1", rocks: customRocks },
+        board,
+        appearance,
+        fish: [13, 57],
+        lines: 2,
+        rescued: 1,
+        score: 300,
+      },
+    };
+    const before = structuredClone(session);
+
+    const converted = fromSavedReef(session);
+    expect(session).toEqual(before);
+    expect(converted).not.toBeNull();
+    // Rocks come from the saved session; target & pool come from 3D w4-1
+    expect(converted!.state.rules.rocks).toEqual(customRocks);
+    expect(converted!.state.rules.target).toBe(reef3DLevel("w4-1")!.target);
+    expect(converted!.state.rules.pool).toBe(reef3DLevel("w4-1")!.pool);
+    expect(converted!.welcomeClear).toEqual({
+      rows: [1],
+      cols: [],
+      count: 1,
+      cells: [8, 9, 10, 11, 13, 14, 15],
+      freedFish: [13],
+    });
+    expect(converted!.state.board[12]).toBe(ROCK_VALUE);
+    expect(converted!.state.board[30]).toBe(ROCK_VALUE);
+    expect(converted!.state.board[18]).toBe(0);
+    expect(converted!.state.board[45]).toBe(0);
+    expect(validReef3DState(converted!.state)).toBe(true);
   });
 
   it("preserves Fan, Boot and Brain corals in a converted World 1 tray while keeping W1 pool for future 3D deals", () => {
@@ -809,6 +1003,90 @@ describe("RB1.02 pure fromSavedReef conversion (fromSavedReef.ts)", () => {
     expect(converted!.state.board[10]).toBe(ROCK_VALUE);
     expect(converted!.state.board[26]).toBe(ROCK_VALUE);
     expect(validReef3DState(converted!.state)).toBe(true);
+  });
+
+  it("converts real v2 reducer play across all 56 levels and Free Play (random moves, Helper switches, Make Ten past-ten tries)", () => {
+    const targets: (Parameters<typeof createReef>[0])[] = [...reefLevels, "endless"];
+    let rng = 20261226;
+    let totalConverted = 0;
+    let helperSwitches = 0;
+    let makeTenPastTenCount = 0;
+
+    for (let idx = 0; idx < targets.length; idx++) {
+      const target = targets[idx];
+      let n: number;
+      [rng, n] = nextRandom(rng);
+      let state = createReef(target, (idx + 1) * 7919 + Math.floor(n * 1000), idx % 5 === 0);
+      const isLearn = target !== "endless" && !!target.targetSum;
+      let triedPastTen = false;
+
+      for (let step = 0; step < 10 && state.status === "playing"; step++) {
+        // Periodically toggle Helper mid-round through the real v2 reducer
+        if (step === 3 && idx % 3 === 0) {
+          state = reefTransition(state, { type: "helper", value: !state.helper });
+          helperSwitches++;
+        }
+
+        // In Make Ten, deliberately attempt a past-ten drop once when an open spot causes sum > 10
+        if (isLearn && !triedPastTen) {
+          let pastTenSpot: { slot: number; row: number; col: number } | null = null;
+          outer: for (let slot = 0; slot < state.pieces.length; slot++) {
+            const piece = state.pieces[slot];
+            if (!piece) continue;
+            for (let r = 0; r < BOARD_SIZE; r++) {
+              for (let c = 0; c < BOARD_SIZE; c++) {
+                if (state.board[r * BOARD_SIZE + c] !== 0) continue;
+                if (!placementCells(state, piece, r, c)) {
+                  pastTenSpot = { slot, row: r, col: c };
+                  break outer;
+                }
+              }
+            }
+          }
+          if (pastTenSpot) {
+            state = reefTransition(state, { type: "place", ...pastTenSpot });
+            triedPastTen = true;
+            makeTenPastTenCount++;
+            expect(state.helped).toBe(true);
+          }
+        }
+
+        // Convert the live v2 playing state and assert strict 3D validity + zero complete lines
+        expect(validReef(state)).toBe(true);
+        const label = target === "endless" ? "endless" : target.id;
+        const session: SavedV2ReefSession = {
+          version: 1,
+          game: "reef-builder",
+          round: `prop-${label}-${step}`,
+          state,
+        };
+        const before = structuredClone(session);
+        const converted = fromSavedReef(session);
+        expect(session).toEqual(before);
+        expect(converted, `${label} step ${step}`).not.toBeNull();
+        expect(validReef3DState(converted!.state), `${label} step ${step}`).toBe(true);
+        expect(
+          clearReefLines(converted!.state.board, {
+            rocks: converted!.state.rules.rocks,
+            targetSum: converted!.state.rules.targetSum,
+          }).count,
+        ).toBe(0);
+        if (state.helped || state.helper) {
+          expect(converted!.state.helped).toBe(true);
+        }
+        totalConverted++;
+
+        const moves = legalReefMoves(state);
+        if (moves.length === 0) break;
+        [rng, n] = nextRandom(rng);
+        const chosen = moves[Math.floor(n * moves.length)];
+        state = reefTransition(state, { type: "place", ...chosen });
+      }
+    }
+
+    expect(totalConverted).toBeGreaterThan(400);
+    expect(helperSwitches).toBeGreaterThan(10);
+    expect(makeTenPastTenCount).toBeGreaterThan(0);
   });
 
   it("rejects malformed, unknown-level, non-playing or corrupt v2 sessions cleanly", () => {

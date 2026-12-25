@@ -7,7 +7,6 @@
  * Make Ten has no hearts and awards 3 stars on completion). Pure data only.
  */
 import { allLevelIds, levelNumber, worldOf, type ArcadeLevel, type LevelId, type WorldId } from "../../../types";
-import { CORAL_COUNT } from "./corals";
 
 export const WORLD_HEARTS = 3;
 export const HELPER_HEARTS = 5;
@@ -44,21 +43,29 @@ export type Reef3DFreePlayConfig = {
   readonly sceneryStepLines: 15;
 };
 
-export const REEF_3D_FREE_PLAY: Reef3DFreePlayConfig = {
+export const REEF_3D_FREE_PLAY: Reef3DFreePlayConfig = Object.freeze({
   id: "endless",
   initialPool: 7,
   maxPool: 14,
   poolStepLines: 10,
-  rocks: [],
+  rocks: Object.freeze([]),
   hearts: WORLD_HEARTS,
   helperHearts: HELPER_HEARTS,
   sceneryStepLines: 15,
-};
+});
 
-/** Active coral pool size in Free Play for a given number of cleared lines (7 at 0..9, +1 per 10 lines, max 14 at 70+). */
-export function endlessPoolAtLines(lines: number, initialPool: number = REEF_3D_FREE_PLAY.initialPool): number {
+/**
+ * Active coral pool size in Free Play for a given number of cleared lines
+ * (defaults to 7 at 0..9, +1 per 10 lines, capped at 14 at 70+).
+ */
+export function endlessPoolAtLines(
+  lines: number,
+  initialPool: number = REEF_3D_FREE_PLAY.initialPool,
+  poolStepLines: number = REEF_3D_FREE_PLAY.poolStepLines,
+  maxPool: number = REEF_3D_FREE_PLAY.maxPool,
+): number {
   const cleared = Math.max(0, Math.floor(lines));
-  return Math.min(CORAL_COUNT, initialPool + Math.floor(cleared / REEF_3D_FREE_PLAY.poolStepLines));
+  return Math.min(maxPool, initialPool + Math.floor(cleared / poolStepLines));
 }
 
 const WORLD_RANK: Readonly<Record<WorldId, number>> = {
@@ -91,15 +98,15 @@ const LEARN_LEVEL_NAMES = [
   "A reef full of tens",
 ] as const;
 
-const WORLD_ROCKS: Readonly<Record<WorldId, readonly number[]>> = {
-  w1: [],
-  w2: [],
-  w3: [],
-  w4: [18, 45],
-  w5: [10, 26, 37, 53],
-  w6: [9, 22, 33, 46, 49, 62],
-  learn: [],
-};
+const WORLD_ROCKS: Readonly<Record<WorldId, readonly number[]>> = Object.freeze({
+  w1: Object.freeze([]),
+  w2: Object.freeze([]),
+  w3: Object.freeze([]),
+  w4: Object.freeze([18, 45]),
+  w5: Object.freeze([10, 26, 37, 53]),
+  w6: Object.freeze([9, 22, 33, 46, 49, 62]),
+  learn: Object.freeze([]),
+});
 
 function levelPool(world: WorldId, index: number): number {
   if (world === "learn") return 1;
@@ -117,7 +124,7 @@ export const reef3DLevels: readonly Reef3DLevel[] = allLevelIds.map((id) => {
   const learning = world === "learn";
   const target = learning ? 2 + Math.floor((index - 1) / 2) : 3 + rank * 2 + Math.floor((index - 1) / 3);
   const pool = levelPool(world, index);
-  const rocks = WORLD_ROCKS[world];
+  const rocks = Object.freeze([...WORLD_ROCKS[world]]);
   const name = learning ? LEARN_LEVEL_NAMES[index - 1] : `${WORLD_LEVEL_PREFIXES[rank]} ${index}`;
   const goals: readonly [string, string, string] = learning
     ? [`Make ${target} lines of 10`, "Take your time with each sum", "Finish for 3 stars"]
