@@ -76,7 +76,7 @@ export function splashLessonLabel(script: SplashLessonScript, reduced: boolean):
     : 'Flip tosses a fruit, and one swipe slices it into the basket your Islander holds. A puffer fish is left alone and splashes back into the sea. Then two fruit fly up together, and one swipe slices both: a big splash.';
   if (script.name === 'world-2') return reduced
     ? 'One fruit has just been sliced, and its halves drop into the basket your Islander holds. The sleepy puffer fish next to it is left alone.'
-    : 'Flip tosses a fruit, and one swipe slices it into the basket your Islander holds. Then a fruit flies up with a sleepy puffer fish. One swipe slices just the fruit, and the puffer fish is left alone to splash back into the sea.';
+    : 'Flip tosses a fruit, and one swipe slices it into the basket your Islander holds. Then two fruit fly up together, and one swipe slices both: a big splash. Last, a fruit flies up with a sleepy puffer fish. One swipe slices the fruit, and the puffer fish is left alone.';
   return reduced
     ? 'Two fruit flew up together, and one swipe has just sliced both: a big splash. Their halves drop into the basket your Islander holds, and Flip leaps.'
     : 'Flip tosses a fruit, and one swipe slices it. Its halves drop into the basket your Islander holds. Then two fruit fly up together, and one swipe slices both: a big splash.';
