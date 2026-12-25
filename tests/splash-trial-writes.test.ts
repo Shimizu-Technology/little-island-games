@@ -18,11 +18,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import type { ArcadeId } from '../src/arcade/types';
+import type { ArcadeId, LevelId } from '../src/arcade/types';
 import { createSplash, splashResult, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel, splashLevels } from '../src/arcade/games/fruit-splash/splash/levels';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
-import type { LevelId } from '../src/arcade/types';
 import { KEPT, keptEntries, keptPlaces } from './helpers/kept-saves';
 import { fixed, play, sweepScript, type Cue } from './fixtures/splash';
 
