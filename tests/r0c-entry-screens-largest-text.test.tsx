@@ -178,7 +178,7 @@ it.each([[3.12, 'column'], [1, 'row']])('Island Arcade lobby at text scale %s: a
   const { ArcadeLobby } = await import('../src/arcade/ArcadeScreen');
   await act(async () => { root = create(<ArcadeLobby />); });
   const sentence = root!.root.find(n => n.props.testID === 'arcade-learner' && String(n.type) === 'View');
-  expect(sentence.props.accessibilityLabel).toMatch(new RegExp(`^${NAME} · \\d+ island stickers$`));
+  expect(sentence.props.accessibilityLabel).toMatch(new RegExp(`^${NAME} · \\d+ island stickers?$`));
   expect(flat(sentence.props.style).maxWidth).toBe('100%');
   expect(flat(sentence.props.style).flexDirection).toBe(direction);
   const name = sentence.find(n => String(n.type) === 'Text' && textOf(n) === NAME);

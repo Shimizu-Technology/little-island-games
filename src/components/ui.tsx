@@ -1,5 +1,5 @@
 import { Text } from "./Text";
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { stillGesture } from "./stillPress";
 import {
   Animated,
@@ -295,7 +295,13 @@ export function Chip({
     </Button>
   );
 }
-/** A labelled on/off setting row with the platform switch. */
+/**
+ * A labelled on/off setting row. The whole row is the one switch, at least 44 pt tall and as wide as its words, so a
+ * small finger can't miss it: the switch at its end is only the picture of it. On iOS and Android that picture is the
+ * platform switch (about 51×31 pt on iOS, its native size), kept out of touch and out of the screen reader so
+ * VoiceOver and TalkBack meet one element: the row, with its label, its on or off state, and the detail as a hint.
+ * React Native Web's Switch is always a checkbox of its own with a keyboard stop, so the web draws the picture instead.
+ */
 export function ToggleRow({
   label,
   detail,
@@ -312,23 +318,71 @@ export function ToggleRow({
   // At accessibility text sizes a switch beside the words leaves them a word or two per line, so it moves below.
   const stacked = useWindowDimensions().fontScale >= LARGE_TEXT;
   const nunito = useNunitoStyle("700");
+  const [focused, setFocused] = useState(false);
+  const toggle = () => { if (!disabled) onChange(!value); };
+  // Web counts only Enter as a press on a role other than button; a switch also turns over on Space.
+  const keyDown = (event: { key?: string; preventDefault?: () => void }) => {
+    if (event.key !== " " && event.key !== "Spacebar") return;
+    event.preventDefault?.();
+    toggle();
+  };
+  // The web drops accessibilityHint, and a switch's own name hides the words inside it, so the detail is tied to the row by id.
+  const detailId = `toggle-detail-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const webProps = (Platform.OS === "web" ? { onKeyDown: keyDown, ...(detail ? { "aria-describedby": detailId } : {}) } : {}) as object;
   return (
-    <View testID="toggle-row" style={[stacked ? { gap: 10 } : styles.row, { backgroundColor: C.paper, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14 }, !stacked && { gap: 12 }]}>
+    <Pressable
+      testID="toggle-row"
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityHint={detail}
+      accessibilityState={{ checked: value, disabled: !!disabled }}
+      aria-checked={value}
+      disabled={disabled}
+      onPress={toggle}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[
+        stacked ? { gap: 10 } : styles.row,
+        { minHeight: 44, backgroundColor: C.paper, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14 },
+        !stacked && { gap: 12 },
+        focused && { outlineColor: C.blue, outlineWidth: 3, outlineStyle: "solid" },
+      ]}
+      {...webProps}
+    >
       <View style={stacked ? undefined : { flex: 1 }}>
         <Text style={[{ fontFamily: font, fontSize: 17, fontWeight: "700", color: C.ink }, nunito]}>{label}</Text>
-        {detail && <Copy style={{ fontSize: 13, lineHeight: 18 }}>{detail}</Copy>}
+        {detail && <Copy nativeID={detailId} style={{ fontSize: 13, lineHeight: 18 }}>{detail}</Copy>}
       </View>
-      <Switch
+      <View
+        testID="toggle-picture"
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
         style={stacked ? { alignSelf: "flex-start" } : undefined}
-        accessibilityLabel={label}
-        value={value}
-        disabled={disabled}
-        onValueChange={onChange}
-        trackColor={{ true: C.teal, false: "#DFCEB4" }}
-        thumbColor="#FFFDF8"
-        ios_backgroundColor="#DFCEB4"
-      />
-    </View>
+      >
+        {Platform.OS === "web" ? (
+          <View
+            aria-hidden
+            style={{
+              width: 48, height: 28, borderRadius: 14, padding: 3, justifyContent: "center",
+              alignItems: value ? "flex-end" : "flex-start",
+              backgroundColor: value ? C.teal : "#DFCEB4",
+              opacity: disabled ? 0.5 : 1,
+            }}
+          >
+            <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: "#FFFDF8", boxShadow: "0 1px 2px rgba(61, 43, 36, 0.3)" }} />
+          </View>
+        ) : (
+          <Switch
+            value={value}
+            disabled={disabled}
+            trackColor={{ true: C.teal, false: "#DFCEB4" }}
+            thumbColor="#FFFDF8"
+            ios_backgroundColor="#DFCEB4"
+          />
+        )}
+      </View>
+    </Pressable>
   );
 }
 /**
