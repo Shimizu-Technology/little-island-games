@@ -146,7 +146,7 @@ describe('Tall Order switched on: the writes that can\'t happen', () => {
     }
     const earned = on.arcadeBadges(save, ISSUE.owner);
     const partly = earned.filter(b => !partway.includes(b));
-    // The badge Tall Order's four levels completed, and one this learner didn't have before.
+    // The badge Tall Order's eight levels completed, and one this learner didn't have before.
     expect(partly).toEqual(['arcade-4']);
     expect(before).not.toContain('arcade-4');
     const bytes = on.encodeSave(save);
