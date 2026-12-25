@@ -48,7 +48,9 @@ import { AudioPreferences } from "../components/Audio";
 import { recordPracticeNote } from "../practice/notes";
 import { type ArcadeAction, type ArcadeExpected, type ArcadeId } from "../arcade";
 import { applyArcadeAction } from "../arcade/saveAction";
-import { flushDeadline, launchClock, newLearnerId, restorePause, slowOpenNotice } from "./storeClocks";
+import { flushDeadline, launchClock, newLearnerId, reefRecordDeadline, restorePause, slowOpenNotice } from "./storeClocks";
+import { reefRecordStorage } from "./reefRecordStorage";
+import { ReefRecords, reefLearners, rejectReefState, type Bound, type ReefRecord, type ReefStateCheck, type ReefView } from "./reefRecords";
 type WorkingPatch = {bridge?:LearnId;signal?:Signal;choice?:ChallengeProgress['choice']};
 type WorkingExpected = {owner:string;epoch:number;game:string;id:string;revision:number;kind:'school'|'challenge'};
 type Store = {
@@ -112,6 +114,18 @@ type Store = {
   restore: (raw: string) => Promise<void>;
   retry: () => Promise<void>;
   startFresh: () => Promise<void>;
+  /**
+   * Unfinished 3D reefs on this device, by learner: read before `ready` and kept as the session's truth. Nothing in
+   * this build writes one, so it stays empty (`REEF_3D` is empty).
+   */
+  reefRecords: Readonly<Record<string, ReefRecord>>;
+  /** Learners whose record read failed this session (spec Z5), or whose record operation missed its 2 s bound (Z7). */
+  reefUnsure: readonly string[];
+  /** Keeps a learner's record: in memory now, on the device in queue order. Refused unless the save would offer it back. */
+  reefRecordWrite: (record: ReefRecord, expectedEpoch: number) => boolean;
+  reefRecordRemove: (learner: string, expectedEpoch: number) => boolean;
+  /** After an accepted finish: the round's record leaves memory now, and the device once that finish's save has landed. */
+  reefRoundFinished: (learner: string, round: string, expectedEpoch: number) => boolean;
 };
 const Context = createContext<Store | null>(null);
 /** Far beyond a slow device's real launch; only a stuck read or write gets here. */
@@ -119,6 +133,13 @@ export const BOOT_TIMEOUT_MS = 15_000;
 export const bootTimeoutMessage = "Your island is taking too long to open. Your saved work is kept. Try opening again.";
 /** How long a backup waits for queued writes before exporting the accepted state anyway. */
 export const BACKUP_FLUSH_MS = 4_000;
+/** Each unfinished-reef record operation, and a launch's whole Reef read, gets this long. */
+export const REEF_RECORD_MS = 2_000;
+/** The work's result, or `ok: false` once its time runs out. The work itself is never cancelled. */
+const reefBound: Bound = <T,>(work: Promise<T>) => {
+  const deadline = reefRecordDeadline(REEF_RECORD_MS);
+  return Promise.race([work.then((value) => ({ ok: true as const, value })), deadline.waited.then(() => ({ ok: false as const }))]).finally(() => deadline.cancel());
+};
 export const noticesReadMessage = "Your island couldn’t finish opening. Your saved work is kept. Try opening again.";
 // The Store is mounted above the UI error boundary, so nothing remounts it while the app runs. If it fails,
 // the root boundary shows a restart screen and no Store replaces it: its accepted writes still drain. Only a
@@ -134,7 +155,8 @@ async function readNotices(store: StorageAdapter) {
   }
 }
 const ownersOf = (save: Save) => [...Object.keys(save.profiles?.people ?? {}), ...Object.keys(save.cove?.people ?? {})];
-export function StoreProvider({ children }: { children: React.ReactNode }) {
+/** `reefState` checks a stored 3D round; until the 3D reef is wired (RB1.03), none is accepted. */
+export function StoreProvider({ children, reefState = rejectReefState }: { children: React.ReactNode; reefState?: ReefStateCheck }) {
   const [save, setSave] = useState(emptySave),
     [ready, setReady] = useState(false),
     [error, setError] = useState<string | null>(null),
@@ -176,6 +198,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // Each load is one attempt. A retry, restore or newer load supersedes it, and its writes are refused.
   const loadAttempt = useRef(0);
   const notices = useRef<SetAside[]>([]);
+  // The newest family-save write: true once it reached storage. A finished reef's device removal waits for it.
+  const familyWritten = useRef(Promise.resolve(true));
+  // The 3D state check is fixed when the Store mounts.
+  const [reefCheck] = useState(() => reefState);
+  const [reefView, setReefView] = useState<ReefView>({ records: {}, unsure: [] });
+  // Unfinished reefs: their own queue, fenced like every other write of this Store, never joined to `queue`.
+  // eslint-disable-next-line react-hooks/refs -- The check runs at write time, never during render.
+  const [reef] = useState(() => new ReefRecords(reefRecordStorage, reefBound, () => owner.current !== 0 && owner.current === liveStore, setReefView));
   const admitEnvelope = useCallback((encoded: string) => {
     let message: string;
     if (!withinSaveLimit(encoded)) message = 'This change exceeds the save limit. Your saved work is kept. Export it before managing paused games or people.';
@@ -194,16 +224,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     admittedBytes.current = utf8Bytes(encoded);
     latest.current = durable; retainSessionContent(syncProfile(durable),saveCatalog); setSave(durable);
     pendingWrites.current++; setSaving(true);
+    let written = false;
     queue.current = queue.current
       .catch(() => {})
       .then(() => disk.set(encoded,envelopeWrite(durable)))
       .then(() => {
-        envelopeSaved(); if (mounted.current && allSaved()) setError(null);
+        written = true; envelopeSaved(); if (mounted.current && allSaved()) setError(null);
       })
       .catch(() => {
         writeFailures.current++; lastWriteFailed.current = true;
         if (mounted.current) setError("Your latest changes could not be saved. Keep the app open and try again.");
       }).finally(() => { pendingWrites.current--; if (mounted.current && pendingWrites.current === 0) setSaving(false); });
+    familyWritten.current = queue.current.then(() => written);
     return queue.current;
   }, [admitEnvelope, disk]);
   const [draftWriter] = useState(() => new DraftQueue());
@@ -277,6 +309,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       if(!live())return;
       if (aside.setAside.length) noteLaunch('set-aside', `${aside.setAside.map(a => `${a.owner}: ${a.games.join(',') || 'no rounds'}, ${a.marks} marks rows`).join('; ')}`);
+      // Every learner's unfinished reef, read before `ready`: at most 2 s more, and it never fails the load. Should it
+      // throw, every learner counts as a failed read (spec Z5) and the family save opens as it would without it.
+      try { await reef.load(next, reefCheck, live); }
+      catch (reefError) {
+        // A load that a restore or start-fresh has already replaced marks nobody.
+        if (live()) { try { reef.failedLoad(reefLearners(next)); } catch { /* Nothing more to mark. */ } }
+        try { noteLaunch('reef-records', reefError); } catch { /* The note is only for a grown-up's log. */ }
+      }
+      if(!live())return;
       publish(next,kept);
     } catch (e) {
       if(!live())return;
@@ -290,7 +331,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       settled.current = true;
       setReady(true);
     }
-  }, []);
+  }, [reef, reefCheck]);
   useEffect(() => {
     mounted.current = true;
     // A fast refresh (or a development double effect) reruns this on the same Store, with its refs and
@@ -632,9 +673,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       await preserveAndReplace(disk, encodeSave(next), encodeSave(before),envelopeWrite(next));
       clearPageDrafts(id);
       generation.current++; setEpoch(generation.current);
-      admittedBytes.current = utf8Bytes(encodeSave(next)); latest.current = next; retainSessionContent(syncProfile(next),saveCatalog); setSave(next); setError(null); envelopeSaved(); libraryRejected.current = false; admissionRejected.current = false; return true;
+      admittedBytes.current = utf8Bytes(encodeSave(next)); latest.current = next; retainSessionContent(syncProfile(next),saveCatalog); setSave(next); setError(null); envelopeSaved(); libraryRejected.current = false; admissionRejected.current = false;
+      // Their unfinished reef and its preserved copies go on the record queue; nothing waits for them.
+      reef.removeAll([id]);
+      return true;
     } finally { restoring.current = false; }
-  }, [ready, recovery, disk]);
+  }, [ready, recovery, disk, reef]);
   const assignEarlierWork = useCallback(async (key: string, learner: string | null, expectedEpoch: number) => {
     if (!ready || recovery || restoring.current || expectedEpoch !== generation.current) return false;
     const before = latest.current, next = assignEarlier(before, key, learner);
@@ -698,6 +742,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const pending = draftRecovery(); if (pending) await disk.preserve(pending);
         // Notices described the save being replaced, so they're cleared in the same write, or not at all.
         await preserveImportedLearners(disk, encoded, incoming, next, recovery && !uncertainWrite.current ? null : encodeSave(latest.current), incoming.version !== 3 || !incoming.profiles || !incoming.library || incoming.library.version === 1, { notices: null });
+        // The restored save is on disk. No unfinished reef crosses a restore: every learner's in either save leaves
+        // memory now, before the restored save shows, and the device on the record queue, which nothing here waits for.
+        // A restore that fails before this line keeps the old save, and so its records and their kept copies.
+        reef.removeAll([...reefLearners(latest.current), ...Object.keys(reef.view().records), ...reefLearners(incoming), ...reefLearners(next)]);
         clearPageDrafts();
         generation.current += 1;
         setEpoch(generation.current);
@@ -714,7 +762,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         restoring.current = false;
       }
     },
-    [recovery, disk]
+    [recovery, disk, reef]
   );
   const challengeWorking = useCallback((patch: WorkingPatch, expected:WorkingExpected) => {
     const before=latest.current, progress=progressFor(before,expected.owner);
@@ -858,6 +906,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // On the write queue, so it can't cross a save that rewrites the notices row.
     queue.current = queue.current.catch(() => {}).then(() => disk.writeNotices?.(raw)).catch(() => { /* It shows again next launch; better than lost. */ });
   }, [disk]);
+  const reefRecordWrite = useCallback((record: ReefRecord, expectedEpoch: number) => {
+    if (!ready || recovery || restoring.current || expectedEpoch !== generation.current) return false;
+    return reef.write(latest.current, record, reefCheck);
+  }, [ready, recovery, reef, reefCheck]);
+  const reefRecordRemove = useCallback((learner: string, expectedEpoch: number) => {
+    if (!ready || recovery || restoring.current || expectedEpoch !== generation.current) return false;
+    reef.remove(learner); return true;
+  }, [ready, recovery, reef]);
+  const reefRoundFinished = useCallback((learner: string, round: string, expectedEpoch: number) => {
+    if (!ready || recovery || restoring.current || expectedEpoch !== generation.current) return false;
+    reef.finished(learner, round, familyWritten.current); return true;
+  }, [ready, recovery, reef]);
   const startFresh = useCallback(async () => {
     await restore(JSON.stringify(migrateLibrary(emptySave(), { existingLearners: false })));
   }, [restore]);
@@ -897,6 +957,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         restore,
         retry: recovery ? load : () => persist(latest.current),
         startFresh,
+        reefRecords: reefView.records, reefUnsure: reefView.unsure, reefRecordWrite, reefRecordRemove, reefRoundFinished,
       }}
     >
       <AudioPreferences.Provider value={audioPreferences}>{children}</AudioPreferences.Provider>
