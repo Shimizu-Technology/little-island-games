@@ -8,7 +8,7 @@
  * a half's nearest point at DEPTH.halves is behind any whole object's rear).
  */
 import {
-  BufferGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, PlaneGeometry, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3,
+  BufferGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, Mesh, PlaneGeometry, Quaternion, Raycaster, RingGeometry, SphereGeometry, TorusGeometry, Vector3,
 } from 'three';
 import { merge } from '../../../kit3d/paint';
 import { BASKET_DESIGNS, type BasketDesign } from './basketLook';
@@ -107,7 +107,7 @@ const PROUD = 0.018;
  * look keeps. Inside it, at its worst single edge, turned any way, it falls short by at most `MANGO_INSIDE` of H at the
  * largest Helper size: every half-axis is at least 0.85, so its flattest side reaches 0.84 of the circle (0.0236 H
  * short). A swipe that touches the drawn mango always cuts it. Ruled in spec-fruit-splash.md line 83 (revision
- * 22d95d1f, pending approval); checked in tests/splash-3d-view.
+ * 22d95d1f, approved); checked in tests/splash-3d-view.
  */
 export const MANGO = { top: 0.998, beak: 0.998, taper: 0.1, belly: 0.92, back: 0.85, cheek: 0.85, lean: -0.6 } as const;
 /** How far out the mango's skin is in direction `d` (a unit vector, its stalk end up), dimpled at the stalk as every look is. */
@@ -397,6 +397,78 @@ export function sprayGeometry(): BufferGeometry {
   return facets(new RingGeometry(0.3, 0.5, 14, 1, 0, Math.PI), () => '#EAFBFF');
 }
 
+/** Flip's body without his face (his length 1, nose +x, back up): body, tail stock, beak, flukes, fin and flippers. */
+export function flipBodyGeometry(): BufferGeometry {
+  const c = FLIP_COLOURS;
+  const skin = (_x: number, y: number) => (y > 0.035 ? c.back : y < -0.045 ? c.belly : c.flank);
+  const parts: BufferGeometry[] = [
+    facets(new SphereGeometry(1, 18, 10).scale(0.4, 0.12, 0.1), skin),
+    // The tail stock, tapering to the flukes, and the beak, its root sunk in the body (no rim stands out where it
+    // joins, so the smile lies on it cleanly) and its tip where it always was.
+    facets(new CylinderGeometry(0.075, 0.025, 0.3, 10).rotateZ(Math.PI / 2).translate(-0.45, 0.005, 0), skin),
+    facets(new CylinderGeometry(0.018, 0.04, 0.18, 8).rotateZ(-Math.PI / 2).translate(0.44, -0.02, 0), (_x, y) => (y > -0.02 ? c.back : c.belly)),
+    // The flukes, flat and wide, and the curved dorsal fin.
+    facets(new SphereGeometry(1, 10, 4).scale(0.07, 0.014, 0.16).translate(-0.63, 0.005, 0), () => c.back),
+    facets(new ConeGeometry(0.07, 0.15, 4).scale(1, 1, 0.2).rotateZ(0.5).translate(-0.04, 0.17, 0), () => c.back),
+  ];
+  // A flipper on each side.
+  for (const side of [1, -1]) parts.push(facets(new SphereGeometry(1, 8, 4).scale(0.09, 0.02, 0.04).rotateZ(0.5).translate(0.15, -0.08, 0.075 * side), () => c.back));
+  return merge(parts);
+}
+
+/**
+ * Flip's face (splash p1.20 home-thread review): an eye, its glint and a smile on each side, each a thin patch laid on
+ * his skin, never a shape standing off it. Each mark is drawn on his side (x along him, y up) and laid onto his body's
+ * own facets from that side, then lifted `FLIP_FACE_LIFT` off them (the glint twice that, over the eye), so turned any
+ * way he rolls or pitches, the marks on his far side stay behind his body, and nothing shows past his outline but a
+ * hair (under a pixel), yet far enough off his skin for the depth buffer to keep them in front at his distance (7.2 H
+ * from the eye, about 35 times its step there). The smile curves up toward the eye, below the beak's root.
+ */
+export const FLIP_FACE_LIFT = 0.003;
+export const FLIP_EYE = { x: 0.27, y: 0.02, r: 0.02 } as const, FLIP_GLINT = { x: 0.277, y: 0.028, r: 0.007 } as const;
+export const FLIP_SMILE = { x: 0.372, y: 0.004, r: 0.03, from: Math.PI * 1.12, to: Math.PI * 1.88, width: 0.009 } as const;
+
+/** Marks drawn on Flip's side `side` (+1 toward +z) at points (x, y), laid on `body`'s facets and lifted `lift` off them, wound to face out. */
+function onFlip(body: Mesh, side: number, points: [number, number][], triangles: [number, number, number][], lift: number): BufferGeometry {
+  const ray = new Raycaster(), from = new Vector3(), dir = new Vector3(0, 0, -side);
+  const at = points.map(([x, y]) => {
+    ray.set(from.set(x, y, side), dir);
+    const hit = ray.intersectObject(body, false)[0];
+    if (!hit?.face) throw new Error(`Flip's face mark at (${x}, ${y}) misses his body`);
+    const n = hit.face.normal.clone();
+    if (n.z * side < 0) n.negate();
+    return { p: hit.point.clone().addScaledVector(n, lift), n };
+  });
+  const pos: number[] = [], nor: number[] = [], e1 = new Vector3(), e2 = new Vector3(), n = new Vector3();
+  for (const [a, b, c] of triangles) {
+    n.crossVectors(e1.subVectors(at[b].p, at[a].p), e2.subVectors(at[c].p, at[a].p));
+    for (const i of n.z * side >= 0 ? [a, b, c] : [a, c, b]) { pos.push(at[i].p.x, at[i].p.y, at[i].p.z); nor.push(at[i].n.x, at[i].n.y, at[i].n.z); }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  return g;
+}
+/** A round disc on Flip's side round (x, y), `r` across, in rings, for an eye or a glint. */
+function flipDisc(body: Mesh, side: number, d: { x: number; y: number; r: number }, lift: number): BufferGeometry {
+  const rings = 3, steps = 12, pts: [number, number][] = [[d.x, d.y]], tris: [number, number, number][] = [];
+  for (let j = 1; j <= rings; j++) for (let i = 0; i < steps; i++) { const a = (i / steps) * Math.PI * 2; pts.push([d.x + (d.r * j * Math.cos(a)) / rings, d.y + (d.r * j * Math.sin(a)) / rings]); }
+  const id = (j: number, i: number) => (j === 0 ? 0 : 1 + (j - 1) * steps + (i % steps));
+  for (let i = 0; i < steps; i++) tris.push([0, id(1, i), id(1, i + 1)]);
+  for (let j = 1; j < rings; j++) for (let i = 0; i < steps; i++) tris.push([id(j, i), id(j + 1, i), id(j + 1, i + 1)], [id(j, i), id(j + 1, i + 1), id(j, i + 1)]);
+  return onFlip(body, side, pts, tris, lift);
+}
+/** The smile on Flip's side: a narrow band along an arc, curving up at both ends. */
+function flipSmile(body: Mesh, side: number): BufferGeometry {
+  const s = FLIP_SMILE, n = 18, pts: [number, number][] = [], tris: [number, number, number][] = [];
+  for (let k = 0; k <= n; k++) {
+    const a = s.from + ((s.to - s.from) * k) / n;
+    for (const r of [s.r - s.width / 2, s.r + s.width / 2]) pts.push([s.x + r * Math.cos(a), s.y + r * Math.sin(a)]);
+  }
+  for (let k = 0; k < n; k++) tris.push([2 * k, 2 * k + 1, 2 * k + 3], [2 * k, 2 * k + 3, 2 * k + 2]);
+  return onFlip(body, side, pts, tris, FLIP_FACE_LIFT);
+}
+
 /**
  * Flip's own colours (each sky tints them, three/sky.ts): his silver-blue back, paler flanks, near-white belly, and his
  * eye and smile. Light, so his back and fin stand out against the lagoon's teal water behind him (splash p1.20; the
@@ -405,28 +477,17 @@ export function sprayGeometry(): BufferGeometry {
 export const FLIP_COLOURS = { back: '#C4DCEA', flank: '#E2EEF5', belly: '#F7FBFD', eye: '#5A7E99', glint: '#FFFFFF' } as const;
 /**
  * Flip, our own wild spinner dolphin, 1 long nose (+x) to flukes, his back up: a long body, a slim beak, a curved
- * dorsal fin, two flippers, flat flukes, an eye on each side with a glint, and a smile on each side that never changes.
- * Flat-coloured facets on an unlit material, so each sky sets his colours exactly. Every point is within 0.25 of his
- * body's line, so turned any way about it he stays within that of his middle's depth.
+ * dorsal fin, two flippers, flat flukes, and on each side an eye with a glint and a smile that never changes, laid on
+ * his skin (`flipBodyGeometry`, `onFlip`). Flat-coloured facets on an unlit material, so each sky sets his colours
+ * exactly. Every point is within 0.25 of his body's line, so turned any way about it he stays within that of his
+ * middle's depth.
  */
 export function dolphinGeometry(): BufferGeometry {
-  const c = FLIP_COLOURS;
-  const skin = (_x: number, y: number) => (y > 0.035 ? c.back : y < -0.045 ? c.belly : c.flank);
-  const parts: BufferGeometry[] = [
-    facets(new SphereGeometry(1, 18, 10).scale(0.4, 0.12, 0.1), skin),
-    // The tail stock, tapering to the flukes, and the beak.
-    facets(new CylinderGeometry(0.075, 0.025, 0.3, 10).rotateZ(Math.PI / 2).translate(-0.45, 0.005, 0), skin),
-    facets(new CylinderGeometry(0.018, 0.04, 0.16, 8).rotateZ(-Math.PI / 2).translate(0.45, -0.02, 0), (_x, y) => (y > -0.02 ? c.back : c.belly)),
-    // The flukes, flat and wide, and the curved dorsal fin.
-    facets(new SphereGeometry(1, 10, 4).scale(0.07, 0.014, 0.16).translate(-0.63, 0.005, 0), () => c.back),
-    facets(new ConeGeometry(0.07, 0.15, 4).scale(1, 1, 0.2).rotateZ(0.5).translate(-0.04, 0.17, 0), () => c.back),
-  ];
+  const c = FLIP_COLOURS, body = flipBodyGeometry(), mesh = new Mesh(body), parts: BufferGeometry[] = [body];
   for (const side of [1, -1]) {
-    // A flipper, the eye with its glint, and the smile curving up toward the eye.
-    parts.push(facets(new SphereGeometry(1, 8, 4).scale(0.09, 0.02, 0.04).rotateZ(0.5).translate(0.15, -0.08, 0.075 * side), () => c.back));
-    parts.push(facets(new SphereGeometry(0.022, 8, 6).translate(0.27, 0.02, 0.088 * side), () => c.eye));
-    parts.push(facets(new SphereGeometry(0.007, 4, 3).translate(0.277, 0.028, 0.104 * side), () => c.glint));
-    parts.push(facets(new TorusGeometry(0.05, 0.006, 3, 8, Math.PI * 0.8).rotateZ(Math.PI * 1.1).translate(0.38, 0.005, 0.07 * side), () => c.eye));
+    parts.push(facets(flipDisc(mesh, side, FLIP_EYE, FLIP_FACE_LIFT), () => c.eye));
+    parts.push(facets(flipDisc(mesh, side, FLIP_GLINT, 2 * FLIP_FACE_LIFT), () => c.glint));
+    parts.push(facets(flipSmile(mesh, side), () => c.eye));
   }
   return merge(parts);
 }

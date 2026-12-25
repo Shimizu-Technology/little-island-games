@@ -36,7 +36,7 @@ import { FREE_PLAY_LESSON, SplashLessonRound, WORLD_1_LESSON } from '../src/arca
 import { splashLessonView } from '../src/arcade/games/fruit-splash/play/lessonLayout';
 import type { SplashView } from '../src/arcade/games/fruit-splash/play/view';
 import { LagoonWorld } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { FLIP_COLOURS, FRUIT_LOOKS, FRUIT_PARTS, fruitGeometry, pufferGeometry, skinAt, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
+import { FLIP_COLOURS, FRUIT_LOOKS, FRUIT_PARTS, fruitGeometry, pufferGeometry, skinAt, SKINS, FLIP_EYE } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, WEATHER_LOOKS, weatherPieces, type SkyId, type WeatherId } from '../src/arcade/games/fruit-splash/three/sky';
 import { createSplash } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
@@ -237,7 +237,7 @@ describe('Flip tosses visibly at 390', () => {
       const seen = flipSeen(world, v);
       expect(seen.faces > 0 && seen.length >= FLIP_SEEN_PT * scale && seen.fin >= FIN_SEEN_PT * scale * 0.75 && seen.back >= FLIP_CONTRAST, `${sky} ${tag}: ${JSON.stringify(seen)}`).toBe(true);
       // His eye is above the water.
-      const eye = new Vector3(0.27, 0.02, 0.088).applyMatrix4(world.flip.matrixWorld);
+      const eye = new Vector3(FLIP_EYE.x, FLIP_EYE.y, 0.072).applyMatrix4(world.flip.matrixWorld); // on his skin (pieces.ts `FLIP_EYE`)
       expect(eye.y, `${sky} ${tag}: eye`).toBeGreaterThan(0);
       report[`${sky} ${tag}`] = `${f.flip.pose}, length ${seen.length.toFixed(0)} pt, fin ${seen.fin.toFixed(1)} pt, back ${seen.back.toFixed(2)}:1`;
     }

@@ -6,7 +6,7 @@
  *   at least `MANGO_LONG` times its short one, fuller on one side than the other by at least `MANGO_LOPSIDED`, and its
  *   stalk end off-centre. Every other look stays round. (Its drawn size against the cut circle, at most 0.025 H inside
  *   at its worst single edge and 0.01 H outside: tests/splash-3d-view, as spec-fruit-splash.md line 83 (revision
- *   22d95d1f, pending approval) rules.)
+ *   22d95d1f, approved) rules.)
  * - **Clean markings (splash p1.20 second review).** Every colour edge on a fruit's body runs along the body's grid, so
  *   no papaya or mango shoulder and no mango blush is a sawtooth: each quad of the grid is one colour. The star apple's
  *   calyx lies raised on the skin, every point of it at or above the skin, its tips joined. The lime's nub faces the

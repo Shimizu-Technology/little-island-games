@@ -8,7 +8,7 @@
  *   every fruit look, and the puffer fish) drawn at the band's four corners has its drawn centre and radius, body and ink
  *   outline, within 0.01 H of its cut circle's centre and radius, and each single edge (left, right, top, bottom,
  *   measured from the projected engine centre) within 0.01 H of the circle. The mango alone (splash p1.20, its own
- *   lopsided shape; spec-fruit-splash.md line 83, revision 22d95d1f, pending approval) may be drawn up to MANGO_INSIDE
+ *   lopsided shape; spec-fruit-splash.md line 83, revision 22d95d1f, approved) may be drawn up to MANGO_INSIDE
  *   (0.025 H) inside its cut circle at its worst single edge, never more than 0.01 H outside it: checked at Helper's
  *   largest size on every device, at the band's middle and corners, at every spin of its tumble (a full turn each way,
  *   and Reduce Motion's none), and over every direction of the shape itself.
