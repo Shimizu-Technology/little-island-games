@@ -17,6 +17,10 @@
  * unneeded fruit that bounce off for -2, and pairs. It keeps no list of outcomes, so its state stays small however long
  * it runs, and it ends only when the child taps Finish.
  *
+ * Number Stand (spec-tall-order L166-L172; number.ts), the learning world, keeps its own clock too: one fruit every 2.0 s,
+ * each carrying a number the drawer picks as it drops. A fruit that would take the total past the card's target bounces
+ * off at no cost; the level ends the moment its last target is made, with all 3 stars and a point for each target.
+ *
  * Pausing (spec-tall-order: "Pausing"): `pause` lets go of the tray and holds the round where it is; `resume` waits for a
  * tap, which starts a 3, 2, 1 count of 1.5 s, then the round carries on exactly. Nothing steers until a touch that
  * starts after the count. Held, the round takes no time; the count's ticks are its own.
@@ -28,10 +32,11 @@ import { crossingsInTick, judge } from './catch';
 import { FRUIT_KINDS, orderLevel, roundRules, type FruitKind, type OrderLevel } from './levels';
 import { afterBounce, bounceCost, createFree, freeDue, freeLanding, FREE_LONGEST, nextCard, validFree, validFreeCard, type FreePlan, type FruitTag } from './free';
 import { cardDone, cardNeed, END_CAP_LENGTH, END_CAP_TICKS, landing, longestDropGap, orderNeed, tickCard, type Card } from './orders';
-import { advancePlan, bottomAt, createPlan, earliestDrop, orderKind, takeDrop, type PlanRules, type PlanState } from './plan';
+import { advancePlan, bottomAt, createPlan, earliestDrop, landingX, orderKind, takeDrop, type PlanRules, type PlanState } from './plan';
 import { bendStep, catchPiece, createBend, SETTLE_TICKS, topOffset, validBend, type TowerBend } from './tower';
 import { COUNT_TICKS, FALL_SPEED, FEEL_EASE_SECONDS, FEEL_FALL_SPEED, GLIDE_STEP, HELPER_FALL_SPEED, HELPER_TOWER_REACH, HELPER_TRAY_WIDTH, KEY_STEP, LANDING_RANGE, MAX_STEP_SECONDS, ROUND_TICKS, STEP_HEIGHT, TICK_SLACK, TICKS_PER_SECOND, TOWER_REACH, TRAY_RANGE, TRAY_REACH, TRAY_WIDTH, ticks as toTicks } from './tuning';
 import { keys, real, record } from './valid';
+import { createNumber, drawNumber, numberBounced, numberCard, numberEarliest, numberJudged, numberLanding, numberLeft, numberLevel, numberOf, NUMBER_BOUNCE_COST, NUMBER_FALL, NUMBER_HELPER_FALL, NUMBER_STARS, validNumberRound, type NumberPlan } from './number';
 
 /**
  * A falling fruit: its drop number, kind, order, place, the tick it dropped on, its spawn bottom, its own fall speed and
@@ -107,6 +112,8 @@ export type OrderState = {
   plan: PlanState | null;
   /** Free Play's own schedule (free.ts), or null in a level. */
   free: FreePlan | null;
+  /** Number Stand's numbers in the air and its bounces (number.ts), or null in any other round. */
+  number: NumberPlan | null;
   missed: number;
   sand: { kind: FruitKind; x: number }[];
   /** Counts every change the board shows: a drop, a catch, a miss, a new card and the end. */
@@ -148,14 +155,15 @@ const planRules = (level: LevelId | 'endless', rules: OrderLevel, tune: OrderTun
 
 export function createOrder(level: Pick<OrderLevel, 'id'> | 'endless', seed: number, helper: boolean, tuning: Partial<OrderTune> = {}): OrderState {
   const id = level === 'endless' ? 'endless' : level.id;
-  if (id !== 'endless' && !orderLevel(id)) throw new Error(`Tall Order has no level ${id}`);
+  const number = id === 'endless' ? undefined : numberLevel(id);
+  if (id !== 'endless' && !orderLevel(id) && !number) throw new Error(`Tall Order has no level ${id}`);
   const tune = { ...ORDER_TUNE, ...tuning };
   if (!validTune(tune)) throw new Error('Tall Order tuning is outside the Feel limits');
-  const s = seed >>> 0, plan = id === 'endless' ? null : createPlan(s, roundRules(id).orderLength), free = id === 'endless' ? createFree(s) : null;
+  const s = seed >>> 0, plan = id === 'endless' || number ? null : createPlan(s, roundRules(id).orderLength), free = id === 'endless' ? createFree(s) : null;
   return {
     version: 1, level: id, seed: s, helper, helped: helper, tune, hold: 'none', count: 0, countCarry: 0, key: 0, phase: 'play', tick: 0, carry: 0,
-    tray: { x: 0, finger: null, glide: false }, fruit: [], height: 0, tower: [], bend: createBend(0), camera: createCamera(), ribbons: [], card: free ? free.card : { ...plan!.card, more: [] }, orders: 0, score: 0,
-    outcomes: [], drops: 0, last: -1, plan, free: free && free.free, missed: 0, sand: [], event: 0,
+    tray: { x: 0, finger: null, glide: false }, fruit: [], height: 0, tower: [], bend: createBend(0), camera: createCamera(), ribbons: [], card: free ? free.card : number ? numberCard(number, s, 0) : { ...plan!.card, more: [] }, orders: 0, score: 0,
+    outcomes: [], drops: 0, last: -1, plan, free: free && free.free, number: number ? createNumber() : null, missed: 0, sand: [], event: 0,
   };
 }
 
@@ -192,7 +200,7 @@ function tick(s: OrderState, heard: OrderCue[] | null) {
     const fruit = s.fruit.find(item => item.n === n)!;
     const caught = judge(fruit.x, tray0, tray1, top0, top1, f, s.height, trayWidth, reach);
     // A level's step works on its own copy of the outcomes (copy() below), so writing into it changes no earlier state.
-    if (!endless) (s.outcomes as (0 | 1)[])[n] = caught ? 1 : 0;
+    if (!endless && !s.number) (s.outcomes as (0 | 1)[])[n] = caught ? 1 : 0;
     s.event++;
     if (!caught) {
       s.missed++;
@@ -201,7 +209,14 @@ function tick(s: OrderState, heard: OrderCue[] | null) {
     }
     // A kind the card needs now ticks it. Any other needed fruit stacks as a plain catch. In Free Play a fruit dropped as
     // unneeded bounces off the tower top instead, costing 2 unless Helper is on as it lands; the line stays where it is.
-    const verdict = endless ? freeLanding(s.card, fruit.kind, fruit.tag) : landing(s.card, fruit.kind).ticks ? 'tick' : 'stack';
+    // In Number Stand a fruit is judged by its number: one that would take the total past the target bounces off free.
+    const value = s.number ? numberOf(s.number, n) : 0;
+    const verdict = s.number ? numberLanding(s.card, value) : endless ? freeLanding(s.card, fruit.kind, fruit.tag) : landing(s.card, fruit.kind).ticks ? 'tick' : 'stack';
+    if (verdict === 'bounce' && s.number) {
+      s.number = numberBounced(s.number, { at: t, x: fruit.x, kind: fruit.kind, on: s.height, cost: NUMBER_BOUNCE_COST });
+      heard?.push({ cue: 'bounce', tick: t });
+      return false;
+    }
     if (verdict === 'bounce') {
       const cost = bounceCost(s.helper);
       s.score = afterBounce(s.score, cost);
@@ -220,15 +235,21 @@ function tick(s: OrderState, heard: OrderCue[] | null) {
       s.ribbons = s.ribbons.filter(r => r > s.height - MOST_TOWER);
     }
     s.tower = tower;
-    s.score += 1;
+    if (s.number) {
+      // The total takes the fruit's number; Number Stand scores only made targets.
+      s.card = { ...s.card, got: s.card.got + value, more: [] };
+      s.number = { ...s.number, added: value };
+    } else s.score += 1;
     if (verdict === 'tick') s.card = tickCard(s.card, fruit.kind);
     heard?.push({ cue: 'catch', tick: t, kind: fruit.kind });
     return true;
   });
   if (judged.size) s.fruit = s.fruit.filter(f => !judged.has(f.n));
+  if (judged.size && s.number) s.number = numberJudged(s.number, judged);
   // 5. The plan, then a new drop: drop i goes once the plan has reached it and the level's pace has passed. Free Play
   // has no plan: it finishes the card, then drops on its own clock (free.ts).
-  if (endless) {
+  if (s.number) numberTurn(s, t, heard);
+  else if (endless) {
     if (cardDone(s.card)) {
       finishOrder(s);
       const shown = nextCard(s.free!, s.seed, t);
@@ -264,9 +285,34 @@ function tick(s: OrderState, heard: OrderCue[] | null) {
   if (s.plan?.closed && !s.fruit.length) { s.phase = 'end'; s.event++; }
 }
 
-/** The card on screen is finished: tied off with its ribbon at this height, it earns its length. */
+/**
+ * Number Stand's part of a tick (number.ts): a made target is tied off with its ribbon and the next shows; after the last,
+ * the level ends at once and any fruit still in the air go away. Then, every 2.0 s, the drawer's next fruit drops.
+ */
+function numberTurn(s: OrderState, t: number, heard: OrderCue[] | null) {
+  const level = numberLevel(s.level)!;
+  if (cardDone(s.card)) {
+    finishOrder(s);
+    if (s.orders === level.targets) {
+      s.number = { ...s.number!, air: [], gone: s.fruit.length };
+      s.fruit = [];
+      s.phase = 'end';
+      s.event++;
+      heard?.push({ cue: 'ribbon', tick: t, next: s.card });
+      return;
+    }
+    s.card = numberCard(level, s.seed, s.orders);
+    heard?.push({ cue: 'ribbon', tick: t, next: s.card });
+  }
+  if (t < numberEarliest(s.drops, s.last)) return;
+  const value = drawNumber(level, s.seed, s.drops, numberLeft(s.card), s.number!.air.map(a => a.value));
+  s.number = { ...s.number!, air: [...s.number!.air, { n: s.drops, value }] };
+  dropFruit(s, { n: s.drops, kind: s.card.kind, order: s.card.index, x: landingX(s.seed, s.drops), at: t, from: spawnBottom(s.height), fall: s.helper ? NUMBER_HELPER_FALL : NUMBER_FALL, tag: 'needed' });
+}
+
+/** The card on screen is finished: tied off with its ribbon at this height, it earns its length (in Number Stand, 1). */
 function finishOrder(s: OrderState) {
-  s.score += cardNeed(s.card);
+  s.score += s.number ? 1 : cardNeed(s.card);
   s.orders++;
   s.ribbons.push(s.height);
 }
@@ -282,7 +328,7 @@ function dropFruit(s: OrderState, fruit: OrderFruit) {
  * The state a step works on. The tower's kinds are shared until a catch copies them (tick), so a step with no catch never
  * copies up to 2,000 kinds; Free Play keeps no outcomes to copy.
  */
-const copy = (s: OrderState): OrderState => ({ ...s, tune: { ...s.tune }, tray: { ...s.tray, finger: s.tray.finger && { ...s.tray.finger } }, fruit: [...s.fruit], ribbons: [...s.ribbons], card: { ...s.card, more: s.card.more.map(p => ({ ...p })) }, outcomes: s.free ? s.outcomes : [...s.outcomes], sand: [...s.sand] });
+const copy = (s: OrderState): OrderState => ({ ...s, tune: { ...s.tune }, tray: { ...s.tray, finger: s.tray.finger && { ...s.tray.finger } }, fruit: [...s.fruit], ribbons: [...s.ribbons], card: { ...s.card, more: s.card.more.map(p => ({ ...p })) }, outcomes: s.free || s.number ? s.outcomes : [...s.outcomes], sand: [...s.sand] });
 
 const LET_GO = (tray: OrderTray): OrderTray => ({ x: tray.x, finger: null, glide: false });
 
@@ -357,13 +403,14 @@ export function orderStep(s: OrderState, input: OrderInput, dt: number, listen?:
 /** Stars: 1 for finishing, then the level's 2nd- and 3rd-star point targets. */
 export function orderStars(s: Pick<OrderState, 'level' | 'score'>): 1 | 2 | 3 {
   if (s.level === 'endless') return 1;
+  if (numberLevel(s.level)) return NUMBER_STARS;
   const [second, third] = roundRules(s.level).targets;
   return s.score >= third ? 3 : s.score >= second ? 2 : 1;
 }
 
 export function orderResult(s: OrderState): (ArcadeResult & { helped: boolean }) | null {
   if (s.phase === 'play') return null;
-  const tall = `${s.height} fruit tall`, orders = `${s.orders} order${s.orders === 1 ? '' : 's'}`;
+  const tall = `${s.height} fruit tall`, orders = s.number ? `${s.orders} number${s.orders === 1 ? '' : 's'} made` : `${s.orders} order${s.orders === 1 ? '' : 's'}`;
   if (s.phase === 'finished') return { cleared: false, outcome: 'stopped', stars: 0, score: s.score, detail: `${orders} · ${tall}`, helped: s.helped };
   return { cleared: true, outcome: 'cleared', stars: orderStars(s), score: s.score, detail: `${orders} · ${tall}`, helped: s.helped };
 }
@@ -394,7 +441,7 @@ function validPlan(v: unknown, s: { tick: number; drops: number }): v is PlanSta
 export function validateOrder(v: unknown): v is OrderState {
   if (!record(v) || v.version !== 1) return false;
   const level = v.level;
-  if (!(level === 'endless' || (validLevelId(level) && orderLevel(level)))) return false;
+  if (!(level === 'endless' || (validLevelId(level) && (orderLevel(level) || numberLevel(level))))) return false;
   if (!whole(v.seed, 0xffffffff) || typeof v.helper !== 'boolean' || typeof v.helped !== 'boolean' || (v.helper && !v.helped) || !validTune(v.tune)) return false;
   const tune = v.tune;
   // Held, nothing steers; only the count has ticks left, at most its 1.5 s.
@@ -411,11 +458,13 @@ export function validateOrder(v: unknown): v is OrderState {
   if (!whole(v.height) || !Array.isArray(v.tower) || v.tower.length !== Math.min(v.height, MOST_TOWER) || !v.tower.every(kind)) return false;
   if (!validBend(v.bend, v.height, v.tick, TRAY_RANGE, LANDING_RANGE) || !validCamera(v.camera, v.height, v.tick)) return false;
   const endless = level === 'endless';
+  // Number Stand's own checks (number.ts): its fruit fall at its own speeds and carry numbers.
+  if (numberLevel(level)) return v.plan === null && v.free === null && Array.isArray(v.outcomes) && v.outcomes.length === 0 && validRibbons(v, v.height) && validSand(v, v.missed as number) && whole(v.missed) && whole(v.event) && validNumberRound(v) && keys(v, STATE_KEYS);
   if (!Array.isArray(v.fruit) || v.fruit.length > MOST_FALLING || !v.fruit.every(f => validFruit(f, v.tick as number, v.drops as number, v.height as number, tune, v.helped as boolean, endless))) return false;
   const falling = new Set(v.fruit.map(f => f.n));
   if (falling.size !== v.fruit.length || !Array.isArray(v.outcomes) || !v.outcomes.every(o => o === 0 || o === 1)) return false;
   if (endless) return validEndless(v as Record<string, unknown> & { fruit: OrderFruit[] });
-  if (v.free !== null || v.outcomes.length > v.drops) return false;
+  if (v.free !== null || v.number !== null || v.outcomes.length > v.drops) return false;
   // Every dropped fruit is either falling or judged, never both.
   if (v.outcomes.length + v.fruit.length < v.drops) return false;
   for (let n = 0; n < v.drops; n++) if (falling.has(n) === (v.outcomes[n] !== undefined)) return false;
@@ -441,7 +490,7 @@ export function validateOrder(v: unknown): v is OrderState {
   return keys(v, STATE_KEYS);
 }
 
-const STATE_KEYS = ['version', 'level', 'seed', 'helper', 'helped', 'tune', 'hold', 'count', 'countCarry', 'key', 'phase', 'tick', 'carry', 'tray', 'fruit', 'height', 'tower', 'bend', 'camera', 'ribbons', 'card', 'orders', 'score', 'outcomes', 'drops', 'last', 'plan', 'free', 'missed', 'sand', 'event'];
+const STATE_KEYS = ['version', 'level', 'seed', 'helper', 'helped', 'tune', 'hold', 'count', 'countCarry', 'key', 'phase', 'tick', 'carry', 'tray', 'fruit', 'height', 'tower', 'bend', 'camera', 'ribbons', 'card', 'orders', 'score', 'outcomes', 'drops', 'last', 'plan', 'free', 'number', 'missed', 'sand', 'event'];
 
 /** Ribbons are kept only among the kept fruit; while every fruit is kept, every finished order has its ribbon. */
 function validRibbons(v: Record<string, unknown>, caught: number): boolean {
@@ -460,7 +509,7 @@ const validSand = (v: Record<string, unknown>, missed: number) =>
  */
 function validEndless(v: Record<string, unknown> & { fruit: OrderFruit[] }): boolean {
   const height = v.height as number, card = v.card;
-  if (v.plan !== null || (v.outcomes as unknown[]).length !== 0 || !whole(v.missed) || !validRibbons(v, height) || !validSand(v, v.missed)) return false;
+  if (v.plan !== null || v.number !== null || (v.outcomes as unknown[]).length !== 0 || !whole(v.missed) || !validRibbons(v, height) || !validSand(v, v.missed)) return false;
   if (!v.fruit.every(f => f.n < (v.drops as number)) || !validFreeCard(card, v.orders as number) || cardDone(card)) return false;
   if (!whole(v.score) || v.score > height + (v.orders as number) * FREE_LONGEST || !whole(v.event)) return false;
   const tune = v.tune as OrderTune;

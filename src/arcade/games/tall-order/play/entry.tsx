@@ -7,11 +7,12 @@ import React, { Suspense } from 'react';
 import type { ArcadePlay } from '../../../plays';
 import type { LevelId } from '../../../types';
 import { orderLevel, orderLevels, servedSeed } from '../order/levels';
+import { numberCredit, numberLevel, numberLevels } from '../order/number';
 import { orderRoundHeaderMode } from './framing';
 import { LazyOrderLesson } from './lessonEntry';
 import { resetOrderTally } from './meter';
 import { lockOrderUpright } from './upright';
-import { ORDER_3D } from './switch';
+import { NUMBER_STAND_SHOWN, ORDER_3D } from './switch';
 
 /**
  * The board loads the first time a round shows it, never with the arcade, so the play table loads no renderer, store
@@ -31,6 +32,15 @@ export const ORDER_FREE_TEACHING = `${ORDER_TEACHING} A fruit the card doesn’t
  */
 export const ORDER_INTRO = 'Slide your tray under the falling fruit. Catch the fruit on Rio’s card, and stack them tall. A miss just drops in the sand.';
 export const ORDER_INTRO_KEY = 'arcade-order-intro';
+/** Number Stand's goal and lesson words (order p2.07). Its two intro lines wait on the build lead's recording. */
+export const NUMBER_GOAL = 'Catch fruit to make the number on Rio’s card.';
+export const NUMBER_TEACHING = 'Rio’s card shows a number. Catch fruit until you make it. A fruit that would go past it bounces off, and nothing is lost.';
+/** The levels the play entry lists: World 1's, and Number Stand's once Phase 2 opens (switch.ts). */
+export const orderPlayLevels = NUMBER_STAND_SHOWN ? [...orderLevels, ...numberLevels] : orderLevels;
+/** A level by its id among those listed; any other id plays W1-1, as before. */
+export const orderPlayLevel = (id: LevelId) => orderLevel(id) ?? (NUMBER_STAND_SHOWN ? numberLevel(id) : undefined) ?? orderLevels[0];
+const learning = (level: { world: string } | 'endless' | undefined) => level !== undefined && level !== 'endless' && level.world === 'learn';
+
 /** On the start card and the Pause sheet, beside the Helper switch. */
 export const ORDER_HELPER = 'Helper makes the fruit fall slower and the tray wider. Same fruit, same stars.';
 
@@ -38,17 +48,18 @@ export const ORDER_HELPER = 'Helper makes the fruit fall slower and the tray wid
 export const orderOwnWeather = (level: { world: string } | 'endless') => ORDER_3D.has(level === 'endless' ? level : level.world);
 
 export const orderPlay: ArcadePlay = {
-  levels: orderLevels,
-  level: (id: LevelId) => orderLevel(id) ?? orderLevels[0],
+  levels: orderPlayLevels,
+  level: orderPlayLevel,
   // The playing intro's words are written (ORDER_INTRO); its two voices are recorded at turn-on.
   speech: () => ORDER_INTRO_KEY,
   clearedTitle: 'Picnic time!',
-  goal: () => ORDER_GOAL,
-  teachingDetail: (_learning, _together, level) => (level === 'endless' ? ORDER_FREE_TEACHING : ORDER_TEACHING),
+  goal: level => (learning(level) ? NUMBER_GOAL : ORDER_GOAL),
+  teachingDetail: (_learning, _together, level) => (level === 'endless' ? ORDER_FREE_TEACHING : learning(level) ? NUMBER_TEACHING : ORDER_TEACHING),
   // "Show me" plays a real round on the 3D beach: World 1's lesson, or Free Play's with a bounce (play/lesson.ts).
   Teach: p => <LazyOrderLesson level={p.level} outfit={p.outfit} active={p.active}/>,
   helperDetail: ORDER_HELPER,
-  learningSkill: () => null,
+  // A finished Number Stand level credits counting out or adding (order/number.ts); World 1 credits none.
+  learningSkill: numberCredit,
   // The level card, map and Pause sheet picture the child's Islander holding their chosen tray, and the result the tray
   // by itself beside them (play/pictures.tsx, drawn through the arcade medallion once the game is switched on).
   heroWithIslander: () => true,
@@ -64,9 +75,10 @@ export const orderPlay: ArcadePlay = {
   // Home's sky and weather are drawn in 3D by the board's beach, through this entry, never by the game's name.
   ownWeather: orderOwnWeather,
   Board: p => {
-    const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? orderLevels[0];
-    // A level plays only a seed the planning bot proved (order/proved.ts); Free Play gets its own proofs later.
-    const seed = level === 'endless' ? p.seed : servedSeed(level, p.seed);
+    const level = p.level === 'endless' ? p.level : orderPlayLevel(p.level.id);
+    // A World 1 level plays only a seed the planning bot proved (order/proved.ts); Free Play gets its own proofs later.
+    // Number Stand plays any seed: its drawer always brings a way to finish (tests/order-number.test.ts).
+    const seed = level === 'endless' || level.world === 'learn' ? p.seed : servedSeed(level as (typeof orderLevels)[number], p.seed);
     return <Suspense fallback={null}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} onTone={p.onTone} atmosphere={p.atmosphere} outfit={p.outfit}/></Suspense>;
   },
 };

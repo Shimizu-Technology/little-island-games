@@ -32,6 +32,7 @@ import { FRUIT_SIZE, TICKS_PER_SECOND } from '../order/tuning';
 import { plusPop, PLUS_TEXT } from '../three/feel';
 import { OrderBeach } from './Beach';
 import { BOUNCE_TEXT, OrderCard } from './Board';
+import { FallingNumbers, NumberCard } from './NumberMarks';
 import { lessonAt, lessonFor, lessonLength, OrderLessonRound, type OrderLessonScript } from './lesson';
 import { lessonThumb, orderLessonFraming } from './lessonLayout';
 import { rioPose } from './Rio';
@@ -74,6 +75,9 @@ const CHIP = { fontSize: 22, fontWeight: '900' as const, backgroundColor: '#FFF8
 
 /** What the lesson shows, for a screen reader: the whole lesson, or the one still under Reduce Motion. */
 export function orderLessonLabel(script: OrderLessonScript, reduced: boolean): string {
+  if (script.name === 'number-stand') return reduced
+    ? 'Rio’s card asks for 5. Your Islander has caught a 2 and a 3, which make 5, and the tower has a leaf ribbon.'
+    : 'Rio’s card asks for 5. Your Islander catches a fruit with 2 on it, then one with 3. 2 and 3 make 5, and the tower gets a leaf ribbon.';
   if (script.level === 'endless') return reduced
     ? 'Your Islander holds the tray under the tall tower. A fruit Rio’s card doesn’t want has just bounced off the top.'
     : 'Your Islander slides the tray under the falling fruit Rio’s card asks for, and the tower gets a leaf ribbon. Then a fruit the card doesn’t want bounces off the top.';
@@ -100,14 +104,17 @@ function LessonShowing({ script, outfit, active, reduced }: { script: OrderLesso
   const round = useMemo<MutableRefObject<OrderState>>(() => ({ get current() { return state.current.round.state; }, set current(_v) {} }), [state]);
   const s = sh.round.state, cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks);
   const px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
-  const plus = plusPop(s.bend.settle, s.height, s.tick, reduced), bounced = s.free?.bounce ?? null;
+  const plus = plusPop(s.bend.settle, s.height, s.tick, reduced), bounced = s.free?.bounce ?? s.number?.bounce ?? null;
   const finger = sh.round.finger, thumb = finger === null ? null : lessonThumb(frame, finger);
   return (
     <View testID="order-lesson" accessible accessibilityRole="image" accessibilityLabel={orderLessonLabel(script, reduced)} style={{ width: box.width, height: box.height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#BFE6F2' }}>
       {active && <OrderBeach state={round} framing={frame} active={!reduced} design={outfit} measure={false}/>}
       {active && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: box.width, height: box.height }}>
-        <OrderCard frame={frame} parts={cardParts(s.card)} score={s.score} rio={rioPose(sh.cheer.at < 0 ? -1 : s.tick - sh.cheer.at, false, reduced)}/>
-        {plus ? <View testID="order-lesson-plus" style={{ position: 'absolute', left: px(plus.x) - 30, width: 60, top: py(plus.y) - 16, alignItems: 'center', opacity: plus.opacity, transform: [{ scale: plus.scale }] }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#24414A' }}>{PLUS_TEXT}</Text></View> : null}
+        <FallingNumbers state={s} frame={frame} cam={cam}/>
+        {s.number
+          ? <NumberCard frame={frame} card={s.card} score={s.score} rio={rioPose(sh.cheer.at < 0 ? -1 : s.tick - sh.cheer.at, false, reduced)}/>
+          : <OrderCard frame={frame} parts={cardParts(s.card)} score={s.score} rio={rioPose(sh.cheer.at < 0 ? -1 : s.tick - sh.cheer.at, false, reduced)}/>}
+        {plus ? <View testID="order-lesson-plus" style={{ position: 'absolute', left: px(plus.x) - 30, width: 60, top: py(plus.y) - 16, alignItems: 'center', opacity: plus.opacity, transform: [{ scale: plus.scale }] }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#24414A' }}>{s.number ? `+${s.number.added}` : PLUS_TEXT}</Text></View> : null}
         {bounceShown(bounced, s.tick) ? <View testID="order-lesson-bounce" style={{ position: 'absolute', left: px(bounced!.x) - 30, width: 60, top: py(catchLine(s.height) + FRUIT_SIZE) - 16, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#B23A2A' }}>{BOUNCE_TEXT}</Text></View> : null}
         {thumb ? <View testID="order-lesson-thumb" style={{ position: 'absolute', left: thumb.x0, top: thumb.y0, width: thumb.x1 - thumb.x0, height: thumb.y1 - thumb.y0, borderRadius: (thumb.x1 - thumb.x0) / 2, backgroundColor: '#FFFFFFB3', borderWidth: Math.max(1.5, 2.5 * lessonThumbScale(box.height)), borderColor: '#24414A' }}/> : null}
       </View>}
