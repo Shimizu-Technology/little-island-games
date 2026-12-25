@@ -177,7 +177,10 @@ describe('the outlines are even, and never over a fruit\'s own face', () => {
   it.each(FRUIT_KINDS)('%s: seen from the front, no part of it has its outline in front of its own face', kind => {
     const lit = world.fruit[kind].lit.geometry, ink = world.fruit[kind].ink.geometry, box = new Box3().setFromBufferAttribute(ink.getAttribute('position') as never);
     for (const only of partTriangles(lit)) expect(inkOverLit(lit, ink, only, box), `${kind}: outline pixels over its own face`).toBe(0);
-    // Planted fault: the breadfruit's deep knobs (0.16 on 9 segments) undercut its outline and fail here.
+    // The banana's parts cross one another: no finger's outline lies over another finger's face either (no dashes).
+    if (kind === 'banana') expect(inkOverLit(lit, ink, triangles(lit), box), 'banana: outline pixels over the bunch').toBe(0);
+    // Planted faults: the breadfruit's deep knobs (0.16 on 9 segments) undercut its outline, and the banana's fingers
+    // set one in front of another (depths -3, 0 and 3) dash ink along its creases: each fails here.
   });
 });
 

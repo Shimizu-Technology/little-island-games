@@ -151,8 +151,10 @@ function tube(run: readonly (readonly [number, number])[], r: number, z: number,
 /**
  * The banana bunch (order p1.17), traced from the order card's picture (play/cardLook.ts) in its 40-unit box, y turned
  * up: three fingers, each one curved tube along an arc round the card's (38, 5), from their tops at the upper left
- * down and round to their tips at the lower right, the nearer fingers in front. The stem runs up and to the left from
- * inside the outer finger's top, so it is part of the bunch; the bunch's crown joins the three fingers' tops.
+ * down and round to their tips at the lower right. The stem runs up and to the left from inside the outer finger's top,
+ * so it is part of the bunch; the bunch's crown joins the three fingers' tops. Every part is centred on one depth
+ * (order p1.17 review), so no part's outline ever lies in front of another's face: where fingers cross there is no
+ * dashed ink, only the bunch's outline round them all, as on the card.
  */
 export function bananaParts(c: string): BufferGeometry[] {
   const at = (u: number, v: number) => [u - 20, 20 - v] as const;
@@ -161,9 +163,9 @@ export function bananaParts(c: string): BufferGeometry[] {
     return at(38 + R * Math.cos(a), 5 + R * Math.sin(a));
   }), thick / 2, z, c);
   return [
-    tube([at(6.5, 4.3), at(12, 10)], 2.2, -3, STEM, 5),
-    tube([at(10.5, 11), at(23.5, 7.6)], 2.6, -1, c),
-    finger(29, 165, 100, 8, -3), finger(21.5, 172, 108, 7.5, 0), finger(14, 170, 118, 7, 3, 3),
+    tube([at(6.5, 4.3), at(12, 10)], 2.2, 0, STEM, 5),
+    tube([at(10.5, 11), at(23.5, 7.6)], 2.6, 0, c),
+    finger(29, 165, 100, 8, 0), finger(21.5, 172, 108, 7.5, 0), finger(14, 170, 118, 7, 0, 3),
   ];
 }
 
