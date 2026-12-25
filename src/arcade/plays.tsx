@@ -3,6 +3,7 @@ import type { PracticeSettings } from "../practice/types";
 import type { ArcadeSceneProps } from "./PlayScene";
 import type { ArcadeTeachProps } from "./PlayTeaching";
 import type { ArcadeFamily } from "./FamilySetup";
+import type { ArcadeTone } from "./audio";
 import { Scenery } from "./games/scrolling/Art";
 import { Rehearsal } from "./games/scrolling/Teaching";
 import { ScrollBoard, type LagoonInsets } from "./games/scrolling/Board";
@@ -69,8 +70,13 @@ export type ArcadeBoardProps = {
    * it cannot notice a board that never calls this at all.
    */
   onEnd?: (fixed: ArcadeFixedResult) => void;
-  onTone: (tone: string, haptic?: boolean) => void;
-  onSay: (key: string, automatic?: boolean) => boolean;
+  /**
+   * The shared screen's sound cue: call it with a key, as every board does. It also carries the optional `play`, `hush`
+   * and `hold` capabilities (`ArcadeTone`); `hold` returns a handle whose `release()` fades the note out.
+   */
+  onTone: ArcadeTone;
+  /** Speak a recorded line; true when it plays. The optional `stop` cuts off the line now playing. */
+  onSay: ((key: string, automatic?: boolean) => boolean) & { stop?: () => void };
   debug: boolean;
   /** Measured space below the shared top bar, excluding native safe areas. */
   width: number;
@@ -211,6 +217,13 @@ export type ArcadePlay = {
    * Bat Flight, which the screen leaves without it on its own.
    */
   ownWeather?: (level: ArcadeLevel | "endless") => boolean;
+  /**
+   * True for a level whose round plays with this game's music loop paused: while a round of this level plays, the
+   * loop pauses, and it plays again on the map, the level card and the result. It never starts the loop: Sound and
+   * the game's music switch still decide whether it plays at all. Leaving it out, or returning false, keeps today's
+   * behaviour.
+   */
+  quietDuringPlay?: (level: ArcadeLevel | "endless") => boolean;
 };
 
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });
