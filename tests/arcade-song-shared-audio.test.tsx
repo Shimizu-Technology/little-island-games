@@ -6,7 +6,7 @@
  * The family's settings always win. `hold` passes the same Sound and effects gate and the same `feel()` call as
  * `cue.play`; `quiet` can only pause the loop, never start it; `say.stop` only cuts off a line already playing.
  */
-import React from 'react';
+import React, { useLayoutEffect } from 'react';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -67,11 +67,13 @@ const { arcadeFeel } = await import('../src/components/feel');
 type Audio = ReturnType<typeof useArcadeAudio>;
 
 let tree: ReactTestRenderer | undefined;
-let audio: Audio;
+/** The hook's latest result, as the screen would hold it. */
+const probe = { audio: undefined as unknown as Audio };
 type Args = { game?: ArcadeId; settings?: Settings; music?: boolean; active?: boolean; sheetOpen?: boolean; quiet?: boolean };
 /** The hook as the screen calls it. Leaving `quiet` out calls it with five arguments, as the screen did before. */
 function Probe({ game = 'shell-song', settings = on, music = true, active = true, sheetOpen = false, quiet }: Args) {
-  audio = quiet === undefined ? useArcadeAudio(game, settings, music, active, sheetOpen) : useArcadeAudio(game, settings, music, active, sheetOpen, quiet);
+  const audio = useArcadeAudio(game, settings, music, active, sheetOpen, ...(quiet === undefined ? [] as const : [quiet] as const));
+  useLayoutEffect(() => { probe.audio = audio; });
   return null;
 }
 async function mount(args: Args = {}) { await act(async () => { tree = create(<Probe {...args}/>); }); }
@@ -88,12 +90,12 @@ describe('song3d-say-tap: a haptic with no clip', () => {
   it('fires one tap and plays no sound with Sound and effects on', async () => {
     await mount();
     reset();
-    audio.tone.play!('song3d-say-tap');
+    probe.audio.tone.play!('song3d-say-tap');
     expect(felt()).toEqual(['light']);
     expect(played()).toEqual([]);
     // The plain call form every board uses gives the same.
     reset();
-    audio.tone('song3d-say-tap');
+    probe.audio.tone('song3d-say-tap');
     expect(felt()).toEqual(['light']);
     expect(played()).toEqual([]);
   });
@@ -101,7 +103,7 @@ describe('song3d-say-tap: a haptic with no clip', () => {
   it('fires nothing with Sound off, effects off, on the web or under Reduce Motion', async () => {
     for (const settings of [{ ...on, sound: false }, { ...on, effects: false }]) {
       await mount({ settings }); reset();
-      audio.tone.play!('song3d-say-tap'); audio.tone('song3d-say-tap');
+      probe.audio.tone.play!('song3d-say-tap'); probe.audio.tone('song3d-say-tap');
       expect(felt(), JSON.stringify(settings)).toEqual([]);
       expect(played()).toEqual([]);
       await act(async () => { tree!.unmount(); }); tree = undefined;
@@ -109,7 +111,7 @@ describe('song3d-say-tap: a haptic with no clip', () => {
     for (const where of ['web', 'reduced'] as const) {
       mock.os = where === 'web' ? 'web' : 'ios'; mock.reduced = where === 'reduced';
       await mount(); reset();
-      audio.tone.play!('song3d-say-tap');
+      probe.audio.tone.play!('song3d-say-tap');
       expect(felt(), where).toEqual([]);
       expect(played()).toEqual([]);
       await act(async () => { tree!.unmount(); }); tree = undefined;
@@ -163,7 +165,7 @@ describe('cue.hold', () => {
   it('plays like cue.play, with the same haptic, and returns a handle that fades the note out', async () => {
     vi.useFakeTimers();
     await mount(); reset();
-    const handle = audio.tone.hold!('shell-2');
+    const handle = probe.audio.tone.hold!('shell-2');
     expect(handle).toBeDefined();
     expect(felt()).toEqual(['light']);
     const player = mock.players.find(p => p.log.includes('play'))!;
@@ -173,20 +175,20 @@ describe('cue.hold', () => {
     expect(player.log).toEqual(['play', 'volume 0.8', 'volume 0.6', 'volume 0.4', 'volume 0.2', 'pause', 'volume 1', 'seek']);
     // cue.play makes the same sound and the same haptic, and gives back nothing, as before.
     reset();
-    expect(audio.tone.play!('shell-2')).toBeUndefined();
-    expect(audio.tone('shell-2')).toBeUndefined();
+    expect(probe.audio.tone.play!('shell-2')).toBeUndefined();
+    expect(probe.audio.tone('shell-2')).toBeUndefined();
     expect(felt()).toEqual(['light', 'light']);
-    expect(audio.play('shell-2')).toBeUndefined();
+    expect(probe.audio.play('shell-2')).toBeUndefined();
   });
 
   it('honours haptic: false and the haptic rows, as cue.play does', async () => {
     await mount(); reset();
-    audio.tone.hold!('shell-1', { haptic: false });
+    probe.audio.tone.hold!('shell-1', { haptic: false });
     expect(felt()).toEqual([]);
     expect(played()).toHaveLength(1);
     // A song3d- key has its own row (no clip yet, so it sounds nothing and gives no handle).
     reset();
-    expect(audio.tone.hold!('song3d-hmm')).toBeUndefined();
+    expect(probe.audio.tone.hold!('song3d-hmm')).toBeUndefined();
     expect(felt()).toEqual(['soft']);
     expect(played()).toEqual([]);
   });
@@ -194,7 +196,7 @@ describe('cue.hold', () => {
   it('returns nothing and does nothing with Sound off, effects off, a sheet open or the round paused', async () => {
     for (const args of [{ settings: { ...on, sound: false } }, { settings: { ...on, effects: false } }, { sheetOpen: true }, { active: false }] as Args[]) {
       await mount(args); reset();
-      expect(audio.tone.hold!('shell-2'), JSON.stringify(args)).toBeUndefined();
+      expect(probe.audio.tone.hold!('shell-2'), JSON.stringify(args)).toBeUndefined();
       expect(felt()).toEqual([]);
       expect(played()).toEqual([]);
       await act(async () => { tree!.unmount(); }); tree = undefined;
@@ -204,7 +206,7 @@ describe('cue.hold', () => {
   it('follows only Sound and effects: voices off or the calm voice change nothing about it', async () => {
     for (const settings of [{ ...on, narration: false }, { ...on, voice: 'calm' as const }, { ...on, narration: false, voice: 'calm' as const }]) {
       await mount({ settings }); reset();
-      expect(audio.tone.hold!('shell-3')).toBeDefined();
+      expect(probe.audio.tone.hold!('shell-3')).toBeDefined();
       expect(felt()).toEqual(['light']);
       expect(played()).toHaveLength(1);
       expect(mock.speech.plays).toEqual([]);
@@ -216,14 +218,14 @@ describe('cue.hold', () => {
 describe('say.stop', () => {
   it('is the speech player\'s stop, and only stops: it never speaks or plays anything', async () => {
     await mount(); reset();
-    expect(audio.say.stop).toBe(mock.speech.stop);
-    audio.say.stop!();
+    expect(probe.audio.say.stop).toBe(mock.speech.stop);
+    probe.audio.say.stop!();
     expect(mock.speech.stops).toBe(1);
     expect(mock.speech.plays).toEqual([]);
     expect(played()).toEqual([]);
     expect(mock.loop.calls).toEqual([]);
     // say itself is unchanged.
-    expect(audio.say('arcade-song-intro')).toBe(true);
+    expect(probe.audio.say('arcade-song-intro')).toBe(true);
     expect(mock.speech.plays).toEqual(['arcade-song-intro']);
   });
 
@@ -231,7 +233,7 @@ describe('say.stop', () => {
     for (const settings of [{ ...on, sound: false }, { ...on, narration: false }, { ...on, voice: 'calm' as const }]) {
       const chosen = Object.freeze({ ...settings });
       await mount({ settings: chosen }); reset();
-      audio.say.stop!();
+      probe.audio.say.stop!();
       expect(mock.speech.plays).toEqual([]);
       expect(played()).toEqual([]);
       expect(mock.loop.calls).toEqual([]);

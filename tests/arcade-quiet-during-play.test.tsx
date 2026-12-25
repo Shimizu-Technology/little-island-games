@@ -8,7 +8,7 @@
  * before the field existed). With it true, the loop is paused for the whole round and plays again once the round is
  * over, however it ended. It never plays when Sound or the game's music is off.
  */
-import React, { createContext, useRef } from "react";
+import React, { createContext, useEffect, useRef } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
@@ -125,7 +125,7 @@ const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c =
 const game = arcadeGames.find(g => g.id === "shell-song")!;
 const original: ArcadePlay = arcadePlays[game.id];
 /** The stub board draws nothing and hands the test its props, so the test can end the round. */
-function StubBoard(p: ArcadeBoardProps) { board.props = p; return <></>; }
+function StubBoard(p: ArcadeBoardProps) { useEffect(() => { board.props = p; }); return <></>; }
 let root: ReturnType<typeof TestRenderer.create> | undefined;
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
