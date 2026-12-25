@@ -151,6 +151,7 @@ describe('vibration', () => {
     for (let k = 0; k < apex; k++) frame(1 / TICKS_PER_SECOND);
     const view = splashView(W, H), at = objectAt(first, apex), a = lagoonToScreen(view, at.x - 0.3, at.y), b = lagoonToScreen(view, at.x + 0.3, at.y);
     act(() => { handlers().down(1, a.x, a.y); handlers().move(1, b.x, b.y); handlers().up(1); });
+    const touched = frames;
     for (let k = 0; k < 600; k++) {
       frame(1 / 60);
       const count = root!.root.findAll(n => n.props.testID === 'splash-count' && typeof n.type === 'string')[0];
@@ -161,7 +162,7 @@ describe('vibration', () => {
     const states = runtime.states;
     act(() => root?.unmount());
     root = undefined;
-    return { cues, pops, states, cueFrames, woken };
+    return { cues, pops, states, cueFrames, woken, touched };
   }
 
   it('the real board sends one cue for the slice, with no vibration of its own; inactive, it sends none', () => {
@@ -170,6 +171,8 @@ describe('vibration', () => {
     expect(shown.cues.filter(([k]) => k !== TOSS_TONE)).toEqual([[SLICE_TONE, false]]);
     expect(shown.cues.filter(([k]) => k === TOSS_TONE).length).toBe((JSON.parse(shown.states[shown.states.length - 1]) as SplashState).tossed);
     expect(shown.cues.every(([, h]) => h === false)).toBe(true);
+    // The slice sounds in the very frame that applies its touches, the next one drawn after them.
+    expect(shown.cueFrames[shown.cues.findIndex(([k]) => k === SLICE_TONE)]).toBe(shown.touched + 1);
     // A board that is not in front sends nothing, until the test brings it to the front at its 100th frame.
     const inactive = playBoard(false, false);
     expect(inactive.cueFrames.filter(f => f <= inactive.woken)).toEqual([]);

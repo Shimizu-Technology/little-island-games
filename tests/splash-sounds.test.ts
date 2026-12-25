@@ -148,6 +148,8 @@ describe('each sound plays on its event, and only then', () => {
     expect(count(CHEER_TONE)).toBe(s.bigSplashes);
     expect(count(END_TONE)).toBe(1);
     expect(played.frames[played.frames.length - 1].tones).toContain(END_TONE);
+    // The board keeps drawing after the end: those frames play nothing more.
+    expect(splashTones(s, s)).toEqual([]);
     // The swipe through empty water before the first toss: its frames play nothing.
     expect(played.frames.filter(f => f.start >= 100 && f.start <= 112).flatMap(f => f.tones)).toEqual([]);
     // A frame with only misses plays nothing but a toss splash that left in it.
