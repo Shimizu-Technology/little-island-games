@@ -86,23 +86,23 @@ export type CardPicture = readonly (readonly CardPart[])[];
 /** Each kind's picture. */
 export const CARD_PICTURES: Readonly<Record<FruitKind, CardPicture>> = {
   mango: [
-    [part(21, 20.5, 25, 29, 12.5, -24, C.mango), part(12, 31, 9, 7, 3.5, -40, C.mango)],
+    [part(21, 21, 21, 31, 10.5, -34, C.mango), part(12.5, 30, 10, 10, 2.5, 12, C.mango)],
     [part(29, 6.5, 12, 5, 2.5, -28, CARD_LEAF)],
   ],
   banana: [
-    [part(9, 7, 6, 5, 1.5, 35, CARD_STEM)],
-    finger(38, 6, 29, 165, 100, 8, C.banana),
-    finger(38, 6, 21.5, 172, 108, 7.5, C.banana),
-    finger(38, 6, 14, 180, 120, 7, C.banana, 3),
+    [part(9, 6, 6, 5, 1.5, 35, CARD_STEM)],
+    finger(38, 5, 29, 165, 100, 8, C.banana),
+    finger(38, 5, 21.5, 172, 108, 7.5, C.banana),
+    finger(38, 5, 14, 170, 118, 7, C.banana, 3),
   ],
   papaya: [
     [part(20, 4.5, 3.5, 5, 1, 0, CARD_STEM)],
     [part(20, 12.5, 11, 14, 5.5, 0, C.papaya), part(20, 19, 16, 14, 7, 0, C.papaya), part(20, 27, 22, 20, 10, 0, C.papaya)],
   ],
-  starfruit: [star(20, 21.5, 19, 12, C.starfruit)],
+  starfruit: [star(20, 21.5, 18.5, 12, C.starfruit)],
   breadfruit: [
     [part(20, 6, 3.5, 5, 1, 0, CARD_STEM)],
-    bumpy(20, 22.5, 26, 9, 9, C.breadfruit),
+    bumpy(20, 22.5, 25, 10, 9, C.breadfruit),
   ],
   lime: [
     [part(20, 21, 22, 18, 9, 0, C.lime), part(30.5, 21, 7, 4.5, 2.25, 0, C.lime), part(9.5, 21, 6, 4, 2, 0, C.lime)],

@@ -5,10 +5,10 @@
  * draws the falling fruit, the tray and its bending tower with each order's ribbon, and the missed fruit in the sand,
  * under the engine's climbing camera, and Free Play's tower top wobbling as an unneeded fruit bounces off it; over
  * either, the board draws the order card (each kind's picture with its count under it), the tap, the 3, 2, 1 count, a
- * catch's "+1", a bounce's "−2" and Free Play's Finish. The tower's bend is the engine's; only the settle's bounce, the "+1" and a bounced fruit's hop are drawing, and
- * Reduce Motion drops the settle's bounce and the "+1"'s motion (order p1.11, three/feel.ts). A catch gives a light tap
- * and a finished order a vibration, when the app's haptics setting is on. A
- * finger, a mouse or a pen drags the tray; only its sideways position counts. On the web the arrow keys (and A and D)
+ * catch's "+1", a bounce's "−2" and Free Play's Finish. The tower's bend is the engine's; only the settle's bounce, the
+ * "+1" and a bounced fruit's hop are drawing, and Reduce Motion drops the settle's bounce and the "+1"'s motion (order
+ * p1.11, three/feel.ts). A catch gives a light tap and a finished order a vibration, when the app's haptics setting is
+ * on. A finger, a mouse or a pen drags the tray; only its sideways position counts. On the web the arrow keys (and A and D)
  * move it too, and Escape pauses. The round runs on the arcade's shared loop, so pausing, a sheet or leaving the app
  * stops it exactly where it is. Coming back, and after the screen changes size (an iPad turned), the engine holds the
  * round until a tap, then counts 3, 2, 1. Nothing of a round is saved.
