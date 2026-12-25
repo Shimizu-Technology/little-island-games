@@ -11,13 +11,14 @@
  */
 import React from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ArcadeArt } from "../src/arcade/Art";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
 import { emptyArcadeLearner, emptyGameProgress, openedWorlds, outfitIds, type GameProgress, type OutfitId } from "../src/arcade/progress";
 import { playableArcade, type ArcadeGame } from "../src/arcade/types";
 import { allArcadeGames } from "../src/arcade/registry";
+import { closetCopy } from "../src/arcade/presentation";
 import { PICTURE_FLIP, SplashCompanionArt } from "../src/arcade/games/fruit-splash/play/pictures";
 import { BASKET_DESIGNS } from "../src/arcade/games/fruit-splash/three/basketLook";
 import { IslanderLookContext } from "../src/islander/lookContext";
@@ -53,8 +54,10 @@ vi.mock("react-native-reanimated", () => ({
 }));
 vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander" }));
 
+beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
+
 /** A look of the child's own, different from the default, so a picture that drew another look would show it. */
-const own: IslanderLook = { ...defaultLook, hairStyle: defaultLook.hairStyle, cheeks: "rosy", freckles: "freckles" };
+const own: IslanderLook = { ...defaultLook, cheeks: "rosy", freckles: "freckles" };
 async function draw(node: React.ReactElement, look: IslanderLook = own) {
   let root: TestRenderer.ReactTestRenderer | undefined;
   await act(async () => { root = TestRenderer.create(<IslanderLookContext.Provider value={look}>{node}</IslanderLookContext.Provider>); });
@@ -147,15 +150,43 @@ describe("the Baskets closet's cards", () => {
     const place = (tree: ReactTestInstance) => cards(tree).map(c => ({ width: c.props.style.width, name: labels(c)[0].props.label.split(",")[0] }));
     const before = place(root.root);
     expect(before.map(c => c.name)).toEqual(outfitIds.map(id => BASKET_DESIGNS[id].name));
-    const second = labels(root.root).find(n => n.props.label === "Sunrise weave, choose basket")!;
+    const second = labels(root.root).find(n => n.props.label === "Coral weave, choose basket")!;
     await act(async () => second.props.onPress());
     expect(picked).toEqual(["sunhat"]);
     chosen = "sunhat";
     await act(async () => root.update(<IslanderLookContext.Provider value={own}>{closet()}</IslanderLookContext.Provider>));
     expect(place(root.root)).toEqual(before);
     // The 30- and 60-star baskets stay locked in Phase 1.
-    expect(labels(root.root).map(n => n.props.label)).toEqual(["Pandan weave, choose basket", "Sunrise weave, carrying", "Reef weave, opens at 30 stars", "Starry weave, opens at 60 stars"]);
+    expect(labels(root.root).map(n => n.props.label)).toEqual(["Sandbar weave, choose basket", "Coral weave, carrying", "Seafoam weave, opens at 30 stars", "Twilight weave, opens at 60 stars"]);
     await act(async () => root.unmount());
     // Planted fault: a closet that moves the chosen card to the front fails the place check.
+  });
+});
+
+describe("the basket names", () => {
+  const firstWord = (name: string) => name.toLowerCase().split(/[\s-]+/)[0];
+  /** Every name a basket shares, whole or by its first word, case-insensitively, with another game's closet designs. */
+  const clashes = (names: readonly string[]) => {
+    const others = allArcadeGames.filter(g => g.id !== "fruit-splash").flatMap(g => outfitIds.map(id => ({ game: g.id, name: closetCopy(g).name(id) })));
+    // A first word clashes when either is the start of the other ("Pandan" and "Pandanus" too).
+    const leads = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
+    return names.flatMap(n => others.filter(o => o.name.toLowerCase() === n.toLowerCase() || leads(firstWord(o.name), firstWord(n))).map(o => `${n} ~ ${o.game}: ${o.name}`));
+  };
+
+  it("share no whole name and no first word with any other game's closet design, case-insensitively", () => {
+    const names = outfitIds.map(id => BASKET_DESIGNS[id].name);
+    // Every other game's closet is compared: Fruit Bat's saddles, Tall Order's trays, the kites, launchers, paddles and outfits.
+    const games = new Set(allArcadeGames.filter(g => g.id !== "fruit-splash").map(g => g.id));
+    expect(games).toContain("fruit-bat-flight");
+    expect(games).toContain("tall-order");
+    expect(clashes(names)).toEqual([]);
+    expect(names).toEqual(["Sandbar weave", "Coral weave", "Seafoam weave", "Twilight weave"]);
+  });
+
+  it("planted faults: a basket reusing a saddle's name, in any case, or the stem of its first word, clashes", () => {
+    const saddle = closetCopy(allArcadeGames.find(g => g.id === "fruit-bat-flight")!).name("sunhat");
+    expect(clashes([saddle])).not.toEqual([]);
+    expect(clashes([saddle.toLowerCase()])).not.toEqual([]);
+    expect(clashes(["PANDAN weave"])).not.toEqual([]);
   });
 });

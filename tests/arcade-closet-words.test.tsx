@@ -391,7 +391,7 @@ describe("Fruit Splash's Baskets closet", () => {
       `${BASKET_DESIGNS.island.name}, choose basket`, `${BASKET_DESIGNS.sunhat.name}, carrying`,
       `${BASKET_DESIGNS.explorer.name}, opens at ${outfitStars.explorer} stars`, `${BASKET_DESIGNS.starlight.name}, opens at ${outfitStars.starlight} stars`,
     ]);
-    expect(labels).toEqual(["Pandan weave, choose basket", "Sunrise weave, carrying", "Reef weave, opens at 30 stars", "Starry weave, opens at 60 stars"]);
+    expect(labels).toEqual(["Sandbar weave, choose basket", "Coral weave, carrying", "Seafoam weave, opens at 30 stars", "Twilight weave, opens at 60 stars"]);
     // Planted fault: a Baskets row whose intro says "Flip carries the one you choose" fails the Flip check.
   });
 });
