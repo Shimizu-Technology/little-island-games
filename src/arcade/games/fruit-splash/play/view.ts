@@ -87,21 +87,23 @@ export const splashLayout = (width: number, height: number, overlayTop = 0): Spl
 
 /**
  * The view for a screen `width` × `height` points with its safe `insets`. `overlayTop` is where the shared header
- * ends (the top inset + 48 pt upright, 0 sideways), and `fontScale` the child's text size.
+ * ends (the top inset + 48 pt upright, 0 sideways), and `fontScale` the child's text size. `hud` false is for a
+ * picture that draws no score, Finish or Pause (the "Show me" lesson): sideways, the band then needs only the usual
+ * pad and keep beside it, not room for those buttons. A round always has its HUD.
  */
-export function splashView(width: number, height: number, insets: Insets = NO_INSETS, overlayTop = 0, fontScale = 1): SplashView {
-  return splashLayout(width, height, overlayTop) === 'side' ? sideView(width, height, insets, fontScale) : stackView(width, height, insets, overlayTop, fontScale);
+export function splashView(width: number, height: number, insets: Insets = NO_INSETS, overlayTop = 0, fontScale = 1, hud = true): SplashView {
+  return splashLayout(width, height, overlayTop) === 'side' ? sideView(width, height, insets, fontScale, hud) : stackView(width, height, insets, overlayTop, fontScale);
 }
 
 /** The text caps the child's text size allows, largest first, down to 1. */
 const capsUpTo = (fontScale: number) => TEXT_CAPS.filter(c => c <= capFor(fontScale));
 
-function sideView(width: number, height: number, insets: Insets, fontScale: number): SplashView {
+function sideView(width: number, height: number, insets: Insets, fontScale: number, hud: boolean): SplashView {
   const { top, bottom, left, right } = insets;
   const safeW = width - left - right, safeH = height - top - bottom;
   const sizeAt = (cap: number) => {
     const score = scoreBox(cap), finish = finishBox(cap);
-    const leftNeed = PAD + Math.max(score.width, finish.width) + KEEP, pauseNeed = PAD + PAUSE_SIZE + KEEP;
+    const leftNeed = PAD + (hud ? Math.max(score.width, finish.width) : 0) + KEEP, pauseNeed = PAD + (hud ? PAUSE_SIZE : 0) + KEEP;
     // The Islander's width is a share of H, so its margin's term solves for H on its own.
     const H = Math.min(SIDE_FILL * height, safeH / FRAMED_HEIGHT, (safeW - 2 * Math.max(leftNeed, pauseNeed)) / (2 * BAND_HALF),
       (safeW - 2 * (PAD + KEEP)) / (2 * BAND_HALF + 2 * ISLANDER_SIDE.wide));

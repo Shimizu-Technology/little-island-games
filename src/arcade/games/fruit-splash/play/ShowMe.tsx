@@ -33,9 +33,16 @@ import { lessonThumb, splashLessonView } from './lessonLayout';
 /** The finished lesson rests on its last moment for this many seconds before it starts again. */
 export const LESSON_REST = 1.2;
 
-/** One showing: its real round, and how far along what the lesson shows it is (ticks). */
-export type Showing = { readonly round: SplashLessonRound; readonly shown: number; readonly carry: number; readonly rest: number };
-export const startShowing = (script: SplashLessonScript): Showing => ({ round: new SplashLessonRound(script), shown: 0, carry: 0, rest: 0 });
+type Finger = { readonly x: number; readonly y: number } | null;
+/**
+ * One showing: its real round, how far along what the lesson shows it is (ticks), and where the finger was then. The
+ * round moves on in place, so the finger is copied here: it is what the picture draws over the lagoon.
+ */
+export type Showing = { readonly round: SplashLessonRound; readonly shown: number; readonly carry: number; readonly rest: number; readonly finger: Finger };
+export const startShowing = (script: SplashLessonScript): Showing => {
+  const round = new SplashLessonRound(script);
+  return { round, shown: 0, carry: 0, rest: 0, finger: round.finger };
+};
 
 /** `dt` seconds of the lesson: on through its clips, then its rest, then a new showing. */
 export function showingStep(sh: Showing, dt: number): Showing {
@@ -43,14 +50,21 @@ export function showingStep(sh: Showing, dt: number): Showing {
   if (sh.shown >= length) return sh.rest + dt >= LESSON_REST ? startShowing(script) : { ...sh, rest: sh.rest + dt };
   const total = sh.carry + dt * TICKS_PER_SECOND, n = Math.floor(total + 1e-7), shown = Math.min(length, sh.shown + n);
   sh.round.seek(lessonAt(script, shown).tick);
-  return { ...sh, shown, carry: total - n };
+  return { ...sh, shown, carry: total - n, finger: sh.round.finger };
 }
+
+const sameFinger = (a: Finger, b: Finger) => a === b || (!!a && !!b && a.x === b.x && a.y === b.y);
+/**
+ * Whether the picture must draw again: a new showing, or the finger moved, lifted or came down. The lagoon reads the
+ * round itself every frame, so a frame where only the round moves on draws nothing new here.
+ */
+export const showingChanged = (published: Showing, current: Showing) => published.round !== current.round || !sameFinger(published.finger, current.finger);
 
 /** The Reduce Motion still: the real run up to the script's still tick. */
 export function stillShowing(script: SplashLessonScript): Showing {
   const round = new SplashLessonRound(script);
   round.seek(script.still);
-  return { round, shown: lessonLength(script), carry: 0, rest: 0 };
+  return { round, shown: lessonLength(script), carry: 0, rest: 0, finger: round.finger };
 }
 
 const keep = (sh: Showing) => sh;
@@ -78,10 +92,10 @@ function LessonShowing({ script, outfit, active, reduced }: { script: SplashLess
   const view = useMemo(() => splashLessonView(box.width, box.height, fontScale ?? 1), [box.width, box.height, fontScale]);
   // A still under Reduce Motion, whose loop never runs; otherwise the lesson plays on the shared loop.
   const [initial] = useState(() => (reduced ? stillShowing(script) : startShowing(script)));
-  const { snapshot: sh, state } = useArcadeLoop<Showing, null>({ initial, step: (s, _i, dt) => showingStep(s, dt), reduce: keep, input: null, active: active && !reduced, measureBudget: false, shouldPublish: (a, b) => a !== b });
+  const { snapshot: sh, state } = useArcadeLoop<Showing, null>({ initial, step: (s, _i, dt) => showingStep(s, dt), reduce: keep, input: null, active: active && !reduced, measureBudget: false, shouldPublish: showingChanged });
   // The lagoon reads the showing's round each frame, as a round's lagoon reads the board's state.
   const round = useMemo<MutableRefObject<SplashState>>(() => ({ get current() { return state.current.round.state; }, set current(_v) {} }), [state]);
-  const finger = sh.round.finger, thumb = finger && lessonThumb(view, finger.x, finger.y);
+  const finger = sh.finger, thumb = finger && lessonThumb(view, finger.x, finger.y);
   return (
     <View testID="splash-lesson" accessible accessibilityRole="image" accessibilityLabel={splashLessonLabel(script, reduced)} style={{ width: box.width, height: box.height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#BFE6F2' }}>
       {active && <LessonLagoon state={round} view={view} outfit={outfit} reduced={reduced}/>}
