@@ -57,10 +57,10 @@ const BACKDROP = { day: 3.48, sunset: 3.26, night: 3.35 } as const;
  * and night fireflies 16.3; day rain measures 32.4 on program/4.0 before this ticket, with the switch off
  * (tests/splash-lagoon-sky), and the same with it on, so the 32.4 is written here and the move is #559's report, not the
  * switch. splash p2.01 redraws the puffer fish (a deep blue back, pale blue spikes, teal fins and a cream face): day rain
- * and night fireflies were nearest the old grey-blue puffer fish, and move out to 32.8 and 16.9. Day leaves, nearest a
+ * and night fireflies were nearest the old grey-blue puffer fish, and move out to 35.1 and 18.1. Day leaves, nearest a
  * fruit, stays at 15.2.
  */
-const WEATHER_NEAREST = { 'day leaves': 15.2, 'day rain': 32.8, 'night fireflies': 16.9 } as const;
+const WEATHER_NEAREST = { 'day leaves': 15.2, 'day rain': 35.1, 'night fireflies': 18.1 } as const;
 /**
  * #562's figures across the four basket designs, by sky and facing: outline contrast band (x:1) and least CIEDE2000
  * from a fruit or the puffer fish. The side faces are #562's "weakest" column.

@@ -121,7 +121,10 @@ const pale = (x: number, y: number, z: number) => y < -0.62 || (z > 0.4 && Math.
  */
 function pufferBody(core: number): BufferGeometry[] {
   const c = PUFFER_COLOURS;
-  const parts: BufferGeometry[] = [facets(new SphereGeometry(core, 32, 22), (x, y, z) => (pale(x, y, z) ? c.belly : c.back))];
+  // The body, cream underneath; its cream face is a finer cap just proud of it, so the face's edge is a smooth oval.
+  const parts: BufferGeometry[] = [facets(new SphereGeometry(core, 32, 22), (_x, y) => (y < -0.62 ? c.belly : c.back))];
+  const face = new SphereGeometry(core + 0.004, 36, 26, Math.PI / 2 - 0.8, 1.6, 0.85, 1.25);
+  parts.push(facets(kept(face, (x, y, z) => z > 0.4 && pale(x, y, z)), () => c.belly));
   const up = new Vector3(0, 1, 0), dir = new Vector3(), turn = new Quaternion();
   const length = 0.99 - (core - 0.04);
   for (let k = 0; k < SPIKE_COUNT; k++) {
@@ -140,6 +143,18 @@ function pufferBody(core: number): BufferGeometry[] {
   // A small fin each side, below the face.
   for (const side of [1, -1]) parts.push(facets(new SphereGeometry(1, 8, 5).scale(0.2, 0.1, 0.05).rotateZ(-side * 0.35).translate(side * 0.72, -0.16, 0.2), fin));
   return parts;
+}
+/** The triangles of `g` whose middles pass `keep`. */
+function kept(g: BufferGeometry, keep: (x: number, y: number, z: number) => boolean): BufferGeometry {
+  const geo = g.index ? g.toNonIndexed() : g, p = geo.getAttribute('position'), out: number[] = [];
+  for (let i = 0; i + 2 < p.count; i += 3) {
+    const x = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3, z = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
+    if (keep(x, y, z)) for (let k = 0; k < 3; k++) out.push(p.getX(i + k), p.getY(i + k), p.getZ(i + k));
+  }
+  const g2 = new BufferGeometry();
+  g2.setAttribute('position', new Float32BufferAttribute(out, 3));
+  g2.computeVertexNormals();
+  return g2;
 }
 /** A flat fin through the given outline (x, y), 0.08 thick, centred on z = 0. */
 function flatFin(outline: readonly (readonly [number, number])[]): BufferGeometry {
