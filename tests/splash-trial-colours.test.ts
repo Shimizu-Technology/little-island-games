@@ -68,7 +68,9 @@ const WEATHER_NEAREST = { 'day leaves': 15.2, 'day rain': 32.4, 'night fireflies
  * #562's figures across the four basket designs, by sky and facing: outline contrast band (x:1) and least CIEDE2000
  * from a fruit or the puffer fish. The side faces are #562's "weakest" column. Night top's moved from 18.9 to 18.8
  * with splash p1.20's follow-up (#622): the star apple's larger pale calyx, which marks it in grey, lightens its colour
- * as seen a little toward the starlight basket's lilac top; still far over the bar of 15.
+ * as seen a little toward the starlight basket's lilac top; still far over the bar of 15. Night front's moved from
+ * 19.4 to 19.3 with the second review (#622): the calyx raised on the skin and the shine set on the body's grid move
+ * the star apple's colour as seen the same small way.
  */
 const BASKET_BANDS: Record<string, { outline: readonly [number, number]; apart: number }> = {
   'day front': { outline: [4.38, 4.83], apart: 17.4 },
@@ -76,7 +78,7 @@ const BASKET_BANDS: Record<string, { outline: readonly [number, number]; apart: 
   'sunset front': { outline: [4.03, 4.29], apart: 17.7 },
   'sunset top': { outline: [7.38, 8.18], apart: 22.7 },
   'sunset side': { outline: [3.73, 3.92], apart: 15.9 },
-  'night front': { outline: [10.53, 10.84], apart: 19.4 },
+  'night front': { outline: [10.53, 10.84], apart: 19.3 },
   'night top': { outline: [9.52, 9.84], apart: 18.8 },
 };
 

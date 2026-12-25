@@ -6,13 +6,17 @@
  *   only with the screen. Lagoon points on the launch plane project to the view's own `lagoonToScreen` within 1e-6 pt.
  * - Hit accuracy: where a fruit is drawn and where it can be cut agree within 1% of H. The largest Helper fruit (and
  *   every fruit look, and the puffer fish) drawn at the band's four corners has its drawn centre and radius, body and ink
- *   outline, within 0.01 H of its cut circle's centre and radius. The mango alone (splash p1.20, its own lopsided shape)
- *   may be drawn up to MANGO_INSIDE (0.025 H) inside its cut circle, never more than 0.01 H outside it.
+ *   outline, within 0.01 H of its cut circle's centre and radius, and each single edge (left, right, top, bottom,
+ *   measured from the projected engine centre) within 0.01 H of the circle. The mango alone (splash p1.20, its own
+ *   lopsided shape; spec-fruit-splash.md line 83, revision 22d95d1f, pending approval) may be drawn up to MANGO_INSIDE
+ *   (0.025 H) inside its cut circle at its worst single edge, never more than 0.01 H outside it: checked at Helper's
+ *   largest size on every device, at the band's middle and corners, at every spin of its tumble (a full turn each way,
+ *   and Reduce Motion's none), and over every direction of the shape itself.
  * - The lagoon's water and sky reach every edge of the screen.
  * - The waterline plane keeps exactly what is drawn on or above the screen's waterline.
  *
  * Planted faults (each fails here): tilt the camera 3° (the projection test); draw whole fruit 8% too big (the corner test);
- * draw the mango 15% too small (past its inside allowance);
+ * draw the mango 15% too small, or squash it 6% across (its flat side past MANGO_INSIDE, the review's 0.031 H);
  * shorten the water to stop short of the camera (the edges test); flip the waterline plane's sign (the plane test).
  */
 import { Euler, Mesh, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
@@ -21,7 +25,7 @@ import { defaultLook } from '../src/islander/look';
 import { lagoonToScreen } from '../src/arcade/games/fruit-splash/play/view';
 import { aboveWaterline, CAMERA_DISTANCE, EYE_Y, splashCamera } from '../src/arcade/games/fruit-splash/three/camera';
 import { LagoonWorld } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { FRUIT_BODY, MANGO_INSIDE } from '../src/arcade/games/fruit-splash/three/pieces';
+import { FRUIT_BODY, fruitGeometry, MANGO_INSIDE } from '../src/arcade/games/fruit-splash/three/pieces';
 import { BAND_HALF, REACH_TOP } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { devices, viewOf } from './helpers/splash-devices';
 import { frameOn, LARGEST_R, screenBox, toScreen, whole } from './helpers/splash-3d';
@@ -82,6 +86,12 @@ describe('hit accuracy: drawn where it can be cut', () => {
   const drawnCircle = (box: { minX: number; maxX: number; minY: number; maxY: number }, H: number) => ({
     x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2, rx: (box.maxX - box.minX) / 2 / H, ry: (box.maxY - box.minY) / 2 / H,
   });
+  /**
+   * How far each single edge of a drawn outline falls inside the cut circle of radius `r` (H) round the projected
+   * engine centre `want`: left, right, top and bottom, each measured from that centre (negative: outside the circle).
+   */
+  const edgesInside = (box: { minX: number; maxX: number; minY: number; maxY: number }, want: { x: number; y: number }, r: number, H: number) =>
+    [want.x - box.minX, box.maxX - want.x, want.y - box.minY, box.maxY - want.y].map(reach => r - reach / H);
 
   it('agrees within 1% of H at the band\'s four corners on every device, for the largest Helper fruit, every fruit look and the puffer fish', () => {
     const world = new LagoonWorld(defaultLook);
@@ -107,9 +117,15 @@ describe('hit accuracy: drawn where it can be cut', () => {
               expect(drawn - r, tag).toBeLessThanOrEqual(HIT);
               expect(r - drawn, tag).toBeLessThanOrEqual(mango ? MANGO_INSIDE : HIT);
             }
+            // Each single edge, from the projected engine centre, as well as the outline's half-size.
+            const edges = edgesInside(screenBox(world, v, [mesh]), want, r, v.H);
+            for (const e of edges) {
+              expect(-e, `${tag} edge outside`).toBeLessThanOrEqual(HIT);
+              expect(e, `${tag} edge inside`).toBeLessThanOrEqual(mango ? MANGO_INSIDE : HIT);
+            }
             if (centre > worst.centre) Object.assign(worst, { centre, where: tag });
-            if (mango) worst.mangoInside = Math.max(worst.mangoInside, r - Math.min(got.rx, got.ry));
-            else worst.radius = Math.max(worst.radius, radius);
+            if (mango) worst.mangoInside = Math.max(worst.mangoInside, ...edges);
+            else worst.radius = Math.max(worst.radius, radius, ...edges.map(Math.abs));
           }
         });
       }
@@ -125,6 +141,61 @@ describe('hit accuracy: drawn where it can be cut', () => {
     world.whole[0].lit.scale.multiplyScalar(1.08 / FRUIT_BODY);
     const box = screenBox(world, v, [world.whole[0].lit]);
     expect(Math.abs((box.maxX - box.minX) / 2 / v.H - LARGEST_R)).toBeGreaterThan(HIT);
+    world.dispose();
+  });
+
+  /** The mango's worst single edge on screen at Helper's largest size: every device, the band's middle and corners, every spin. */
+  function mangoWorstEdge(world: LagoonWorld, spins: readonly number[], squash = 1) {
+    const r = LARGEST_R, worst = { inside: -Infinity, outside: -Infinity, where: '' };
+    const places = [{ x: 0, y: REACH_TOP / 2 }, ...[[-1, 0], [1, 0], [-1, 1], [1, 1]].map(([sx, top]) => ({ x: sx * (BAND_HALF - r), y: top ? REACH_TOP - r : r }))];
+    for (const d of devices) {
+      const v = viewOf(d);
+      for (const spin of spins) {
+        world.update(frameOn(v, { objects: places.map((c, i) => whole(i, 0, c.x, c.y, r, 'fruit', MANGO_LOOK, spin)) }));
+        places.forEach((c, i) => {
+          const want = lagoonToScreen(v, c.x, c.y);
+          for (const mesh of [world.whole[i].lit, world.whole[i].ink]) {
+            if (squash !== 1) mesh.scale.x *= squash;
+            const edges = edgesInside(screenBox(world, v, [mesh]), want, r, v.H), inside = Math.max(...edges), outside = Math.max(...edges.map(e => -e));
+            if (inside > worst.inside) Object.assign(worst, { inside, where: `${d.label}, spin ${spin.toFixed(2)}, at (${c.x.toFixed(3)}, ${c.y.toFixed(3)})` });
+            worst.outside = Math.max(worst.outside, outside);
+          }
+        });
+      }
+    }
+    return worst;
+  }
+  /** Every spin of the tumble: a full turn each way in steps of 0.2, and Reduce Motion's none. */
+  const EVERY_SPIN = [0, ...Array.from({ length: 63 }, (_, k) => -2 * Math.PI + k * 0.2)];
+
+  it('keeps the mango\'s worst single edge within MANGO_INSIDE inside and 1% of H outside, at Helper\'s largest size, every device and every spin', () => {
+    const world = new LagoonWorld(defaultLook), worst = mangoWorstEdge(world, EVERY_SPIN);
+    console.log('the mango\'s worst single edge at Helper\'s largest size (H):', worst);
+    expect(worst.inside, worst.where).toBeLessThanOrEqual(MANGO_INSIDE);
+    expect(worst.outside).toBeLessThanOrEqual(HIT);
+    world.dispose();
+  });
+
+  it('keeps the mango\'s shape within MANGO_INSIDE at its worst side and inside radius 1, turned every way', () => {
+    // Its reach (support) in 20,000 directions spread over the sphere: the least is its flattest side, as a share of r.
+    const g = fruitGeometry(MANGO_LOOK), p = g.getAttribute('position'), pts = Array.from({ length: p.count }, (_, i) => new Vector3().fromBufferAttribute(p, i)), u = new Vector3();
+    let least = Infinity, most = 0;
+    for (let k = 0; k < 20_000; k++) {
+      const z = 2 * ((k + 0.5) / 20_000) - 1, s = Math.sqrt(1 - z * z), a = k * 2.399963;
+      u.set(s * Math.cos(a), z, s * Math.sin(a));
+      let reach = -Infinity;
+      for (const q of pts) reach = Math.max(reach, q.dot(u));
+      least = Math.min(least, reach); most = Math.max(most, reach);
+    }
+    g.dispose();
+    console.log(`the mango's reach over every direction: ${least.toFixed(4)} to ${most.toFixed(4)} of r; ${((1 - least) * LARGEST_R).toFixed(4)} H short at Helper's largest`);
+    expect((1 - least) * LARGEST_R).toBeLessThanOrEqual(MANGO_INSIDE);
+    expect(most).toBeLessThanOrEqual(1);
+  });
+
+  it('fails when the mango is squashed 6% across, its flat side past MANGO_INSIDE (planted fault, checked here)', () => {
+    const world = new LagoonWorld(defaultLook), worst = mangoWorstEdge(world, [0, 1.3, -2.1], 0.94);
+    expect(worst.inside).toBeGreaterThan(MANGO_INSIDE);
     world.dispose();
   });
 
