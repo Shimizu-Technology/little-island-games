@@ -4,8 +4,8 @@
  * draw the same round from the same state, and every touch, key and pause below works the same on both. The stand-in
  * draws the falling fruit, the tray and its bending tower with each order's ribbon, and the missed fruit in the sand,
  * under the engine's climbing camera, and Free Play's tower top wobbling as an unneeded fruit bounces off it; over
- * either, the board draws the order card, the tap, the 3, 2, 1 count, a catch's "+1", a bounce's "−2" and Free Play's
- * Finish. The tower's bend is the engine's; only the settle's bounce, the "+1" and a bounced fruit's hop are drawing, and
+ * either, the board draws the order card (each kind's picture with its count under it), the tap, the 3, 2, 1 count, a
+ * catch's "+1", a bounce's "−2" and Free Play's Finish. The tower's bend is the engine's; only the settle's bounce, the "+1" and a bounced fruit's hop are drawing, and
  * Reduce Motion drops the settle's bounce and the "+1"'s motion (order p1.11, three/feel.ts). A catch gives a light tap
  * and a finished order a vibration, when the app's haptics setting is on. A
  * finger, a mouse or a pen drags the tray; only its sideways position counts. On the web the arrow keys (and A and D)
@@ -35,7 +35,9 @@ import { pieceOffsets, settleBounce } from '../order/tower';
 import { ENVELOPE_WIDTH } from '../three/view';
 import { FRUIT_COLOURS } from '../three/pieces';
 import { COUNT_TICKS, FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
-import { CARD, controls, FINISH_TEXT_MAX, fruitShown, inside, orderFraming, type Insets, type OrderFraming } from './framing';
+import { CARD, CARD_NUMBER, cardScoreSize, cardSlots, controls, FINISH_TEXT_MAX, fruitShown, inside, orderFraming, type Box, type Insets, type OrderFraming } from './framing';
+import { CardFruit } from './CardFruit';
+import { CARD_BACKGROUND, CARD_TEXT } from './cardLook';
 import { useReducedMotion } from '../../../../components/motion';
 import type { Feel } from '../../../../components/feel';
 import type { Atmosphere } from '../../../../home/atmosphere';
@@ -341,31 +343,35 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
 }
 
 /**
- * The order card, where the view seam places it: Rio's picture (Rio.tsx), cheering when an order is finished, each
- * kind's picture with its count on it, and the score under them. The pictures keep their size at every text size;
- * only the numbers grow, up to 2x.
+ * The order card, where the view seam places it: Rio's picture (Rio.tsx), cheering when an order is finished, and each
+ * kind's own picture (CardFruit.tsx) in a row, and under them the score under Rio and each kind's count (got/need)
+ * under its picture, never over it (framing.ts `cardSlots`). The pictures keep their size at every text size; only the
+ * numbers grow, up to 2x. The card's background is the same under every Home sky.
  */
 export function OrderCard({ frame, parts, score, rio }: { frame: OrderFraming; parts: readonly CardPart[]; score: number; rio: RioPose }) {
-  const c = frame.card;
+  const c = frame.card, slots = cardSlots(parts.length, frame.cardText);
+  const at = (b: Box) => ({ position: 'absolute' as const, left: b.x0, top: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 });
+  const number = { fontSize: CARD_NUMBER.size, lineHeight: CARD.scoreLine, color: CARD_TEXT };
   return (
     // Hidden from screen readers: the board's own label carries the order. Only the card is hidden, so a live region
     // beside it (the order count) is still heard.
-    <View testID="order-card" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', left: c.x0, top: c.y0, width: c.x1 - c.x0, height: c.y1 - c.y0, borderRadius: 14, backgroundColor: '#FFF8E4', paddingHorizontal: CARD.pad, paddingTop: CARD.pad }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: CARD.gap, height: CARD.picture }}>
-        <View testID="order-card-rio" style={{ width: CARD.rio, height: CARD.rio }}>
-          <RioPicture size={CARD.rio} pose={rio}/>
-        </View>
-        {parts.map(({ kind, got, need }) => <View key={kind} testID="order-card-picture" style={{ width: CARD.picture, height: CARD.picture, alignItems: 'center', justifyContent: 'center' }}>
-          <Fruit kind={kind} size={CARD.picture}/>
-          <Text maxFontSizeMultiplier={CARD.textMax} style={{ position: 'absolute', fontSize: 13, color: '#24414A' }}>{`${got}/${need}`}</Text>
-        </View>)}
+    <View testID="order-card" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', left: c.x0, top: c.y0, width: c.x1 - c.x0, height: c.y1 - c.y0, borderRadius: 14, backgroundColor: CARD_BACKGROUND }}>
+      <View testID="order-card-rio" style={{ ...at(slots.rio), width: CARD.rio, height: CARD.rio }}>
+        <RioPicture size={CARD.rio} pose={rio}/>
       </View>
-      <Text maxFontSizeMultiplier={CARD.textMax} style={{ marginTop: CARD.below, fontSize: 12, lineHeight: CARD.scoreLine, color: '#24414A' }}>{`${score}`}</Text>
+      {parts.map(({ kind }, i) => <View key={kind} testID="order-card-picture" style={{ ...at(slots.pictures[i]), alignItems: 'center', justifyContent: 'center' }}>
+        <CardFruit kind={kind} size={CARD.picture}/>
+      </View>)}
+      <Text testID="order-card-score" numberOfLines={1} maxFontSizeMultiplier={CARD.textMax} style={{ ...at(slots.score), ...number, fontSize: cardScoreSize(score, frame.cardText) }}>{`${score}`}</Text>
+      {parts.map(({ kind, got, need }, i) => <Text key={kind} testID="order-card-count" numberOfLines={1} maxFontSizeMultiplier={CARD.textMax} style={{ ...at(slots.counts[i]), ...number, fontWeight: '800', textAlign: 'center' }}>{`${got}/${need}`}</Text>)}
     </View>
   );
 }
 
-/** One fruit, drawn as a coloured round with its middle at (x, y) in points. */
+/**
+ * One fruit, drawn as a coloured round with its middle at (x, y) in points: the stand-in board's falling fruit, tower and
+ * sand (switch.ts). The card draws each kind's own picture instead (CardFruit.tsx).
+ */
 export function Fruit({ kind, size, x, y, testID }: { kind: FruitKind; size: number; x?: number; y?: number; testID?: string }) {
   const at = x === undefined || y === undefined ? {} : { position: 'absolute' as const, left: x - size / 2, top: y - size / 2 };
   return <View testID={testID} style={{ ...at, width: size, height: size, borderRadius: size / 2, backgroundColor: FRUIT_COLOURS[kind], borderWidth: 2, borderColor: '#24414A' }}/>;
