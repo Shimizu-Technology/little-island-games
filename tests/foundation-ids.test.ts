@@ -48,10 +48,10 @@ describe('the ids', () => {
 });
 
 describe('the off switch is a constant in the build', () => {
-  it('lists both new games, and turning one on means deleting it from the list', () => {
-    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
-    expect(readFileSync('src/arcade/types.ts', 'utf8')).toContain('export const arcadeOffIds = ["fruit-splash", "tall-order"] as const');
-    expect([...playableArcadeIds]).toEqual(TODAY);
+  it('lists Fruit Splash, and turning a game on meant deleting it from the list, as Tall Order\'s was', () => {
+    expect([...arcadeOffIds]).toEqual(['fruit-splash']);
+    expect(readFileSync('src/arcade/types.ts', 'utf8')).toContain('export const arcadeOffIds = ["fruit-splash"] as const');
+    expect([...playableArcadeIds]).toEqual([...TODAY, 'tall-order']);
     for (const id of arcadeOffIds) expect(playableArcade(id), id).toBe(false);
   });
 
@@ -59,7 +59,7 @@ describe('the off switch is a constant in the build', () => {
     const shown = [arcadeGames.map(g => g.id), arcadeShelfGames().map(g => g.id), shelfGames.map(g => g.id), registeredDestinations.map(r => r.id), boundaryTables().map(t => t.game)];
     for (const list of shown) for (const id of arcadeOffIds) expect(list as string[]).not.toContain(id);
     for (const id of arcadeOffIds) expect(hasArcadeArt(id), id).toBe(false);
-    // The full list is every finished entry: Fruit Splash's and Tall Order's, both switched off.
+    // The full list is every finished entry: Fruit Splash's, switched off, and Tall Order's, now on.
     expect(allArcadeGames.map(g => g.id).sort()).toEqual([...TODAY, 'fruit-splash', 'tall-order'].sort());
   });
 });

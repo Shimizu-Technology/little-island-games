@@ -27,9 +27,9 @@ describe('QA-25 reproducible scope and execution ledger', () => {
   it('covers the real registries, planned roster, mechanics and Challenge surfaces', () => {
     expect(() => validate()).not.toThrow();
     // Counts follow the registries, so a new registration only needs `npm run qa:matrix:generate`.
-    // The planned roster (95 games: PLAN §10 92 + Phase 4B 3 toddler games) and the 36 mechanics are fixed.
+    // The planned roster (96 games: PLAN §10 92 + Phase 4B 3 toddler games + new-classics Tall Order) and the 36 mechanics are fixed.
     const gameRows = matrix.rows.filter(r => r.group === 'games');
-    expect(gameRows).toHaveLength(95);
+    expect(gameRows).toHaveLength(96);
     expect(gameRows.filter(r => r.availability === 'registered')).toHaveLength(inventory.games.length);
     expect(inventory.games.length).toBeGreaterThanOrEqual(63);
     expect(matrix.rows.filter(r => r.group === 'challenge')).toHaveLength(inventory.challenge.length);
@@ -73,7 +73,7 @@ describe('QA-25 reproducible scope and execution ledger', () => {
     const all = JSON.parse(/export const arcadeIds = (\[[^\]]*\])/.exec(source)![1]) as string[];
     const off = /export const arcadeOffIds = (\[[^\]]*\])/.exec(source)![1];
     for (const id of JSON.parse(off) as string[]) { expect(inventory.arcade).not.toContain(id); expect(inventory.games).not.toContain(id); }
-    expect(inventory.arcade).toHaveLength(9);
+    expect(inventory.arcade).toHaveLength(10);
     // Every game switched on: the reader allows the empty list, and a game with no scope row then fails closed,
     // so growing the scope stays each game's own integration step.
     writeFileSync(types, source.replace(`export const arcadeOffIds = ${off}`, 'export const arcadeOffIds = []'));
@@ -101,7 +101,7 @@ describe('QA-25 reproducible scope and execution ledger', () => {
     const rows = matrix.rows.filter(r => r.group === 'physical-sampling');
     expect(rows).toHaveLength(256);
     expect(new Set(rows.map(r => `${r.sampling?.target}/${r.sampling?.sample}`)).size).toBe(256);
-    expect(new Set(rows.flatMap(r => r.games)).size).toBe(95);
+    expect(new Set(rows.flatMap(r => r.games)).size).toBe(96);
     expect(new Set(rows.flatMap(r => r.mechanics ?? [])).size).toBe(35);
     expect(rows.every(r => r.dimensions.length === 2 && r.executor.includes('adult'))).toBe(true);
     expect(() => validate(edited(m => { m.rows.find(r => r.id === 'PH-001')!.sampling!.sample = 'unallocated'; }))).toThrow(/physical allocation/);
