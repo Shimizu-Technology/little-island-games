@@ -18,7 +18,8 @@
  *
  * The end (order p1.10): the board says how many fruit tall the tower was. On the 3D beach the end view shows the whole
  * tower, then the tower goes off to the picnic with a cheer, and the result shows once the picnic's beat is over. A tap
- * skips the celebration and shows the result at once.
+ * skips the celebration and shows the result at once. The words wait for the end view's last frame and stand beside
+ * the tower, never over it (order p1.18, endWords.ts).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
@@ -31,9 +32,12 @@ import { cardParts, type CardPart } from '../order/orders';
 import { createOrder, orderReduce, orderResult, type OrderInput, type OrderState } from '../order/engine';
 import type { FruitKind, OrderLevel } from '../order/levels';
 import { bottomAt } from '../order/plan';
-import { pieceOffsets, settleBounce } from '../order/tower';
+import { pieceOffsets } from '../order/tower';
 import { ENVELOPE_WIDTH } from '../three/view';
-import { FRUIT_COLOURS } from '../three/pieces';
+import { FRUIT_COLOURS, ribbonHeight } from '../three/pieces';
+import { topLift } from '../three/alive';
+import { endZoom } from '../three/endView';
+import { endWordsPlace } from './endWords';
 import { COUNT_TICKS, FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import { CARD, CARD_NUMBER, cardScoreSize, cardSlots, controls, FINISH_TEXT_MAX, fruitShown, inside, orderFraming, type Box, type Insets, type OrderFraming } from './framing';
 import { CardFruit } from './CardFruit';
@@ -41,7 +45,7 @@ import { CARD_BACKGROUND, CARD_TEXT } from './cardLook';
 import { useReducedMotion } from '../../../../components/motion';
 import type { Feel } from '../../../../components/feel';
 import type { Atmosphere } from '../../../../home/atmosphere';
-import { bounceHop, catchFeel, plusPop, PLUS_TEXT, towerWobble } from '../three/feel';
+import { bounceHop, catchFeel, plusPop, PLUS_TEXT, towerTopX, towerWobble } from '../three/feel';
 import { SKY_LOOKS } from '../three/sky';
 import { RioPicture, rioPose, type RioPose } from './Rio';
 import { heldDirection, orderKeyAction } from './keys';
@@ -274,9 +278,9 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
   const reduced = useReducedMotion();
   const fruit = frame.fruit, parts = cardParts(s.card), bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick), hop = bounceHop(bounced, s.tick), trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s), sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
-  // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit bounces as
-  // it settles, never under Reduce Motion.
-  const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = reduced ? 0 : settleBounce(s.bend, s.tick);
+  // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit sinks from
+  // where it was caught into its nestled place as it settles (three/alive.ts).
+  const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = topLift(s.bend.settle, s.tick, reduced);
   const towerX = (i: number) => s.tray.x + (i >= straight ? bent[i - straight] : 0) + (i === s.height - 1 ? wobble : 0);
   const below = s.height - s.tower.length, shownTower = s.tower.map((kind, k) => ({ kind, i: below + k, y: (below + k + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 + (below + k === s.height - 1 ? bounce : 0) })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
   const ended = s.phase !== 'play';
@@ -285,9 +289,13 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const [cheer, setCheer] = useState({ orders: s.orders, at: -1 });
   if (s.orders !== cheer.orders) setCheer({ orders: s.orders, at: s.orders > cheer.orders ? s.tick : -1 });
   const rio = rioPose(cheer.at < 0 ? -1 : s.tick - cheer.at, ended, reduced);
-  // The "+1" over the tower top after a catch, still under Reduce Motion; words on the beach in the sky's own ink.
-  const plus = ended ? null : plusPop(s.bend.settle, s.height, s.tick, reduced);
+  // The "+1" over the tower top after a catch, riding with it, still under Reduce Motion; words on the beach in the sky's own ink.
+  const plus = ended ? null : plusPop(s.bend.settle, s.height, s.tick, reduced, towerTopX(s));
   const words = (stage === 'beach' ? SKY_LOOKS[atmosphere?.timeOfDay ?? 'day'] : SKY_LOOKS.day).words;
+  // The end's words, beside the tower as the end view's last frame shows it (endWords.ts): on the beach from the picnic's beat.
+  const endWords = ended && (stage === 'stand-in' || beat !== null)
+    ? endWordsPlace(frame, s.tray.x, stage === 'beach' ? endZoom(s.height * STEP_HEIGHT) : 1, { tall: fruitTall(s.height), picnic: PICNIC_TIME }, fontScale ?? 1, END_TEXT_MAX, left)
+    : null;
   return (
     <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>
       {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat} atmosphere={atmosphere} design={outfit}/> : null}
@@ -298,7 +306,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         <View style={{ position: 'absolute', top: frame.fieldTop, height: frame.H, left: px(-ENVELOPE / 2), width: ENVELOPE * frame.H, borderLeftWidth: 1, borderRightWidth: 1, borderColor: '#FFFFFF66' }}/>
         {s.sand.map((f, i) => <Fruit key={`sand-${i}`} kind={f.kind} size={fruit * 0.8} x={px(f.x)} y={frame.line + Math.min(sandDepth / 2, frame.H * 0.03)}/>)}
         {shownTower.map(f => <Fruit key={`tower-${f.i}`} kind={f.kind} size={fruit} x={px(towerX(f.i))} y={py(f.y)}/>)}
-        {s.ribbons.filter(r => r * STEP_HEIGHT >= cam && r * STEP_HEIGHT <= cam + 1).map(r => <View key={`ribbon-${r}`} testID="order-ribbon" style={{ position: 'absolute', left: px(towerX(r - 1)) - fruit * 0.6, width: fruit * 1.2, top: py(r * STEP_HEIGHT) - 3, height: 6, borderRadius: 3, backgroundColor: '#3C8D3A' }}/>)}
+        {s.ribbons.filter(r => r * STEP_HEIGHT >= cam && r * STEP_HEIGHT <= cam + 1).map(r => <View key={`ribbon-${r}`} testID="order-ribbon" style={{ position: 'absolute', left: px(towerX(r - 1)) - fruit * 0.6, width: fruit * 1.2, top: py(ribbonHeight(r) + (r === s.height ? bounce : 0)) - 3, height: 6, borderRadius: 3, backgroundColor: '#3C8D3A' }}/>)}
         <View testID="order-tray" style={{ position: 'absolute', left: px(s.tray.x - trayWidth / 2), width: trayWidth * frame.H, top: py(0), height: Math.max(6, 0.03 * frame.H), borderRadius: 4, backgroundColor: '#9A6B3C' }}/>
         {/* Once the camera climbs, the tray's shadow on the playfield's bottom shows where the tray is. */}
         {cam > 0 ? <View testID="order-shadow" style={{ position: 'absolute', left: px(s.tray.x - trayWidth / 2), width: trayWidth * frame.H, top: frame.line - 3, height: 6, borderRadius: 3, backgroundColor: '#24414A44' }}/> : null}
@@ -322,9 +330,9 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         {count !== null && !ended ? <View testID="order-count" accessibilityLiveRegion="polite" accessibilityLabel={`${count}`} style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.3, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.2} style={{ fontSize: 64, fontWeight: '900', color: words }}>{count}</Text></View> : null}
         {/* The end says how many fruit tall the tower was; on the 3D beach, the picnic's words come once the end view
             has shown the tower. A live region, so a screen reader hears it. */}
-        {ended ? <View testID="order-picnic" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.12, alignItems: 'center' }}>
-          <Text testID="order-tall" maxFontSizeMultiplier={END_TEXT_MAX} style={{ fontSize: 30, fontWeight: '900', color: words, textAlign: 'center', paddingHorizontal: 12 }}>{fruitTall(s.height)}</Text>
-          {stage === 'stand-in' || beat !== null ? <Text testID="order-picnic-time" maxFontSizeMultiplier={END_TEXT_MAX} style={{ fontSize: 24, color: words, textAlign: 'center', paddingHorizontal: 12 }}>{PICNIC_TIME}</Text> : null}
+        {endWords ? <View testID="order-picnic" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: endWords.x0, width: endWords.x1 - endWords.x0, top: endWords.top, alignItems: 'center' }}>
+          <Text testID="order-tall" allowFontScaling={false} style={{ fontSize: endWords.tall, fontWeight: '900', color: words, textAlign: 'center' }}>{fruitTall(s.height)}</Text>
+          <Text testID="order-picnic-time" allowFontScaling={false} style={{ fontSize: endWords.picnic, color: words, textAlign: 'center' }}>{PICNIC_TIME}</Text>
         </View> : null}
       </View>
       {/* The steering surface lies under the controls, never around them: a touch that starts on Finish is Finish's

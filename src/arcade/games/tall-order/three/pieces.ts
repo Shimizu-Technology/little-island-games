@@ -13,9 +13,13 @@ import { FRUIT_SIZE, STEP_HEIGHT } from '../order/tuning';
 import { WEATHER_LOOKS, type WeatherShape } from './sky';
 import { TRAY_DESIGNS, type TrayDesign } from './trayLook';
 
-/** Each kind's colour, its darker shade and its leaf. Hex only (patches/three+0.187.0.patch). */
+/**
+ * Each kind's colour. Hex only (patches/three+0.187.0.patch). The three greens are set far apart in lightness (order
+ * p1.18), so they never blur side by side in the tower: the pale starfruit, the mid-green breadfruit and the deep-green
+ * lime are each at least 3:1 from the others (tests/order-alive.test.ts).
+ */
 export const FRUIT_COLOURS: Record<FruitKind, string> = {
-  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#BBD655', breadfruit: '#6FA94C', lime: '#3B7B52',
+  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#CDE86E', breadfruit: '#4C8A30', lime: '#12361A',
 };
 const LEAF = '#2F7A3A', STEM = '#6B4A2B';
 
@@ -239,6 +243,15 @@ export function ribbonGeometry(): BufferGeometry {
   ]);
 }
 
+/**
+ * How far below the middle of an order's last fruit its ribbon is tied (order p1.18): low enough that the band's top
+ * stays under the lowest point of the next fruit caught above it, which nestles into that last fruit, so a ribbon never
+ * cuts through the fruit above it.
+ */
+export const RIBBON_BELOW = 0.016;
+/** The ribbon's middle for an order finished at `h` fruit: round its last fruit (fruit h − 1), RIBBON_BELOW under its middle. */
+export const ribbonHeight = (h: number) => h * STEP_HEIGHT - FRUIT_SIZE / 2 - RIBBON_BELOW;
+
 /** How much narrower than built a ribbon tied round a fruit of `kind` is drawn: its band just outside that fruit's width. */
 export const ribbonSpan = (kind: FruitKind) => (fruitWidth(kind) / 2 + RIBBON_CLEAR) / (FRUIT_SIZE / 2 + RIBBON_CLEAR);
 
@@ -271,7 +284,7 @@ export function columnGeometry(kinds: readonly (FruitKind | null)[], ribbons: re
     band(j * STEP_HEIGHT, e * STEP_HEIGHT, COLUMN_WIDTH / 2, kinds[j] ? FRUIT_COLOURS[kinds[j] as FruitKind] : COLUMN_UNKNOWN);
     j = e;
   }
-  for (const r of ribbons) if (r <= kinds.length) band(r * STEP_HEIGHT - 0.006, r * STEP_HEIGHT + 0.006, COLUMN_WIDTH * 0.62, '#3C8D3A');
+  for (const r of ribbons) if (r <= kinds.length) band(ribbonHeight(r) - 0.006, ribbonHeight(r) + 0.006, COLUMN_WIDTH * 0.62, '#3C8D3A');
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
@@ -345,10 +358,11 @@ export const PALMS: readonly { x: number; z: number; top: number; lean: number }
   { x: -0.95, z: -1.3, top: 1.28, lean: -0.08 }, { x: 1.0, z: -1.4, top: 1.02, lean: 0.1 },
   { x: -1.6, z: -1.6, top: 1.12, lean: -0.15 }, { x: 1.65, z: -1.5, top: 1.24, lean: 0.12 },
 ];
+export type Palm = (typeof PALMS)[number];
 /** Every palm's trunk, merged: a leaning stack of rings from the sand to its crown. `ground` is the sand's height. */
-export function trunksGeometry(ground: number): BufferGeometry {
+export function trunksGeometry(ground: number, palms: readonly Palm[] = PALMS): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  for (const p of PALMS) {
+  for (const p of palms) {
     const rings = 9, h = p.top - ground;
     for (let i = 0; i < rings; i++) {
       const u = (i + 0.5) / rings, x = p.x + p.lean * u * u;
@@ -358,9 +372,9 @@ export function trunksGeometry(ground: number): BufferGeometry {
   return merge(parts);
 }
 /** Every palm's crown, merged: drooping fronds round a nut cluster, centred on each trunk's top. */
-export function crownsGeometry(): BufferGeometry {
+export function crownsGeometry(palms: readonly Palm[] = PALMS): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  for (const p of PALMS) {
+  for (const p of palms) {
     const x = p.x + p.lean;
     for (let f = 0; f < 7; f++) {
       const a = (f / 7) * Math.PI * 2;
