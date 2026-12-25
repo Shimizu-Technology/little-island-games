@@ -20,7 +20,7 @@ import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning
 import { tossesOf } from './fixtures/splash';
 
 const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame }, states: [] as string[], last: null as null | SplashState, flip: true, poses: new Set<string>(), worlds: [] as { flipRoot: { parent: unknown } }[] }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
+vi.mock('react-native', () => ({ View: 'View', AccessibilityInfo: {}, Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
 vi.mock('expo-screen-orientation', () => ({ getOrientationAsync: () => Promise.resolve(3), addOrientationChangeListener: () => ({ remove() {} }) }));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: () => {} }));
