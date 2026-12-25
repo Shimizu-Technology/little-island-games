@@ -27,6 +27,7 @@ import { cargoTarget, tideRule, voyageSum } from "./games/canoe-cargo/cargo/pace
 import { CLOCK_PER_TICK, COLS } from "./games/canoe-cargo/cargo/tuning";
 import { flightWorldTable } from "./games/fruit-bat-flight/flight/difficulty";
 import { canopyLevels } from "./games/fruit-bat-flight/flight/canopy";
+import { orderWorldTable } from "./games/tall-order/order/difficulty";
 import { allLevelIds, playableArcadeIds, type ArcadeId, type LevelId, type PlayableArcadeId } from "./types";
 
 /** "up": a larger value is harder. "down": a smaller value is harder. */
@@ -72,7 +73,7 @@ export function songUnits(level: (typeof songLevels)[number]): { longestShown: n
   return { longestShown, longestUnits, firstNoteMs, fastestNoteMs };
 }
 
-/** One table per playable game. A switched-off game's rows live beside the game until it is turned on. */
+/** One table per playable game. A switched-off game's rows live beside the game until it is turned on; Tall Order's are still read from there (order p1.04). */
 function table(game: PlayableArcadeId): GameTable {
   switch (game) {
     case "reef-builder": return {
@@ -258,6 +259,7 @@ function table(game: PlayableArcadeId): GameTable {
         ]),
       };
     }
+    case "tall-order": return orderWorldTable();
   }
 }
 

@@ -620,3 +620,21 @@ Helper (runtime start value, off → on): speed ×0.88.
 - w5-8 → w6-1, Steady tide row every N loads: 7 → 8. Rest beat, teaches the crowded hold. The tide row arrives one load later (7 to 8) while the hold gets crowded and a fifth opening row arrives. Reviewed up to 14.3%.
 
 Helper (runtime start value, off → on): fall ×1.25, tide ×1.17–1.33.
+
+## tall-order
+
+| Level | Drop pace (s) ▼ | Pair share of drops (%) ▲ | Order length (fruit) ▲ | Unneeded share of fruit (%) ▲ | Out-of-turn share of fruit (%) ▲ |
+|---|---:|---:|---:|---:|---:|
+| w1-1 | 1.6 | 0 | 2 | 0 | 0 |
+| w1-2 | 1.5417 | 0 | 2 | 0 | 0 |
+| w1-3 | 1.4875 | 0 | 3 | 0 | 0 |
+| w1-4 | 1.4292 | 0 | 3 | 0 | 0 |
+| w1-5 | 1.3708 | 0 | 4 | 0 | 0 |
+| w1-6 | 1.3125 | 0 | 4 | 0 | 0 |
+| w1-7 | 1.2583 | 0 | 5 | 0 | 0 |
+| w1-8 | 1.2 | 0 | 5 | 0 | 0 |
+
+No easings.
+
+
+Helper (runtime start value, off → on): fall ×0.81, tray ×1.22.
