@@ -160,7 +160,7 @@ describe('VoiceOver through the start of W1-1, on the real board', () => {
     await act(async () => { root = create(<SplashBoard level="endless" seed={4} helper={false} active onResult={onResult} onEnd={() => {}} onPause={() => {}} width={852} height={393}/>); });
     await act(async () => { await Promise.resolve(); });
     act(() => { runtime.gl!.onFrame(renderer, 1, 1, 1 / 60); });
-    const finish = root!.root.findAll(n => n.type === 'Button' && n.props.label === 'Finish')[0];
+    const finish = root!.root.findAll(n => (n.type as unknown) === 'Button' && n.props.label === 'Finish')[0];
     act(() => { finish.props.onPress(); });
     act(() => { runtime.gl!.onFrame(renderer, 1, 1, 1 / 60); });
     expect(runtime.said).toEqual([START_WORDS, 'Finished! 0 points.']);
