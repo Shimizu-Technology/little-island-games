@@ -37,14 +37,16 @@ export const CHEER_TONE = splashTone('cheer');
  *
  * - **Slice: four** (`fast`). At most 4 fruit can be cut inside any 0.8 s, so at most 4 slice frames come while one
  *   slice clip (0.16 s) plays and its voice rewinds.
- * - **Big splash and Flip's cheer: two each** (`paired`). A chain closes at most 0.3 s after its last fruit, and at most
- *   5 fruit can be cut inside any 1.1 s, so at most 2 big splashes close inside the 0.8 s one of these clips (0.6 s and
- *   0.5 s) and its rewind take.
+ * - **Big splash and Flip's cheer: four each** (`fast`). A chain's last two fruit are cut at most 0.6 s before it
+ *   closes (`2 * CHAIN_TICKS + 1` ticks: up to 0.3 s between them, then up to 0.3 s more), and at most 6 fruit can be
+ *   cut inside any 1.3 s, so at most 3 big splashes close inside the 0.7 s one of these clips (0.6 s and 0.5 s) and its
+ *   rewind take. In served Free Play with Helper on, three close inside 0.5 s (tests/splash-sound-files.test.tsx
+ *   plays that case).
  * - **Toss splash and puffer puff: one each.** Tosses leave at least 1.8 s apart, and a puffer fish comes at most once
  *   in any 0.5 s.
  */
-export const SPLASH_FAST: readonly string[] = [SLICE_TONE];
-export const SPLASH_PAIRED: readonly string[] = [BIG_SPLASH_TONE, CHEER_TONE];
+export const SPLASH_FAST: readonly string[] = [SLICE_TONE, BIG_SPLASH_TONE, CHEER_TONE];
+export const SPLASH_PAIRED: readonly string[] = [];
 
 /** What the sounds read: the engine's counters. */
 export type Heard = Pick<SplashState, 'tossed' | 'sliced' | 'puffed' | 'missed' | 'bigSplashes'>;

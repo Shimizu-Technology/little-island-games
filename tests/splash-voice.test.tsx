@@ -11,7 +11,8 @@
  * Planted faults (each fails a test here): the score said at every multiple passed (a line per multiple); the memory
  * lowered after a puffer fish (`announced` set to the reached multiple when it is lower); the score read before the
  * close-time bonus (from `sliced - lost`); the score line kept in the round's last frame; the start said on every
- * frame; the board saying its words while no screen reader is on.
+ * frame; the board saying its words while no screen reader is on; the board dropping the words of the frame whose step
+ * ends the round (words read before `run.step`).
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -151,6 +152,30 @@ describe('VoiceOver through the start of W1-1, on the real board', () => {
     const shown = await start(width, height);
     expect(shown.said).toEqual([START_WORDS]);
     expect(shown.label).toBe(SURFACE_LABEL);
+  });
+
+  it('Free Play: Finish, then the next frame, says the result through the board, as the result card opens', async () => {
+    const onResult = vi.fn();
+    runtime.size = { width: 852, height: 393 };
+    await act(async () => { root = create(<SplashBoard level="endless" seed={4} helper={false} active onResult={onResult} onEnd={() => {}} onPause={() => {}} width={852} height={393}/>); });
+    await act(async () => { await Promise.resolve(); });
+    act(() => { runtime.gl!.onFrame(renderer, 1, 1, 1 / 60); });
+    const finish = root!.root.findAll(n => n.type === 'Button' && n.props.label === 'Finish')[0];
+    act(() => { finish.props.onPress(); });
+    act(() => { runtime.gl!.onFrame(renderer, 1, 1, 1 / 60); });
+    expect(runtime.said).toEqual([START_WORDS, 'Finished! 0 points.']);
+    // The result card opens in that same frame: the round's end has no beat of its own.
+    expect(onResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('a level: the round\'s last frame says the result through the board', async () => {
+    const onResult = vi.fn();
+    runtime.size = { width: 852, height: 393 };
+    await act(async () => { root = create(<SplashBoard level={splashLevel('w1-1')} seed={splashLevel('w1-1').seeds[0]} helper={false} active onResult={onResult} onEnd={() => {}} onPause={() => {}} width={852} height={393}/>); });
+    await act(async () => { await Promise.resolve(); });
+    for (let i = 0; i < 90 && !onResult.mock.calls.length; i++) act(() => { runtime.gl!.onFrame(renderer, 1, 1, 1); });
+    expect(onResult).toHaveBeenCalledTimes(1);
+    expect(runtime.said).toEqual([START_WORDS, 'What a splash! 0 points. 1 star.']);
   });
 
   it('with no screen reader, and on the web, the board says nothing', async () => {

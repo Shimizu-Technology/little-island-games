@@ -3,11 +3,11 @@
  * p1.17). Each loader runs only when Fruit Splash opens, so no other game loads these clips. The files are made by
  * scripts/art/splash-sounds.mjs from play/soundBank.ts and play offline from the app's own assets.
  *
- * The slice has four voices (`fast`) and the big splash and Flip's cheer two each (`paired`), from the closest each can
- * come again in a served round (play/sounds.ts); the toss splash and the puffer's puff have one.
+ * The slice, the big splash and Flip's cheer have four voices each (`fast`), from the closest each can come again in a
+ * served round (play/sounds.ts); the toss splash and the puffer's puff have one.
  */
 import type { GameSounds } from '../../../gameSounds';
-import { SPLASH_FAST, SPLASH_PAIRED } from './sounds';
+import { SPLASH_FAST } from './sounds';
 
 export const splashGameSounds: GameSounds = {
   tones: {
@@ -18,5 +18,4 @@ export const splashGameSounds: GameSounds = {
     'splash-cheer': () => require('../../../../../assets/arcade/splash-sfx/cheer.wav'),
   },
   fast: SPLASH_FAST,
-  paired: SPLASH_PAIRED,
 };

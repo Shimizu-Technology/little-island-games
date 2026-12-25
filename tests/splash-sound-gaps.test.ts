@@ -9,13 +9,14 @@
  * frame (play/sounds.ts), so it can come again only as often as new moments come:
  *
  * - a slice needs a fruit, so no more slices come inside a window than fruit can be cut in it;
- * - a big splash needs two fruit of its own and closes at most 0.3 s after its last (CHAIN_TICKS + 1);
+ * - a big splash needs two fruit of its own, and closes at most 0.6 s after the first of its last two
+ *   (`2 * CHAIN_TICKS + 1`: up to 0.3 s between them, then up to 0.3 s more);
  * - a puffer's puff needs a puffer fish; a toss splash needs a toss.
  *
  * A voice is busy for its clip and then its rewind (REWIND_SECONDS: the player's 50 ms status poll, then its seek).
  *
- * Planted faults (each fails a test here): the slice given two voices (`paired`); the big splash given one; a slice
- * clip longer than 0.7 s.
+ * Planted faults (each fails a test here): the slice given two voices (`paired`); the big splash and Flip's cheer put
+ * back on `paired` (two voices); a slice clip longer than 0.7 s; the chain's span counted once (`CHAIN_TICKS + 1`).
  */
 import { describe, expect, it } from 'vitest';
 import { tossFlown } from '../src/arcade/games/fruit-splash/splash/arc';
@@ -65,6 +66,8 @@ function closestTosses(): number {
   }
   return closest;
 }
+/** The most fruit any served round lets be cut inside a big-splash clip, its rewind and two chain gaps (1.3 s). */
+const FRUIT_IN_BIG_WINDOW = 6;
 const voices = (tone: string) => (SPLASH_FAST.includes(tone) ? 4 : SPLASH_PAIRED.includes(tone) ? 2 : 1);
 
 describe('how close each sound comes to itself, over every round that can be served', () => {
@@ -78,14 +81,18 @@ describe('how close each sound comes to itself, over every round that can be ser
     expect(voices(SLICE_TONE)).toBe(4);
   });
 
-  it('a big splash and Flip\'s cheer: at most 2 inside a clip and its rewind, so two voices each', () => {
+  it('a big splash and Flip\'s cheer: at most 3 inside a clip and its rewind, so four voices each', () => {
     const window = Math.max(busy('big'), busy('cheer'));
-    expect(window).toBeLessThanOrEqual(0.8);
-    // Two big splashes take 4 fruit and a third 6; a chain's fruit are cut at most CHAIN_TICKS + 1 before it closes.
-    const fruit = mostWithin(ticks(window) + CHAIN_TICKS + 1, 'fruit');
-    expect(fruit).toBeLessThanOrEqual(5);
+    expect(window).toBeLessThanOrEqual(0.7);
+    // Each big splash's last two fruit are its own. The first of them is cut up to CHAIN_TICKS before the second, and the
+    // chain closes up to CHAIN_TICKS + 1 after that, so those fruit of every big splash that closes inside the window are
+    // cut inside it widened by 2 * CHAIN_TICKS + 1. However many fingers cut them, that many fruit bound them.
+    expect(CHAIN_TICKS).toBe(72);
+    const fruit = mostWithin(ticks(window) + 2 * CHAIN_TICKS + 1, 'fruit');
+    expect(fruit).toBe(FRUIT_IN_BIG_WINDOW);
+    expect(Math.floor(fruit / 2)).toBe(3);
     expect(Math.floor(fruit / 2)).toBeLessThanOrEqual(voices(BIG_SPLASH_TONE));
-    expect([voices(BIG_SPLASH_TONE), voices(CHEER_TONE)]).toEqual([2, 2]);
+    expect([voices(BIG_SPLASH_TONE), voices(CHEER_TONE)]).toEqual([4, 4]);
   });
 
   it('a puffer\'s puff and a toss splash never come again inside their clip, so one voice each', () => {

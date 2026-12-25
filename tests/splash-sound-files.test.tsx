@@ -5,12 +5,14 @@
  * game-sound registration (src/arcade/gameSounds.ts), keyed by its id, loading only the app's own files.
  *
  * The real arcade player starts every sound within 50 ms at the closest it can come again in a served round
- * (tests/splash-sound-gaps.test.ts): four slices one frame apart, and two big splashes, each with Flip's cheer, one
- * frame apart, while every earlier copy still sounds. The generator writes only its own receipt entries, prunes any it
+ * (tests/splash-sound-gaps.test.ts): four slices one frame apart, three big splashes, each with Flip's cheer, one frame
+ * apart, and the three big splashes a served Free Play round with Helper on closes inside 0.5 s (seed 1, tosses 53 to
+ * 55, cut with two fingers and a third), while every earlier copy still sounds. The generator writes only its own receipt entries, prunes any it
  * no longer makes, and imports only Node's built-ins and the sound bank.
  *
  * Planted faults (each fails a test here): a clip missing from the export list; a recipe changed without regenerating;
- * the slice left with one voice (`fast` dropped in play/tones.ts); the generator overwriting another receipt entry, or
+ * the slice left with one voice (`fast` dropped in play/tones.ts); the big splash and Flip's cheer put back
+ * on `paired` (two voices); the generator overwriting another receipt entry, or
  * adding a stray key; the generator importing another module.
  */
 import React from 'react';
@@ -25,6 +27,10 @@ import type { GameSounds } from '../src/arcade/gameSounds';
 import type { ArcadeId } from '../src/arcade/types';
 import { useArcadeAudio } from '../src/arcade/audio';
 import { clipWav, SPLASH_CLIPS } from '../src/arcade/games/fruit-splash/play/soundBank';
+import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
+import { createSplash } from '../src/arcade/games/fruit-splash/splash/engine';
+import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
+import { down, fixed, move, play, tossesOf, up, type Cue } from './fixtures/splash';
 import { BIG_SPLASH_TONE, CHEER_TONE, SLICE_LATE_MS, SLICE_TONE, SPLASH_TONES } from '../src/arcade/games/fruit-splash/play/sounds';
 
 // The clips load through Node's require here, as tests/arcade-game-sounds.test.tsx loads its own: a .wav gives its path.
@@ -89,13 +95,13 @@ describe('Fruit Splash\'s sound files', () => {
     expect(listed.sort()).toEqual([...SPLASH_CLIPS].sort());
   });
 
-  it('the game registers each clip by its key, by its id, loading its own file; the slice has four voices, the big splash and cheer two', async () => {
+  it('the game registers each clip by its key, by its id, loading its own file; the slice, the big splash and the cheer have four voices', async () => {
     const { gameSounds } = await import('../src/arcade/gameSounds');
     const own = gameSounds['fruit-splash']!;
     expect(Object.keys(own.tones).sort()).toEqual([...SPLASH_TONES].sort());
     for (const clip of SPLASH_CLIPS) expect(own.tones[`splash-${clip}`]()).toBe(join(process.cwd(), DIR, `${clip}.wav`));
-    expect([...own.fast!]).toEqual([SLICE_TONE]);
-    expect([...own.paired!].sort()).toEqual([BIG_SPLASH_TONE, CHEER_TONE].sort());
+    expect([...own.fast!].sort()).toEqual([SLICE_TONE, BIG_SPLASH_TONE, CHEER_TONE].sort());
+    expect(own.paired).toBeUndefined();
     expect(registrationIssues({ 'fruit-splash': own })).toEqual([]);
     expect(registrationIssues(gameSounds)).toEqual([]);
   });
@@ -123,6 +129,35 @@ async function burst(tones: readonly string[], times: number) {
   return { asked, started };
 }
 
+/**
+ * The reviewer's served Free Play case (seed 1, Helper on, tosses 53 to 55): one finger cuts fruit 65 then 67, another
+ * 66 then 68, each 72 ticks apart and each finger kept moving, so both chains close by their 0.3 s timeout; a third
+ * finger then takes 69 and 70 as they leave the water, and lifts. Returns the big splashes' close ticks.
+ */
+function closeTogether(): number[] {
+  const start = createSplash('endless', 1, true), byId = new Map(tossesOf(start, 30_000).map(o => [o.id, o]));
+  const at = (id: number, tick: number) => objectAt(byId.get(id)!, tick);
+  const cues: Cue[] = [];
+  /** A finger that cuts `a` on its last tick in the air and `b` 72 ticks later, wiggling between and after so it never rests. */
+  const chain = (finger: number, a: number, b: number, until: number) => {
+    const t = byId.get(a)!.land - 1, p = at(a, t), q = at(b, t + 72);
+    cues.push({ tick: t - 4, input: down(finger, p.x + (finger === 1 ? -0.3 : 0.3), p.y) }, { tick: t, input: move(finger, p.x, p.y) });
+    for (let k = 1; t + k * 16 < t + 72; k++) cues.push({ tick: t + k * 16, input: move(finger, p.x + (k % 2 ? 0.04 : -0.04), p.y - 0.12) });
+    cues.push({ tick: t + 72, input: move(finger, q.x, q.y) });
+    for (let k = 1; t + 72 + k * 16 < until; k++) cues.push({ tick: t + 72 + k * 16, input: move(finger, q.x + (k % 2 ? 0.04 : -0.04), q.y) });
+    cues.push({ tick: until, input: up(finger) });
+  };
+  chain(1, 65, 67, 29_690);
+  chain(2, 66, 68, 29_730);
+  const leave = byId.get(69)!.launch;
+  cues.push({ tick: leave - 4, input: down(3, -0.5, 0) }, { tick: leave, input: move(3, 0.25, 0) }, { tick: leave + 1, input: up(3) });
+  const end = play(start, cues, fixed(1 / 60), leave + 10);
+  expect(end.helped).toBe(true);
+  const bigs = end.events.flatMap(e => (e.kind === 'bigSplash' ? [e] : []));
+  expect(bigs.map(e => [e.finger, e.fruit])).toEqual([[1, 2], [2, 2], [3, 2]]);
+  return bigs.map(e => e.tick);
+}
+
 describe('the closest repeats a served round brings, through the real arcade player', () => {
   it('four slices one frame apart all start within 50 ms, each on its own voice', async () => {
     const shown = await burst([SLICE_TONE], 4);
@@ -133,12 +168,33 @@ describe('the closest repeats a served round brings, through the real arcade pla
     started.forEach((at, i) => expect(at - shown.asked[SLICE_TONE][i]).toBeLessThanOrEqual(50));
   });
 
-  it('two big splashes, each with Flip\'s cheer, one frame apart all start within 50 ms', async () => {
-    const shown = await burst([BIG_SPLASH_TONE, CHEER_TONE], 2);
+  it('three big splashes, each with Flip\'s cheer, one frame apart all start within 50 ms', async () => {
+    const shown = await burst([BIG_SPLASH_TONE, CHEER_TONE], 3);
     for (const tone of [BIG_SPLASH_TONE, CHEER_TONE]) {
+      expect(mock.players.filter(p => p.source.endsWith(`/splash-sfx/${tone.slice('splash-'.length)}.wav`)), tone).toHaveLength(4);
       const started = shown.started(tone);
-      expect(started, tone).toHaveLength(2);
+      expect(started, tone).toHaveLength(3);
       started.forEach((at, i) => expect(at - shown.asked[tone][i]).toBeLessThanOrEqual(50));
+    }
+  });
+
+  it('served Free Play, Helper on: three big splashes close inside 0.5 s, and each, with its cheer, starts within 50 ms', async () => {
+    const closes = closeTogether();
+    expect(closes).toHaveLength(3);
+    // Inside 0.5 s, shorter than a big-splash clip (0.6 s), so no earlier copy has finished.
+    expect(((closes[2] - closes[0]) / TICKS_PER_SECOND) * 1000).toBeLessThanOrEqual(505);
+    vi.useFakeTimers({ now: 10_000 });
+    await act(async () => { tree = create(<Host/>); });
+    const asked: number[] = [];
+    for (let i = 0; i < closes.length; i++) {
+      if (i) await act(async () => { vi.advanceTimersByTime(((closes[i] - closes[i - 1]) / TICKS_PER_SECOND) * 1000); });
+      asked.push(Date.now());
+      await act(async () => { audio.tone(BIG_SPLASH_TONE, false); audio.tone(CHEER_TONE, false); });
+    }
+    for (const clip of ['big', 'cheer']) {
+      const started = mock.started.filter(p => p.source.endsWith(`/splash-sfx/${clip}.wav`)).map(p => p.at);
+      expect(started, clip).toHaveLength(3);
+      started.forEach((at, i) => expect(at - asked[i], clip).toBeLessThanOrEqual(SLICE_LATE_MS));
     }
   });
 });
