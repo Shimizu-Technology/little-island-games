@@ -423,6 +423,16 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // Free Play shows the screen's own Helper line unless the game gives its own (ArcadePlay.helperDetailInFreePlay).
   const helperLine = level === "endless" && !(play.helperDetailInFreePlay && typeof play.helperDetail === "function") ? "Slower play. No level stars in free play." : helperCopy;
   const showNextPrimary = !!(nextOpen && result?.cleared);
+  // On a phone held sideways the screen is too short for the result's pictures, card and buttons in one column, so
+  // the summary takes the left column and the round's own buttons start at the top of the right one, with any
+  // rewards under them: Next level, Play again and Map are on screen without scrolling. Their text stops growing at
+  // 2x there, as the start dock's does. Reading order stays the same as upright: summary, buttons, rewards.
+  // Every phone held sideways is at least 568 pt wide; a narrower short window (a small web or Stage Manager window)
+  // keeps one column, so each column is never too narrow for the buttons' words.
+  const sideways = width > height && height <= 500 && width >= 560, actionText = sideways ? headerTextMax : undefined;
+  const resultColumn = (testID: string, children: React.ReactNode) => sideways
+    ? <View testID={testID} style={{ flex: 1, minWidth: 0, gap: 14, alignItems: "center" }}>{children}</View>
+    : children;
 
   // The round's own sheets are drawn in this screen (Sheet `overGame`), beside everything they cover.
   const pauseOpen = playing && paused && !sheet;
@@ -681,11 +691,14 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         </View>
       </> : result ? (
         /* Elevated Warm Storybook Result Screen */
-        <View testID="arcade-result-screen" style={{ flex: 1, minHeight: Math.max(0, height - insets.top - insets.bottom - 96), justifyContent: "center", gap: 14, alignItems: "center", paddingHorizontal: 16, maxWidth: 580, width: "100%", alignSelf: "center" }}>
+        <View testID="arcade-result-screen" style={sideways
+          ? { flexDirection: "row", alignItems: "flex-start", gap: 16, paddingHorizontal: 16, maxWidth: 960, width: "100%", alignSelf: "center" }
+          : { flex: 1, minHeight: Math.max(0, height - insets.top - insets.bottom - 96), justifyContent: "center", gap: 14, alignItems: "center", paddingHorizontal: 16, maxWidth: 580, width: "100%", alignSelf: "center" }}>
+          {resultColumn("arcade-result-summary", <>
           <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "center", gap: 16 }}>
-            <Companion event={result.cleared ? "complete" : result.outcome === "stopped" ? "draw" : "loss"} size={120} active={foreground && !sheet} />
+            <Companion event={result.cleared ? "complete" : result.outcome === "stopped" ? "draw" : "loss"} size={sideways ? 84 : 120} active={foreground && !sheet} />
             {game.id !== "lagoon-run" && !islanderAlone && (
-              <Hero game={game.id} size={108} outfit={p.outfit} mood={result.cleared ? "happy" : result.outcome === "stopped" ? "idle" : "dizzy"} active={foreground && !sheet} companion={withIslander ? "alone" : undefined} />
+              <Hero game={game.id} size={sideways ? 76 : 108} outfit={p.outfit} mood={result.cleared ? "happy" : result.outcome === "stopped" ? "idle" : "dizzy"} active={foreground && !sheet} companion={withIslander ? "alone" : undefined} />
             )}
           </View>
 
@@ -762,10 +775,13 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
               </Button>
             </View>
           )}
+          </>)}
 
-          <View style={{ width: "100%", gap: 10 }}>
+          {resultColumn("arcade-result-next", <>
+          <View testID="arcade-result-actions" style={{ width: "100%", gap: 10 }}>
             {showNextPrimary && (
               <Button
+                maxFontSizeMultiplier={actionText}
                 onPress={() => choose(nextId!)}
                 style={{ width: "100%", minHeight: 54, borderRadius: 20, backgroundColor: SHELL_CORAL, borderWidth: 1.5, borderColor: "#D95D42", boxShadow: "0 4px 0 #C8573D" }}
                 textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 18 }}
@@ -775,6 +791,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
             )}
             {game.id === "fruit-bat-flight" && (
               <Button
+                maxFontSizeMultiplier={actionText}
                 quiet={showNextPrimary}
                 onPress={start}
                 style={showNextPrimary
@@ -787,6 +804,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
             )}
             {game.id !== "fruit-bat-flight" && !showNextPrimary && (
               <Button
+                maxFontSizeMultiplier={actionText}
                 onPress={start}
                 style={{ width: "100%", minHeight: 54, borderRadius: 20, backgroundColor: SHELL_CORAL, borderWidth: 1.5, borderColor: "#D95D42", boxShadow: "0 4px 0 #C8573D" }}
                 textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 18 }}
@@ -797,6 +815,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
             <View style={{ flexDirection: "row", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
               {game.id !== "fruit-bat-flight" && showNextPrimary && (
                 <Button
+                  maxFontSizeMultiplier={actionText}
                   quiet
                   compact
                   onPress={start}
@@ -807,6 +826,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
                 </Button>
               )}
               <Button
+                maxFontSizeMultiplier={actionText}
                 quiet
                 compact
                 onPress={() => { setLevel(null); setResult(null); toTop(); }}
@@ -848,6 +868,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
               </View>
             </PressableScale>
           )}
+          </>)}
         </View>
       ) : !playing ? (
         /* Elevated Warm Storybook Start Card */
