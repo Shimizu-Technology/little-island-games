@@ -10,6 +10,9 @@
  * - Free Play never awards level stars, even when a finish claims some.
  * - A helped round never counts as independent: Tall Order has no dares and no learning levels, so a finish carries
  *   no help credit at all (the screen sends help only with a dare), and the practice notes, learning notes and Challenge progress stay byte for byte.
+ * - Moving back to the foundation build after playing, the save side: a badge earned partly through Tall Order hides
+ *   under the switched-off build, the save keeping every byte, and comes back with the switch on again. The on-device
+ *   part is the lead's.
  * - No data for an unknown game is deleted or rewritten.
  */
 import { readFileSync } from 'node:fs';
@@ -42,7 +45,12 @@ async function build(on: boolean) {
   const profiles = await import('../src/state/profiles');
   const saveAction = await import('../src/arcade/saveAction');
   const dares = await import('../src/arcade/dares');
-  return { playable: types.playableArcade(ID), parseSave: validation.parseSave, encodeSave: profiles.encodeSave, applyArcadeAction: saveAction.applyArcadeAction, daresFor: dares.daresFor };
+  const badges = await import('../src/badges/engine');
+  const model = await import('../src/personalization/model');
+  const transitions = await import('../src/badges/transitions');
+  /** The learner's arcade badges as the badge wall reads them: from the milestones, through `shownMilestones`. */
+  const arcadeBadges = (save: ReturnType<typeof validation.parseSave>, owner: string) => badges.badgesFor(badges.shownMilestones(model.personFor(save, owner).milestones, save.arcade?.people[owner]?.games)).filter(b => b.startsWith('arcade-'));
+  return { playable: types.playableArcade(ID), parseSave: validation.parseSave, encodeSave: profiles.encodeSave, applyArcadeAction: saveAction.applyArcadeAction, daresFor: dares.daresFor, personFor: model.personFor, arcadeBadges, rewardTransitions: transitions.rewardTransitions };
 }
 
 /** Free Play on the real engine for 30 s, the tray under the lowest fruit, then Finish. */
@@ -103,6 +111,49 @@ describe('Tall Order switched on: the writes that can\'t happen', () => {
       const read = off.parseSave(bytes);
       expect(off.encodeSave(read), `save ${i}`).toBe(bytes);
     }
+  });
+
+  it('moving back to the foundation build after playing: a badge earned partly through Tall Order hides, then comes back', async () => {
+    const on = await build(true);
+    const expected = { epoch: 0, learner: ISSUE.owner };
+    let save = on.parseSave(start());
+    const before = on.arcadeBadges(save, ISSUE.owner);
+    // The test build's learner has 25 arcade levels a badge counts. Seven of Reef Builder, a game the foundation build
+    // knows, and Tall Order's eight make 40: the arcade's fourth badge.
+    expect(on.personFor(save, ISSUE.owner).milestones.filter(m => /^arcade:crab-crossing:/.test(m))).toHaveLength(25);
+    for (const [n, level] of (['w1-1', 'w1-2', 'w1-3', 'w1-4', 'w1-5', 'w1-6', 'w1-7'] as const).entries()) {
+      const next = on.applyArcadeAction(save, { type: 'finish', game: 'reef-builder', level, stars: 1, score: 10, round: `reef-${n}`, name: 'Nova' }, expected, 0);
+      expect(next, `reef-builder ${level} was refused`).not.toBe(save);
+      // As the Store commits a finish: the badges' milestones are written from the before and after saves.
+      save = on.rewardTransitions(save, next);
+    }
+    const partway = on.arcadeBadges(save, ISSUE.owner);
+    for (const [n, level] of orderLevels.map(l => l.id).entries()) {
+      const r = orderResult(play(level, 1).state)!;
+      expect(r.cleared, `${level} cleared`).toBe(true);
+      const next = on.applyArcadeAction(save, { type: 'finish', game: ID as ArcadeId, level, stars: r.stars, score: r.score, round: `order-badge-${n}`, name: 'Nova' }, expected, 0);
+      expect(next, `${ID} ${level} was refused`).not.toBe(save);
+      save = on.rewardTransitions(save, next);
+    }
+    const earned = on.arcadeBadges(save, ISSUE.owner);
+    const partly = earned.filter(b => !partway.includes(b));
+    // The badge Tall Order's four levels completed, and one this learner didn't have before.
+    expect(partly).toEqual(['arcade-4']);
+    expect(before).not.toContain('arcade-4');
+    const bytes = on.encodeSave(save);
+    expect(on.personFor(save, ISSUE.owner).milestones.filter(m => m.startsWith(`arcade:${ID}:`))).toHaveLength(8);
+    // The foundation build: Tall Order's milestones are kept and count toward no badge, so the badge hides.
+    const off = await build(false);
+    expect(off.playable).toBe(false);
+    const back = off.parseSave(bytes);
+    expect(off.encodeSave(back)).toBe(bytes);
+    expect(off.personFor(back, ISSUE.owner).milestones).toEqual(on.personFor(save, ISSUE.owner).milestones);
+    expect(off.arcadeBadges(back, ISSUE.owner)).toEqual(partway);
+    // Switched on again, from the same bytes: the badge comes back.
+    const again = await build(true);
+    const restored = again.parseSave(off.encodeSave(back));
+    expect(again.encodeSave(restored)).toBe(bytes);
+    expect(again.arcadeBadges(restored, ISSUE.owner)).toEqual(earned);
   });
 
   it('saves no round in progress: no session, and none of the round\'s own state', async () => {

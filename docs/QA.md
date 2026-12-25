@@ -343,7 +343,7 @@ Checks run from tests or the web build:
 - Pause, and Helper on mid-round: checked in web build at 390×844 (agent). Pause opened "Your game is paused" with Resume play, the Helper switch ("Helper makes the fruit fall slower and the tray wider. Same fruit, same stars."), How to play and Back to level map. Helper switched on there; after Resume the round waited on "Tap to continue", one Space started it again, and the same tower and score carried on with a wider tray (`j1-390x844-w1-1-helper-on-midround-wider-tray.png`). Helper off mid-round wasn't switched in the browser; on, off and switched mid-round are covered by `tests/order-helper` and `tests/order-trial-plan`.
 - The iPad size turned mid-round, on the web: checked at 820×1180 turned to 1180×820 (agent). The round kept its tower and score, the play area filled the new size, and it waited on "Tap to continue" (`j1-820x1180-to-1180x820-midround-tap-to-continue.png`). Turning a real iPad: in the list for the lead below.
 - Labels at the start of W1-1: checked in web build (agent), from the page's accessibility tree: the level card ("Fruit Stand, level 1, Fruit Stand 1, 0 stars"), the Helper switch ("Helper"), "Map", "Pause", and the play area ("Tall Order. Catch 2 mango. 0 caught. Score 0.", then "1 caught. Score 1."). VoiceOver itself: Not checked (device).
-- Reduce Motion through a tall Free Play tower and its end under a weather other than clear: not checked in the browser; the preview tools can't set `prefers-reduced-motion`. Covered by `tests/order-end-scene`, `tests/order-3d-scene` and `tests/order-feel`.
+- Reduce Motion through a tall Free Play tower and its end under a weather other than clear: not checked in the browser; the preview tools can't set `prefers-reduced-motion`. Covered by `tests/order-sky`, `tests/order-end-scene`, `tests/order-3d-scene` and `tests/order-feel`.
 - Every Home sky and weather: not checked in the browser in this pass (Day and clear only). Covered by `tests/order-sky` and the tray colour figures below.
 - A save from the current family build: not checked in the browser. The closest fixture is the 4.0.0 (21) test build's save, on which `tests/order-trial-writes` plays its rounds. Restoring a real build-34 backup is Leon's, with Journey 4.
 - The off switch off: checked from tests, not in the browser. `tests/foundation-off-switch` keeps Tall Order off the shelf, Home, Everything and the Library in this build, and each trial test file ends with a case that reads `arcadeOffIds` from `src/arcade/types.ts` and checks that the real module matches it, so no test's switch reaches the build.
@@ -356,7 +356,7 @@ Not run, for the lead (device only):
 - Not run, for the lead: the iPad in both orientations, turned in the middle of a round (the family iPad).
 - Not run, for the lead: on an iPhone, a hard tray drag left and right along the bottom, at the start and with a tall tower, never leaves the app or switches apps.
 - Not run, for the lead: frame rate on a device, and the Dev-build frame meter on the Pause sheet (it shows only in Little Island Dev).
-- Not run, for the lead: moving back to the foundation build after playing. The spec asks for it only if Tall Order ships the foundation, and it doesn't; the lead records it with that build.
+- Not run, for the lead: moving back to the foundation build after playing Tall Order, on a device: a badge earned partly through Tall Order hides, then it comes back. The save side is covered by `tests/order-trial-writes` (below).
 
 Writes that can't happen, with the switch on in a test (`tests/order-trial-writes`, on the real engine and save path):
 
@@ -365,8 +365,9 @@ Writes that can't happen, with the switch on in a test (`tests/order-trial-write
 - A round in progress is never saved: no session or round-state key is written, and the game's keys are exactly `best`, `coached`, `openWorlds`, `outfit`, `stars` and `unlockedOutfits`.
 - No field an older build would reject: each save reads under the switched-off build and re-encodes to the same bytes.
 - No data for an unknown game is deleted or rewritten: the save's unknown-game entries in all six places are unchanged.
+- Moving back to the foundation build after playing, the save side: seven Reef Builder levels and Tall Order's eight bring the test build's learner to 40 arcade levels and the fourth arcade badge. Read under the switched-off build, the save re-encodes to the same bytes, keeps Tall Order's milestones, and the badge hides; read with the switch on again, the badge comes back.
 
-Tray colour figures with the game on (`tests/order-trial-colours`, the same measure as `tests/order-trays`), outline contrast and the gap from the tray to the sand or sky; none moved:
+Tray colour figures with the game on (`tests/order-trial-colours`, the same measure as `tests/order-trays`): the contrast of the fruit's ink outline against the tray, and the CIEDE2000 gap from the tray to the nearest fruit colour; none moved:
 
 | Tray | Sunset front | Night top | Night front | Day front |
 | --- | --- | --- | --- | --- |
@@ -375,7 +376,7 @@ Tray colour figures with the game on (`tests/order-trial-colours`, the same meas
 | Explorer | 3.08:1, 15.9 apart | 8.86:1, 30.1 apart | 12.33:1, 28 apart | 4.21:1, 20.2 apart |
 | Starlight | 3.19:1, 18.5 apart | 8.67:1, 31.4 apart | 12.2:1, 30 apart | 4.26:1, 27 apart |
 
-Design note section 1, re-proved in CI on a fixed sample (`tests/order-trial-plan`): with Helper off the drops are exactly `planWorld1`'s; with Helper on (falls 0.32 and 0.33, eases 0.5 and 0.6 s) the list is the same as Helper off, and a round ends no earlier than its twin and at most 20 s later; Helper switched at the start, the middle and the end keeps the same list; and fruit are judged in drop order.
+Design note section 1, re-proved in CI on a fixed sample (`tests/order-trial-plan`): with Helper off the drops are exactly `planWorld1`'s; with Helper on (falls 0.32 and 0.33, eases 0.5 and 0.6 s) the list is the same as Helper off, and a round ends no earlier than its twin: at most 20 s later for the six patterns whose orders finish, while the two missed re-drop chains run up to `v ÷ 0.26` times the twin's end (v the fall speed), so they can run more than 20 s later; Helper switched at the start, the middle and the end keeps the same list; and fruit are judged in drop order.
 
 QA-02 tier: N/A for the trial gate, which changes no rendered UI (Tall Order stays off). The switch-on is a phase gate and takes the Full tier, with a fresh walker, for the lead.
 

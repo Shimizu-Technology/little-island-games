@@ -12,7 +12,7 @@
  * docs/ is left out of the public export, so these cases skip there.
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { exportedTree } from './helpers/exported-tree';
 import * as types from '../src/arcade/types';
 
@@ -26,7 +26,7 @@ const DEVICE_ONLY: readonly (readonly [string, readonly string[]])[] = [
   ['the iPad in both orientations, turned mid-round', ['iPad in both orientations', 'middle of a round']],
   ['a hard tray drag along the bottom on an iPhone', ['iPhone', 'hard tray drag']],
   ['frame rate on a device', ['frame rate on a device']],
-  ['moving back to the foundation build', ['moving back to the foundation build']],
+  ['moving back to the foundation build: a badge earned partly through Tall Order hides, then comes back', ['moving back to the foundation build', 'badge earned partly through Tall Order hides, then it comes back']],
 ];
 
 const offListed = (source: string) => JSON.parse(/export const arcadeOffIds = (\[[^\]]*\])/.exec(source)![1]) as string[];
@@ -67,8 +67,13 @@ export function ledgerIssues(ledger: string, typesSource: string): string[] {
 }
 
 describe.skipIf(exportedTree)('the Tall Order trial section of docs/QA.md (issue #511)', () => {
-  const ledger = readFileSync('docs/QA.md', 'utf8');
-  const source = readFileSync('src/arcade/types.ts', 'utf8');
+  // Read in beforeAll, never in this factory: a skipped describe's factory still runs at collection, and the exported
+  // tree has no docs/.
+  let ledger = '', source = '';
+  beforeAll(() => {
+    ledger = readFileSync('docs/QA.md', 'utf8');
+    source = readFileSync('src/arcade/types.ts', 'utf8');
+  });
 
   it('keeps every rule', () => {
     expect(ledgerIssues(ledger, source)).toEqual([]);

@@ -259,13 +259,15 @@ describe('Tall Order switched on: the QA matrix', () => {
       for (const id of inventory.school) copy(`src/learn/games/${id}/registration.json`);
       for (const id of inventory.challenge) copy(`src/challenge/registrations/${id}.ts`);
       for (const [, manifest] of (JSON.parse(readFileSync('src/content/puzzles/root.json', 'utf8')).families as [string, string][])) copy(`src/content/puzzles/assets/${manifest}.lipuzzle`);
-      const types = join(root, 'src/arcade/types.ts'), source = readFileSync('src/arcade/types.ts', 'utf8');
-      writeFileSync(types, source.replace('export const arcadeOffIds = ["fruit-splash", "tall-order"]', 'export const arcadeOffIds = ["fruit-splash"]'));
+      // The real source, past this file's `node:fs` mock (which already hands back the switch on), then flipped here.
+      const real = await vi.importActual<typeof import('node:fs')>('node:fs');
+      const types = join(root, 'src/arcade/types.ts'), source = real.readFileSync('src/arcade/types.ts', 'utf8');
+      const flipped = source.replace('export const arcadeOffIds = ["fruit-splash", "tall-order"]', 'export const arcadeOffIds = ["fruit-splash"]');
+      expect(flipped).not.toBe(source);
+      writeFileSync(types, flipped);
       const on = qa.discoverInventory(root);
       expect(on.arcade).toContain(ID);
       // With no scope row, the matrix fails closed: growing the scope is the switch-on change's own step.
-      expect(() => qa.validateMatrix(qa.buildMatrix(root, scope, on), scope, on, index)).toThrow(/tall-order/);
-      // The switch-on change's scope row: World 1, Free Play and its Show me lesson, through the Arcade door.
       expect(() => qa.validateMatrix(qa.buildMatrix(root, scope, on), scope, on, index)).toThrow('QA matrix: missing game/Cove row: tall-order');
       // A scope row alone is refused today: the matrix reader fixes the PLAN roster (95 games), so the switch-on change
       // also needs the reader's roster to grow. When it does, this line fails, and the scope row can be checked here.
