@@ -74,8 +74,8 @@ describe('four woven basket designs, under the arcade\'s four outfit ids', () =>
     expect(openedOutfits(all)).toHaveLength(ISSUE.earnable);
     // An unknown choice draws the first basket.
     expect(basketDesignFor(undefined)).toBe(BASKET_DESIGNS.island);
-    // The game stays switched off.
-    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
+    // The game stays switched off: Fruit Splash is the build's only switched-off game since Tall Order's switch-on.
+    expect([...arcadeOffIds]).toEqual(['fruit-splash']);
   });
 
   it('a save from before the Baskets closet keeps its bytes, and while the game is off no choice is written', () => {
