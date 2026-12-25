@@ -108,11 +108,10 @@ type Worst = { outline: number; outlineAt: string; apart: number; apartAt: strin
 const none = (): Worst => ({ outline: Infinity, outlineAt: '', apart: Infinity, apartAt: '' });
 /**
  * One design's worst figures across every sky and weather, view, tray end and tray width, overall and by sky and
- * facing. `untinted` draws the tray with the scene's plain lit material, as before this fix, for the planted fault.
+ * facing.
  */
-function figures(design: TrayDesign, untinted = false) {
+function figures(design: TrayDesign) {
   const world = new StandWorld(defaultLook, design), worst = none(), by: Record<string, Worst> = {}, seen = new Set<string>();
-  if (untinted) for (const piece of world.tray.children as Mesh[]) if (piece.material === world.sceneryLit) piece.material = world.materials.lit;
   for (const timeOfDay of timesOfDay) for (const weather of weatherKinds) for (const label of VIEWS) for (const helper of [false, true]) for (const tray of [-0.12, 0, 0.12]) {
     const f = framingOf(viewNamed(label));
     world.update({ state: roundAt(tray, towerOf(2), helper), framing: f, reducedMotion: true, dt: 0, atmosphere: { timeOfDay, weather } });
