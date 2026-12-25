@@ -50,7 +50,7 @@ vi.mock('../src/components/motion', async () => {
 });
 vi.mock('../src/arcade/games/fruit-splash/play/LessonLagoon', () => ({ LessonLagoon: 'LessonLagoon' }));
 
-const { SplashShowMe, splashLessonLabel, showingStep, startShowing } = await import('../src/arcade/games/fruit-splash/play/ShowMe');
+const { SplashShowMe, splashLessonLabel, showingChanged, showingStep, startShowing } = await import('../src/arcade/games/fruit-splash/play/ShowMe');
 /** The system's Reduce Motion setting changes after the lesson is drawn, as it arrives on a device. */
 async function setReduced(on: boolean) {
   env.reduced = on;
@@ -66,6 +66,8 @@ const VIEWS = [
   { name: 'web 390', width: 390, height: 844, top: 0, bottom: 0 },
   { name: 'web 1280', width: 1280, height: 800, top: 0, bottom: 0 },
 ] as const;
+/** The lagoon's least share of the picture's height (a round fills 82% of a sideways screen). */
+const LESSON_FILL = 0.8;
 type Box = { x0: number; y0: number; x1: number; y1: number };
 const within = (b: Box, w: number, h: number) => b.x0 >= -1e-9 && b.y0 >= -1e-9 && b.x1 <= w + 1e-9 && b.y1 <= h + 1e-9;
 const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
@@ -76,9 +78,14 @@ describe('the lesson lays out with the round\'s own view on every view', () => {
     it(`${view.name}, text ${fontScale}, ${script.name}`, () => {
       const box = lessonBox({ width: view.width, height: view.height, insets: { top: view.top, bottom: view.bottom }, fontScale }, WIDE_LESSON);
       const v = splashLessonView(box.width, box.height, fontScale);
-      // The round's own view for a screen the picture's size, held the way the picture is: sideways, like the phone.
-      expect(v).toEqual(splashView(box.width, box.height, { top: 0, bottom: 0, left: 0, right: 0 }, 0, fontScale));
+      // The round's own view for a screen the picture's size, held the way the picture is: sideways, like the phone,
+      // with no HUD, since the picture draws no score, Finish or Pause.
+      expect(v).toEqual(splashView(box.width, box.height, { top: 0, bottom: 0, left: 0, right: 0 }, 0, fontScale, false));
       expect(v.layout).toBe('side');
+      // The lagoon fills the picture as a round's fills its screen: at least 80% of its height (#566 review, web 390).
+      expect(v.H, `lagoon ${v.H.toFixed(0)} of ${box.height.toFixed(0)} pt`).toBeGreaterThanOrEqual(LESSON_FILL * box.height - 1e-9);
+      // Planted fault: the HUD's margins kept, as before, leave the web 390 lagoon at about half the picture.
+      if (view.name === 'web 390' && fontScale === 1) expect(splashView(box.width, box.height, { top: 0, bottom: 0, left: 0, right: 0 }, 0, fontScale).H).toBeLessThan(0.55 * box.height);
       expect(within(rect(v.band), box.width, box.height), 'band').toBe(true);
       expect(within(rect(v.islander), box.width, box.height), 'Islander').toBe(true);
       const basket = lagoonToScreen(v, v.basket.x, v.basket.y);
@@ -165,6 +172,32 @@ describe('the lesson, drawn', () => {
     for (let i = 0; i < (lessonLength(script) / 240 + 1.3) * 60; i++) sh = showingStep(sh, 1 / 60);
     expect(sh.round).not.toBe(first);
     expect(sh.round.tick).toBeLessThan(60);
+  });
+
+  it('draws again only for a new showing or a finger that moved, lifted or came down, not every frame (#566 review)', () => {
+    const script: SplashLessonScript = WORLD_1_LESSON;
+    let current = startShowing(script), published = current, frames = 0, draws = 0, lifted = 0;
+    const first = current.round;
+    for (let i = 0; i < (lessonLength(script) / 240 + 1.3) * 60; i++) {
+      current = showingStep(current, 1 / 60);
+      frames++;
+      if (current.finger === null && published.finger === null && current.round === published.round) lifted++;
+      if (showingChanged(published, current)) { draws++; published = current; }
+      // What is drawn is always where the finger is now.
+      expect(published.finger, `frame ${i}`).toEqual(current.round.finger);
+    }
+    expect(current.round).not.toBe(first);
+    // Frames with the finger lifted draw nothing new, so a showing draws fewer times than it has frames.
+    expect(lifted).toBeGreaterThan(60);
+    expect(draws).toBeGreaterThan(0);
+    expect(draws).toBeLessThanOrEqual(frames - lifted + 2);
+    // Planted fault: publishing every new snapshot, as `a !== b` did, draws on every frame.
+    let sh = startShowing(script), every = 0;
+    for (let i = 0; i < 5; i++) { const next = showingStep(sh, 1 / 60); if (sh !== next) every++; sh = next; }
+    expect(every).toBe(5);
+    // And Show me hands the loop this rule, not one that publishes every frame.
+    const source = readFileSync('src/arcade/games/fruit-splash/play/ShowMe.tsx', 'utf8');
+    expect(source.match(/shouldPublish: ([^,})\s]+)/g)).toEqual(['shouldPublish: showingChanged']);
   });
 
   it('never ends its round, and its own modules load no save, store, progress, meter or board module', async () => {
