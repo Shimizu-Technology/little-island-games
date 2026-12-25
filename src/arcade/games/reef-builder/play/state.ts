@@ -11,7 +11,7 @@
 import { validLevelId, type LevelId } from "../../../types";
 import { clearReefLines } from "./clear";
 import { BOARD_CELLS, BOARD_SIZE, CORAL_COUNT, CORALS, ROCK_VALUE, TRAY_SIZE } from "./corals";
-import { endlessPoolAtLines, REEF_3D_FREE_PLAY, type Reef3DLevel } from "./levels3d";
+import { endlessPoolAtLines, MAKE_TEN_SUM, REEF_3D_FREE_PLAY, type Reef3DLevel } from "./levels3d";
 
 export const REEF_3D_STATE_VERSION = 1 as const;
 export const REEF_3D_SCORE_CAP = 99_999_999;
@@ -36,8 +36,8 @@ export type Reef3DRules = {
   readonly hearts: number;
   /** Hearts with Helper on (5 for worlds & Free Play, 0 for Make Ten). */
   readonly helperHearts: number;
-  /** Sum target for Make Ten Reef (e.g. 10); omitted for Worlds 1–6 and Free Play. */
-  readonly targetSum?: number;
+  /** Sum target for Make Ten Reef (10); omitted for Worlds 1–6 and Free Play. */
+  readonly targetSum?: typeof MAKE_TEN_SUM;
 };
 
 export type Reef3DTrayPiece = {
@@ -200,14 +200,15 @@ export function effectiveReef3DPool(
 /**
  * Checks whether a coral piece can legally be placed at `(row, col)` on `board`,
  * enforcing board bounds, empty spaces, and Make Ten's `<= targetSum` line-sum rule.
+ * Requires `rocks` explicitly so rock sentinels are never summed as numbers.
  */
 export function canPlaceCoralAt(
   board: readonly number[],
   piece: Pick<Reef3DTrayPiece, "shape" | "value">,
   row: number,
   col: number,
+  rocks: readonly number[],
   targetSum?: number,
-  rocks?: readonly number[],
 ): boolean {
   if (board.length !== BOARD_CELLS) return false;
   if (!Number.isInteger(row) || !Number.isInteger(col)) return false;
@@ -232,7 +233,7 @@ export function canPlaceCoralAt(
       touchedRows.add(r);
       touchedCols.add(c);
     }
-    const rockSet = rocks && rocks.length > 0 ? new Set<number>(rocks) : EMPTY_ROCK_SET;
+    const rockSet = rocks.length > 0 ? new Set<number>(rocks) : EMPTY_ROCK_SET;
     if (!lineSumsWithinTarget(next, targetSum, rockSet, [...touchedRows], [...touchedCols])) {
       return false;
     }
@@ -245,14 +246,14 @@ export function canPlaceCoralAt(
 export function hasLegalReef3DMove(
   board: readonly number[],
   pieces: readonly (Pick<Reef3DTrayPiece, "shape" | "value"> | null)[],
+  rocks: readonly number[],
   targetSum?: number,
-  rocks?: readonly number[],
 ): boolean {
   for (const piece of pieces) {
     if (!piece) continue;
     for (let row = 0; row < BOARD_SIZE; row++) {
       for (let col = 0; col < BOARD_SIZE; col++) {
-        if (canPlaceCoralAt(board, piece, row, col, targetSum, rocks)) return true;
+        if (canPlaceCoralAt(board, piece, row, col, rocks, targetSum)) return true;
       }
     }
   }
@@ -300,6 +301,7 @@ function validRules(v: unknown, level: Reef3DLevelId): v is Reef3DRules {
   if (!hasExactKeys(v, expectedKeys)) return false;
 
   if (!isInt(v.pool, 1, CORAL_COUNT)) return false;
+  if (isLearn && v.pool !== 1) return false;
 
   if (isEndless) {
     if (!isInt(v.maxPool, v.pool, CORAL_COUNT)) return false;
@@ -309,12 +311,12 @@ function validRules(v: unknown, level: Reef3DLevelId): v is Reef3DRules {
     if (!isInt(v.target, 1, 999)) return false;
   }
 
-  // Make Ten sum checked for shape & range (2..72), never pinned to a code constant.
-  if (isLearn && !isInt(v.targetSum, 2, BOARD_SIZE * 9)) return false;
+  if (isLearn && v.targetSum !== MAKE_TEN_SUM) return false;
 
   if (!Array.isArray(v.rocks) || v.rocks.length >= BOARD_CELLS) return false;
   if (!v.rocks.every((idx) => isInt(idx, 0, BOARD_CELLS - 1))) return false;
   if (new Set(v.rocks).size !== v.rocks.length) return false;
+  if ((isEndless || isLearn) && v.rocks.length !== 0) return false;
 
   if (!isInt(v.hearts, 0, 10) || !isInt(v.helperHearts, 0, 10)) return false;
   if (isLearn) {
@@ -396,7 +398,8 @@ export function validReef3DState(v: unknown): v is Reef3DState {
   if (!Array.isArray(v.lastFishCells) || new Set(v.lastFishCells).size !== v.lastFishCells.length) return false;
   if (!v.lastFishCells.every((idx) => isInt(idx, 0, BOARD_CELLS - 1) && lastClearSet.has(idx))) return false;
 
-  // Tray pieces: per-slot provenance check (`dealt` obeys effective pool; `converted` accepts all 14 corals)
+  // Tray pieces: Make Ten slots are always Polyps (dealt or converted); worlds & Free Play
+  // enforce activePool on dealt slots while accepting all 14 corals on converted slots.
   if (!Array.isArray(v.pieces) || v.pieces.length !== TRAY_SIZE) return false;
   const activePool = effectiveReef3DPool(level, rules, v.lines);
   for (const slot of v.pieces) {
@@ -404,12 +407,12 @@ export function validReef3DState(v: unknown): v is Reef3DState {
     if (!hasExactKeys(slot, PIECE_KEYS)) return false;
     if (slot.source !== "dealt" && slot.source !== "converted") return false;
     if (!isInt(slot.color, 0, 3)) return false;
-    const maxShape = slot.source === "dealt" ? activePool - 1 : CORAL_COUNT - 1;
-    if (!isInt(slot.shape, 0, maxShape)) return false;
-    if (hasTargetSum) {
-      if (!isInt(slot.value, 1, 9)) return false;
-    } else if (slot.value !== 1) {
-      return false;
+    if (isLearn) {
+      if (slot.shape !== 0 || !isInt(slot.value, 1, 9)) return false;
+    } else {
+      if (slot.value !== 1) return false;
+      const maxShape = slot.source === "dealt" ? activePool - 1 : CORAL_COUNT - 1;
+      if (!isInt(slot.shape, 0, maxShape)) return false;
     }
   }
   const pieces = v.pieces as (Reef3DTrayPiece | null)[];
@@ -418,8 +421,8 @@ export function validReef3DState(v: unknown): v is Reef3DState {
   if (rules.hearts === 0) {
     if (v.hearts !== 0) return false;
     if (status === "over" || status === "stopped") return false;
-    if (status === "cleared" && (isEndless || v.lines < rules.target!)) return false;
-    if (status === "playing" && !isEndless && v.lines >= rules.target!) return false;
+    if (status === "cleared" && v.lines < rules.target!) return false;
+    if (status === "playing" && v.lines >= rules.target!) return false;
   } else {
     const maxHearts = v.helper ? rules.helperHearts : rules.hearts;
     if (v.tides >= rules.hearts && !v.helped) return false;
@@ -443,7 +446,7 @@ export function validReef3DState(v: unknown): v is Reef3DState {
   // Playing rounds must have at least one piece that legally fits on the board
   if (status === "playing") {
     if (!pieces.some((p) => p !== null)) return false;
-    if (!hasLegalReef3DMove(board, pieces, rules.targetSum, rules.rocks)) return false;
+    if (!hasLegalReef3DMove(board, pieces, rules.rocks, rules.targetSum)) return false;
   }
 
   return true;

@@ -616,18 +616,83 @@ describe("RB1.02 3D round state and validReef3DState (state.ts)", () => {
       ),
     ).toBe(false);
 
-    // Retuned Make Ten record with non-default pool, targetSum and hearts validates by shape & range
+    // Retuned Make Ten record with non-default target and hearts validates by range while keeping
+    // Make Ten's pinned invariants (pool: 1, targetSum: 10, rocks: [], Polyp-only tray).
     const retunedLearn = makeValidState({
       level: "learn-1",
-      rules: { pool: 3, target: 4, rocks: [], hearts: 2, helperHearts: 4, targetSum: 12 },
+      rules: { pool: 1, target: 6, rocks: [], hearts: 2, helperHearts: 4, targetSum: MAKE_TEN_SUM },
       hearts: 2,
-      pieces: [{ shape: 2, value: 5, color: 1, source: "dealt" }, null, null],
+      pieces: [{ shape: 0, value: 5, color: 1, source: "dealt" }, null, null],
     });
-    retunedLearn.board[0] = 5;
+    retunedLearn.board[0] = 4;
     retunedLearn.appearance[0] = 1;
-    retunedLearn.board[1] = 6; // sum = 11 < 12 (valid under embedded targetSum: 12, would fail pinned 10)
-    retunedLearn.appearance[1] = 2;
     expect(validReef3DState(retunedLearn)).toBe(true);
+  });
+
+  it("rejects records that violate Make Ten and Free Play invariants", () => {
+    // 1. Converted Brain coral (or any non-Polyp) in a Make Ten tray
+    expect(
+      validReef3DState(
+        makeValidState({
+          level: "learn-1",
+          pieces: [{ shape: 13, value: 4, color: 1, source: "converted" }, null, null],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      validReef3DState(
+        makeValidState({
+          level: "learn-1",
+          pieces: [{ shape: 1, value: 4, color: 1, source: "converted" }, null, null],
+        }),
+      ),
+    ).toBe(false);
+
+    // 2. Make Ten pool of 14 (must be exactly 1)
+    expect(
+      validReef3DState(
+        makeValidState({
+          level: "learn-1",
+          rules: { pool: 14, target: 2, rocks: [], hearts: 0, helperHearts: 0, targetSum: MAKE_TEN_SUM },
+        }),
+      ),
+    ).toBe(false);
+
+    // 3. Make Ten targetSum from 2 to 9 (single number could sit at sum and never clear)
+    for (const badSum of [2, 8, 9]) {
+      const s = makeValidState({ level: "learn-1" });
+      expect(
+        validReef3DState({
+          ...s,
+          rules: { ...s.rules, targetSum: badSum },
+        }),
+      ).toBe(false);
+    }
+
+    // 4. Make Ten targetSum of 72 with rocks
+    const s72 = makeValidState({
+      level: "learn-1",
+      rules: { pool: 1, target: 2, rocks: [18, 45], hearts: 0, helperHearts: 0, targetSum: MAKE_TEN_SUM },
+    });
+    expect(
+      validReef3DState({
+        ...s72,
+        rules: { ...s72.rules, targetSum: 72 },
+      }),
+    ).toBe(false);
+
+    // 5. Free Play record with rocks (Free Play has no rocks)
+    expect(
+      validReef3DState(
+        makeValidState({
+          level: "endless",
+          rules: {
+            ...rulesForReef3DLevel("endless"),
+            rocks: [18],
+          },
+        }),
+      ),
+    ).toBe(false);
   });
 
   it("enforces pool on dealt slots while accepting all 14 corals in converted slots", () => {
@@ -721,9 +786,14 @@ describe("RB1.02 3D round state and validReef3DState (state.ts)", () => {
         stuck.appearance[i] = 1;
       }
     }
-    expect(hasLegalReef3DMove(stuck.board, stuck.pieces)).toBe(false);
+    expect(hasLegalReef3DMove(stuck.board, stuck.pieces, [])).toBe(false);
     expect(validReef3DState(stuck)).toBe(false);
-    expect(canPlaceCoralAt(stuck.board, { shape: 6, value: 1 }, 0, 0)).toBe(false);
+    expect(canPlaceCoralAt(stuck.board, { shape: 6, value: 1 }, 0, 0, [])).toBe(false);
+
+    // With rocks explicitly passed on a sum check, a rock's sentinel 9 is not summed as a number
+    const rockySumBoard = emptyBoard([0]).board;
+    expect(canPlaceCoralAt(rockySumBoard, { shape: 0, value: 5 }, 0, 1, [0], MAKE_TEN_SUM)).toBe(true);
+    expect(canPlaceCoralAt(rockySumBoard, { shape: 0, value: 5 }, 0, 1, [], MAKE_TEN_SUM)).toBe(false);
 
     const base = makeValidState();
     const tampered: unknown[] = [
@@ -1005,87 +1075,112 @@ describe("RB1.02 pure fromSavedReef conversion (fromSavedReef.ts)", () => {
     expect(validReef3DState(converted!.state)).toBe(true);
   });
 
-  it("converts real v2 reducer play across all 56 levels and Free Play (random moves, Helper switches, Make Ten past-ten tries)", () => {
+  it("converts real v2 reducer play across all 56 levels and Free Play (3 seeds each, random moves, Helper switches, Make Ten past-ten tries, and final states)", () => {
     const targets: (Parameters<typeof createReef>[0])[] = [...reefLevels, "endless"];
+    const SEEDS_PER_LEVEL = 3;
     let rng = 20261226;
     let totalConverted = 0;
+    let finalStatesChecked = 0;
     let helperSwitches = 0;
     let makeTenPastTenCount = 0;
 
+    const assertConvert = (
+      state: ReturnType<typeof createReef>,
+      label: string,
+      roundTag: string,
+    ) => {
+      expect(validReef(state)).toBe(true);
+      const session: SavedV2ReefSession = {
+        version: 1,
+        game: "reef-builder",
+        round: roundTag,
+        state,
+      };
+      const before = structuredClone(session);
+      const converted = fromSavedReef(session);
+      expect(session).toEqual(before);
+      if (state.status !== "playing") {
+        expect(converted, `${label} ${roundTag} non-playing`).toBeNull();
+        return;
+      }
+      expect(converted, `${label} ${roundTag}`).not.toBeNull();
+      expect(validReef3DState(converted!.state), `${label} ${roundTag}`).toBe(true);
+      expect(
+        clearReefLines(converted!.state.board, {
+          rocks: converted!.state.rules.rocks,
+          targetSum: converted!.state.rules.targetSum,
+        }).count,
+      ).toBe(0);
+      if (state.helped || state.helper) {
+        expect(converted!.state.helped).toBe(true);
+      }
+      totalConverted++;
+    };
+
     for (let idx = 0; idx < targets.length; idx++) {
       const target = targets[idx];
-      let n: number;
-      [rng, n] = nextRandom(rng);
-      let state = createReef(target, (idx + 1) * 7919 + Math.floor(n * 1000), idx % 5 === 0);
+      const label = target === "endless" ? "endless" : target.id;
       const isLearn = target !== "endless" && !!target.targetSum;
-      let triedPastTen = false;
 
-      for (let step = 0; step < 10 && state.status === "playing"; step++) {
-        // Periodically toggle Helper mid-round through the real v2 reducer
-        if (step === 3 && idx % 3 === 0) {
-          state = reefTransition(state, { type: "helper", value: !state.helper });
-          helperSwitches++;
-        }
+      for (let sIdx = 0; sIdx < SEEDS_PER_LEVEL; sIdx++) {
+        let n: number;
+        [rng, n] = nextRandom(rng);
+        let state = createReef(
+          target,
+          (idx * SEEDS_PER_LEVEL + sIdx + 1) * 7919 + Math.floor(n * 1000),
+          (idx + sIdx) % 5 === 0,
+        );
+        let triedPastTen = false;
 
-        // In Make Ten, deliberately attempt a past-ten drop once when an open spot causes sum > 10
-        if (isLearn && !triedPastTen) {
-          let pastTenSpot: { slot: number; row: number; col: number } | null = null;
-          outer: for (let slot = 0; slot < state.pieces.length; slot++) {
-            const piece = state.pieces[slot];
-            if (!piece) continue;
-            for (let r = 0; r < BOARD_SIZE; r++) {
-              for (let c = 0; c < BOARD_SIZE; c++) {
-                if (state.board[r * BOARD_SIZE + c] !== 0) continue;
-                if (!placementCells(state, piece, r, c)) {
-                  pastTenSpot = { slot, row: r, col: c };
-                  break outer;
+        for (let step = 0; step < 6 && state.status === "playing"; step++) {
+          // Periodically toggle Helper mid-round through the real v2 reducer
+          if (step === 2 && (idx + sIdx) % 3 === 0) {
+            state = reefTransition(state, { type: "helper", value: !state.helper });
+            helperSwitches++;
+          }
+
+          // In Make Ten, deliberately attempt a past-ten drop once when an open spot causes sum > 10
+          if (isLearn && !triedPastTen) {
+            let pastTenSpot: { slot: number; row: number; col: number } | null = null;
+            outer: for (let slot = 0; slot < state.pieces.length; slot++) {
+              const piece = state.pieces[slot];
+              if (!piece) continue;
+              for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                  if (state.board[r * BOARD_SIZE + c] !== 0) continue;
+                  if (!placementCells(state, piece, r, c)) {
+                    pastTenSpot = { slot, row: r, col: c };
+                    break outer;
+                  }
                 }
               }
             }
+            if (pastTenSpot) {
+              state = reefTransition(state, { type: "place", ...pastTenSpot });
+              triedPastTen = true;
+              makeTenPastTenCount++;
+              expect(state.helped).toBe(true);
+            }
           }
-          if (pastTenSpot) {
-            state = reefTransition(state, { type: "place", ...pastTenSpot });
-            triedPastTen = true;
-            makeTenPastTenCount++;
-            expect(state.helped).toBe(true);
-          }
+
+          assertConvert(state, label, `prop-${label}-s${sIdx}-${step}`);
+
+          const moves = legalReefMoves(state);
+          if (moves.length === 0) break;
+          [rng, n] = nextRandom(rng);
+          const chosen = moves[Math.floor(n * moves.length)];
+          state = reefTransition(state, { type: "place", ...chosen });
         }
 
-        // Convert the live v2 playing state and assert strict 3D validity + zero complete lines
-        expect(validReef(state)).toBe(true);
-        const label = target === "endless" ? "endless" : target.id;
-        const session: SavedV2ReefSession = {
-          version: 1,
-          game: "reef-builder",
-          round: `prop-${label}-${step}`,
-          state,
-        };
-        const before = structuredClone(session);
-        const converted = fromSavedReef(session);
-        expect(session).toEqual(before);
-        expect(converted, `${label} step ${step}`).not.toBeNull();
-        expect(validReef3DState(converted!.state), `${label} step ${step}`).toBe(true);
-        expect(
-          clearReefLines(converted!.state.board, {
-            rocks: converted!.state.rules.rocks,
-            targetSum: converted!.state.rules.targetSum,
-          }).count,
-        ).toBe(0);
-        if (state.helped || state.helper) {
-          expect(converted!.state.helped).toBe(true);
-        }
-        totalConverted++;
-
-        const moves = legalReefMoves(state);
-        if (moves.length === 0) break;
-        [rng, n] = nextRandom(rng);
-        const chosen = moves[Math.floor(n * moves.length)];
-        state = reefTransition(state, { type: "place", ...chosen });
+        // Also convert and verify each run's final state after the last transition
+        assertConvert(state, label, `prop-${label}-s${sIdx}-final`);
+        finalStatesChecked++;
       }
     }
 
-    expect(totalConverted).toBeGreaterThan(400);
-    expect(helperSwitches).toBeGreaterThan(10);
+    expect(finalStatesChecked).toBe(targets.length * SEEDS_PER_LEVEL);
+    expect(totalConverted).toBeGreaterThan(900);
+    expect(helperSwitches).toBeGreaterThan(30);
     expect(makeTenPastTenCount).toBeGreaterThan(0);
   });
 
