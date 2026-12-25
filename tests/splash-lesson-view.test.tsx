@@ -50,7 +50,7 @@ vi.mock('../src/components/motion', async () => {
 });
 vi.mock('../src/arcade/games/fruit-splash/play/LessonLagoon', () => ({ LessonLagoon: 'LessonLagoon' }));
 
-const { SplashShowMe, splashLessonLabel, showingStep, startShowing } = await import('../src/arcade/games/fruit-splash/play/ShowMe');
+const { SplashShowMe, splashLessonLabel, showingChanged, showingStep, startShowing } = await import('../src/arcade/games/fruit-splash/play/ShowMe');
 /** The system's Reduce Motion setting changes after the lesson is drawn, as it arrives on a device. */
 async function setReduced(on: boolean) {
   env.reduced = on;
@@ -165,6 +165,29 @@ describe('the lesson, drawn', () => {
     for (let i = 0; i < (lessonLength(script) / 240 + 1.3) * 60; i++) sh = showingStep(sh, 1 / 60);
     expect(sh.round).not.toBe(first);
     expect(sh.round.tick).toBeLessThan(60);
+  });
+
+  it('draws again only for a new showing or a finger that moved, lifted or came down, not every frame (#566 review)', () => {
+    const script: SplashLessonScript = WORLD_1_LESSON;
+    let current = startShowing(script), published = current, frames = 0, draws = 0, lifted = 0;
+    const first = current.round;
+    for (let i = 0; i < (lessonLength(script) / 240 + 1.3) * 60; i++) {
+      current = showingStep(current, 1 / 60);
+      frames++;
+      if (current.finger === null && published.finger === null && current.round === published.round) lifted++;
+      if (showingChanged(published, current)) { draws++; published = current; }
+      // What is drawn is always where the finger is now.
+      expect(published.finger, `frame ${i}`).toEqual(current.round.finger);
+    }
+    expect(current.round).not.toBe(first);
+    // Frames with the finger lifted draw nothing new, so a showing draws fewer times than it has frames.
+    expect(lifted).toBeGreaterThan(60);
+    expect(draws).toBeGreaterThan(0);
+    expect(draws).toBeLessThanOrEqual(frames - lifted + 2);
+    // Planted fault: publishing every new snapshot, as `a !== b` did, draws on every frame.
+    let sh = startShowing(script), every = 0;
+    for (let i = 0; i < 5; i++) { const next = showingStep(sh, 1 / 60); if (sh !== next) every++; sh = next; }
+    expect(every).toBe(5);
   });
 
   it('never ends its round, and its own modules load no save, store, progress, meter or board module', async () => {
