@@ -108,7 +108,7 @@ function Sparkle({ size, left, top }: { size: number; left: number; top: number 
 /** The fruit Flip has just tossed, in the result's picture: high over his nose. */
 export const ALONE_FRUIT = { x: 86, y: 14, r: 9, look: 2 } as const;
 /** The fruit Flip has just tossed, in the pair picture: over the waves at the right, clear of the Islander's face. */
-export const PAIR_FRUIT = { x: 104, y: 58, r: 8, look: 0 } as const;
+export const PAIR_FRUIT = { x: 108, y: 54, r: 8, look: 0 } as const;
 
 /** The chosen basket by itself on the sand, with Flip in the waves behind it: the result card's, beside the Islander. */
 export function BasketArt({ size = 100, design = 'island', happy = false }: { size?: number; design?: OutfitId; happy?: boolean }) {
