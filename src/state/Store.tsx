@@ -119,7 +119,7 @@ type Store = {
    * this build writes one, so it stays empty (`REEF_3D` is empty).
    */
   reefRecords: Readonly<Record<string, ReefRecord>>;
-  /** Learners whose record read failed this session, or whose record operation failed or missed its 2 s bound. */
+  /** Learners whose record read failed this session (spec Z5), or whose record operation missed its 2 s bound (Z7). */
   reefUnsure: readonly string[];
   /** Keeps a learner's record: in memory now, on the device in queue order. Refused unless the save would offer it back. */
   reefRecordWrite: (record: ReefRecord, expectedEpoch: number) => boolean;
@@ -313,7 +313,8 @@ export function StoreProvider({ children, reefState = rejectReefState }: { child
       // throw, every learner counts as a failed read (spec Z5) and the family save opens as it would without it.
       try { await reef.load(next, reefCheck, live); }
       catch (reefError) {
-        try { reef.failedLoad(reefLearners(next)); } catch { /* Nothing more to mark. */ }
+        // A load that a restore or start-fresh has already replaced marks nobody.
+        if (live()) { try { reef.failedLoad(reefLearners(next)); } catch { /* Nothing more to mark. */ } }
         try { noteLaunch('reef-records', reefError); } catch { /* The note is only for a grown-up's log. */ }
       }
       if(!live())return;

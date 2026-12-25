@@ -27,11 +27,12 @@ export const recordText = (learner: string, patch: Partial<ReefRecord> = {}) => 
 export { reefRecordKey };
 
 let root: ReactTestRenderer | undefined;
-export async function mount(reefState: ReefStateCheck = stubState) {
+/** Mounts the Store with a state check; 'default' leaves the prop out, so StoreProvider's own default is used. */
+export async function mount(reefState: ReefStateCheck | 'default' = stubState) {
   const seen: { store?: StoreValue } = {};
   function Probe() { const s = useStore(); React.useLayoutEffect(() => { seen.store = s; }, [s]); return null; }
   const started = performance.now();
-  await act(async () => { root = create(<StoreProvider reefState={reefState}><Probe /></StoreProvider>); });
+  await act(async () => { root = create(reefState === 'default' ? <StoreProvider><Probe /></StoreProvider> : <StoreProvider reefState={reefState}><Probe /></StoreProvider>); });
   return { get: () => seen.store!, started };
 }
 /** Waits, with real time passing, until `done` holds or `limit` ms have gone; returns the ms it took. */
