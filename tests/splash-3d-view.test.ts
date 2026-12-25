@@ -10,7 +10,7 @@
  * - The lagoon's water and sky reach every edge of the screen.
  * - The waterline plane keeps exactly what is drawn on or above the screen's waterline.
  *
- * Planted faults (each fails here): tilt the camera 3° (the projection test); scale whole fruit by 1.08 (the corner test);
+ * Planted faults (each fails here): tilt the camera 3° (the projection test); draw whole fruit 8% too big (the corner test);
  * shorten the water to stop short of the camera (the edges test); flip the waterline plane's sign (the plane test).
  */
 import { Euler, Mesh, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
@@ -19,6 +19,7 @@ import { defaultLook } from '../src/islander/look';
 import { lagoonToScreen } from '../src/arcade/games/fruit-splash/play/view';
 import { aboveWaterline, CAMERA_DISTANCE, EYE_Y, splashCamera } from '../src/arcade/games/fruit-splash/three/camera';
 import { LagoonWorld } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
+import { FRUIT_BODY } from '../src/arcade/games/fruit-splash/three/pieces';
 import { BAND_HALF, REACH_TOP } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { devices, viewOf } from './helpers/splash-devices';
 import { frameOn, LARGEST_R, screenBox, toScreen, whole } from './helpers/splash-3d';
@@ -109,7 +110,8 @@ describe('hit accuracy: drawn where it can be cut', () => {
   it('fails when whole fruit are drawn 8% too big (planted fault, checked here)', () => {
     const world = new LagoonWorld(defaultLook), v = viewOf(devices[2]);
     world.update(frameOn(v, { objects: [whole(0, 0, 0, 0.5)] }));
-    world.whole[0].lit.scale.multiplyScalar(1.08);
+    // 8% bigger than the engine's circle as drawn: the body is FRUIT_BODY of it (splash p1.20), so it is scaled by 1.08 / FRUIT_BODY.
+    world.whole[0].lit.scale.multiplyScalar(1.08 / FRUIT_BODY);
     const box = screenBox(world, v, [world.whole[0].lit]);
     expect(Math.abs((box.maxX - box.minX) / 2 / v.H - LARGEST_R)).toBeGreaterThan(HIT);
     world.dispose();

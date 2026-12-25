@@ -12,7 +12,7 @@
  *
  * Planted faults (each fails a test here): the night sky with the day's dark ink (outline 1.2 at night); the day's
  * deepest water back at #17698F (2.56 by day); Flip's eye at #22323D (1.1 by day); day rain in the yellow fruit's
- * colour as the day sky lights it (#B28629, under 15 from it); a weather piece 0.09 H across (size); weather drifting sideways with time (x check);
+ * colour as the day sky lights it (#B28629, under 15 from it); a weather piece 0.09 H across (size); weather drifting sideways with time (x check); fireflies falling like snow (the hover check);
  * WEATHER_NEAR at −0.1 (in front of the halves' plane); Reduce Motion keeping the rain.
  */
 import { Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type MeshBasicMaterial } from 'three';
@@ -226,7 +226,7 @@ describe('every Home sky and weather, drawn in the 3D lagoon', () => {
     world.dispose();
   });
 
-  it('never drifts sideways while no breeze blows: each piece only falls straight down (fireflies only glow)', () => {
+  it('never drifts sideways while no breeze blows: each piece only falls straight down (fireflies hover slowly up and down in place)', () => {
     const v = viewOf(devices[2]);
     for (const weather of WEATHERS) {
       const seen = Array.from({ length: 120 }, (_, i) => weatherPieces(weather, i / 60, v.camera, false));
@@ -236,7 +236,8 @@ describe('every Home sky and weather, drawn in the 3D lagoon', () => {
         expect(Math.max(...zs) - Math.min(...zs), `${weather} piece ${k}`).toBe(0);
       }
       const fell = seen[0].map((p, k) => p.y - seen[1][k].y);
-      if (weather === 'fireflies') expect(fell.every(f => f === 0)).toBe(true);
+      // Fireflies (splash p1.20) hover up and down, far slower than snow falls (tests/splash-trial-polish).
+      if (weather === 'fireflies') expect(Math.max(...fell.map(Math.abs)) * 60).toBeLessThan(WEATHER_LOOKS.snow.fall / 3);
       else expect(fell.filter(f => f > 0).length).toBeGreaterThan(WEATHER_PIECES * 0.9);
     }
   });

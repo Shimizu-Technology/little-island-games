@@ -50,8 +50,11 @@ const hex = (c: Color) => `#${c.getHexString().toUpperCase()}`;
 /** Outline figures to two places and CIEDE2000 to one, as #559 and #562 reported them. */
 const two = (v: number) => Math.round(v * 100) / 100, one = (v: number) => Math.round(v * 10) / 10;
 
-/** #559's least outline contrast behind the band, by sky. */
-const BACKDROP = { day: 3.48, sunset: 3.26, night: 3.35 } as const;
+/**
+ * #559's least outline contrast behind the band, by sky. Sunset's moved from 3.26 to 3.49 with splash p1.20's lighter
+ * Flip (#622): his back was the weakest face at sunset, and is now lighter, further from the dark ink.
+ */
+const BACKDROP = { day: 3.48, sunset: 3.49, night: 3.35 } as const;
 /**
  * The nearest weather colours to a fruit or the puffer fish, in CIEDE2000. #559 reported day leaves 15.2, day rain 15.2
  * and night fireflies 16.3; day rain measures 32.4 on program/4.0 before this ticket, with the switch off
