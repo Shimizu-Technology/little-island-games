@@ -7,7 +7,7 @@
  * are in force, so the engine, the hints and the validator all read the same notes.
  *
  * How notes are drawn: from a stream of shuffled "bags", each bag holding every shell of the round
- * once (`nextRandom`, never `Math.random`). That one draw keeps every rule at once:
+ * once, shuffled with the engines' own seeded `nextRandom`. That one draw keeps every rule at once:
  * - a song as long as the shells, or shorter, never uses a shell twice, so a level's longest song
  *   uses `min(length, shells)` different shells, and the seed picks which shells sit out;
  * - in any run of `n` notes a shell appears at most `ceil(n / shells) + 1` times;
