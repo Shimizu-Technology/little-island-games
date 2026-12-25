@@ -69,6 +69,18 @@ export function starPrism(color: string): BufferGeometry {
   return paint(g, color);
 }
 
+/** The mango's body: a smooth ball narrowed below its middle into a rounded foot, fuller at the top. */
+function egg(color: string): BufferGeometry {
+  const g = ball(1, [0, 0, 0], color, 14, [0.88, 1.08, 0.8]);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), k = 1 - 0.28 * Math.max(0, -y / 1.08) ** 1.5;
+    p.setX(i, p.getX(i) * k);
+    p.setZ(i, p.getZ(i) * k);
+  }
+  return g;
+}
+
 /** A ball whose every vertex is pushed in or out by a fixed pattern: breadfruit's knobbly skin, lumpy all round its outline. */
 function knobbly(color: string): BufferGeometry {
   const g = ball(1, [0, 0, 0], color, 9);
@@ -110,8 +122,9 @@ export function fruitGeometry(kind: FruitKind): BufferGeometry {
   const c = FRUIT_COLOURS[kind];
   let parts: BufferGeometry[];
   switch (kind) {
-    // A plump tilted oval drawn to a point at its foot, with a leaf at its shoulder.
-    case 'mango': parts = [ball(1, [0, 0, 0], c, 10, [0.86, 1.06, 0.8]).rotateZ(-0.35), cone(0.34, 0.6, [-0.5, -0.95, 0], c, 8, [0, 0, 2.6]), capsule(0.12, 0.34, [0.42, 0.98, 0], LEAF, [0, 0, -1.1], 6)]; break;
+    // A smooth kidney leaning as the card's does (order p1.17): one egg, fuller at its top and narrowing to a rounded foot
+    // down to the left, with a leaf at its shoulder. No point anywhere.
+    case 'mango': parts = [egg(c).rotateZ(-0.4), capsule(0.12, 0.34, [0.42, 1.0, 0], LEAF, [0, 0, -1.05], 6)]; break;
     // Three curved fingers held at a short stem: a bunch, traced from the order card's picture (bananaParts).
     case 'banana': parts = bananaParts(c); break;
     // A pear shape: a wide bottom and a small, narrow top.
@@ -120,8 +133,8 @@ export function fruitGeometry(kind: FruitKind): BufferGeometry {
     case 'starfruit': parts = [starPrism(c)]; break;
     // A knobbly round with a short stalk.
     case 'breadfruit': parts = [knobbly(c), cyl(0.08, 0.1, 0.28, [0, 1.08, 0], STEM, 6)]; break;
-    // A smooth round with a nub at each end.
-    case 'lime': parts = [ball(1, [0, 0, 0], c, 10, [1, 0.92, 0.86]), cone(0.16, 0.22, [1.02, 0, 0], c, 6, [0, 0, -Math.PI / 2]), cone(0.12, 0.18, [-1.0, 0, 0], c, 6, [0, 0, Math.PI / 2])]; break;
+    // A smooth round with a small rounded nub at each end (order p1.17: nubs, not spikes).
+    case 'lime': parts = [ball(1, [0, 0, 0], c, 12, [1, 1.06, 0.86]), ball(0.13, [0.96, 0, 0], c, 8), ball(0.11, [-0.96, 0, 0], c, 8)]; break;
   }
   return fit(merge(parts), FRUIT_SIZE, FRUIT_SIZE, FRUIT_DEPTH);
 }
