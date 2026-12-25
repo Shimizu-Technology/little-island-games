@@ -195,6 +195,9 @@ describe('the lesson, drawn', () => {
     let sh = startShowing(script), every = 0;
     for (let i = 0; i < 5; i++) { const next = showingStep(sh, 1 / 60); if (sh !== next) every++; sh = next; }
     expect(every).toBe(5);
+    // And Show me hands the loop this rule, not one that publishes every frame.
+    const source = readFileSync('src/arcade/games/fruit-splash/play/ShowMe.tsx', 'utf8');
+    expect(source.match(/shouldPublish: ([^,})\s]+)/g)).toEqual(['shouldPublish: showingChanged']);
   });
 
   it('never ends its round, and its own modules load no save, store, progress, meter or board module', async () => {
