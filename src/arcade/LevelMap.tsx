@@ -1,4 +1,4 @@
-import { bestLabel, closetTitle, currentLevel, shownWorlds, worldNumber } from "./presentation";
+import { bestEverywhereLabel, closetTitle, freePlayRecord, currentLevel, shownWorlds, worldNumber } from "./presentation";
 import React, { useEffect, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from "react-native-reanimated";
@@ -377,11 +377,11 @@ export function LevelMap({
         <Copy style={{ color: SUBTLE_INK }}>Your own pace. Stop whenever you like.</Copy>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           <View style={{ backgroundColor: CREAM, borderRadius: 14, borderWidth: 1, borderColor: BORDER, paddingHorizontal: 12, paddingVertical: 6 }}>
-            <Copy style={{ color: INK, fontSize: 14, lineHeight: 19, fontWeight: "700" }}>Free-play record: {freeBest}</Copy>
+            <Copy style={{ color: INK, fontSize: 14, lineHeight: 19, fontWeight: "700" }}>{freePlayRecord(freeBest)}</Copy>
           </View>
           <View style={{ backgroundColor: CREAM, borderRadius: 14, borderWidth: 1, borderColor: BORDER, paddingHorizontal: 12, paddingVertical: 6 }}>
             <Copy style={{ color: INK, fontSize: 14, lineHeight: 19, fontWeight: "700" }}>
-              {bestLabel}: {p.best}
+              {bestEverywhereLabel}: {p.best}
             </Copy>
           </View>
         </View>

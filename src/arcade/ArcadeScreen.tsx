@@ -9,7 +9,7 @@ import { theme } from '../ui/theme';
 import { useNunitoLoaded } from '../ui/fonts';
 import { Companion } from "../islander/Companion";
 import { LearnerChip } from "../personalization/LearnerChip";
-import { bestLabel, closetTitle, freePlayBest, nextLevelId, nextStarGoal, shownWorlds } from "./presentation";
+import { bestLabel, bestScope, closetTitle, freePlayBest, nextLevelId, nextStarGoal, shownWorlds } from "./presentation";
 import { ShellMedal } from "./games/fruit-bat-flight/Art";
 import { useIslandAtmosphere, atmosphereFlightPalette } from "../atmosphere/useIslandAtmosphere";
 import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
@@ -713,8 +713,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
                   <ShellMedal score={result.score} />
                   <View style={{ gap: 2 }}>
                     <Copy style={{ color: SHELL_INK, fontWeight: "900", fontSize: 24, lineHeight: 28 }}>Score {result.score}</Copy>
-                    <Copy style={{ color: SHELL_LAGOON, fontWeight: "800", fontSize: 18, lineHeight: 22 }}>Best {Math.max(p.best, result.score)}</Copy>
-                    <Copy style={{ color: SHELL_MUTED, fontSize: 12, lineHeight: 16 }}>Best across all modes</Copy>
+                    <Copy style={{ color: SHELL_LAGOON, fontWeight: "800", fontSize: 18, lineHeight: 22 }}>{bestLabel} {Math.max(p.best, result.score)}</Copy>
+                    <Copy style={{ color: SHELL_MUTED, fontSize: 12, lineHeight: 16 }}>In {bestScope}</Copy>
                   </View>
                 </View>
               ) : (
@@ -760,35 +760,6 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
               </Button>
             </View>
           )}
-
-          {result.cleared && person.chest?.round === round && (
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="A sticker chest · see what’s inside"
-              onPress={() => { sound.say("arcade-chest"); openChest(); }}
-              style={{
-                width: "100%",
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 16,
-                padding: 12,
-                borderRadius: 26,
-                backgroundColor: "#FFF5D8",
-                borderWidth: 2,
-                borderColor: "#E5B552",
-                boxShadow: "0 4px 0 rgba(196, 142, 42, 0.25)",
-              }}
-            >
-              <ChestArt sticker={person.chest.sticker} size={104} active={foreground && !sheet} />
-              <View style={{ flexShrink: 1 }}>
-                <Heading style={{ ...headingFace, fontSize: 21, color: SHELL_INK }}>A sticker chest!</Heading>
-                <Copy style={{ fontSize: 14, color: SHELL_MUTED, fontWeight: "700" }}>See what’s inside →</Copy>
-              </View>
-            </PressableScale>
-          )}
-
-          <BadgeResultCard round={round} />
 
           <View style={{ width: "100%", gap: 10 }}>
             {showNextPrimary && (
@@ -844,6 +815,37 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
               </Button>
             </View>
           </View>
+
+          {/* Rewards come after the round's own actions, so Next level (or Play again) is on screen without scrolling
+              when a new badge and a chest both show, and a screen reader reaches the next step before the rewards.
+              The badge, earned once, comes before the chest, which also waits on the map until it is opened. */}
+          <BadgeResultCard round={round} />
+          {result.cleared && person.chest?.round === round && (
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="A sticker chest · see what’s inside"
+              onPress={() => { sound.say("arcade-chest"); openChest(); }}
+              style={{
+                width: "100%",
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 16,
+                padding: 12,
+                borderRadius: 26,
+                backgroundColor: "#FFF5D8",
+                borderWidth: 2,
+                borderColor: "#E5B552",
+                boxShadow: "0 4px 0 rgba(196, 142, 42, 0.25)",
+              }}
+            >
+              <ChestArt sticker={person.chest.sticker} size={104} active={foreground && !sheet} />
+              <View style={{ flexShrink: 1 }}>
+                <Heading style={{ ...headingFace, fontSize: 21, color: SHELL_INK }}>A sticker chest!</Heading>
+                <Copy style={{ fontSize: 14, color: SHELL_MUTED, fontWeight: "700" }}>See what’s inside →</Copy>
+              </View>
+            </PressableScale>
+          )}
         </View>
       ) : !playing ? (
         /* Elevated Warm Storybook Start Card */

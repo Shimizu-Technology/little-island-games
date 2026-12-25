@@ -34,9 +34,12 @@ it.each([[3.12, true], [1.8, true], [1.35, false], [1, false]])('ToggleRow at te
   expect(style.flexDirection === 'row').toBe(!stacked);
   const words = row.children[0] as ReactTestInstance;
   expect(flat(words.props.style).flex).toBe(stacked ? undefined : 1);
-  const toggle = root!.root.find(n => String(n.type) === 'Switch');
-  expect(toggle.props.accessibilityLabel).toBe('Helper');
-  expect(flat(toggle.props.style).alignSelf).toBe(stacked ? 'flex-start' : undefined);
+  // The row is the one switch a screen reader meets; the platform switch inside is only its picture, below the words when stacked.
+  expect(row.props.accessibilityRole).toBe('switch');
+  expect(row.props.accessibilityLabel).toBe('Helper');
+  const picture = root!.root.find(n => n.props.testID === 'toggle-picture');
+  expect(picture.findAll(n => String(n.type) === 'Switch')).toHaveLength(1);
+  expect(flat(picture.props.style).alignSelf).toBe(stacked ? 'flex-start' : undefined);
 });
 
 it('GameHeader large-text bar: Back is an icon, the title wraps between words at its cap; the default bar is unchanged', async () => {
