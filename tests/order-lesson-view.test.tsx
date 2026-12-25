@@ -26,6 +26,7 @@ import { FREE_PLAY_LESSON, lessonLength, WORLD_1_LESSON, type OrderLessonScript 
 import { lessonThumb, orderLessonFraming } from '../src/arcade/games/tall-order/play/lessonLayout';
 import { TRAY_RANGE } from '../src/arcade/games/tall-order/order/tuning';
 import { orderLevels } from '../src/arcade/games/tall-order/order/levels';
+import { cardParts } from '../src/arcade/games/tall-order/order/orders';
 
 const env = vi.hoisted(() => ({ width: 393, height: 852, fontScale: 1, top: 59, bottom: 34, reduced: false }));
 // Reduce Motion as the app's hook follows it: read on each render, and changed later by the system (`setReduced`).
@@ -131,6 +132,10 @@ describe('the lesson, drawn', () => {
     expect(beach.props.state.current.tick).toBeGreaterThan(600);
     expect(hosts(tree, 'order-lesson-thumb')).toHaveLength(1);
     expect(hosts(tree, 'order-card')).toHaveLength(1);
+    // The lesson's card draws each kind's own picture with its count under it, as the round's does (order p1.16).
+    const kinds = cardParts(beach.props.state.current.card).map(p => p.kind);
+    expect(kinds.map(k => hosts(tree, `order-card-fruit-${k}`).length)).toEqual(kinds.map(() => 1));
+    expect(hosts(tree, 'order-card-count').map(n => n.children.join(''))).toEqual(cardParts(beach.props.state.current.card).map(p => `${p.got}/${p.need}`));
   });
 
   it('shows Free Play\'s lesson for Free Play, and its still under Reduce Motion is the bounce with the finger down', async () => {

@@ -119,7 +119,7 @@ describe('each kind\'s picture on the card', () => {
     expect(shared['breadfruit/lime']).toEqual([0.55, 0.74]);
     // The two green kinds the stand-in rounds mixed up differ by shape: the star's points against the small oval.
     expect(Math.max(...shared['starfruit/lime'])).toBeLessThanOrEqual(0.7);
-    // Planted fault: drawing the lime with the starfruit's picture (or the breadfruit's round as a plain round the lime's size) fails here.
+    // Planted fault: drawing the lime with the starfruit's star, in the lime's colour, fails the first check in the loop.
   });
 });
 
@@ -245,6 +245,13 @@ describe('the card\'s room at the largest order', () => {
 
 describe('contrast on the card', () => {
   it('each picture\'s outline is 10.3:1 against the card and the counts 10.3:1, the same under every Home sky', async () => {
+    const outline = contrast(CARD_INK, CARD_BACKGROUND), text = contrast(CARD_TEXT, CARD_BACKGROUND);
+    for (const sky of timesOfDay) for (const weather of weatherKinds) {
+      expect(outline, `${sky}, ${weather}`).toBeGreaterThanOrEqual(3);
+      expect(text, `${sky}, ${weather}`).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(outline).toBeCloseTo(10.26, 1);
+    expect(text).toBeCloseTo(10.26, 1);
     const f = orderFraming(393, 852, { top: 59, bottom: 34 }, 1, true);
     const card = await drawCard(f, LARGEST_ORDERS[1].parts);
     // The card draws on its own fixed background, whatever the sky; OrderCard takes no sky at all.
@@ -258,13 +265,6 @@ describe('contrast on the card', () => {
       expect(colours.filter(c => c === CARD_INK).length, kind).toBe(pictureParts(CARD_PICTURES[kind]).length);
     }
     for (const t of card.findAll(n => host(n) && (n.props.testID === 'order-card-count' || n.props.testID === 'order-card-score'))) expect(t.props.style.color).toBe(CARD_TEXT);
-    const outline = contrast(CARD_INK, CARD_BACKGROUND), text = contrast(CARD_TEXT, CARD_BACKGROUND);
-    expect(outline).toBeCloseTo(10.26, 1);
-    expect(text).toBeCloseTo(10.26, 1);
-    for (const sky of timesOfDay) for (const weather of weatherKinds) {
-      expect(outline, `${sky}, ${weather}`).toBeGreaterThanOrEqual(3);
-      expect(text, `${sky}, ${weather}`).toBeGreaterThanOrEqual(4.5);
-    }
-    // Planted fault: an outline in the starfruit's own green (#BBD655, 1.5:1 on the card) fails the 3:1 check.
+    // Planted fault: an outline in the starfruit's own green (#BBD655, 1.5:1 on the card) fails the 3:1 check in the loop.
   });
 });
