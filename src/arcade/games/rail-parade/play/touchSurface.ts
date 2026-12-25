@@ -23,6 +23,18 @@ export const SURFACE_ACTIONS = [
   { name: 'left', label: 'Turn left' },
 ] as const;
 export const ACTION_DIRECTION: Record<string, Direction> = { up: 'up', right: 'right', down: 'down', left: 'left' };
+/**
+ * The surface's screen-reader props, the same on the phone and in the Node fallback. iOS sends a VoiceOver double tap to
+ * `onAccessibilityTap` alone and never runs the "activate" action for it; without a handler there it touches the middle
+ * of the garden instead. Android never calls `onAccessibilityTap` and sends "activate", so one double tap goes once on either.
+ */
+export function readerProps(p: Pick<ParadeSurfaceProps, 'turn' | 'go'>) {
+  return {
+    accessible: true, accessibilityRole: 'button', accessibilityActions: [...SURFACE_ACTIONS],
+    onAccessibilityTap: () => surfaceAction('activate', p),
+    onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => surfaceAction(e.nativeEvent.actionName, p),
+  } as const;
+}
 /** Runs a screen reader's action on the surface. */
 export function surfaceAction(name: string, p: Pick<ParadeSurfaceProps, 'turn' | 'go'>) {
   if (name === 'activate') return p.go();

@@ -80,7 +80,7 @@ const applySaves = () => fixture.challengeSave.mockImplementation(async (next: u
   return true;
 });
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); fixture.params = {}; fixture.rounds = []; fixture.realRound = false; fixture.entries = undefined; fixture.save = emptySave(); fixture.covePerson.mockClear(); fixture.challengeSave.mockReset(); fixture.challengeSave.mockImplementation(async () => true); fixture.push.mockClear(); fixture.openGame.mockClear(); fixture.local = { data: emptyLocal(), ready: true, error: '', load: vi.fn(), reset: vi.fn(), change: vi.fn(async () => true) }; });
-afterEach(async () => { if (screen) await act(async () => screen!.unmount()); screen = undefined; vi.unstubAllGlobals(); });
+afterEach(async () => { if (screen) await act(async () => screen!.unmount()); screen = undefined; vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('plain difficulty words', () => {
   it('maps tiers 1–6 to the kit words with real size tags, and keeps the numeric band', async () => {
@@ -157,7 +157,13 @@ describe('the 4.0 shelf never hides saved work', () => {
 });
 
 describe('Puzzles home', () => {
-  it('has no paragraphs, counts or band words; long-press favorites; Today deals a Medium puzzle', async () => {
+  // One local week, each day pinned to its last millisecond: Monday's Medium is the gentler tier 2, other days tier 3.
+  const week = Array.from({ length: 7 }, (_, i) => ({ day: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][i], date: `2026-11-${23 + i}`, at: new Date(2026, 10, 23 + i, 23, 59, 59, 999), tier: i === 0 ? 2 : 3 }));
+  it.each(week)('has no paragraphs, counts or band words; long-press favorites; Today deals a Medium puzzle ($day $date, 23:59:59.999 local)', async ({ date, at, tier }) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at);
+    const { civilDate } = await import('../src/puzzles/today');
+    expect(civilDate(new Date())).toBe(date);
     fixture.entries = [inline('sudoku'), inline('bridges')];
     await mount();
     const all = words(screen!.root);
@@ -165,8 +171,10 @@ describe('Puzzles home', () => {
     await act(async () => byTestID('cove-tile-sudoku')[0].props.onLongPress());
     expect(fixture.local.change).toHaveBeenCalledWith({ type: 'favorite', game: 'sudoku' });
     // Today is the existing tideTable's Medium pick for today's date.
-    const pick = (await import('../src/cove/catalog')).tideTable((await import('../src/puzzles/today')).civilDate(new Date()), fixture.entries).find(p => p.size === 'Medium')!;
+    const pick = (await import('../src/cove/catalog')).tideTable(date, fixture.entries).find(p => p.size === 'Medium')!;
+    expect(pick.card!.tier).toBe(tier);
     await press('cove-today');
+    expect(civilDate(new Date())).toBe(date);
     expect(fixture.rounds.at(-1)!.card).toBe(pick.card);
   });
   it('Reef Sweep clears a Puzzles-only identity, then opens /challenge?game=reef-sweep', async () => {

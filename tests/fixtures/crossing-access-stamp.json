@@ -14,7 +14,7 @@
     "src/arcade/games/crab-crossing/play/gesture.ts": "5a022832899b669e35b0b2d2d0775e310d9a678bac10febe7f1bb75e833cc4ab",
     "src/arcade/games/crab-crossing/play/hud.ts": "999e8a9e5a18e1fcbedd47dc0b8a26a753dfa3ce0794838c05dc70b36c986bea",
     "src/arcade/games/crab-crossing/play/learning.ts": "a17ee01a35668e1f991c10c348d845162f51e4788dc2bd28bb29210279c4d05f",
-    "src/arcade/games/crab-crossing/play/touchSurface.ts": "748d8effb1645f8a620449de5c284f3b77641dc4e2f12743c158a8ba1faebacb",
+    "src/arcade/games/crab-crossing/play/touchSurface.ts": "e299d02c19868b4dd3c26fc72e49ae8981916512cb2f0ad7f5f141491f824f23",
     "src/arcade/games/crab-crossing/play/voice.ts": "0aa4afd69d427b3d23e04a64c855e37cf2b5455254f5acf64e2fc24c5d6b972e",
     "src/arcade/games/crab-crossing/three/camera.ts": "5524e53cddd20885f37e60d1b2cce442d6b8bdcf430ecdeb4d0d1abe6d1e05cb",
     "src/arcade/games/grid/rules.ts": "3924eab77c9d0226c56a93dfe014f8924921e21fbe354cf9d703124275c5dc30",
@@ -307,6 +307,6 @@
         "asked": 384
       }
     },
-    "cpuSeconds": 66
+    "cpuSeconds": 67
   }
 }

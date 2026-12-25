@@ -26,6 +26,19 @@ export const SURFACE_ACTIONS = [
 export const ACTION_DIRECTION: Record<string, Direction> = { activate: 'up', left: 'left', right: 'right', back: 'down' };
 /** VoiceOver hears this after the game's name: where the other hops are. */
 export const SURFACE_HINT = 'Double-tap to hop forward. Hop left, right, back and Check ahead are in actions.';
+/**
+ * The surface's screen-reader props, the same on the phone and in the Node fallback. iOS sends a VoiceOver double tap to
+ * `onAccessibilityTap` alone and never runs the "activate" action for it; without a handler there it touches the middle
+ * of the surface instead. Android never calls `onAccessibilityTap` and sends "activate", so one double tap hops forward
+ * once on either.
+ */
+export function readerProps(to: Pick<CrossingSurfaceProps, 'hop' | 'check'>) {
+  return {
+    accessible: true, accessibilityRole: 'button', accessibilityHint: SURFACE_HINT, accessibilityActions: [...SURFACE_ACTIONS],
+    onAccessibilityTap: () => surfaceAction('activate', to),
+    onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => surfaceAction(e.nativeEvent.actionName, to),
+  } as const;
+}
 /** One VoiceOver action on the game surface. */
 export function surfaceAction(name: string, to: Pick<CrossingSurfaceProps, 'hop' | 'check'>) {
   if (name === 'check') {
