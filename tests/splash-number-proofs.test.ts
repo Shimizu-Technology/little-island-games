@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { leftOf, numberResult, numberStep, validNumber, type NumberState } from '../src/arcade/games/fruit-splash/splash/number';
-import { fitChooser, playNumber, somethingFits, type Chooser } from '../src/arcade/games/fruit-splash/splash/numberBot';
+import { fitChooser, NUMBER_SAMPLE_TICKS, playNumber, somethingFits, swipeSamples, type Chooser } from '../src/arcade/games/fruit-splash/splash/numberBot';
 import { NUMBER_BANDS, numberLevel, numberLevels, type NumberBand } from '../src/arcade/games/fruit-splash/splash/numberLevels';
 import { draw, nextValue, WAY_FORWARD_TICKS } from '../src/arcade/games/fruit-splash/splash/numberRules';
 import { RESURFACE_TICKS } from '../src/arcade/games/fruit-splash/splash/numberTuning';
@@ -168,6 +168,16 @@ describe('in play, a bubble that fits rises within 0.5 s of nothing fitting', ()
 });
 
 describe('the planning bot', () => {
+  it('never swipes faster than 3 H/s (review N3)', () => {
+    let fastest = 0;
+    for (let y = 0; y <= 0.7; y += 0.0137) {
+      const ys = swipeSamples(y);
+      expect(ys.length).toBeGreaterThan(10);
+      for (let i = 1; i < ys.length; i++) fastest = Math.max(fastest, ((ys[i - 1] - ys[i]) * TICKS_PER_SECOND) / NUMBER_SAMPLE_TICKS);
+    }
+    expect(fastest).toBeLessThanOrEqual(3);
+    expect(fastest).toBeGreaterThan(2.9);
+  });
   it('finishes every level and seed, Helper off and on, with all 3 stars', () => {
     for (const l of numberLevels) {
       for (const seed of l.seeds) {
