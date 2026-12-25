@@ -9,7 +9,7 @@
  */
 import { cpus, loadavg } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Fault, Method } from './helpers/reef-record-double';
+import type { Fault } from './helpers/reef-record-double';
 import type { StoreValue } from './helpers/reef-store';
 
 vi.mock('../src/state/storage', async () => ({ storage: (await import('./helpers/reef-family-disk')).familyStorage }));
