@@ -6,8 +6,14 @@
  * in the waves and no Islander, since the Islander already stands beside the picture there. The Islander keeps the
  * child's own look; only the basket changes. The basket's colours are the 3D basket's own (`three/basketLook.ts`).
  *
+ * splash p1.18: Flip tosses a fruit up over the waves in every picture, and the result's basket holds two fruit halves,
+ * skin side up.
+ * The fruit are the round's own four skins (three/pieces.ts `SKINS`), each with the pictures' dark outline. The shelf and
+ * the Home icon get their own picture (`SplashShelfArt`, src/arcade/shelfArt.tsx): the child's Islander with the Sandbar
+ * weave basket every child starts with, and Flip tossing a fruit. Like every shelf row, it draws only once the game is
+ * switched on. tests/splash-pictures.test.tsx keeps the face clear and the fruit easy to see.
+ *
  * This module is drawing code only: no lagoon, engine, save or sound (tests/arcade-art-imports.test.ts guards this).
- * Shelf icons are unchanged.
  */
 import React from 'react';
 import { View } from 'react-native';
@@ -27,6 +33,10 @@ const INK = PICTURE_INK;
 export const PICTURE_FLIP = { back: '#8FB6CE', flank: '#B5D2E2', belly: '#EAF3F5' } as const;
 /** The waves Flip leaps from. */
 const WAVE = '#3E9FB8', FOAM = '#E6F6F8', SAND = '#EBD7A8';
+/** The fruit's skins in the pictures, the round's own four (three/pieces.ts `SKINS`; tests/splash-pictures.test.tsx keeps them the same). */
+export const PICTURE_FRUIT = ['#F28C38', '#F6C445', '#9B5FC0', '#7CC24A'] as const;
+/** The fruit's leaf. */
+export const PICTURE_LEAF = '#3F8A3A';
 const STAR = 'M0-12C1.5-12 2.7-7 4-5.6C5.4-4.3 11-4.4 11.6-3C12.2-1.6 7.5 1.4 7.1 3.3C6.7 5.1 8.8 10.2 7.5 11.2C6.2 12.1 1.8 8.9 0 8.9C-1.8 8.9-6.2 12.1-7.5 11.2C-8.8 10.2-6.7 5.1-7.1 3.3C-7.5 1.4-12.2-1.6-11.6-3C-11-4.4-5.4-4.3-4-5.6C-2.7-7-1.5-12 0-12Z';
 
 /**
@@ -70,6 +80,22 @@ function FlipInWaves({ x, y, k }: { x: number; y: number; k: number }) {
   </G>;
 }
 
+/** A whole island fruit of skin `look`, `r` across its middle at (`x`, `y`), with a leaf and a shine. */
+function FruitShape({ x, y, r, look }: { x: number; y: number; r: number; look: number }) {
+  return <G testID="splash-fruit-art">
+    <Path d={`M${x} ${y - r}q${r * 0.35} ${-r * 0.55} ${r * 0.8} ${-r * 0.35}q${-r * 0.3} ${r * 0.45} ${-r * 0.8} ${r * 0.35}Z`} fill={PICTURE_LEAF} stroke={INK} strokeWidth={1} strokeLinejoin="round"/>
+    <Circle cx={x} cy={y} r={r} fill={PICTURE_FRUIT[look % PICTURE_FRUIT.length]} stroke={INK} strokeWidth={1.6}/>
+    <Ellipse cx={x - r * 0.38} cy={y - r * 0.38} rx={r * 0.24} ry={r * 0.14} fill="#FFFFFF" opacity={0.55}/>
+  </G>;
+}
+
+/** A fruit half lying in the basket, skin side up: its rounded back shows over the basket's mouth. */
+function HalfShape({ x, y, r, look }: { x: number; y: number; r: number; look: number }) {
+  return <G testID="splash-half-art">
+    <Path d={`M${x - r} ${y}A${r} ${r} 0 0 1 ${x + r} ${y}Z`} fill={PICTURE_FRUIT[look % PICTURE_FRUIT.length]} stroke={INK} strokeWidth={1.4} strokeLinejoin="round"/>
+  </G>;
+}
+
 /** A small cheering star, shown after a good round. */
 function Sparkle({ size, left, top }: { size: number; left: number; top: number }) {
   return <View style={{ position: 'absolute', left, top }}>
@@ -79,13 +105,21 @@ function Sparkle({ size, left, top }: { size: number; left: number; top: number 
   </View>;
 }
 
+/** The fruit Flip has just tossed, in the result's picture: high over his nose. */
+export const ALONE_FRUIT = { x: 86, y: 14, r: 9, look: 2 } as const;
+/** The fruit Flip has just tossed, in the pair picture: over the waves at the right, clear of the Islander's face. */
+export const PAIR_FRUIT = { x: 108, y: 54, r: 8, look: 0 } as const;
+
 /** The chosen basket by itself on the sand, with Flip in the waves behind it: the result card's, beside the Islander. */
 export function BasketArt({ size = 100, design = 'island', happy = false }: { size?: number; design?: OutfitId; happy?: boolean }) {
   const d = basketDesignFor(design);
   return <View testID="splash-hero-alone" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
     <Svg width={size} height={size} viewBox="0 0 120 120" accessible={false}>
+      <FruitShape {...ALONE_FRUIT}/>
       <FlipInWaves x={60} y={46} k={1.2}/>
       <Ellipse cx={60} cy={104} rx={44} ry={9} fill={SAND}/>
+      <HalfShape x={51} y={71} r={10} look={0}/>
+      <HalfShape x={69} y={71} r={9} look={1}/>
       <BasketShape d={d} x={60} y={72} w={54}/>
     </Svg>
     {happy ? <>
@@ -111,6 +145,7 @@ export function IslanderWithBasket({ size = 100, design = 'island', happy = fals
   const look = useIslanderLook(), d = basketDesignFor(design), tall = size * PAIR_ISLANDER.tall;
   return <View testID="splash-hero-pair" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
     <Svg width={size} height={size} viewBox="0 0 120 120" accessible={false} style={{ position: 'absolute', left: 0, top: 0 }}>
+      <FruitShape {...PAIR_FRUIT}/>
       <FlipInWaves x={98} y={88} k={0.62}/>
     </Svg>
     <View style={{ position: 'absolute', left: size * PAIR_ISLANDER.left, top: size * PAIR_ISLANDER.top }}>
@@ -119,6 +154,16 @@ export function IslanderWithBasket({ size = 100, design = 'island', happy = fals
     <Svg width={size} height={size} viewBox="0 0 120 120" accessible={false} style={{ position: 'absolute', left: 0, top: 0 }}>
       <BasketShape d={d} x={PAIR_BASKET.x} y={PAIR_BASKET.y} w={PAIR_BASKET.w}/>
     </Svg>
+  </View>;
+}
+
+/**
+ * The shelf and Home icon (src/arcade/shelfArt.tsx): the child's own Islander holding the Sandbar weave basket every
+ * child starts with, and Flip tossing a fruit from the waves. Drawn only once the game is switched on.
+ */
+export function SplashShelfArt({ size }: { size: number }) {
+  return <View testID="splash-shelf-art" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
+    <IslanderWithBasket size={size} design="island"/>
   </View>;
 }
 

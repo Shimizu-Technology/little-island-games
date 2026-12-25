@@ -116,7 +116,7 @@ describe('the words', () => {
     expect(resultWords(free.last)).toBe('Finished! 6 points.');
     const level = hear(base(), [s => singles(s, 7), s => runTo(s, 2 ** 30, fixed(1 / 30))]);
     expect(splashLevel('w1-1').targets[0]).toBeGreaterThan(7);
-    expect(level.said).toEqual([START_WORDS, 'Score 7.', 'What a splash! 7 points. 1 star.']);
+    expect(level.said).toEqual([START_WORDS, 'Score 7.', 'Basket full! 7 points. 1 star.']);
     for (const words of [...free.said, ...level.said]) expect(scoreLines(words).length + (words.match(/\d+ points?\./g) ?? []).length).toBeLessThanOrEqual(1);
   });
 
@@ -175,7 +175,7 @@ describe('VoiceOver through the start of W1-1, on the real board', () => {
     await act(async () => { await Promise.resolve(); });
     for (let i = 0; i < 90 && !onResult.mock.calls.length; i++) act(() => { runtime.gl!.onFrame(renderer, 1, 1, 1); });
     expect(onResult).toHaveBeenCalledTimes(1);
-    expect(runtime.said).toEqual([START_WORDS, 'What a splash! 0 points. 1 star.']);
+    expect(runtime.said).toEqual([START_WORDS, 'Basket full! 0 points. 1 star.']);
   });
 
   it('with no screen reader, and on the web, the board says nothing', async () => {
