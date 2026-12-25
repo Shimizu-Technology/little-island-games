@@ -7,7 +7,8 @@
  * - Each device-only check is on a line that says "Not run, for the lead", and no such line says "passed": a browser or
  *   test result is never written up as a device pass.
  * - While types.ts lists `tall-order` as off, "the QA matrix gains it" is listed as open, for the switch-on, never as a
- *   pass: the matrix's frozen roster grows only with the switch-on.
+ *   pass: the matrix's frozen roster grows only with the switch-on. Once it no longer lists `tall-order`, the item is
+ *   closed at the switch-on.
  *
  * docs/ is left out of the public export, so these cases skip there.
  */
@@ -51,13 +52,13 @@ export function ledgerIssues(ledger: string, typesSource: string): string[] {
   else if (at.length === 1 && at[0] > native) issues.push('the Tall Order trial section comes after the Native family-preview heading');
   const section = trialSection(ledger);
   const text = section.join('\n');
+  const matrix = section.filter(line => line.includes('QA matrix gains it'));
   if (offListed(typesSource).includes('tall-order')) {
     if (!/ships Tall Order switched off/.test(text)) issues.push('the section doesn\'t say this build ships Tall Order switched off');
     if (/\bon for families\b|switched on for (the )?famil/i.test(text)) issues.push('the section says Tall Order is on for families');
-    const matrix = section.filter(line => line.includes('QA matrix gains it'));
     if (!matrix.some(line => line.includes('open, for the switch-on'))) issues.push('the QA matrix item isn\'t listed as open, for the switch-on');
     if (matrix.some(line => /passed/i.test(line))) issues.push('the QA matrix item says passed');
-  }
+  } else if (!matrix.some(line => line.includes('closed at the switch-on'))) issues.push('the QA matrix item isn\'t closed at the switch-on');
   for (const [check, words] of DEVICE_ONLY) {
     const found = section.filter(line => words.every(w => line.toLowerCase().includes(w.toLowerCase())));
     if (!found.some(line => line.includes(NOT_RUN))) issues.push(`${check}: no "${NOT_RUN}" line`);
@@ -106,12 +107,17 @@ describe.skipIf(exportedTree)('the Tall Order trial section of docs/QA.md (issue
     expect(ledgerIssues(rest.join('\n'), source)).toContain('0 Tall Order trial sections, not one');
   });
 
-  it('catches the QA matrix item written up as a pass', () => {
-    const passed = ledger.replace('- The QA matrix gains it: open, for the switch-on.', '- The QA matrix gains it: passed in tests.');
-    expect(passed).not.toBe(ledger);
-    // On the off build's switch it's caught; once the switch-on lists the game in the matrix, the item may stay as written.
+  it('catches the QA matrix item written up as a pass, or left open after the switch-on', () => {
+    const closed = '- The QA matrix gains it: closed at the switch-on.';
+    expect(ledger).toContain(closed);
+    const passed = ledger.replace(closed, '- The QA matrix gains it: passed in tests.');
+    const open = ledger.replace(closed, '- The QA matrix gains it: open, for the switch-on.');
+    // On the off build's switch a pass is caught, and the open wording is what it asks for.
     expect(ledgerIssues(passed, offBuild)).toEqual(['the QA matrix item isn\'t listed as open, for the switch-on', 'the QA matrix item says passed']);
-    expect(ledgerIssues(passed, source)).toEqual([]);
+    expect(ledgerIssues(open, offBuild)).toEqual([]);
+    // With the switch on, the item is closed: left open, or written up as a pass, it's caught.
+    expect(ledgerIssues(open, source)).toEqual(['the QA matrix item isn\'t closed at the switch-on']);
+    expect(ledgerIssues(passed, source)).toEqual(['the QA matrix item isn\'t closed at the switch-on']);
   });
 
   it('lets the section stay as written once types.ts no longer lists tall-order, and still catches it on an off build', () => {
@@ -123,7 +129,8 @@ describe.skipIf(exportedTree)('the Tall Order trial section of docs/QA.md (issue
     expect(ledgerIssues(on, source)).toEqual([]);
     // The converse, on a fixture of the off build: the same wording would be caught.
     expect(offListed(offBuild)).toContain('tall-order');
-    expect(ledgerIssues(ledger, offBuild)).toEqual([]);
+    // On the off build the closed matrix item is caught too: it closes only with the switch-on.
+    expect(ledgerIssues(ledger, offBuild)).toEqual(['the QA matrix item isn\'t listed as open, for the switch-on']);
     const issues = ledgerIssues(on, offBuild);
     expect(issues).toContain('the section doesn\'t say this build ships Tall Order switched off');
     expect(issues).toContain('the section says Tall Order is on for families');

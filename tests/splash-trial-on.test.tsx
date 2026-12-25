@@ -3,14 +3,14 @@
  * build keeps it in `arcadeOffIds`; the switch-on change is prepared separately. With the switch on:
  * - the shared checks pass with Fruit Splash as a World-1-first game with no dares: World 1's eight levels and Free
  *   Play, a title, three goals and registered speech for each, World 1 alone on its map, no dare, and World 1's
- *   difficulty rows (read from beside the game, `splash/difficulty.ts`) added to the nine games' table with no issue;
+ *   difficulty rows (read from beside the game, `splash/difficulty.ts`) added to the ten games' table with no issue;
  * - it is listed on the arcade shelf, Home, Everything (390 and 1280 wide), Favourites, Continue and the Library;
  * - its levels count toward the arcade badges;
  * - the QA matrix finds it and fails closed until it has a row (in a temp copy of the matrix's inputs, as
  *   tests/qa-matrix.test.ts builds one): growing the matrix is the switch-on change's own step;
  * - the Word Hunt word list is the frozen 4.0.0 (21) list, word for word.
  *
- * Tall Order stays off throughout. The numbers are the issue's and the spec's, written out. The last case reads the
+ * Every other game is as this build ships it: Tall Order is on since its switch-on. The numbers are the issue's and the spec's, written out. The last case reads the
  * real switch, so this file's mock can't leak out of it.
  */
 import { createHash } from 'node:crypto';
@@ -25,19 +25,22 @@ import type { ArcadeId } from '../src/arcade/types';
 import { exportedTree } from './helpers/exported-tree';
 import { crossingTestBuild } from './helpers/kept-saves';
 
-// Fruit Splash switched on, as its trial will: deleted from the off list. Tall Order stays off.
+// Fruit Splash switched on, as its trial will: deleted from the off list.
 vi.mock('../src/arcade/types', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/types')>();
-  const off = ['tall-order'];
+  // Every other game as this build ships it (Tall Order on since its switch-on).
+  const off = actual.arcadeOffIds.filter(id => id !== 'fruit-splash') as string[];
   const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
   return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId: (id: unknown) => actual.keptArcadeId(id) && !playableArcade(id) };
 });
 // The Library's link check reads the off list from types.ts's source, so it reads the same switch as the mock.
+const withoutSplash = vi.hoisted(() => (source: string) => source.replace(/export const arcadeOffIds = (\[[^\]]*\])/, (_, list: string) =>
+  `export const arcadeOffIds = ${JSON.stringify((JSON.parse(list) as string[]).filter(id => id !== 'fruit-splash'))}`));
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
   const readFileSync = ((path: unknown, ...rest: unknown[]) => {
     const text = (actual.readFileSync as (...a: unknown[]) => unknown)(path, ...rest);
-    return path === 'src/arcade/types.ts' && typeof text === 'string' ? text.replace('export const arcadeOffIds = ["fruit-splash", "tall-order"]', 'export const arcadeOffIds = ["tall-order"]') : text;
+    return path === 'src/arcade/types.ts' && typeof text === 'string' ? withoutSplash(text) : text;
   }) as typeof actual.readFileSync;
   return { ...actual, readFileSync, default: { ...actual, readFileSync } };
 });
@@ -91,7 +94,7 @@ const { gameMarks, shippedLevelIds, daredArcadeIds } = await import('./helpers/g
 const Everything = (await import('../src/hub/EverythingScreen')).default;
 
 /** The issue's and the spec's numbers. */
-const ISSUE = { levels: 8, worlds: ['w1'], rowTotal: 9 * 56 + 8, words: 1894, badgesFromWorld1: ['arcade-1', 'arcade-2', 'arcade-3'] } as const;
+const ISSUE = { levels: 8, worlds: ['w1'], rowTotal: 9 * 56 + 8 + 8, words: 1894, badgesFromWorld1: ['arcade-1', 'arcade-2', 'arcade-3'] } as const;
 // Typed as any arcade id: with the switch off in this build, the playable id types leave it out.
 const ID = 'fruit-splash' as ArcadeId;
 const W1 = ['w1-1', 'w1-2', 'w1-3', 'w1-4', 'w1-5', 'w1-6', 'w1-7', 'w1-8'];
@@ -164,13 +167,14 @@ describe('Fruit Splash switched on: the shared checks, as a World-1-first game w
     expect([...arcadeDareCatalog().dares.values()].some(d => JSON.stringify(d).includes(ID))).toBe(false);
   });
 
-  it('adds World 1\'s eight difficulty rows to the nine games\' table, with no issue (504 + 8 rows)', () => {
+  it('adds World 1\'s eight difficulty rows to the ten games\' table, with no issue (504 + 8 + 8 rows, Tall Order\'s World 1 among them)', () => {
     // `table()` has no Fruit Splash case while it is off; the switch-on change adds one that reads this same table.
-    const nine = buildBoundaryTables().filter(Boolean), splash = splashWorldOneTable();
-    expect(nine.map(t => t.game)).toEqual(playableArcadeIds.filter(id => id !== ID));
+    const ten = buildBoundaryTables().filter(Boolean), splash = splashWorldOneTable();
+    expect(ten.map(t => t.game)).toEqual(playableArcadeIds.filter(id => id !== ID));
+    expect(ten.find(t => t.game === 'tall-order')?.rows).toHaveLength(8);
     expect(splash.game).toBe(ID);
     expect(splash.rows.map(r => r.level)).toEqual(W1);
-    const tables = [...nine, splash];
+    const tables = [...ten, splash];
     expect(tables.reduce((n, t) => n + t.rows.length, 0)).toBe(ISSUE.rowTotal);
     expect(tables.reduce((n, t) => n + shippedLevelIds(t.game).length, 0)).toBe(ISSUE.rowTotal);
     for (const r of splash.rows) for (const m of splash.metrics) expect(r.values[m.id] === null || Number.isFinite(r.values[m.id]), `${r.level} ${m.id}`).toBe(true);
@@ -179,9 +183,9 @@ describe('Fruit Splash switched on: the shared checks, as a World-1-first game w
 });
 
 describe('Fruit Splash switched on: listed everywhere an arcade game is', () => {
-  it('is on the arcade shelf, in its place after Beach Ball, with one world counted', () => {
+  it('is on the arcade shelf, in its place after Beach Ball and before Tall Order, with one world counted', () => {
     const shelf = arcadeShelfGames().map(g => g.id);
-    expect(shelf).toEqual(['fruit-bat-flight', 'lagoon-run', 'canoe-cargo', 'reef-builder', 'shell-song', 'rail-parade', 'crab-crossing', 'palm-patrol', 'beach-ball', 'fruit-splash']);
+    expect(shelf).toEqual(['fruit-bat-flight', 'lagoon-run', 'canoe-cargo', 'reef-builder', 'shell-song', 'rail-parade', 'crab-crossing', 'palm-patrol', 'beach-ball', 'fruit-splash', 'tall-order']);
     expect(arcadeGames.find(g => g.id === ID)).toMatchObject({ name: 'Fruit Splash', subject: 'math' });
   });
 
@@ -205,8 +209,9 @@ describe('Fruit Splash switched on: listed everywhere an arcade game is', () => 
 
   it('may be named by a Library link, and the link opens the game', () => {
     expect(destinationErrors([{ id: 'probe', type: 'article', links: [{ kind: 'game', target: ID }] }])).toEqual([]);
-    // Tall Order is still off, so a link to it is still refused.
-    expect(destinationErrors([{ id: 'probe', type: 'article', links: [{ kind: 'game', target: 'tall-order' }] }])).toEqual(['probe: dangling game destination tall-order']);
+    // Tall Order ships on, so a link to it opens it too; a game that isn't one is still refused.
+    expect(destinationErrors([{ id: 'probe', type: 'article', links: [{ kind: 'game', target: 'tall-order' }] }])).toEqual([]);
+    expect(destinationErrors([{ id: 'probe', type: 'article', links: [{ kind: 'game', target: 'sea-kite' }] }])).toEqual(['probe: dangling game destination sea-kite']);
   });
 });
 
@@ -219,8 +224,8 @@ describe('Fruit Splash switched on: badges', () => {
     expect(badgesFor(W1.map(l => `arcade:${ID}:${l}`))).toEqual([...ISSUE.badgesFromWorld1]);
     // Its levels count with another game's, toward the same eight.
     expect(badgesFor([...W1.slice(0, 4).map(l => `arcade:${ID}:${l}`), ...W1.slice(0, 4).map(l => `arcade:reef-builder:${l}`)])).toEqual(['arcade-1', 'arcade-2']);
-    // Tall Order is still off: its levels count toward nothing.
-    expect(badgesFor(W1.map(l => `arcade:tall-order:${l}`))).toEqual([]);
+    // Tall Order ships on: its World 1 counts the same way.
+    expect(badgesFor(W1.map(l => `arcade:tall-order:${l}`))).toEqual([...ISSUE.badgesFromWorld1]);
   });
 });
 
@@ -262,7 +267,7 @@ describe('Fruit Splash switched on: the QA matrix', () => {
       // The real source, past this file's `node:fs` mock (which already hands back the switch on), then flipped here.
       const real = await vi.importActual<typeof import('node:fs')>('node:fs');
       const types = join(root, 'src/arcade/types.ts'), source = real.readFileSync('src/arcade/types.ts', 'utf8');
-      const flipped = source.replace('export const arcadeOffIds = ["fruit-splash", "tall-order"]', 'export const arcadeOffIds = ["tall-order"]');
+      const flipped = withoutSplash(source);
       expect(flipped).not.toBe(source);
       writeFileSync(types, flipped);
       const on = qa.discoverInventory(root);
