@@ -6,6 +6,8 @@
  *   that it is on for families.
  * - Each device-only check is on a line that says "Not run, for the lead", and no such line says "passed": a browser or
  *   test result is never written up as a device pass.
+ * - While types.ts lists `tall-order` as off, "the QA matrix gains it" is listed as open, for the switch-on, never as a
+ *   pass: the matrix's frozen roster grows only with the switch-on.
  *
  * docs/ is left out of the public export, so these cases skip there.
  */
@@ -52,6 +54,9 @@ export function ledgerIssues(ledger: string, typesSource: string): string[] {
   if (offListed(typesSource).includes('tall-order')) {
     if (!/ships Tall Order switched off/.test(text)) issues.push('the section doesn\'t say this build ships Tall Order switched off');
     if (/\bon for families\b|switched on for (the )?famil/i.test(text)) issues.push('the section says Tall Order is on for families');
+    const matrix = section.filter(line => line.includes('QA matrix gains it'));
+    if (!matrix.some(line => line.includes('open, for the switch-on'))) issues.push('the QA matrix item isn\'t listed as open, for the switch-on');
+    if (matrix.some(line => /passed/i.test(line))) issues.push('the QA matrix item says passed');
   }
   for (const [check, words] of DEVICE_ONLY) {
     const found = section.filter(line => words.every(w => line.toLowerCase().includes(w.toLowerCase())));
@@ -92,6 +97,12 @@ describe.skipIf(exportedTree)('the Tall Order trial section of docs/QA.md (issue
     const moved = [...rest, '', ...section].join('\n');
     expect(ledgerIssues(moved, source)).toContain('the Tall Order trial section comes after the Native family-preview heading');
     expect(ledgerIssues(rest.join('\n'), source)).toContain('0 Tall Order trial sections, not one');
+  });
+
+  it('catches the QA matrix item written up as a pass', () => {
+    const passed = ledger.replace('- The QA matrix gains it: open, for the switch-on.', '- The QA matrix gains it: passed in tests.');
+    expect(passed).not.toBe(ledger);
+    expect(ledgerIssues(passed, source)).toEqual(['the QA matrix item isn\'t listed as open, for the switch-on', 'the QA matrix item says passed']);
   });
 
   it('catches a switched-off build written up as on for families', () => {
