@@ -13,10 +13,13 @@
  * A level's targets come from the lowest of its seeds' best scores (the bot's clean Helper-off score):
  * ⌊0.5 × lowest⌋ points for the 2nd star and ⌊0.7 × lowest⌋ for the 3rd. Rounding down never raises a target above its
  * share. The pause proof is tests/splash-pause.test.ts.
+ *
+ * splash p2.01: from World 2 on, a round's plan is also held to its recipe (`recipeProblems`): every toss one or two
+ * objects, exactly the recipe's pairs and puffer fish, and with Helper off at least 3 puffer fish in every round.
  */
 import type { SplashObject } from './arc';
 import { bandHolds, playRound, SAMPLE_TICKS, SHAKY_PATTERNS, type Run } from './bot';
-import { roundPufferProblems, tossProblems } from './checks';
+import { roundPufferProblems, tossProblems, type TossList } from './checks';
 import { splashResult } from './engine';
 import { roundTosses, type SplashLevel } from './levels';
 import { roundPlan } from './tosses';
@@ -76,11 +79,32 @@ export type ProofChecks = {
 /** Every bot run of one seed, with its two clean runs. */
 export type SeedProof = ProofChecks & { seed: number; off: RunCheck & { run: Run }; on: RunCheck & { run: Run } };
 
+/** From World 2 on, every round with Helper off has at least 3 puffer fish (spec, W2's row of the worlds table). */
+export const PUFFER_FLOOR = 3;
+
+const isPuffer = (o: { readonly kind: string }) => o.kind === 'puffer';
+
+/**
+ * Why a round's plan is not its level's recipe; empty when it is: its tosses one or two objects each (World 1 and 2's
+ * "1–2"), exactly the recipe's two-fruit tosses and puffer fish (one beside one fruit), and from World 2 on at least
+ * 3 puffer fish.
+ */
+export function recipeProblems(level: Pick<SplashLevel, 'world' | 'recipe'>, plan: TossList): string[] {
+  const out: string[] = [], r = level.recipe;
+  if (plan.length !== roundTosses(r.tossTicks)) out.push(`${plan.length} tosses, not ${roundTosses(r.tossTicks)}`);
+  plan.forEach((t, i) => { if (t.objects.length < 1 || t.objects.length > 2) out.push(`toss ${i} has ${t.objects.length} objects, not 1 or 2`); });
+  const puffers = plan.filter(t => t.objects.some(isPuffer)).length, pairs = plan.filter(t => t.objects.length === 2 && !t.objects.some(isPuffer)).length;
+  if (pairs !== r.pairs) out.push(`${pairs} tosses of two fruit, not ${r.pairs}`);
+  if (puffers !== (r.puffers ?? 0)) out.push(`${puffers} puffer fish, not ${r.puffers ?? 0}`);
+  if (level.world !== 'w1' && puffers < PUFFER_FLOOR) out.push(`${puffers} puffer fish in the round, under ${PUFFER_FLOOR}`);
+  return out;
+}
+
 export function proveSeed(level: SplashLevel, seed: number): SeedProof {
   let tosses: string[];
   try {
     const plan = roundPlan(level, seed);
-    tosses = [...tossProblems(plan), ...roundPufferProblems(plan)];
+    tosses = [...tossProblems(plan), ...roundPufferProblems(plan), ...recipeProblems(level, plan)];
   } catch (e) {
     tosses = [String((e as Error).message)];
   }
