@@ -72,25 +72,116 @@ const INSIDES: readonly { rind: string; flesh: readonly [string, string]; core: 
 ];
 export const INSIDE_COLOURS = INSIDES.map(i => i.flesh[0]);
 
-/** A whole fruit of one look, radius 1, facing the camera (+z). */
+/**
+ * The fruit's body radius, and its stalk end's dimple (splash p1.20). The body is a little under radius 1, and sinks
+ * `DIMPLE` deeper at the top, from `DIMPLE_FROM` up, so a stalk, a leaf or a calyx can stand proud of the skin and
+ * show at phone size while every point of the fruit stays within radius 1: the engine's circle, the stored proofs and
+ * the results are unchanged, and the drawn outline stays within 1% of H of the cut circle (tests/splash-3d-view).
+ */
+export const FRUIT_BODY = 0.975, DIMPLE = 0.1, DIMPLE_FROM = 0.8;
+/** How far out from the centre the body's skin is in the direction whose height (y, on the unit sphere) is `y`. */
+export const bodyRadius = (y: number) => FRUIT_BODY * (y > DIMPLE_FROM ? 1 - DIMPLE * ((y - DIMPLE_FROM) / (1 - DIMPLE_FROM)) ** 2 : 1);
+/** How far a leaf or calyx stands above the skin, at radius 1. */
+const PROUD = 0.018;
+
+/** The fruit's body: a sphere of `FRUIT_BODY`, dimpled at the stalk end. */
+function bodyGeometry(): BufferGeometry {
+  const g = new SphereGeometry(1, 20, 14), p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const k = bodyRadius(p.getY(i));
+    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+  }
+  return g;
+}
+
+/** A patch on the skin from points of the unit sphere, each lifted to just above the skin, wound to face outward, with outward normals. */
+function onSkin(points: Vector3[], triangles: [number, number, number][]): BufferGeometry {
+  const at = points.map(d => d.clone().normalize().multiplyScalar(bodyRadius(d.clone().normalize().y) + PROUD));
+  const pos: number[] = [], nor: number[] = [], e1 = new Vector3(), e2 = new Vector3(), n = new Vector3();
+  for (const [a, b, c] of triangles) {
+    n.crossVectors(e1.subVectors(at[b], at[a]), e2.subVectors(at[c], at[a]));
+    const tri = n.dot(at[a]) >= 0 ? [a, b, c] : [a, c, b];
+    for (const i of tri) { pos.push(at[i].x, at[i].y, at[i].z); const u = at[i].clone().normalize(); nor.push(u.x, u.y, u.z); }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  return g;
+}
+
+/**
+ * A leaf lying on the skin from the stalk toward `toward` (a direction), `length` (radians along the skin) long and
+ * `width` (radians) across at its widest, pointed at both ends, with a paler midrib.
+ */
+function leafGeometry(toward: Vector3, length: number, width: number, colour: string, rib: string): BufferGeometry {
+  const up = new Vector3(0, 1, 0), dir = toward.clone().sub(up.clone().multiplyScalar(toward.dot(up))).normalize(), side = new Vector3().crossVectors(up, dir);
+  const along = 6, across = 4, points: Vector3[] = [], triangles: [number, number, number][] = [];
+  for (let i = 0; i <= along; i++) {
+    const u = i / along, a = 0.16 + length * u, half = width * Math.sin(Math.PI * u) ** 0.8 / 2;
+    for (let j = 0; j <= across; j++) {
+      const v = (j / across) * 2 - 1;
+      // `a` radians down from the top toward `dir`, then `v · half` radians to the side.
+      points.push(up.clone().multiplyScalar(Math.cos(a)).addScaledVector(dir, Math.sin(a)).addScaledVector(side, v * half));
+    }
+  }
+  for (let i = 0; i < along; i++) for (let j = 0; j < across; j++) {
+    const k = i * (across + 1) + j;
+    triangles.push([k, k + across + 1, k + 1], [k + 1, k + across + 1, k + across + 2]);
+  }
+  // The midrib: the two middle strips, paler.
+  const ribFaces = new Set<number>();
+  for (let i = 0; i < along; i++) for (const j of [across / 2 - 1, across / 2]) ribFaces.add((i * across + j) * 2).add((i * across + j) * 2 + 1);
+  const g = onSkin(points, triangles), c = new Float32Array(g.getAttribute('position').count * 3), leaf = new Color(colour), pale = new Color(rib);
+  for (let f = 0; f < triangles.length; f++) for (let k = 0; k < 3; k++) (ribFaces.has(f) ? pale : leaf).toArray(c, (f * 3 + k) * 3);
+  g.setAttribute('color', new Float32BufferAttribute(c, 3));
+  return g;
+}
+
+/** A five-pointed calyx round the stalk, on the skin: `reach` radians from the top at each point's tip. */
+function calyxGeometry(reach: number, colour: string): BufferGeometry {
+  const tips = 5, steps = tips * 4, points: Vector3[] = [new Vector3(0, 1, 0)], triangles: [number, number, number][] = [];
+  for (let i = 0; i < steps; i++) {
+    const phi = (i / steps) * Math.PI * 2, a = reach * (0.42 + 0.58 * Math.max(0, Math.cos(tips * phi)) ** 1.5);
+    points.push(new Vector3(Math.sin(a) * Math.cos(phi), Math.cos(a), Math.sin(a) * Math.sin(phi)));
+    triangles.push([0, 1 + i, 1 + ((i + 1) % steps)]);
+  }
+  return facets(onSkin(points, triangles), () => colour);
+}
+
+/** A short stalk standing up out of the dimple, its top at radius 0.99. */
+const stalkGeometry = (colour: string, thick = 1) =>
+  facets(new CylinderGeometry(0.05 * thick, 0.07 * thick, 0.14, 6).translate(0, 0.99 - 0.07, 0), () => colour);
+
+/** The fruit's stalks, leaves and calyx. */
+export const FRUIT_PARTS = { stalk: '#6B4A2B', leaf: '#3F8A3A', rib: '#7DBE5C', calyx: '#5E7F3A', limeLeaf: '#2F6B2A', limeRib: '#5E9E45' } as const;
+
+/**
+ * A whole fruit of one look, radius 1, facing the camera (+z). Each look has something at its stalk end that shows at
+ * phone size (splash p1.20): the papaya its thick stalk, the mango a stalk and a leaf, the star apple a stalk in a
+ * five-pointed green calyx, and the lime a stalk and a dark leaf. Every point lies within radius 1.
+ */
 export function fruitGeometry(look: number): BufferGeometry {
-  const skin = SKINS[look] ?? SKINS[0];
-  const body = facets(new SphereGeometry(1, 20, 14), (x, y, z) => {
+  const skin = SKINS[look] ?? SKINS[0], c = FRUIT_PARTS;
+  const body = facets(bodyGeometry(), (x, y, z) => {
+    const r = Math.hypot(x, y, z) || 1, ny = y / r, nx = x / r, nz = z / r;
     switch (look) {
       // Papaya: an orange skin turning green toward the stalk, with soft ribs.
-      case 0: return y > 0.62 ? '#9DBF3A' : y > 0.4 ? '#D7A23A' : sector(x, z, 10) % 2 ? '#E9822F' : skin;
+      case 0: return ny > 0.62 ? '#9DBF3A' : ny > 0.4 ? '#D7A23A' : sector(nx, nz, 10) % 2 ? '#E9822F' : skin;
       // Mango: golden, with a red blush on one cheek and green at the shoulder.
-      case 1: return y > 0.78 ? '#8DB542' : x < -0.15 && y > -0.35 ? '#E8603C' : x < 0.2 && y > -0.1 ? '#F09A3E' : skin;
+      case 1: return ny > 0.78 ? '#8DB542' : nx < -0.15 && ny > -0.35 ? '#E8603C' : nx < 0.2 && ny > -0.1 ? '#F09A3E' : skin;
       // Star apple: deep purple with a soft shine.
-      case 2: return x < -0.25 && y > 0.25 && z > 0 ? '#B98ADB' : y < -0.5 ? '#7F4AA3' : skin;
+      case 2: return nx < -0.25 && ny > 0.25 && nz > 0 ? '#B98ADB' : ny < -0.5 ? '#7F4AA3' : skin;
       // Lime: green, dimpled.
-      default: return y > 0.45 && x < 0 && z > 0 ? '#9AD567' : (sector(x, z, 12) + Math.round(y * 4)) % 2 ? '#6FB43F' : skin;
+      default: return ny > 0.45 && nx < 0 && nz > 0 ? '#9AD567' : (sector(nx, nz, 12) + Math.round(ny * 4)) % 2 ? '#6FB43F' : skin;
     }
   });
   const parts = [body];
-  // A short stalk (papaya, mango) or a dark calyx (star apple), inside the radius.
-  if (look === 0 || look === 1) parts.push(facets(new CylinderGeometry(0.06, 0.08, 0.16, 6).translate(0, 0.9, 0), () => '#6B4A2B'));
-  if (look === 2) parts.push(facets(new CylinderGeometry(0.16, 0.24, 0.08, 7).translate(0, 0.93, 0), () => '#4C2D61'));
+  // The leaves lie toward the camera's side (+z), a little to the right, so a fruit rising shows one.
+  const front = new Vector3(0.45, 0, 1);
+  if (look === 0) parts.push(stalkGeometry(c.stalk, 1.5));
+  if (look === 1) parts.push(stalkGeometry(c.stalk), leafGeometry(front, 0.78, 0.4, c.leaf, c.rib));
+  if (look === 2) parts.push(calyxGeometry(0.5, c.calyx), stalkGeometry(c.stalk));
+  if (look === 3) parts.push(stalkGeometry(c.stalk, 0.8), leafGeometry(front, 0.62, 0.32, c.limeLeaf, c.limeRib));
   return merge(parts);
 }
 
@@ -183,8 +274,12 @@ export function sprayGeometry(): BufferGeometry {
   return facets(new RingGeometry(0.3, 0.5, 14, 1, 0, Math.PI), () => '#EAFBFF');
 }
 
-/** Flip's own colours (each sky tints them, three/sky.ts): his darker back, paler flanks, pale belly, and his eye and smile. */
-export const FLIP_COLOURS = { back: '#8FB6CE', flank: '#B5D2E2', belly: '#EAF3F5', eye: '#5A7E99', glint: '#FFFFFF' } as const;
+/**
+ * Flip's own colours (each sky tints them, three/sky.ts): his silver-blue back, paler flanks, near-white belly, and his
+ * eye and smile. Light, so his back and fin stand out against the lagoon's teal water behind him (splash p1.20; the
+ * water there is darker than any part of him under every sky), and the day's dark ink still keeps 3:1 on him.
+ */
+export const FLIP_COLOURS = { back: '#C4DCEA', flank: '#E2EEF5', belly: '#F7FBFD', eye: '#5A7E99', glint: '#FFFFFF' } as const;
 /**
  * Flip, our own wild spinner dolphin, 1 long nose (+x) to flukes, his back up: a long body, a slim beak, a curved
  * dorsal fin, two flippers, flat flukes, an eye on each side with a glint, and a smile on each side that never changes.
