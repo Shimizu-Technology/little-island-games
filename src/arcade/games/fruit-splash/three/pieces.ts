@@ -185,7 +185,13 @@ function leafGeometry(look: number, toward: Vector3, length: number, width: numb
  * A raised patch on the skin round a direction `at`: a disc `radius` radians across, in `rings` rings of `steps`
  * points, each lifted just above the skin (`onSkin`), so it follows the skin's curve and never dips under it. Each
  * ring's outer edge may reach out by `shape(phi)` (1 a full circle). Faces in ring `j` take `colour(j)`.
+ *
+ * Its normals are shortened to `FLUSH` (the lit material normalises them, so its light is unchanged), so its inflated
+ * ink (kit3d/paint.ts `inflate`) lies flush with the body's, at the skin plus `INK`: on the fruit's edge a patch adds
+ * no dark tick outside the outline.
  */
+/** How long a raised patch's normals are, so its ink lies flush with the body's: the ink less the patch's lift. */
+export const FLUSH = (INK - PROUD) / INK;
 function skinPatch(look: number, at: Vector3, radius: number, shape: (phi: number) => number, rings: number, steps: number, colour: (ring: number) => string): BufferGeometry {
   const up = at.clone().normalize(), side = new Vector3(up.y, -up.x, 0);
   if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
@@ -201,7 +207,8 @@ function skinPatch(look: number, at: Vector3, radius: number, shape: (phi: numbe
     triangles.push([id(j, i), id(j + 1, i), id(j + 1, i + 1)], [id(j, i), id(j + 1, i + 1), id(j, i + 1)]);
     ring.push(j, j);
   }
-  const g = onSkin(look, points, triangles), c = new Float32Array(g.getAttribute('position').count * 3);
+  const g = onSkin(look, points, triangles), c = new Float32Array(g.getAttribute('position').count * 3), n = g.getAttribute('normal');
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, n.getX(i) * FLUSH, n.getY(i) * FLUSH, n.getZ(i) * FLUSH);
   ring.forEach((j, f) => { tmp.set(colour(j)); for (let k = 0; k < 3; k++) tmp.toArray(c, (f * 3 + k) * 3); });
   g.setAttribute('color', new Float32BufferAttribute(c, 3));
   return g;
@@ -254,7 +261,7 @@ const stalkGeometry = (colour: string, thick = 1, top = FRUIT_BODY) => {
 };
 
 /** A lime's pale nub on its front (`LIME_NUB`): a small point, its tip at radius 0.995, on a pale round patch of rind. */
-const LIME_NUB_COLOURS = { tip: '#C2B04A', patch: '#D5E07A' } as const;
+export const LIME_NUB_COLOURS = { tip: '#C2B04A', patch: '#D5E07A' } as const;
 const limeNub = (): BufferGeometry[] => {
   const g = new ConeGeometry(0.1, 0.09, 8).translate(0, 0.995 - 0.045, 0).applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), LIME_NUB));
   return [facets(closedNormals(g, LIME_NUB.clone().multiplyScalar(0.93)), () => LIME_NUB_COLOURS.tip), skinPatch(3, LIME_NUB, 0.2, () => 1, 2, 12, () => LIME_NUB_COLOURS.patch)];

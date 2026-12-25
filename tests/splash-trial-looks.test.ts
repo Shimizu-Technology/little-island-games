@@ -11,7 +11,9 @@
  *   no papaya or mango shoulder and no mango blush is a sawtooth: each quad of the grid is one colour. The star apple's
  *   calyx lies raised on the skin, every point of it at or above the skin, its tips joined. The lime's nub faces the
  *   camera at every spin a fruit takes in flight, and Reduce Motion's none. Every part's ink outline closes: wherever
- *   two corners meet at one point they share one normal, so the inflated ink has no cracks or dark horns.
+ *   two corners meet at one point they share one normal, so the inflated ink has no cracks or dark horns. A raised
+ *   patch's ink (lime pits and nub patch, star apple calyx) lies flush with the body's, so on the fruit's edge it adds
+ *   no dark tick outside the outline.
  * - **Every fruit reads without its colour.** In grey, each look carries a marking (papaya ribs, mango blush, star
  *   apple calyx, lime pits) at least `GREY_MARK`:1 from its own skin over at least `GREY_AREA` of it, and the star
  *   apple's plain skin is darker than every other look's by at least `GREY_DARKEST`:1. The pictures are the proof that
@@ -21,7 +23,8 @@
  *   float. Under every sky and weather the seat is the same, and the shadow shows on the lit sand.
  *
  * Planted faults (each fails here): the sandbar dropped back below the feet (the 6c fault); a round mango; a shoulder
- * cut through the grid's rings (the old sawtooth); a stalk with flat caps (the old horns); a nub on the lime's side.
+ * cut through the grid's rings (the old sawtooth); a stalk with flat caps (the old horns); a nub on the lime's side; patches inked a full
+ * `INK` out from their own lift (the ticks on the lime's edge).
  */
 import { Box3, Color, CylinderGeometry, Euler, Mesh, Vector3, type BufferGeometry, type MeshBasicMaterial } from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -29,7 +32,7 @@ import { defaultLook } from '../src/islander/look';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import { LagoonWorld, SHADOW_R } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
 import {
-  BODY_GRID, facets, FRUIT_LOOKS, FRUIT_PARTS, fruitGeometry, INK, LIME_NUB, MANGO, SHORE_TOP, skinAt, SKINS,
+  BODY_GRID, facets, FLUSH, FRUIT_LOOKS, FRUIT_PARTS, fruitGeometry, INK, LIME_NUB, LIME_NUB_COLOURS, LIME_PIT, MANGO, SHORE_TOP, skinAt, SKINS,
 } from '../src/arcade/games/fruit-splash/three/pieces';
 import { weatherPieces } from '../src/arcade/games/fruit-splash/three/sky';
 import { contrast, faces, laid, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
@@ -192,6 +195,34 @@ describe('every marking is clean', () => {
       expect(crack, `fruit ${k}`).toBeLessThanOrEqual(CRACK);
     }
     console.log('the widest ink crack on each look (radius 1):', report);
+  });
+
+  /** How far a raised patch's ink reaches past the skin plus `INK`, at its worst point, its normals stretched by `stretch`. */
+  function patchInkPast(stretch = 1) {
+    const patch = [FRUIT_PARTS.calyx, LIME_PIT.dark, LIME_PIT.rim, LIME_NUB_COLOURS.patch].map(h => new Color(h));
+    let worst = -Infinity, count = 0;
+    for (const look of [2, 3]) {
+      const g = fruitGeometry(look), p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), q = new Vector3(), m = new Vector3();
+      for (let i = BODY_FACES * 3; i < p.count; i++) {
+        if (!patch.some(h => Math.abs(c.getX(i) - h.r) + Math.abs(c.getY(i) - h.g) + Math.abs(c.getZ(i) - h.b) < 3e-3)) continue;
+        count++;
+        q.fromBufferAttribute(p, i).addScaledVector(m.fromBufferAttribute(n, i), INK * stretch);
+        worst = Math.max(worst, q.length() - skinAt(look, q) - INK);
+      }
+      g.dispose();
+    }
+    return { worst, count };
+  }
+
+  it('lays a raised patch\'s ink flush with the body\'s, so the fruit\'s edge has no dark ticks', () => {
+    const got = patchInkPast();
+    console.log(`raised patches: ${got.count} corners, their ink at most ${got.worst.toFixed(4)} past the skin plus the ink`);
+    expect(got.count).toBeGreaterThan(1000);
+    expect(got.worst).toBeLessThanOrEqual(0.002);
+  });
+
+  it('planted fault: patches inked a full INK out from their own lift stand past the outline', () => {
+    expect(patchInkPast(1 / FLUSH).worst).toBeGreaterThan(0.002);
   });
 
   it('planted fault: a stalk with flat caps (the old horns) opens a crack in its ink', () => {
