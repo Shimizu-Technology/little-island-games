@@ -8,12 +8,13 @@
  * Nothing here is a snapshot of the games that are on. Each check reads `arcadeOffIds` and `playableArcadeIds`, so
  * turning a game on (deleting its id from `arcadeOffIds`) needs no edit here. A save that names an off game is drawn
  * next to the same save naming `sea-kite`, a game this build has never heard of (tests/helpers/kept-saves.ts): an
- * off game must draw and count exactly as an unknown one does. With nothing switched off, the absence checks have
- * nothing to look for, and the presence checks and the unknown-game twins still run.
+ * off game must draw and count exactly as an unknown one does. With nothing switched off, the absence checks and
+ * the twins have nothing to look for; the presence checks still run, and so do the checks on `sea-kite` itself (the
+ * arcade route, Library links, badges, Continue and Favourites' empty state), so those rules are never left untested.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { crossingTestBuild, KEPT, keptPlaces, type RawSave } from './helpers/kept-saves';
 import { allLevelIds, arcadeIds, arcadeOffIds, playableArcadeIds } from '../src/arcade/types';
 import { allArcadeGames, arcadeGames, arcadeShelfGames, arcadeShelfOrder } from '../src/arcade/registry';
@@ -50,6 +51,7 @@ vi.mock('../src/state/Store', () => ({ useStore: () => fixture.store }));
 vi.mock('../src/arcade/ArcadeScreen', () => ({ ArcadeGameScreen: 'arcade-game', ArcadeLobby: 'arcade-lobby' }));
 vi.mock('../src/arcade/RenderSpike', () => ({ RenderSpike: () => null }));
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+afterEach(() => { vi.useRealTimers(); });
 
 const off: readonly string[] = arcadeOffIds;
 const on: readonly string[] = playableArcadeIds;
@@ -104,6 +106,10 @@ async function route(game: string | undefined) {
   return opened;
 }
 const screens = [[390, undefined], [1280, undefined], [390, 'favorites'], [1280, 'favorites']] as const;
+/** The off games and the unknown one: neither may list, route or count anywhere. */
+const unplayable: readonly string[] = [...off, KEPT];
+/** For a game that is on, these earn every arcade badge: all 48 levels (40 or more, World 6 among them) and World 3 open. */
+const badgeWorthy = (id: string) => badgesFor(shownMilestones([...allLevelIds.map(level => `arcade:${id}:${level}`), 'world:open-3'], { [id]: { openWorlds: ['w1', 'w2', 'w3'] } }));
 const badges = (save: Save) => {
   const owner = save.learning?.active ?? 'family';
   return badgesFor(shownMilestones(personFor(save).milestones, save.arcade?.people[owner]?.games));
@@ -147,13 +153,13 @@ describe('the off switch', () => {
     fixture.store.save = parseSave(crossingTestBuild());
     expect(await route(undefined)).toEqual(['arcade shelf']);
     for (const id of on) expect(await route(id), id).toEqual([`game ${id}`]);
-    for (const id of off) expect(await route(id), id).toEqual(['arcade shelf']);
+    for (const id of unplayable) expect(await route(id), id).toEqual(['arcade shelf']);
   });
 
   it('lets a Library link name every game that is on, and no off game', () => {
-    const targets = sorted(new Set([...shelfGames.map(g => g.id as string), ...arcadeIds]));
+    const targets = sorted(new Set([...shelfGames.map(g => g.id as string), ...arcadeIds, KEPT]));
     const errors = destinationErrors([{ id: 'probe', type: 'article', links: targets.map(target => ({ kind: 'game', target })) }]);
-    expect(sorted(errors)).toEqual(sorted(off.map(id => `probe: dangling game destination ${id}`)));
+    expect(sorted(errors)).toEqual(sorted(unplayable.map(id => `probe: dangling game destination ${id}`)));
   });
 
   it('offers dares only from games that are on', () => {
@@ -185,8 +191,22 @@ describe('the off switch', () => {
     const save = parseSave(crossingTestBuild());
     for (const id of on) expect(homeContinue(parseSave(withRecent(id))), id).toBe(id);
     expect(homeContinue(save)).toBeNull();
-    const lines = await everything(parseSave(withRecent('reef-builder')), 390);
-    expect(part(lines, 'Continue')).toEqual(expect.arrayContaining(['Back to', '[Play Reef Builder]']));
+    const lines = await everything(parseSave(withRecent(on[0])), 390);
+    expect(part(lines, 'Continue')).toEqual(expect.arrayContaining(['Back to', `[Play ${onGame(on[0]).name}]`]));
+  });
+
+  it('earns every arcade badge from a game that is on, and none from one that is off or unknown', () => {
+    for (const id of on) expect(badgeWorthy(id), id).toEqual(expect.arrayContaining(['arcade-1', 'arcade-2', 'arcade-3', 'arcade-4']));
+    for (const id of unplayable) expect(badgeWorthy(id), id).toEqual(badgesFor([]));
+  });
+
+  for (const id of unplayable) it(`shows Favourites' empty state when ${id} is the only favourite, and nothing in Continue for its recent mark`, async () => {
+    const favourite = await everything(parseSave(withFavourite(id)), 390, 'favorites');
+    expect(part(favourite, 'Favorites')).toContain('Tap a star beside a game to keep it here.');
+    expect(part(favourite, 'Favorites')?.filter(line => line.startsWith('[Play '))).toEqual([]);
+    const recent = parseSave(withRecent(id));
+    expect(homeContinue(recent)).toBeNull();
+    expect(part(await everything(recent, 390), 'Continue')).toEqual(['Saved games will be here when you’re ready.']);
   });
 
   it('draws every game that is on, and no off game, on Everything', async () => {
@@ -201,6 +221,9 @@ describe('the off switch', () => {
   for (const id of off) describe(`${id}, switched off, is drawn and counted as a game this build doesn't know`, () => {
     const named = cases(id), unknown = cases(KEPT);
     it.each(Object.keys(named))('in a save with it %s', async name => {
+      // Both sides draw "Try today" from the date, so a run across midnight must not compare two different days.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 10, 27, 12, 0, 0));
       const save = parseSave(named[name]), twin = parseSave(unknown[name]);
       expect(homeContinue(save)).toEqual(homeContinue(twin));
       expect(badges(save)).toEqual(badges(twin));
@@ -211,14 +234,5 @@ describe('the off switch', () => {
         expect(naming(id, text), where).toEqual([]);
       }
     }, 120_000);
-
-    it('shows Favourites\' empty state when it is the only favourite, and nothing in Continue for its recent mark', async () => {
-      const favourite = await everything(parseSave(named['the only favourite']), 390, 'favorites');
-      expect(part(favourite, 'Favorites')).toContain('Tap a star beside a game to keep it here.');
-      expect(part(favourite, 'Favorites')?.filter(line => line.startsWith('[Play '))).toEqual([]);
-      const recent = parseSave(named['the only recent mark']);
-      expect(homeContinue(recent)).toBeNull();
-      expect(part(await everything(recent, 390), 'Continue')).toEqual(['Saved games will be here when you’re ready.']);
-    });
   });
 });
