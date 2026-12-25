@@ -11,6 +11,7 @@ import {
   BufferGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, PlaneGeometry, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3,
 } from 'three';
 import { merge } from '../../../kit3d/paint';
+import { BASKET_DESIGNS, type BasketDesign } from './basketLook';
 import { LAGOON_SKIES, stepAt, WEATHER_LOOKS, type LagoonSky, type WeatherShape } from './sky';
 
 /** The cartoon ink outline's thickness on a whole fruit, at radius 1: 4% of its radius. */
@@ -133,14 +134,18 @@ export function halfGeometry(look: number): BufferGeometry {
 
 /** The woven basket's size at the sideways view's scale, in H: the mouth's radius and the depth below it. */
 export const BASKET_MOUTH = 0.052, BASKET_DEPTH = 0.058, BASKET_HANDLE = 0.046;
-/** The woven basket, mouth centred on the origin, in H at the sideways view's scale: woven sides, a rim, a handle. */
-export function basketGeometry(): BufferGeometry {
+/**
+ * The woven basket, mouth centred on the origin, in H at the sideways view's scale: woven sides, a rim, a handle. A
+ * design (three/basketLook.ts) changes only the colours: every design is this same basket, so none widens it.
+ */
+export function basketGeometry(design: BasketDesign = BASKET_DESIGNS.island): BufferGeometry {
+  const d = design;
   const sides = facets(new CylinderGeometry(BASKET_MOUTH, BASKET_MOUTH * 0.72, BASKET_DEPTH, 18, 4, true).translate(0, -BASKET_DEPTH / 2, 0),
-    (x, y, z) => ((sector(x, z, 18) + Math.floor((-y / BASKET_DEPTH) * 4)) % 2 ? '#C89A5C' : '#9A6B3C'));
-  const inside = facets(new CircleGeometry(BASKET_MOUTH * 0.95, 18).rotateX(-Math.PI / 2).translate(0, -0.004, 0), () => '#5A3A1E');
-  const bottom = facets(new CircleGeometry(BASKET_MOUTH * 0.72, 18).rotateX(Math.PI / 2).translate(0, -BASKET_DEPTH, 0), () => '#7E5530');
-  const rim = facets(new TorusGeometry(BASKET_MOUTH, 0.006, 5, 24).rotateX(Math.PI / 2), (x, _y, z) => (sector(x, z, 24) % 2 ? '#B0814A' : '#D7AE72'));
-  const handle = facets(new TorusGeometry(BASKET_MOUTH * 0.88, 0.0048, 5, 14, Math.PI), (x, y) => (sector(x, y, 14) % 2 ? '#8E6235' : '#B0814A'));
+    (x, y, z) => d.sides[(sector(x, z, 18) + Math.floor((-y / BASKET_DEPTH) * 4)) % 2 ? 0 : 1]);
+  const inside = facets(new CircleGeometry(BASKET_MOUTH * 0.95, 18).rotateX(-Math.PI / 2).translate(0, -0.004, 0), () => d.inside);
+  const bottom = facets(new CircleGeometry(BASKET_MOUTH * 0.72, 18).rotateX(Math.PI / 2).translate(0, -BASKET_DEPTH, 0), () => d.bottom);
+  const rim = facets(new TorusGeometry(BASKET_MOUTH, 0.006, 5, 24).rotateX(Math.PI / 2), (x, _y, z) => d.rim[sector(x, z, 24) % 2 ? 0 : 1]);
+  const handle = facets(new TorusGeometry(BASKET_MOUTH * 0.88, 0.0048, 5, 14, Math.PI), (x, y) => d.handle[sector(x, y, 14) % 2 ? 0 : 1]);
   return merge([sides, inside, bottom, rim, handle]);
 }
 

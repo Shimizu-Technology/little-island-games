@@ -11,6 +11,7 @@ import { GLStage } from '../../../kit3d/GLStage';
 import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { ArcadeFixedResult } from '../../../plays';
 import type { ArcadeLevel, ArcadeResult } from '../../../types';
+import type { OutfitId } from '../../../progress';
 import type { SplashResult } from '../splash/engine';
 import { countScale, splashCues, splashFeel, type Counters } from './cues';
 import { splashVibrate } from './haptics';
@@ -50,6 +51,8 @@ export type SplashBoardProps = {
    * haptics.ts).
    */
   onTone?: (tone: string, haptic?: boolean) => void;
+  /** The basket design chosen in the Baskets closet, saved as the game's outfit (three/basketLook.ts). */
+  outfit?: OutfitId;
 };
 
 type HapticsReader = (typeof import('./HapticsSetting'))['default'];
@@ -94,14 +97,16 @@ const fixedOf = (f: SplashFixed): ArcadeFixedResult => ({ result: plainResult(f.
  * splash p1.15: Flip, Home's sky and weather and the juice are drawn from the frame; a slice and a big splash each send
  * a cue that taps lightly, and nothing else does; the 3, 2, 1 count pops in at each number, and under Reduce Motion
  * holds still while the number changes.
+ *
+ * splash p1.16: the Islander holds the basket chosen in the Baskets closet, for the whole round.
  */
-export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height, stage, atmosphere, onTone }: SplashBoardProps) {
+export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height, stage, atmosphere, onTone, outfit }: SplashBoardProps) {
   const reduced = useReducedMotion();
   const look = useActiveIslanderLook();
   const { fontScale } = useWindowDimensions();
   const [run] = useState(() => new SplashRun({ level: level === 'endless' ? level : level.id, seed, helper }));
-  // One world per round: the board is keyed by round, and the Islander keeps the look the round started with.
-  const [world] = useState(() => createSplashWorld(look, stage));
+  // One world per round: the board is keyed by round, and the Islander keeps the look and basket the round started with.
+  const [world] = useState(() => createSplashWorld(look, stage, outfit));
   useEffect(() => () => world.dispose(), [world]);
   const [lifted] = useState(() => new TrailMemory());
   const [meter] = useState(() => (showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));

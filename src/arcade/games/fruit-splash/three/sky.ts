@@ -35,6 +35,18 @@ export type LagoonSky = {
   readonly flip: string;
   /** The ink outline of every whole fruit and puffer fish. */
   readonly ink: string;
+  /**
+   * Multiplies the basket's own colours (splash p1.16): white by day and at sunset, so the pale weave shows as it is,
+   * and a warm shadow at night, so under the overhead moon its top keeps the night's light ink well over 3:1 and the
+   * weave never reads as the moonlit puffer fish or a fruit (tests/splash-baskets.test.ts).
+   */
+  readonly basket: string;
+  /**
+   * A soft fill on the basket (its material's emissive, added after the light): by day and at sunset the shore is lit
+   * from the sun's side only, so without it the weave's side away from the sun reads too dark behind the day's dark ink.
+   * None at night.
+   */
+  readonly basketGlow: string;
   readonly hemi: { readonly sky: string; readonly ground: string; readonly intensity: number };
   readonly ambient: number;
   readonly sun: { readonly color: string; readonly intensity: number };
@@ -45,19 +57,19 @@ export const LAGOON_SKIES: Readonly<Record<SkyId, LagoonSky>> = {
   day: {
     sky: [[4, '#E3F5F6'], [12, '#BFE6F2'], [40, '#9CD3EC'], [Infinity, '#7CC0E6']],
     water: [[0, '#3CB9C6'], [4, '#2AA3BC'], [16, '#1E86A8'], [Infinity, '#1F80A6']],
-    isle: ['#4E9A5E', '#3F8A52'], reef: '#E7F7F4', flip: '#FFFFFF', ink: '#2E211B',
+    isle: ['#4E9A5E', '#3F8A52'], reef: '#E7F7F4', flip: '#FFFFFF', ink: '#2E211B', basket: '#FFFFFF', basketGlow: '#606060',
     hemi: { sky: '#E8F4FF', ground: '#B8946A', intensity: 1.15 }, ambient: 0.12, sun: { color: '#FFE9C7', intensity: 2.6 },
   },
   sunset: {
     sky: [[4, '#FCD9B6'], [12, '#F6B796'], [40, '#D99AB4'], [Infinity, '#A889C0']],
     water: [[0, '#5FB3C2'], [4, '#5AA2BA'], [16, '#5E8FB2'], [Infinity, '#6285AD']],
-    isle: ['#6C9A66', '#5E8C5E'], reef: '#FBE6DA', flip: '#FFF0E6', ink: '#2E211B',
+    isle: ['#6C9A66', '#5E8C5E'], reef: '#FBE6DA', flip: '#FFF0E6', ink: '#2E211B', basket: '#FFFFFF', basketGlow: '#686060',
     hemi: { sky: '#FFD8C4', ground: '#A9785C', intensity: 1.05 }, ambient: 0.12, sun: { color: '#FFB27A', intensity: 2.3 },
   },
   night: {
     sky: [[4, '#2B3A66'], [12, '#222F58'], [40, '#1A2449'], [Infinity, '#131B3C']],
     water: [[0, '#20506F'], [4, '#1B4565'], [16, '#173A58'], [Infinity, '#14314D']],
-    isle: ['#1F3B36', '#19312D'], reef: '#56708A', flip: '#5A6290', ink: '#FFF1CC',
+    isle: ['#1F3B36', '#19312D'], reef: '#56708A', flip: '#5A6290', ink: '#FFF1CC', basket: '#604840', basketGlow: '#000000',
     hemi: { sky: '#C9D2EE', ground: '#5A5468', intensity: 1.05 }, ambient: 0.14, sun: { color: '#E6E9FF', intensity: 1.9 },
   },
 };

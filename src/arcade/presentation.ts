@@ -6,6 +6,7 @@ import { LAUNCHER_DESIGNS } from "./games/palm-patrol/three/launcherLook";
 import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
 import { PADDLE_DESIGNS } from "./games/beach-ball/three/paddleLook";
 import { TRAY_DESIGNS } from "./games/tall-order/three/trayLook";
+import { BASKET_DESIGNS } from "./games/fruit-splash/three/basketLook";
 /** No historical best is reclassified as a level-only or free-play-only score. */
 export const bestLabel = "Best across all modes";
 /** "Back to" names only a playable game; a switched-off one is no game to go back to. */
@@ -71,6 +72,8 @@ export type ClosetWords = {
  * chicks behind. Beach Ball's unlocks
  * are the paddle designs the child's Islander uses, each pictured by itself. Tall Order's are the woven tray designs
  * the child's Islander carries, in the Trays closet: its words say carry, and none names Rio.
+ * Fruit Splash's are the woven basket designs the child's Islander carries, in the Baskets closet: its words say carry,
+ * and none names Flip.
  */
 export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => ClosetWords | undefined>> = {
   "lagoon-run": () => ({
@@ -95,9 +98,13 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
     title: "Trays", ...carryButtons, intro: "Trays open with your stars. Your Islander carries the one you choose.",
     name: id => TRAY_DESIGNS[id].name, chooseLabel: "choose tray", picture: "pair",
   }),
+  "fruit-splash": () => ({
+    title: "Baskets", ...carryButtons, intro: "Baskets open with your stars. Your Islander carries the one you choose.",
+    name: id => BASKET_DESIGNS[id].name, chooseLabel: "choose basket", picture: "pair",
+  }),
 };
 
-/** The buttons a `carry` closet shows, and what a screen reader hears on the chosen one. Tall Order's Trays closet uses them. */
+/** The buttons a `carry` closet shows, and what a screen reader hears on the chosen one. Tall Order's Trays closet and Fruit Splash's Baskets closet use them. */
 export const carryButtons = { verb: "carry", choose: "Carry it", chosen: "Carrying", chosenLabel: "carrying" } as const satisfies Partial<ClosetWords>;
 
 /** The outfit closet's words, for a game with no words of its own: its hero wears the unlocks. */
