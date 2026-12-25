@@ -4,15 +4,26 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { arcadeDare, arcadeDareCatalog } from '../src/arcade/dares';
 import { arcadeTransition } from '../src/arcade/progress';
-import { readReefRecord, reefLearners, reefPreservedKey, reefRecordFits, reefRecordKey, reefRecordShape, reefSeal, rejectReefState, type ReefRecord } from '../src/state/reefRecords';
-import { reefPreservedOwner, reefRecordOwner, reefStorageKey } from '../src/state/reefRecordKeys';
+import { ReefRecords, readReefRecord, reefLearners, reefPreservedKey, reefRecordFits, reefRecordKey, reefRecordShape, reefSeal, rejectReefState, type Bound, type ReefRecord } from '../src/state/reefRecords';
+import { reefOnly, reefPreservedOwner, reefRecordOwner, reefStorageKey, type ReefRecordStorage } from '../src/state/reefRecordKeys';
+import { uint } from '../src/state/saveBits';
 import { parseSave, type Save } from '../src/state/validation';
+import slotRanges from '../src/content/puzzles/slot-ranges.json';
 
 const save = () => parseSave(readFileSync('tests/fixtures/reef-saves/program-4.0-87da8bdd.json', 'utf8'));
 const STAR = 'learner-my33r1gb', WAVE = 'learner-my33r1jy';
 const accept = () => true;
 const record = (s: Save, learner: string, patch: Partial<ReefRecord> = {}): ReefRecord => ({ version: 1, learner, round: `reef-3d-${learner}`, level: 'w1-3', helped: false, seal: reefSeal(s, learner), state: { stub: true }, ...patch });
+// Deliberately unreserved: no arcade dare, no dare range in slot-ranges.json, and not the arcade block (3920-4095).
+const UNKNOWN_DARE = (() => {
+  const taken = new Set(arcadeDareCatalog().dares.keys());
+  const ranges = [[3920, 4095], ...[...JSON.stringify(slotRanges).matchAll(/dares (\d+)-(\d+)/g)].map(m => [Number(m[1]), Number(m[2])])];
+  let n = 0;
+  while (taken.has(n) || ranges.some(([lo, hi]) => n >= lo && n <= hi)) n++;
+  return n;
+})();
 const read = (s: Save, learner: string, value: unknown, check = accept) => readReefRecord(s, reefRecordKey(learner), JSON.stringify(value), check);
 
 describe('the reef-3d-v1 record', () => {
@@ -55,12 +66,14 @@ describe('the reef-3d-v1 record', () => {
   });
   it('is dropped on every check the spec lists, and kept otherwise', () => {
     const s = save(), ok = record(s, STAR);
+    // The unknown dare is well formed (the dare validator's 0-4095) and names no dare, so it drops rather than reads unreadable.
+    expect(uint(UNKNOWN_DARE, 4095) && arcadeDare(UNKNOWN_DARE) === undefined).toBe(true);
     expect(read(s, STAR, ok)).toEqual({ kind: 'keep', record: ok });
     expect(read(s, STAR, { ...ok, dare: 4000, level: 'w1-4' })).toMatchObject({ kind: 'keep' });
     expect(read(s, STAR, { ...ok, level: 'endless' })).toMatchObject({ kind: 'keep' });
     const dropped: [string, unknown, string?][] = [
       ['its round is already finished', { ...ok, round: 'reef-star-1' }],
-      ['its dare is unknown', { ...ok, dare: 3999 }],
+      ['its dare is unknown', { ...ok, dare: UNKNOWN_DARE }],
       ['its dare is another game\'s', { ...ok, dare: 4008 }],
       ['its dare names another level', { ...ok, dare: 4001 }],
       ['its dare is on Free Play', { ...ok, level: 'endless', dare: 4000 }],
@@ -87,16 +100,48 @@ describe('the reef-3d-v1 record', () => {
       ['an array', '[]'],
     ];
     for (const [why, raw] of unreadable) expect(readReefRecord(s, reefRecordKey(STAR), raw, accept), why).toEqual({ kind: 'unreadable', raw });
-    // The state check decides before any drop check, so an unreadable record of a finished round is still kept aside.
+    // The drop checks come before the state check: a record the save no longer offers drops, whatever its state.
     const finished = JSON.stringify({ ...ok, round: 'reef-star-1' });
-    expect(readReefRecord(s, reefRecordKey(STAR), finished, () => false)).toEqual({ kind: 'unreadable', raw: finished });
+    expect(readReefRecord(s, reefRecordKey(STAR), finished, () => false)).toEqual({ kind: 'drop' });
+    // So the state check only ever sees a known level id: one that reads `record.level` never meets an unknown one.
+    const levels: string[] = [];
+    const byLevel = (_state: unknown, r: ReefRecord) => { levels.push(r.level); if (r.level !== 'w1-3' && r.level !== 'endless') throw new Error(`unknown level ${r.level}`); return true; };
+    expect(readReefRecord(s, reefRecordKey(STAR), JSON.stringify({ ...ok, level: 'w7-1' }), byLevel)).toEqual({ kind: 'drop' });
+    expect(readReefRecord(s, reefRecordKey(STAR), JSON.stringify(ok), byLevel)).toEqual({ kind: 'keep', record: ok });
+    expect(levels).toEqual(['w1-3']);
     expect(readReefRecord(s, reefRecordKey(STAR), JSON.stringify(ok), () => { throw new Error('bad state'); })).toMatchObject({ kind: 'unreadable' });
     // Until RB1.03 wires the 3D check, no state is accepted.
     expect(readReefRecord(s, reefRecordKey(STAR), JSON.stringify(ok), rejectReefState)).toMatchObject({ kind: 'unreadable' });
     let seen: unknown[] = [];
     readReefRecord(s, reefRecordKey(STAR), JSON.stringify(ok), (state, r) => { seen = [state, r.round]; return true; });
     expect(seen).toEqual([{ stub: true }, ok.round]);
-    expect(readReefRecord(s, reefRecordKey(STAR), null, accept)).toEqual({ kind: 'none' });
+    // Anything but a string from storage counts as no record.
+    for (const raw of [null, undefined, 42, {}, ['x']]) expect(readReefRecord(s, reefRecordKey(STAR), raw, accept)).toEqual({ kind: 'none' });
     expect(reefRecordShape(ok)).toBe(true);
+  });
+});
+
+describe('a raw record store that throws synchronously', () => {
+  it('fails each call as a rejection, and costs only the reef', async () => {
+    const thrower: ReefRecordStorage = {
+      get: () => { throw new Error('sync get'); }, set: () => { throw new Error('sync set'); },
+      remove: () => { throw new Error('sync remove'); }, keys: () => { throw new Error('sync keys'); },
+    };
+    // Behind the guard every adapter uses, a synchronous throw becomes a rejected call.
+    let call: Promise<unknown> | undefined;
+    expect(() => { call = reefOnly(thrower).get(reefRecordKey(STAR)); }).not.toThrow();
+    await expect(call).rejects.toThrow();
+    // Even unguarded, the record queue and the Reef phase never throw.
+    const bound: Bound = async work => ({ ok: true, value: await work });
+    const views: unknown[] = [], records = new ReefRecords(thrower, bound, () => true, v => views.push(v));
+    const s = save();
+    await expect(records.load(s, accept, () => true)).resolves.toBeUndefined();
+    // Every read failed (Z5): all unsure.
+    expect(records.view().unsure).toEqual([...reefLearners(s)].sort());
+    expect(records.write(s, record(s, STAR), accept)).toBe(true);
+    records.remove('family'); records.removeAll([WAVE]); records.finished(STAR, 'reef-x', Promise.resolve(true));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(Object.keys(records.view().records)).toEqual([STAR]);
+    expect(views.length).toBeGreaterThan(0);
   });
 });

@@ -154,20 +154,47 @@ describe.each(WRITES)('a record write %s', (name, faults) => {
     expect(performance.now() - t).toBeLessThan(healthyPlay + REEF_RECORD_MS + SLACK);
     expect(stored()).toEqual(healthy);
     expect(double.data.get(COVE)).toBe(COVE_ROW);
-    if (name !== 'slow') await until(() => store.get().reefUnsure.includes(STAR), REEF_RECORD_MS + SLACK);
+    // Only a write that misses the 2 s bound marks the learner unsure (Z7). One that fails outright leaves the device as it was and marks no one.
+    if (name === 'slow' || name === 'never finishing') {
+      await until(() => store.get().reefUnsure.includes(STAR), REEF_RECORD_MS + SLACK);
+      expect(store.get().reefUnsure).toEqual([STAR]);
+    } else {
+      await sleep(50);
+      expect(store.get().reefUnsure).toEqual([]);
+    }
     // The in-memory copy stays the session's truth.
     expect(store.get().reefRecords[STAR]?.round).toBe(`reef-during-${n - 1}`);
-    // Restore, start-fresh, removeLearner and assignEarlier never wait on the record queue.
+    // Restore, start-fresh and removeLearner never wait on the record queue (assignEarlier has its own test below).
     double.always('set', 'hang'); double.always('remove', 'hang'); double.always('keys', 'hang');
     const quick = async (work: () => Promise<unknown>) => { const at = performance.now(); await step(work, 0); expect(performance.now() - at).toBeLessThan(REEF_RECORD_MS / 2 + SLACK); };
     const backup = await store.get().backup();
-    await quick(() => store.get().assignEarlier('nothing-to-assign', STAR, store.get().epoch));
     await quick(async () => expect(await store.get().removeLearner(STAR)).toBe(true));
     expect(JSON.parse(family.raw!).learning.people.map((p: { id: string }) => p.id)).not.toContain(STAR);
     await quick(() => store.get().restore(backup));
     expect(stored()).toEqual(healthy);
     await quick(() => store.get().startFresh());
     expect(store.get().reefRecords).toEqual({});
+    expect(double.data.get(COVE)).toBe(COVE_ROW);
+  });
+});
+
+describe('assignEarlier', () => {
+  it('replaces the family save through preserveAndReplace at once while the record queue hangs, and keeps every record', async () => {
+    // The family save with one piece of earlier family work still to hand over.
+    const v = JSON.parse(SAVE); v.profiles.unassigned.skills = { 'num.add-within-10': { tries: 4, right: 4, box: 1, day: 20000 } };
+    family.reset(JSON.stringify(v));
+    const { store } = await open();
+    expect(store.get().reefRecords[STAR]).toBeDefined();
+    double.always('set', 'hang'); double.always('remove', 'hang'); double.always('keys', 'hang'); double.always('get', 'hang');
+    const s = store.get();
+    expect(await step(() => s.reefRecordWrite(reefRecord(s.save, STAR, { round: 'reef-hung' }), s.epoch))).toBe(true);
+    const preservedBefore = family.preserved.length, at = performance.now();
+    expect(await step(() => store.get().assignEarlier('skills', STAR, store.get().epoch), 0)).toBe(true);
+    expect(performance.now() - at).toBeLessThan(REEF_RECORD_MS / 2 + SLACK);
+    // preserveAndReplace kept the save it replaced, then wrote the new one.
+    expect(family.preserved.length).toBe(preservedBefore + 1);
+    expect(JSON.parse(family.raw!).profiles.unassigned.skills).toBeUndefined();
+    expect(store.get().reefRecords[STAR]?.round).toBe('reef-hung');
     expect(double.data.get(COVE)).toBe(COVE_ROW);
   });
 });

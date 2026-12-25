@@ -309,8 +309,13 @@ export function StoreProvider({ children, reefState = rejectReefState }: { child
       }
       if(!live())return;
       if (aside.setAside.length) noteLaunch('set-aside', `${aside.setAside.map(a => `${a.owner}: ${a.games.join(',') || 'no rounds'}, ${a.marks} marks rows`).join('; ')}`);
-      // Every learner's unfinished reef, read before `ready`: at most 2 s more, and it never fails the load.
-      await reef.load(next, reefCheck, live);
+      // Every learner's unfinished reef, read before `ready`: at most 2 s more, and it never fails the load. Should it
+      // throw, every learner counts as a failed read (spec Z5) and the family save opens as it would without it.
+      try { await reef.load(next, reefCheck, live); }
+      catch (reefError) {
+        try { reef.failedLoad(reefLearners(next)); } catch { /* Nothing more to mark. */ }
+        try { noteLaunch('reef-records', reefError); } catch { /* The note is only for a grown-up's log. */ }
+      }
       if(!live())return;
       publish(next,kept);
     } catch (e) {
@@ -732,13 +737,14 @@ export function StoreProvider({ children, reefState = rejectReefState }: { child
           setRaw(encoded); setRecovery(error instanceof Error ? error.message : 'This backup is invalid. Your original has been kept.');
           throw error;
         }
-        // The backup passed validation. No unfinished reef crosses a restore: every learner's in either save leaves
-        // memory now, before the restored save shows, and the device on the record queue, which nothing here waits for.
-        reef.removeAll([...reefLearners(latest.current), ...Object.keys(reef.view().records), ...reefLearners(incoming), ...reefLearners(next)]);
         await queue.current;
         const pending = draftRecovery(); if (pending) await disk.preserve(pending);
         // Notices described the save being replaced, so they're cleared in the same write, or not at all.
         await preserveImportedLearners(disk, encoded, incoming, next, recovery && !uncertainWrite.current ? null : encodeSave(latest.current), incoming.version !== 3 || !incoming.profiles || !incoming.library || incoming.library.version === 1, { notices: null });
+        // The restored save is on disk. No unfinished reef crosses a restore: every learner's in either save leaves
+        // memory now, before the restored save shows, and the device on the record queue, which nothing here waits for.
+        // A restore that fails before this line keeps the old save, and so its records and their kept copies.
+        reef.removeAll([...reefLearners(latest.current), ...Object.keys(reef.view().records), ...reefLearners(incoming), ...reefLearners(next)]);
         clearPageDrafts();
         generation.current += 1;
         setEpoch(generation.current);

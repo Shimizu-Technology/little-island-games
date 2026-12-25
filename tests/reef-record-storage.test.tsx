@@ -98,8 +98,10 @@ describe('the Store on the web', () => {
     await step(() => app.get().selectLearner(STAR));
     const s = app.get();
     expect(await step(() => s.reefRecordWrite(reefRecord(s.save, STAR), s.epoch))).toBe(true);
-    await until(() => app.get().reefUnsure.includes(STAR), 1_000);
-    expect(app.get().reefUnsure).toEqual([STAR]);
+    await sleep(50);
+    // A write that fails outright leaves the device as it was and marks no one: only a failed read or a missed bound does.
+    expect(app.get().reefUnsure).toEqual([]);
+    expect(app.get().reefRecords[STAR]).toBeDefined();
     expect(data.has(reefRecordKey(STAR))).toBe(false);
     expect(await step(() => app.get().arcade({ type: 'finish', game: 'reef-builder', level: 'w1-4', stars: 3, score: 300, round: 'reef-web-1', name: 'Star' }, me(app.get())))).toBe(true);
     await until(() => !app.get().saving, 1_000);

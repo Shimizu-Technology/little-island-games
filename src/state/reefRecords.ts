@@ -3,19 +3,20 @@
  *
  * Each learner has at most one record, under `reef-3d-v1:<learner id>`. A record is offered only to the learner named
  * by its key and its `learner` field, and only while its `seal` equals that learner's Reef `{ stars, best }` (or
- * `"none"`). On every load the records are checked again against the family save:
- * - one that can't be parsed, or fails the record shape or the injected 3D state check, is unreadable: it is ignored
- *   for play, its key is left exactly as it was, and its raw text is copied once to
- *   `reef-3d-preserved-<learner id>-<hash>`;
+ * `"none"`). On every load the records are checked again against the family save, in this order:
+ * - one that can't be parsed, or fails the record's own shape, is unreadable;
  * - one whose round is already in `person.rounds`, whose dare fails or names another level, whose learner is gone,
  *   whose level id is unknown, or whose key, `learner` or seal doesn't match, is dropped;
- * - one that can't be read at all (it failed twice, or the 2 s Reef phase ran out) is left untouched, nothing is kept
- *   aside, and only that learner is marked unsure for the session.
+ * - one that then fails the injected 3D state check is unreadable.
+ * An unreadable record is ignored for play, its key is left exactly as it was, and its raw text is copied once to
+ * `reef-3d-preserved-<learner id>-<hash>`. One that can't be read at all (it failed twice, or the 2 s Reef phase ran
+ * out) is left untouched, nothing is kept aside, and that learner is marked unsure for the session.
  *
  * Every write and removal changes the in-memory copy first, then runs on one serial record queue for the whole app.
  * That queue is not the family save's queue and is never waited on by it: trouble here can only ever cost an
- * unfinished reef. Each operation is bounded at 2 s; one that misses its bound or fails marks only its learner unsure,
- * and the next operation still waits for it, so the order the operations were issued in is the order they land in.
+ * unfinished reef. Each operation is bounded at 2 s. A learner is marked unsure only by a failed read (spec Z5) or by
+ * one of their record operations missing that bound (Z7). One that fails outright leaves the record on the device as
+ * it was and marks nothing. Either way the next operation waits for it, so operations land in the order they were issued.
  */
 import { arcadeDare } from '../arcade/dares';
 import { arcadeLearner } from '../arcade/progress';
@@ -30,6 +31,8 @@ import type { Save } from './validation';
 export type ReefSeal = 'none' | { stars: Partial<Record<LevelId, Stars>>; best: number };
 /** `state` is the 3D round, checked by the injected state check; this file never reads inside it. */
 export type ReefRecord = { version: 1; learner: string; round: string; level: LevelId | 'endless'; dare?: number; helped: boolean; seal: ReefSeal; state: unknown };
+/** A record as stored: its own fields are well formed, but its level id is not yet checked against the levels. */
+export type StoredReefRecord = Omit<ReefRecord, 'level'> & { level: string };
 /** The 3D state check, given by the Store's owner. It must not throw; one that does counts as a refusal. */
 export type ReefStateCheck = (state: unknown, record: ReefRecord) => boolean;
 /** Until the 3D reef is wired (RB1.03), no state is valid, so no record is ever offered. */
@@ -56,13 +59,13 @@ function sameSeal(a: ReefSeal, b: ReefSeal) {
 const validSeal = (v: unknown) => v === 'none' || plain(v) && exactKeys(v, ['stars', 'best']) && uint(v.best, 99999999) && plain(v.stars) && Object.entries(v.stars).every(([id, n]) => validLevelId(id) && (n === 1 || n === 2 || n === 3));
 const KEYS = ['version', 'learner', 'round', 'level', 'helped', 'seal', 'state'];
 /** The record's own fields. Its level id, dare, learner and seal are checked against the save by `reefRecordFits`. */
-export function reefRecordShape(v: unknown): v is ReefRecord {
+export function reefRecordShape(v: unknown): v is StoredReefRecord {
   if (!plain(v) || !exactKeys(v, Object.hasOwn(v, 'dare') ? [...KEYS, 'dare'] : KEYS)) return false;
   return v.version === 1 && typeof v.learner === 'string' && /^[a-z0-9-]{1,40}$/.test(v.learner) && typeof v.round === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(v.round)
     && typeof v.level === 'string' && (!Object.hasOwn(v, 'dare') || uint(v.dare)) && typeof v.helped === 'boolean' && validSeal(v.seal);
 }
 /** Whether a well-formed record under `key` may still be offered with this save. One that may not is dropped. */
-export function reefRecordFits(save: Save, key: string, record: ReefRecord): boolean {
+export function reefRecordFits(save: Save, key: string, record: StoredReefRecord): record is ReefRecord {
   const owner = reefRecordOwner(key);
   if (owner === null || record.learner !== owner || !reefLearners(save).includes(owner)) return false;
   if (record.level !== 'endless' && !validLevelId(record.level)) return false;
@@ -75,14 +78,20 @@ export function reefRecordFits(save: Save, key: string, record: ReefRecord): boo
 }
 const passes = (check: ReefStateCheck, record: ReefRecord) => { try { return check(record.state, record) === true; } catch { return false; } };
 export type ReefRead = { kind: 'none' } | { kind: 'keep'; record: ReefRecord } | { kind: 'drop' } | { kind: 'unreadable'; raw: string };
-/** What one stored text is. Unreadable is decided first, so an unreadable record is never dropped. */
-export function readReefRecord(save: Save, key: string, raw: string | null, check: ReefStateCheck): ReefRead {
-  if (raw === null) return { kind: 'none' };
+/**
+ * What one stored text is. Its shape is checked first, then the save's checks (a failure drops it), and the 3D
+ * state check last, so the state check only ever sees a record with a known level id, learner, dare and seal.
+ * Anything but a string from the store counts as no record.
+ */
+export function readReefRecord(save: Save, key: string, raw: unknown, check: ReefStateCheck): ReefRead {
+  if (typeof raw !== 'string') return { kind: 'none' };
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { return { kind: 'unreadable', raw }; }
-  if (!reefRecordShape(parsed) || !passes(check, parsed)) return { kind: 'unreadable', raw };
-  return reefRecordFits(save, key, parsed) ? { kind: 'keep', record: parsed } : { kind: 'drop' };
+  if (!reefRecordShape(parsed)) return { kind: 'unreadable', raw };
+  if (!reefRecordFits(save, key, parsed)) return { kind: 'drop' };
+  return passes(check, parsed) ? { kind: 'keep', record: parsed } : { kind: 'unreadable', raw };
 }
+const learnerKey = (learner: string) => /^[a-z0-9-]{1,40}$/.test(learner);
 const settledOf = <T,>(work: () => Promise<T>) => { try { return work(); } catch (error) { return Promise.reject(error); } };
 /** A failed read is tried once more, as the Store does for the notices row. */
 const twice = async <T,>(work: () => Promise<T>) => { try { return await settledOf(work); } catch { return settledOf(work); } };
@@ -106,15 +115,23 @@ export class ReefRecords {
   private flag(learner: string) { if (!this.unsure.has(learner)) { this.unsure.add(learner); this.changed(this.view()); } }
   private issue(learner: string) { const n = (this.issued.get(learner) ?? 0) + 1; this.issued.set(learner, n); return n; }
   private without(learner: string) { if (!Object.hasOwn(this.memory, learner)) return this.memory; const { [learner]: _gone, ...rest } = this.memory; return rest; }
-  /** Runs `op` after every operation issued before it has really finished. Missing the 2 s bound or failing marks `learner` unsure. */
-  private enqueue(learner: string, op: () => Promise<void>) {
+  /**
+   * Runs `op` after every operation issued before it has really finished. With `gated`, missing the 2 s bound marks
+   * `learner` unsure (Z7). A failure marks nothing: what is on the device stays as it was.
+   */
+  private enqueue(learner: string, op: () => Promise<void>, gated = true) {
     tail = tail.then(async () => {
       if (!this.allowed()) return;
       const landed = settledOf(op).then(() => true, () => false);
       const bounded = await this.bound(landed);
-      if (!bounded.ok || !bounded.value) this.flag(learner);
+      if (!bounded.ok && gated) this.flag(learner);
       await landed;
     }).catch(() => {});
+  }
+  /** The whole Reef phase failed: each learner counts as a failed read (Z5), and keeps what memory already had. */
+  failedLoad(learners: readonly string[]) {
+    for (const id of learners) this.unsure.add(id);
+    this.changed(this.view());
   }
   /**
    * The launch's Reef phase: waits for the record queue to drain, then reads every learner's record, all inside one
@@ -126,16 +143,20 @@ export class ReefRecords {
     const reads = new Map<string, ReefRead>(), seen: { keys: string[] | null } = { keys: null };
     let open = true;
     const read = async (key: string, owner: string) => {
+      if (!open) return;
       try { const result = readReefRecord(save, key, await twice(() => this.storage.get(key)), check); if (open) reads.set(owner, result); } catch { /* Failed twice: unsure. */ }
     };
     const phase = (async () => {
       await drained();
+      // Past the bound, nothing more is read.
+      if (!open) return;
       await Promise.all([
         ...learners.map(id => read(reefRecordKey(id), id)),
         (async () => {
           let keys: string[];
           try { keys = await twice(() => this.storage.keys()); } catch { return; }
-          if (open) seen.keys = keys;
+          if (!open) return;
+          seen.keys = keys;
           // A record whose learner is gone: read it too, so an unreadable one is kept rather than dropped.
           await Promise.all(keys.map(key => [key, reefRecordOwner(key)] as const).filter(([, owner]) => owner !== null && !learners.includes(owner)).map(([key, owner]) => read(key, owner!)));
         })(),
@@ -159,36 +180,43 @@ export class ReefRecords {
     // A record already in memory is checked against this save as well.
     for (const [id, record] of Object.entries(memory)) if (!reefRecordFits(save, reefRecordKey(id), record)) delete memory[id];
     this.publish(memory);
-    for (const owner of drops) { this.issue(owner); this.enqueue(owner, () => this.storage.remove(reefRecordKey(owner))); }
+    // A gone learner has no Start to gate, and a kept copy is no record: neither marks anyone unsure.
+    for (const owner of drops) { this.issue(owner); this.enqueue(owner, () => this.storage.remove(reefRecordKey(owner)), learners.includes(owner)); }
     for (const [owner, raw] of keep) this.enqueue(owner, async () => {
       const key = reefPreservedKey(owner, raw);
       if (await this.storage.get(key) !== raw) await this.storage.set(key, raw);
-    });
+    }, false);
   }
   /** Writes one learner's record: refused, changing nothing, unless the save would offer it back to that learner. */
   write(save: Save, record: ReefRecord, check: ReefStateCheck): boolean {
-    if (!reefRecordShape(record) || !reefRecordFits(save, reefRecordKey(record.learner), record) || !passes(check, record)) return false;
+    // Checked exactly as the next load will read it: the stored text, parsed back.
     let raw: string;
     try { raw = JSON.stringify(record); } catch { return false; }
-    const learner = record.learner, key = reefRecordKey(learner);
+    const learner = typeof record?.learner === 'string' ? record.learner : '';
+    const read = readReefRecord(save, reefRecordKey(learner), raw, check);
+    if (read.kind !== 'keep') return false;
+    const key = reefRecordKey(learner);
     this.issue(learner);
-    this.publish({ ...this.memory, [learner]: JSON.parse(raw) as ReefRecord });
+    this.publish({ ...this.memory, [learner]: read.record });
     this.enqueue(learner, () => this.storage.set(key, raw));
     return true;
   }
   /** Removes one learner's record, in memory now and from the device in queue order. */
   remove(learner: string) {
-    if (!/^[a-z0-9-]{1,40}$/.test(learner)) return;
+    if (!learnerKey(learner)) return;
     this.issue(learner);
     this.publish(this.without(learner));
     this.enqueue(learner, () => this.storage.remove(reefRecordKey(learner)));
   }
   /** A restore, start-fresh or a removed learner: each learner's record and preserved copies go. Nothing waits on it. */
   removeAll(learners: readonly string[]) {
-    for (const learner of new Set(learners)) {
-      if (!/^[a-z0-9-]{1,40}$/.test(learner)) continue;
+    const ids = [...new Set(learners)].filter(learnerKey);
+    if (!ids.length) return;
+    const memory: Record<string, ReefRecord> = { ...this.memory };
+    for (const learner of ids) delete memory[learner];
+    this.publish(memory);
+    for (const learner of ids) {
       this.issue(learner);
-      this.publish(this.without(learner));
       this.enqueue(learner, async () => {
         await this.storage.remove(reefRecordKey(learner));
         for (const key of await this.storage.keys()) if (reefPreservedOwner(key) === learner) await this.storage.remove(key);
@@ -201,6 +229,7 @@ export class ReefRecords {
    * newer record write or removal for that learner was issued since.
    */
   finished(learner: string, round: string, familyWrite: Promise<boolean>) {
+    if (!learnerKey(learner)) return;
     const n = this.issue(learner);
     if (this.memory[learner]?.round === round) this.publish(this.without(learner));
     const current = () => this.issued.get(learner) === n;

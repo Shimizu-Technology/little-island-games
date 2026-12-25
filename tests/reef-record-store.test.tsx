@@ -14,7 +14,7 @@ const { family } = await import('./helpers/reef-family-disk');
 const { double } = await import('./helpers/reef-record-double');
 const { COVE, COVE_ROW, SAVE, STAR, WAVE, fixtureSave, me, mount, recordText, reefRecord, reefRecordKey, sleep, step, unmount, until } = await import('./helpers/reef-store');
 const { encodeSave } = await import('../src/state/profiles');
-const { reefPreservedKey } = await import('../src/state/reefRecords');
+const { ReefRecords, reefPreservedKey } = await import('../src/state/reefRecords');
 const { REEF_RECORD_MS } = await import('../src/state/Store');
 
 beforeEach(() => {
@@ -100,6 +100,26 @@ describe('the Reef read before ready', () => {
     expect([...double.data.keys()].sort()).toEqual([COVE, reefPreservedKey('learner-gone2', 'not json'), reefRecordKey('learner-gone2'), reefRecordKey(WAVE)].sort());
     expect(family.writes).toEqual([]);
   });
+  it('a Reef phase that throws counts as a failed read: the store still opens with exact progress and every learner unsure', async () => {
+    double.data.set(reefRecordKey(STAR), recordText(STAR));
+    const before = double.snapshot();
+    const spy = vi.spyOn(ReefRecords.prototype, 'load').mockRejectedValueOnce(new Error('the Reef phase broke'));
+    try {
+      const store = await open();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(encodeSave(store.get().save)).toBe(SAVE);
+      expect(family.writes).toEqual([]);
+      expect(store.get().error).toBeNull();
+      expect(store.get().reefRecords).toEqual({});
+      expect([...store.get().reefUnsure].sort()).toEqual(fixtureSave().learning!.people.map(p => p.id).sort());
+      await sleep(30);
+      expect(double.snapshot()).toEqual(before);
+      // Play goes on as usual.
+      expect(await step(() => store.get().arcade({ type: 'finish', game: 'canoe-cargo', level: 'w1-3', stars: 1, score: 5, round: 'cargo-after-throw', name: 'Family' }, me(store.get())))).toBe(true);
+      await until(() => !store.get().saving, 1_000);
+      expect(JSON.parse(family.raw!).arcade.people.family.rounds).toContain('cargo-after-throw');
+    } finally { spy.mockRestore(); }
+  });
 });
 
 describe('restore, start-fresh, removeLearner and backups', () => {
@@ -152,6 +172,51 @@ describe('restore, start-fresh, removeLearner and backups', () => {
     await until(() => double.data.size === 1, 3_000);
     expect([...double.data.keys()]).toEqual([COVE]);
     expect(double.data.get(COVE)).toBe(COVE_ROW);
+  });
+  it('a restore that fails writing the restored save keeps every record and kept copy', async () => {
+    double.data.set(reefRecordKey(STAR), recordText(STAR));
+    double.data.set(reefRecordKey('family'), recordText('family'));
+    double.data.set(reefPreservedKey(WAVE, 'x'), 'x');
+    const store = await open(), backup = await store.get().backup(), before = double.snapshot();
+    // The family save's write inside preserveImportedLearners fails: the restore stops before any record goes.
+    family.failNext = 1;
+    await step(async () => { await expect(store.get().restore(backup)).rejects.toThrow(); });
+    expect(Object.keys(store.get().reefRecords).sort()).toEqual(['family', STAR]);
+    await sleep(50);
+    expect(double.snapshot()).toEqual(before);
+    expect(double.calls.filter(c => c.method === 'set' || c.method === 'remove')).toEqual([]);
+  });
+  it('a record write held in flight lands before the removals a restore and a start-fresh queue behind it', async () => {
+    for (const clear of ['restore', 'startFresh'] as const) {
+      double.reset(); family.reset(SAVE); double.data.set(COVE, COVE_ROW);
+      const store = await open(), backup = await store.get().backup(), s = store.get();
+      double.next('set', 'hold');
+      await step(() => expect(s.reefRecordWrite(reefRecord(s.save, STAR, { round: `reef-held-${clear}` }), s.epoch)).toBe(true));
+      expect(double.waiting.map(w => [w.method, w.key])).toEqual([['set', reefRecordKey(STAR)]]);
+      // The clear finishes at once, with the write still held.
+      await step(() => clear === 'restore' ? store.get().restore(backup) : store.get().startFresh());
+      expect(store.get().reefRecords).toEqual({});
+      expect(double.calls.filter(c => c.method === 'remove')).toEqual([]);
+      double.waiting[0].release();
+      await until(() => double.calls.some(c => c.method === 'remove' && c.key === reefRecordKey(STAR)) && !double.data.has(reefRecordKey(STAR)), 1_000);
+      const order = double.calls.filter(c => c.key === reefRecordKey(STAR) && (c.method === 'set' || c.method === 'remove')).map(c => c.method);
+      expect(order[0]).toBe('set');
+      expect(order).toContain('remove');
+      expect([...double.data.keys()]).toEqual([COVE]);
+      await unmount();
+    }
+  });
+  it('the default state check keeps an existing record on the device and copies it aside, never deleting it', async () => {
+    const { rejectReefState } = await import('../src/state/reefRecords');
+    double.data.set(reefRecordKey(STAR), recordText(STAR));
+    const store = await mount(rejectReefState);
+    await until(() => store.get().ready);
+    expect(store.get().reefRecords).toEqual({});
+    expect(store.get().reefUnsure).toEqual([]);
+    await until(() => preserved().length === 1, 1_000);
+    expect(double.data.get(reefRecordKey(STAR))).toBe(recordText(STAR));
+    expect(double.data.get(reefPreservedKey(STAR, recordText(STAR)))).toBe(recordText(STAR));
+    expect(double.calls.filter(c => c.method === 'remove')).toEqual([]);
   });
   it('a backup that fails validation changes no record', async () => {
     double.data.set(reefRecordKey(STAR), recordText(STAR));
