@@ -8,7 +8,7 @@ describe('three ships without CSS colour names', () => {
   it('has an empty name table', () => {
     expect(Object.keys(Color.NAMES)).toEqual([]);
   });
-  it('Lagoon Run, Crab Crossing (world and play), Fruit Bat Flight, Rail Parade (garden and play), Palm Patrol (3D and play), Canoe Cargo (harbor and play), Beach Ball (3D and play) and kit3d never pass a colour name to three', () => {
+  it('Lagoon Run, Crab Crossing (world and play), Fruit Bat Flight, Rail Parade (garden and play), Palm Patrol (3D and play), Canoe Cargo (harbor and play), Beach Ball (3D and play), Reef Builder (3D and play) and kit3d never pass a colour name to three', () => {
     const dirs = [
       'src/arcade/games/lagoon-run/three',
       'src/arcade/games/crab-crossing/three',
@@ -20,6 +20,8 @@ describe('three ships without CSS colour names', () => {
       'src/arcade/games/canoe-cargo/three',
       'src/arcade/games/beach-ball/three',
       'src/arcade/games/beach-ball/play',
+      'src/arcade/games/reef-builder/three',
+      'src/arcade/games/reef-builder/play',
       'src/arcade/kit3d',
     ];
     // Palm Patrol's play folder arrives with its rules tickets, Canoe Cargo's with its first playable
