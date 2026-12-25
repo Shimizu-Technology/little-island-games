@@ -1,59 +1,36 @@
 /**
- * splash p1.05 (issue #473): with `fruit-splash` and `tall-order` known and switched off, every list a child sees is
- * exactly what it was at the program head this change starts from (program/4.0 at 6854d2d8): the arcade shelf,
- * Home's shelf, Continue, Everything, Favourites (and its empty state when only Fruit Splash is favourited), badges,
- * Library link targets and routes, the dare catalog and every sticker offer.
+ * splash p1.05 (issue #473): a game in `arcadeOffIds` (src/arcade/types.ts) is known to the build but lists, routes
+ * and counts nowhere a child sees: the arcade shelf, the arcade games list, Home's shelf, the registered destinations
+ * and their routes, Continue, badges, Everything (the whole screen, Continue and Favourites, with Favourites' empty
+ * state when only an off game is favourited), the arcade route, Library link targets, the dare catalog and every
+ * sticker offer. Every game that is on lists on each of them.
  *
- * Tall Order has since switched on (order p1.15, issue #511), so the file is half-retired: Fruit Splash's cases still
- * hold as written, the comparison drops Tall Order's own entries (ADDED below), and where Tall Order now shows is
- * pinned on its own.
- *
- * The snapshot is `tests/fixtures/foundation-off-switch-6854d2d8.json`. It was written by this same file run on that
- * head (LITTLE_ISLAND_WRITE_OFF_SWITCH=1), so this file reads nothing the head didn't have.
- *
- * Fruit Bat Flight was at step 1 of its own off switch at that head, so the snapshot holds its tagline and hero line
- * from then ("Little wings. A glowing forest adventure.", "Tavi the fruit bat"); Everything prints the tagline in every
- * game list. Since the 2D game was retired (p1.13, issue #197) nothing in the app can give those words, so this file
- * holds them, and only them, for Fruit Bat's registry entry (the mock of play/whole.ts below); every other game's entry
- * and every other export of that module stay real. The ride's real tagline and hero line are pinned in Fruit Bat's
- * own tests: tests/flight-saddles.test.tsx (the words) and tests/game-icon-shelf.test.tsx (the shelf and Home icon).
- *
- * Everything's "Try today" row is chosen by the day (`dailySuggestions` defaults to `dayNumber()`, a UTC day), so the
- * file pins Date, and only Date, to the day the snapshot was written (23 Dec 2026, UTC). Faking timers as well would
- * stall the renderer's effects.
+ * Nothing here is a snapshot of the games that are on. Each check reads `arcadeOffIds` and `playableArcadeIds`, so
+ * turning a game on (deleting its id from `arcadeOffIds`) needs no edit here. A save that names an off game is drawn
+ * next to the same save naming `sea-kite`, a game this build has never heard of (tests/helpers/kept-saves.ts): an
+ * off game must draw and count exactly as an unknown one does. With nothing switched off, the absence checks have
+ * nothing to look for, and the presence checks and the unknown-game twins still run.
  */
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { crossingTestBuild, keptPlaces, type RawSave } from './helpers/kept-saves';
-import { allLevelIds, arcadeIds } from '../src/arcade/types';
-import { arcadeGames, arcadeShelfGames } from '../src/arcade/registry';
-import { arcadeDareCatalog } from '../src/arcade/dares';
+import { describe, expect, it, vi } from 'vitest';
+import { crossingTestBuild, KEPT, keptPlaces, type RawSave } from './helpers/kept-saves';
+import { allLevelIds, arcadeIds, arcadeOffIds, playableArcadeIds } from '../src/arcade/types';
+import { allArcadeGames, arcadeGames, arcadeShelfGames, arcadeShelfOrder } from '../src/arcade/registry';
+import { arcadeDareBank, arcadeDareCatalog } from '../src/arcade/dares';
 import { emptyArcadeLearner, offeredSticker, stickerIds } from '../src/arcade/progress';
 import { badgesFor, shownMilestones } from '../src/badges/engine';
-import { dailySuggestions, homeContinue, shelfGames } from '../src/learn/home';
-import { dayNumber } from '../src/learn/skills';
+import { homeContinue, shelfGames } from '../src/learn/home';
 import { gameDestination, registeredDestinations } from '../src/learn/destinations';
+import { learnIds } from '../src/learn/types';
+import { boardIds } from '../src/board';
+import { gameIds } from '../src/games';
+import { activityIds } from '../src/state/activities';
 import { personFor } from '../src/personalization/model';
 import { parseSave, type Save } from '../src/state/validation';
 import Everything from '../src/hub/EverythingScreen';
 import ArcadeRoute from '../src/app/arcade';
 import { destinationErrors } from '../scripts/library/destinations.mjs';
-import { withFlightWholeGame } from '../src/arcade/games/fruit-bat-flight/play/whole';
-
-// Fruit Bat's tagline and hero line as they were at 6854d2d8, for its entry only; the rest of the module stays real.
-// remove when: this file is half-retired since Tall Order switched on; it is rebaselined, and this hold removed, when
-// Fruit Splash switches on and types.ts `arcadeOffIds` empties.
-vi.mock('../src/arcade/games/fruit-bat-flight/play/whole', async importOriginal => {
-  const real = await importOriginal<typeof import('../src/arcade/games/fruit-bat-flight/play/whole')>();
-  return {
-    ...real,
-    withFlightWholeGame: (g: Parameters<typeof real.withFlightWholeGame>[0]) =>
-      g.id === 'fruit-bat-flight' ? { ...real.withFlightWholeGame(g), tagline: 'Little wings. A glowing forest adventure.', hero: 'Tavi the fruit bat' } : g,
-  };
-});
 
 vi.mock('../src/atmosphere/AtmosphereHeader', () => ({ AtmosphereHeader: () => null }));
 const fixture = vi.hoisted(() => ({ params: {} as Record<string, string | undefined>, width: 390, store: { ready: true, recovery: null as string | null, save: {} as Save, toggleGameFavorite: () => {} } }));
@@ -74,50 +51,28 @@ vi.mock('../src/arcade/ArcadeScreen', () => ({ ArcadeGameScreen: 'arcade-game', 
 vi.mock('../src/arcade/RenderSpike', () => ({ RenderSpike: () => null }));
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const HEAD = '6854d2d8';
-const file = `tests/fixtures/foundation-off-switch-${HEAD}.json`;
-/** The new games still switched off. Tall Order was switched on after the snapshot: see ADDED. */
-const NEW = ['fruit-splash'];
-/**
- * Tall Order, switched on after 6854d2d8. The snapshot keeps its switched-off cases byte for byte; the comparison
- * drops only Tall Order's own entries from both sides (its id in a list, an entry whose id is Tall Order, the cases
- * named for it and its own lines on Everything), so the other nine stay byte for byte, in 6854d2d8's order. Where it
- * now shows is pinned on its own below.
- */
-const ADDED = 'tall-order';
-/** Tall Order's own lines on Everything: its buttons and its tagline. */
-const ownLine = (line: string) => line.includes('Tall Order') || line === 'Catch the fruit. Stack it tall!';
-/** A snapshot without Tall Order's own entries. */
-const withoutAdded = (v: unknown): unknown => Array.isArray(v)
-  ? v.filter(x => x !== ADDED && (x as { id?: unknown } | null)?.id !== ADDED && x !== `probe: dangling game destination ${ADDED}`).map(withoutAdded)
-  : v && typeof v === 'object'
-    ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== ADDED && !k.startsWith(`${ADDED} `)).map(([k, x]) => [k, withoutAdded(x)]))
-    : v;
-/** The UTC day the snapshot was written on: 2026-12-23, 06:42 UTC (16:42 +10:00, commit af161857). */
-const SNAPSHOT_DAY = '2026-12-23T12:00:00.000Z';
+const off: readonly string[] = arcadeOffIds;
+const on: readonly string[] = playableArcadeIds;
+const sorted = (ids: Iterable<string>) => [...ids].sort();
+/** An off game's own entry: its name and tagline are what a screen would draw for it. */
+const offGame = (id: string) => allArcadeGames.find(g => g.id === id)!;
+const onGame = (id: string) => arcadeGames.find(g => g.id === id)!;
+/** Every game this build shows, by kind: learning, the arcade games that are on, board games, classics, activities. */
+const shown = sorted([...learnIds, ...on, ...boardIds, ...gameIds, ...activityIds]);
+/** Every id that names an off game, its name or its tagline. */
+const names = (id: string) => [id, offGame(id).name, offGame(id).tagline];
+/** The entries or lines of a list that name an off game, its name or its tagline, anywhere in them. */
+const naming = (id: string, list: readonly string[]) => list.filter(line => names(id).some(n => line.includes(n)));
 
-/** The kept-places save (tests/helpers/kept-saves.ts) with one of the new games in all six places. */
-const placesWith = (id: string): RawSave => JSON.parse(JSON.stringify(keptPlaces()).replaceAll('sea-kite', id));
-/** Saves that name a new game: in every place, as the only favourite, and as the only recent mark. */
-function saves(): Record<string, string> {
-  const out: Record<string, string> = { 'test build': crossingTestBuild() };
-  // A playable recent mark, so Continue and its "Back to" line show.
-  const playable = JSON.parse(crossingTestBuild());
-  playable.recent = null; playable.recentBoard = null; playable.recentLearn = null; playable.recentActivity = null;
-  playable.arcade.recent = 'reef-builder'; playable.profiles.people.nova.recentArcade = 'reef-builder';
-  out['a playable recent mark'] = JSON.stringify(playable);
-  for (const id of NEW) {
-    out[`${id} in all six places`] = JSON.stringify(placesWith(id));
-    const only = JSON.parse(crossingTestBuild());
-    only.profiles.people.nova.favoriteGames = [id];
-    out[`${id} the only favourite`] = JSON.stringify(only);
-    const recent = JSON.parse(crossingTestBuild());
-    recent.recent = null; recent.recentBoard = null; recent.recentLearn = null; recent.recentActivity = null;
-    recent.arcade.recent = id; recent.profiles.people.nova.recentArcade = id;
-    out[`${id} the only recent mark`] = JSON.stringify(recent);
-  }
-  return out;
-}
+const blankRecents = (s: RawSave) => { s.recent = null; s.recentBoard = null; s.recentLearn = null; s.recentActivity = null; return s; };
+const withRecent = (id: string) => { const s = blankRecents(JSON.parse(crossingTestBuild())); s.arcade.recent = id; s.profiles.people.nova.recentArcade = id; return JSON.stringify(s); };
+const withFavourite = (id: string) => { const s = JSON.parse(crossingTestBuild()); s.profiles.people.nova.favoriteGames = [id]; return JSON.stringify(s); };
+/** Each place a save may name a game, for `id`: all six places, the only favourite, the only recent mark. */
+const cases = (id: string): Record<string, string> => ({
+  'in all six places': JSON.stringify(keptPlaces(id)),
+  'the only favourite': withFavourite(id),
+  'the only recent mark': withRecent(id),
+});
 
 /** Everything a screen draws as text, in order: each heading (`# `), each button's label and each line of copy. */
 function drawn(node: ReactTestInstance): string[] {
@@ -131,132 +86,139 @@ function part(lines: string[], heading: string) {
   const next = lines.findIndex((line, i) => i > at && line.startsWith('# ') && !line.startsWith('# Play '));
   return lines.slice(at + 1, next < 0 ? undefined : next);
 }
-async function everything(save: Save, section?: string) {
-  fixture.store.save = save; fixture.params = section ? { section } : {};
+async function everything(save: Save, width: number, section?: string) {
+  fixture.store.save = save; fixture.params = section ? { section } : {}; fixture.width = width;
   let screen!: ReactTestRenderer;
   await act(() => { screen = create(<Everything/>); });
   const text = drawn(screen.root);
   await act(() => screen.unmount());
-  // The parts the off switch touches in full, and the whole screen, every game row included, by its hash.
-  const lines = text.filter(line => !ownLine(line));
-  return { continue: part(lines, 'Continue'), favorites: part(lines, 'Favorites'), whole: createHash('sha256').update(lines.join('\n')).digest('hex'), text };
+  return text;
 }
 async function route(game: string | undefined) {
   fixture.params = game === undefined ? {} : { game };
   let screen!: ReactTestRenderer;
   await act(() => { screen = create(<ArcadeRoute/>); });
   const kind = (n: ReactTestInstance) => String(n.type);
-  const shown = screen.root.findAll(n => kind(n) === 'arcade-game' || kind(n) === 'arcade-lobby').map(n => (kind(n) === 'arcade-game' ? `game ${(n.props.game as { id: string }).id}` : 'arcade shelf'));
+  const opened = screen.root.findAll(n => kind(n) === 'arcade-game' || kind(n) === 'arcade-lobby').map(n => (kind(n) === 'arcade-game' ? `game ${(n.props.game as { id: string }).id}` : 'arcade shelf'));
   await act(() => screen.unmount());
-  return shown;
+  return opened;
 }
+const screens = [[390, undefined], [1280, undefined], [390, 'favorites'], [1280, 'favorites']] as const;
+const badges = (save: Save) => {
+  const owner = save.learning?.active ?? 'family';
+  return badgesFor(shownMilestones(personFor(save).milestones, save.arcade?.people[owner]?.games));
+};
 
-/** Every list, route and screen the off switch must leave as it was. */
-async function snapshot() {
-  const today = [...arcadeIds].filter(id => !NEW.includes(id));
-  const catalog = arcadeDareCatalog();
-  const learner = emptyArcadeLearner(), collected = { ...learner, stickers: [...stickerIds.slice(0, 5)] };
-  const parsed = Object.fromEntries(Object.entries(saves()).map(([name, raw]) => [name, parseSave(raw)]));
-  const screens: Record<string, Record<string, Omit<Awaited<ReturnType<typeof everything>>, 'text'>>> = {};
-  for (const [name, save] of Object.entries(parsed)) {
-    screens[name] = {};
-    for (const width of [390, 1280]) for (const section of [undefined, 'favorites']) {
-      fixture.width = width;
-      const { text: _text, ...shown } = await everything(save, section);
-      screens[name][`${width}${section ? ' favorites' : ''}`] = shown;
+describe('the off switch', () => {
+  it('splits the known arcade games into the ones that are on and the ones that are off', () => {
+    expect(sorted([...on, ...off])).toEqual(sorted(arcadeIds));
+    expect(on.filter(id => off.includes(id))).toEqual([]);
+    for (const id of off) expect(offGame(id), id).toBeDefined();
+  });
+
+  it('lists every game that is on, and no off game, on the arcade shelf and in the arcade games list', () => {
+    expect(arcadeShelfGames().map(g => g.id)).toEqual(arcadeShelfOrder.filter(id => on.includes(id)));
+    expect(sorted(arcadeGames.map(g => g.id))).toEqual(sorted(on));
+    for (const id of off) {
+      expect(naming(id, arcadeShelfGames().flatMap(g => [g.id, g.name, g.tagline])), id).toEqual([]);
+      expect(naming(id, arcadeGames.flatMap(g => [g.id, g.name, g.tagline])), id).toEqual([]);
     }
-  }
-  const routes: Record<string, string[]> = {};
-  fixture.store.save = parsed['test build'];
-  for (const game of [undefined, ...today, ...NEW]) routes[game ?? 'none'] = await route(game);
-  // Every id a Library link may name: every shelf game, every arcade id and the new ones.
-  const targets = [...new Set([...shelfGames.map(g => g.id as string), ...arcadeIds, ...NEW])].sort();
-  const library = destinationErrors([{ id: 'probe', type: 'article', links: targets.map(target => ({ kind: 'game', target })) }]);
-  return {
-    arcadeShelf: arcadeShelfGames().map(g => ({ id: g.id, name: g.name, tagline: g.tagline, worlds: g.worlds.length })),
-    arcadeGames: arcadeGames.map(g => g.id),
-    homeShelf: shelfGames,
-    registeredDestinations,
-    destinations: Object.fromEntries(shelfGames.map(g => [g.id, gameDestination(g.id)])),
-    continue: Object.fromEntries(Object.entries(parsed).map(([name, save]) => [name, homeContinue(save)])),
-    badges: Object.fromEntries(Object.entries(parsed).map(([name, save]) => {
-      const owner = save.learning?.active ?? 'family';
-      return [name, badgesFor(shownMilestones(personFor(save).milestones, save.arcade?.people[owner]?.games))];
-    })),
-    everything: screens,
-    routes,
-    library,
-    dareCatalog: { banks: [...catalog.banks.entries()], dares: [...catalog.dares.entries()] },
-    stickers: today.filter(game => game !== ADDED).map(game => allLevelIds.map(level => `${offeredSticker(learner, game, level)} ${offeredSticker(collected, game, level)}`).join(',')),
-  };
-}
-
-describe('the hold on Fruit Bat\'s 6854d2d8 words', () => {
-  it('changes Fruit Bat\'s tagline and hero line only, and leaves any other game\'s entry as it is', () => {
-    const other = arcadeGames.find(g => g.id === 'reef-builder')!;
-    expect(withFlightWholeGame(other)).toBe(other);
-    const flight = arcadeGames.find(g => g.id === 'fruit-bat-flight')!;
-    expect([flight.tagline, flight.hero]).toEqual(['Little wings. A glowing forest adventure.', 'Tavi the fruit bat']);
+    for (const id of on) expect(onGame(id).worlds.length, id).toBeGreaterThan(0);
   });
-});
 
-describe('with Fruit Splash switched off, every list but Tall Order\'s own entries is what it was at the program head', () => {
-  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(SNAPSHOT_DAY)); });
-  afterAll(() => { vi.useRealTimers(); });
+  it('lists every game this build shows, and no off game, on Home\'s shelf and in the registered destinations', () => {
+    expect(sorted(shelfGames.map(g => g.id))).toEqual(shown);
+    expect(sorted(registeredDestinations.map(d => d.id))).toEqual(shown);
+    expect(sorted(shelfGames.filter(g => g.island === 'arcade').map(g => g.id))).toEqual(sorted(on));
+    expect(sorted(registeredDestinations.filter(d => d.door === 'arcade').map(d => d.id))).toEqual(sorted(on));
+    for (const id of on) expect(shelfGames.find(g => g.id === id), id).toMatchObject({ name: onGame(id).name, description: onGame(id).tagline });
+    for (const id of off) {
+      expect(naming(id, shelfGames.flatMap(g => [g.id, g.name, g.description])), id).toEqual([]);
+      expect(registeredDestinations.flatMap(d => [d.id, d.route.params.game]), id).not.toContain(id);
+    }
+  });
 
-  it('reads the day the snapshot was written, whatever day it runs', () => {
-    // Without the pin this fails on every day but 23 Dec 2026 (UTC): the snapshot would then compare today's
-    // "Try today" row, not the off switch.
-    expect(dayNumber()).toBe(dayNumber(Date.parse(SNAPSHOT_DAY)));
-    expect(new Date().toISOString().slice(0, 10)).toBe('2026-12-23');
-    // And the pin is needed: the row really changes from one day to the next.
+  it('routes every shelf game to its registered destination', () => {
+    for (const g of shelfGames) expect(gameDestination(g.id), g.id).toEqual(registeredDestinations.find(d => d.id === g.id)!.route);
+    for (const id of on) expect(gameDestination(id as never), id).toEqual({ pathname: '/arcade', params: { game: id } });
+  });
+
+  it('opens every game that is on from the arcade route, and the arcade shelf for an off game or none', async () => {
+    fixture.store.save = parseSave(crossingTestBuild());
+    expect(await route(undefined)).toEqual(['arcade shelf']);
+    for (const id of on) expect(await route(id), id).toEqual([`game ${id}`]);
+    for (const id of off) expect(await route(id), id).toEqual(['arcade shelf']);
+  });
+
+  it('lets a Library link name every game that is on, and no off game', () => {
+    const targets = sorted(new Set([...shelfGames.map(g => g.id as string), ...arcadeIds]));
+    const errors = destinationErrors([{ id: 'probe', type: 'article', links: targets.map(target => ({ kind: 'game', target })) }]);
+    expect(sorted(errors)).toEqual(sorted(off.map(id => `probe: dangling game destination ${id}`)));
+  });
+
+  it('offers dares only from games that are on', () => {
+    const catalog = arcadeDareCatalog();
+    const banks = [...catalog.banks.values()];
+    expect(banks.length).toBeGreaterThan(0);
+    for (const bank of banks) {
+      expect(on, String(bank.slot)).toContain(bank.engine);
+      expect(bank.slot).toBe(arcadeDareBank[bank.engine as keyof typeof arcadeDareBank]);
+      expect([...catalog.dares.values()].some(dare => dare.bank === bank.slot), String(bank.slot)).toBe(true);
+    }
+    for (const dare of catalog.dares.values()) expect(catalog.banks.has(dare.bank)).toBe(true);
+    for (const id of off) expect([...catalog.banks.keys()], id).not.toContain(arcadeDareBank[id as keyof typeof arcadeDareBank]);
+  });
+
+  it('offers each game that is on the sticker of its place among every known game, whichever games are off', () => {
+    // An off game keeps its place: turning one on or off moves no other game's offers. Each offer starts at the game's
+    // own place among every known game (seven stickers apart) and the level's, and skips stickers already collected.
+    const learner = emptyArcadeLearner(), collected = { ...learner, stickers: [...stickerIds.slice(0, 5)] };
+    for (const game of on) allLevelIds.forEach((level, i) => {
+      const start = (arcadeIds.indexOf(game as never) * 7 + i) % stickerIds.length;
+      const ring = Array.from({ length: stickerIds.length }, (_, k) => stickerIds[(start + k) % stickerIds.length]);
+      expect(offeredSticker(learner, game as never, level), `${game} ${level}`).toBe(ring[0]);
+      expect(offeredSticker(collected, game as never, level), `${game} ${level}`).toBe(ring.find(id => !collected.stickers.includes(id)));
+    });
+  });
+
+  it('shows a save\'s recent game that is on in Continue', async () => {
     const save = parseSave(crossingTestBuild());
-    const day = dayNumber();
-    expect([1, 2, 3].some(step => dailySuggestions(save, day + step).join() !== dailySuggestions(save, day).join())).toBe(true);
+    for (const id of on) expect(homeContinue(parseSave(withRecent(id))), id).toBe(id);
+    expect(homeContinue(save)).toBeNull();
+    const lines = await everything(parseSave(withRecent('reef-builder')), 390);
+    expect(part(lines, 'Continue')).toEqual(expect.arrayContaining(['Back to', '[Play Reef Builder]']));
   });
 
-  it(`matches the snapshot taken at ${HEAD}`, async () => {
-    const now = JSON.parse(JSON.stringify(await snapshot()));
-    if (process.env.LITTLE_ISLAND_WRITE_OFF_SWITCH === '1') writeFileSync(file, `${JSON.stringify(now, null, 1)}\n`);
-    const then = withoutAdded(JSON.parse(readFileSync(file, 'utf8'))) as Record<string, unknown>, shown = withoutAdded(now) as Record<string, unknown>;
-    for (const key of Object.keys(then)) expect(shown[key], key).toEqual(then[key]);
-    expect(Object.keys(shown)).toEqual(Object.keys(then));
-  }, 120_000);
-
-  it('puts Tall Order where it now shows: last on the arcade shelf, and after Shell Song on Home and Everything', async () => {
-    const then = JSON.parse(readFileSync(file, 'utf8'));
-    const nine = then.arcadeShelf.map((g: { id: string }) => g.id);
-    expect(arcadeShelfGames().map(g => g.id)).toEqual([...nine, ADDED]);
-    const home = shelfGames.map(g => g.id as string);
-    expect(home.slice(home.indexOf(ADDED) - 1, home.indexOf(ADDED) + 2)).toEqual(['shell-song', ADDED, 'tic-tac-toe']);
-    expect(home.filter(id => id !== ADDED)).toEqual(then.homeShelf.map((g: { id: string }) => g.id));
+  it('draws every game that is on, and no off game, on Everything', async () => {
     const save = parseSave(crossingTestBuild());
     for (const width of [390, 1280]) {
-      fixture.width = width;
-      const { text } = await everything(save);
-      const at = text.indexOf('[Play Tall Order]');
-      expect(text.slice(at - 3, at + 4), `${width}`).toEqual(['[Play Shell Song]', '# Shell Song', 'Listen to the lagoon. Play its song back.', '[Play Tall Order]', '# Tall Order', 'Catch the fruit. Stack it tall!', '[Play Tic-tac-toe]']);
-      expect(text.filter(ownLine), `${width}`).toEqual(['[Play Tall Order]', '# Tall Order', 'Catch the fruit. Stack it tall!']);
+      const text = await everything(save, width);
+      for (const id of on) expect(text, `${width} ${id}`).toContain(`[Play ${onGame(id).name}]`);
+      for (const id of off) expect(naming(id, text), `${width} ${id}`).toEqual([]);
     }
   });
 
-  it('the snapshot really shows the cases it is for', () => {
-    const then = JSON.parse(readFileSync(file, 'utf8'));
-    for (const id of NEW) {
-      // Favourites with only the new game shows its usual empty state, and Continue shows nothing for its recent mark.
-      const favorites: string[] = then.everything[`${id} the only favourite`]['390 favorites'].favorites;
-      expect(favorites).toContain('Tap a star beside a game to keep it here.');
-      expect(favorites.filter(line => line.startsWith('[Play '))).toEqual([]);
-      expect(then.continue[`${id} the only recent mark`]).toBeNull();
-      expect(then.everything[`${id} the only recent mark`]['390'].continue).toEqual(['Saved games will be here when you’re ready.']);
-      // A link to it opens the arcade shelf, and the Library may not name it.
-      expect(then.routes[id]).toEqual(['arcade shelf']);
-      expect(then.library).toContain(`probe: dangling game destination ${id}`);
-    }
-    expect(then.continue['a playable recent mark']).toBe('reef-builder');
-    expect(then.everything['a playable recent mark']['390'].continue).toEqual(expect.arrayContaining(['Back to', '[Play Reef Builder]']));
-    expect(then.arcadeShelf).toHaveLength(9);
-    expect(then.stickers).toHaveLength(9);
-    expect(then.stickers[0].split(',')).toHaveLength(56);
+  for (const id of off) describe(`${id}, switched off, is drawn and counted as a game this build doesn't know`, () => {
+    const named = cases(id), unknown = cases(KEPT);
+    it.each(Object.keys(named))('in a save with it %s', async name => {
+      const save = parseSave(named[name]), twin = parseSave(unknown[name]);
+      expect(homeContinue(save)).toEqual(homeContinue(twin));
+      expect(badges(save)).toEqual(badges(twin));
+      for (const [width, section] of screens) {
+        const text = await everything(save, width, section), other = await everything(twin, width, section);
+        const where = `${width}${section ? ' favorites' : ''}`;
+        expect(text, where).toEqual(other);
+        expect(naming(id, text), where).toEqual([]);
+      }
+    }, 120_000);
+
+    it('shows Favourites\' empty state when it is the only favourite, and nothing in Continue for its recent mark', async () => {
+      const favourite = await everything(parseSave(named['the only favourite']), 390, 'favorites');
+      expect(part(favourite, 'Favorites')).toContain('Tap a star beside a game to keep it here.');
+      expect(part(favourite, 'Favorites')?.filter(line => line.startsWith('[Play '))).toEqual([]);
+      const recent = parseSave(named['the only recent mark']);
+      expect(homeContinue(recent)).toBeNull();
+      expect(part(await everything(recent, 390), 'Continue')).toEqual(['Saved games will be here when you’re ready.']);
+    });
   });
 });
