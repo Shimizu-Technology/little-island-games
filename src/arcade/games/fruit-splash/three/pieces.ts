@@ -153,7 +153,7 @@ const stalkGeometry = (colour: string, thick = 1) =>
   facets(new CylinderGeometry(0.05 * thick, 0.07 * thick, 0.14, 6).translate(0, 0.99 - 0.07, 0), () => colour);
 
 /** The fruit's stalks, leaves and calyx. */
-export const FRUIT_PARTS = { stalk: '#6B4A2B', leaf: '#3F8A3A', rib: '#7DBE5C', calyx: '#5E7F3A', limeLeaf: '#2F6B2A', limeRib: '#5E9E45' } as const;
+export const FRUIT_PARTS = { stalk: '#6B4A2B', leaf: '#3F8A3A', rib: '#7DBE5C', calyx: '#5E7F3A', limeLeaf: '#2F6B2A', limeRib: '#1E4A1F' } as const;
 
 /**
  * A whole fruit of one look, radius 1, facing the camera (+z). Each look has something at its stalk end that shows at

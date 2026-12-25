@@ -3,15 +3,9 @@ import { View, type TextStyle, type ViewStyle } from 'react-native';
 import { sendReaderTo } from '../../../../components/readerFocus';
 import { Text } from '../../../../components/Text';
 import { Button, PressableScale } from '../../../../components/ui';
+import { HUD_LOOK, HUD_SHAPE } from './hudLook';
 import type { Rect, SplashView } from './view';
 import { FINISH, PAUSE_LABEL, scoreWords } from './words';
-
-/**
- * The score pill's and the Pause button's look: a deep teal fill at `fillOpacity`, a cream edge `edgeWidth` pt wide
- * drawn inside the box (so no place moves), and cream text.
- */
-export const HUD_LOOK = { fill: '#11323E', fillOpacity: 0.92, edge: '#FFF8E8', edgeWidth: 2.5, text: '#FFF8E8' } as const;
-const FILL = `rgba(17,50,62,${HUD_LOOK.fillOpacity})`;
 
 const at = (r: Rect): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
 
@@ -23,9 +17,8 @@ const at = (r: Rect): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y,
  *
  * With no header to return to, a screen reader goes to this Pause when play comes back from a sheet.
  *
- * The score pill and the Pause button (splash p1.20) have a deep teal fill and a cream edge, `HUD_LOOK`, so each shape
- * shows on every sky and weather: the fill stands out on the light day and sunset lagoon, the edge on the dark night
- * one. tests/splash-trial-polish.test.ts measures both against every colour the lagoon can draw behind them.
+ * The score pill and the Pause button have a deep teal fill and a cream edge (hudLook.ts), so each shape shows on every
+ * sky and weather.
  */
 export const SplashHud = memo(function SplashHud({ view, score, freePlay, active, over, onPause, onFinish }: {
   view: SplashView; score: number; freePlay: boolean; active: boolean; over: boolean; onPause?: () => void; onFinish: () => void;
@@ -54,8 +47,8 @@ export const SplashHud = memo(function SplashHud({ view, score, freePlay, active
 
 const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
-  score: { borderRadius: 18, backgroundColor: FILL, borderWidth: HUD_LOOK.edgeWidth, borderColor: HUD_LOOK.edge, alignItems: 'center', justifyContent: 'center' },
+  score: { borderRadius: 18, ...HUD_SHAPE, alignItems: 'center', justifyContent: 'center' },
   scoreText: { color: HUD_LOOK.text, fontSize: 24, fontWeight: '900' },
-  pause: { borderRadius: 24, backgroundColor: FILL, borderWidth: HUD_LOOK.edgeWidth, borderColor: HUD_LOOK.edge, alignItems: 'center', justifyContent: 'center' },
+  pause: { borderRadius: 24, ...HUD_SHAPE, alignItems: 'center', justifyContent: 'center' },
   pauseText: { color: HUD_LOOK.text, fontSize: 20, fontWeight: '900' },
 };

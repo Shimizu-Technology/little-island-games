@@ -65,7 +65,7 @@ export const LAGOON_SKIES: Readonly<Record<SkyId, LagoonSky>> = {
   sunset: {
     sky: [[4, '#FCD9B6'], [12, '#F6B796'], [40, '#D99AB4'], [Infinity, '#A889C0']],
     water: [[0, '#5FB3C2'], [4, '#5AA2BA'], [16, '#5E8FB2'], [Infinity, '#6285AD']],
-    isle: ['#6C9A66', '#5E8C5E'], reef: '#FBE6DA', flip: '#FFF4EC', ink: '#2E211B', basket: '#FFFFFF', basketGlow: '#686060',
+    isle: ['#6C9A66', '#5E8C5E'], reef: '#FBE6DA', flip: '#FFFAF5', ink: '#2E211B', basket: '#FFFFFF', basketGlow: '#686060',
     hemi: { sky: '#FFD8C4', ground: '#A9785C', intensity: 1.05 }, ambient: 0.12, sun: { color: '#FFB27A', intensity: 2.3 },
   },
   night: {
