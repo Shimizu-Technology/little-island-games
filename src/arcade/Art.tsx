@@ -12,6 +12,7 @@ import { FlightCompanionArt } from "./games/fruit-bat-flight/play/pictures";
 import { CargoCompanionArt } from "./games/canoe-cargo/play/pictures";
 import { BeachCompanionArt } from "./games/beach-ball/play/pictures";
 import { OrderCompanionArt } from "./games/tall-order/play/pictures";
+import { SplashCompanionArt } from "./games/fruit-splash/play/pictures";
 
 export const shellColors = ["#F08E97", "#6DBEE7", "#F4C365", "#B19CE4", "#6BCEB0", "#E995C1"];
 const shellLitColors = ["#FFB0B8", "#99D9F5", "#FFDA87", "#CCB9F7", "#93E7C8", "#F6B5DB"];
@@ -31,6 +32,7 @@ const medallionSurfaces: Record<PlayableArcadeId, string> & Partial<Record<Arcad
   "lagoon-run": "#DDF2EC",
   "canoe-cargo": "#F9EBD2",
   "tall-order": "#FCE9C4",
+  "fruit-splash": "#D8EFEA",
 };
 
 const outfitRing: Record<OutfitId, string> = {
@@ -223,7 +225,7 @@ type CompanionArtProps = { size: number; outfit: OutfitId; happy: boolean; alone
  * Crab Crossing's are Kiko's, below. A module listed here is drawing code only: no 3D scene, game
  * engine, save store or sound (tests/arcade-art-imports.test.ts guards this).
  */
-const companionArt: Partial<Record<ArcadeId, React.ComponentType<CompanionArtProps>>> = { "rail-parade": RailCompanionArt, "palm-patrol": PalmCompanionArt, "fruit-bat-flight": FlightCompanionArt, "canoe-cargo": CargoCompanionArt, "beach-ball": BeachCompanionArt, "tall-order": OrderCompanionArt };
+const companionArt: Partial<Record<ArcadeId, React.ComponentType<CompanionArtProps>>> = { "rail-parade": RailCompanionArt, "palm-patrol": PalmCompanionArt, "fruit-bat-flight": FlightCompanionArt, "canoe-cargo": CargoCompanionArt, "beach-ball": BeachCompanionArt, "tall-order": OrderCompanionArt, "fruit-splash": SplashCompanionArt };
 
 /**
  * Hand-painted Warm Island Storybook medallion for all nine Arcade games.

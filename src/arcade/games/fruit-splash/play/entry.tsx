@@ -15,6 +15,9 @@
  *
  * splash p1.15: the 3D lagoon draws Home's sky and weather itself, so the entry turns the shared 2D weather layer off
  * (`ownWeather`), never by the game's name, and gives the board Home's atmosphere and the arcade's cue player.
+ *
+ * splash p1.16: the child's Islander carries the basket chosen in the Baskets closet, so every picture of the game is the
+ * Islander with the basket (`heroWithIslander`), and the round is handed the chosen basket (the saved outfit id).
  */
 import React, { Suspense } from 'react';
 import { lockSideways } from '../../../hold';
@@ -52,6 +55,9 @@ export function splashPlay(): ArcadePlay {
     helperDetail: SPLASH_HELPER,
     // Phase 1 has no learning world.
     learningSkill: () => null,
+    // The map, the start card and the Pause sheet picture the Islander with the chosen basket; the result, the basket
+    // and Flip by themselves beside the Islander already on the card (play/pictures.tsx).
+    heroWithIslander: () => true,
     edgeToEdge: () => true,
     headerMode: (_level, view) => splashLayout(view.width, view.height) === 'side' ? 'hidden' : 'controls',
     lockSideways,
@@ -63,6 +69,6 @@ export function splashPlay(): ArcadePlay {
     // A level's round plays one of the seeds it serves; Free Play takes any.
     Board: p => <LazySplashBoard level={p.level === 'endless' ? p.level : splashLevel(p.level.id)} seed={p.level === 'endless' ? p.seed : servedSeed(splashLevel(p.level.id), p.seed)} helper={p.helper} active={p.active}
       onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} overlayTop={p.overlayTop} overlayInsets={insetsOf(p.overlayInsets)} width={p.width} height={p.height}
-      atmosphere={p.atmosphere} onTone={p.onTone}/>,
+      atmosphere={p.atmosphere} onTone={p.onTone} outfit={p.outfit}/>,
   };
 }
