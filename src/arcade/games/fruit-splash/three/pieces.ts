@@ -8,7 +8,7 @@
  * a half's nearest point at DEPTH.halves is behind any whole object's rear).
  */
 import {
-  BufferGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, PlaneGeometry, Quaternion, RingGeometry, SphereGeometry, TorusGeometry, Vector3,
+  BufferGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, PlaneGeometry, Quaternion, RingGeometry, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3,
 } from 'three';
 import { merge } from '../../../kit3d/paint';
 import { BASKET_DESIGNS, type BasketDesign } from './basketLook';
@@ -95,13 +95,13 @@ export function fruitGeometry(look: number): BufferGeometry {
 }
 
 /**
- * The puffer fish's own colours (splash p2.01): a deep blue back with darker spots, a cream face and belly, pale blue
+ * The puffer fish's own colours (splash p2.01): a deep blue back, a cream face and belly, pale blue
  * spikes that stand out against the back, teal fins, rosy cheeks and a dark face. As the camera sees it, it stays at
  * least 15 CIEDE2000 from every fruit, basket and weather under every sky (tests/splash-trial-colours.test.ts), and it
  * reads as a fish of its own (tests/splash-puffer-look.test.ts).
  */
 export const PUFFER_COLOURS = {
-  back: '#1F5BBA', spot: '#17499C', belly: '#F2EFE4', spike: '#6CB2F2', spikeLow: '#4F92D6', fin: '#35C2B4', cheek: '#F08A96', face: '#1E2A36', mouth: '#B44A5A',
+  back: '#1F5BBA', belly: '#F2EFE4', spike: '#6CB2F2', spikeLow: '#4F92D6', fin: '#35C2B4', cheek: '#F08A96', face: '#1E2A36', mouth: '#B44A5A',
 } as const;
 /** The puffer fish's round body inside its spikes and fins, at radius 1: they reach out to 0.99 around it. */
 export const PUFFER_CORE = 0.74;
@@ -117,12 +117,11 @@ const pale = (x: number, y: number, z: number) => y < -0.62 || (z > 0.4 && Math.
 /**
  * The puffer fish's body without its face, radius 1, facing +z with its tail to −x: a round body of `core` radius, soft
  * spikes all round it (their tips at 0.99), a forked tail fin, a fin on top and a fin each side, every point within
- * radius 1. The body's colours: the back deep blue with darker spots, the face and belly cream.
+ * radius 1. The body's colours: the back deep blue, the face and belly cream.
  */
 function pufferBody(core: number): BufferGeometry[] {
   const c = PUFFER_COLOURS;
-  const spotted = (x: number, y: number, z: number) => (pale(x, y, z) ? c.belly : (Math.round(x * 6) + Math.round(y * 6) + Math.round(z * 6)) % 3 === 0 ? c.spot : c.back);
-  const parts: BufferGeometry[] = [facets(new SphereGeometry(core, 20, 14), spotted)];
+  const parts: BufferGeometry[] = [facets(new SphereGeometry(core, 32, 22), (x, y, z) => (pale(x, y, z) ? c.belly : c.back))];
   const up = new Vector3(0, 1, 0), dir = new Vector3(), turn = new Quaternion();
   const length = 0.99 - (core - 0.04);
   for (let k = 0; k < SPIKE_COUNT; k++) {
@@ -134,15 +133,18 @@ function pufferBody(core: number): BufferGeometry[] {
     parts.push(facets(new ConeGeometry(0.13, length, 6).translate(0, core - 0.04 + length / 2, 0).applyQuaternion(turn.setFromUnitVectors(up, dir)), () => colour));
   }
   const fin = () => c.fin;
-  // The forked tail: two lobes fanning out from the back of the body, flat across, set back by the fish's turn so that,
-  // turned, it lies flat across the screen at its full length.
-  for (const side of [1, -1]) {
-    parts.push(facets(new ConeGeometry(0.13, 0.36, 6).rotateZ(-Math.PI / 2).translate(-0.18, 0, 0).scale(1, 1, 0.3).rotateZ(side * 0.45).translate(-0.62, 0, 0).rotateY(-PUFFER_YAW), fin));
-  }
-  // The fin on top, leaning back, and a small fin each side below the face.
-  parts.push(facets(new ConeGeometry(0.16, 0.3, 6).scale(1, 1, 0.3).translate(0, 0.15, 0).rotateZ(0.35).translate(-0.12, 0.67, 0), fin));
+  // The forked tail and the fin on top: flat fins, set back by the fish's turn so that, turned, they lie flat across the
+  // screen at their full size. The tail fans out from the back of the body, its two lobes reaching 0.98.
+  parts.push(facets(flatFin([[0, 0.1], [-0.3, 0.3], [-0.27, 0.08], [-0.25, 0], [-0.27, -0.08], [-0.3, -0.3], [0, -0.1]]).translate(-0.64, 0, 0).rotateY(-PUFFER_YAW), fin));
+  parts.push(facets(flatFin([[-0.2, 0], [0.12, 0], [-0.02, 0.1], [-0.3, 0.27]]).translate(0, 0.68, 0).rotateY(-PUFFER_YAW), fin));
+  // A small fin each side, below the face.
   for (const side of [1, -1]) parts.push(facets(new SphereGeometry(1, 8, 5).scale(0.2, 0.1, 0.05).rotateZ(-side * 0.35).translate(side * 0.72, -0.16, 0.2), fin));
   return parts;
+}
+/** A flat fin through the given outline (x, y), 0.08 thick, centred on z = 0. */
+function flatFin(outline: readonly (readonly [number, number])[]): BufferGeometry {
+  const shape = new Shape(outline.map(([x, y]) => new Vector2(x, y)));
+  return new ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: false }).translate(0, 0, -0.04);
 }
 /** Turns a puffer fish built facing +z toward the viewer's right, so its face and tail both show, and merges it. */
 const turned = (parts: BufferGeometry[]) => merge(parts).rotateY(PUFFER_YAW);
