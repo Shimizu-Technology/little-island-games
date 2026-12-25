@@ -41,7 +41,7 @@ import { KEPT_PIECES, pieceOffsets, settleBounce } from '../order/tower';
 import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import {
   cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, INK, PICNIC_AT, picnicGeometry, ribbonGeometry, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
-  SHADOW_Z, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry,
+  ribbonSpan, SHADOW_Z, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry,
 } from './pieces';
 import { bounceHop, towerWobble } from './feel';
 import { SKY_LOOKS, WEATHER_LOOKS, WEATHER_PIECES, weatherPieces, type SkyId, type SkyLook, type WeatherId } from './sky';
@@ -481,12 +481,14 @@ export class StandWorld {
       p.lit.count = p.ink.count = counts[kind];
       p.lit.instanceMatrix.needsUpdate = p.ink.instanceMatrix.needsUpdate = true;
     }
-    // Each order's leaf ribbon, tied round the kept fruit at its height.
+    // Each order's leaf ribbon, tied round the kept fruit at its height: the fruit whose middle is there (the one above the
+    // order's last fruit), or that last fruit at the tower's top. It is drawn just wider than that fruit (ribbonSpan).
     let n = 0;
     for (const h of s.ribbons) {
       const k = h - 1 - straight;
       if (k < 0 || k >= kept || n >= KEPT_PIECES || !seen(h * STEP_HEIGHT)) continue;
-      this.m.compose(this.v.set(trayX + bent[k], h * STEP_HEIGHT, 0), this.q.identity(), this.s.set(1, 1, 1));
+      const round = h < s.height && k + 1 < kept ? h : h - 1, kind = s.tower[round - base];
+      this.m.compose(this.v.set(trayX + bent[round - straight], h * STEP_HEIGHT, 0), this.q.identity(), this.s.set(kind ? ribbonSpan(kind) : 1, 1, 1));
       this.ribbons.lit.setMatrixAt(n, this.m);
       this.ribbons.ink.setMatrixAt(n, this.m);
       n++;

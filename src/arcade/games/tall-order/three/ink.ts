@@ -8,7 +8,9 @@
  * `inkShell` pushes every copy of a point the same way instead: along the average of the normals of all the faces that
  * meet there, each counted by its corner's angle, so a face split into two triangles counts once. The shell stays as
  * closed as the piece it outlines. Each point moves far enough that every face round it moves out by the full thickness
- * (a cube's corner moves √3 times as far as a flat face), up to MITRE_MOST times, so sharp tips don't spike.
+ * (a cube's corner moves √3 times as far as a flat face), up to MITRE_MOST times, so sharp tips don't spike. Hidden
+ * caps where two merged parts sit flush, facing exactly opposite ways at one place, are left out (order p1.17 review),
+ * so a seam inside a piece never flares its outline.
  *
  * Pure: it reads positions only and returns a new geometry.
  */
@@ -44,15 +46,14 @@ export function triangles(g: BufferGeometry): Uint32Array {
 /** A copy of `g` pushed out by `d` along each place's angle-weighted average normal: one closed outline shell. */
 export function inkShell(g: BufferGeometry, d: number): BufferGeometry {
   const p = g.getAttribute('position'), { group, groups } = weldGroups(g), tri = triangles(g);
-  const sum = new Float32Array(groups * 3);
+  // Each place's faces, by normal: an angle-weighted normal per distinct face direction meeting there.
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), e1 = new Vector3(), e2 = new Vector3(), n = new Vector3();
-  const faceNormals = new Float32Array(tri.length);
+  const around: { x: number; y: number; z: number; w: number }[][] = Array.from({ length: groups }, () => []);
   for (let t = 0; t < tri.length; t += 3) {
     a.fromBufferAttribute(p, tri[t]); b.fromBufferAttribute(p, tri[t + 1]); c.fromBufferAttribute(p, tri[t + 2]);
     n.subVectors(c, b).cross(e1.subVectors(a, b));
     if (n.lengthSq() < 1e-30) continue;
     n.normalize();
-    faceNormals[t] = n.x; faceNormals[t + 1] = n.y; faceNormals[t + 2] = n.z;
     // Each corner adds the face's normal times the angle the face makes at that corner.
     const corners = [[a, b, c], [b, c, a], [c, a, b]] as const;
     for (let k = 0; k < 3; k++) {
@@ -60,23 +61,22 @@ export function inkShell(g: BufferGeometry, d: number): BufferGeometry {
       e1.subVectors(u, at); e2.subVectors(v, at);
       const angle = e1.angleTo(e2);
       if (!Number.isFinite(angle)) continue;
-      const gi = group[tri[t + k]] * 3;
-      sum[gi] += n.x * angle; sum[gi + 1] += n.y * angle; sum[gi + 2] += n.z * angle;
+      const list = around[group[tri[t + k]]], same = list.find(f => f.x * n.x + f.y * n.y + f.z * n.z > 1 - 1e-6);
+      if (same) same.w += angle; else list.push({ x: n.x, y: n.y, z: n.z, w: angle });
     }
   }
-  // How far each place moves: far enough that the face round it leaning most away from its normal still moves out by d.
-  const least = new Float32Array(groups).fill(1);
+  // Two faces meeting at a place but facing exactly opposite ways are the hidden caps where two merged parts sit flush
+  // (the tray's rim on its body, the cloth's squares side by side): inside the piece, never on its outline. They are left
+  // out, so they neither tilt the push nor call for a sharp corner's mitre.
+  const sum = new Float32Array(groups * 3), least = new Float32Array(groups).fill(1);
   for (let gi = 0; gi < groups; gi++) {
+    const list = around[gi], kept = list.filter(f => !list.some(o => o !== f && f.x * o.x + f.y * o.y + f.z * o.z < -1 + 1e-6));
+    const use = kept.length ? kept : list;
+    for (const f of use) { sum[gi * 3] += f.x * f.w; sum[gi * 3 + 1] += f.y * f.w; sum[gi * 3 + 2] += f.z * f.w; }
     const l = Math.hypot(sum[gi * 3], sum[gi * 3 + 1], sum[gi * 3 + 2]);
     if (l > 0) { sum[gi * 3] /= l; sum[gi * 3 + 1] /= l; sum[gi * 3 + 2] /= l; }
-  }
-  for (let t = 0; t < tri.length; t += 3) {
-    if (faceNormals[t] === 0 && faceNormals[t + 1] === 0 && faceNormals[t + 2] === 0) continue;
-    for (let k = 0; k < 3; k++) {
-      const gi = group[tri[t + k]];
-      const dot = sum[gi * 3] * faceNormals[t] + sum[gi * 3 + 1] * faceNormals[t + 1] + sum[gi * 3 + 2] * faceNormals[t + 2];
-      least[gi] = Math.min(least[gi], dot);
-    }
+    // How far it moves: far enough that the kept face leaning most away from its push still moves out by d.
+    for (const f of use) least[gi] = Math.min(least[gi], sum[gi * 3] * f.x + sum[gi * 3 + 1] * f.y + sum[gi * 3 + 2] * f.z);
   }
   const out = new Float32Array(p.count * 3), normals = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {

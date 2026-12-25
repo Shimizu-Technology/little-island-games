@@ -84,7 +84,7 @@ function mangoOutline(x: number, y: number): number {
   return -k * Math.log(f.reduce((sum, d) => sum + Math.exp(-d / k), 0));
 }
 function kidney(color: string): BufferGeometry {
-  const g = ball(1, [0, 0, 0], color, 16);
+  const g = ball(1, [0, 0, 0], color, 12);
   const p = g.getAttribute('position');
   const reach = (t: number) => {
     let lo = 0, hi = 40;
@@ -100,11 +100,11 @@ function kidney(color: string): BufferGeometry {
 
 /** A ball whose every vertex is pushed in or out by a fixed pattern: breadfruit's knobbly skin, lumpy all round its outline. */
 function knobbly(color: string): BufferGeometry {
-  const g = ball(1, [0, 0, 0], color, 9);
+  const g = ball(1, [0, 0, 0], color, 10);
   const p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const k = 1 + 0.07 * Math.sin(x * 9.1 + y * 5.3) * Math.cos(z * 7.7 - y * 3.1) + 0.16 * Math.cos(5 * Math.atan2(y, x));
+    const k = 1 + 0.07 * Math.sin(x * 9.1 + y * 5.3) * Math.cos(z * 7.7 - y * 3.1) + 0.105 * Math.cos(5 * Math.atan2(y, x));
     p.setXYZ(i, x * k, y * k, z * k);
   }
   return g;
@@ -112,25 +112,58 @@ function knobbly(color: string): BufferGeometry {
 
 
 /**
+ * A closed tube along a run of points in the xy plane at depth `z` (order p1.17 review): `sides` round, `r` thick, with
+ * a low rounded point at each end. One piece with no seams, so its outline is one unbroken shell, and light: a ring of
+ * `sides` points at each point of the run.
+ */
+function tube(run: readonly (readonly [number, number])[], r: number, z: number, colour: string, sides = 6): BufferGeometry {
+  const pos: number[] = [], idx: number[] = [], n = run.length;
+  const along = (i: number) => {
+    const [x0, y0] = run[Math.max(0, i - 1)], [x1, y1] = run[Math.min(n - 1, i + 1)], l = Math.hypot(x1 - x0, y1 - y0);
+    return [(x1 - x0) / l, (y1 - y0) / l] as const;
+  };
+  for (let i = 0; i < n; i++) {
+    const [tx, ty] = along(i), [x, y] = run[i];
+    for (let k = 0; k < sides; k++) {
+      const a = (k * 2 * Math.PI) / sides, side = Math.cos(a) * r, depth = Math.sin(a) * r;
+      pos.push(x - ty * side, y + tx * side, z + depth);
+    }
+  }
+  for (let i = 0; i + 1 < n; i++) for (let k = 0; k < sides; k++) {
+    const a = i * sides + k, b = i * sides + ((k + 1) % sides), c = a + sides, d = b + sides;
+    idx.push(a, b, c, b, d, c);
+  }
+  // Each end closes on a point a little past the run's end, so the tube's ends are softly rounded, not cut flat.
+  for (const [end, ring, flip] of [[0, 0, true], [n - 1, (n - 1) * sides, false]] as const) {
+    const [tx, ty] = along(end), out = flip ? -0.7 * r : 0.7 * r, tip = pos.length / 3;
+    pos.push(run[end][0] + tx * out, run[end][1] + ty * out, z);
+    for (let k = 0; k < sides; k++) {
+      const a = ring + k, b = ring + ((k + 1) % sides);
+      if (flip) idx.push(tip, b, a); else idx.push(tip, a, b);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return paint(g, colour);
+}
+
+/**
  * The banana bunch (order p1.17), traced from the order card's picture (play/cardLook.ts) in its 40-unit box, y turned
- * up: three fingers, each a run of capsules along an arc round the card's (38, 5), from their tops at the upper left
+ * up: three fingers, each one curved tube along an arc round the card's (38, 5), from their tops at the upper left
  * down and round to their tips at the lower right, the nearer fingers in front. The stem runs up and to the left from
  * inside the outer finger's top, so it is part of the bunch; the bunch's crown joins the three fingers' tops.
  */
 export function bananaParts(c: string): BufferGeometry[] {
-  const at = (u: number, v: number, z: number) => [u - 20, 20 - v, z] as [number, number, number];
-  const rod = (u0: number, v0: number, u1: number, v1: number, r: number, z: number, colour: string) => {
-    const [x0, y0] = at(u0, v0, z), [x1, y1] = at(u1, v1, z), dx = x1 - x0, dy = y1 - y0;
-    return capsule(r, Math.hypot(dx, dy), [(x0 + x1) / 2, (y0 + y1) / 2, z], colour, [0, 0, Math.atan2(-dx, dy)], 8);
-  };
-  const finger = (R: number, a0: number, a1: number, thick: number, z: number, steps = 4) => Array.from({ length: steps }, (_, i) => {
-    const a = (k: number) => ((a0 + ((a1 - a0) * k) / steps) * Math.PI) / 180;
-    return rod(38 + R * Math.cos(a(i)), 5 + R * Math.sin(a(i)), 38 + R * Math.cos(a(i + 1)), 5 + R * Math.sin(a(i + 1)), thick / 2, z, c);
-  });
+  const at = (u: number, v: number) => [u - 20, 20 - v] as const;
+  const finger = (R: number, a0: number, a1: number, thick: number, z: number, steps = 4) => tube(Array.from({ length: steps + 1 }, (_, i) => {
+    const a = ((a0 + ((a1 - a0) * i) / steps) * Math.PI) / 180;
+    return at(38 + R * Math.cos(a), 5 + R * Math.sin(a));
+  }), thick / 2, z, c);
   return [
-    rod(6.5, 4.3, 12, 10, 2.2, -3, STEM),
-    rod(10.5, 11, 23.5, 7.6, 2.6, -1, c),
-    ...finger(29, 165, 100, 8, -3), ...finger(21.5, 172, 108, 7.5, 0), ...finger(14, 170, 118, 7, 3, 3),
+    tube([at(6.5, 4.3), at(12, 10)], 2.2, -3, STEM, 5),
+    tube([at(10.5, 11), at(23.5, 7.6)], 2.6, -1, c),
+    finger(29, 165, 100, 8, -3), finger(21.5, 172, 108, 7.5, 0), finger(14, 170, 118, 7, 3, 3),
   ];
 }
 
@@ -140,6 +173,8 @@ export function bananaParts(c: string): BufferGeometry[] {
  * it is wide. Catches go by the fruit's middle, so its width changes nothing in the rules.
  */
 export const LIME_WIDE = 0.07;
+/** How wide a kind's fruit is drawn, in H: FRUIT_SIZE, but the upright lime LIME_WIDE. */
+export const fruitWidth = (kind: FruitKind) => (kind === 'lime' ? LIME_WIDE : FRUIT_SIZE);
 /** One fruit of a kind, FRUIT_SIZE across (the lime LIME_WIDE) and tall, FRUIT_DEPTH deep, centred on its middle. */
 export function fruitGeometry(kind: FruitKind): BufferGeometry {
   const c = FRUIT_COLOURS[kind];
@@ -147,7 +182,7 @@ export function fruitGeometry(kind: FruitKind): BufferGeometry {
   switch (kind) {
     // A leaning kidney, as the card's (order p1.17): one smooth body curved in along its right side, with a rounded foot
     // down to the left, and its stem and leaf at the top. No point anywhere.
-    case 'mango': parts = [kidney(c), cyl(1.1, 1.3, 4, [5.2, 14.2, 0], STEM, 6, [0, 0, -0.38]), capsule(2.4, 6.5, [9.5, 14.2, 0], LEAF, [0, 0, (28 * Math.PI) / 180 - Math.PI / 2], 6)]; break;
+    case 'mango': parts = [kidney(c), cyl(1.1, 1.3, 4, [5.2, 14.2, 0], STEM, 5, [0, 0, -0.38]), capsule(2.4, 6.5, [9.5, 14.2, 0], LEAF, [0, 0, (28 * Math.PI) / 180 - Math.PI / 2], 5)]; break;
     // Three curved fingers held at a short stem: a bunch, traced from the order card's picture (bananaParts).
     case 'banana': parts = bananaParts(c); break;
     // A pear shape: a wide bottom and a small, narrow top.
@@ -157,9 +192,9 @@ export function fruitGeometry(kind: FruitKind): BufferGeometry {
     // A knobbly round with a short stalk.
     case 'breadfruit': parts = [knobbly(c), cyl(0.08, 0.1, 0.28, [0, 1.08, 0], STEM, 6)]; break;
     // A smooth oval standing on its end, with a small rounded nub at its top and its foot (order p1.17): LIME_WIDE across.
-    case 'lime': parts = [ball(1, [0, 0, 0], c, 12, [1, 1.3, 0.9]), ball(0.16, [0, 1.3, 0], c, 8), ball(0.13, [0, -1.3, 0], c, 8)]; break;
+    case 'lime': parts = [ball(1, [0, 0, 0], c, 10, [1, 1.3, 0.9]), ball(0.16, [0, 1.3, 0], c, 6), ball(0.13, [0, -1.3, 0], c, 6)]; break;
   }
-  return fit(merge(parts), kind === 'lime' ? LIME_WIDE : FRUIT_SIZE, FRUIT_SIZE, FRUIT_DEPTH);
+  return fit(merge(parts), fruitWidth(kind), FRUIT_SIZE, FRUIT_DEPTH);
 }
 
 /** The tray's depth front to back, and how deep it is below its line. Its front and back stay close to the fruit plane. */
@@ -186,18 +221,24 @@ export const RIBBON_CLEAR = 0.004, RIBBON_HIGH = 0.012;
 /**
  * The leaf ribbon tied round the tower at an order's end, centred on its height (order p1.17): a leaf-green band
  * wrapped round the fruit, hugging the tower just outside a fruit's width and depth, tied at the front with a knot and
- * two short leaf tails hanging inside the tower's width. Nothing of it reaches past the tower's sides.
+ * two short leaf tails hanging inside the tower's width. Nothing of it reaches past the tower's sides. It is built for a
+ * FRUIT_SIZE-wide fruit; round a narrower one it is drawn narrower by `ribbonSpan` (order p1.17 review), so it hugs the
+ * upright lime as closely as it hugs the others.
  */
 export function ribbonGeometry(): BufferGeometry {
   const rx = FRUIT_SIZE / 2 + RIBBON_CLEAR, rz = FRUIT_DEPTH / 2 + RIBBON_CLEAR;
-  const band = paint(new CylinderGeometry(1, 1, RIBBON_HIGH, 24, 1).scale(rx, 1, rz), '#3C8D3A');
+  // The knot sits on the band's front and the tails a little in front of it, so no ink line shows between them.
+  const band = paint(new CylinderGeometry(1, 1, RIBBON_HIGH, 16, 1).scale(rx, 1, rz), '#3C8D3A');
   return merge([
     band,
-    ball(0.007, [0, 0, rz + 0.002], '#4FA645', 8, [1.3, 1, 0.6]),
-    ball(0.011, [0, 0, 0], '#5DB34F', 8, [0.5, 1.2, 0.3]).rotateZ(0.55).translate(-0.009, -0.011, rz + 0.001),
-    ball(0.011, [0, 0, 0], '#5DB34F', 8, [0.5, 1.2, 0.3]).rotateZ(-0.55).translate(0.009, -0.011, rz + 0.001),
+    ball(0.007, [0, 0, rz + 0.002], '#4FA645', 6, [1.3, 1, 0.6]),
+    ball(0.011, [0, 0, 0], '#5DB34F', 6, [0.5, 1.2, 0.45]).rotateZ(0.55).translate(-0.009, -0.011, rz + 0.003),
+    ball(0.011, [0, 0, 0], '#5DB34F', 6, [0.5, 1.2, 0.45]).rotateZ(-0.55).translate(0.009, -0.011, rz + 0.003),
   ]);
 }
+
+/** How much narrower than built a ribbon tied round a fruit of `kind` is drawn: its band just outside that fruit's width. */
+export const ribbonSpan = (kind: FruitKind) => (fruitWidth(kind) / 2 + RIBBON_CLEAR) / (FRUIT_SIZE / 2 + RIBBON_CLEAR);
 
 /** The merged column below the top kept fruit: a plain column this wide. */
 export const COLUMN_WIDTH = 0.1;

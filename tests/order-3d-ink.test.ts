@@ -5,26 +5,31 @@
  *   its piece: every copy of a corner moves to the same place (no face comes loose), every edge of the outline is shared
  *   by its faces (no gap), and the outline has exactly as many connected parts as the piece it outlines (no detached
  *   sliver). Each point moves out at least the ink's thickness.
+ * - **Even outlines** (order p1.17 review): where two parts of the tray, the stand or the picnic sit flush, the hidden
+ *   caps between them never flare the outline: every face's outline is at most 1.2 times the ink's thickness.
+ * - **No ink over a fruit's own face:** seen from the front, no part of a fruit has its outline in front of its own
+ *   lit face anywhere (no undercut, as the knobbly breadfruit had).
  * - **The starfruit is a star.** Its rim alternates tips and deep points by index, five tips 72° apart, the first up.
  * - **Each fruit is one shape, and its card's.** Drawn on a grid in grey (shape only), every fruit is one connected
  *   silhouette (the banana's stem joins its bunch), and its silhouette is closer to its own order card picture than to
  *   any other kind's, after both are scaled to the same box.
  * - **The lime stands upright** (lead's call): full height, about 1.5 times as tall as wide, as its card picture is.
- * - **The ribbon is tied round the tower,** never reaching past its sides.
- * - **The shadow is soft and underneath:** a feathered oval behind the fruit and the Islander, testing depth.
+ * - **The ribbon is tied round the tower,** never reaching past its sides, and round the narrower upright lime just
+ *   outside its width.
+ * - **The shadow is soft and underneath:** a feathered oval behind the fruit and the Islander, in every look, testing depth.
  * - **Fruit enter cleanly:** the fruit's window materials fade in below the window plane, in the real three shaders.
  */
-import { describe, expect, it, vi } from 'vitest';
-import { Box3, ShaderChunk, ShaderLib, Vector3, type BufferGeometry, type Material, type Mesh } from 'three';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { Box3, Matrix4, MeshBasicMaterial, ShaderChunk, ShaderLib, Vector3, type BufferGeometry, type Material, type Mesh } from 'three';
 import { defaultLook } from '../src/islander/look';
 import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { FRUIT_SIZE } from '../src/arcade/games/tall-order/order/tuning';
-import { FRUIT_DEPTH, INK, RIBBON_CLEAR, ribbonGeometry, SHADOW_Z, STAR_INNER, starPrism } from '../src/arcade/games/tall-order/three/pieces';
+import { FRUIT_DEPTH, INK, LIME_WIDE, RIBBON_CLEAR, ribbonGeometry, SHADOW_Z, STAR_INNER, starPrism } from '../src/arcade/games/tall-order/three/pieces';
 import { inkShell, triangles, weldGroups } from '../src/arcade/games/tall-order/three/ink';
 import { StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
-import { FADE_BAND, FADE_LINES } from '../src/arcade/games/tall-order/three/window';
+import { FADE_BAND, FADE_LINES, softenWindow } from '../src/arcade/games/tall-order/three/window';
 import { CARD_PICTURES, CARD_UNITS, pictureParts } from '../src/arcade/games/tall-order/play/cardLook';
-import { framingOf, ORDER_VIEWS, roundAt, towerOf } from './helpers/order-3d';
+import { everyLook, framingOf, ORDER_VIEWS, roundAt, towerOf } from './helpers/order-3d';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -63,12 +68,75 @@ function parts(g: BufferGeometry): number {
   return roots.size;
 }
 
+/** Each connected part of a geometry: its triangles' point indices, parts joined as in `parts`. */
+function partTriangles(g: BufferGeometry): Uint32Array[] {
+  const { group, groups } = weldGroups(g), tri = triangles(g), up = Int32Array.from({ length: groups }, (_, i) => i);
+  const find = (x: number): number => { while (up[x] !== x) { up[x] = up[up[x]]; x = up[x]; } return x; };
+  for (let t = 0; t < tri.length; t += 3) for (let k = 1; k < 3; k++) up[find(group[tri[t]])] = find(group[tri[t + k]]);
+  const by = new Map<number, number[]>();
+  for (let t = 0; t < tri.length; t += 3) {
+    const r = find(group[tri[t]]);
+    if (!by.has(r)) by.set(r, []);
+    by.get(r)!.push(tri[t], tri[t + 1], tri[t + 2]);
+  }
+  return [...by.values()].map(v => Uint32Array.from(v));
+}
+/**
+ * Seen from the front (the camera looks along -z), how many of N × N pixels over `box` show the outline in front of the
+ * piece's own lit face: the nearest lit front face against the nearest outline back face (the outline draws its back
+ * faces only), for the triangles `only` of both, which share their point indices.
+ */
+const PIXELS = 160;
+function inkOverLit(lit: BufferGeometry, ink: BufferGeometry, only: Uint32Array, box: Box3): number {
+  const nearest = (g: BufferGeometry, facing: 1 | -1) => {
+    const out = new Float32Array(PIXELS * PIXELS).fill(-Infinity), p = g.getAttribute('position');
+    const a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3(), e = new Vector3();
+    const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
+    for (let t = 0; t < only.length; t += 3) {
+      a.fromBufferAttribute(p, only[t]); b.fromBufferAttribute(p, only[t + 1]); c.fromBufferAttribute(p, only[t + 2]);
+      n.subVectors(b, a).cross(e.subVectors(c, a));
+      if (n.z * facing <= 0) continue;
+      const xs = [a, b, c].map(v => ((v.x - box.min.x) / w) * PIXELS), ys = [a, b, c].map(v => ((v.y - box.min.y) / h) * PIXELS);
+      const den = (ys[1] - ys[2]) * (xs[0] - xs[2]) + (xs[2] - xs[1]) * (ys[0] - ys[2]);
+      if (Math.abs(den) < 1e-12) continue;
+      for (let j = Math.max(0, Math.floor(Math.min(...ys))); j < Math.min(PIXELS, Math.ceil(Math.max(...ys))); j++) {
+        for (let i = Math.max(0, Math.floor(Math.min(...xs))); i < Math.min(PIXELS, Math.ceil(Math.max(...xs))); i++) {
+          const x = i + 0.5, y = j + 0.5;
+          const l0 = ((ys[1] - ys[2]) * (x - xs[2]) + (xs[2] - xs[1]) * (y - ys[2])) / den, l1 = ((ys[2] - ys[0]) * (x - xs[2]) + (xs[0] - xs[2]) * (y - ys[2])) / den;
+          if (l0 < 0 || l1 < 0 || l0 + l1 > 1) continue;
+          out[j * PIXELS + i] = Math.max(out[j * PIXELS + i], l0 * a.z + l1 * b.z + (1 - l0 - l1) * c.z);
+        }
+      }
+    }
+    return out;
+  };
+  const L = nearest(lit, 1), I = nearest(ink, -1);
+  let over = 0;
+  for (let q = 0; q < L.length; q++) if (L[q] > -Infinity && I[q] > L[q] + 1e-6) over++;
+  return over;
+}
+/** The thickest a piece's outline is over any of its faces, as a share of INK: each outline point's move along the face's normal. */
+function thickest(lit: BufferGeometry, ink: BufferGeometry): number {
+  const p = lit.getAttribute('position'), q = ink.getAttribute('position'), tri = triangles(lit);
+  const a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3(), e = new Vector3();
+  let most = 0;
+  for (let t = 0; t < tri.length; t += 3) {
+    a.fromBufferAttribute(p, tri[t]); b.fromBufferAttribute(p, tri[t + 1]); c.fromBufferAttribute(p, tri[t + 2]);
+    n.subVectors(b, a).cross(e.subVectors(c, a));
+    if (n.lengthSq() < 1e-24) continue;
+    n.normalize();
+    for (let k = 0; k < 3; k++) most = Math.max(most, e.fromBufferAttribute(q, tri[t + k]).sub(a.fromBufferAttribute(p, tri[t + k])).dot(n) / INK);
+  }
+  return most;
+}
+
 describe('the ink outlines are unbroken', () => {
   const world = new StandWorld(defaultLook);
   const pieces: [string, Mesh, Mesh][] = FRUIT_KINDS.map(kind => [kind, world.fruit[kind].lit as unknown as Mesh, world.fruit[kind].ink as unknown as Mesh]);
   const tray = world.tray.children as Mesh[];
   for (let i = 0; i + 1 < tray.length; i += 2) pieces.push([`tray ${i / 2 + 1}`, tray[i], tray[i + 1]]);
   pieces.push(['ribbon', world.ribbons.lit as unknown as Mesh, world.ribbons.ink as unknown as Mesh]);
+  afterAll(() => world.dispose());
 
   it.each(pieces)('%s: one closed outline round the piece, with no loose sliver', (_, lit, ink) => {
     const f = shellFaults(lit.geometry, ink.geometry);
@@ -89,6 +157,27 @@ describe('the ink outlines are unbroken', () => {
     expect(f.inkParts).toBeGreaterThan(f.parts);
     // The new shell of the same piece is whole.
     expect(shellFaults(lit, inkShell(lit, INK)).split).toBe(0);
+  });
+});
+
+describe('the outlines are even, and never over a fruit\'s own face', () => {
+  const world = new StandWorld(defaultLook);
+  afterAll(() => world.dispose());
+  const flush: [string, Mesh, Mesh][] = [];
+  const tray = world.tray.children as Mesh[];
+  for (let i = 0; i + 1 < tray.length; i += 2) flush.push([`tray ${i / 2 + 1}`, tray[i], tray[i + 1]]);
+  flush.push(['stand', world.stand.children[0] as Mesh, world.stand.children[1] as Mesh], ['picnic', world.picnic.children[0] as Mesh, world.picnic.children[1] as Mesh]);
+
+  it.each(flush)('%s: its parts sit flush, and its outline is never more than 1.2 times the ink thick over any face', (_, lit, ink) => {
+    expect(thickest(lit.geometry, ink.geometry)).toBeLessThanOrEqual(1.2);
+    // Planted fault: the hidden caps between flush parts counted in the push (the outline before) flare it to 1.77 (the
+    // tray's rim on its body, the stand's awning stripes) and 2.5 (the cloth's squares): every piece fails.
+  });
+
+  it.each(FRUIT_KINDS)('%s: seen from the front, no part of it has its outline in front of its own face', kind => {
+    const lit = world.fruit[kind].lit.geometry, ink = world.fruit[kind].ink.geometry, box = new Box3().setFromBufferAttribute(ink.getAttribute('position') as never);
+    for (const only of partTriangles(lit)) expect(inkOverLit(lit, ink, only, box), `${kind}: outline pixels over its own face`).toBe(0);
+    // Planted fault: the breadfruit's deep knobs (0.16 on 9 segments) undercut its outline and fail here.
   });
 });
 
@@ -171,6 +260,7 @@ function blobs(s: boolean[]): number {
 
 describe('each fruit is one shape, and its own card\'s', () => {
   const world = new StandWorld(defaultLook);
+  afterAll(() => world.dispose());
   const fruit = Object.fromEntries(FRUIT_KINDS.map(k => [k, silhouette3d(world.fruit[k].lit.geometry)])) as Record<FruitKind, boolean[]>;
   const cards = Object.fromEntries(FRUIT_KINDS.map(k => [k, silhouetteCard(k)])) as Record<FruitKind, boolean[]>;
 
@@ -188,7 +278,8 @@ describe('each fruit is one shape, and its own card\'s', () => {
 
 describe('the lime stands upright, as its card does', () => {
   it('is drawn the full fruit height and about 1.5 times as tall as it is wide, and so is its card picture', () => {
-    const box = new Box3().setFromBufferAttribute(new StandWorld(defaultLook).fruit.lime.lit.geometry.getAttribute('position') as never);
+    const world = new StandWorld(defaultLook), box = new Box3().setFromBufferAttribute(world.fruit.lime.lit.geometry.getAttribute('position') as never);
+    world.dispose();
     const tall = box.max.y - box.min.y, wide = box.max.x - box.min.x;
     expect(tall).toBeCloseTo(FRUIT_SIZE, 6);
     expect(tall / wide).toBeGreaterThan(1.4);
@@ -210,6 +301,26 @@ describe('the ribbon, the shadow and the window', () => {
     expect(box.max.z).toBeGreaterThan(FRUIT_DEPTH / 2);
   });
 
+  it('ties the ribbon round a lime just outside the lime\'s width, and round the other fruit just outside theirs', () => {
+    const world = new StandWorld(defaultLook), m = new Matrix4(), box = new Box3();
+    const ribbon = new Box3().setFromBufferAttribute(world.ribbons.lit.geometry.getAttribute('position') as never);
+    for (const kind of FRUIT_KINDS) {
+      // A tower of one kind with a ribbon every third fruit: every ribbon is tied round that kind.
+      world.update({ state: roundAt(0, Array.from({ length: 12 }, () => kind), false, { ribbons: [3, 6, 9, 12] }), framing: framingOf(ORDER_VIEWS[0]), reducedMotion: true, dt: 0 });
+      expect(world.ribbons.lit.count).toBeGreaterThan(0);
+      const wide = kind === 'lime' ? LIME_WIDE : FRUIT_SIZE;
+      for (let i = 0; i < world.ribbons.lit.count; i++) {
+        world.ribbons.lit.getMatrixAt(i, m);
+        box.copy(ribbon).applyMatrix4(m);
+        const centre = m.elements[12];
+        expect(box.max.x - centre, kind).toBeLessThanOrEqual(wide / 2 + RIBBON_CLEAR + 1e-9);
+        expect(box.max.x - centre, kind).toBeGreaterThanOrEqual(wide / 2 + RIBBON_CLEAR - 1e-6);
+      }
+    }
+    world.dispose();
+    // Planted fault: every ribbon drawn at its built width rings out past the lime: the lime fails the first check.
+  });
+
   it('draws the shadow as a feathered oval behind the fruit and the whole Islander, testing depth and writing none, before the fruit', () => {
     const world = new StandWorld(defaultLook), mat = world.shadow.material as Material & { vertexColors: boolean };
     expect(mat.depthTest).toBe(true);
@@ -226,12 +337,15 @@ describe('the ribbon, the shadow and the window', () => {
     expect(middle).toBe(1);
     // Behind the fruit, and behind every part of the Islander.
     expect(SHADOW_Z).toBeLessThan(-FRUIT_DEPTH / 2);
-    for (const v of ORDER_VIEWS) for (const tray of [-0.12, 0.12]) {
-      world.update({ state: roundAt(tray, towerOf(60), false), framing: framingOf(v), reducedMotion: false, dt: 0 });
-      world.scene.updateMatrixWorld(true);
-      expect(world.shadow.visible).toBe(true);
-      expect(world.shadow.position.z).toBe(SHADOW_Z);
-      expect(SHADOW_Z, v.label).toBeLessThan(new Box3().setFromObject(world.islanderRoot).min.z);
+    for (const look of everyLook()) {
+      world.setLook(look);
+      for (const v of ORDER_VIEWS) for (const tray of [-0.12, 0.12]) {
+        world.update({ state: roundAt(tray, towerOf(60), false), framing: framingOf(v), reducedMotion: false, dt: 0 });
+        world.scene.updateMatrixWorld(true);
+        expect(world.shadow.visible).toBe(true);
+        expect(world.shadow.position.z).toBe(SHADOW_Z);
+        expect(SHADOW_Z, `${v.label}, ${JSON.stringify(look)}`).toBeLessThan(new Box3().setFromObject(world.islanderRoot).min.z);
+      }
     }
     expect(world.shadow.renderOrder).toBeLessThan(world.fruit.mango.lit.renderOrder);
     world.dispose();
@@ -255,5 +369,12 @@ describe('the ribbon, the shadow and the window', () => {
     expect(FADE_LINES).toContain('#if NUM_CLIPPING_PLANES > 0');
     expect(FADE_BAND).toBeLessThan(FRUIT_SIZE);
     world.dispose();
+    // The soft window adds to a material's own program key, never replacing it.
+    const own = new MeshBasicMaterial();
+    own.customProgramCacheKey = () => 'its-own';
+    const key = softenWindow(own).customProgramCacheKey();
+    expect(key).toContain('its-own');
+    expect(key).toContain('tall-order-soft-window');
+    own.dispose();
   });
 });

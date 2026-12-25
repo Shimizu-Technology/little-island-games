@@ -266,6 +266,35 @@ describe('the dip and the drawing budget', () => {
     // Planted fault: a true cross-fade (the scene drawn twice while it fades) doubles the draws: the one-draw check fails.
   });
 
+  it('the zoomed-out end view of a 79-fruit tower, every fruit drawn as its own piece, stays within 120 draw calls and 120,000 triangles, all bananas or mixed, on every view', () => {
+    // order p1.17 review: just under 4 H, the tallest tower whose whole end view is drawn fruit by fruit (no merged
+    // column), with the heaviest look, the most falling fruit and the fullest sand. The banana, the heaviest fruit, is
+    // tried in every place: the tower, the air and the sand.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const n = 79, look = heaviestLook(), world = new StandWorld(look), peak = { drawCalls: 0, triangles: 0, at: '' };
+    const ribbons = Array.from({ length: 26 }, (_, i) => (i + 1) * 3);
+    for (const [name, kinds] of [['all bananas', ['banana']], ['mixed', FRUIT_KINDS]] as const) {
+      const kind = (i: number) => kinds[i % kinds.length] as FruitKind;
+      for (const v of ORDER_VIEWS) for (const helper of [false, true]) for (const rm of [false, true]) {
+        const f = framingOf(v, true), base = roundAt(0.1, Array.from({ length: n }, (_, i) => kind(i)), helper, { ribbons });
+        const fruit = Array.from({ length: MOST_FALLING }, (_, i) => falling(i, kind(i), -0.12 + i * 0.03, 29 + i * 0.1, base.tick));
+        const sand = Array.from({ length: SAND_KEPT }, (_, i) => ({ kind: kind(i), x: -0.12 + i * 0.02 }));
+        for (let t = 0; t <= shownAt(n, rm) + PICNIC_SECONDS; t += 0.1) {
+          world.update({ state: { ...base, fruit, sand }, framing: f, reducedMotion: rm, dt: 1 / 60, end: endAt(n, t, rm) });
+          const st = world.measureFrameStats();
+          if (st.triangles > peak.triangles) Object.assign(peak, st, { at: `${name}, ${v.label} t ${t.toFixed(1)}` });
+          expect(st.drawCalls, `${name}, ${v.label} t ${t}`).toBeLessThanOrEqual(MOST_DRAWS);
+          expect(st.triangles, `${name}, ${v.label} t ${t}`).toBeLessThanOrEqual(MOST_TRIANGLES);
+        }
+      }
+    }
+    console.log('peak in a 79-fruit end view', peak);
+    world.dispose();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    // Planted fault: the banana built from a run of capsules per finger (about 1,450 triangles) fails the all-banana case.
+  });
+
   it('dips to the mid-sky tint, never white or black, over the cloud sky it fades from: a gentle change in brightness', () => {
     const world = new StandWorld(defaultLook), f = framingOf(viewNamed('iPhone 15 upright'));
     const mat = world.veil.material as MeshBasicMaterial;

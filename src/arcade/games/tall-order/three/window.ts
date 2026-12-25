@@ -53,6 +53,8 @@ export function softenWindow<M extends Material>(material: M): M {
     before(shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${FADE_LINES}`);
   };
-  material.customProgramCacheKey = () => 'tall-order-soft-window';
+  // Added to the material's own key, so a key it already had (from three or an earlier hook) still tells its programs apart.
+  const prevKey = material.customProgramCacheKey.bind(material);
+  material.customProgramCacheKey = () => `${prevKey()}-tall-order-soft-window`;
   return material;
 }
