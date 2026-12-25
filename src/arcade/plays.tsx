@@ -399,6 +399,6 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
   },
   // Switched off in arcadeOffIds; its own entry is play/entry.tsx.
   "fruit-splash": splashPlay(),
-  // Switched off in arcadeOffIds; its own entry is play/entry.tsx.
+  // Its own entry is play/entry.tsx.
   "tall-order": orderPlay,
 };

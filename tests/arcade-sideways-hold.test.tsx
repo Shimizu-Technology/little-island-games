@@ -15,6 +15,7 @@ import { arcadePlays, type ArcadePlay } from '../src/arcade/plays';
 import { arcadeGames } from '../src/arcade/registry';
 import { lockSideways } from '../src/arcade/hold';
 import { lockRailUpright } from '../src/arcade/games/rail-parade/play/upright';
+import { lockOrderUpright } from '../src/arcade/games/tall-order/play/upright';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
 import { dressWorldOneFirst, WORLD_ONE_FIRST_BOARD, WORLD_ONE_FIRST_ID } from './helpers/world-one-first';
@@ -219,12 +220,14 @@ describe('one hold per entry', () => {
   /** The holds an entry asks for. */
   const holds = (play: ArcadePlay) => (['lockUpright', 'lockSideways'] as const).filter((k) => play[k] !== undefined);
 
-  it('every entry in the play table asks for at most one hold, and only Rail Parade holds today, upright', () => {
+  it('every entry in the play table asks for at most one hold, and only Rail Parade and Tall Order hold today, upright', () => {
     undress?.();
     undress = undefined;
     for (const [id, play] of Object.entries(arcadePlays)) expect(holds(play).length, id).toBeLessThanOrEqual(1);
-    expect(arcadeGames.filter((g) => holds(arcadePlays[g.id]).length).map((g) => [g.id, ...holds(arcadePlays[g.id])])).toEqual([['rail-parade', 'lockUpright']]);
+    expect(arcadeGames.filter((g) => holds(arcadePlays[g.id]).length).map((g) => [g.id, ...holds(arcadePlays[g.id])])).toEqual([['rail-parade', 'lockUpright'], ['tall-order', 'lockUpright']]);
     expect(arcadePlays['rail-parade'].lockUpright).toBe(lockRailUpright);
+    // Tall Order keeps the phone upright with its own lock (tests/order-upright.test.ts).
+    expect(arcadePlays['tall-order'].lockUpright).toBe(lockOrderUpright);
   });
 
   it('the test entry asks for the sideways hold alone', () => {
@@ -238,7 +241,7 @@ describe('one hold per entry', () => {
   });
 
   it('makes no lock or unlock for any game that asks for no hold', async () => {
-    for (const game of arcadeGames.filter((g) => g.id !== 'rail-parade' && g.id !== WORLD_ONE_FIRST_ID)) {
+    for (const game of arcadeGames.filter((g) => g.id !== 'rail-parade' && g.id !== 'tall-order' && g.id !== WORLD_ONE_FIRST_ID)) {
       await open(game);
       await leave();
     }

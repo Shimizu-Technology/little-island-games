@@ -61,11 +61,11 @@ describe('four woven tray designs, under the arcade\'s four outfit ids', () => {
     expect(openedOutfits(all)).toHaveLength(ISSUE.earnable);
     // An unknown choice draws the first tray.
     expect(trayDesignFor(undefined)).toBe(TRAY_DESIGNS.island);
-    // The game stays switched off.
-    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
+    // The game is switched on; only Fruit Splash stays off.
+    expect([...arcadeOffIds]).toEqual(['fruit-splash']);
   });
 
-  it('a save from before the Trays closet loads with every mark unchanged, and the switched-off game writes nothing', () => {
+  it('a save from before the Trays closet loads with every mark unchanged, and a choice writes only the outfit id', () => {
     // A save as builds before this ticket wrote it: Tall Order's stars, best and the second outfit chosen, beside another game's.
     const stars = { 'w1-1': 3, 'w1-2': 3, 'w1-3': 3, 'w1-4': 3 } as const;
     const before: ArcadeSave = {
@@ -81,10 +81,12 @@ describe('four woven tray designs, under the arcade\'s four outfit ids', () => {
     expect(JSON.stringify(loaded)).toBe(bytes);
     // Its tray is the saved outfit's design.
     expect(trayDesignFor((loaded as ArcadeSave).people.family.games['tall-order']!.outfit).name).toBe(TRAY_DESIGNS.sunhat.name);
-    // While the game is switched off, no choice is written: the save keeps its bytes. With the game on, a choice writes
-    // only the outfit id (tests/order-screen.test.tsx).
-    const refused = arcadeTransition(before, 'family', { type: 'outfit', game: 'tall-order', outfit: 'island' });
-    expect(JSON.stringify(refused)).toBe(bytes);
+    // With the game on, a choice writes only the outfit id: everything else keeps its bytes.
+    const chosen = arcadeTransition(before, 'family', { type: 'outfit', game: 'tall-order', outfit: 'island' });
+    expect(chosen.people.family.games['tall-order']!.outfit).toBe('island');
+    const back = JSON.parse(JSON.stringify(chosen)) as ArcadeSave;
+    back.people.family.games['tall-order']!.outfit = 'sunhat';
+    expect(JSON.stringify(back)).toBe(bytes);
   });
 });
 
