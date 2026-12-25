@@ -1,0 +1,242 @@
+/**
+ * order p1.17 (issue #628): the 3D fruit, tray and ribbons look finished.
+ *
+ * - **Unbroken outlines.** Every fruit's and the tray's ink outline, as the beach builds it, is one closed shell round
+ *   its piece: every copy of a corner moves to the same place (no face comes loose), every edge of the outline is shared
+ *   by its faces (no gap), and the outline has exactly as many connected parts as the piece it outlines (no detached
+ *   sliver). Each point moves out at least the ink's thickness.
+ * - **The starfruit is a star.** Its rim alternates tips and deep points by index, five tips 72° apart, the first up.
+ * - **Each fruit is one shape, and its card's.** Drawn on a grid in grey (shape only), every fruit is one connected
+ *   silhouette (the banana's stem joins its bunch), and its silhouette is closer to its own order card picture than to
+ *   any other kind's, after both are scaled to the same box.
+ * - **The ribbon is tied round the tower,** never reaching past its sides.
+ * - **The shadow is soft and underneath:** a feathered oval behind the fruit and the Islander, testing depth.
+ * - **Fruit enter cleanly:** the fruit's window materials fade in below the window plane, in the real three shaders.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { Box3, ShaderChunk, ShaderLib, Vector3, type BufferGeometry, type Material, type Mesh } from 'three';
+import { defaultLook } from '../src/islander/look';
+import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
+import { FRUIT_SIZE } from '../src/arcade/games/tall-order/order/tuning';
+import { FRUIT_DEPTH, INK, RIBBON_CLEAR, ribbonGeometry, SHADOW_Z, STAR_INNER, starPrism } from '../src/arcade/games/tall-order/three/pieces';
+import { inkShell, triangles, weldGroups } from '../src/arcade/games/tall-order/three/ink';
+import { StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
+import { FADE_BAND, FADE_LINES } from '../src/arcade/games/tall-order/three/window';
+import { CARD_PICTURES, CARD_UNITS, pictureParts } from '../src/arcade/games/tall-order/play/cardLook';
+import { framingOf, ORDER_VIEWS, roundAt, towerOf } from './helpers/order-3d';
+
+vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
+
+/** An outline's faults against the piece it outlines: split corners, open edges, and its parts against the piece's. */
+function shellFaults(lit: BufferGeometry, ink: BufferGeometry) {
+  const lp = lit.getAttribute('position'), ip = ink.getAttribute('position');
+  expect(ip.count).toBe(lp.count);
+  // 1. Every copy of one place in the piece moves to one place in the outline.
+  const src = weldGroups(lit), where = new Map<number, [number, number, number]>();
+  let split = 0, least = Infinity;
+  for (let i = 0; i < lp.count; i++) {
+    const at: [number, number, number] = [ip.getX(i), ip.getY(i), ip.getZ(i)], first = where.get(src.group[i]);
+    if (!first) where.set(src.group[i], at); else if (Math.hypot(at[0] - first[0], at[1] - first[1], at[2] - first[2]) > 1e-7) split++;
+    least = Math.min(least, Math.hypot(at[0] - lp.getX(i), at[1] - lp.getY(i), at[2] - lp.getZ(i)));
+  }
+  // 2. Every edge of the outline is shared: an even count of faces on each (a closed shell).
+  const shell = weldGroups(ink), tri = triangles(ink), edges = new Map<string, number>();
+  for (let t = 0; t < tri.length; t += 3) for (let k = 0; k < 3; k++) {
+    const a = shell.group[tri[t + k]], b = shell.group[tri[t + ((k + 1) % 3)]];
+    if (a === b) continue;
+    const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+    edges.set(key, (edges.get(key) ?? 0) + 1);
+  }
+  const open = [...edges.values()].filter(n => n % 2 !== 0).length;
+  // 3. Connected parts, the piece's and the outline's.
+  return { split, open, least, parts: parts(lit), inkParts: parts(ink) };
+}
+
+/** How many connected parts a geometry has, its points joined where they share a place and along every edge. */
+function parts(g: BufferGeometry): number {
+  const { group, groups } = weldGroups(g), tri = triangles(g), up = Int32Array.from({ length: groups }, (_, i) => i);
+  const find = (x: number): number => { while (up[x] !== x) { up[x] = up[up[x]]; x = up[x]; } return x; };
+  for (let t = 0; t < tri.length; t += 3) for (let k = 1; k < 3; k++) up[find(group[tri[t]])] = find(group[tri[t + k]]);
+  const roots = new Set<number>();
+  for (let i = 0; i < groups; i++) roots.add(find(i));
+  return roots.size;
+}
+
+describe('the ink outlines are unbroken', () => {
+  const world = new StandWorld(defaultLook);
+  const pieces: [string, Mesh, Mesh][] = FRUIT_KINDS.map(kind => [kind, world.fruit[kind].lit as unknown as Mesh, world.fruit[kind].ink as unknown as Mesh]);
+  const tray = world.tray.children as Mesh[];
+  for (let i = 0; i + 1 < tray.length; i += 2) pieces.push([`tray ${i / 2 + 1}`, tray[i], tray[i + 1]]);
+  pieces.push(['ribbon', world.ribbons.lit as unknown as Mesh, world.ribbons.ink as unknown as Mesh]);
+
+  it.each(pieces)('%s: one closed outline round the piece, with no loose sliver', (_, lit, ink) => {
+    const f = shellFaults(lit.geometry, ink.geometry);
+    expect(f.split, 'corners whose copies come apart').toBe(0);
+    expect(f.open, 'edges of the outline open to the sky').toBe(0);
+    expect(f.inkParts, 'outline parts against the piece\'s parts').toBe(f.parts);
+    expect(f.least).toBeGreaterThanOrEqual(INK * (1 - 1e-4));
+    // Planted fault: kit3d's inflate() in StandWorld (each copy along its own face's normal) splits 100s of corners here.
+  });
+
+  it('the split outline the beach drew before is caught: each face pushed along its own normal comes apart', () => {
+    const lit = world.fruit.mango.lit.geometry, p = lit.getAttribute('position'), n = lit.getAttribute('normal');
+    const old = lit.clone();
+    const q = old.getAttribute('position');
+    for (let i = 0; i < p.count; i++) q.setXYZ(i, p.getX(i) + n.getX(i) * INK, p.getY(i) + n.getY(i) * INK, p.getZ(i) + n.getZ(i) * INK);
+    const f = shellFaults(lit, old);
+    expect(f.split).toBeGreaterThan(0);
+    expect(f.inkParts).toBeGreaterThan(f.parts);
+    // The new shell of the same piece is whole.
+    expect(shellFaults(lit, inkShell(lit, INK)).split).toBe(0);
+  });
+});
+
+describe('the starfruit is a star', () => {
+  it('alternates tips and deep points by index: five tips 72° apart, the first straight up, the deep points at STAR_INNER', () => {
+    const g = starPrism('#BBD655'), p = g.getAttribute('position'), rim = new Map<string, { a: number; r: number }>();
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), r = Math.hypot(x, y);
+      if (r < 1e-6) continue;
+      rim.set(`${x.toFixed(5)},${y.toFixed(5)}`, { a: ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360, r });
+    }
+    const round = [...rim.values()].sort((u, v) => u.a - v.a);
+    expect(round).toHaveLength(10);
+    const tips = round.filter(q => Math.abs(q.r - 1) < 1e-6), deep = round.filter(q => Math.abs(q.r - STAR_INNER) < 1e-6);
+    expect(tips).toHaveLength(5);
+    expect(deep).toHaveLength(5);
+    round.forEach((q, i) => expect(Math.abs(q.r - round[(i + 1) % 10].r)).toBeCloseTo(1 - STAR_INNER, 6));
+    expect(tips.some(t => Math.abs(t.a - 90) < 1e-4)).toBe(true);
+    tips.forEach((t, i) => expect((t.a - tips[0].a + 360) % 360).toBeCloseTo(72 * i, 4));
+    // Planted fault: the old prism (each point's radius from a rounded angle) gives every rim point radius 1: no deep points.
+  });
+});
+
+/** A fruit's front silhouette, shape only, on a GRID × GRID grid filling its own box: true where it covers. */
+const GRID = 40;
+function silhouette3d(g: BufferGeometry): boolean[] {
+  const p = g.getAttribute('position'), tri = triangles(g), box = new Box3().setFromBufferAttribute(p as never);
+  const w = box.max.x - box.min.x, h = box.max.y - box.min.y, out: boolean[] = new Array(GRID * GRID).fill(false);
+  const a = new Vector3(), b = new Vector3(), c = new Vector3();
+  for (let t = 0; t < tri.length; t += 3) {
+    a.fromBufferAttribute(p, tri[t]); b.fromBufferAttribute(p, tri[t + 1]); c.fromBufferAttribute(p, tri[t + 2]);
+    const xs = [a, b, c].map(v => ((v.x - box.min.x) / w) * GRID), ys = [a, b, c].map(v => ((box.max.y - v.y) / h) * GRID);
+    const area = (xs[1] - xs[0]) * (ys[2] - ys[0]) - (xs[2] - xs[0]) * (ys[1] - ys[0]);
+    if (Math.abs(area) < 1e-9) continue;
+    for (let j = Math.max(0, Math.floor(Math.min(...ys))); j < Math.min(GRID, Math.ceil(Math.max(...ys))); j++) {
+      for (let i = Math.max(0, Math.floor(Math.min(...xs))); i < Math.min(GRID, Math.ceil(Math.max(...xs))); i++) {
+        const x = i + 0.5, y = j + 0.5;
+        const d0 = (xs[1] - xs[0]) * (y - ys[0]) - (x - xs[0]) * (ys[1] - ys[0]);
+        const d1 = (xs[2] - xs[1]) * (y - ys[1]) - (x - xs[1]) * (ys[2] - ys[1]);
+        const d2 = (xs[0] - xs[2]) * (y - ys[2]) - (x - xs[2]) * (ys[0] - ys[2]);
+        if ((d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0)) out[j * GRID + i] = true;
+      }
+    }
+  }
+  return out;
+}
+/** A card picture's silhouette on the same grid, filling its own box. */
+function silhouetteCard(kind: FruitKind): boolean[] {
+  const boxes = pictureParts(CARD_PICTURES[kind]);
+  const inside = (u: number, v: number) => boxes.some(q => {
+    const t = (-q.turn * Math.PI) / 180, dx = u - q.x, dy = v - q.y, lx = Math.abs(dx * Math.cos(t) - dy * Math.sin(t)), ly = Math.abs(dx * Math.sin(t) + dy * Math.cos(t));
+    const ex = Math.max(0, lx - (q.w / 2 - q.r)), ey = Math.max(0, ly - (q.h / 2 - q.r));
+    return lx <= q.w / 2 && ly <= q.h / 2 && Math.hypot(ex, ey) <= q.r;
+  });
+  // Its box, found finely, then the grid over it.
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let v = 0; v <= CARD_UNITS; v += 0.1) for (let u = 0; u <= CARD_UNITS; u += 0.1) if (inside(u, v)) { x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); }
+  return Array.from({ length: GRID * GRID }, (_, k) => inside(x0 + (((k % GRID) + 0.5) / GRID) * (x1 - x0), y0 + ((Math.floor(k / GRID) + 0.5) / GRID) * (y1 - y0)));
+}
+const overlap = (a: boolean[], b: boolean[]) => { let both = 0, either = 0; a.forEach((v, i) => { if (v && b[i]) both++; if (v || b[i]) either++; }); return both / either; };
+/** How many separate blobs a silhouette has, cells joined to their eight neighbours. */
+function blobs(s: boolean[]): number {
+  const seen = new Array(s.length).fill(false);
+  let n = 0;
+  for (let k = 0; k < s.length; k++) {
+    if (!s[k] || seen[k]) continue;
+    n++;
+    const stack = [k];
+    seen[k] = true;
+    while (stack.length) {
+      const c = stack.pop()!, x = c % GRID, y = Math.floor(c / GRID);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, m = ny * GRID + nx;
+        if (nx >= 0 && ny >= 0 && nx < GRID && ny < GRID && s[m] && !seen[m]) { seen[m] = true; stack.push(m); }
+      }
+    }
+  }
+  return n;
+}
+
+describe('each fruit is one shape, and its own card\'s', () => {
+  const world = new StandWorld(defaultLook);
+  const fruit = Object.fromEntries(FRUIT_KINDS.map(k => [k, silhouette3d(world.fruit[k].lit.geometry)])) as Record<FruitKind, boolean[]>;
+  const cards = Object.fromEntries(FRUIT_KINDS.map(k => [k, silhouetteCard(k)])) as Record<FruitKind, boolean[]>;
+
+  it.each(FRUIT_KINDS)('%s: one connected silhouette, closer to its own card picture than to any other kind\'s', kind => {
+    expect(blobs(fruit[kind]), 'separate pieces in the silhouette').toBe(1);
+    const own = overlap(fruit[kind], cards[kind]), others = FRUIT_KINDS.filter(k => k !== kind).map(k => ({ k, o: overlap(fruit[kind], cards[k]) }));
+    console.log(`${kind}: overlap with its card ${own.toFixed(3)}; best other ${Math.max(...others.map(o => o.o)).toFixed(3)}`);
+    for (const o of others) expect(own, `${kind} against the ${o.k} card`).toBeGreaterThan(o.o);
+    expect(own).toBeGreaterThan(0.6);
+    // Planted faults: the old banana (stem floating above, fingers mirrored) has 2 blobs; the old starfruit slab matches
+    // the lime or breadfruit card better than the star.
+  });
+});
+
+describe('the ribbon, the shadow and the window', () => {
+  it('ties the ribbon round the tower: in front of and behind the fruit, never past the tower\'s sides', () => {
+    const box = new Box3().setFromBufferAttribute(ribbonGeometry().getAttribute('position') as never);
+    expect(box.max.x).toBeLessThanOrEqual(FRUIT_SIZE / 2 + RIBBON_CLEAR + 1e-9);
+    expect(box.min.x).toBeGreaterThanOrEqual(-FRUIT_SIZE / 2 - RIBBON_CLEAR - 1e-9);
+    expect(box.min.z).toBeLessThan(-FRUIT_DEPTH / 2);
+    expect(box.max.z).toBeGreaterThan(FRUIT_DEPTH / 2);
+  });
+
+  it('draws the shadow as a feathered oval behind the fruit and the whole Islander, testing depth and writing none, before the fruit', () => {
+    const world = new StandWorld(defaultLook), mat = world.shadow.material as Material & { vertexColors: boolean };
+    expect(mat.depthTest).toBe(true);
+    expect(mat.depthWrite).toBe(false);
+    expect(mat.transparent && mat.vertexColors).toBe(true);
+    const col = world.shadow.geometry.getAttribute('color'), pos = world.shadow.geometry.getAttribute('position');
+    expect(col.itemSize).toBe(4);
+    let edge = 0, middle = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const r = Math.hypot(pos.getX(i) / 0.5, pos.getY(i) / (new Box3().setFromBufferAttribute(pos as never).max.y));
+      if (r > 0.999) edge = Math.max(edge, col.getW(i)); else if (r < 1e-6) middle = col.getW(i);
+    }
+    expect(edge).toBe(0);
+    expect(middle).toBe(1);
+    // Behind the fruit, and behind every part of the Islander.
+    expect(SHADOW_Z).toBeLessThan(-FRUIT_DEPTH / 2);
+    for (const v of ORDER_VIEWS) for (const tray of [-0.12, 0.12]) {
+      world.update({ state: roundAt(tray, towerOf(60), false), framing: framingOf(v), reducedMotion: false, dt: 0 });
+      world.scene.updateMatrixWorld(true);
+      expect(world.shadow.visible).toBe(true);
+      expect(world.shadow.position.z).toBe(SHADOW_Z);
+      expect(SHADOW_Z, v.label).toBeLessThan(new Box3().setFromObject(world.islanderRoot).min.z);
+    }
+    expect(world.shadow.renderOrder).toBeLessThan(world.fruit.mango.lit.renderOrder);
+    world.dispose();
+    // Planted fault: the old material (depthTest off, drawn last) fails the first line.
+  });
+
+  it('fades each fruit in below the window plane in the real lit and ink shaders, and is whole once the window is off', () => {
+    const world = new StandWorld(defaultLook);
+    for (const [mat, lib] of [[world.fruitLit, ShaderLib.lambert], [world.fruitInk, ShaderLib.basic]] as const) {
+      expect(mat.transparent).toBe(true);
+      const shader = { fragmentShader: lib.fragmentShader, vertexShader: lib.vertexShader, uniforms: {} };
+      mat.onBeforeCompile(shader as never, undefined as never);
+      const at = shader.fragmentShader.indexOf(FADE_LINES);
+      expect(at).toBeGreaterThan(shader.fragmentShader.indexOf('#include <opaque_fragment>'));
+      expect(shader.fragmentShader.indexOf('#include <clipping_planes_fragment>')).toBeLessThan(at);
+      expect(shader.fragmentShader.indexOf('#include <clipping_planes_pars_fragment>')).toBeLessThan(at);
+    }
+    // The names the lines use are the ones three's clipping chunks declare.
+    expect(ShaderChunk.clipping_planes_pars_fragment).toContain('varying vec3 vClipPosition');
+    expect(ShaderChunk.clipping_planes_pars_fragment).toContain('uniform vec4 clippingPlanes[ NUM_CLIPPING_PLANES ]');
+    expect(FADE_LINES).toContain('#if NUM_CLIPPING_PLANES > 0');
+    expect(FADE_BAND).toBeLessThanOrEqual(FRUIT_SIZE * 0.6);
+    world.dispose();
+  });
+});
