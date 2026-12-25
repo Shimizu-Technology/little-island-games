@@ -286,28 +286,36 @@ function ruleOut(o: SplashObject, p: SplashObject, reach: number, out: [number, 
 }
 
 /**
- * The places in the shape's [lo, hi] where every body keeps clear of the toss before: fruit as World 1's planner keeps
- * them (`BUMP_CLEAR` apart on the plain arcs at Helper's size), and a puffer fish 0.08 H between its cut circle and
- * every other object's, with either toss flown either way.
+ * The places, as a shape at x = 0 would sit, where some body would come too close to a body of `before`: fruit as
+ * World 1's planner keeps them (`BUMP_CLEAR` apart on the plain arcs at Helper's size), and a puffer fish 0.08 H
+ * between its cut circle and every other object's, with either toss flown either way. Sorted by where each starts.
+ * Moving `before` sideways by x moves every one of them by x.
  */
-function freeBeside(s: Shape, before: readonly PlannedObject[]): [number, number][] {
+function blocked(at0: readonly PlannedObject[], before: readonly PlannedObject[]): [number, number][] {
   const out: [number, number][] = [];
-  for (const o of s.at0) for (const p of before) {
+  for (const o of at0) for (const p of before) {
     ruleOut(flown(o, false, 0), flown(p, false, 0), HELPER_SIZE * (o.r + p.r) + BUMP_CLEAR, out);
     if (!isPuffer(o) && !isPuffer(p)) continue;
     for (const a of variants(o)) for (const b of variants(p)) ruleOut(a, b, a.r + b.r + 2 * CUT_MARGIN + PUFFER_ROOM + PUFFER_SPARE, out);
   }
-  out.sort((a, b) => a[0] - b[0]);
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+/** The stretches of [lo, hi] free of every blocked stretch, each moved by `shift`, a hair inside each edge. */
+function freeOf(lo: number, hi: number, blocks: readonly [number, number][], shift = 0): [number, number][] {
   const free: [number, number][] = [];
-  let from = s.lo;
-  for (const [a, b] of out) {
-    if (a > from) free.push([from, Math.min(a, s.hi)]);
-    from = Math.max(from, b);
-    if (from >= s.hi) break;
+  let from = lo;
+  for (const [a, b] of blocks) {
+    if (a + shift > from) free.push([from, Math.min(a + shift, hi)]);
+    from = Math.max(from, b + shift);
+    if (from >= hi) break;
   }
-  if (from <= s.hi) free.push([from, s.hi]);
+  if (from <= hi) free.push([from, hi]);
   return free.map(([a, b]): [number, number] => [a + 1e-6, b - 1e-6]).filter(([a, b]) => b >= a);
 }
+
+/** The places in the shape's [lo, hi] where every body keeps clear of the toss before (`blocked`). */
+const freeBeside = (s: Shape, before: readonly PlannedObject[]) => freeOf(s.lo, s.hi, blocked(s.at0, before));
 
 /** The placed toss keeps clear of the toss before, measured on every tick: the bump room, and each puffer fish's room. */
 function clearBeside(here: readonly PlannedObject[], before: readonly PlannedObject[]): boolean {
@@ -353,9 +361,11 @@ function planPufferRound(level: SplashLevel, seed: number): Toss[] {
         rng = d.rng;
         if (!d.shape || (shape === 2 && !pairReaches(d.shape.at0))) continue;
         const free = freeBeside(d.shape, before);
+        // Where the next toss could not go beside this one at x = 0; at each place tried they move with it.
+        const ahead = next && free.length ? blocked(next.at0, d.shape.at0) : null;
         for (const x of free.length ? places(free, d.shape.pick) : []) {
           const p = placed(d.shape, x);
-          if (clearBeside(p, before) && (!next || freeBeside(next, p).length)) {
+          if ((!next || freeOf(next.lo, next.hi, ahead!, x).length) && clearBeside(p, before)) {
             here = p;
             break;
           }
