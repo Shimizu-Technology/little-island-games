@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FRUIT_KINDS, orderLevels, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { FREE_LONGEST } from '../src/arcade/games/tall-order/order/free';
 import { FRUIT_COLOURS } from '../src/arcade/games/tall-order/three/pieces';
-import { CARD_BACKGROUND, CARD_FRUIT_COLOURS, CARD_INK, CARD_OUTLINE, CARD_PICTURES, CARD_TEXT, CARD_UNITS, pictureParts, type CardPart as Drawn, type CardPicture } from '../src/arcade/games/tall-order/play/cardLook';
+import { CARD_BACKGROUND, CARD_FRUIT_COLOURS, CARD_INK, CARD_OUTLINE, CARD_PICTURES, CARD_TEXT, CARD_UNITS, pictureParts, type PictureBox, type CardPicture } from '../src/arcade/games/tall-order/play/cardLook';
 import { CARD, CARD_NUMBER, cardHeight, cardLeast, cardScoreSize, cardSlots, cardTextWidth, orderFraming, overlaps, type Box, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import type { CardPart } from '../src/arcade/games/tall-order/order/orders';
@@ -39,7 +39,7 @@ const LARGEST = 3.12, TEXT_SIZES = [1, 1.3, 2, LARGEST];
 const RES = 4, MARGIN = 6;
 
 /** Whether a point (in units) is inside a part grown by `grow` all round: a turned rounded box. */
-function insidePart(p: Drawn, grow: number, x: number, y: number) {
+function insidePart(p: PictureBox, grow: number, x: number, y: number) {
   const a = (-p.turn * Math.PI) / 180, dx = x - p.x, dy = y - p.y;
   const lx = Math.abs(dx * Math.cos(a) - dy * Math.sin(a)), ly = Math.abs(dx * Math.sin(a) + dy * Math.cos(a));
   const r = p.r + grow, qx = lx - (p.w / 2 + grow - r), qy = ly - (p.h / 2 + grow - r);
@@ -114,8 +114,10 @@ describe('each kind\'s picture on the card', () => {
       expect(shape, `${a} and ${b}, scaled to one size`).toBeLessThanOrEqual(MOST_SHARED);
       expect(JSON.stringify(CARD_PICTURES[a]), `${a} and ${b}`).not.toBe(JSON.stringify(CARD_PICTURES[b]));
     }
-    // The closest pairs, as measured: the mango and the breadfruit as drawn, the breadfruit and the lime scaled to one size.
-    expect(shared['mango/breadfruit']).toEqual([0.78, 0.78]);
+    // The closest pairs, as measured: the mango and the breadfruit (and the papaya and the breadfruit) as drawn, the
+    // breadfruit and the lime scaled to one size.
+    expect(shared['mango/breadfruit']).toEqual([0.73, 0.73]);
+    expect(shared['papaya/breadfruit']).toEqual([0.73, 0.71]);
     expect(shared['breadfruit/lime']).toEqual([0.55, 0.74]);
     // The two green kinds the stand-in rounds mixed up differ by shape: the star's points against the small oval.
     expect(Math.max(...shared['starfruit/lime'])).toBeLessThanOrEqual(0.7);
@@ -152,7 +154,7 @@ describe('the counts', () => {
       expect(pictures, tag).toHaveLength(parts.length);
       expect(counts.map(c => c.children.join('')), tag).toEqual(parts.map(p => `${p.got}/${p.need}`));
       // Each kind's own picture, at 40 pt at every text size.
-      parts.forEach(({ kind }, i) => expect(card.findAll(n => host(n) && n.props.testID === `order-card-fruit-${kind}`).map(n => n.props.style), tag).toEqual([{ width: CARD.picture, height: CARD.picture }]));
+      parts.forEach(({ kind }) => expect(card.findAll(n => host(n) && n.props.testID === `order-card-fruit-${kind}`).map(n => n.props.style), tag).toEqual([{ width: CARD.picture, height: CARD.picture }]));
       for (const p of pictures) expect([p.x1 - p.x0, p.y1 - p.y0], tag).toEqual([CARD.picture, CARD.picture]);
       // The numbers row: each count under its picture, as wide as it and half the gap each side, as tall as its text.
       const line = CARD.scoreLine * Math.min(s, CARD.textMax);

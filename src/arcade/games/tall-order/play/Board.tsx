@@ -356,7 +356,7 @@ export function OrderCard({ frame, parts, score, rio }: { frame: OrderFraming; p
     // Hidden from screen readers: the board's own label carries the order. Only the card is hidden, so a live region
     // beside it (the order count) is still heard.
     <View testID="order-card" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', left: c.x0, top: c.y0, width: c.x1 - c.x0, height: c.y1 - c.y0, borderRadius: 14, backgroundColor: CARD_BACKGROUND }}>
-      <View testID="order-card-rio" style={{ ...at(slots.rio), width: CARD.rio, height: CARD.rio }}>
+      <View testID="order-card-rio" style={at(slots.rio)}>
         <RioPicture size={CARD.rio} pose={rio}/>
       </View>
       {parts.map(({ kind }, i) => <View key={kind} testID="order-card-picture" style={{ ...at(slots.pictures[i]), alignItems: 'center', justifyContent: 'center' }}>

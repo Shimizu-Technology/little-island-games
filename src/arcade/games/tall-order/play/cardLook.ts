@@ -3,14 +3,15 @@
  * drawing of its 3D fruit (three/pieces.ts `fruitGeometry`) in the same colours, so a child who can't read matches the
  * card to the falling fruit by shape as well as colour.
  *
- * - **Mango:** a plump tilted oval drawn to a point at its foot, with a leaf at its shoulder.
+ * - **Mango:** a plump oval leaning as the 3D mango does, its top to the right, with a rounded point at its foot down
+ *   to the left and a leaf at its shoulder.
  * - **Banana:** three curved fingers held at a short stem: a bunch.
  * - **Papaya:** a long pear, a wide bottom and a small, narrow top, with a stem.
  * - **Starfruit:** a five-pointed star, end on.
  * - **Breadfruit:** a big bumpy round with a short stalk.
  * - **Lime:** a small smooth oval lying on its side, with a nub at each end.
  *
- * Each picture is a list of rounded boxes (`CardPart`), drawn in plain views as Rio is (Rio.tsx), so it needs no SVG
+ * Each picture is a list of rounded boxes (`PictureBox`), drawn in plain views as Rio is (Rio.tsx), so it needs no SVG
  * renderer and draws the same on every platform. Each group of boxes is drawn first in ink, `CARD_OUTLINE` larger all
  * round, then in its colour on top: the ink shows only round the group's edge, its one outline. Tests read the same
  * lists to check that no two kinds share a silhouette (tests/order-card-pictures.test.tsx).
@@ -38,15 +39,15 @@ export const CARD_FRUIT_COLOURS: Record<FruitKind, string> = {
 export const CARD_LEAF = '#2F7A3A', CARD_STEM = '#6B4A2B';
 
 /** One rounded box of a picture: its middle (x, y), its size, its corner radius and its turn (degrees, clockwise), in units. */
-export type CardPart = { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly r: number; readonly turn: number; readonly fill: string };
+export type PictureBox = { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly r: number; readonly turn: number; readonly fill: string };
 
-const part = (x: number, y: number, w: number, h: number, r: number, turn: number, fill: string): CardPart => ({ x, y, w, h, r: Math.min(r, w / 2, h / 2), turn, fill });
+const part = (x: number, y: number, w: number, h: number, r: number, turn: number, fill: string): PictureBox => ({ x, y, w, h, r: Math.min(r, w / 2, h / 2), turn, fill });
 const round = (x: number, y: number, d: number, fill: string) => part(x, y, d, d, d / 2, 0, fill);
 
 /** A curved finger: capsules `thick` across, joined end to end along an arc round (cx, cy) of radius `R` from angle a0 to a1 (degrees). */
-function finger(cx: number, cy: number, R: number, a0: number, a1: number, thick: number, fill: string, steps = 4): CardPart[] {
+function finger(cx: number, cy: number, R: number, a0: number, a1: number, thick: number, fill: string, steps = 4): PictureBox[] {
   const at = (a: number) => ({ x: cx + R * Math.cos((a * Math.PI) / 180), y: cy + R * Math.sin((a * Math.PI) / 180) });
-  const parts: CardPart[] = [];
+  const parts: PictureBox[] = [];
   for (let i = 0; i < steps; i++) {
     const p = at(a0 + ((a1 - a0) * i) / steps), q = at(a0 + ((a1 - a0) * (i + 1)) / steps);
     const len = Math.hypot(q.x - p.x, q.y - p.y) + thick, turn = (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI;
@@ -56,7 +57,7 @@ function finger(cx: number, cy: number, R: number, a0: number, a1: number, thick
 }
 
 /** The five points of a star round (x, y), `long` from the middle to each tip: each point wide at its foot and narrow at its tip. */
-function star(x: number, y: number, long: number, foot: number, fill: string): CardPart[] {
+function star(x: number, y: number, long: number, foot: number, fill: string): PictureBox[] {
   const arms = Array.from({ length: 5 }, (_, i) => {
     const a = -90 + i * 72, cos = Math.cos((a * Math.PI) / 180), sin = Math.sin((a * Math.PI) / 180);
     // Four boxes, each longer and narrower than the one before: together a point that tapers to its tip.
@@ -67,7 +68,7 @@ function star(x: number, y: number, long: number, foot: number, fill: string): C
 }
 
 /** A big round with knobs all round its edge: breadfruit's bumpy skin. */
-function bumpy(x: number, y: number, d: number, knob: number, count: number, fill: string): CardPart[] {
+function bumpy(x: number, y: number, d: number, knob: number, count: number, fill: string): PictureBox[] {
   const knobs = Array.from({ length: count }, (_, i) => {
     const a = (i * 2 * Math.PI) / count, R = d / 2 - knob * 0.22;
     return round(x + R * Math.cos(a), y + R * Math.sin(a), knob, fill);
@@ -81,12 +82,12 @@ const C = CARD_FRUIT_COLOURS;
  * A picture: its groups, drawn in order. Each group is drawn as one shape, its ink and then its colour, so a later group
  * (the next banana finger, the leaf) shows its own outline where it lies over an earlier one.
  */
-export type CardPicture = readonly (readonly CardPart[])[];
+export type CardPicture = readonly (readonly PictureBox[])[];
 
 /** Each kind's picture. */
 export const CARD_PICTURES: Readonly<Record<FruitKind, CardPicture>> = {
   mango: [
-    [part(21, 21, 21, 31, 10.5, -34, C.mango), part(12.5, 30, 10, 10, 2.5, 12, C.mango)],
+    [part(22, 18.5, 25, 26, 12.5, 22, C.mango), part(17, 28.5, 15, 19, 7.5, 22, C.mango)],
     [part(29, 6.5, 12, 5, 2.5, -28, CARD_LEAF)],
   ],
   banana: [
@@ -110,4 +111,4 @@ export const CARD_PICTURES: Readonly<Record<FruitKind, CardPicture>> = {
 };
 
 /** Every box of a picture, all its groups together: its silhouette. */
-export const pictureParts = (picture: CardPicture): CardPart[] => picture.flat();
+export const pictureParts = (picture: CardPicture): PictureBox[] => picture.flat();

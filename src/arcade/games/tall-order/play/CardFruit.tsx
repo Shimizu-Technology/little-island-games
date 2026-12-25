@@ -7,11 +7,11 @@
 import React from 'react';
 import { View } from 'react-native';
 import type { FruitKind } from '../order/levels';
-import { CARD_INK, CARD_OUTLINE, CARD_PICTURES, CARD_UNITS, type CardPart } from './cardLook';
+import { CARD_INK, CARD_OUTLINE, CARD_PICTURES, CARD_UNITS, type PictureBox } from './cardLook';
 
 export function CardFruit({ kind, size }: { kind: FruitKind; size: number }) {
   const k = size / CARD_UNITS;
-  const draw = (p: CardPart, grow: number, fill: string, key: string) => <View key={key} style={{
+  const draw = (p: PictureBox, grow: number, fill: string, key: string) => <View key={key} style={{
     position: 'absolute', left: (p.x - p.w / 2 - grow) * k, top: (p.y - p.h / 2 - grow) * k, width: (p.w + 2 * grow) * k, height: (p.h + 2 * grow) * k,
     borderRadius: (p.r + grow) * k, backgroundColor: fill, transform: [{ rotate: `${p.turn}deg` }],
   }}/>;
