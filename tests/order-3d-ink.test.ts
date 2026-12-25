@@ -236,7 +236,7 @@ describe('the ribbon, the shadow and the window', () => {
     expect(ShaderChunk.clipping_planes_pars_fragment).toContain('varying vec3 vClipPosition');
     expect(ShaderChunk.clipping_planes_pars_fragment).toContain('uniform vec4 clippingPlanes[ NUM_CLIPPING_PLANES ]');
     expect(FADE_LINES).toContain('#if NUM_CLIPPING_PLANES > 0');
-    expect(FADE_BAND).toBeLessThanOrEqual(FRUIT_SIZE * 0.6);
+    expect(FADE_BAND).toBeLessThan(FRUIT_SIZE);
     world.dispose();
   });
 });

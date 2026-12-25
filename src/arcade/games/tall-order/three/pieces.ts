@@ -41,14 +41,15 @@ export const STAR_INNER = 0.55;
 /**
  * A star's prism, end on: ten rim points round its axis (toward the camera), every even one a tip at radius 1 and every
  * odd one drawn in to STAR_INNER, chosen by the point's own index, never by a rounded angle. Its first tip points up, as
- * the order card's star does (play/cardLook.ts). Closed: a front cap, a back cap and ten sides.
+ * the order card's star does (play/cardLook.ts). Closed: a low-peaked front, a low-peaked back and ten sides.
  */
 export function starPrism(color: string): BufferGeometry {
   const rim = Array.from({ length: 10 }, (_, i) => {
     const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 === 0 ? 1 : STAR_INNER;
     return [Math.cos(a) * r, Math.sin(a) * r] as const;
   });
-  const pos: number[] = [], half = 0.3;
+  // Each face rises to a low point at its middle, as a starfruit's ridges do, so its facets catch the light.
+  const pos: number[] = [], half = 0.3, peak = half + 0.25;
   const face = (a: readonly number[], b: readonly number[], c: readonly number[], out: readonly number[]) => {
     // Each triangle wound so its normal points away from the middle (`out`): the star is star-shaped round its axis.
     const n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
@@ -57,8 +58,8 @@ export function starPrism(color: string): BufferGeometry {
   for (let i = 0; i < 10; i++) {
     const [x0, y0] = rim[i], [x1, y1] = rim[(i + 1) % 10];
     const f0 = [x0, y0, half], f1 = [x1, y1, half], b0 = [x0, y0, -half], b1 = [x1, y1, -half];
-    face([0, 0, half], f0, f1, [0, 0, 1]);
-    face([0, 0, -half], b1, b0, [0, 0, -1]);
+    face([0, 0, peak], f0, f1, [0, 0, 1]);
+    face([0, 0, -peak], b1, b0, [0, 0, -1]);
     const out = [(x0 + x1) / 2, (y0 + y1) / 2, 0];
     face(f0, b0, b1, out);
     face(f0, b1, f1, out);
@@ -80,12 +81,6 @@ function knobbly(color: string): BufferGeometry {
   return g;
 }
 
-/** Bends a piece standing along y into a gentle curve: each point moves sideways by `k` times its height squared. */
-function curved(g: BufferGeometry, k: number): BufferGeometry {
-  const p = g.getAttribute('position');
-  for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + k * p.getY(i) * p.getY(i));
-  return g;
-}
 
 /**
  * The banana bunch (order p1.17), traced from the order card's picture (play/cardLook.ts) in its 40-unit box, y turned

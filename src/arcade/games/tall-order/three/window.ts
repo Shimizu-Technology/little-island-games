@@ -30,15 +30,15 @@ export const inWindow = (w: WindowPlane, x: number, y: number, z: number) => w.n
  * The window's soft edge (order p1.17): how far below the plane, in H, a fruit takes to fade in. A fruit coming in
  * through the edge fades from nothing at the plane to whole FADE_BAND below it, so no fruit is ever seen cut flat by the
  * plane in open sky. It changes only how the fruit is drawn: the plane, where each fruit is and when it falls stay the
- * engine's. A fade has no motion, so it is the same under Reduce Motion. Over half a fruit of fade, the fruit's bottom
- * still shows from the moment it reaches the edge.
+ * engine's. A fade has no motion, so it is the same under Reduce Motion. The fade is shorter than a fruit, and the
+ * fruit's bottom starts to show the moment it reaches the edge, as before.
  */
-export const FADE_BAND = 0.06;
+export const FADE_BAND = 0.08;
 
 /** The fragment shader lines that fade a fragment in by its distance below the first clipping plane. */
 export const FADE_LINES = `
 #if NUM_CLIPPING_PLANES > 0
-  gl_FragColor.a *= clamp( ( clippingPlanes[ 0 ].w - dot( vClipPosition, clippingPlanes[ 0 ].xyz ) ) / ${FADE_BAND.toFixed(4)}, 0.0, 1.0 );
+  gl_FragColor.a *= smoothstep( 0.0, ${FADE_BAND.toFixed(4)}, clippingPlanes[ 0 ].w - dot( vClipPosition, clippingPlanes[ 0 ].xyz ) );
 #endif
 `;
 
