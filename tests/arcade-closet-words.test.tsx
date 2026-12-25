@@ -14,7 +14,8 @@
  * closet never says "wear".
  *
  * order p1.12 (issue #508): only Tall Order's row uses it. Its closet is "Trays", its words say carry, and none names
- * Rio. Tall Order is switched off, so it is none of the nine, and its closet is checked by itself below.
+ * Rio. With its switch on it ships, so it is drawn beside the nine with its own hash, and its closet is checked by
+ * itself below as well.
  *
  * splash p1.16 (issue #484): Fruit Splash's row uses it too. Its closet is "Baskets", its words say carry, and none
  * names Flip. Fruit Splash is switched off, so it is none of the nine either, and its closet is checked by itself below.
