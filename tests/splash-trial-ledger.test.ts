@@ -69,6 +69,15 @@ export function ledgerIssues(ledger: string, typesSource: string): string[] {
   return issues;
 }
 
+/** The ledger with `from` replaced inside the Fruit Splash section only: Tall Order's section, earlier in the file, has
+ * the same device and matrix lines, and a plain replace would plant the fault there. */
+function plantInSection(ledger: string, from: string, to: string): string {
+  const section = trialSection(ledger).join('\n');
+  const at = ledger.indexOf(section);
+  if (!section || at < 0 || !section.includes(from)) return ledger;
+  return ledger.slice(0, at) + section.replace(from, to) + ledger.slice(at + section.length);
+}
+
 describe.skipIf(exportedTree)('the Fruit Splash trial section of docs/QA.md (issue #487)', () => {
   // Read in beforeAll, never in this factory: a skipped describe's factory still runs at collection, and the exported
   // tree has no docs/.
@@ -84,13 +93,13 @@ describe.skipIf(exportedTree)('the Fruit Splash trial section of docs/QA.md (iss
   });
 
   it('catches a device check written as passed', () => {
-    const flipped = ledger.replace(`- ${NOT_RUN}: frame rate on a device`, `- ${NOT_RUN}: frame rate on a device, passed`);
+    const flipped = plantInSection(ledger, `- ${NOT_RUN}: frame rate on a device`, `- ${NOT_RUN}: frame rate on a device, passed`);
     expect(flipped).not.toBe(ledger);
     expect(ledgerIssues(flipped, source)).toEqual([expect.stringContaining('says passed')]);
   });
 
   it('catches a device check that drops "Not run, for the lead"', () => {
-    const dropped = ledger.replace(`- ${NOT_RUN}: on an iPhone, swipes`, '- Checked: on an iPhone, swipes');
+    const dropped = plantInSection(ledger, `- ${NOT_RUN}: on an iPhone, swipes`, '- Checked: on an iPhone, swipes');
     expect(dropped).not.toBe(ledger);
     expect(ledgerIssues(dropped, source)).toEqual([expect.stringContaining('swipes near the system edges never leave the app')]);
   });
@@ -108,13 +117,13 @@ describe.skipIf(exportedTree)('the Fruit Splash trial section of docs/QA.md (iss
   });
 
   it('catches the QA matrix item written up as a pass', () => {
-    const passed = ledger.replace('- The QA matrix gains it: open, for the switch-on.', '- The QA matrix gains it: passed in tests.');
+    const passed = plantInSection(ledger, '- The QA matrix gains it: open, for the switch-on.', '- The QA matrix gains it: passed in tests.');
     expect(passed).not.toBe(ledger);
     expect(ledgerIssues(passed, source)).toEqual(['the QA matrix item isn\'t listed as open, for the switch-on', 'the QA matrix item says passed']);
   });
 
   it('catches a switched-off build written up as on for families', () => {
-    const on = ledger.replace('This build ships Fruit Splash switched off', 'This build has Fruit Splash on for families');
+    const on = plantInSection(ledger, 'This build ships Fruit Splash switched off', 'This build has Fruit Splash on for families');
     expect(on).not.toBe(ledger);
     const issues = ledgerIssues(on, source);
     expect(issues).toContain('the section doesn\'t say this build ships Fruit Splash switched off');
