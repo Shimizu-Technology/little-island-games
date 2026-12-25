@@ -180,6 +180,7 @@
     "audio/arcade-run-math.m4a": "4a07f12b72a58e64f483df562ed4d61be0b52cfebf27b819f1c2f2bab5eab5b1",
     "audio/arcade-song-intro.m4a": "a1e82144c1673a2e35ba8740ad3bc5c7e20be0a965510fe1e99afe52e9dc8efd",
     "audio/arcade-song-word.m4a": "d17053d46a87ae8635171a92e4d2311f649eb2d59d51c89d4b6ec8f0de4f3f6b",
+    "audio/arcade-splash-intro.m4a": "1bf36da67f4200f8086035deb8fc4e3baa75ae625811ad3a20ede4ecae25611d",
     "audio/ball.m4a": "ac9e80c2b5021d0bb03fec2190f6d4318fddc8447ff8d7e8ecff9980c67b0d32",
     "audio/banana.m4a": "66ea711d9b79d802c41138d9883f68be4e3369ed0c53bf23f18e796298b5b2da",
     "audio/bear.m4a": "72f290bb65b4b9a0136154d8670004ff3e78a70979be13b61c6be3add9b55fab",
@@ -418,6 +419,7 @@
     "audio/calm/arcade-run-math.m4a": "177be8cfb42080fde438dd4b66600c631752bfd22addc01d76e293d456ee2254",
     "audio/calm/arcade-song-intro.m4a": "b63f926cc810d39dcd99fca2626e278f1ff6cfcb0783d5d1a9fcb70d9dc6c85a",
     "audio/calm/arcade-song-word.m4a": "c5e148ad88ae96c615e9db8229e58c2ccd75cca4d83e9412f360b28e20b095e9",
+    "audio/calm/arcade-splash-intro.m4a": "f1ba2eee438b6805019c5c87d10e23da6ac897dbf2bab1df3e38f41c7e794f18",
     "audio/calm/ball.m4a": "a45a2ce5a4ccb8af984263398fadb2f4e7ff22efbde01f0c56bd1e7f7a8c3233",
     "audio/calm/banana.m4a": "d113a900a65a93dbf62f888ef427806731751028961721d057212a45703f179c",
     "audio/calm/bear.m4a": "a27d03bbea2b0481c83fcaa27b13088789cc10dd7bf7261434be0a049e11daab",
@@ -7196,15 +7198,15 @@
     "runtime": "kokoro-onnx 0.6.1 / MIT",
     "modelSHA256": "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a",
     "voiceDataSHA256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
-    "scriptManifestSHA256": "793d93896a9cdccfad7d9e96967e27178d6e23b9f359a1bdc57e5f575ffd71b0",
+    "scriptManifestSHA256": "7d35be5574781b0b24804d373720d11ffe67ad6fedbd2cd60afef7dad2b23f2b",
     "voices": {
       "warm": "af_heart",
       "calm": "af_bella"
     },
-    "keysPerVoice": 3529,
+    "keysPerVoice": 3530,
     "secondsByVoice": {
-      "warm": 15519.04,
-      "calm": 15778.14
+      "warm": 15529.31,
+      "calm": 15788.59
     },
     "networkPlayback": false,
     "normalization": "-20 LUFS, -3 dBTP, LRA7; 24kHz mono AAC48k",
