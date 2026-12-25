@@ -23,7 +23,7 @@ export const OrderPauseMeter = React.lazy(() => import('./PauseMeter').then(m =>
 
 export const ORDER_GOAL = 'Slide the tray. Catch the fruit on the card.';
 export const ORDER_TEACHING = 'Drag to slide the tray under the falling fruit. Catch the fruit Rio’s card asks for. A miss just drops in the sand.';
-/** Free Play's lesson also shows a fruit the card doesn't want bouncing off, so its words say so. */
+/** Free Play's lesson, and World 2's on, also show a fruit the card doesn't want bouncing off, so their words say so. */
 export const ORDER_FREE_TEACHING = `${ORDER_TEACHING} A fruit the card doesn’t want bounces off the top.`;
 /**
  * The playing intro, spoken by "Hear how to play" in both voices (scripts/arcade-speech.json `arcade-order-intro`; the
@@ -45,8 +45,8 @@ export const orderPlay: ArcadePlay = {
   speech: () => ORDER_INTRO_KEY,
   clearedTitle: 'Picnic time!',
   goal: () => ORDER_GOAL,
-  teachingDetail: (_learning, _together, level) => (level === 'endless' ? ORDER_FREE_TEACHING : ORDER_TEACHING),
-  // "Show me" plays a real round on the 3D beach: World 1's lesson, or Free Play's with a bounce (play/lesson.ts).
+  teachingDetail: (_learning, _together, level) => (level === 'endless' || (level && level.world !== 'w1') ? ORDER_FREE_TEACHING : ORDER_TEACHING),
+  // "Show me" plays a real round on the 3D beach: World 1's lesson, or Free Play's or World 2's with a bounce (play/lesson.ts).
   Teach: p => <LazyOrderLesson level={p.level} outfit={p.outfit} active={p.active}/>,
   helperDetail: ORDER_HELPER,
   learningSkill: () => null,

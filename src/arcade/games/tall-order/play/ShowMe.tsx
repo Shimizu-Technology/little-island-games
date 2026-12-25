@@ -74,7 +74,8 @@ const CHIP = { fontSize: 22, fontWeight: '900' as const, backgroundColor: '#FFF8
 
 /** What the lesson shows, for a screen reader: the whole lesson, or the one still under Reduce Motion. */
 export function orderLessonLabel(script: OrderLessonScript, reduced: boolean): string {
-  if (script.level === 'endless') return reduced
+  // Free Play's lesson and World 2's both end on a fruit the card doesn't want bouncing off.
+  if (script.level === 'endless' || script.name === 'world-2') return reduced
     ? 'Your Islander holds the tray under the tall tower. A fruit Rio’s card doesn’t want has just bounced off the top.'
     : 'Your Islander slides the tray under the falling fruit Rio’s card asks for, and the tower gets a leaf ribbon. Then a fruit the card doesn’t want bounces off the top.';
   return reduced
@@ -100,7 +101,7 @@ function LessonShowing({ script, outfit, active, reduced }: { script: OrderLesso
   const round = useMemo<MutableRefObject<OrderState>>(() => ({ get current() { return state.current.round.state; }, set current(_v) {} }), [state]);
   const s = sh.round.state, cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks);
   const px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
-  const plus = plusPop(s.bend.settle, s.height, s.tick, reduced), bounced = s.free?.bounce ?? null;
+  const plus = plusPop(s.bend.settle, s.height, s.tick, reduced), bounced = s.bounce;
   const finger = sh.round.finger, thumb = finger === null ? null : lessonThumb(frame, finger);
   return (
     <View testID="order-lesson" accessible accessibilityRole="image" accessibilityLabel={orderLessonLabel(script, reduced)} style={{ width: box.width, height: box.height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#BFE6F2' }}>

@@ -60,7 +60,7 @@ export const world2Levels: readonly LookLevel[] = WORLD_2.lengths.map((orderLeng
     orderLength,
     targets,
     seeds: proved?.seeds ?? [],
-    unneeded: { num: Math.round(WORLD_2.firstUnneeded * SHARE_DEN) + 15 * i, den: SHARE_DEN },
+    unneeded: { num: Math.round((WORLD_2.firstUnneeded + ((WORLD_2.lastUnneeded - WORLD_2.firstUnneeded) * i) / 7) * SHARE_DEN), den: SHARE_DEN },
     kinds: 2,
   };
 });
