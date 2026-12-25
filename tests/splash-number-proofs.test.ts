@@ -12,9 +12,9 @@
  * - The bot finishes every level and every seed, Helper off, on, and switched at the start, middle and end.
  */
 import { describe, expect, it } from 'vitest';
-import { numberResult, numberStep, validNumber, type NumberState } from '../src/arcade/games/fruit-splash/splash/number';
+import { leftOf, numberResult, numberStep, validNumber, type NumberState } from '../src/arcade/games/fruit-splash/splash/number';
 import { fitChooser, playNumber, somethingFits, type Chooser } from '../src/arcade/games/fruit-splash/splash/numberBot';
-import { NUMBER_BANDS, numberLevels, type NumberBand } from '../src/arcade/games/fruit-splash/splash/numberLevels';
+import { NUMBER_BANDS, numberLevel, numberLevels, type NumberBand } from '../src/arcade/games/fruit-splash/splash/numberLevels';
 import { draw, nextValue, WAY_FORWARD_TICKS } from '../src/arcade/games/fruit-splash/splash/numberRules';
 import { RESURFACE_TICKS } from '../src/arcade/games/fruit-splash/splash/numberTuning';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
@@ -62,12 +62,29 @@ describe('the number rule', () => {
   });
 });
 
-/** Plays on with no slicing, a frame at a time, until a bubble that fits is in view: the ticks that took, or -1. */
+/** The same state with this total, and the fruit sliced to match (plain fruit are 1 each; a total above 0 took one or more). */
+function withTotal(s: NumberState, total: number): NumberState {
+  const l = numberLevel(s.level), made = s.targets.slice(0, s.made).reduce((a, b) => a + b, 0);
+  const sliced = l.band.plain ? made + total : Math.max(s.sliced, 2 * s.made + (total > 0 ? 1 : 0));
+  return { ...s, total, sliced, nextId: Math.max(s.nextId, sliced + s.slots.filter(p => p.bubble).length) };
+}
+
+/**
+ * Plays on with no slicing, a frame at a time, until a bubble that fits is in view: the ticks that took, or -1. When
+ * it had to wait, the bubble that rose carries exactly what's left whenever the band has that number (review S4).
+ */
+let exactRises = 0;
 function waitForFit(s: NumberState, most: number): number {
-  const start = s.tick;
+  const start = s.tick, left = leftOf(s), hi = numberLevel(s.level).band.fruit[1];
   while (!somethingFits(s)) {
     if (s.tick - start > most) return -1;
     s = numberStep(s, { type: 'tick' }, 4 / TICKS_PER_SECOND);
+  }
+  // A bubble already rising when the wait began (its first tick, not yet in view) was numbered for the total before.
+  const risen = s.slots.filter(p => p.bubble && p.bubble.start > start && p.bubble.value <= left).map(p => p.bubble!.value);
+  if (risen.length && left <= hi) {
+    if (!risen.includes(left)) return -2;
+    exactRises++;
   }
   return s.tick - start;
 }
@@ -89,7 +106,7 @@ describe('always a way forward, from every total a child can reach', () => {
           });
           for (const base of samples) {
             for (let total = 0; total < base.targets[base.made]; total++) {
-              const s = { ...base, total, struck: [] };
+              const s = withTotal(base, total);
               expect(validNumber(s)).toBe(true);
               const wait = waitForFit(s, WAY_FORWARD_TICKS + 4);
               expect(wait, `${l.id} seed ${seed} helper ${helper} tick ${s.tick} total ${total}`).toBeGreaterThanOrEqual(0);
@@ -104,6 +121,7 @@ describe('always a way forward, from every total a child can reach', () => {
     expect(cases).toBeGreaterThan(5000);
     // Some totals leave nothing in view fitting, so the wait is really tested.
     expect(waited).toBeGreaterThan(0);
+    expect(exactRises).toBeGreaterThan(0);
     expect(longest).toBeLessThanOrEqual(WAY_FORWARD_TICKS + 4);
   });
 });

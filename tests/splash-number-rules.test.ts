@@ -29,8 +29,15 @@ function idleTo(s: NumberState, tick: number, each?: (s: NumberState) => void) {
   }
   return s;
 }
-/** The same state with this total toward the target showing: a total a child can reach (0 to one short of it). */
-const withTotal = (s: NumberState, total: number): NumberState => ({ ...s, total });
+/**
+ * The same state with this total toward the target showing: a total a child can reach (0 to one short of it), with
+ * the fruit sliced to match (plain fruit are 1 each; numbered ones need at least one fruit for a total above 0).
+ */
+function withTotal(s: NumberState, total: number): NumberState {
+  const l = numberLevel(s.level), made = s.targets.slice(0, s.made).reduce((a, b) => a + b, 0);
+  const sliced = l.band.plain ? made + total : Math.max(s.sliced, 2 * s.made + (total > 0 ? 1 : 0));
+  return { ...s, total, sliced, nextId: Math.max(s.nextId, sliced + s.slots.filter(p => p.bubble).length) };
+}
 /** The same state with these numbers in these places. */
 function withValues(s: NumberState, values: Record<number, number>): NumberState {
   return { ...s, slots: s.slots.map((p, k) => (k in values && p.bubble ? { ...p, bubble: { ...p.bubble, value: values[k] } } : p)) };
@@ -326,12 +333,119 @@ describe('Number Splash stays behind its Phase 2 constant', () => {
     const entry = readFileSync('src/arcade/games/fruit-splash/play/entry.tsx', 'utf8');
     expect(entry).toContain('learningSkill: () => null');
     // Only Number Splash's own files import Number Splash's modules.
-    const own = new Set(['number.ts', 'numberBot.ts', 'numberLevels.ts', 'numberRules.ts', 'numberTuning.ts']);
+    const own = new Set(['number.ts', 'numberBot.ts', 'numberLevels.ts', 'numberRules.ts', 'numberTuning.ts'].map(f => join('src/arcade/games/fruit-splash/splash', f)));
+    // Static imports and dynamic ones, in either quote.
+    const imports = /(?:from|import\()\s*['"][^'"]*\/number(?:Bot|Levels|Rules|Tuning)?['"]/;
+    expect(imports.test(`import x from "./splash/numberBot"`)).toBe(true);
+    expect(imports.test(`const m = import('../splash/number')`)).toBe(true);
+    expect(imports.test(`import { x } from './numbers'`)).toBe(false);
     const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(d => (d.isDirectory() ? walk(join(dir, d.name)) : [join(dir, d.name)]));
     for (const file of walk('src')) {
-      if (!/\.(ts|tsx)$/.test(file) || own.has(file.split('/').pop()!)) continue;
-      expect(/from '[^']*\/number(Bot|Levels|Rules|Tuning)?'/.test(readFileSync(file, 'utf8')), file).toBe(false);
+      if (!/\.(ts|tsx)$/.test(file) || own.has(file)) continue;
+      expect(imports.test(readFileSync(file, 'utf8')), file).toBe(false);
     }
+  });
+});
+
+describe('one frame, one way in (review S1–S3)', () => {
+  /** Tick 1300 with 3 left: place 0 carries 3, place 2 carries 2. Taking place 0 first makes the target. */
+  const setUp = () => {
+    const base = hoveringAll();
+    return withValues(withTotal(base, base.targets[0] - 3), { 0: 3, 2: 2 });
+  };
+  const made = (s: NumberState) => ({ made: s.made, total: s.total, bounces: s.bounces, events: s.events.map(e => e.kind) });
+  const FIRST = { made: 1, total: 2, bounces: 0, events: ['slice', 'made', 'slice'] };
+
+  it('keeps touchdown order by finger, even when earlier fingers lift before a later one moves', () => {
+    let s = setUp();
+    for (const id of [1, 2, 3]) s = numberReduce(s, { type: 'down', id, x: id === 3 ? SLOT_X[2] : SLOT_X[0], y: 0.62 });
+    s = numberReduce(s, { type: 'move', id: 2, x: SLOT_X[0], y: 0.2 });
+    s = numberReduce(s, { type: 'up', id: 1 });
+    s = numberReduce(s, { type: 'up', id: 2 });
+    s = numberReduce(s, { type: 'move', id: 3, x: SLOT_X[2], y: 0.2 });
+    expect(validNumber(s)).toBe(true);
+    s = numberStep(s, TICK, H);
+    expect(made(s)).toEqual(FIRST);
+  });
+  it('ends a frame only when a whole tick moves: half ticks, no time and bad time all keep it', () => {
+    const fingers = (s: NumberState) => {
+      s = numberReduce(s, { type: 'down', id: 7, x: SLOT_X[0], y: 0.6 });
+      return numberReduce(s, { type: 'down', id: 8, x: SLOT_X[2], y: 0.62 });
+    };
+    // The later finger's sample, then the earlier one's: in one tick, or with half ticks and empty steps between.
+    let one = numberReduce(fingers(setUp()), { type: 'move', id: 8, x: SLOT_X[2], y: 0.2 });
+    one = numberStep(numberReduce(one, { type: 'move', id: 7, x: SLOT_X[0], y: 0.2 }), TICK, H);
+    let split = numberReduce(fingers(setUp()), { type: 'move', id: 8, x: SLOT_X[2], y: 0.2 });
+    for (const dt of [H / 2, 0, Number.NaN, -1]) {
+      split = numberStep(split, TICK, dt);
+      expect(split.struck.length, `dt ${dt}`).toBeGreaterThan(0);
+      expect(validNumber(split)).toBe(true);
+    }
+    split = numberStep(numberReduce(split, { type: 'move', id: 7, x: SLOT_X[0], y: 0.2 }), TICK, H / 2);
+    expect(made(one)).toEqual(FIRST);
+    expect(split).toEqual(one);
+  });
+  it('never fails validation, however many touches land and lift in one tick', () => {
+    let s = setUp();
+    for (let round = 0; round < 12; round++) {
+      s = numberReduce(s, { type: 'down', id: 1, x: -0.5, y: 0.39 });
+      expect(validNumber(s)).toBe(true);
+      s = numberReduce(s, { type: 'move', id: 1, x: 0.5, y: 0.39 });
+      expect(validNumber(s), `round ${round}`).toBe(true);
+      s = numberReduce(s, { type: 'up', id: 1 });
+      expect(validNumber(s)).toBe(true);
+    }
+    s = numberStep(s, TICK, H);
+    expect(validNumber(s)).toBe(true);
+    expect(s.made).toBe(1);
+  });
+  it('keeps a re-touch by the same finger in the same frame: a new swipe bounces the bubble again', () => {
+    let s = hoveringAll();
+    s = withValues(withTotal(s, s.targets[0] - 2), { 1: 3 });
+    for (let k = 0; k < 2; k++) {
+      s = numberReduce(s, { type: 'down', id: 1, x: SLOT_X[1], y: 0.95 });
+      s = numberReduce(s, { type: 'move', id: 1, x: SLOT_X[1], y: 0.3 });
+      s = numberReduce(s, { type: 'up', id: 1 });
+    }
+    expect(s.struck).toHaveLength(2);
+    expect(validNumber(s)).toBe(true);
+    s = numberStep(s, TICK, H);
+    expect(s.bounces).toBe(2);
+  });
+  it('stays valid through random inputs, many in one frame', () => {
+    let rng = 99, s = createNumber(lvl(6), 5, false);
+    const r = () => (rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+    for (let i = 0; i < 4000 && s.phase === 'play'; i++) {
+      const id = Math.floor(r() * 6), x = r() * 1.2 - 0.6, y = r();
+      const pick = r();
+      const input = pick < 0.25 ? { type: 'down' as const, id, x, y } : pick < 0.7 ? { type: 'move' as const, id, x, y } : pick < 0.85 ? { type: 'up' as const, id }
+        : pick < 0.88 ? { type: 'releaseAll' as const } : pick < 0.89 ? { type: 'pause' as const } : pick < 0.9 ? { type: 'resume' as const } : pick < 0.91 ? { type: 'tap' as const } : { type: 'tick' as const };
+      s = numberStep(s, input, r() < 0.5 ? H / 3 : 4 * H);
+      expect(validNumber(s), `input ${i}`).toBe(true);
+    }
+  });
+});
+
+describe('a rise when nothing fits (review S4)', () => {
+  it('carries exactly what is left', () => {
+    let s = hoveringAll();
+    // 5 left; slicing place 1's 2 leaves 3, and every other bubble carries 4, so nothing in view fits.
+    s = withValues(withTotal(s, s.targets[0] - 5), { 0: 4, 1: 2, 2: 4, 3: 4 });
+    s = swipeColumn(s, 1);
+    expect(leftOf(s)).toBe(3);
+    expect(s.slots[1].bubble).toBeNull();
+    s = idleTo(s, s.slots[1].next);
+    expect(s.slots[1].bubble!.value).toBe(3);
+    expect(s.slots.filter(p => p.bubble && p.bubble.value <= leftOf(s))).toHaveLength(1);
+  });
+  it('draws when something in view fits', () => {
+    let s = hoveringAll();
+    s = withValues(withTotal(s, s.targets[0] - 5), { 0: 1, 1: 2, 2: 4, 3: 4 });
+    s = swipeColumn(s, 1);
+    const seen = new Set<number>();
+    // Over many draws, the place's new bubble is not always exactly what's left.
+    for (let seed = 1; seed < 40; seed++) seen.add(idleTo({ ...s, rng: seed * 2654435761 >>> 0 }, s.slots[1].next).slots[1].bubble!.value);
+    expect(seen.size).toBeGreaterThan(1);
   });
 });
 
@@ -350,6 +464,9 @@ describe('validation', () => {
       ['a Helper bubble in an unhelped level', { ...mid, slots: mid.slots.map((p, k) => (k ? p : { ...p, bubble: { ...p.bubble!, helper: true } })) }],
       ['other targets', { ...mid, targets: mid.targets.map((t, i) => (i ? t : t + 100)) }],
       ['an extra key', { ...mid, puffed: 0 } as NumberState],
+      ['a total with no fruit sliced', { ...mid, total: 2, sliced: 0 }],
+      ['plain fruit that do not add up', (() => { const p = idleTo(createNumber(lvl(1), 2, false), 600); return { ...p, total: 1, sliced: 0 }; })()],
+      ['a touch out of order', { ...mid, hands: { ...mid.hands, fingers: [] }, touches: [{ id: 1, rank: 0 }], nextTouch: 1 }],
     ];
     for (const [why, s] of bad) expect(validNumber(s), why).toBe(false);
     expect(validNumber(run.state)).toBe(true);
@@ -370,12 +487,12 @@ describe('validation', () => {
       return { ...s, carry: Math.round(s.carry * 1e9) };
     };
     const even = (n: number) => Array.from({ length: n }, () => 20 / n);
-    // Uneven steps: 0.01, 0.03, 0.02 and 0.04 s over and over, 20 s in all.
-    const uneven = Array.from({ length: 800 }, (_, k) => [0.01, 0.03, 0.02, 0.04][k % 4]);
+    // Uneven steps of 3, ½, ½ and 6 ticks over and over, 20 s in all: half ticks carry without ending the frame.
+    const uneven = Array.from({ length: 1920 }, (_, k) => [3, 0.5, 0.5, 6][k % 4] / TICKS_PER_SECOND);
     const a = by(even(1200));
     expect(a.tick).toBe(4800);
     expect(by(even(600))).toEqual(a);
     expect(by(even(2880))).toEqual(a);
-    expect(by(uneven).tick).toBe(4800);
+    expect(by(uneven)).toEqual(a);
   });
 });

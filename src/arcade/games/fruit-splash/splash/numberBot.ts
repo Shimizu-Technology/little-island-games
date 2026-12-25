@@ -87,8 +87,9 @@ export function playNumber(level: NumberLevel, seed: number, o: NumberRunOptions
       if (pick) {
         // Where it expects the centre now, from what it saw: it rises or sinks at the speed it saw.
         const y = pick.y + (pick.vy * NUMBER_REACTION_TICKS) / TICKS_PER_SECOND;
-        const step = (NUMBER_SWIPE_SPEED * NUMBER_SAMPLE_TICKS) / TICKS_PER_SECOND, ys: number[] = [];
-        for (let at = y + NUMBER_SWIPE_REACH; at >= y - NUMBER_SWIPE_REACH; at -= step) ys.push(Math.round(at * 1024) / 1024);
+        // Each sample moves a whole number of 1/1024 H steps, rounded down, so no segment is faster than 3 H/s.
+        const step = Math.floor((NUMBER_SWIPE_SPEED * NUMBER_SAMPLE_TICKS * 1024) / TICKS_PER_SECOND), top = Math.round((y + NUMBER_SWIPE_REACH) * 1024), ys: number[] = [];
+        for (let at = top; at >= top - Math.round(2 * NUMBER_SWIPE_REACH * 1024); at -= step) ys.push(at / 1024);
         stroke = { x: pick.x, ys, i: 0 };
         strokes++;
         s = numberReduce(s, { type: 'down', id: finger, x: pick.x, y: ys[0] });

@@ -11,9 +11,11 @@
  * When a place rises:
  *
  * - if any bubble already in view fits, the new one carries a number drawn from the band's fruit range;
- * - if nothing in view fits, it carries exactly what's left. What's left is bigger than every fruit number only at a
- *   total of 0 (every band's targets start above its largest fruit), and then every fruit fits, so any drawn number
- *   is a way forward. So the band's range is never left, and no bubble is ever a whole target.
+ * - if nothing in view fits, it carries exactly what's left, when that is a fruit number the band carries. When
+ *   what's left is bigger than the band's largest fruit, every fruit number fits it, so something in view always
+ *   fits and a drawn number is a way forward too (only an empty lagoon reaches the draw here). Every band's targets
+ *   start above its largest fruit, so what's left is the whole target only at a total of 0, where it is bigger than
+ *   every fruit. So the band's range is never left, and no bubble is ever a whole target.
  *
  * A place frees when its bubble is sliced or sinks out of view, and rises again 0.5 s later. In play, nothing in view
  * fitting can only begin when a slice makes what's left smaller or a fitting bubble sinks out; both free a place, so a
