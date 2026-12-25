@@ -84,7 +84,9 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 // Fruit Bat plays every round in its 3D game since its step 2 (the gate build): upright at the largest text and in
 // landscape its rounds draw Back and Pause only (play/header.ts; tests/flight-controls-header.test.ts holds its
 // header modes), so it is checked the same way.
-const SLIM_ONLY = new Set(['palm-patrol', 'beach-ball', 'fruit-bat-flight']);
+// Tall Order draws the "controls" header on phones, Map and Pause only, for the same reason as Fruit Bat's, so it is
+// checked the same way.
+const SLIM_ONLY = new Set(['palm-patrol', 'beach-ball', 'fruit-bat-flight', 'tall-order']);
 // Every game's real play entry, its header mode included, with boards and pictures stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();

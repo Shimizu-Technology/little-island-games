@@ -54,4 +54,8 @@ export const arcadeFeel: Record<string, Feel> = {
   // float ring bounce, and a warm pulse on a point and a match win. Its other clips are sent without a haptic.
   'beach-0': 'tap', 'beach-1': 'tap', 'beach-2': 'select', 'beach-3': 'select', 'beach-4': 'success', 'beach-8': 'success',
   'beach-9': 'success', 'beach-10': 'success', 'beach-11': 'success', 'beach-12': 'success', 'beach-13': 'success',
+  // Shell Song's 3D shore: a light tap on a child's own note, and on a spoken Sound a Word tap (`song3d-say-tap` is a
+  // haptic only, with no clip, so `cue.play` gives the tap and plays nothing), and a soft thud on a slip's "hmm".
+  'song3d-voice-0': 'tap', 'song3d-voice-1': 'tap', 'song3d-voice-2': 'tap', 'song3d-voice-3': 'tap', 'song3d-voice-4': 'tap', 'song3d-voice-5': 'tap',
+  'song3d-say-tap': 'tap', 'song3d-hmm': 'soft',
 };

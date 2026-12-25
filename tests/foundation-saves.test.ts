@@ -92,16 +92,16 @@ const KEPT_GAMES: readonly string[] = [KEPT, ...arcadeOffIds];
 const json = (v: unknown) => JSON.stringify(v);
 
 describe('the ids and the off switch', () => {
-  it('appends fruit-splash then tall-order, and switches both off', () => {
+  it('appends fruit-splash then tall-order, and switches Fruit Splash off', () => {
     const today = ['reef-builder', 'shell-song', 'rail-parade', 'crab-crossing', 'palm-patrol', 'beach-ball', 'fruit-bat-flight', 'lagoon-run', 'canoe-cargo'];
     expect([...arcadeIds]).toEqual([...today, 'fruit-splash', 'tall-order']);
-    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
-    expect([...playableArcadeIds]).toEqual(today);
+    expect([...arcadeOffIds]).toEqual(['fruit-splash']);
+    expect([...playableArcadeIds]).toEqual([...today, 'tall-order']);
   });
 
   it('keeps a short lowercase name of letters, digits and single hyphens that no build here plays', () => {
-    for (const id of [KEPT, 'a', 'x2', 'fruit-splash', 'tall-order', 'constructor', 'memory', 'a'.repeat(32), 'a1-b2-c3']) expect(keptArcadeId(id), id).toBe(true);
-    for (const id of ['a'.repeat(33), 'Sea-Kite', 'sea_kite', 'sea--kite', '-sea', 'sea-', 'sea kite', '', 'reef-builder', 5, null, ['sea-kite']]) expect(keptArcadeId(id), json(id)).toBe(false);
+    for (const id of [KEPT, 'a', 'x2', 'fruit-splash', 'constructor', 'memory', 'a'.repeat(32), 'a1-b2-c3']) expect(keptArcadeId(id), id).toBe(true);
+    for (const id of ['a'.repeat(33), 'Sea-Kite', 'sea_kite', 'sea--kite', '-sea', 'sea-', 'sea kite', '', 'reef-builder', 'tall-order', 5, null, ['sea-kite']]) expect(keptArcadeId(id), json(id)).toBe(false);
     for (const id of playableArcadeIds) expect(playableArcade(id), id).toBe(true);
     for (const id of [KEPT, ...arcadeOffIds]) expect(playableArcade(id), id).toBe(false);
   });
@@ -110,7 +110,8 @@ describe('the ids and the off switch', () => {
     // (11 ids + 15) × 5, the same with the switch on or off.
     expect(MAX_ARCADE_SCORES).toBe(130);
     expect(MAX_MILESTONES).toBe(milestoneCatalog.length + 15 * 56 + 64);
-    expect(milestoneCatalog.filter(id => id.startsWith('arcade:'))).toHaveLength(9 * 56);
+    // Ten games on, Tall Order among them: its milestones run over every level id, as each game's do.
+    expect(milestoneCatalog.filter(id => id.startsWith('arcade:'))).toHaveLength(10 * 56);
   });
 });
 
@@ -378,13 +379,14 @@ describe('refusals keep the original bytes', () => {
     await launch(variant(s => { s.arcade.scores = [...s.arcade.scores, ...many(14).map(game => ({ game, name: 'Ana', score: 1 }))]; s.profiles.unassigned.preferences.favoriteGames = [KEPT, ...many(14)]; }));
   });
 
-  it('moving back from a later build with both new games on: 14 unknown games and those two is refused, 13 loads', async () => {
+  it('moving back from a later build with both new games on: Fruit Splash and 15 unknown games is refused, 14 loads', async () => {
     const later = (unknown: number) => variant(s => {
       for (const id of ['fruit-splash', 'tall-order', ...many(unknown - 1)]) s.arcade.people.nova.games[id] = progress({ 'w1-1': 3 });
     });
-    // sea-kite and 13 more unknown games, with fruit-splash and tall-order: 16 this build doesn't know.
-    await refused(later(14));
-    await launch(later(13));
+    // Tall Order is on in this build, so it is known. sea-kite and 14 more unknown games, with fruit-splash: 16 this build
+    // doesn't know.
+    await refused(later(15));
+    await launch(later(14));
   });
 
   it('a profile merge that would take a learner past the limit returns the save unchanged, so nothing is dropped', async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { allLevelIds, worldIds, worldStars, validLevelId, type LevelId } from "../src/arcade/types";
 import { arcadeGames } from "../src/arcade/registry";
+import { isWorldOneFirst } from "./helpers/game-marks";
 import { arcadeTransition, emptyArcade, emptyArcadeLearner, emptyGameProgress, migrateArcade, openedOutfits, openedWorlds, validArcade, type ArcadeSave } from "../src/arcade/progress";
 import { emptySave, parseSave } from "../src/state/validation";
 import { createLives, configureLives, hitLives, stepLives, validLives } from "../src/arcade/lives";
@@ -41,7 +42,8 @@ describe("feel v2 save compatibility", () => {
     for (const id of allLevelIds) expect(validLevelId(id)).toBe(true);
     for (const id of ["w0-1", "w7-1", "w6-0", "w4-9", "w4-01", "learn-9", "w4-1junk"]) expect(validLevelId(id)).toBe(false);
     for (const game of arcadeGames) {
-      expect(game.worlds.map(w => w.id)).toEqual(worldIds);
+      // A World-1-first game (tests/helpers/game-marks.ts) lists World 1 alone until its later worlds ship.
+      expect(game.worlds.map(w => w.id), game.id).toEqual(isWorldOneFirst(game.id) ? ["w1"] : worldIds);
       expect(game.worlds.filter(w => /^w[456]$/.test(w.id)).every(w => w.palette?.length === 3 && !!w.detail && !!w.name)).toBe(true);
     }
     for (const total of [0, 11, 12, 29, 30, 49, 50, 74, 75, 99, 100]) {

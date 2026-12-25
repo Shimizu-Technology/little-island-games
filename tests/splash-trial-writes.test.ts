@@ -31,7 +31,8 @@ const ISSUE = { freePlaySeconds: 30, owner: 'nova', helperOn: 2, helperOff: 10 }
 
 const switchedOn = async () => {
   const actual = await vi.importActual<typeof import('../src/arcade/types')>('../src/arcade/types');
-  const off = ['tall-order'];
+  // Every other game as this build ships it (Tall Order on since its switch-on).
+  const off = actual.arcadeOffIds.filter(id => id !== 'fruit-splash') as string[];
   const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
   return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId: (id: unknown) => actual.keptArcadeId(id) && !playableArcade(id) };
 };

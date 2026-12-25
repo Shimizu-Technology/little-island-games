@@ -108,7 +108,6 @@ export const allArcadeGames: readonly ArcadeGame<ArcadeId>[] = [
   { id: "shell-song", name: "Shell Song", tagline: "Listen to the lagoon. Play its song back.", color: "#53568B", surface: "#E9E6F5", subject: "reading", twoPlayer: false, worlds: songWorlds, hero: "Mina the singing shell" },
   // Switched off (types.ts `arcadeOffIds`): known here for its own tests and a local dev setup, listed nowhere.
   { id: "fruit-splash", name: "Fruit Splash", tagline: "Flip tosses the fruit. You make the splash!", color: "#1F6E7A", surface: "#D8EFEA", subject: "math", twoPlayer: false, worlds: splashWorlds, hero: "Flip the spinner dolphin" },
-  // Switched off in arcadeOffIds: listed nowhere until the switch turns it on.
   tallOrderGame,
 ];
 /** The shelf list: playable games only, so a switched-off game lists, routes and counts nowhere. */

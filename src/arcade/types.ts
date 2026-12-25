@@ -3,10 +3,10 @@ export const arcadeIds = ["reef-builder", "shell-song", "rail-parade", "crab-cro
 export type ArcadeId = typeof arcadeIds[number];
 /**
  * The off switch, a build constant: a game listed here is known to the build but plays, lists and counts nowhere.
- * Turning a game on means deleting its id from this list. Both new games are switched off: saves may name them,
- * and their data is kept exactly as an unknown game's is.
+ * Turning a game on means deleting its id from this list. Fruit Splash is switched off: saves may name it, and its
+ * data is kept exactly as an unknown game's is. Tall Order was switched on for the family build.
  */
-export const arcadeOffIds = ["fruit-splash", "tall-order"] as const satisfies readonly ArcadeId[];
+export const arcadeOffIds = ["fruit-splash"] as const satisfies readonly ArcadeId[];
 export type PlayableArcadeId = Exclude<ArcadeId, typeof arcadeOffIds[number]>;
 /** Known to this build and switched on. Every action, list, route and badge count reads this. */
 export const playableArcade = (id: unknown): id is PlayableArcadeId => arcadeIds.includes(id as ArcadeId) && !(arcadeOffIds as readonly string[]).includes(id as string);
