@@ -36,7 +36,7 @@ import { FREE_PLAY_LESSON, SplashLessonRound, WORLD_1_LESSON } from '../src/arca
 import { splashLessonView } from '../src/arcade/games/fruit-splash/play/lessonLayout';
 import type { SplashView } from '../src/arcade/games/fruit-splash/play/view';
 import { LagoonWorld } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { bodyRadius, FLIP_COLOURS, FRUIT_LOOKS, FRUIT_PARTS, fruitGeometry, pufferGeometry, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
+import { FLIP_COLOURS, FRUIT_LOOKS, FRUIT_PARTS, fruitGeometry, pufferGeometry, skinAt, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, WEATHER_LOOKS, weatherPieces, type SkyId, type WeatherId } from '../src/arcade/games/fruit-splash/three/sky';
 import { createSplash } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
@@ -310,7 +310,7 @@ describe('the fruit read as fruit', () => {
         const c: Rgb = [col.getX(i), col.getY(i), col.getZ(i)];
         if (!isPart(c)) continue;
         const q = new Vector3().fromBufferAttribute(p, i), len = q.length();
-        proud = Math.max(proud, len - bodyRadius(q.y / len));
+        proud = Math.max(proud, len - skinAt(k, q));
         pts.push(q.applyMatrix4(tilt));
       }
       // Its size on screen as the fruit flies, top up and leaning toward the camera as the lagoon turns it.
