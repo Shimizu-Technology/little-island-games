@@ -12,7 +12,8 @@
  *
  * Planted faults (each fails a test here): Reduce Motion keeping the juice or the splashes (`!reduced &&` dropped in frame.ts); a cue or a
  * tap on a puffer fish (`after.puffed > before.puffed` as a slice); a slice's cue or a tap on a miss; the wrong kind (`'select'`);
- * the count popping under Reduce Motion; the board's cue sent with its own vibration (`haptic` true); the board stepping the engine differently under Reduce Motion (dt × 0.999 when reduced).
+ * the count popping under Reduce Motion; the board's cue sent with its own vibration (`haptic` true); the board stepping the engine differently under Reduce Motion (dt × 0.999 when reduced); the board playing a frame's sounds before
+ * stepping it (a slice heard a frame late, splash p1.17).
  */
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';

@@ -12,10 +12,10 @@
  *
  * The clips themselves start at once, last what the bank says, and are plain PCM, the same bytes on every run.
  *
- * Planted faults (each fails a test here): a slice sound on a miss (`missed` read as `sliced`); the slice played a frame
- * late (the board's tones read before the frame's touches); no cheer with a big splash; the toss splash on each fruit's
- * launch instead of each toss's; the end sound on every frame of a finished round (`after.phase !== 'play'` alone); a
- * slice clip with 10 ms of silence before it.
+ * Planted faults (each fails a test here): a slice sound on a miss (`missed` read as `sliced`); no cheer with a big
+ * splash; no toss splash; no puffer puff; the end sound on every frame of a finished round (`after.phase !== 'play'`
+ * alone); a slice clip with 10 ms of silence before it. The board playing a frame's sounds before stepping it (a slice
+ * heard a frame late) fails tests/splash-motion.test.tsx.
  */
 import { describe, expect, it } from 'vitest';
 import { objectAt, type SplashObject } from '../src/arcade/games/fruit-splash/splash/arc';
