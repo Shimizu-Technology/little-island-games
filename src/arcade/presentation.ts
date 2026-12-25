@@ -23,6 +23,8 @@ export const bestEverywhereLabel = `${bestLabel} in ${bestScope}`;
 export const freePlayRecordLabel = "Family free-play record";
 /** The board keeps only scores above 0, so 0 means no one has a free-play score yet. */
 export const freePlayRecord = (best: number) => `${freePlayRecordLabel}: ${best > 0 ? best : "none yet"}`;
+/** A count with its noun, singular for exactly one: "1 star", "0 stars", "3 stickers". */
+export const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** "Back to" names only a playable game; a switched-off one is no game to go back to. */
 export const returnLabel = (id: string) => playableArcade(id) ? "Back to" : "Continue";
 export const freePlayBest = (save: ArcadeSave | undefined, game: ArcadeId) => Math.max(0, ...(save?.scores ?? []).filter(s => s.game === game).map(s => s.score));

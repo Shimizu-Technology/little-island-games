@@ -11,6 +11,7 @@ import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
 import { ToggleRow } from "../src/components/ui";
+import { counted } from "../src/arcade/presentation";
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const fonts = vi.hoisted(() => ({ loaded: false }));
@@ -146,7 +147,7 @@ const inOrder = (n: ReactTestInstance, out: ReactTestInstance[] = []): ReactTest
 };
 const pressable = (label: string) => root!.root.find(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button" && textOf(n) === label);
 
-async function clearFirstLevel() {
+async function clearFirstLevel(stars = 3) {
   const canoe = arcadeGames.find(g => g.id === "canoe-cargo")!;
   await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={canoe} /></StoreProvider>); });
   await act(async () => { root!.root.findByProps({ testID: "level-w1-1" }).props.onPress(); });
@@ -154,7 +155,7 @@ async function clearFirstLevel() {
   await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
   await act(async () => { root!.root.findByProps({ testID: "teach-play" }).props.onTouchEnd(); });
   const board = root!.root.findAll(n => String(n.type) === "mock-board")[0];
-  await act(async () => { board.props.onResult({ cleared: true, stars: 3, score: 420, detail: "4 canoes sailed" }); });
+  await act(async () => { board.props.onResult({ cleared: true, stars, score: 420, detail: "4 canoes sailed" }); });
 }
 
 describe("arcade result: the next step comes before the rewards", () => {
@@ -201,6 +202,17 @@ describe("arcade best numbers say whose they are", () => {
     expect(freePlay).toContain("Family free-play record: none yet");
     expect(freePlay).toContain("Your best in levels and free play: 420");
     expect(freePlay).not.toMatch(/record: 0\b/);
+  });
+});
+
+describe("arcade map counts read as words", () => {
+  it("a level with one star says \"1 star\", never \"1 stars\", and counts read singular for one", async () => {
+    expect([counted(0, "star"), counted(1, "star"), counted(3, "star"), counted(1, "sticker")]).toEqual(["0 stars", "1 star", "3 stars", "1 sticker"]);
+    await clearFirstLevel(1);
+    await act(async () => { pressable("Map").props.onPress(); });
+    expect(root!.root.findByProps({ testID: "level-w1-1" }).props.accessibilityLabel).toMatch(/, 1 star$/);
+    expect(root!.root.findByProps({ testID: "level-w1-2" }).props.accessibilityLabel).toMatch(/, 0 stars$/);
+    expect(JSON.stringify(root!.toJSON())).not.toMatch(/\b1 (stars|stickers)\b/);
   });
 });
 
