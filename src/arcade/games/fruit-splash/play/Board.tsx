@@ -104,7 +104,7 @@ const fixedOf = (f: SplashFixed): ArcadeFixedResult => ({ result: plainResult(f.
  * splash p1.16: the Islander holds the basket chosen in the Baskets closet, for the whole round.
  *
  * splash p1.17: each frame plays the round's own sounds for what its step changed (sounds.ts: the toss splash, a slice,
- * a puffer's puff, a big splash with Flip's cheer, the round's end), and, with a screen reader on, says the start, the
+ * a puffer's puff, a big splash with Flip's cheer), and, with a screen reader on, says the start, the
  * score at each new multiple of 5, big splashes, puffer fish and the result (voice.ts).
  */
 export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height, stage, atmosphere, onTone, outfit }: SplashBoardProps) {

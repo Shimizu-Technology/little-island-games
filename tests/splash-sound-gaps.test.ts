@@ -10,7 +10,7 @@
  *
  * - a slice needs a fruit, so no more slices come inside a window than fruit can be cut in it;
  * - a big splash needs two fruit of its own and closes at most 0.3 s after its last (CHAIN_TICKS + 1);
- * - a puffer's puff needs a puffer fish; a toss splash needs a toss; the round ends once.
+ * - a puffer's puff needs a puffer fish; a toss splash needs a toss.
  *
  * A voice is busy for its clip and then its rewind (REWIND_SECONDS: the player's 50 ms status poll, then its seek).
  *
@@ -24,7 +24,7 @@ import { freeLibrary, laidEnd, STEP_RUNS } from '../src/arcade/games/fruit-splas
 import { roundPlan, type Toss } from '../src/arcade/games/fruit-splash/splash/tosses';
 import { CHAIN_TICKS, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { CLIP_SECONDS } from '../src/arcade/games/fruit-splash/play/soundBank';
-import { BIG_SPLASH_TONE, CHEER_TONE, END_TONE, PUFF_TONE, SLICE_TONE, SPLASH_FAST, SPLASH_PAIRED, SPLASH_TONES, TOSS_TONE } from '../src/arcade/games/fruit-splash/play/sounds';
+import { BIG_SPLASH_TONE, CHEER_TONE, PUFF_TONE, SLICE_TONE, SPLASH_FAST, SPLASH_PAIRED, SPLASH_TONES, TOSS_TONE } from '../src/arcade/games/fruit-splash/play/sounds';
 
 /** How long a voice stays busy after its clip ends: the player's 50 ms status poll and its rewind, with room. */
 const REWIND_SECONDS = 0.1;
@@ -88,11 +88,11 @@ describe('how close each sound comes to itself, over every round that can be ser
     expect([voices(BIG_SPLASH_TONE), voices(CHEER_TONE)]).toEqual([2, 2]);
   });
 
-  it('a puffer\'s puff, a toss splash and the round\'s end never come again inside their clip, so one voice each', () => {
+  it('a puffer\'s puff and a toss splash never come again inside their clip, so one voice each', () => {
     expect(mostWithin(ticks(busy('puff')), 'puffer')).toBe(1);
     expect(closestTosses()).toBeGreaterThanOrEqual(ticks(1.8));
     expect(closestTosses() / TICKS_PER_SECOND).toBeGreaterThan(busy('toss'));
-    expect([voices(PUFF_TONE), voices(TOSS_TONE), voices(END_TONE)]).toEqual([1, 1, 1]);
+    expect([voices(PUFF_TONE), voices(TOSS_TONE)]).toEqual([1, 1]);
   });
 
   it('only the bank\'s own keys have more than one voice, and none has both lists', () => {

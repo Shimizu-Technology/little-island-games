@@ -7,14 +7,16 @@
  * - a toss splash in the frame whose step reaches a toss's first launch tick;
  * - a slice in the frame whose touches split a fruit, the split judged on that frame's starting tick and heard within
  *   50 ms of it, the same splits on the same ticks however time is cut;
- * - a puffer's puff, a big splash with Flip's cheer (one `bigSplash` event), and the round's end;
+ * - a puffer's puff, and a big splash with Flip's cheer (one `bigSplash` event);
+ * - nothing of its own at the round's end: the result card opens in that same frame, 0 ms later, and the arcade
+ *   screen's shared result chime is the round's end;
  * - nothing for a miss or a swipe through empty water.
  *
  * The clips themselves start at once, last what the bank says, and are plain PCM, the same bytes on every run.
  *
  * Planted faults (each fails a test here): a slice sound on a miss (`missed` read as `sliced`); no cheer with a big
- * splash; no toss splash; no puffer puff; the end sound on every frame of a finished round (`after.phase !== 'play'`
- * alone); a slice clip with 10 ms of silence before it. The board playing a frame's sounds before stepping it (a slice
+ * splash; no toss splash; no puffer puff; a sound on the frames after the round ends (a cut read from a finished
+ * round's counters); a slice clip with 10 ms of silence before it. The board playing a frame's sounds before stepping it (a slice
  * heard a frame late) fails tests/splash-motion.test.tsx.
  */
 import { describe, expect, it } from 'vitest';
@@ -22,8 +24,8 @@ import { objectAt, type SplashObject } from '../src/arcade/games/fruit-splash/sp
 import { createSplash, splashReduce, splashStep, type SplashEvent, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
-import { BIG_NOTES, CLIP_SECONDS, clipWav, END_NOTES, renderClip, SAMPLE_RATE, SPLASH_CLIPS } from '../src/arcade/games/fruit-splash/play/soundBank';
-import { BIG_SPLASH_TONE, CHEER_TONE, END_TONE, PUFF_TONE, SLICE_LATE_MS, SLICE_TONE, SPLASH_TONES, splashTones, TOSS_TONE } from '../src/arcade/games/fruit-splash/play/sounds';
+import { BIG_NOTES, CLIP_SECONDS, clipWav, renderClip, SAMPLE_RATE, SPLASH_CLIPS } from '../src/arcade/games/fruit-splash/play/soundBank';
+import { BIG_SPLASH_TONE, CHEER_TONE, PUFF_TONE, SLICE_LATE_MS, SLICE_TONE, SPLASH_TONES, splashTones, TOSS_TONE } from '../src/arcade/games/fruit-splash/play/sounds';
 import { down, fixed, move, nextRandom, TICK, tossesOf, up, type Cue, type Cutter } from './fixtures/splash';
 
 /** Frames of uneven length, from 1/240 s up to 1/20 s, from a seed. */
@@ -117,7 +119,6 @@ function checkFrames(run: { frames: Frame[]; last: SplashState }, tossTicks: rea
     puffs += raised.filter(e => e.kind === 'puff').length;
     if (raised.some(e => e.kind === 'bigSplash')) want.push(BIG_SPLASH_TONE, CHEER_TONE);
     bigs += raised.filter(e => e.kind === 'bigSplash').length;
-    if (f.before.phase === 'play' && f.after.phase !== 'play') want.push(END_TONE);
     expect(f.tones, `frame from tick ${f.start}`).toEqual(want);
   }
   // Every split, puff and big splash of the round was heard in its frame.
@@ -135,7 +136,7 @@ describe('each sound plays on its event, and only then', () => {
     expect(played.frames.every(f => f.dt <= 1 / 20)).toBe(true);
   });
 
-  it('a toss splash per toss, a slice per frame that splits fruit, a big splash with Flip\'s cheer, the end once; misses and an empty swipe give none', () => {
+  it('a toss splash per toss, a slice per frame that splits fruit, a big splash with Flip\'s cheer; the end, misses and an empty swipe give none', () => {
     checkFrames(played, script.tossTicks);
     const s = played.last;
     expect(s.phase).toBe('done');
@@ -146,14 +147,16 @@ describe('each sound plays on its event, and only then', () => {
     expect(count(TOSS_TONE)).toBe(s.tossed);
     expect(count(BIG_SPLASH_TONE)).toBe(s.bigSplashes);
     expect(count(CHEER_TONE)).toBe(s.bigSplashes);
-    expect(count(END_TONE)).toBe(1);
-    expect(played.frames[played.frames.length - 1].tones).toContain(END_TONE);
+    // The round's last frame, in which the result card opens, plays nothing for the end itself.
+    const last = played.frames[played.frames.length - 1];
+    expect(last.after.phase).toBe('done');
+    expect(last.tones.filter(t => t !== TOSS_TONE && t !== SLICE_TONE && t !== BIG_SPLASH_TONE && t !== CHEER_TONE && t !== PUFF_TONE)).toEqual([]);
     // The board keeps drawing after the end: those frames play nothing more.
     expect(splashTones(s, s)).toEqual([]);
     // The swipe through empty water before the first toss: its frames play nothing.
     expect(played.frames.filter(f => f.start >= 100 && f.start <= 112).flatMap(f => f.tones)).toEqual([]);
     // A frame with only misses plays nothing but a toss splash that left in it.
-    for (const f of played.frames) if (f.after.missed > f.before.missed && f.after.sliced === f.before.sliced) expect(f.tones.filter(t => t !== TOSS_TONE && t !== END_TONE)).toEqual([]);
+    for (const f of played.frames) if (f.after.missed > f.before.missed && f.after.sliced === f.before.sliced) expect(f.tones.filter(t => t !== TOSS_TONE)).toEqual([]);
   });
 
   it('the slices fall on the same judged ticks however time is cut: 1/60, 1/144 and uneven steps', () => {
@@ -162,7 +165,7 @@ describe('each sound plays on its event, and only then', () => {
     for (const t of ticks) expect(t).toEqual(ticks[0]);
   });
 
-  it('Free Play: a puffer fish sliced puffs, and Finish plays the round\'s end', () => {
+  it('Free Play: a puffer fish sliced puffs, and Finish plays nothing of its own', () => {
     const free = createSplash('endless', 4, false), launched = tossesOf(free, 45 * TICKS_PER_SECOND);
     const puffer = launched.find(o => o.kind === 'puffer')!;
     expect(puffer).toBeDefined();
@@ -174,16 +177,15 @@ describe('each sound plays on its event, and only then', () => {
     expect(run.last.puffed).toBe(1);
     expect(run.last.phase).toBe('done');
     expect(run.frames.filter(f => f.tones.includes(PUFF_TONE))).toHaveLength(1);
-    expect(run.frames[run.frames.length - 1].tones).toContain(END_TONE);
+    expect(run.frames[run.frames.length - 1].tones).toEqual([]);
   });
 });
 
 describe('the clips', () => {
-  it('six clips, each with its own key, the coconut crack, starfruit chime and wind still to come with their worlds', () => {
-    expect([...SPLASH_CLIPS]).toEqual(['toss', 'slice', 'big', 'puff', 'cheer', 'end']);
-    expect([...SPLASH_TONES]).toEqual(['splash-toss', 'splash-slice', 'splash-big', 'splash-puff', 'splash-cheer', 'splash-end']);
+  it('five clips, each with its own key, no round-end clip, the coconut crack, starfruit chime and wind still to come with their worlds', () => {
+    expect([...SPLASH_CLIPS]).toEqual(['toss', 'slice', 'big', 'puff', 'cheer']);
+    expect([...SPLASH_TONES]).toEqual(['splash-toss', 'splash-slice', 'splash-big', 'splash-puff', 'splash-cheer']);
     expect([...BIG_NOTES]).toEqual([783.99, 1046.5, 1318.51]);
-    expect([...END_NOTES]).toEqual([523.25, 659.26, 783.99, 1046.5]);
   });
 
   it('each is plain 16-bit mono PCM at 22,050 Hz, its bank\'s length, the same bytes on every run, peaking at 0.7', () => {

@@ -26,9 +26,9 @@ await vi.hoisted(async () => {
   const { default: Module } = await import('node:module');
   (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions['.wav'] = (m, path) => { m.exports = path; };
 });
-const mock = vi.hoisted(() => ({ failLoads: 0, reduced: false, os: 'ios', players: [] as { play: () => void; plays: number }[], impact: [] as string[], selection: 0, notification: 0, gl: null as null | { onFrame: GLFrame } }));
+const mock = vi.hoisted(() => ({ failLoads: 0, reduced: false, os: 'ios', players: [] as { source: string; play: () => void; plays: number }[], impact: [] as string[], selection: 0, notification: 0, gl: null as null | { onFrame: GLFrame } }));
 vi.mock('expo-audio', () => ({
-  createAudioPlayer: () => { const p = { plays: 0, play() { p.plays++; }, pause() {}, seekTo: () => Promise.resolve(), remove() {}, isLoaded: true, playing: false, paused: true, currentStatus: {}, addListener: () => ({ remove() {} }) }; mock.players.push(p); return p; },
+  createAudioPlayer: (source: unknown) => { const p = { source: String(source), plays: 0, play() { p.plays++; }, pause() {}, seekTo: () => Promise.resolve(), remove() {}, isLoaded: true, playing: false, paused: true, currentStatus: {}, addListener: () => ({ remove() {} }) }; mock.players.push(p); return p; },
   useAudioPlayer: () => ({ play() {}, pause() {}, loop: false, volume: 0 }),
 }));
 vi.mock('../src/components/Audio', async () => { const { createContext } = await import('react'); return { useSoundControls: () => ({ play() {}, stop() {} }), AudioPreferences: createContext({}) }; });
@@ -122,7 +122,9 @@ async function play(settings: Settings, active = true, list: readonly Moment[] =
     felt[name] = [...mock.impact.map(i => `impact ${i}`), ...Array(mock.selection).fill('selection'), ...Array(mock.notification).fill('notification')];
   };
   for (const m of list) await moment(m);
-  const plays = mock.players.reduce((n, p) => n + p.plays, 0);
+  // The round's own clips (splash p1.17) each played, by file, through the real cue player.
+  const plays: Record<string, number> = {};
+  for (const p of mock.players) { const clip = /\/splash-sfx\/([a-z]+)\.wav$/.exec(p.source)?.[1]; if (clip && p.plays) plays[clip] = (plays[clip] ?? 0) + p.plays; }
   await act(async () => tree!.unmount());
   tree = undefined;
   return { felt, plays, last: run.state };
@@ -138,12 +140,14 @@ describe('Fruit Splash\'s vibration, through the real board, cue player and feel
     expect((await play({ sound: true, help: true })).felt.slice).toEqual(['impact light']);
   });
 
-  it('a light tap on a slice and on a big splash, once each; nothing on a miss or a puffer fish; no clip yet', async () => {
+  it('a light tap on a slice and on a big splash, once each; nothing on a miss or a puffer fish; each moment\'s own clip plays', async () => {
     const shown = await play({ sound: true, help: true });
     expect([shown.last.sliced, shown.last.bigSplashes, shown.last.puffed]).toEqual([3, 1, 1]);
     expect(shown.last.missed).toBeGreaterThan(0);
     expect(shown.felt).toEqual({ slice: ['impact light'], 'big splash': ['impact light'], 'puffer fish': [], miss: [] });
-    expect(shown.plays).toBe(0);
+    // The slice and the big splash's two slices, the big splash and Flip's cheer, the puffer's puff, and the toss splashes.
+    expect({ ...shown.plays, toss: undefined }).toEqual({ slice: 2, big: 1, cheer: 1, puff: 1, toss: undefined });
+    expect(shown.plays.toss).toBeGreaterThan(0);
   });
 
   it('nothing under Reduce Motion, with the sound or game sounds off, on the web, or while the round is not in front', async () => {

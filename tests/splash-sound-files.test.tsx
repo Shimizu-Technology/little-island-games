@@ -1,0 +1,183 @@
+/**
+ * splash p1.17 (issue #485): Fruit Splash's sound files. Each of the five clips in assets/arcade/splash-sfx/ is exactly
+ * what the game's sound bank makes (scripts/art/splash-sounds.mjs writes them), the public export's allowed-sounds list
+ * and its audio receipt carry each one with its hash, and the game registers each by its key through the shared
+ * game-sound registration (src/arcade/gameSounds.ts), keyed by its id, loading only the app's own files.
+ *
+ * The real arcade player starts every sound within 50 ms at the closest it can come again in a served round
+ * (tests/splash-sound-gaps.test.ts): four slices one frame apart, and two big splashes, each with Flip's cheer, one
+ * frame apart, while every earlier copy still sounds. The generator writes only its own receipt entries, prunes any it
+ * no longer makes, and imports only Node's built-ins and the sound bank.
+ *
+ * Planted faults (each fails a test here): a clip missing from the export list; a recipe changed without regenerating;
+ * the slice left with one voice (`fast` dropped in play/tones.ts); the generator overwriting another receipt entry, or
+ * adding a stray key; the generator importing another module.
+ */
+import React from 'react';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GameSounds } from '../src/arcade/gameSounds';
+import type { ArcadeId } from '../src/arcade/types';
+import { useArcadeAudio } from '../src/arcade/audio';
+import { clipWav, SPLASH_CLIPS } from '../src/arcade/games/fruit-splash/play/soundBank';
+import { BIG_SPLASH_TONE, CHEER_TONE, SLICE_LATE_MS, SLICE_TONE, SPLASH_TONES } from '../src/arcade/games/fruit-splash/play/sounds';
+
+// The clips load through Node's require here, as tests/arcade-game-sounds.test.tsx loads its own: a .wav gives its path.
+await vi.hoisted(async () => {
+  const { default: Module } = await import('node:module');
+  const extensions = (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions;
+  extensions['.wav'] = (m, path) => { m.exports = path; };
+});
+type Player = { source: string; play: ReturnType<typeof vi.fn> };
+const mock = vi.hoisted(() => ({ players: [] as Player[], started: [] as { source: string; at: number }[] }));
+vi.mock('expo-audio', () => ({
+  createAudioPlayer: (source: unknown) => {
+    const player = {
+      source: String(source), isLoaded: true, playing: false, paused: true, currentStatus: {},
+      play: vi.fn(() => { mock.started.push({ source: String(source), at: Date.now() }); }), pause: vi.fn(), seekTo: vi.fn(() => Promise.resolve()), remove: vi.fn(),
+      listeners: new Set<(s: Record<string, unknown>) => void>(),
+      addListener(_: string, fn: (s: Record<string, unknown>) => void) { this.listeners.add(fn); return { remove: () => this.listeners.delete(fn) }; },
+    };
+    mock.players.push(player);
+    return player;
+  },
+  useAudioPlayer: () => ({ play() {}, pause() {}, loop: false, volume: 0 }),
+}));
+vi.mock('../src/components/Audio', () => ({ useSoundControls: () => ({ play() {}, stop() {} }) }));
+vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
+vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
+vi.mock('expo-haptics', () => ({ impactAsync: vi.fn(() => Promise.resolve()), notificationAsync: vi.fn(() => Promise.resolve()), selectionAsync: vi.fn(() => Promise.resolve()), ImpactFeedbackStyle: { Light: 'light', Soft: 'soft', Medium: 'medium', Heavy: 'heavy' }, NotificationFeedbackType: { Success: 'success', Warning: 'warning' } }));
+
+const DIR = 'assets/arcade/splash-sfx', RECEIPT = 'scripts/public-audio-receipt.json', GENERATOR = 'scripts/art/splash-sounds.mjs', BANK = 'src/arcade/games/fruit-splash/play/soundBank.ts';
+const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+/** What is wrong with a sound table, as tests/arcade-game-sounds.test.tsx checks it: a fast or paired cue that is not one of the game's own clips, or a cue in both lists. */
+function registrationIssues(table: Partial<Record<ArcadeId, GameSounds>>): string[] {
+  const issues: string[] = [];
+  for (const [game, sounds] of Object.entries(table) as [ArcadeId, GameSounds][]) {
+    const fast = sounds.fast ?? [], paired = sounds.paired ?? [];
+    for (const key of new Set([...fast, ...paired])) if (!Object.hasOwn(sounds.tones, key)) issues.push(`${game}: ${key} is not one of its clips`);
+    for (const key of fast) if (paired.includes(key)) issues.push(`${game}: ${key} is both fast and paired`);
+  }
+  return issues;
+}
+
+describe('Fruit Splash\'s sound files', () => {
+  it('the folder holds exactly the five clips, each the sound bank\'s own bytes', () => {
+    expect(SPLASH_CLIPS).toHaveLength(5);
+    expect(readdirSync(DIR).sort()).toEqual(SPLASH_CLIPS.map(c => `${c}.wav`).sort());
+    for (const clip of SPLASH_CLIPS) expect(sha(readFileSync(`${DIR}/${clip}.wav`)), clip).toBe(sha(clipWav(clip)));
+  });
+
+  it('the receipt has each clip\'s hash, and no other splash-sfx entry', () => {
+    const receipt = JSON.parse(readFileSync(RECEIPT, 'utf8')) as { sha256: Record<string, string> };
+    const ours = Object.entries(receipt.sha256).filter(([path]) => path.startsWith('arcade/splash-sfx/'));
+    expect(Object.fromEntries(ours)).toEqual(Object.fromEntries(SPLASH_CLIPS.map(c => [`arcade/splash-sfx/${c}.wav`, sha(clipWav(c))])));
+  });
+
+  it('the export\'s allowed-sounds list names exactly the five clips', () => {
+    const source = readFileSync('scripts/export-public.mjs', 'utf8');
+    const lists = [...source.matchAll(/\.\.\.\[([^\]]+)\]\.map\(n => `arcade\/splash-sfx\/\$\{n\}\.wav`\)/g)];
+    expect(lists).toHaveLength(1);
+    expect(source.match(/splash-sfx/g)).toHaveLength(1);
+    const listed = lists[0][1].split(',').map(s => s.trim().replace(/'/g, ''));
+    expect(listed.sort()).toEqual([...SPLASH_CLIPS].sort());
+  });
+
+  it('the game registers each clip by its key, by its id, loading its own file; the slice has four voices, the big splash and cheer two', async () => {
+    const { gameSounds } = await import('../src/arcade/gameSounds');
+    const own = gameSounds['fruit-splash']!;
+    expect(Object.keys(own.tones).sort()).toEqual([...SPLASH_TONES].sort());
+    for (const clip of SPLASH_CLIPS) expect(own.tones[`splash-${clip}`]()).toBe(join(process.cwd(), DIR, `${clip}.wav`));
+    expect([...own.fast!]).toEqual([SLICE_TONE]);
+    expect([...own.paired!].sort()).toEqual([BIG_SPLASH_TONE, CHEER_TONE].sort());
+    expect(registrationIssues({ 'fruit-splash': own })).toEqual([]);
+    expect(registrationIssues(gameSounds)).toEqual([]);
+  });
+});
+
+let tree: ReactTestRenderer | undefined, audio: ReturnType<typeof useArcadeAudio>;
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; mock.started.length = 0; });
+afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; vi.useRealTimers(); vi.unstubAllGlobals(); });
+function Host() {
+  // eslint-disable-next-line react-hooks/globals -- the test reads the hook's latest value.
+  audio = useArcadeAudio('fruit-splash', { sound: true, help: true }, false, true, false);
+  return null;
+}
+const FRAME_MS = 1000 / 60;
+/** Plays `tones` together once a frame, `times` frames running, no clip finishing meanwhile; returns when each was asked and started. */
+async function burst(tones: readonly string[], times: number) {
+  vi.useFakeTimers({ now: 10_000 });
+  await act(async () => { tree = create(<Host/>); });
+  const asked: Record<string, number[]> = {};
+  for (let i = 0; i < times; i++) {
+    if (i) await act(async () => { vi.advanceTimersByTime(FRAME_MS); });
+    for (const tone of tones) { (asked[tone] ??= []).push(Date.now()); await act(async () => { audio.tone(tone, false); }); }
+  }
+  const started = (tone: string) => mock.started.filter(p => p.source.endsWith(`/splash-sfx/${tone.slice('splash-'.length)}.wav`)).map(p => p.at);
+  return { asked, started };
+}
+
+describe('the closest repeats a served round brings, through the real arcade player', () => {
+  it('four slices one frame apart all start within 50 ms, each on its own voice', async () => {
+    const shown = await burst([SLICE_TONE], 4);
+    expect(SLICE_LATE_MS).toBe(50);
+    expect(mock.players.filter(p => p.source.endsWith('/splash-sfx/slice.wav'))).toHaveLength(4);
+    const started = shown.started(SLICE_TONE);
+    expect(started).toHaveLength(4);
+    started.forEach((at, i) => expect(at - shown.asked[SLICE_TONE][i]).toBeLessThanOrEqual(50));
+  });
+
+  it('two big splashes, each with Flip\'s cheer, one frame apart all start within 50 ms', async () => {
+    const shown = await burst([BIG_SPLASH_TONE, CHEER_TONE], 2);
+    for (const tone of [BIG_SPLASH_TONE, CHEER_TONE]) {
+      const started = shown.started(tone);
+      expect(started, tone).toHaveLength(2);
+      started.forEach((at, i) => expect(at - shown.asked[tone][i]).toBeLessThanOrEqual(50));
+    }
+  });
+});
+
+describe('the generator', () => {
+  const run = (out: string, receipt: string) => execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', GENERATOR, '--out', out, '--receipt', receipt], { encoding: 'utf8' });
+
+  it('writes the five clips and leaves every other receipt entry and field byte for byte, adding no other key, pruning stale splash-sfx keys', () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'splash-sounds-'));
+    try {
+      const real = readFileSync(RECEIPT, 'utf8'), parsed = JSON.parse(real) as { sha256: Record<string, string> };
+      // A receipt with a stale splash-sfx entry, one of ours missing, and everything else as it is.
+      const stale: { sha256: Record<string, string> } = { ...parsed, sha256: { ...parsed.sha256, 'arcade/splash-sfx/end.wav': '0'.repeat(64) } };
+      delete stale.sha256['arcade/splash-sfx/puff.wav'];
+      const path = join(scratch, 'receipt.json');
+      writeFileSync(path, `${JSON.stringify(stale, null, 2)}\n`);
+      run(join(scratch, 'out'), path);
+      // The result is the app's own receipt, byte for byte: no stray key, no other entry or field touched, stale pruned.
+      expect(readFileSync(path, 'utf8')).toBe(real);
+      for (const clip of SPLASH_CLIPS) expect(sha(readFileSync(join(scratch, 'out', `${clip}.wav`)))).toBe(sha(readFileSync(`${DIR}/${clip}.wav`)));
+      expect(readdirSync(join(scratch, 'out')).sort()).toEqual(SPLASH_CLIPS.map(c => `${c}.wav`).sort());
+      // A receipt with none of ours gains exactly the five.
+      const none = { ...parsed, sha256: Object.fromEntries(Object.entries(parsed.sha256).filter(([k]) => !k.startsWith('arcade/splash-sfx/'))) };
+      writeFileSync(path, `${JSON.stringify(none, null, 2)}\n`);
+      run(join(scratch, 'out'), path);
+      expect(readFileSync(path, 'utf8')).toBe(real);
+      expect(Object.keys(JSON.parse(readFileSync(path, 'utf8')).sha256).length - Object.keys(none.sha256).length).toBe(5);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('imports only Node\'s built-ins and the game\'s sound bank', () => {
+    const source = readFileSync(GENERATOR, 'utf8');
+    const imports = [...source.matchAll(/^\s*import\s[^'"]*['"]([^'"]+)['"]/gm), ...source.matchAll(/\bimport\(\s*['"]([^'"]+)['"]/g), ...source.matchAll(/\brequire\(\s*['"]([^'"]+)['"]/g)].map(m => m[1]);
+    expect(imports.length).toBeGreaterThan(0);
+    for (const from of imports) expect(from.startsWith('node:') || from === `../../${BANK}`, from).toBe(true);
+    expect(imports).toContain(`../../${BANK}`);
+    // The sound bank itself imports nothing.
+    expect(readFileSync(BANK, 'utf8')).not.toMatch(/^\s*import\s/m);
+  });
+});

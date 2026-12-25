@@ -9,7 +9,8 @@
  * - **Puffer puff:** a puffer fish sliced.
  * - **Big splash and Flip's cheer:** both on the one `bigSplash` event a chain raises as it closes (design note §1,
  *   rule 7; `bigSplashes` goes up with it), the close-time bonus already paid.
- * - **Round's end:** the round ending, when the last fruit is down or Free Play's Finish comes.
+ * - **Round's end:** no sound of its own. The result card opens in the same frame the round ends (play/run.ts calls
+ *   `onEnd`, then `onDone`), and the arcade screen's shared result chime plays then.
  *
  * A miss and a swipe that cuts nothing play nothing. Each sound plays at most once a frame, however many of its moments
  * the frame holds, so four fingers cutting at once never stack four copies into one loud clip.
@@ -29,7 +30,6 @@ export const SLICE_TONE = splashTone('slice');
 export const PUFF_TONE = splashTone('puff');
 export const BIG_SPLASH_TONE = splashTone('big');
 export const CHEER_TONE = splashTone('cheer');
-export const END_TONE = splashTone('end');
 
 /**
  * How many voices each sound needs, from the closest its moments come in every round a level or Free Play can serve,
@@ -40,14 +40,14 @@ export const END_TONE = splashTone('end');
  * - **Big splash and Flip's cheer: two each** (`paired`). A chain closes at most 0.3 s after its last fruit, and at most
  *   5 fruit can be cut inside any 1.1 s, so at most 2 big splashes close inside the 0.8 s one of these clips (0.6 s and
  *   0.5 s) and its rewind take.
- * - **Toss splash, puffer puff and the round's end: one each.** Tosses leave at least 1.8 s apart, a puffer fish comes
- *   at most once in any 1.0 s, and a round ends once.
+ * - **Toss splash and puffer puff: one each.** Tosses leave at least 1.8 s apart, and a puffer fish comes at most once
+ *   in any 0.5 s.
  */
 export const SPLASH_FAST: readonly string[] = [SLICE_TONE];
 export const SPLASH_PAIRED: readonly string[] = [BIG_SPLASH_TONE, CHEER_TONE];
 
-/** What the sounds read: the engine's counters and its phase. */
-export type Heard = Pick<SplashState, 'tossed' | 'sliced' | 'puffed' | 'missed' | 'bigSplashes' | 'phase'>;
+/** What the sounds read: the engine's counters. */
+export type Heard = Pick<SplashState, 'tossed' | 'sliced' | 'puffed' | 'missed' | 'bigSplashes'>;
 
 /** The sounds for what changed between two looks at the round, in the order they come in a frame. */
 export function splashTones(before: Heard, after: Heard, out: string[] = []): string[] {
@@ -56,6 +56,5 @@ export function splashTones(before: Heard, after: Heard, out: string[] = []): st
   if (after.sliced > before.sliced) out.push(SLICE_TONE);
   if (after.puffed > before.puffed) out.push(PUFF_TONE);
   if (after.bigSplashes > before.bigSplashes) out.push(BIG_SPLASH_TONE, CHEER_TONE);
-  if (before.phase === 'play' && after.phase !== 'play') out.push(END_TONE);
   return out;
 }

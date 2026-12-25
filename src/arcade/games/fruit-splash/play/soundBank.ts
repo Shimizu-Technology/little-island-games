@@ -10,24 +10,25 @@
  * - **Puffer puff:** a soft low puff that swells and wobbles, the sleepy puffer fish blowing up. Never a buzz or a
  *   harsh sound: a puffer costs a few points and the round goes on.
  * - **Flip's cheer:** three quick bright chirps, each sliding up then down, Flip cheering a big splash.
- * - **Round's end:** a gentle wave wash under a rising four-note bell run (C5 E5 G5 C6).
  *
  * This module has no imports, so a generator can read it as it is and write each clip's WAV file. Running it again
  * gives the same bytes. The coconut crack, the starfruit chime and the wind join this bank with their worlds.
+ *
+ * The round's end has no clip of its own: the result card opens in the same frame the round ends, and the arcade's
+ * shared result chime plays then.
  */
 
 export const SAMPLE_RATE = 22_050;
 
 /** Every clip this bank makes, by name. */
-export const SPLASH_CLIPS = ['toss', 'slice', 'big', 'puff', 'cheer', 'end'] as const;
+export const SPLASH_CLIPS = ['toss', 'slice', 'big', 'puff', 'cheer'] as const;
 export type SplashClip = typeof SPLASH_CLIPS[number];
 
 /** Each clip's length in seconds. */
-export const CLIP_SECONDS: Record<SplashClip, number> = { toss: 0.42, slice: 0.16, big: 0.6, puff: 0.4, cheer: 0.5, end: 1.2 };
+export const CLIP_SECONDS: Record<SplashClip, number> = { toss: 0.42, slice: 0.16, big: 0.6, puff: 0.4, cheer: 0.5 };
 
-/** The big splash's bells and the round's end run, in Hz. */
+/** The big splash's bells, in Hz. */
 export const BIG_NOTES = [783.99, 1046.5, 1318.51] as const;
-export const END_NOTES = [523.25, 659.26, 783.99, 1046.5] as const;
 
 const TAU = 2 * Math.PI;
 const sine = (cycles: number) => Math.sin(TAU * cycles);
@@ -82,7 +83,7 @@ export function renderClip(name: SplashClip): Float32Array {
       phase += hz / SAMPLE_RATE;
       const swell = Math.sin(Math.PI * Math.min(1, t / CLIP_SECONDS.puff));
       v = 0.7 * sine(phase) * swell * (0.6 + 0.4 * Math.min(1, t / 0.02)) + 0.25 * water(0.06) * swell;
-    } else if (name === 'cheer') {
+    } else {
       // Flip's cheer: three quick chirps, each sliding up and back down.
       for (const start of [0, 0.15, 0.3]) {
         const u = t - start;
@@ -90,11 +91,6 @@ export function renderClip(name: SplashClip): Float32Array {
         const hz = 1300 + 900 * Math.sin(Math.PI * (u / 0.13)) + (start === 0.3 ? 200 : 0);
         v += 0.6 * (sine(hz * u) + 0.25 * sine(2 * hz * u)) * Math.sin(Math.PI * (u / 0.13));
       }
-    } else {
-      // The round's end: a wave washing in and out, under C5 E5 G5 C6 rising on bells.
-      const wash = Math.sin(Math.PI * Math.min(1, t / CLIP_SECONDS.end)) ** 2;
-      v = 0.3 * water(0.1) * wash;
-      END_NOTES.forEach((hz, k) => { v += 0.42 * bell(t - k * 0.12, hz, k === END_NOTES.length - 1 ? 3 : 6); });
     }
     out[i] = v;
   }
