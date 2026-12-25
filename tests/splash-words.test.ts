@@ -7,12 +7,12 @@
  *   (spoken by VoiceOver too), the Helper line by the switch, Free Play's own lesson words, and the intro under the key
  *   the entry speaks at every level and in Free Play.
  * - None uses a straight apostrophe, so what is shown and what is spoken never differ by one.
- * - The intro is in scripts/arcade-speech.json word for word, and listed in UNRECORDED (the only key there) until the
- *   build lead records both voices at splash p1.19.
+ * - The intro is in scripts/arcade-speech.json word for word. splash p1.19 (#487): the build lead recorded it in both
+ *   voices from those words; scripts/learn/arcade.json holds them, both clips ship, and UNRECORDED no longer lists it.
  * - World 1's lesson plays W1-4's served seed (W1-1 and W1-2 never toss two fruit together), so every line that names
  *   the big splash says it comes when two fruit fly up together, and none promises it on the level the child opened.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { allArcadeGames } from '../src/arcade/registry';
 import { splashLevels } from '../src/arcade/games/fruit-splash/splash/levels';
@@ -60,10 +60,13 @@ describe('Fruit Splash\'s words', () => {
     expect(W.SPLASH_CLEARED).not.toBe('What a splash!');
   });
 
-  it('give the intro to scripts/arcade-speech.json word for word, unrecorded until p1.19', () => {
+  it('give the intro to scripts/arcade-speech.json word for word, recorded in both voices from the same words', () => {
     expect(speech['arcade-splash-intro']).toBe('Flip tosses fruit up from the waves. Swipe across a fruit to slice it into your basket. When two fly up together, slice both with one swipe for a big splash!');
     expect(speech[W.SPLASH_SPEECH]).toBe(W.SPLASH_INTRO);
-    expect([...UNRECORDED]).toEqual(['arcade-splash-intro']);
+    const clips = JSON.parse(readFileSync(new URL('../scripts/learn/arcade.json', import.meta.url), 'utf8')) as Record<string, string>;
+    expect(clips['arcade-splash-intro']).toBe(W.SPLASH_INTRO);
+    expect(UNRECORDED.has('arcade-splash-intro')).toBe(false);
+    for (const clip of ['assets/audio/arcade-splash-intro.m4a', 'assets/audio/calm/arcade-splash-intro.m4a']) expect(existsSync(clip), clip).toBe(true);
   });
 
   it('tie the big splash to two fruit flying up together, and never promise it on the level the child opened', () => {
