@@ -380,13 +380,15 @@ function planPufferRound(level: SplashLevel, seed: number): Toss[] {
 }
 
 const plans = new Map<string, readonly Toss[]>();
+/** Plans kept: a round in play needs one, and a test over every served seed of a world (64) needs them all. */
+const KEPT_PLANS = 96;
 /** The plan for a level's round from `seed`, kept for the few rounds in play or under test. */
 export function roundPlan(level: SplashLevel, seed: number): readonly Toss[] {
   const key = `${level.id} ${seed >>> 0}`;
   let plan = plans.get(key);
   if (!plan) {
     plan = level.recipe.puffers ? planPufferRound(level, seed) : planRound(level, seed);
-    if (plans.size >= 32) plans.delete(plans.keys().next().value!);
+    if (plans.size >= KEPT_PLANS) plans.delete(plans.keys().next().value!);
     plans.set(key, plan);
   }
   return plan;

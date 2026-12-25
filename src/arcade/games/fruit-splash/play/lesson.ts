@@ -16,11 +16,17 @@
  * which splashes back into the sea at no cost. Then it skips ahead to the first toss of two (from 40 s on), and one
  * swipe through both makes a big splash.
  *
+ * World 2's lesson (splash p2.01), for every level from World 2 on: World 2 brings the sleepy puffer fish, so its lesson
+ * leaves one alone. It plays W2-1 with one of its served seeds: the first toss is one fruit, sliced by one slow swipe; the
+ * second is two, taken by one swipe for a big splash. Then it skips ahead in the same round to the first toss with a
+ * puffer fish (none comes in a round's first 10 s): the swipe takes the fruit beside it and stops short of the puffer
+ * fish, which splashes back into the sea at no cost.
+ *
  * Nothing here touches a save, the stars or the chosen basket: a lesson is only an engine state the sheet draws.
  */
 import type { LevelId } from '../../../types';
 import { createSplash, splashReduce, splashStep, type SplashInput, type SplashState } from '../splash/engine';
-import { splashLevel } from '../splash/levels';
+import { knownSplashLevel } from '../splash/levels';
 import { TICKS_PER_SECOND } from '../splash/tuning';
 
 /** Each scripted input is the rules tick it is made on, with the input itself. */
@@ -39,7 +45,7 @@ export type LessonSwipe = {
 };
 
 export type SplashLessonScript = {
-  readonly name: 'world-1' | 'free-play';
+  readonly name: 'world-1' | 'world-2' | 'free-play';
   /** The lesson plays this real level (or Free Play) with this seed, Helper off. */
   readonly level: LevelId | 'endless';
   readonly seed: number;
@@ -104,8 +110,32 @@ export const FREE_PLAY_LESSON: SplashLessonScript = {
   still: 7440,
 };
 
-/** A level's lesson: Free Play's for Free Play, World 1's for every level (and with no level, as on the level map). */
-export const lessonFor = (level: { world: string } | 'endless' | undefined): SplashLessonScript => (level === 'endless' ? FREE_PLAY_LESSON : WORLD_1_LESSON);
+/**
+ * World 2's lesson, on W2-1 with one of its served seeds. Flip tosses one fruit at 1.5 s, at its highest (0.78 H, x −0.14)
+ * near 2.6 s; then two from 3.7 s, both at their highest near 4.8 s (x 0.19 and −0.09). Its first puffer fish leaves at
+ * 16.9 s, from x 0.24 (at its highest x 0.27, 0.66 H), 0.04 s after the fruit beside it, which is at its highest near
+ * 17.9 s at x −0.07, 0.70 H.
+ */
+export const WORLD_2_LESSON: SplashLessonScript = {
+  name: 'world-2', level: 'w2-1', seed: 764296016,
+  swipes: [
+    // A slow swipe across the first fruit as it slows at the top of its arc.
+    { down: 560, from: [-0.45, 0.76], reach: 670, to: [0.1, 0.8], up: 690 },
+    // One swipe through both fruit of the second toss, right to left, each cut within 0.3 s of the other: a big splash.
+    { down: 1110, from: [0.4, 0.7], reach: 1200, to: [-0.3, 0.68], up: 1220 },
+    // Skipped ahead: the swipe takes the fruit and stops well short of the puffer fish, which is left alone.
+    { down: 4250, from: [-0.42, 0.7], reach: 4340, to: [0.1, 0.7], up: 4360 },
+  ],
+  clips: [[0, 1560], [3990, 4640]],
+  still: 4330,
+};
+
+/**
+ * A level's lesson: Free Play's for Free Play, World 2's from World 2 on (it leaves a puffer fish alone), and World 1's
+ * for World 1 (and with no level, as on the level map).
+ */
+export const lessonFor = (level: { world: string } | 'endless' | undefined): SplashLessonScript =>
+  level === 'endless' ? FREE_PLAY_LESSON : level && level.world !== 'w1' ? WORLD_2_LESSON : WORLD_1_LESSON;
 
 /** The lesson's whole length in ticks: what it shows of each clip. */
 export const lessonLength = (script: SplashLessonScript) => script.clips.reduce((sum, [from, to]) => sum + to - from, 0);
@@ -127,7 +157,7 @@ export class SplashLessonRound {
   constructor(script: SplashLessonScript) {
     this.script = script;
     this.inputs = lessonInputs(script);
-    this.state = createSplash(script.level === 'endless' ? 'endless' : splashLevel(script.level), script.seed, false);
+    this.state = createSplash(script.level === 'endless' ? 'endless' : knownSplashLevel(script.level), script.seed, false);
   }
   get tick() { return this.state.tick; }
   /** Runs the round on to `tick` (or until it ends), making each input on its tick before that tick is stepped. */
