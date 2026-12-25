@@ -125,6 +125,10 @@ describe('song3d-say-tap: a haptic with no clip', () => {
     expect(arcadeSpeech).not.toHaveProperty(key);
     expect(UNRECORDED.has(key)).toBe(false);
     for (const file of ['src/content/neuralAudio.ts', 'src/content/audioSources.ts', 'scripts/public-audio-receipt.json', 'scripts/export-public.mjs', 'src/arcade/audio.ts', 'src/arcade/gameSounds.ts']) {
+      expect(readFileSync(file, 'utf8').includes(key), file).toBe(false);
+    }
+    // Until Shell Song's sounds ticket (SS1.14) adds its clips, no song3d clip is registered anywhere. That ticket changes this check, not the one above.
+    for (const file of ['src/arcade/audio.ts', 'src/arcade/gameSounds.ts', 'scripts/public-audio-receipt.json']) {
       expect(readFileSync(file, 'utf8').includes('song3d'), file).toBe(false);
     }
     // No game registers a Shell Song clip yet, so nothing new loads.

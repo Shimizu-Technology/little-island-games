@@ -81,6 +81,15 @@ describe('a held note fades out over 80 ms', () => {
     expect(at(0)).toEqual(['play', 'pause', 'seek 0']);
   });
 
+  it('cuts at once with no timer when the fade length is not a finite number', async () => {
+    for (const fadeMs of [Infinity, -Infinity, NaN]) {
+      const pool = createVoicePool(fake, 1);
+      pool.play()!.release(fadeMs);
+      expect(vi.getTimerCount(), String(fadeMs)).toBe(0);
+      pool.dispose();
+    }
+  });
+
   it('(b) frees the voice for the next note', async () => {
     const pool = createVoicePool(fake, 1);
     pool.play()!.release();

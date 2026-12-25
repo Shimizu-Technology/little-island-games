@@ -83,7 +83,8 @@ export function createVoicePool(create: () => AudioPlayer, count = 4) {
     const voice = ticket.voice;
     if (!voice) { const at = pending.indexOf(ticket); if (at >= 0) pending.splice(at, 1); return; }
     if (!voice.busy || voice.note !== ticket.note || voice.fade) return;
-    const steps = Math.ceil(Math.max(0, fadeMs) / FADE_STEP_MS);
+    // A fade that isn't a finite length cuts at once, so no step timer can run forever.
+    const steps = Number.isFinite(fadeMs) ? Math.ceil(Math.max(0, fadeMs) / FADE_STEP_MS) : 0;
     if (!steps) { finish(voice); return; }
     let volume = 1;
     try { if (typeof voice.player.volume === 'number') volume = voice.player.volume; } catch { /* default volume */ }
