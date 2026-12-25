@@ -620,3 +620,21 @@ Helper (runtime start value, off → on): speed ×0.88.
 - w5-8 → w6-1, Steady tide row every N loads: 7 → 8. Rest beat, teaches the crowded hold. The tide row arrives one load later (7 to 8) while the hold gets crowded and a fifth opening row arrives. Reviewed up to 14.3%.
 
 Helper (runtime start value, off → on): fall ×1.25, tide ×1.17–1.33.
+
+## fruit-splash
+
+| Level | Time between tosses (s) ▼ | Objects per toss ▲ | Pull on whole fruit (H/s²) ▲ | Puffer fish share ▲ |
+|---|---:|---:|---:|---:|
+| w1-1 | 2.6 | 1 | 1.3 | 0 |
+| w1-2 | 2.5125 | 1 | 1.3 | 0 |
+| w1-3 | 2.4292 | 1.12 | 1.3 | 0 |
+| w1-4 | 2.3417 | 1.2 | 1.3 | 0 |
+| w1-5 | 2.2583 | 1.2692 | 1.3 | 0 |
+| w1-6 | 2.1708 | 1.3333 | 1.3 | 0 |
+| w1-7 | 2.0875 | 1.4138 | 1.3 | 0 |
+| w1-8 | 2 | 1.5 | 1.3 | 0 |
+
+No easings.
+
+
+Helper (runtime start value, off → on): pace ×1, perToss ×1, pull ×0.81, air ×1.22.

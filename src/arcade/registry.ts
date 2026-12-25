@@ -106,7 +106,6 @@ export const allArcadeGames: readonly ArcadeGame<ArcadeId>[] = [
   { id: "reef-builder", name: "Reef Builder", tagline: "A little coral. A whole ocean of possibilities.", color: "#246858", surface: "#DAEEE7", subject: "math", twoPlayer: false, worlds: reefWorlds, hero: "Pip the reef fish" },
   { id: "canoe-cargo", name: "Canoe Cargo", tagline: "Pack the hold. Catch the tide!", color: "#315D73", surface: "#D6E5DF", subject: "math", twoPlayer: false, worlds: cargoWorlds, hero: "Poko the cargo captain" },
   { id: "shell-song", name: "Shell Song", tagline: "Listen to the lagoon. Play its song back.", color: "#53568B", surface: "#E9E6F5", subject: "reading", twoPlayer: false, worlds: songWorlds, hero: "Mina the singing shell" },
-  // Switched off (types.ts `arcadeOffIds`): known here for its own tests and a local dev setup, listed nowhere.
   { id: "fruit-splash", name: "Fruit Splash", tagline: "Flip tosses the fruit. You make the splash!", color: "#1F6E7A", surface: "#D8EFEA", subject: "math", twoPlayer: false, worlds: splashWorlds, hero: "Flip the spinner dolphin" },
   // Switched off in arcadeOffIds: listed nowhere until the switch turns it on.
   tallOrderGame,

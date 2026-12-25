@@ -1,22 +1,19 @@
 /**
- * splash p1.19 (issue #487): Fruit Splash switched on in this test only, as its family trial will switch it on. The
- * build keeps it in `arcadeOffIds`; the switch-on change is prepared separately. With the switch on:
+ * splash p1.19 (issue #487): Fruit Splash switched on, as its switch-on ships it (out of `arcadeOffIds`). With the
+ * switch on:
  * - the shared checks pass with Fruit Splash as a World-1-first game with no dares: World 1's eight levels and Free
  *   Play, a title, three goals and registered speech for each, World 1 alone on its map, no dare, and World 1's
- *   difficulty rows (read from beside the game, `splash/difficulty.ts`) added to the nine games' table with no issue;
+ *   difficulty rows (read from beside the game, `splash/difficulty.ts`) in the ten games' table with no issue;
  * - it is listed on the arcade shelf, Home, Everything (390 and 1280 wide), Favourites, Continue and the Library;
  * - its levels count toward the arcade badges;
- * - the QA matrix finds it and fails closed until it has a row (in a temp copy of the matrix's inputs, as
- *   tests/qa-matrix.test.ts builds one): growing the matrix is the switch-on change's own step;
+ * - the QA matrix builds, validates and lists it, from its scope row (docs/qa-scope.json);
  * - the Word Hunt word list is the frozen 4.0.0 (21) list, word for word.
  *
  * Tall Order stays off throughout. The numbers are the issue's and the spec's, written out. The last case reads the
  * real switch, so this file's mock can't leak out of it.
  */
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
@@ -25,21 +22,13 @@ import type { ArcadeId } from '../src/arcade/types';
 import { exportedTree } from './helpers/exported-tree';
 import { crossingTestBuild } from './helpers/kept-saves';
 
-// Fruit Splash switched on, as its trial will: deleted from the off list. Tall Order stays off.
+// Fruit Splash switched on, as the build now ships it (splash p1.19's switch-on). Tall Order stays off. The mock is
+// kept so this file reads the same switch whatever the build's list later holds; the closing case checks the real one.
 vi.mock('../src/arcade/types', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/types')>();
   const off = ['tall-order'];
   const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
   return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId: (id: unknown) => actual.keptArcadeId(id) && !playableArcade(id) };
-});
-// The Library's link check reads the off list from types.ts's source, so it reads the same switch as the mock.
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const readFileSync = ((path: unknown, ...rest: unknown[]) => {
-    const text = (actual.readFileSync as (...a: unknown[]) => unknown)(path, ...rest);
-    return path === 'src/arcade/types.ts' && typeof text === 'string' ? text.replace('export const arcadeOffIds = ["fruit-splash", "tall-order"]', 'export const arcadeOffIds = ["tall-order"]') : text;
-  }) as typeof actual.readFileSync;
-  return { ...actual, readFileSync, default: { ...actual, readFileSync } };
 });
 // The play table loads without native renderers in Node, as tests/arcade-plays.test.ts does.
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
@@ -164,13 +153,12 @@ describe('Fruit Splash switched on: the shared checks, as a World-1-first game w
     expect([...arcadeDareCatalog().dares.values()].some(d => JSON.stringify(d).includes(ID))).toBe(false);
   });
 
-  it('adds World 1\'s eight difficulty rows to the nine games\' table, with no issue (504 + 8 rows)', () => {
-    // `table()` has no Fruit Splash case while it is off; the switch-on change adds one that reads this same table.
-    const nine = buildBoundaryTables().filter(Boolean), splash = splashWorldOneTable();
-    expect(nine.map(t => t.game)).toEqual(playableArcadeIds.filter(id => id !== ID));
-    expect(splash.game).toBe(ID);
+  it('has World 1\'s eight difficulty rows in the arcade\'s own table, with no issue (512 rows)', () => {
+    // Switched on, `table()` reads Fruit Splash's rows from beside the game (splash/difficulty.ts).
+    const tables = buildBoundaryTables(), splash = tables.find(t => t?.game === ID)!;
+    expect(tables.map(t => t.game)).toEqual([...playableArcadeIds]);
+    expect(splash).toEqual(splashWorldOneTable());
     expect(splash.rows.map(r => r.level)).toEqual(W1);
-    const tables = [...nine, splash];
     expect(tables.reduce((n, t) => n + t.rows.length, 0)).toBe(ISSUE.rowTotal);
     expect(tables.reduce((n, t) => n + shippedLevelIds(t.game).length, 0)).toBe(ISSUE.rowTotal);
     for (const r of splash.rows) for (const m of splash.metrics) expect(r.values[m.id] === null || Number.isFinite(r.values[m.id]), `${r.level} ${m.id}`).toBe(true);
@@ -241,40 +229,28 @@ type QaMatrix = {
   discoverInventory: (root?: string) => { arcade: string[]; games: string[]; school: string[]; challenge: string[] };
   buildMatrix: (root: string, scope?: Scope, inventory?: unknown) => { rows: { id: string; game?: string; games?: string[] }[] };
   validateMatrix: (matrix: unknown, scope: Scope, inventory: unknown, index: unknown) => void;
+  readMatrix: () => { rows: { id: string; game?: string; games?: string[] }[] };
 };
 const MATRIX_INPUTS = ['docs/qa-scope.json', 'docs/qa-matrix.json', 'docs/QA_MATRIX.md', 'src/arcade/types.ts'];
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 
 describe('Fruit Splash switched on: the QA matrix', () => {
-  it.skipIf(exportedTree)('finds Fruit Splash in a temp copy with the switch on and fails closed until it has a row, and the real files are only read', async () => {
+  it.skipIf(exportedTree)('builds, validates and lists fruit-splash, and the real files are only read', async () => {
     const path = '../scripts/qa/matrix';
     const qa = await import(/* @vite-ignore */ path) as QaMatrix;
     const before = MATRIX_INPUTS.map(sha);
     const scope = qa.readScope(), index = qa.readEvidenceIndex(), inventory = qa.discoverInventory();
-    expect(inventory.arcade).not.toContain(ID);
-    const root = mkdtempSync(join(tmpdir(), 'splash-trial-qa-'));
-    try {
-      const copy = (file: string) => { mkdirSync(dirname(join(root, file)), { recursive: true }); cpSync(file, join(root, file)); };
-      for (const file of ['docs/qa-scope.json', 'docs/qa-cases.json', 'docs/qa-overrides.json', 'src/games/index.ts', 'src/board/index.ts', 'src/arcade/types.ts', 'src/state/activities.ts', 'src/cove/catalog.ts', 'src/content/puzzles/root.json']) copy(file);
-      for (const id of inventory.school) copy(`src/learn/games/${id}/registration.json`);
-      for (const id of inventory.challenge) copy(`src/challenge/registrations/${id}.ts`);
-      for (const [, manifest] of (JSON.parse(readFileSync('src/content/puzzles/root.json', 'utf8')).families as [string, string][])) copy(`src/content/puzzles/assets/${manifest}.lipuzzle`);
-      // The real source, past this file's `node:fs` mock (which already hands back the switch on), then flipped here.
-      const real = await vi.importActual<typeof import('node:fs')>('node:fs');
-      const types = join(root, 'src/arcade/types.ts'), source = real.readFileSync('src/arcade/types.ts', 'utf8');
-      const flipped = source.replace('export const arcadeOffIds = ["fruit-splash", "tall-order"]', 'export const arcadeOffIds = ["tall-order"]');
-      expect(flipped).not.toBe(source);
-      writeFileSync(types, flipped);
-      const on = qa.discoverInventory(root);
-      expect(on.arcade).toContain(ID);
-      // With no scope row, the matrix fails closed: growing the scope is the switch-on change's own step.
-      expect(() => qa.validateMatrix(qa.buildMatrix(root, scope, on), scope, on, index)).toThrow('QA matrix: missing game/Cove row: fruit-splash');
-      // A scope row alone is refused today: the matrix reader fixes the PLAN roster, so the switch-on change
-      // also needs the reader's roster to grow. When it does, this line fails, and the scope row can be checked here.
-      const grown: Scope = structuredClone(scope);
-      grown.games.push({ ...grown.games.find(g => g.id === 'beach-ball')!, id: ID, name: 'Fruit Splash' });
-      expect(() => qa.validateMatrix(qa.buildMatrix(root, grown, on), grown, on, index)).toThrow('QA matrix: scope must preserve PLAN roster');
-    } finally { rmSync(root, { recursive: true, force: true }); }
+    expect(inventory.arcade).toContain(ID);
+    // Its scope row: World 1 and Free Play's Show me lesson, through the Arcade door, and Arcade touch (M34).
+    expect(scope.games.find(g => g.id === ID)).toMatchObject({ family: 'arcade', strata: ['W1', 'Learn'], door: 'Arcade' });
+    expect(scope.mechanics.find(m => m.id === 'M34')?.games).toContain(ID);
+    // The matrix built from the real files validates and lists it, and so does the committed one.
+    const built = qa.buildMatrix(process.cwd(), scope, inventory);
+    expect(() => qa.validateMatrix(built, scope, inventory, index)).not.toThrow();
+    expect(built.rows.some(r => r.game === ID || r.games?.includes(ID))).toBe(true);
+    const committed = qa.readMatrix();
+    expect(() => qa.validateMatrix(committed, scope, inventory, index)).not.toThrow();
+    expect(committed.rows.some(r => r.game === ID || r.games?.includes(ID))).toBe(true);
     expect(MATRIX_INPUTS.map(sha)).toEqual(before);
   });
 });

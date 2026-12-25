@@ -259,6 +259,7 @@ describe('World 1\'s difficulty rows, while switched off', () => {
   });
 
   it('keeps the game switched off', () => {
-    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
+    // Fruit Splash is on since its switch-on (splash p1.19); Tall Order stays off.
+    expect([...arcadeOffIds]).toEqual(['tall-order']);
   });
 });

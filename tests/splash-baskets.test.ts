@@ -74,11 +74,11 @@ describe('four woven basket designs, under the arcade\'s four outfit ids', () =>
     expect(openedOutfits(all)).toHaveLength(ISSUE.earnable);
     // An unknown choice draws the first basket.
     expect(basketDesignFor(undefined)).toBe(BASKET_DESIGNS.island);
-    // The game stays switched off.
-    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
+    // The game is switched on (splash p1.19); only Tall Order stays off.
+    expect([...arcadeOffIds]).toEqual(['tall-order']);
   });
 
-  it('a save from before the Baskets closet keeps its bytes, and while the game is off no choice is written', () => {
+  it('a save from before the Baskets closet keeps its bytes, and with the game on a choice writes only the outfit', () => {
     const stars = { 'w1-1': 3, 'w1-2': 3, 'w1-3': 3, 'w1-4': 3 } as const;
     const before: ArcadeSave = {
       ...emptyArcade(), recent: 'beach-ball', scores: [{ game: 'beach-ball', name: 'Family', score: 40 }],
@@ -90,8 +90,14 @@ describe('four woven basket designs, under the arcade\'s four outfit ids', () =>
     const bytes = JSON.stringify(before);
     expect(validArcade(JSON.parse(bytes))).toBe(true);
     expect(basketDesignFor(before.people.family.games['fruit-splash']!.outfit).name).toBe(BASKET_DESIGNS.sunhat.name);
-    const refused = arcadeTransition(before, 'family', { type: 'outfit', game: 'fruit-splash', outfit: 'island' });
-    expect(JSON.stringify(refused)).toBe(bytes);
+    // While the game was off the choice was refused and the bytes stayed; switched on, it writes the outfit and nothing else.
+    const chosen = arcadeTransition(before, 'family', { type: 'outfit', game: 'fruit-splash', outfit: 'island' });
+    const want: ArcadeSave = JSON.parse(bytes);
+    want.people.family.games['fruit-splash']!.outfit = 'island';
+    expect(JSON.stringify(chosen)).toBe(JSON.stringify(want));
+    expect(JSON.stringify(before)).toBe(bytes);
+    // A basket not yet open is still refused, byte for byte.
+    expect(JSON.stringify(arcadeTransition(before, 'family', { type: 'outfit', game: 'fruit-splash', outfit: 'starlight' }))).toBe(bytes);
   });
 });
 

@@ -30,7 +30,7 @@ import { apart, contrast, lightOn, lit, luminance, rgb, type Rgb } from './helpe
 import { devices, viewOf } from './helpers/splash-devices';
 import { frameOn, toScreen } from './helpers/splash-3d';
 
-// Fruit Splash switched on, as its trial will: deleted from the off list. Tall Order stays off.
+// Fruit Splash switched on, as the build now ships it (splash p1.19's switch-on). Tall Order stays off.
 vi.mock('../src/arcade/types', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/types')>();
   const off = ['tall-order'];
