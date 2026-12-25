@@ -43,14 +43,62 @@ const SIDE = 14, GAP = 8;
 export const FINISH_TEXT_MAX = HUD_TEXT_MAX;
 
 /**
- * The order card: Rio's picture, one picture per kind with its count on it, and the score line under the pictures. The
- * pictures keep their size at every text size; only the counts and the score line grow, up to 2x.
+ * The order card: Rio's picture and one picture per kind in a row, and under them the numbers' row: the score under Rio
+ * and each kind's count under its picture (`cardSlots`). The pictures keep their size at every text size; only the
+ * numbers grow, up to 2x.
  */
 export const CARD = { pad: 6, rio: 36, picture: 40, gap: 6, below: 2, scoreLine: 15, bottom: 3, widest: 300, textMax: 2 } as const;
 /** The card's height with its numbers at text size `s`: 66 pt at 1, 81 pt at 2. */
 export const cardHeight = (s: number) => CARD.pad + CARD.picture + CARD.below + CARD.scoreLine * Math.min(Math.max(s, 1), CARD.textMax) + CARD.bottom;
 /** The narrowest card that holds Rio and `kinds` pictures: World 1 asks for one kind, Free Play for up to two. */
 export const cardLeast = (kinds: number) => CARD.pad + CARD.rio + kinds * (CARD.gap + CARD.picture) + CARD.pad;
+
+/**
+ * The card's numbers (order p1.16): each kind's count (got/need) and the score, at 12 pt, growing with the text size up
+ * to 2x. The widths are a bold digit's and a slash's widths in ems, set a little over the system font's own (about 0.6
+ * and 0.33), so a number measured here is never narrower than it draws.
+ */
+export const CARD_NUMBER = { size: 12, digit: 0.64, slash: 0.4 } as const;
+/** How wide a number on the card draws at text size `s` and `size` pt: its digits and any slash. */
+export const cardTextWidth = (text: string, s: number, size: number = CARD_NUMBER.size) =>
+  [...text].reduce((w, ch) => w + (ch === '/' ? CARD_NUMBER.slash : CARD_NUMBER.digit), 0) * size * Math.min(Math.max(s, 1), CARD.textMax);
+
+export type CardSlots = {
+  /** Rio's picture, in the pictures' row. */
+  readonly rio: Box;
+  /** Each kind's picture, CARD.picture square at every text size, in the pictures' row. */
+  readonly pictures: readonly Box[];
+  /** Each kind's count, under its own picture in the numbers' row, as wide as its picture and half the gap each side. */
+  readonly counts: readonly Box[];
+  /** The score, under Rio in the numbers' row. */
+  readonly score: Box;
+};
+
+/**
+ * Where everything on a card with `kinds` pictures stands at text size `s`, in points from the card's top-left. The
+ * pictures' row comes first, then the numbers' row under it: so a count is never drawn over a picture, and the pictures
+ * keep their size while the numbers grow. The card is no wider for it (`cardLeast`) and no taller (`cardHeight`).
+ */
+export function cardSlots(kinds: number, s: number): CardSlots {
+  const line = CARD.scoreLine * Math.min(Math.max(s, 1), CARD.textMax), row = CARD.pad + CARD.picture + CARD.below, half = CARD.gap / 2;
+  const rioTop = CARD.pad + (CARD.picture - CARD.rio) / 2;
+  const pictures = Array.from({ length: kinds }, (_, i) => {
+    const x0 = CARD.pad + CARD.rio + CARD.gap + i * (CARD.picture + CARD.gap);
+    return box(x0, CARD.pad, x0 + CARD.picture, CARD.pad + CARD.picture);
+  });
+  return {
+    rio: box(CARD.pad, rioTop, CARD.pad + CARD.rio, rioTop + CARD.rio),
+    pictures,
+    counts: pictures.map(p => box(p.x0 - half, row, p.x1 + half, row + line)),
+    score: box(CARD.pad, row, CARD.pad + CARD.rio + half, row + line),
+  };
+}
+
+/** The score's size in points: 12, or smaller where a long score would run past its place under Rio at this text size. */
+export const cardScoreSize = (score: number, s: number) => {
+  const room = CARD.rio + CARD.gap / 2, w = cardTextWidth(`${score}`, s);
+  return w <= room ? CARD_NUMBER.size : (CARD_NUMBER.size * room) / w;
+};
 
 export type OrderFraming = {
   readonly width: number;
