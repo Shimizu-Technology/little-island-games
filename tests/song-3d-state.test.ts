@@ -55,7 +55,7 @@ describe('validSong3DState accepts what the round reaches', () => {
             const length = song3DSong(rules, seed, song, shortFrom !== null && song >= shortFrom).length;
             const states = [reach(rules, seed, { song, helper, shortFrom }), reach(rules, seed, { song, helper, shortFrom, phase: 'repeat', cursor: length - 1, slips: 2, replays: 3, helped: true })];
             if (song === last) states.push(reach(rules, seed, { song, helper, shortFrom, phase: 'cleared', slips: 1 }));
-            for (const s of states) if (!validSong3DState(s)) bad.push(`${level.id} seed ${seed} song ${song} ${s.phase} Helper ${helper} from ${shortFrom}`);
+            for (const s of states) if (!validSong3DState(s as unknown)) bad.push(`${level.id} seed ${seed} song ${song} ${s.phase} Helper ${helper} from ${shortFrom}`);
           }
     }
     expect(bad).toEqual([]);
@@ -80,7 +80,7 @@ describe('validSong3DState accepts what the round reaches', () => {
             reach(FREE, seed, { song, helper, shortFrom, phase: 'repeat', cursor: 1, slips: 2, replays: 1 }),
             reach(FREE, seed, { song, helper, shortFrom, phase: 'stopped', cursor: 1, slips: 1 }),
             reach(FREE, seed, { song, helper, shortFrom, phase: 'over', slips: helper ? 5 : 3 }),
-          ]) if (!validSong3DState(s)) bad.push(`seed ${seed} song ${song} ${s.phase} Helper ${helper} from ${shortFrom}`);
+          ]) if (!validSong3DState(s as unknown)) bad.push(`seed ${seed} song ${song} ${s.phase} Helper ${helper} from ${shortFrom}`);
         }
     expect(bad).toEqual([]);
   });
