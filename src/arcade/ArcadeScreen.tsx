@@ -9,7 +9,7 @@ import { theme } from '../ui/theme';
 import { useNunitoLoaded } from '../ui/fonts';
 import { Companion } from "../islander/Companion";
 import { LearnerChip } from "../personalization/LearnerChip";
-import { bestLabel, bestScope, closetTitle, freePlayBest, nextLevelId, nextStarGoal, shownWorlds } from "./presentation";
+import { bestLabel, bestScope, closetTitle, counted, freePlayBest, nextLevelId, nextStarGoal, shownWorlds } from "./presentation";
 import { ShellMedal } from "./games/fruit-bat-flight/Art";
 import { useIslandAtmosphere, atmosphereFlightPalette } from "../atmosphere/useIslandAtmosphere";
 import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
@@ -94,7 +94,7 @@ export function arcadeOverlayTop(mode: ArcadeHeaderMode | undefined, measured: n
  * At accessibility sizes the sticker count sits on its own line under the name.
  */
 function LearnerSentence({ name, stickers, large }: { name: string; stickers: number; large: boolean }) {
-  const words = `${stickers} island stickers`;
+  const words = counted(stickers, "island sticker");
   return <View testID="arcade-learner" accessible accessibilityRole="text" accessibilityLabel={`${name} · ${words}`} style={{ flexDirection: large ? "column" : "row", alignItems: large ? "stretch" : "center", maxWidth: "100%", backgroundColor: lobbyPaper, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: lobbyBorder }}>
     <Copy numberOfLines={1} style={{ color: lobbyInk, flexShrink: 1 }}>{name}</Copy><Copy style={{ color: lobbyInk, flexShrink: 0 }}>{large ? words : ` · ${words}`}</Copy>
   </View>;

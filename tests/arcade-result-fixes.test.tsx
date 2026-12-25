@@ -265,4 +265,21 @@ describe("setting row switch", () => {
     await act(async () => { row.props.onKeyDown({ key: "a", preventDefault }); });
     expect(onChange).toHaveBeenCalledTimes(1);
   });
+
+  it("on the web ties its detail to the row, since the web drops the hint", async () => {
+    platform.OS = "web";
+    await act(async () => { root = TestRenderer.create(<ToggleRow label="Helper" detail="Shows a gentle hint" value onChange={() => {}} />); });
+    const row = press(root!);
+    const id = row.props["aria-describedby"];
+    expect(id).toMatch(/^toggle-detail-/);
+    const described = root!.root.findAll(n => typeof n.type === "string" && n.props.nativeID === id);
+    expect(described.length).toBeGreaterThan(0);
+    expect(JSON.stringify(described[0].props.children)).toContain("Shows a gentle hint");
+  });
+
+  it("on the web without a detail points at nothing", async () => {
+    platform.OS = "web";
+    await act(async () => { root = TestRenderer.create(<ToggleRow label="Helper" value onChange={() => {}} />); });
+    expect(press(root!).props["aria-describedby"]).toBeUndefined();
+  });
 });

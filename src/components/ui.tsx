@@ -1,5 +1,5 @@
 import { Text } from "./Text";
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { stillGesture } from "./stillPress";
 import {
   Animated,
@@ -326,7 +326,9 @@ export function ToggleRow({
     event.preventDefault?.();
     toggle();
   };
-  const webKeys = (Platform.OS === "web" ? { onKeyDown: keyDown } : {}) as object;
+  // The web drops accessibilityHint, and a switch's own name hides the words inside it, so the detail is tied to the row by id.
+  const detailId = `toggle-detail-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const webProps = (Platform.OS === "web" ? { onKeyDown: keyDown, ...(detail ? { "aria-describedby": detailId } : {}) } : {}) as object;
   return (
     <Pressable
       testID="toggle-row"
@@ -345,11 +347,11 @@ export function ToggleRow({
         !stacked && { gap: 12 },
         focused && { outlineColor: C.blue, outlineWidth: 3, outlineStyle: "solid" },
       ]}
-      {...webKeys}
+      {...webProps}
     >
       <View style={stacked ? undefined : { flex: 1 }}>
         <Text style={[{ fontFamily: font, fontSize: 17, fontWeight: "700", color: C.ink }, nunito]}>{label}</Text>
-        {detail && <Copy style={{ fontSize: 13, lineHeight: 18 }}>{detail}</Copy>}
+        {detail && <Copy nativeID={detailId} style={{ fontSize: 13, lineHeight: 18 }}>{detail}</Copy>}
       </View>
       <View
         testID="toggle-picture"

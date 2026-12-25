@@ -209,7 +209,7 @@ it.each([[1, 'row'], [2, 'column']] as const)('keeps all nine cards and lobby ac
   await mount(<ArcadeLobby/>);
 
   const sentence = screen.root.find(node => node.type === View && node.props.testID === 'arcade-learner');
-  expect(sentence.props.accessibilityLabel).toBe('Mina · 1 island stickers');
+  expect(sentence.props.accessibilityLabel).toBe('Mina · 1 island sticker');
   expect(screen.root.findAll(node => String(node.type) === 'SaveStatus')).toHaveLength(1);
   // A game that draws its own still (Rail Parade since p1.12, Palm Patrol since PP1.16, Fruit Bat at its step 2) shows
   // no illustrated image.
