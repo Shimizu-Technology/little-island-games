@@ -98,7 +98,7 @@ afterEach(async () => { if (screen) await act(async () => screen.unmount()); vi.
  * Switched-off games whose illustration is already bundled for the day they are turned on (Tall Order since order
  * p1.14). Their pictures draw nowhere while they stay in `arcadeOffIds`.
  */
-const OFF_WITH_ART = ['tall-order'] as const;
+const OFF_WITH_ART = ['tall-order', 'fruit-splash'] as const;
 /** The folder holds exactly the shelf games' illustrations and the switched-off games' listed above, nothing else. */
 const expectArtFiles = (files: readonly string[]) =>
   expect([...files].sort()).toEqual([...games.map(game => game.id), ...OFF_WITH_ART].map(id => `${id}.webp`).sort());
@@ -120,6 +120,7 @@ it('bundles exactly the nine shelf illustrations, and the switched-off games\' o
     expect(bytes.length, id).toBeLessThanOrEqual(52_860);
   }
   expect(hasArcadeArt('tall-order')).toBe(false);
+  expect(hasArcadeArt('fruit-splash')).toBe(false);
   for (const { id } of games) {
     expect(hasArcadeArt(id), id).toBe(true);
     const header = readFileSync(artPath(id)).subarray(0, 30);

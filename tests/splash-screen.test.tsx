@@ -241,7 +241,7 @@ describe('Fruit Splash, switched on in this test', () => {
   });
 
   it("shows Fruit Splash's own Helper line by the Helper switch on the start card and on the Pause sheet, and the switch reaches the round", async () => {
-    const line = 'Helper makes the fruit bigger, and they float higher and slower. Same stars.';
+    const line = 'Helper makes the fruit bigger and slower, and they float higher. No puffer fish. Same stars.';
     expect(SPLASH_HELPER).toBe(line);
     const helper = () => root!.root.findAll(n => String(n.type) === 'ToggleRow' && n.props.label === 'Helper');
     await open();

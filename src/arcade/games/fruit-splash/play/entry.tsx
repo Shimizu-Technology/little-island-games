@@ -18,6 +18,9 @@
  *
  * splash p1.16: the child's Islander carries the basket chosen in the Baskets closet, so every picture of the game is the
  * Islander with the basket (`heroWithIslander`), and the round is handed the chosen basket (the saved outfit id).
+ *
+ * splash p1.18: "Show me" plays a real round on the 3D lagoon (play/lesson.ts, a served seed played by scripted swipes):
+ * World 1's lesson, or Free Play's, which also leaves a puffer fish alone. The words are final (words.ts).
  */
 import React, { Suspense } from 'react';
 import { lockSideways } from '../../../hold';
@@ -25,9 +28,10 @@ import type { ArcadeBoardProps, ArcadePlay } from '../../../plays';
 import { servedSeed, splashLevel, splashLevels } from '../splash/levels';
 import { SPLASH_WORLD } from './stage';
 import { LazySplashBoard } from './lazy';
+import { LazySplashLesson } from './lessonEntry';
 import { resetSplashTally } from './meter';
 import { splashLayout, type Insets } from './view';
-import { SPLASH_CLEARED, SPLASH_HELPER, SPLASH_SPEECH, SPLASH_TEACHING, splashGoal } from './words';
+import { SPLASH_CLEARED, SPLASH_FREE_TEACHING, SPLASH_HELPER, SPLASH_SPEECH, SPLASH_TEACHING, splashGoal } from './words';
 
 /** The Pause sheet's frame meter loads the first time a Pause sheet shows it, as the board does. */
 export const SplashPauseMeter = React.lazy(() => import('./PauseMeter').then(m => ({ default: m.SplashPauseMeter })));
@@ -50,7 +54,9 @@ export function splashPlay(): ArcadePlay {
     level: splashLevel,
     speech: () => SPLASH_SPEECH,
     clearedTitle: SPLASH_CLEARED,
-    teachingDetail: () => SPLASH_TEACHING,
+    teachingDetail: (_learning, _together, level) => (level === 'endless' ? SPLASH_FREE_TEACHING : SPLASH_TEACHING),
+    // "Show me" plays a real round on the 3D lagoon: World 1's lesson, or Free Play's with a puffer fish left alone.
+    Teach: p => <LazySplashLesson level={p.level} outfit={p.outfit} active={p.active}/>,
     goal: level => splashGoal(level),
     helperDetail: SPLASH_HELPER,
     // Phase 1 has no learning world.
