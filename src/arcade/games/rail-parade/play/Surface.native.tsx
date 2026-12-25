@@ -2,7 +2,7 @@ import React, { memo, useCallback, useMemo } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
-import { SURFACE_ACTIONS, feedTouches, managerStep, packTouches, surfaceAction, type ParadeSurfaceProps, type TouchKind } from './touchSurface';
+import { feedTouches, managerStep, packTouches, readerProps, type ParadeSurfaceProps, type TouchKind } from './touchSurface';
 
 /**
  * Raw touches. The gesture's callbacks run on the UI thread, which owns the manager; every touch
@@ -38,8 +38,7 @@ export const ParadeSurface = memo(function ParadeSurface({ children, active, lab
       scheduleOnRN(feed, 'finalize', []);
     }), [active, feed]);
   return <GestureDetector gesture={gesture}>
-    <View testID="parade-touch" collapsable={false} accessible accessibilityRole="button" accessibilityLabel={label} accessibilityActions={[...SURFACE_ACTIONS]}
-      onAccessibilityAction={e => surfaceAction(e.nativeEvent.actionName, { turn, go })}
+    <View testID="parade-touch" collapsable={false} accessibilityLabel={label} {...readerProps({ turn, go })}
       style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}>{children}</View>
   </GestureDetector>;
 });
