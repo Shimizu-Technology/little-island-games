@@ -1,4 +1,4 @@
-import { bestLabel, currentLevel, freePlayBest, returnLabel, stickerSections } from "../src/arcade/presentation";
+import { bestEverywhereLabel, bestLabel, currentLevel, freePlayBest, freePlayRecord, returnLabel, stickerSections } from "../src/arcade/presentation";
 import { describe, expect, it } from "vitest";
 import { arcadeLearner, arcadeTransition, emptyArcade, validArcade, type ArcadeAction } from "../src/arcade/progress";
 import { applyArcadeAction } from "../src/arcade/saveAction";
@@ -74,7 +74,12 @@ it("labels map returns honestly and keeps historical mixed best separate from fr
   const a = arcadeTransition(emptyArcade(), "family", finish("level-best"));
   a.scores = [{ game: "reef-builder", name: "Ada", score: 2 }, { game: "palm-patrol", name: "Ada", score: 500 }];
   expect(arcadeLearner(a).games["reef-builder"]?.best).toBe(100);
-  expect(freePlayBest(a, "reef-builder")).toBe(2); expect(bestLabel).toBe("Best across all modes");
+  expect(freePlayBest(a, "reef-builder")).toBe(2);
+  // The learner's own best counts levels and free play; the record is the family board's free play only. Each says so.
+  expect(bestLabel).toBe("Your best"); expect(bestEverywhereLabel).toBe("Your best in levels and free play");
+  expect(freePlayRecord(freePlayBest(a, "reef-builder"))).toBe("Family free-play record: 2");
+  // Only levels played: the board is empty, so the map never shows a record of 0 beside a best of 100.
+  expect(freePlayRecord(freePlayBest(arcadeTransition(emptyArcade(), "family", finish("level-best")), "reef-builder"))).toBe("Family free-play record: none yet");
 });
 it("puts collected stickers first, newest first, without changing ownership order", () => {
   const person = arcadeLearner(undefined); person.stickers = ["reef-fish", "star-shell"];
