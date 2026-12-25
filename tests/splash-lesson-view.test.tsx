@@ -66,6 +66,8 @@ const VIEWS = [
   { name: 'web 390', width: 390, height: 844, top: 0, bottom: 0 },
   { name: 'web 1280', width: 1280, height: 800, top: 0, bottom: 0 },
 ] as const;
+/** The lagoon's least share of the picture's height (a round fills 82% of a sideways screen). */
+const LESSON_FILL = 0.8;
 type Box = { x0: number; y0: number; x1: number; y1: number };
 const within = (b: Box, w: number, h: number) => b.x0 >= -1e-9 && b.y0 >= -1e-9 && b.x1 <= w + 1e-9 && b.y1 <= h + 1e-9;
 const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
@@ -76,9 +78,14 @@ describe('the lesson lays out with the round\'s own view on every view', () => {
     it(`${view.name}, text ${fontScale}, ${script.name}`, () => {
       const box = lessonBox({ width: view.width, height: view.height, insets: { top: view.top, bottom: view.bottom }, fontScale }, WIDE_LESSON);
       const v = splashLessonView(box.width, box.height, fontScale);
-      // The round's own view for a screen the picture's size, held the way the picture is: sideways, like the phone.
-      expect(v).toEqual(splashView(box.width, box.height, { top: 0, bottom: 0, left: 0, right: 0 }, 0, fontScale));
+      // The round's own view for a screen the picture's size, held the way the picture is: sideways, like the phone,
+      // with no HUD, since the picture draws no score, Finish or Pause.
+      expect(v).toEqual(splashView(box.width, box.height, { top: 0, bottom: 0, left: 0, right: 0 }, 0, fontScale, false));
       expect(v.layout).toBe('side');
+      // The lagoon fills the picture as a round's fills its screen: at least 80% of its height (#566 review, web 390).
+      expect(v.H, `lagoon ${v.H.toFixed(0)} of ${box.height.toFixed(0)} pt`).toBeGreaterThanOrEqual(LESSON_FILL * box.height - 1e-9);
+      // Planted fault: the HUD's margins kept, as before, leave the web 390 lagoon at about half the picture.
+      if (view.name === 'web 390' && fontScale === 1) expect(splashView(box.width, box.height, { top: 0, bottom: 0, left: 0, right: 0 }, 0, fontScale).H).toBeLessThan(0.55 * box.height);
       expect(within(rect(v.band), box.width, box.height), 'band').toBe(true);
       expect(within(rect(v.islander), box.width, box.height), 'Islander').toBe(true);
       const basket = lagoonToScreen(v, v.basket.x, v.basket.y);
