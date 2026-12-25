@@ -4,10 +4,10 @@
  * - The pictures are proved in the game folder, rendered directly: `SplashCompanionArt`, pair and alone, for each of the
  *   four baskets, happy on and off. The pair is the child's own Islander, in their own look, holding the chosen basket,
  *   with Flip leaping from the waves; alone, it is the basket on the sand with Flip in the waves. Only the basket changes.
- * - While the game is switched off, the arcade medallion draws nothing of Fruit Splash's own: asked for the pair or
- *   alone picture, it still draws the reef fish (the medallion's entry stays dormant until the game is turned on).
- * - The shelf and Home icon's own picture is the Islander with the basket (splash p1.18), drawn only once the game is
- *   switched on: GameIcon asks `hasArcadeArt` first, and it stays false while the game is off.
+ * - With the switch on (splash p1.19), the arcade medallion draws Fruit Splash's own pair or alone picture, and no reef
+ *   fish. While the game was switched off it drew the reef fish; that case is turned round here on purpose.
+ * - The shelf and Home icon's own picture is the Islander with the basket (splash p1.18), drawn once the game is
+ *   switched on: GameIcon asks `hasArcadeArt` first, and with the switch on it is true.
  * - The closet's tap never moves the chosen card (UI-07): every card keeps its place, order and width.
  */
 import React from "react";
@@ -113,23 +113,23 @@ describe("Fruit Splash's still pictures, drawn directly", () => {
     // Planted fault: a picture that dressed the Islander for the basket (look={{ ...look, outfit: ... }}) fails here.
   });
 
-  it("while the game is switched off, the medallion asked for Fruit Splash's pair or alone picture still draws the reef fish", async () => {
-    expect(playableArcade("fruit-splash")).toBe(false);
+  it("with the switch on, the medallion asked for Fruit Splash's pair or alone picture draws it, and no reef fish", async () => {
+    expect(playableArcade("fruit-splash")).toBe(true);
     for (const companion of ["pair", "alone"] as const) {
       const root = await draw(<ArcadeArt game="fruit-splash" size={100} outfit="sunhat" companion={companion}/>), tree = root.root;
-      expect(host(tree, "arcade-medallion-fruit-splash"), companion).toHaveLength(0);
-      expect(host(tree, `splash-hero-${companion}`), companion).toHaveLength(0);
-      // The reef fish's own body.
-      expect(tree.findAll(n => String(n.type) === "Ellipse" && n.props.fill === "#F0C36A"), companion).toHaveLength(1);
+      expect(host(tree, "arcade-medallion-fruit-splash"), companion).toHaveLength(1);
+      expect(host(tree, `splash-hero-${companion}`), companion).toHaveLength(1);
+      // No reef fish's body: the picture is the game's own.
+      expect(tree.findAll(n => String(n.type) === "Ellipse" && n.props.fill === "#F0C36A"), companion).toHaveLength(0);
       await act(async () => root.unmount());
     }
   });
 
-  it("the shelf icon is the Islander with the basket, and stays dormant while the game is off", () => {
+  it("the shelf icon is the Islander with the basket, drawn now the game is switched on", () => {
     const art = arcadeShelfArt("fruit-splash", 74);
     expect(art?.type).toBe(SplashShelfArt);
     expect(art?.props).toEqual({ size: 74 });
-    expect(hasArcadeArt("fruit-splash")).toBe(false);
+    expect(hasArcadeArt("fruit-splash")).toBe(true);
   });
 
   it("the pictures' Flip uses the 3D dolphin's own colours", async () => {

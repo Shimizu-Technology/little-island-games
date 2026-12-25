@@ -4,6 +4,10 @@
  * Home's shelf, Continue, Everything, Favourites (and its empty state when only Fruit Splash is favourited), badges,
  * Library link targets and routes, the dare catalog and every sticker offer.
  *
+ * Fruit Splash has since switched on (splash p1.19, issue #487), so the file is half-retired: Tall Order's cases still
+ * hold as written, the comparison drops Fruit Splash's own entries (ADDED below), and where Fruit Splash now shows is
+ * pinned on its own.
+ *
  * The snapshot is `tests/fixtures/foundation-off-switch-6854d2d8.json`. It was written by this same file run on that
  * head (LITTLE_ISLAND_WRITE_OFF_SWITCH=1), so this file reads nothing the head didn't have.
  *
@@ -40,7 +44,8 @@ import { destinationErrors } from '../scripts/library/destinations.mjs';
 import { withFlightWholeGame } from '../src/arcade/games/fruit-bat-flight/play/whole';
 
 // Fruit Bat's tagline and hero line as they were at 6854d2d8, for its entry only; the rest of the module stays real.
-// remove when: Fruit Splash and Tall Order switch on (types.ts `arcadeOffIds` empties) and the whole snapshot is rebaselined.
+// remove when: this file is half-retired since Fruit Splash switched on; it is rebaselined, and this hold removed, when
+// Tall Order switches on and types.ts `arcadeOffIds` empties.
 vi.mock('../src/arcade/games/fruit-bat-flight/play/whole', async importOriginal => {
   const real = await importOriginal<typeof import('../src/arcade/games/fruit-bat-flight/play/whole')>();
   return {
@@ -71,7 +76,23 @@ vi.mock('../src/arcade/RenderSpike', () => ({ RenderSpike: () => null }));
 
 const HEAD = '6854d2d8';
 const file = `tests/fixtures/foundation-off-switch-${HEAD}.json`;
-const NEW = ['fruit-splash', 'tall-order'];
+/** The new games still switched off. Fruit Splash was switched on after the snapshot: see ADDED. */
+const NEW = ['tall-order'];
+/**
+ * Fruit Splash, switched on after 6854d2d8. The snapshot keeps its switched-off cases byte for byte; the comparison
+ * drops only Fruit Splash's own entries from both sides (its id in a list, an entry whose id is Fruit Splash, the cases
+ * named for it and its own lines on Everything), so the other nine stay byte for byte, in 6854d2d8's order. Where it
+ * now shows is pinned on its own below.
+ */
+const ADDED = 'fruit-splash';
+/** Fruit Splash's own lines on Everything: its buttons and its tagline. */
+const ownLine = (line: string) => line.includes('Fruit Splash') || line === 'Flip tosses the fruit. You make the splash!';
+/** A snapshot without Fruit Splash's own entries. */
+const withoutAdded = (v: unknown): unknown => Array.isArray(v)
+  ? v.filter(x => x !== ADDED && (x as { id?: unknown } | null)?.id !== ADDED && x !== `probe: dangling game destination ${ADDED}`).map(withoutAdded)
+  : v && typeof v === 'object'
+    ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== ADDED && !k.startsWith(`${ADDED} `)).map(([k, x]) => [k, withoutAdded(x)]))
+    : v;
 /** The UTC day the snapshot was written on: 2026-12-23, 06:42 UTC (16:42 +10:00, commit af161857). */
 const SNAPSHOT_DAY = '2026-12-23T12:00:00.000Z';
 
@@ -117,7 +138,8 @@ async function everything(save: Save, section?: string) {
   const text = drawn(screen.root);
   await act(() => screen.unmount());
   // The parts the off switch touches in full, and the whole screen, every game row included, by its hash.
-  return { continue: part(text, 'Continue'), favorites: part(text, 'Favorites'), whole: createHash('sha256').update(text.join('\n')).digest('hex') };
+  const lines = text.filter(line => !ownLine(line));
+  return { continue: part(lines, 'Continue'), favorites: part(lines, 'Favorites'), whole: createHash('sha256').update(lines.join('\n')).digest('hex'), text };
 }
 async function route(game: string | undefined) {
   fixture.params = game === undefined ? {} : { game };
@@ -135,12 +157,13 @@ async function snapshot() {
   const catalog = arcadeDareCatalog();
   const learner = emptyArcadeLearner(), collected = { ...learner, stickers: [...stickerIds.slice(0, 5)] };
   const parsed = Object.fromEntries(Object.entries(saves()).map(([name, raw]) => [name, parseSave(raw)]));
-  const screens: Record<string, Record<string, Awaited<ReturnType<typeof everything>>>> = {};
+  const screens: Record<string, Record<string, Omit<Awaited<ReturnType<typeof everything>>, 'text'>>> = {};
   for (const [name, save] of Object.entries(parsed)) {
     screens[name] = {};
     for (const width of [390, 1280]) for (const section of [undefined, 'favorites']) {
       fixture.width = width;
-      screens[name][`${width}${section ? ' favorites' : ''}`] = await everything(save, section);
+      const { text: _text, ...shown } = await everything(save, section);
+      screens[name][`${width}${section ? ' favorites' : ''}`] = shown;
     }
   }
   const routes: Record<string, string[]> = {};
@@ -164,7 +187,7 @@ async function snapshot() {
     routes,
     library,
     dareCatalog: { banks: [...catalog.banks.entries()], dares: [...catalog.dares.entries()] },
-    stickers: today.map(game => allLevelIds.map(level => `${offeredSticker(learner, game, level)} ${offeredSticker(collected, game, level)}`).join(',')),
+    stickers: today.filter(game => game !== ADDED).map(game => allLevelIds.map(level => `${offeredSticker(learner, game, level)} ${offeredSticker(collected, game, level)}`).join(',')),
   };
 }
 
@@ -177,7 +200,7 @@ describe('the hold on Fruit Bat\'s 6854d2d8 words', () => {
   });
 });
 
-describe('with both new games switched off, every list is what it was at the program head', () => {
+describe('with Tall Order switched off, every list but Fruit Splash\'s own entries is what it was at the program head', () => {
   beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(SNAPSHOT_DAY)); });
   afterAll(() => { vi.useRealTimers(); });
 
@@ -195,10 +218,27 @@ describe('with both new games switched off, every list is what it was at the pro
   it(`matches the snapshot taken at ${HEAD}`, async () => {
     const now = JSON.parse(JSON.stringify(await snapshot()));
     if (process.env.LITTLE_ISLAND_WRITE_OFF_SWITCH === '1') writeFileSync(file, `${JSON.stringify(now, null, 1)}\n`);
-    const then = JSON.parse(readFileSync(file, 'utf8'));
-    for (const key of Object.keys(then)) expect(now[key], key).toEqual(then[key]);
-    expect(Object.keys(now)).toEqual(Object.keys(then));
+    const then = withoutAdded(JSON.parse(readFileSync(file, 'utf8'))) as Record<string, unknown>, shown = withoutAdded(now) as Record<string, unknown>;
+    for (const key of Object.keys(then)) expect(shown[key], key).toEqual(then[key]);
+    expect(Object.keys(shown)).toEqual(Object.keys(then));
   }, 120_000);
+
+  it('puts Fruit Splash where it now shows: last on the arcade shelf, and after Shell Song on Home and Everything', async () => {
+    const then = JSON.parse(readFileSync(file, 'utf8'));
+    const nine = then.arcadeShelf.map((g: { id: string }) => g.id);
+    expect(arcadeShelfGames().map(g => g.id)).toEqual([...nine, ADDED]);
+    const home = shelfGames.map(g => g.id as string);
+    expect(home.slice(home.indexOf(ADDED) - 1, home.indexOf(ADDED) + 2)).toEqual(['shell-song', ADDED, 'tic-tac-toe']);
+    expect(home.filter(id => id !== ADDED)).toEqual(then.homeShelf.map((g: { id: string }) => g.id));
+    const save = parseSave(crossingTestBuild());
+    for (const width of [390, 1280]) {
+      fixture.width = width;
+      const { text } = await everything(save);
+      const at = text.indexOf('[Play Fruit Splash]');
+      expect(text.slice(at - 3, at + 4), `${width}`).toEqual(['[Play Shell Song]', '# Shell Song', 'Listen to the lagoon. Play its song back.', '[Play Fruit Splash]', '# Fruit Splash', 'Flip tosses the fruit. You make the splash!', '[Play Tic-tac-toe]']);
+      expect(text.filter(ownLine), `${width}`).toEqual(['[Play Fruit Splash]', '# Fruit Splash', 'Flip tosses the fruit. You make the splash!']);
+    }
+  });
 
   it('the snapshot really shows the cases it is for', () => {
     const then = JSON.parse(readFileSync(file, 'utf8'));

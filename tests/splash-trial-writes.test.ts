@@ -1,11 +1,12 @@
 /**
- * splash p1.19 (issue #487): the writes that can't happen, with Fruit Splash switched on in this test only, as its
- * family trial will switch it on. Rounds are played on the real engine by swipes (a W1 round, a helped W1 round with
+ * splash p1.19 (issue #487): the writes that can't happen, with Fruit Splash switched on as its switch-on ships it,
+ * and the foundation build's switch as a fixture. Rounds are played on the real engine by swipes (a W1 round, a helped W1 round with
  * Helper switched on and off mid-round, and a Free Play round), and each finish goes through the app's own save action
  * (`applyArcadeAction`) on the 4.0.0 (21) test build's save, which also holds an unknown game in all six places.
  *
  * - Nothing written that the foundation build would reject: every save written with the switch on reads under this
- *   build with the switch off (the foundation build's own rules, loaded fresh), and writes back to the same bytes.
+ *   build with the switch off (a fixture of the foundation build's switch, loaded fresh), and writes back to the same
+ *   bytes.
  * - No round in progress saved: the save holds the round's stars, best and Free Play score, never the round itself.
  * - Free Play never awards level stars, even when a finish claims some.
  * - A helped round never counts as independent: Fruit Splash has no dares and no learning levels, so a finish carries
@@ -35,10 +36,19 @@ const switchedOn = async () => {
   const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
   return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId: (id: unknown) => actual.keptArcadeId(id) && !playableArcade(id) };
 };
-/** The save rules, loaded fresh with the switch on (the trial build) or as this build ships them (the foundation build). */
+/** The foundation build's switch, as a fixture: Fruit Splash listed off beside Tall Order (program/4.0 before the switch-on). */
+const switchedOff = async () => {
+  const actual = await vi.importActual<typeof import('../src/arcade/types')>('../src/arcade/types');
+  const off = [ID, 'tall-order'];
+  const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
+  // The id's shape rule is the real one; only the off list is the foundation build's.
+  const keptArcadeId = (id: unknown) => (actual.keptArcadeId(id) || actual.playableArcade(id)) && !playableArcade(id);
+  return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId };
+};
+/** The save rules, loaded fresh with the switch on (the trial build) or off (a fixture of the foundation build). */
 async function build(on: boolean) {
   vi.resetModules();
-  if (on) vi.doMock('../src/arcade/types', switchedOn); else vi.doUnmock('../src/arcade/types');
+  vi.doMock('../src/arcade/types', on ? switchedOn : switchedOff);
   // One at a time, in the app's own order: loading them side by side can meet a module half-loaded.
   const types = await import('../src/arcade/types');
   const validation = await import('../src/state/validation');

@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreProvider } from '../src/state/Store';
 import { ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
+import { arcadePlays } from '../src/arcade/plays';
 import { daresFor } from '../src/arcade/dares';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
@@ -84,7 +85,9 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 // Fruit Bat plays every round in its 3D game since its step 2 (the gate build): upright at the largest text and in
 // landscape its rounds draw Back and Pause only (play/header.ts; tests/flight-controls-header.test.ts holds its
 // header modes), so it is checked the same way.
-const SLIM_ONLY = new Set(['palm-patrol', 'beach-ball', 'fruit-bat-flight']);
+// Fruit Splash draws no shared header sideways and Back and Pause only upright (splash p1.13; tests/splash-entry
+// holds its header modes), so it is checked the same way.
+const SLIM_ONLY = new Set(['palm-patrol', 'beach-ball', 'fruit-bat-flight', 'fruit-splash']);
 // Every game's real play entry, its header mode included, with boards and pictures stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
@@ -183,7 +186,9 @@ const usual = (header: ReactTestInstance | undefined) => !!header && hosts(heade
 function rounds(game: ArcadeGame) {
   const dared = game.worlds.flatMap(w => [1, 2, 3, 4, 5, 6, 7, 8].flatMap(i => daresFor(game.id, `${w.id}-${i}` as LevelId)));
   const longest = dared.sort((a, b) => b.title.length - a.title.length)[0];
-  const widest = [...game.worlds].sort((a, b) => b.name.length - a.name.length)[0];
+  // Only a world the game ships: a World-1-first game (Fruit Splash) lists its later worlds but has no levels in them.
+  const shipped = new Set(arcadePlays[game.id].levels.map(l => l.world));
+  const widest = [...game.worlds].filter(w => shipped.has(w.id)).sort((a, b) => b.name.length - a.name.length)[0];
   return [{ level: 'w1-1' }, { level: 'endless' }, ...widest.id !== 'w1' ? [{ level: `${widest.id}-1` }] : [], ...longest ? [{ level: longest.level, dare: longest.slot }] : []];
 }
 

@@ -1,8 +1,7 @@
 /**
  * Fruit Splash's arcade entry (splash p1.08, the tracer). plays.tsx delegates to it, so later Phase 1 tickets change
- * only this file and the game's own folder. The game stays switched off (`arcadeOffIds` in types.ts): the entry sits
- * in the play table while off, as a switched-off game's may, and nothing lists or routes to it until the switch
- * turns it on, which tests and a local dev setup may do.
+ * only this file and the game's own folder. The switch-on (splash p1.19) took it out of `arcadeOffIds` in types.ts, so
+ * it lists, routes and counts like every arcade game.
  *
  * splash p1.13: a phone holds the screen sideways, either way round, while the game's screen is open (`lockSideways`,
  * phones only), and every round draws edge to edge. Sideways the shared header is hidden and the board draws its own

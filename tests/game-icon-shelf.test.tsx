@@ -41,7 +41,8 @@ const SIZES = [52, 74, 120] as const;
  * Each arcade game's icon at every size, plain and bare, as program/4.0 drew it, hashed. Rail Parade's is its own
  * picture, as build 26 drew it, and Palm Patrol's is its own, as program/4.0 drew it at 7849e9fb with every world on.
  */
-const PROGRAM_4_0: Record<PlayableArcadeId, string> = {
+// Fruit Splash is new since program/4.0 and draws its own picture, checked on its own below.
+const PROGRAM_4_0: Record<Exclude<PlayableArcadeId, "fruit-splash">, string> = {
   "reef-builder": "3549abaf3df25efc32ea53c5581ba4f32753c1e76b03a531ac025e791fbc3871",
   "shell-song": "765445a6537273fa0a841dd468cb111f6d95915f5d05a9d79c0d7cf848f30a91",
   "rail-parade": "37ee87729444b60b0d83b082d144ec6ef249a734567ff42e98593a1945daac82",
@@ -97,7 +98,8 @@ describe("every game's icon", () => {
     expect(shelfIds().sort()).toEqual([...playableArcadeIds].sort());
     const now: Record<string, string> = { "rail-parade": await iconHash("rail-parade"), "palm-patrol": await iconHash("palm-patrol") };
     // Fruit Bat draws its own (below), so only its program/4.0 hash is left out here.
-    for (const id of shelfIds().filter(id => id !== "rail-parade" && id !== "palm-patrol" && id !== "fruit-bat-flight")) {
+    // Fruit Splash, new since program/4.0, draws its own too (below).
+    for (const id of shelfIds().filter(id => id !== "rail-parade" && id !== "palm-patrol" && id !== "fruit-bat-flight" && id !== "fruit-splash")) {
       for (const size of SIZES) for (const bare of [false, true]) {
         const drawn = await icon(id, size, bare);
         expect(drawn.images, `${id} ${size} ${bare}`).toEqual([`assets/art/arcade/${id}.webp`]);
@@ -116,6 +118,16 @@ describe("every game's icon", () => {
       await act(async () => { root = TestRenderer.create(<GameIcon id="fruit-bat-flight" size={size} bare={bare} />); });
       expect(root!.root.findAllByType(Image), `${size} ${bare}`).toHaveLength(0);
       expect(root!.root.findAll(n => n.props.testID === "flight-shelf-ride" && typeof n.type === "string"), `${size} ${bare}`).toHaveLength(1);
+      await act(async () => root!.unmount());
+    }
+  });
+
+  it("draws Fruit Splash's own picture at every size, the Islander with the basket, and no illustrated one", async () => {
+    for (const size of SIZES) for (const bare of [false, true]) {
+      let root: TestRenderer.ReactTestRenderer | undefined;
+      await act(async () => { root = TestRenderer.create(<GameIcon id="fruit-splash" size={size} bare={bare} />); });
+      expect(root!.root.findAllByType(Image), `${size} ${bare}`).toHaveLength(0);
+      expect(root!.root.findAll(n => n.props.testID === "splash-shelf-art" && typeof n.type === "string"), `${size} ${bare}`).toHaveLength(1);
       await act(async () => root!.unmount());
     }
   });

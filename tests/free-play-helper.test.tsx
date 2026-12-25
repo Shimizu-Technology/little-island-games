@@ -122,6 +122,8 @@ const TODAY: Record<PlayableArcadeId, string> = {
   'crab-crossing': 'Slower play. No level stars in free play.',
   'palm-patrol': SCREEN_LINE,
   'beach-ball': SCREEN_LINE,
+  // Fruit Splash, new since program/4.0: no Free Play line of its own, so the screen's.
+  'fruit-splash': SCREEN_LINE,
 };
 const game = (id: ArcadeId) => arcadeGames.find(g => g.id === id)! as ArcadeGame;
 

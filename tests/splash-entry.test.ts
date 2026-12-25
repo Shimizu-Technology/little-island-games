@@ -43,7 +43,7 @@ describe("Fruit Splash's play entry", () => {
     expect(insetsOf(undefined)).toBeUndefined();
   });
 
-  it('stays switched off', () => {
-    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
+  it('is switched on, with Tall Order still off', () => {
+    expect([...arcadeOffIds]).toEqual(['tall-order']);
   });
 });

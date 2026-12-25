@@ -214,7 +214,10 @@ describe('where Rail Parade never locks', () => {
   });
 
   it('makes no lock or unlock for any other game, and no other game asks for one', async () => {
-    for (const game of arcadeGames.filter((g) => g.id !== 'rail-parade')) {
+    // Fruit Splash holds the phone sideways instead (tests/arcade-sideways-hold.test.tsx), so it asks for no upright lock
+    // and is left out of this game-by-game opening.
+    expect(arcadePlays['fruit-splash'].lockUpright).toBeUndefined();
+    for (const game of arcadeGames.filter((g) => g.id !== 'rail-parade' && g.id !== 'fruit-splash')) {
       expect(arcadePlays[game.id].lockUpright, game.id).toBeUndefined();
       await open(game);
       await leave();

@@ -10,7 +10,8 @@ describe('living island hub contract', () => {
     const ids = ['school', 'arcade', 'hall'].flatMap(place => placeGames(place as 'school' | 'arcade' | 'hall').map(game => game.id));
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.sort()).toEqual(shelfGames.map(game => game.id).sort());
-    expect(placeGames('arcade')).toHaveLength(9);
+    // Ten arcade games with Fruit Splash switched on.
+    expect(placeGames('arcade')).toHaveLength(10);
     expect(placeGames('library')).toEqual([]);
   });
   it('provides six subjects using the existing CHamoru activity exactly once', () => {

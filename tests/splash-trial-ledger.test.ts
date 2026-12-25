@@ -81,10 +81,12 @@ function plantInSection(ledger: string, from: string, to: string): string {
 describe.skipIf(exportedTree)('the Fruit Splash trial section of docs/QA.md (issue #487)', () => {
   // Read in beforeAll, never in this factory: a skipped describe's factory still runs at collection, and the exported
   // tree has no docs/.
-  let ledger = '', source = '';
+  let ledger = '', source = '', offBuild = '';
   beforeAll(() => {
     ledger = readFileSync('docs/QA.md', 'utf8');
     source = readFileSync('src/arcade/types.ts', 'utf8');
+    // A fixture of the off build's switch: Fruit Splash listed off beside Tall Order.
+    offBuild = source.replace(/export const arcadeOffIds = \[[^\]]*\]/, 'export const arcadeOffIds = ["fruit-splash", "tall-order"]');
   });
 
   it('keeps every rule', () => {
@@ -119,19 +121,24 @@ describe.skipIf(exportedTree)('the Fruit Splash trial section of docs/QA.md (iss
   it('catches the QA matrix item written up as a pass', () => {
     const passed = plantInSection(ledger, '- The QA matrix gains it: open, for the switch-on.', '- The QA matrix gains it: passed in tests.');
     expect(passed).not.toBe(ledger);
-    expect(ledgerIssues(passed, source)).toEqual(['the QA matrix item isn\'t listed as open, for the switch-on', 'the QA matrix item says passed']);
+    // On the off build's switch it's caught; once the switch-on lists the game in the matrix, the item may stay as written.
+    expect(ledgerIssues(passed, offBuild)).toEqual(['the QA matrix item isn\'t listed as open, for the switch-on', 'the QA matrix item says passed']);
+    expect(ledgerIssues(passed, source)).toEqual([]);
   });
 
-  it('catches a switched-off build written up as on for families', () => {
+  it('lets the section stay as written once types.ts no longer lists fruit-splash, and still catches it on an off build', () => {
+    // This build switches Fruit Splash on: the section's "switched off" wording is history, and nothing else changes.
+    expect(offListed(source)).not.toContain('fruit-splash');
+    expect(ledgerIssues(ledger, source)).toEqual([]);
     const on = plantInSection(ledger, 'This build ships Fruit Splash switched off', 'This build has Fruit Splash on for families');
     expect(on).not.toBe(ledger);
-    const issues = ledgerIssues(on, source);
+    expect(ledgerIssues(on, source)).toEqual([]);
+    // The converse, on a fixture of the off build: the same wording would be caught.
+    expect(offListed(offBuild)).toContain('fruit-splash');
+    expect(ledgerIssues(ledger, offBuild)).toEqual([]);
+    const issues = ledgerIssues(on, offBuild);
     expect(issues).toContain('the section doesn\'t say this build ships Fruit Splash switched off');
     expect(issues).toContain('the section says Fruit Splash is on for families');
-    // Once types.ts switches it on, the "switched off" wording is no longer required.
-    const switchedOn = source.replace(/export const arcadeOffIds = \[[^\]]*\]/, 'export const arcadeOffIds = ["tall-order"]');
-    expect(switchedOn).not.toBe(source);
-    expect(ledgerIssues(on, switchedOn)).toEqual([]);
   });
 });
 

@@ -48,10 +48,10 @@ describe('the ids', () => {
 });
 
 describe('the off switch is a constant in the build', () => {
-  it('lists both new games, and turning one on means deleting it from the list', () => {
-    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
-    expect(readFileSync('src/arcade/types.ts', 'utf8')).toContain('export const arcadeOffIds = ["fruit-splash", "tall-order"] as const');
-    expect([...playableArcadeIds]).toEqual(TODAY);
+  it('lists Tall Order, and turning a game on meant deleting it from the list, as Fruit Splash\'s was', () => {
+    expect([...arcadeOffIds]).toEqual(['tall-order']);
+    expect(readFileSync('src/arcade/types.ts', 'utf8')).toContain('export const arcadeOffIds = ["tall-order"] as const');
+    expect([...playableArcadeIds]).toEqual([...TODAY, 'fruit-splash']);
     for (const id of arcadeOffIds) expect(playableArcade(id), id).toBe(false);
   });
 
@@ -59,7 +59,7 @@ describe('the off switch is a constant in the build', () => {
     const shown = [arcadeGames.map(g => g.id), arcadeShelfGames().map(g => g.id), shelfGames.map(g => g.id), registeredDestinations.map(r => r.id), boundaryTables().map(t => t.game)];
     for (const list of shown) for (const id of arcadeOffIds) expect(list as string[]).not.toContain(id);
     for (const id of arcadeOffIds) expect(hasArcadeArt(id), id).toBe(false);
-    // The full list is every finished entry: Fruit Splash's and Tall Order's, both switched off.
+    // The full list is every finished entry: Fruit Splash's, now on, and Tall Order's, switched off.
     expect(allArcadeGames.map(g => g.id).sort()).toEqual([...TODAY, 'fruit-splash', 'tall-order'].sort());
   });
 });
@@ -96,8 +96,9 @@ describe('Continue and "Back to"', () => {
 
 describe('the Word Hunt and Anagrams word list', () => {
   const frozen = readFileSync('tests/fixtures/word-lexicon-4.0.0-21.txt', 'utf8').trim().split(/\s+/).sort();
-  /** A finished entry for Fruit Splash, with words the list has never had. */
-  const fake: ArcadeGame<ArcadeId> = { id: 'fruit-splash', name: 'Quokka Zipline', tagline: 'Kumquats whoosh. Zesty quokkas zigzag!', color: '#000000', surface: '#FFFFFF', subject: 'math', twoPlayer: false, worlds: [{ id: 'w1', name: 'Zesty Quay', detail: 'Quokkas zigzag over kumquats.', stars: 0 }], hero: 'Zuzu the quokka' };
+  /** A finished entry under a switched-off game's id, with words the list has never had. */
+  // Tall Order's id, the one game still switched off, so the entry is hidden until the test turns every game on.
+  const fake: ArcadeGame<ArcadeId> = { id: 'tall-order', name: 'Quokka Zipline', tagline: 'Kumquats whoosh. Zesty quokkas zigzag!', color: '#000000', surface: '#FFFFFF', subject: 'math', twoPlayer: false, worlds: [{ id: 'w1', name: 'Zesty Quay', detail: 'Quokkas zigzag over kumquats.', stars: 0 }], hero: 'Zuzu the quokka' };
   const newWords = ['QUOKKA', 'QUOKKAS', 'ZIPLINE', 'KUMQUATS', 'WHOOSH', 'ZESTY', 'ZIGZAG', 'QUAY', 'ZUZU'];
   async function words(on: boolean) {
     vi.resetModules();
@@ -112,7 +113,7 @@ describe('the Word Hunt and Anagrams word list', () => {
       return { ...actual, arcadeOffIds: [], playableArcade: (id: unknown) => actual.arcadeIds.includes(id as ArcadeId), playableArcadeIds: [...actual.arcadeIds] };
     });
     const registry = await import('../src/arcade/registry');
-    expect(registry.arcadeGames.some(g => (g.id as string) === 'fruit-splash'), on ? 'on' : 'off').toBe(on);
+    expect(registry.arcadeGames.some(g => (g.id as string) === 'tall-order' && g.name === fake.name), on ? 'on' : 'off').toBe(on);
     return [...(await import('../src/wordgames/lexicon')).getWordLexicon()].sort();
   }
   it('reads the nine games 4.0.0 (21) had, by their place in the append-only id list, each with its entry', async () => {
@@ -134,7 +135,7 @@ describe('the Word Hunt and Anagrams word list', () => {
   it('has none of the fake entry\'s words', () => {
     for (const w of newWords) expect(frozen, w).not.toContain(w);
   });
-  it('is exactly 4.0.0 (21)\'s with both new games switched off, even with an entry for one', async () => {
+  it('is exactly 4.0.0 (21)\'s with Fruit Splash on and Tall Order switched off, even with an entry for it', async () => {
     expect(await words(false)).toEqual(frozen);
   });
   it('is exactly 4.0.0 (21)\'s with both new games turned on, and that entry shown', async () => {
@@ -152,14 +153,14 @@ function tableTyping(plays: typeof import('../src/arcade/plays').arcadePlays, so
   // @ts-expect-error a table missing a playable game's row fails the type check
   const lacking: Table = missing;
   // A switched-off game may have a row, or none.
-  const withOff: Table = { ...plays, 'fruit-splash': plays['reef-builder'] };
+  const withOff: Table = { ...plays, 'tall-order': plays['reef-builder'] };
   const withoutOff: Table = { ...missing, 'reef-builder': plays['reef-builder'] };
   // A game from the shelf list indexes it with no missing-row check.
   const fromShelf: ArcadePlay[] = arcadeGames.map(g => plays[g.id]);
   // @ts-expect-error any arcade id may be switched off, so its row may be missing
   const maybe: ArcadePlay = plays[someId];
   // @ts-expect-error a shelf game is a playable game
-  const offGame: ArcadeGame = { ...arcadeGames[0], id: 'fruit-splash' };
+  const offGame: ArcadeGame = { ...arcadeGames[0], id: 'tall-order' };
   const playable: PlayableArcadeId[] = arcadeGames.map(g => g.id);
   return [_reef, lacking, withOff, withoutOff, fromShelf, maybe, offGame, playable];
 }
