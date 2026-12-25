@@ -215,6 +215,8 @@ const PUFFER_SPARE = 0.005;
 const PUFFER_EXTRA = 0.04;
 /** Whole rounds drawn again before a seed gives up; no served seed comes close. */
 const ROUND_ATTEMPTS = 32;
+/** Draws of a round's shapes before `roundShapes` gives up: World 2's recipes take a few at most. */
+export const SHAPE_DRAWS = 256;
 
 const isPuffer = (o: { readonly kind: string }) => o.kind === 'puffer';
 
@@ -226,7 +228,7 @@ const isPuffer = (o: { readonly kind: string }) => o.kind === 'puffer';
 export function roundShapes(rng: number, n: number, tossTicks: number, pairs: number, puffers: number): { rng: number; shapes: TossShape[] } {
   const wide = pairs + puffers;
   if (wide > mostPairs(n)) throw new Error(`${wide} two-object tosses in ${n} need two in a row`);
-  for (;;) {
+  for (let draw = 0; draw < SHAPE_DRAWS; draw++) {
     // `wide` places of the n − wide + 1 a round with none in a row has, each moved on by the ones before it.
     const slots = Array.from({ length: n - wide + 1 }, (_, i) => i);
     for (let i = slots.length - 1; i > 0; i--) {
@@ -247,6 +249,7 @@ export function roundShapes(rng: number, n: number, tossTicks: number, pairs: nu
     const puffed = new Set(late.slice(0, puffers)), paired = new Set(at);
     return { rng, shapes: Array.from({ length: n }, (_, i): TossShape => (puffed.has(i) ? 'puffer' : paired.has(i) ? 2 : 1)) };
   }
+  throw new Error(`${SHAPE_DRAWS} draws put fewer than ${puffers} two-object tosses after the first ${PUFFER_FREE_TICKS} ticks`);
 }
 
 /**

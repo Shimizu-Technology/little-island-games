@@ -552,6 +552,8 @@ export function validSplash(v: unknown): v is SplashState {
     const done = roundPlan(knownSplashLevel(v.level as LevelId), v.seed as number).slice(0, tossed);
     const paired = done.filter(t => t.objects.length === 2 && !t.objects.some(o => o.kind === 'puffer')).length, puffs = done.length - paired - done.filter(t => t.objects.length === 1).length;
     if (!int(extra, paired, paired + puffs) || !int(v.puffed, 0, extra - paired)) return false;
+    // Without Helper every puffer fish comes with its toss.
+    if (!v.helped && extra !== paired + puffs) return false;
   } else if (!int(extra, 0, pairs) || (recipe && pairs - extra > last - tossed)) return false;
   if (!Array.isArray(v.objects) || v.objects.length > MAX_OBJECTS || !v.objects.every(o => validObject(o, tick))) return false;
   const objects = v.objects as SplashObject[];

@@ -14,7 +14,9 @@
  * - **The family build is unchanged** until Phase 2 opens: the shipped list, the map's worlds and W1-8's next level.
  *
  * Each rule has a planted fault that fails it. Helper letting a puffer fish through is planted in
- * tests/splash-world2-helper-fault.test.ts, and Show me slicing one in tests/splash-lesson.test.ts.
+ * tests/splash-world2-helper-fault.test.ts, the bot slicing one in tests/splash-world2-puffer-fault.test.ts, and Show me
+ * slicing one in tests/splash-lesson.test.ts. A stored Helper-off round missing a puffer fish is refused, and drawing a
+ * round's shapes stops at its stated limit.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { boundaryIssues, easedBy, easings, type GameTable } from '../src/arcade/boundaries';
@@ -24,7 +26,7 @@ import { createSplash, splashStep, validSplash, type SplashState } from '../src/
 import { splashPhaseTwoBeats, splashPhaseTwoTable, splashWorldOneTable } from '../src/arcade/games/fruit-splash/splash/difficulty';
 import { PHASE_TWO_OPEN, roundTosses, shippedLevels, splashLevel, splashLevels, worldTwoLevels, type SplashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { PUFFER_FLOOR, recipeProblems } from '../src/arcade/games/fruit-splash/splash/prove';
-import { roundPlan, type Toss } from '../src/arcade/games/fruit-splash/splash/tosses';
+import { roundPlan, roundShapes, SHAPE_DRAWS, type Toss } from '../src/arcade/games/fruit-splash/splash/tosses';
 import { CUT_MARGIN, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { nextLevelId, shownWorlds } from '../src/arcade/presentation';
 import { splashPlay } from '../src/arcade/games/fruit-splash/play/entry';
@@ -301,5 +303,24 @@ describe('World 2 on the real engine', () => {
       for (let tick = po.launch; tick < Math.min(fo.land, po.land); tick += 24) expect(Math.abs(objectAt(fo, tick).x - objectAt(po, tick).x)).toBeGreaterThan(fo.r + po.r + 2 * CUT_MARGIN + ISSUE.room);
     }
     expect(run.end.missed).toBe(run.objects.length);
+  });
+  it('refuses a stored Helper-off round that is missing one of its puffer fish, though every count adds up', () => {
+    const { level, seed } = served[0];
+    const end = watch(level, seed, false).end;
+    expect(validSplash(end)).toBe(true);
+    // One object fewer tossed and one fewer missed, the latest toss's ids one lower to match: every count still adds
+    // up, as it would had Helper left a puffer fish out, but with Helper off every one comes.
+    const short = { ...end, nextId: end.nextId - 1, missed: end.missed - 1, toss: end.toss.map(o => ({ ...o, id: o.id - 1 })) };
+    expect(validSplash(short)).toBe(false);
+  });
+});
+
+describe('World 2: drawing a round\'s shapes gives up past its limit', () => {
+  it(`throws after ${SHAPE_DRAWS} draws when no draw can put the puffer fish after the first 10 s`, () => {
+    // Tosses a tick apart: every toss leaves in the first 10 s, so no draw ever has room for one.
+    expect(() => roundShapes(1, 10, 1, 0, 3)).toThrow(`${SHAPE_DRAWS} draws put fewer than 3 two-object tosses after the first ${PUFFER_FREE_TICKS} ticks`);
+  });
+  it('draws each World 2 level\'s shapes with its three puffer fish', () => {
+    for (const level of worldTwoLevels) expect(roundShapes(level.seeds[0], roundTosses(level.recipe.tossTicks), level.recipe.tossTicks, level.recipe.pairs, level.recipe.puffers!).shapes.filter(x => x === 'puffer')).toHaveLength(3);
   });
 });

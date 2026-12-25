@@ -102,8 +102,8 @@ describe.each(LESSONS)('the $name lesson', script => {
 });
 
 describe('what each lesson leaves in or out', () => {
-  it('Free Play\'s lesson shows a puffer fish in the air beside a fruit that is sliced, left alone, splashing back at no cost', () => {
-    const run = runs.get('free-play')!;
+  it.each([['free-play', FREE_PLAY_LESSON], ['world-2', WORLD_2_LESSON]] as const)('%s: the swipe beside the puffer fish takes the fruit and leaves it whole, and it splashes back at no cost', (name, script) => {
+    const run = runs.get(name)!;
     const flying = run.filter(m => m.puffer && m.shown);
     expect(flying.length).toBeGreaterThan(0.5 * TICKS_PER_SECOND);
     // The swipe that slices the fruit beside it is made while it is in the air.
@@ -114,18 +114,6 @@ describe('what each lesson leaves in or out', () => {
     expect(back.shown).toBe(true);
     expect(back.state.puffed).toBe(0);
     // The still shows it, still whole in the air, beside the fresh halves.
-    expect(run.find(m => m.tick === FREE_PLAY_LESSON.still)!.puffer).toBe(true);
-  });
-
-  it.each([['free-play', FREE_PLAY_LESSON], ['world-2', WORLD_2_LESSON]] as const)('%s: the swipe beside the puffer fish takes the fruit and leaves it whole, and it splashes back at no cost', (name, script) => {
-    const run = runs.get(name)!;
-    const flying = run.filter(m => m.puffer && m.shown);
-    expect(flying.length).toBeGreaterThan(0.5 * TICKS_PER_SECOND);
-    expect(flying.some(m => m.split)).toBe(true);
-    const id = flying[0].state.objects.find(o => o.kind === 'puffer')!.id;
-    const back = run.find(m => m.state.events.some(e => e.kind === 'splash' && e.id === id))!;
-    expect(back.shown).toBe(true);
-    expect(back.state.puffed).toBe(0);
     expect(run.find(m => m.tick === script.still)!.puffer).toBe(true);
   });
 

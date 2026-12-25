@@ -50,10 +50,9 @@ export const switches = (level: SplashLevel) => SWITCH_MOMENTS.flatMap(m => [fal
 
 /** What one bot run shows: its score, whether every object kept the band, puffer fish sliced, and the helped flag. */
 export type RunCheck = { score: number; band: boolean; puffers: number; helped: boolean };
+/** The puffer fish count is the engine's own: every puffer fish a stroke reaches counts in `puffed`. */
 export function checkRun(run: Run, objects: readonly SplashObject[]): RunCheck {
-  const kinds = new Map(objects.map(o => [o.id, o.kind as string]));
-  const puffers = run.state.events.filter(e => e.kind === 'split' && kinds.get(e.id) === 'puffer').length;
-  return { score: run.state.score, band: bandHolds(objects), puffers, helped: !!splashResult(run.state)?.helped };
+  return { score: run.state.score, band: bandHolds(objects), puffers: run.state.puffed, helped: !!splashResult(run.state)?.helped };
 }
 
 /** A run of the bot that keeps every object it saw, for the band and puffer checks. */
