@@ -2,7 +2,7 @@
  * The 3D beach's models, in H (order p1.09). Every one is our own low-poly drawing, built from the shared kit's painted
  * primitives (kit3d/paint.ts), with flat vertex colours so each kind of piece draws in one call.
  *
- * Each fruit is exactly FRUIT_SIZE across and FRUIT_SIZE tall, centred on its middle, so where a fruit is drawn is where
+ * Each fruit is exactly FRUIT_SIZE tall (and FRUIT_SIZE across, but the upright lime narrower), centred on its middle, so where a fruit is drawn is where
  * the engine has it. It is shallower front to back (FRUIT_DEPTH), so it sits inside the tray's depth and well in front
  * of the Islander. Each kind has its own shape as well as its own colour, so the kinds can be told apart without colour.
  */
@@ -69,14 +69,31 @@ export function starPrism(color: string): BufferGeometry {
   return paint(g, color);
 }
 
-/** The mango's body: a smooth ball narrowed below its middle into a rounded foot, fuller at the top. */
-function egg(color: string): BufferGeometry {
-  const g = ball(1, [0, 0, 0], color, 14, [0.88, 1.08, 0.8]);
+/**
+ * The mango's body (order p1.17): one smooth closed shape whose outline is the order card's mango (play/cardLook.ts), in
+ * its 40-unit box with y turned up. The card draws a big oval and a smaller one at its foot, both leaning 22° to the
+ * right; here the two are joined softly into one kidney, its left side running straight down and its right side curved
+ * in above the rounded foot. A ball's every point is pushed out along its direction from the middle to that outline, so
+ * the body stays one closed piece with no seam for the ink to show.
+ */
+const MANGO_LOBES: readonly { x: number; y: number; a: number; b: number }[] = [{ x: 2, y: 1.5, a: 12.5, b: 13 }, { x: -3, y: -8.5, a: 7.5, b: 9.5 }];
+const MANGO_LEAN = (-22 * Math.PI) / 180, MANGO_MIDDLE: readonly [number, number] = [-0.5, -3.5];
+function mangoOutline(x: number, y: number): number {
+  const c = Math.cos(MANGO_LEAN), sn = Math.sin(MANGO_LEAN), k = 0.12;
+  const f = MANGO_LOBES.map(l => { const dx = x - l.x, dy = y - l.y, u = c * dx + sn * dy, v = -sn * dx + c * dy; return Math.hypot(u / l.a, v / l.b) - 1; });
+  return -k * Math.log(f.reduce((sum, d) => sum + Math.exp(-d / k), 0));
+}
+function kidney(color: string): BufferGeometry {
+  const g = ball(1, [0, 0, 0], color, 16);
   const p = g.getAttribute('position');
+  const reach = (t: number) => {
+    let lo = 0, hi = 40;
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (mangoOutline(MANGO_MIDDLE[0] + Math.cos(t) * m, MANGO_MIDDLE[1] + Math.sin(t) * m) < 0) lo = m; else hi = m; }
+    return lo;
+  };
   for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i), k = 1 - 0.28 * Math.max(0, -y / 1.08) ** 1.5;
-    p.setX(i, p.getX(i) * k);
-    p.setZ(i, p.getZ(i) * k);
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(x, y), R = r > 1e-9 ? reach(Math.atan2(y, x)) : 0;
+    p.setXYZ(i, MANGO_MIDDLE[0] + (r > 1e-9 ? (x / r) * R * r : 0), MANGO_MIDDLE[1] + (r > 1e-9 ? (y / r) * R * r : 0), z * 9);
   }
   return g;
 }
@@ -117,14 +134,20 @@ export function bananaParts(c: string): BufferGeometry[] {
   ];
 }
 
-/** One fruit of a kind, FRUIT_SIZE across and tall, FRUIT_DEPTH deep, centred on its middle. */
+/**
+ * The lime's width (order p1.17): it stands upright, FRUIT_SIZE tall as every fruit is, so its bottom and its top (the
+ * catch line on a tower) are drawn where the engine has them, and narrower than the others, about 1.5 times as tall as
+ * it is wide. Catches go by the fruit's middle, so its width changes nothing in the rules.
+ */
+export const LIME_WIDE = 0.07;
+/** One fruit of a kind, FRUIT_SIZE across (the lime LIME_WIDE) and tall, FRUIT_DEPTH deep, centred on its middle. */
 export function fruitGeometry(kind: FruitKind): BufferGeometry {
   const c = FRUIT_COLOURS[kind];
   let parts: BufferGeometry[];
   switch (kind) {
-    // A smooth kidney leaning as the card's does (order p1.17): one egg, fuller at its top and narrowing to a rounded foot
-    // down to the left, with a leaf at its shoulder. No point anywhere.
-    case 'mango': parts = [egg(c).rotateZ(-0.4), capsule(0.12, 0.34, [0.42, 1.0, 0], LEAF, [0, 0, -1.05], 6)]; break;
+    // A leaning kidney, as the card's (order p1.17): one smooth body curved in along its right side, with a rounded foot
+    // down to the left, and its stem and leaf at the top. No point anywhere.
+    case 'mango': parts = [kidney(c), cyl(1.1, 1.3, 4, [5.2, 14.2, 0], STEM, 6, [0, 0, -0.38]), capsule(2.4, 6.5, [9.5, 14.2, 0], LEAF, [0, 0, (28 * Math.PI) / 180 - Math.PI / 2], 6)]; break;
     // Three curved fingers held at a short stem: a bunch, traced from the order card's picture (bananaParts).
     case 'banana': parts = bananaParts(c); break;
     // A pear shape: a wide bottom and a small, narrow top.
@@ -133,10 +156,10 @@ export function fruitGeometry(kind: FruitKind): BufferGeometry {
     case 'starfruit': parts = [starPrism(c)]; break;
     // A knobbly round with a short stalk.
     case 'breadfruit': parts = [knobbly(c), cyl(0.08, 0.1, 0.28, [0, 1.08, 0], STEM, 6)]; break;
-    // A smooth round with a small rounded nub at each end (order p1.17: nubs, not spikes).
-    case 'lime': parts = [ball(1, [0, 0, 0], c, 12, [1, 1.06, 0.86]), ball(0.13, [0.96, 0, 0], c, 8), ball(0.11, [-0.96, 0, 0], c, 8)]; break;
+    // A smooth oval standing on its end, with a small rounded nub at its top and its foot (order p1.17): LIME_WIDE across.
+    case 'lime': parts = [ball(1, [0, 0, 0], c, 12, [1, 1.3, 0.9]), ball(0.16, [0, 1.3, 0], c, 8), ball(0.13, [0, -1.3, 0], c, 8)]; break;
   }
-  return fit(merge(parts), FRUIT_SIZE, FRUIT_SIZE, FRUIT_DEPTH);
+  return fit(merge(parts), kind === 'lime' ? LIME_WIDE : FRUIT_SIZE, FRUIT_SIZE, FRUIT_DEPTH);
 }
 
 /** The tray's depth front to back, and how deep it is below its line. Its front and back stay close to the fruit plane. */

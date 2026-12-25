@@ -9,6 +9,7 @@
  * - **Each fruit is one shape, and its card's.** Drawn on a grid in grey (shape only), every fruit is one connected
  *   silhouette (the banana's stem joins its bunch), and its silhouette is closer to its own order card picture than to
  *   any other kind's, after both are scaled to the same box.
+ * - **The lime stands upright** (lead's call): full height, about 1.5 times as tall as wide, as its card picture is.
  * - **The ribbon is tied round the tower,** never reaching past its sides.
  * - **The shadow is soft and underneath:** a feathered oval behind the fruit and the Islander, testing depth.
  * - **Fruit enter cleanly:** the fruit's window materials fade in below the window plane, in the real three shaders.
@@ -179,7 +180,24 @@ describe('each fruit is one shape, and its own card\'s', () => {
     console.log(`${kind}: overlap with its card ${own.toFixed(3)}; best other ${Math.max(...others.map(o => o.o)).toFixed(3)}`);
     for (const o of others) expect(own, `${kind} against the ${o.k} card`).toBeGreaterThan(o.o);
     expect(own).toBeGreaterThan(0.6);
+    // The mango, the lime and the breadfruit are the rounds most alike: the mango keeps a clear lead (order p1.17).
+    if (kind === 'mango') expect(own - Math.max(...others.map(o => o.o))).toBeGreaterThanOrEqual(0.05);
     // Planted faults: the old banana (its stem floating above the bunch) and the old starfruit slab each fail here.
+  });
+});
+
+describe('the lime stands upright, as its card does', () => {
+  it('is drawn the full fruit height and about 1.5 times as tall as it is wide, and so is its card picture', () => {
+    const box = new Box3().setFromBufferAttribute(new StandWorld(defaultLook).fruit.lime.lit.geometry.getAttribute('position') as never);
+    const tall = box.max.y - box.min.y, wide = box.max.x - box.min.x;
+    expect(tall).toBeCloseTo(FRUIT_SIZE, 6);
+    expect(tall / wide).toBeGreaterThan(1.4);
+    expect(tall / wide).toBeLessThan(1.7);
+    const parts = pictureParts(CARD_PICTURES.lime);
+    const x0 = Math.min(...parts.map(q => q.x - q.w / 2)), x1 = Math.max(...parts.map(q => q.x + q.w / 2));
+    const y0 = Math.min(...parts.map(q => q.y - q.h / 2)), y1 = Math.max(...parts.map(q => q.y + q.h / 2));
+    expect((y1 - y0) / (x1 - x0)).toBeGreaterThan(1.4);
+    // Planted fault: the lime drawn FRUIT_SIZE wide (the round lime) fails the second check.
   });
 });
 
