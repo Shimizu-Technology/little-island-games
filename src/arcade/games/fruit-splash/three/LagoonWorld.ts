@@ -20,7 +20,9 @@
  * - **Splits.** Each half shows the fruit's inside, at DEPTH.halves behind every whole object, drawn where `halfAt`
  *   puts it, and glides behind the basket's front rim into it.
  * - **The Islander** is built from the child's saved look, facing the lagoon's camera, fitted inside the view's
- *   Islander place (never over the band), with the woven basket in the hand on the band's side.
+ *   Islander place (never over the band), with the woven basket in the hand on the band's side. The basket is the
+ *   design chosen in the Baskets closet (splash p1.16, three/basketLook.ts): only its colours change, never its shape,
+ *   and the Islander's own look never changes with it.
  * - **Flip** (splash p1.15; play/dolphin.ts) swims out in the waves behind the band, his nearest point behind the
  *   halves' plane, so the depth test never lets him cover a whole fruit or puffer fish. He is drawn on an unlit material
  *   each sky tints, clipped at the water's surface so only what is above the water shows. He is never cut, touched,
@@ -43,6 +45,7 @@ import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
 import { addLights } from '../../../kit3d/scene';
 import type { IslanderLook } from '../../../../islander/look';
+import type { OutfitId } from '../../../progress';
 import { FLIP_LENGTH } from '../play/dolphin';
 import { DEPTH, JUICE_SECONDS, PUFF_SECONDS, TRAIL_SLOTS, TRAIL_TICKS, type SplashFrame } from '../play/frame';
 import { TRAIL_SECONDS, trailRibbon } from '../play/trail';
@@ -53,6 +56,7 @@ import {
   BASKET_HANDLE, basketGeometry, dolphinGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonColour, horizonGeometry, INK, INSIDE_COLOURS, juiceGeometry, puffedGeometry,
   pufferGeometry, repaint, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
 } from './pieces';
+import { basketDesignFor, type BasketDesign } from './basketLook';
 import { LAGOON_SKIES, WEATHER_LOOKS, WEATHER_PIECES, type SkyId, type WeatherId } from './sky';
 
 /** Whole objects drawn at once: two tosses of up to three, with room to spare. */
@@ -122,6 +126,10 @@ export class LagoonWorld implements SplashWorld {
   /** The Islander's root, placed and scaled into the view's Islander place each frame. */
   readonly islanderRoot = new Group();
   readonly basket = new Group();
+  /** The basket design chosen in the Baskets closet (three/basketLook.ts): it changes the basket's colours only. */
+  readonly design: BasketDesign;
+  /** The basket's own lit material, cloned from the scene's, tinted for the sky (three/sky.ts `basket`). */
+  readonly basketLit: MeshLambertMaterial;
   /** How many whole-object groups (tosses) the last frame drew, and whether it drew a trail. */
   groups = 0;
   trailShown = false;
@@ -143,15 +151,17 @@ export class LagoonWorld implements SplashWorld {
   private readonly colour = new Color();
   private readonly edge = new Float32Array(TRAIL_POINTS * 4);
 
-  constructor(look: IslanderLook) {
+  constructor(look: IslanderLook, design?: OutfitId) {
     const m = this.materials;
+    this.design = basketDesignFor(design);
+    this.basketLit = m.lit.clone();
     const w = waterlinePlane();
     this.waterline = new Plane(new Vector3(w.normal[0], w.normal[1], w.normal[2]), w.constant);
     this.wholeLit = m.lit.clone();
     this.wholeInk = m.ink.clone();
     this.wholeLit.clippingPlanes = [this.waterline];
     this.wholeInk.clippingPlanes = [this.waterline];
-    this.extraMaterials.push(this.wholeLit, this.wholeInk);
+    this.extraMaterials.push(this.wholeLit, this.wholeInk, this.basketLit);
     // A sky mesh, never a background colour: a Color background clears the picture on every pass.
     this.scene.background = null;
     addLights(this.scene);
@@ -265,11 +275,12 @@ export class LagoonWorld implements SplashWorld {
       this.trails.push(mesh);
     }
 
-    // The child's own Islander with the front face, facing the lagoon's camera, and the basket they hold.
+    // The child's own Islander with the front face, facing the lagoon's camera, and the basket they hold, in the chosen
+    // design's colours.
     this.islander = this.buildRig(look);
     this.scene.add(this.islanderRoot);
-    const basket = own(basketGeometry());
-    this.basket.add(new Mesh(basket, m.lit), new Mesh(own(inflate(basket, 0.003)), m.ink));
+    const basket = own(basketGeometry(this.design));
+    this.basket.add(new Mesh(basket, this.basketLit), new Mesh(own(inflate(basket, 0.003)), m.ink));
     this.scene.add(this.basket);
 
     // Every light lights every whole-object layer.
@@ -299,6 +310,8 @@ export class LagoonWorld implements SplashWorld {
       this.flip.material.color.set(L.flip);
       this.wholeInk.color.set(L.ink);
       this.seaInk.color.set(L.ink);
+      this.basketLit.color.set(L.basket);
+      this.basketLit.emissive.set(L.basketGlow);
       this.skyId = skyId;
     }
     if (weatherId !== this.weatherId) {
