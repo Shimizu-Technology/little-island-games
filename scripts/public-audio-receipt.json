@@ -145,6 +145,7 @@
     "audio/arcade-chest.m4a": "d510f1bde10b0710e7145a0920ad8d74aed56a9f99fa1de7ad1ce2d95f8897bc",
     "audio/arcade-crab-intro.m4a": "208038e91d763372a4a6533fb9e8dfa4bbd3e12ed6dd325c58601815a6c16ed0",
     "audio/arcade-crab-learn.m4a": "5b48aa148e911e03859ac50d4b47b2164bed48bac76f83df1b1dccfb460f607e",
+    "audio/arcade-order-intro.m4a": "6af6686ffa90aeb14b26a738ac34ea9ad2a62c67786f94de3246e54ffbd81c6a",
     "audio/arcade-palm-intro-3d.m4a": "f0e9eb6981289b435df6fc58df7c7358be55f997396a933c7ea3c6640550bfee",
     "audio/arcade-palm-intro.m4a": "ea4522ee252aa1e9d639f15c79a54f15a9aad0813ed3b30200db557310fc154f",
     "audio/arcade-palm-math-3d.m4a": "b2cc9bc380ee64b83baf90ef4aa4ae2ad1e596fbf7037ddcb78deacce727545b",
@@ -382,6 +383,7 @@
     "audio/calm/arcade-chest.m4a": "25c58ee9d71046016728dc6f74e339a2c86a0854e382cc7815a73dad5d888251",
     "audio/calm/arcade-crab-intro.m4a": "e08dc5ce7919e422fa5f20499e4018058bd16b74cad91a3a230930e34a49e263",
     "audio/calm/arcade-crab-learn.m4a": "e39d8f14e83e76713d93aab92635ac1543935249d001298f77c292ea4fe0f85d",
+    "audio/calm/arcade-order-intro.m4a": "a3d1be159c70af7275168503435ccb8710130d1b30374321f912a1099e7bc617",
     "audio/calm/arcade-palm-intro-3d.m4a": "e2267ffb5d083cab714c19ec6f0f3b04195f5d112b7a07d5b98c088b36a3f0cb",
     "audio/calm/arcade-palm-intro.m4a": "dd2701358eb501bc64a14a148041599567ab54a80e09a72ab44b77978ce6af2d",
     "audio/calm/arcade-palm-math-3d.m4a": "c10b04ed262d4c60240282d27f2ec840f845b88e48ed64aa816df7fa09b532a8",
@@ -7189,15 +7191,15 @@
     "runtime": "kokoro-onnx 0.6.1 / MIT",
     "modelSHA256": "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a",
     "voiceDataSHA256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
-    "scriptManifestSHA256": "414226c3aabe42a67d25c4e79437709e7a1c95fb475646f81e38eb8e2a442cf1",
+    "scriptManifestSHA256": "793d93896a9cdccfad7d9e96967e27178d6e23b9f359a1bdc57e5f575ffd71b0",
     "voices": {
       "warm": "af_heart",
       "calm": "af_bella"
     },
-    "keysPerVoice": 3528,
+    "keysPerVoice": 3529,
     "secondsByVoice": {
-      "warm": 15511.5,
-      "calm": 15770.41
+      "warm": 15519.04,
+      "calm": 15778.14
     },
     "networkPlayback": false,
     "normalization": "-20 LUFS, -3 dBTP, LRA7; 24kHz mono AAC48k",
