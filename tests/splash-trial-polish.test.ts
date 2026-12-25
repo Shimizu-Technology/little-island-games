@@ -8,9 +8,10 @@
  *   a child must find (WCAG 1.4.11); the score's text keeps at least 4.5:1 on the fill over every one of them.
  * - **Flip tosses visibly.** Through the lagoon's real camera at 390 × 844, at each toss of a real W1-1 round, Flip's
  *   back and dorsal fin are above the water, his body at least `FLIP_SEEN_PT` long on screen and his fin at least
- *   `FIN_SEEN_PT` tall, and his back keeps `FLIP_CONTRAST` against the lagoon right behind it under every sky. Show me's
- *   first frame (no toss yet, at 390) shows his back, eye and fin above the water under the same bars; with Reduce Motion
- *   he is held still there, and still leaps with each toss.
+ *   `FIN_SEEN_PT` tall, and his back keeps `FLIP_CONTRAST` against the lagoon right behind it under every sky. Show me
+ *   (at 390) shows his back, eye and fin above the water under the same bars, in its first frame (no toss yet) and in
+ *   each lesson's Reduce Motion still. With Reduce Motion a round holds him still between tosses, and he still leaps,
+ *   readably, with each toss.
  * - **Fruit read as fruit.** Every point of every fruit look and the puffer fish lies within radius 1, so the engine's
  *   circle, the stored proofs and the results are unchanged. Each look has a stalk, leaf or calyx standing proud of its
  *   skin, at least `PART_SEEN_PT` across on screen at a 390 pt window for the smallest fruit.
@@ -19,18 +20,19 @@
  *
  * Planted faults (each fails a check here, run in this file): the HUD's fill matching the night sky with no edge (and the
  * 6c look, `rgba(23,61,74,.72)` with no edge); a fruit piece pushed past radius 1; Flip held under the water at a toss.
+ * Replanted by hand for review: Flip's toss leaps suppressed under Reduce Motion fails the Reduce Motion check.
  */
 import { Matrix4, Raycaster, Vector2, Vector3, type BufferGeometry, type Intersection, type Mesh } from 'three';
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultLook } from '../src/islander/look';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import { lessonBox, WIDE_LESSON } from '../src/arcade/lessonBox';
 import { LEAP_SECONDS, REST_Y } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { splashFrame, type SplashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { HUD_LOOK, HUD_SHAPE } from '../src/arcade/games/fruit-splash/play/hudLook';
-import { SplashLessonRound, WORLD_1_LESSON } from '../src/arcade/games/fruit-splash/play/lesson';
+import { FREE_PLAY_LESSON, SplashLessonRound, WORLD_1_LESSON } from '../src/arcade/games/fruit-splash/play/lesson';
 import { splashLessonView } from '../src/arcade/games/fruit-splash/play/lessonLayout';
 import type { SplashView } from '../src/arcade/games/fruit-splash/play/view';
 import { LagoonWorld } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
@@ -49,6 +51,13 @@ vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: () => {} }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'PressableScale' }));
+// Show me's module, for its Reduce Motion still only: none of its drawing runs here.
+vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
+vi.mock('../src/arcade/loop', () => ({ useArcadeLoop: () => ({}) }));
+vi.mock('../src/arcade/useLessonBox', () => ({ useLessonBox: () => ({ width: 0, height: 0 }) }));
+vi.mock('../src/arcade/games/fruit-splash/play/LessonLagoon', () => ({ LessonLagoon: 'LessonLagoon' }));
+
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); });
 
 /** The bars. */
 const SHAPE = 3, TEXT = 4.5, FLIP_CONTRAST = 1.8, FLIP_SEEN_PT = 60, FIN_SEEN_PT = 8, PART_SEEN_PT = 4;
@@ -106,6 +115,9 @@ describe('the night HUD', () => {
     for (const id of ['splash-score', 'splash-pause']) {
       const node = root.root.find(n => n.props.testID === id), style = Object.assign({}, ...[node.props.style].flat());
       expect(style, id).toMatchObject(HUD_SHAPE);
+      // Its text is the cream the contrast figures above measure.
+      const text = node.find(n => String(n.type) === 'Text'), textStyle = Object.assign({}, ...[text.props.style].flat());
+      expect(textStyle.color, `${id} text`).toBe(HUD_LOOK.text);
     }
     expect(HUD_SHAPE.backgroundColor).toBe(`rgba(17,50,62,${HUD_LOOK.fillOpacity})`);
     act(() => root.unmount());
@@ -176,13 +188,13 @@ function flipSeen(world: LagoonWorld, v: SplashView): FlipSeen {
 const readable = (s: FlipSeen) => s.faces > 0 && s.length >= FLIP_SEEN_PT && s.fin >= FIN_SEEN_PT && s.back >= FLIP_CONTRAST;
 
 /** The toss moments of a real W1-1 round at 390: each of its first tosses, a quarter, half and three quarters into Flip's leap. */
-function tossFrames(v: SplashView): { tag: string; frame: SplashFrame }[] {
+function tossFrames(v: SplashView, reduced = false): { tag: string; frame: SplashFrame }[] {
   const s0 = createSplash(splashLevel('w1-1'), splashLevel('w1-1').seeds[0], false), launches = [...new Set(tossesOf(s0).map(o => o.launch))].slice(0, 4);
   const out: { tag: string; frame: SplashFrame }[] = [];
   let s = s0;
   for (const launch of launches) for (const u of [0.2, 0.5, 0.8]) {
     s = runTo(s, launch + Math.round(u * LEAP_SECONDS * TICKS_PER_SECOND), fixed(1 / 60));
-    out.push({ tag: `toss at ${(launch / TICKS_PER_SECOND).toFixed(2)} s, ${u} into the leap`, frame: splashFrame(s, v, s.tick / TICKS_PER_SECOND, false) });
+    out.push({ tag: `toss at ${(launch / TICKS_PER_SECOND).toFixed(2)} s, ${u} into the leap`, frame: splashFrame(s, v, s.tick / TICKS_PER_SECOND, reduced) });
   }
   return out;
 }
@@ -205,35 +217,45 @@ describe('Flip tosses visibly at 390', () => {
     world.dispose();
   });
 
-  it('Show me\'s first frame pictures him, back, eye and fin above the water, moving or still, under every sky', () => {
+  it('Show me pictures him, back, eye and fin above the water: its first frame, and each Reduce Motion still, under every sky', async () => {
+    const { stillShowing } = await import('../src/arcade/games/fruit-splash/play/ShowMe');
     const box = lessonBox({ width: AT_390.width, height: AT_390.height, insets: { top: 0, bottom: 0 }, fontScale: 1 }, WIDE_LESSON);
     const v = splashLessonView(box.width, box.height, 1), first = new SplashLessonRound(WORLD_1_LESSON).state;
     expect(first.tick).toBe(0);
-    const world = new LagoonWorld(defaultLook), report: Record<string, string> = {};
-    for (const sky of timesOfDay) for (const reduced of [false, true]) {
-      const f = splashFrame(first, v, 0, reduced, [], { timeOfDay: sky, weather: 'clear' });
-      expect(f.flip.pose).toBe('rest');
+    // What Show me draws: its first frame moving, and under Reduce Motion the script's still (ShowMe.tsx `stillShowing`).
+    const shown = [
+      { tag: 'first frame', state: first, reduced: false },
+      ...[WORLD_1_LESSON, FREE_PLAY_LESSON].map(script => ({ tag: `${script.name} still`, state: stillShowing(script).round.state, reduced: true })),
+    ];
+    expect(shown.slice(1).map(s => s.state.tick)).toEqual([WORLD_1_LESSON.still, FREE_PLAY_LESSON.still]);
+    // The lesson's picture is smaller than a round's screen: his length bar scales with it.
+    const scale = v.H / viewOf(AT_390).H, world = new LagoonWorld(defaultLook), report: Record<string, string> = {};
+    for (const sky of timesOfDay) for (const { tag, state, reduced } of shown) {
+      const f = splashFrame(state, v, state.tick / TICKS_PER_SECOND, reduced, [], { timeOfDay: sky, weather: 'clear' });
+      if (tag === 'first frame') expect(f.flip.pose).toBe('rest');
       world.update(f);
       const seen = flipSeen(world, v);
-      // The lesson's picture is smaller than a round's screen: his length bar scales with it.
-      const scale = v.H / viewOf(AT_390).H;
-      expect(seen.faces > 0 && seen.length >= FLIP_SEEN_PT * scale && seen.fin >= FIN_SEEN_PT * scale * 0.75 && seen.back >= FLIP_CONTRAST, `${sky} ${reduced ? 'still' : 'moving'}: ${JSON.stringify(seen)}`).toBe(true);
+      expect(seen.faces > 0 && seen.length >= FLIP_SEEN_PT * scale && seen.fin >= FIN_SEEN_PT * scale * 0.75 && seen.back >= FLIP_CONTRAST, `${sky} ${tag}: ${JSON.stringify(seen)}`).toBe(true);
       // His eye is above the water.
-      world.flipRoot.updateMatrixWorld(true);
-      if (!reduced) report[sky] = `${box.width.toFixed(0)}×${box.height.toFixed(0)} picture: length ${seen.length.toFixed(0)} pt, fin ${seen.fin.toFixed(1)} pt, back ${seen.back.toFixed(2)}:1`;
+      const eye = new Vector3(0.27, 0.02, 0.088).applyMatrix4(world.flip.matrixWorld);
+      expect(eye.y, `${sky} ${tag}: eye`).toBeGreaterThan(0);
+      report[`${sky} ${tag}`] = `${f.flip.pose}, length ${seen.length.toFixed(0)} pt, fin ${seen.fin.toFixed(1)} pt, back ${seen.back.toFixed(2)}:1`;
     }
-    const eye = new Vector3(0.27, 0.02, 0.088).applyMatrix4(world.flip.matrixWorld);
-    expect(eye.y).toBeGreaterThan(0);
-    console.log('Flip in Show me\'s first frame:', report);
+    console.log(`Flip in Show me, ${box.width.toFixed(0)}×${box.height.toFixed(0)} picture:`, report);
     world.dispose();
   });
 
   it('respects Reduce Motion: still between tosses, and still leaping with each toss', () => {
-    const v = viewOf(AT_390);
-    for (const { tag, frame } of tossFrames(v).slice(0, 3)) {
-      const s = frame;
-      expect(s.flip.pose, tag).toBe('flip');
-    }
+    const v = viewOf(AT_390), world = new LagoonWorld(defaultLook);
+    // With Reduce Motion on, each toss is still a leap that reads, the same leap as with it off.
+    const moving = tossFrames(v, false);
+    tossFrames(v, true).forEach(({ tag, frame }, i) => {
+      expect(frame.flip.pose, tag).toBe('flip');
+      expect(frame.flip, tag).toEqual(moving[i].frame.flip);
+      world.update({ ...frame, sky: 'day', weather: 'clear' });
+      expect(readable(flipSeen(world, v)), tag).toBe(true);
+    });
+    world.dispose();
     const s0 = createSplash(splashLevel('w1-1'), splashLevel('w1-1').seeds[0], false);
     const still = [0, 0.9, 2.3].map(t => splashFrame(s0, v, t, true).flip);
     expect(new Set(still.map(d => JSON.stringify(d))).size).toBe(1);

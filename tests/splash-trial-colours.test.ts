@@ -53,7 +53,8 @@ const two = (v: number) => Math.round(v * 100) / 100, one = (v: number) => Math.
 
 /**
  * #559's least outline contrast behind the band, by sky. Sunset's moved from 3.26 to 3.49 with splash p1.20's lighter
- * Flip (#622): his back was the weakest face at sunset, and is now lighter, further from the dark ink.
+ * sunset tint on Flip (#622, `#FFF0E6` → `#FFFAF5`): his eye and smile (`#5A7E99`) were the weakest face at sunset, and
+ * under the lighter tint stand further from the dark ink.
  */
 const BACKDROP = { day: 3.48, sunset: 3.49, night: 3.35 } as const;
 /**
