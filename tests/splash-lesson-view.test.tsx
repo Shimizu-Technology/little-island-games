@@ -340,6 +340,10 @@ describe('VoiceOver', () => {
     // Planted fault: words that leave the big splash out fail the beats check.
     const left = 'Flip tosses a fruit, and one swipe slices it into the basket your Islander holds. Then a fruit flies up with a sleepy puffer fish. One swipe slices the fruit, and the puffer fish is left alone.';
     expect(left.search(BEAT_WORDS['big splash'])).toBe(-1);
+    // Planted fault: World 2's last swipe carried on through the puffer fish is refused, never read as a beat.
+    const last = WORLD_2_LESSON.swipes[2];
+    const through: SplashLessonScript = { ...WORLD_2_LESSON, swipes: [...WORLD_2_LESSON.swipes.slice(0, 2), { ...last, reach: last.reach + 60, to: [0.42, 0.66], up: last.up + 60 }] };
+    expect(() => lessonBeats(through)).toThrow(/sliced a puffer fish/);
   });
 });
 
@@ -351,22 +355,25 @@ const BEAT_WORDS: Record<Beat, RegExp> = {
   'beside a puffer fish': /puffer fish is left alone/,
 };
 /**
- * What each swipe that slices something inside a lesson's clips shows, in order, from its real round: two fruit at
- * once is a big splash; one fruit with a puffer fish in the air beside it, or one alone.
+ * What each swipe that slices something inside a lesson's clips shows, in order, from its real round: a big splash when
+ * the engine counts one for it (its `bigSplashes`), else one fruit with a puffer fish in the air beside it, or one
+ * alone. No swipe ever slices a puffer fish (the engine's `puffed` stays 0), so a fruit beside one was left alone.
  */
 function lessonBeats(script: SplashLessonScript): Beat[] {
   const round = new SplashLessonRound(script), end = script.clips[script.clips.length - 1][1];
   const shown = (t: number) => script.clips.some(([from, to]) => t >= from && t < to);
-  const bySwipe = new Map<number, { fruit: number; puffer: boolean }>();
+  const bySwipe = new Map<number, { fruit: number; big: boolean; puffer: boolean }>();
   while (round.tick < end) {
-    const before = round.state.sliced;
+    const before = round.state;
     round.seek(round.tick + 1);
     const s = round.state;
-    if (s.sliced === before || !shown(s.tick)) continue;
-    const b = bySwipe.get(round.swipes) ?? { fruit: 0, puffer: false };
-    bySwipe.set(round.swipes, { fruit: b.fruit + s.sliced - before, puffer: b.puffer || s.objects.some(o => o.kind === 'puffer') });
+    if (s.puffed !== 0) throw new Error(`${script.name}: a swipe sliced a puffer fish on tick ${s.tick}`);
+    const sliced = s.sliced - before.sliced, big = s.bigSplashes > before.bigSplashes;
+    if ((!sliced && !big) || !shown(s.tick)) continue;
+    const b = bySwipe.get(round.swipes) ?? { fruit: 0, big: false, puffer: false };
+    bySwipe.set(round.swipes, { fruit: b.fruit + sliced, big: b.big || big, puffer: b.puffer || (sliced > 0 && s.objects.some(o => o.kind === 'puffer')) });
   }
-  return [...bySwipe.values()].map((b): Beat => (b.fruit >= 2 ? 'big splash' : b.puffer ? 'beside a puffer fish' : 'one fruit'));
+  return [...bySwipe.values()].map((b): Beat => (b.big ? 'big splash' : b.puffer ? 'beside a puffer fish' : 'one fruit'));
 }
 
 /** The repository files one module imports at run time. */

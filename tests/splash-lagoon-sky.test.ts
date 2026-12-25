@@ -24,7 +24,7 @@ import { FLIP_Z, REST_Y, type Dolphin } from '../src/arcade/games/fruit-splash/p
 import { lagoonToScreen, type SplashView } from '../src/arcade/games/fruit-splash/play/view';
 import { CAMERA_DISTANCE } from '../src/arcade/games/fruit-splash/three/camera';
 import { LagoonWorld, PUFF_GROW } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { FLIP_COLOURS, FRUIT_LOOKS, INK, fruitGeometry, pufferGeometry, SKINS, weatherGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
+import { FLIP_COLOURS, FRUIT_LOOKS, INK, fruitGeometry, PUFFER_COLOURS, pufferGeometry, SKINS, weatherGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, WEATHER_FAR, WEATHER_LOOKS, WEATHER_NEAR, WEATHER_PIECES, weatherPieces, type SkyId } from '../src/arcade/games/fruit-splash/three/sky';
 import { createSplash, splashReduce } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
@@ -124,7 +124,7 @@ function skyFrame(v: SplashView, atmosphere: Atmosphere, flip: Dolphin, clock: n
 /** A fruit's or the puffer fish's faces as the camera sees them under the scene's lights, and their mean. */
 function looksOf(world: LagoonWorld): { name: string; colour: Rgb }[] {
   const toward = new Vector3(0, 0, 1), out: { name: string; colour: Rgb }[] = [];
-  const shapes: [string, BufferGeometry, string][] = [...Array.from({ length: FRUIT_LOOKS }, (_, k) => [`fruit ${k}`, fruitGeometry(k), SKINS[k]] as [string, BufferGeometry, string]), ['puffer fish', pufferGeometry(), '#6F8FA6']];
+  const shapes: [string, BufferGeometry, string][] = [...Array.from({ length: FRUIT_LOOKS }, (_, k) => [`fruit ${k}`, fruitGeometry(k), SKINS[k]] as [string, BufferGeometry, string]), ['puffer fish', pufferGeometry(), PUFFER_COLOURS.back]];
   for (const [name, made, skin] of shapes) {
     const g = made.index ? made.toNonIndexed() : made, p = g.getAttribute('position'), col = g.getAttribute('color');
     const A = new Vector3(), B = new Vector3(), C = new Vector3(), n = new Vector3();

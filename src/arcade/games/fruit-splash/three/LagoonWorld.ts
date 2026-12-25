@@ -54,7 +54,7 @@ import type { SplashWorld } from '../play/world';
 import { atDepth, CAMERA_DISTANCE, FAR, NEAR, onLaunchPlane, splashCamera, waterlinePlane } from './camera';
 import {
   BASKET_HANDLE, basketGeometry, dolphinGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonColour, horizonGeometry, INK, INSIDE_COLOURS, juiceGeometry, puffedGeometry,
-  pufferGeometry, repaint, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
+  pufferGeometry, PUFFER_ROCK, repaint, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
 } from './pieces';
 import { basketDesignFor, type BasketDesign } from './basketLook';
 import { LAGOON_SKIES, WEATHER_LOOKS, WEATHER_PIECES, type SkyId, type WeatherId } from './sky';
@@ -539,8 +539,10 @@ export class LagoonWorld implements SplashWorld {
         mesh.geometry = g;
         mesh.position.set(o.x, o.y, DEPTH.whole);
         mesh.scale.setScalar(o.r);
-        // A slow tumble: the body stays a ball of the engine's radius whichever way it turns.
-        mesh.rotation.set(0.3, o.spin * 0.6, o.spin);
+        // A fruit's slow tumble: the body stays a ball of the engine's radius whichever way it turns. A puffer fish only
+        // rocks gently on the screen's own axis, so its face and tail stay toward the child all the way.
+        if (o.kind === 'puffer') mesh.rotation.set(0, 0, PUFFER_ROCK * Math.sin(o.spin));
+        else mesh.rotation.set(0.3, o.spin * 0.6, o.spin);
         mesh.layers.set(group);
       }
     });

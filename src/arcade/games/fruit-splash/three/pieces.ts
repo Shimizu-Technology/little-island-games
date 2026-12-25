@@ -94,24 +94,72 @@ export function fruitGeometry(look: number): BufferGeometry {
   return merge(parts);
 }
 
-/** The sleepy puffer fish, radius 1: a round grey-blue body with a pale belly, soft spikes, closed eyes and a fin. */
-export function pufferGeometry(): BufferGeometry {
-  const parts: BufferGeometry[] = [facets(new SphereGeometry(0.92, 16, 12), (_x, y) => (y < -0.3 ? '#C9D8E2' : '#6F8FA6'))];
-  // Short soft spikes in rings, base inside the body, tip at 0.99.
+/**
+ * The puffer fish's own colours (splash p2.01): a deep blue back with darker spots, a cream face and belly, pale blue
+ * spikes that stand out against the back, teal fins, rosy cheeks and a dark face. As the camera sees it, it stays at
+ * least 15 CIEDE2000 from every fruit, basket and weather under every sky (tests/splash-trial-colours.test.ts), and it
+ * reads as a fish of its own (tests/splash-puffer-look.test.ts).
+ */
+export const PUFFER_COLOURS = {
+  back: '#1F5BBA', spot: '#17499C', belly: '#F2EFE4', spike: '#6CB2F2', spikeLow: '#4F92D6', fin: '#35C2B4', cheek: '#F08A96', face: '#1E2A36', mouth: '#B44A5A',
+} as const;
+/** The puffer fish's round body inside its spikes and fins, at radius 1: they reach out to 0.99 around it. */
+export const PUFFER_CORE = 0.74;
+/** How far the puffer fish is turned toward the viewer's right, so its face and its tail both show (radians). */
+export const PUFFER_YAW = 0.35;
+/** The most it rocks either way as it flies (radians): it never tumbles, so its face never turns away. */
+export const PUFFER_ROCK = 0.2;
+/** Where the puffer fish's spikes point: spread evenly round it, leaving its face and its tail clear. */
+const SPIKE_COUNT = 34;
+/** Whether a point on the body (before the turn) is its cream face or belly: an oval round its face, and its underside. */
+const pale = (x: number, y: number, z: number) => y < -0.62 || (z > 0.4 && Math.hypot(x / 0.44, (y - 0.04) / 0.36) < 1);
+
+/**
+ * The puffer fish's body without its face, radius 1, facing +z with its tail to −x: a round body of `core` radius, soft
+ * spikes all round it (their tips at 0.99), a forked tail fin, a fin on top and a fin each side, every point within
+ * radius 1. The body's colours: the back deep blue with darker spots, the face and belly cream.
+ */
+function pufferBody(core: number): BufferGeometry[] {
+  const c = PUFFER_COLOURS;
+  const spotted = (x: number, y: number, z: number) => (pale(x, y, z) ? c.belly : (Math.round(x * 6) + Math.round(y * 6) + Math.round(z * 6)) % 3 === 0 ? c.spot : c.back);
+  const parts: BufferGeometry[] = [facets(new SphereGeometry(core, 20, 14), spotted)];
   const up = new Vector3(0, 1, 0), dir = new Vector3(), turn = new Quaternion();
-  for (const [lat, n] of [[-0.45, 6], [0.1, 8], [0.6, 6]] as const) {
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2 + lat;
-      dir.set(Math.cos(a) * Math.cos(lat), Math.sin(lat), Math.sin(a) * Math.cos(lat)).normalize();
-      parts.push(facets(new ConeGeometry(0.07, 0.12, 5).translate(0, 0.93, 0).applyQuaternion(turn.setFromUnitVectors(up, dir)), () => '#4E6E86'));
-    }
+  const length = 0.99 - (core - 0.04);
+  for (let k = 0; k < SPIKE_COUNT; k++) {
+    // An even spread (a Fibonacci sphere), skipping the face and the tail.
+    const y = 1 - (2 * (k + 0.5)) / SPIKE_COUNT, ring = Math.sqrt(1 - y * y), a = k * Math.PI * (3 - Math.sqrt(5));
+    dir.set(Math.cos(a) * ring, y, Math.sin(a) * ring);
+    if ((dir.z > 0.55 && dir.y < 0.6) || dir.x < -0.75) continue;
+    const colour = pale(dir.x, dir.y, dir.z) ? c.spikeLow : c.spike;
+    parts.push(facets(new ConeGeometry(0.13, length, 6).translate(0, core - 0.04 + length / 2, 0).applyQuaternion(turn.setFromUnitVectors(up, dir)), () => colour));
   }
-  // Closed, sleepy eyes on the front, and a small mouth.
-  for (const x of [-0.3, 0.3]) parts.push(facets(new TorusGeometry(0.11, 0.025, 4, 8, Math.PI).rotateZ(Math.PI).translate(x, 0.22, 0.85), () => '#22323D'));
-  parts.push(facets(new SphereGeometry(0.07, 6, 4).scale(1.4, 0.7, 0.6).translate(0, -0.08, 0.9), () => '#E58E8E'));
-  // A tail fin at the back, inside the radius.
-  parts.push(facets(new ConeGeometry(0.2, 0.12, 4).rotateZ(Math.PI / 2).translate(-0.92, 0, 0), () => '#5A7B93'));
-  return merge(parts);
+  const fin = () => c.fin;
+  // The forked tail: two lobes fanning out from the back of the body, flat across, set back by the fish's turn so that,
+  // turned, it lies flat across the screen at its full length.
+  for (const side of [1, -1]) {
+    parts.push(facets(new ConeGeometry(0.13, 0.36, 6).rotateZ(-Math.PI / 2).translate(-0.18, 0, 0).scale(1, 1, 0.3).rotateZ(side * 0.45).translate(-0.62, 0, 0).rotateY(-PUFFER_YAW), fin));
+  }
+  // The fin on top, leaning back, and a small fin each side below the face.
+  parts.push(facets(new ConeGeometry(0.16, 0.3, 6).scale(1, 1, 0.3).translate(0, 0.15, 0).rotateZ(0.35).translate(-0.12, 0.67, 0), fin));
+  for (const side of [1, -1]) parts.push(facets(new SphereGeometry(1, 8, 5).scale(0.2, 0.1, 0.05).rotateZ(-side * 0.35).translate(side * 0.72, -0.16, 0.2), fin));
+  return parts;
+}
+/** Turns a puffer fish built facing +z toward the viewer's right, so its face and tail both show, and merges it. */
+const turned = (parts: BufferGeometry[]) => merge(parts).rotateY(PUFFER_YAW);
+
+/**
+ * The sleepy puffer fish, radius 1: the puffer fish's body with a sleeping face on its cream front: big closed eyes,
+ * two rosy cheeks and a little round mouth.
+ */
+export function pufferGeometry(): BufferGeometry {
+  const c = PUFFER_COLOURS, r = PUFFER_CORE, parts = pufferBody(r);
+  const on = (x: number, y: number, lift = 0.01) => Math.sqrt(r * r - x * x - y * y) + lift;
+  // Closed, sleepy eyes.
+  for (const side of [-1, 1]) parts.push(facets(new TorusGeometry(0.15, 0.035, 5, 10, Math.PI).rotateZ(Math.PI).translate(side * 0.25, 0.2, on(0.25, 0.2, 0.02)), () => c.face));
+  // Rosy cheeks, and a little round mouth.
+  for (const side of [-1, 1]) parts.push(facets(new SphereGeometry(1, 8, 5).scale(0.11, 0.07, 0.03).translate(side * 0.4, -0.04, on(0.4, -0.04)), () => c.cheek));
+  parts.push(facets(new TorusGeometry(0.06, 0.026, 5, 10).translate(0, -0.13, on(0, -0.13, 0.015)), () => c.mouth));
+  return turned(parts);
 }
 
 /**
@@ -214,28 +262,22 @@ export function dolphinGeometry(): BufferGeometry {
 }
 
 /**
- * The puffer fish puffed up and grumpy, just sliced, radius 1: round and full, its spikes standing out, its eyes open
- * under low cross brows, and a frown. It rolls back into the sea (LagoonWorld.ts).
+ * The puffer fish puffed up and grumpy, just sliced, radius 1: the same fish, its body rounder and fuller inside the
+ * same spikes, fins and colours, its eyes open under low cross brows, and a frown. It rolls back into the sea
+ * (LagoonWorld.ts).
  */
 export function puffedGeometry(): BufferGeometry {
-  const parts: BufferGeometry[] = [facets(new SphereGeometry(0.84, 16, 12), (_x, y) => (y < -0.25 ? '#C9D8E2' : '#7B98AE'))];
-  const up = new Vector3(0, 1, 0), dir = new Vector3(), turn = new Quaternion();
-  for (const [lat, n] of [[-0.55, 7], [-0.05, 9], [0.5, 7], [1.05, 4]] as const) {
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2 + lat;
-      dir.set(Math.cos(a) * Math.cos(lat), Math.sin(lat), Math.sin(a) * Math.cos(lat)).normalize();
-      parts.push(facets(new ConeGeometry(0.06, 0.2, 5).translate(0, 0.9, 0).applyQuaternion(turn.setFromUnitVectors(up, dir)), () => '#4E6E86'));
-    }
-  }
+  const c = PUFFER_COLOURS, r = PUFFER_CORE + 0.02, parts = pufferBody(r);
+  const on = (x: number, y: number, lift = 0.01) => Math.sqrt(r * r - x * x - y * y) + lift;
   for (const side of [-1, 1]) {
     // Open eyes, each with a dark pupil, under a brow slanting down toward the middle.
-    parts.push(facets(new SphereGeometry(0.13, 8, 6).scale(1, 1, 0.5).translate(0.27 * side, 0.2, 0.77), () => '#F4F8FA'));
-    parts.push(facets(new SphereGeometry(0.06, 6, 4).scale(1, 1, 0.5).translate(0.25 * side, 0.18, 0.83), () => '#22323D'));
-    parts.push(facets(new CylinderGeometry(0.03, 0.03, 0.26, 5).rotateZ(Math.PI / 2 - 0.45 * side).translate(0.26 * side, 0.4, 0.73), () => '#22323D'));
+    parts.push(facets(new SphereGeometry(0.14, 8, 6).scale(1, 1, 0.5).translate(0.26 * side, 0.18, on(0.26, 0.18, -0.03)), () => '#F4F8FA'));
+    parts.push(facets(new SphereGeometry(0.065, 6, 4).scale(1, 1, 0.5).translate(0.24 * side, 0.16, on(0.24, 0.16, 0.03)), () => c.face));
+    parts.push(facets(new CylinderGeometry(0.032, 0.032, 0.26, 5).rotateZ(Math.PI / 2 - 0.45 * side).translate(0.25 * side, 0.4, on(0.25, 0.4, 0.01)), () => c.face));
   }
   // The frown.
-  parts.push(facets(new TorusGeometry(0.12, 0.025, 4, 8, Math.PI).translate(0, -0.2, 0.8), () => '#22323D'));
-  return merge(parts);
+  parts.push(facets(new TorusGeometry(0.11, 0.028, 4, 8, Math.PI).translate(0, -0.22, on(0, -0.22, 0.01)), () => c.face));
+  return turned(parts);
 }
 
 /** One weather piece, flat, facing the camera, at its drawn size in H (three/sky.ts). */
