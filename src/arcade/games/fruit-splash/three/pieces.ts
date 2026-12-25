@@ -290,7 +290,7 @@ export function puffedGeometry(): BufferGeometry {
     // Open eyes, each with a dark pupil, under a brow slanting down toward the middle.
     parts.push(facets(new SphereGeometry(0.14, 8, 6).scale(1, 1, 0.5).translate(0.26 * side, 0.18, on(0.26, 0.18, -0.03)), () => '#F4F8FA'));
     parts.push(facets(new SphereGeometry(0.065, 6, 4).scale(1, 1, 0.5).translate(0.24 * side, 0.16, on(0.24, 0.16, 0.03)), () => c.face));
-    parts.push(facets(new CylinderGeometry(0.032, 0.032, 0.26, 5).rotateZ(Math.PI / 2 - 0.45 * side).translate(0.25 * side, 0.4, on(0.25, 0.4, 0.01)), () => c.face));
+    parts.push(facets(new CylinderGeometry(0.032, 0.032, 0.26, 5).rotateZ(Math.PI / 2 + 0.45 * side).translate(0.25 * side, 0.4, on(0.25, 0.4, 0.01)), () => c.face));
   }
   // The frown.
   parts.push(facets(new TorusGeometry(0.11, 0.028, 4, 8, Math.PI).translate(0, -0.22, on(0, -0.22, 0.01)), () => c.face));
