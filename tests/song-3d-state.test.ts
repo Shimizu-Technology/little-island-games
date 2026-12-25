@@ -18,7 +18,7 @@ const FREE = song3DRules('endless');
  * finished song, and 100 for Sound a Word's picture.
  */
 function reach(rules: Song3DRules, seed: number, at: { song?: number; cursor?: number; phase?: Song3DPhase; helper?: boolean; shortFrom?: number | null; slips?: number; replays?: number; helped?: boolean } = {}): Song3DState {
-  const song = at.song ?? 0, helper = at.helper ?? false, shortFrom = at.shortFrom !== undefined ? at.shortFrom : helper ? 0 : null, short = (k: number) => shortFrom !== null && k >= shortFrom;
+  const song = at.song ?? 0, helper = at.helper ?? false, shortFrom = at.shortFrom !== undefined ? at.shortFrom : helper && rules.mode !== 'word' ? 0 : null, short = (k: number) => shortFrom !== null && k >= shortFrom;
   const pattern = song3DSong(rules, seed, song, short(song)), phase = at.phase ?? 'watch', cursor = at.cursor ?? (phase === 'cleared' || phase === 'picture' ? pattern.length : 0), slips = at.slips ?? 0;
   let taps = 0;
   for (let k = 0; k < song; k++) taps += song3DSong(rules, seed, k, short(k)).length;
@@ -40,7 +40,7 @@ describe('validSong3DState accepts what the round reaches', () => {
           const s = createSong3DState(song3DRules(level), seed, helper), id = level === 'endless' ? 'endless' : level.id;
           expect(validSong3DState(s), `${id} seed ${seed} Helper ${helper}`).toBe(true);
           expect(s.lives === null, id).toBe(level !== 'endless');
-          expect(s.shortFrom).toBe(helper ? 0 : null);
+          expect(s.shortFrom).toBe(helper && (level === 'endless' || level.kind !== 'word') ? 0 : null);
         }
   });
 
@@ -97,6 +97,7 @@ describe('validSong3DState accepts what the round reaches', () => {
       { mode: 'level', shells: 3, kind: 'growing', units: [3, 4] },
       { mode: 'level', shells: 6, kind: 'response', units: [2, 2, 3, 3, 4] },
       { mode: 'level', shells: 5, kind: 'twins', units: [3, 4, 5] },
+      { mode: 'level', shells: 3, kind: 'twins', units: [2, 3, 4, 5] },
       { mode: 'free', shells: 6, kind: 'growing' },
       { mode: 'word', shells: 3, kind: 'word', units: [3], word: 'zap' },
     ];
@@ -126,6 +127,8 @@ describe('validSong3DState rejects', () => {
   const free = reach(FREE, 77, { song: 6, phase: 'repeat', cursor: 3, slips: 1 });
   const word = reach(learn, 77, { phase: 'picture' });
   const other = mid.pattern.map(n => (n + 1) % 3);
+  const sparse: number[] = [2, 3, 4];
+  delete sparse[1];
 
   const cases: [string, unknown][] = [
     ['not an object', 'w1-6'],
@@ -147,7 +150,8 @@ describe('validSong3DState rejects', () => {
     ['units that are not numbers', tamper(mid, { rules: { ...w1, units: ['2', '3', '4'] } })],
     ['a new song two notes longer than the last', tamper(reach(w4, 1), { rules: { ...w4, units: [3, 5, 5, 5] } })],
     ['a new song shorter than the last', tamper(reach(w4, 1), { rules: { ...w4, units: [3, 4, 5, 4] } })],
-    ['a World 5 tune longer than the shells', tamper(reach({ mode: 'level', shells: 3, kind: 'twins', units: [2, 3] }, 1), { rules: { mode: 'level', shells: 3, kind: 'twins', units: [2, 3, 4] } })],
+    ['rules no song can keep (a tune growing to 6, played twice on 3 shells)', tamper(reach({ mode: 'level', shells: 3, kind: 'twins', units: [2, 3] }, 1), { rules: { mode: 'level', shells: 3, kind: 'twins', units: [2, 3, 4, 5, 6] } })],
+    ['a sparse units array', tamper(mid, { rules: { ...w1, units: sparse } })],
     ['a World 5 tune that does not grow by one', tamper(reach(song3DRules(song3DLevel('w5-1')), 1), { rules: { mode: 'level', shells: 6, kind: 'twins', units: [2, 2, 3] } })],
     ['Free Play with a song table', tamper(free, { rules: { ...FREE, units: [2, 3] } })],
     ['Free Play that is not a growing song', tamper(free, { rules: { ...FREE, kind: 'response' } })],
@@ -173,6 +177,7 @@ describe('validSong3DState rejects', () => {
     ['Helper lengths set two songs ahead', tamper(mid, { shortFrom: 3 })],
     ['a negative Helper start', tamper(mid, { shortFrom: -1 })],
     ['Helper that is not true or false', tamper(mid, { helper: 1 })],
+    ['Sound a Word with Helper\'s lengths', tamper(reach(learn, 77, { helper: true }), { shortFrom: 0 })],
     ['helped that is not true or false', tamper(mid, { helped: 'yes' })],
     // The turn and the phase.
     ['a cursor past the song', tamper(mid, { cursor: 4 })],
@@ -206,6 +211,13 @@ describe('validSong3DState rejects', () => {
     ['Free Play out of hearts but still playing', tamper(free, { slips: 3, lives: { hearts: 0, maxHearts: 3, invulnerable: 0, hit: 3 } })],
     ['Free Play over with hearts left', tamper(free, { phase: 'over' })],
     ['Free Play over with fewer than 3 slips', tamper(reach(FREE, 77, { song: 6, phase: 'over', slips: 3 }), { slips: 2 })],
+    ['Free Play stopped on a finished song', tamper(free, { phase: 'stopped', cursor: free.pattern.length, score: free.score + 10 * (free.pattern.length - 0) })],
+    ['Free Play over on a finished song', tamper(reach(FREE, 77, { song: 6, phase: 'over', slips: 3 }), { cursor: free.pattern.length, score: reach(FREE, 77, { song: 7 }).score })],
+    ['Free Play hits that do not match the slips', tamper(free, { lives: { ...free.lives!, hit: 2 } })],
+    ['Free Play with 4 slips and Helper never on', tamper(reach(FREE, 77, { song: 6, phase: 'over', slips: 3 }), { slips: 4, lives: { hearts: 0, maxHearts: 3, invulnerable: 0, hit: 4 } })],
+    ['Free Play with 6 slips after Helper', tamper(reach(FREE, 77, { song: 6, phase: 'over', slips: 5, helper: true }), { slips: 6, lives: { hearts: 0, maxHearts: 5, invulnerable: 0, hit: 6 } })],
+    ['a world song with a third slip', tamper(reach(w1, 77, { song: 0, phase: 'repeat', cursor: 1 }), { slips: 3 })],
+    ['a world level with more slips than its songs allow', tamper(mid, { slips: 5 })],
     ['a malformed hearts record', tamper(free, { lives: { hearts: 2, maxHearts: 3 } })],
   ];
 
@@ -214,6 +226,11 @@ describe('validSong3DState rejects', () => {
   });
 
   it('the fixtures above start from states that pass', () => {
-    for (const s of [mid, free, word, reach(w4, 1), reach(learn, 77, { phase: 'cleared' }), reach(w1, 77, { song: 2 }), reach(w1, 77, { song: 1, helper: true })]) expect(validSong3DState(s), JSON.stringify(s)).toBe(true);
+    const edges = [
+      reach(w1, 77, { song: 0, phase: 'repeat', cursor: 1, slips: 2 }), reach(w1, 77, { song: 1, phase: 'repeat', cursor: 0, slips: 4 }),
+      reach(FREE, 77, { song: 6, phase: 'over', slips: 3 }), reach(FREE, 77, { song: 6, phase: 'over', slips: 5, helper: true }),
+      reach(FREE, 77, { song: 6, phase: 'stopped', cursor: free.pattern.length - 1, slips: 2 }), reach(learn, 77, { helper: true }),
+    ];
+    for (const s of [mid, free, word, reach(w4, 1), reach(learn, 77, { phase: 'cleared' }), reach(w1, 77, { song: 2 }), reach(w1, 77, { song: 1, helper: true }), ...edges]) expect(validSong3DState(s), JSON.stringify(s)).toBe(true);
   });
 });

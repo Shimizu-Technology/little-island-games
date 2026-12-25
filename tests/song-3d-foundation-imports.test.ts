@@ -13,8 +13,11 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
   [`${DIR}/shells.ts`]: {},
   [`${DIR}/generator.ts`]: { 'src/arcade/types.ts': ['nextRandom'] },
   [`${DIR}/levels3d.ts`]: { 'src/arcade/types.ts': ['allLevelIds', 'levelNumber', 'worldOf'], 'src/arcade/games/shell-song/engine.ts': ['songWords'], [`${DIR}/generator.ts`]: ['SONG3D_FREE_START', 'SONG3D_HELPER_WINDOW', 'SONG3D_WINDOW', 'song3DHelperUnits', 'song3DTaps'] },
-  [`${DIR}/state.ts`]: { 'src/arcade/lives.ts': ['createLives', 'validLives'], [`${DIR}/generator.ts`]: ['SONG3D_FREE_START', 'SONG3D_WINDOW', 'song3DSong', 'song3DSongTaps'], [`${DIR}/shells.ts`]: ['SONG3D_MAX_SHELLS', 'SONG3D_MIN_SHELLS'] },
+  [`${DIR}/state.ts`]: { 'src/arcade/lives.ts': ['createLives', 'validLives'], [`${DIR}/generator.ts`]: ['SONG3D_FREE_START', 'SONG3D_WINDOW', 'song3DDrawable', 'song3DSong', 'song3DSongTaps'], [`${DIR}/shells.ts`]: ['SONG3D_MAX_SHELLS', 'SONG3D_MIN_SHELLS'] },
 };
+
+/** Modules a file may name for types alone. */
+const TYPES: Record<string, string[]> = {};
 
 describe('the 3D Shell Song foundation', () => {
   it.each(Object.keys(ALLOWED))('%s loads only what it may', file => {
@@ -22,6 +25,13 @@ describe('the 3D Shell Song foundation', () => {
     for (const e of edgesOf('.', file)) if (!e.typeOnly) (loads[e.to ?? e.spec] ??= []).push(...e.bindings.map(b => b.imported));
     for (const names of Object.values(loads)) names.sort();
     expect(loads).toEqual(Object.fromEntries(Object.entries(ALLOWED[file]).map(([to, names]) => [to, [...names].sort()])));
+  });
+
+  it.each(Object.keys(ALLOWED))('%s names no other module, even for types', file => {
+    // Every edge, type-only ones included (`import type`, or an import of types alone).
+    const named = [...new Set(edgesOf('.', file).map(e => e.to ?? e.spec))].sort();
+    expect(named).toEqual([...Object.keys(ALLOWED[file]), ...(TYPES[file] ?? [])].sort());
+    for (const e of edgesOf('.', file)) expect(e.to, `${file} -> ${e.spec}`).toBeDefined();
   });
 
   it('no app file imports it yet', () => {

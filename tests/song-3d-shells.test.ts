@@ -13,14 +13,14 @@ import { apart, rgb, SIGHT_NAMES, type Sight } from './helpers/crossing-colour';
 import { shellArts } from '../src/arcade/games/shell-song/illustrated';
 import { SONG3D_MAX_SHELLS, SONG3D_MIN_SHELLS, SONG3D_SHELLS, song3DShellSet } from '../src/arcade/games/shell-song/song/shells';
 
-/** The spec's table, copied: slot, id, shell, picture, lit, guide, unlit. */
+/** The spec's table, copied: slot, id, shell, picture, lit, guide, unlit, voice. */
 const SPEC = [
-  [0, 'lagoon', 'striped turban', 'diamond', '#5EBDDA', '#4793AA', '#2F6474'],
-  [1, 'violet', 'auger spire', 'square', '#9C68F3', '#784FBD', '#513482'],
-  [2, 'mint', 'sundial shell', 'star', '#99FBD4', '#76C4A5', '#508771'],
-  [3, 'sunset', 'helmet conch', 'crescent', '#EF914D', '#BA703A', '#804B25'],
-  [4, 'gold', 'top shell', 'triangle', '#F7D131', '#C0A224', '#846F15'],
-  [5, 'coral', 'spotted cowrie', 'circle', '#EA5257', '#B63E42', '#7D282B'],
+  [0, 'lagoon', 'striped turban', 'diamond', '#5EBDDA', '#4793AA', '#2F6474', 'a soft bell'],
+  [1, 'violet', 'auger spire', 'square', '#9C68F3', '#784FBD', '#513482', 'a bamboo flute'],
+  [2, 'mint', 'sundial shell', 'star', '#99FBD4', '#76C4A5', '#508771', 'a shell-on-shell clink'],
+  [3, 'sunset', 'helmet conch', 'crescent', '#EF914D', '#BA703A', '#804B25', 'a low hum'],
+  [4, 'gold', 'top shell', 'triangle', '#F7D131', '#C0A224', '#846F15', 'a water-drop pluck'],
+  [5, 'coral', 'spotted cowrie', 'circle', '#EA5257', '#B63E42', '#7D282B', 'a round marimba note'],
 ] as const;
 
 const FLOOR = 10;
@@ -67,9 +67,7 @@ const shipped = SONG3D_SHELLS.map(s => ({ id: s.id, hex: s.lit }));
 
 describe('3D Shell Song shells', () => {
   it('are the six shells of the spec, in the new slot order, with their exact colours', () => {
-    expect(SONG3D_SHELLS.map(s => [s.slot, s.id, s.shell, s.symbol, s.lit, s.guide, s.unlit])).toEqual(SPEC);
-    expect(SONG3D_SHELLS.every(s => s.voice.length > 0)).toBe(true);
-    expect(new Set(SONG3D_SHELLS.map(s => s.voice)).size).toBe(6);
+    expect(SONG3D_SHELLS.map(s => [s.slot, s.id, s.shell, s.symbol, s.lit, s.guide, s.unlit, s.voice])).toEqual(SPEC);
   });
 
   it('keep each shell\'s 2D id and picture in the sand', () => {
@@ -109,7 +107,6 @@ describe('the colour check (sole owner)', () => {
       6: { normal: 23.7, protanopia: 16.6, deuteranopia: 10.5, tritanopia: 12.3 },
     };
     const found = Object.fromEntries([3, 4, 5, 6].map(n => [n, Object.fromEntries(SIGHT_NAMES.map(s => [s, Math.round(closest(shipped.slice(0, n), s).distance * 10) / 10]))]));
-    console.log('3D shells, closest lit pair by set and sight (CIEDE2000):', JSON.stringify(found));
     for (const n of [3, 4, 5, 6]) for (const s of SIGHT_NAMES) expect(found[n][s], `${n} shells, ${s}`).toBe(spec[n][s]);
   });
 

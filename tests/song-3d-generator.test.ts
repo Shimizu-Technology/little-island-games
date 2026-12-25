@@ -3,7 +3,7 @@
  * (spec: "Song rules (the generator)", "Free Play", "Helper"; Testing Decisions, "Songs").
  */
 import { describe, expect, it } from 'vitest';
-import { song3DSong, song3DUnits, type Song3DRules } from '../src/arcade/games/shell-song/song/generator';
+import { song3DDrawable, song3DSong, song3DUnits, type Song3DRules } from '../src/arcade/games/shell-song/song/generator';
 import { song3DLevels, song3DRules, type Song3DLevel } from '../src/arcade/games/shell-song/song/levels3d';
 
 /** 160 seeds spread over the whole 32-bit range, plus both ends. */
@@ -13,7 +13,13 @@ const FREE: Song3DRules = song3DRules('endless');
 /** Free Play rounds checked per seed: past the window by 20 rounds. */
 const FREE_ROUNDS = 23 + 20;
 
-const songsOf = (level: Song3DLevel, seed: number, short: boolean) => level.units.map((_, k) => song3DSong(song3DRules(level), seed, k, short));
+/** Each level's songs for a seed, drawn once for the whole file. */
+const drawnSongs = new Map<string, number[][]>();
+const songsOf = (level: Song3DLevel, seed: number, short: boolean) => {
+  const key = `${level.id}|${seed}|${short}`;
+  if (!drawnSongs.has(key)) drawnSongs.set(key, level.units.map((_, k) => song3DSong(song3DRules(level), seed, k, short)));
+  return drawnSongs.get(key)!;
+};
 const tuneOf = (level: Song3DLevel, song: number[]) => (level.kind === 'twins' ? song.slice(0, song.length / 2) : song);
 const runs = (song: readonly number[]) => {
   let longest = 1, run = 1;
@@ -46,37 +52,98 @@ describe('3D song generator', () => {
     expect(bad).toEqual([]);
   });
 
-  it('lets Free Play repeat a shell once, never three times in a row', () => {
+  it('lets Free Play repeat a shell once, never three times in a row, at no fixed places', () => {
     let repeats = 0;
+    const bad: string[] = [], places = new Set<number>();
     for (const seed of SEEDS)
       for (const short of [false, true])
         for (let r = 0; r < FREE_ROUNDS; r++) {
           const song = song3DSong(FREE, seed, r, short), longest = runs(song);
-          expect(longest, `seed ${seed} round ${r}: ${song}`).toBeLessThanOrEqual(2);
+          if (longest > 2) bad.push(`seed ${seed} round ${r}: ${song}`);
           if (longest === 2) repeats++;
         }
+    // Where in the stream a repeat falls: at every place, so no place can be told in advance.
+    for (const seed of SEEDS) {
+      const stream = song3DSong(FREE, seed, 22, false);
+      for (let i = 1; i < stream.length; i++) if (stream[i] === stream[i - 1]) places.add(i);
+    }
+    expect(bad).toEqual([]);
     expect(repeats).toBeGreaterThan(0);
+    expect([...places].sort((a, b) => a - b)).toEqual(Array.from({ length: 23 }, (_, i) => i + 1));
   });
 
-  it('a level\'s longest song uses min(length, shells) different shells, Helper off and on', () => {
+  it.each([3, 4, 5, 6])('Free Play on %i shells plays 1,500 notes without getting stuck or breaking a rule', shells => {
+    const rules: Song3DRules = { mode: 'free', shells, kind: 'growing' }, bad: string[] = [];
+    for (const seed of SEEDS.slice(0, shells === 4 ? 2 : 1))
+      for (const short of [false, true])
+        for (let r = 0; r < 1500; r += r < 30 ? 1 : 97) {
+          const song = song3DSong(rules, seed, r, short);
+          if (runs(song) > 2 || mostOfOne(song) > Math.ceil(song.length / shells) + 1) bad.push(`seed ${seed} round ${r}: ${song}`);
+        }
+    expect(bad).toEqual([]);
+  });
+
+  it('a level\'s longest song uses min(length, shells) different shells; so do Helper\'s where that song fits the shells', () => {
+    const bad: string[] = [];
     for (const level of SCORED)
       for (const short of [false, true]) {
+        // Helper's songs are prefixes. Where the longest song is longer than the shells (W1-5..8: 4
+        // notes on 3), a song like 0,1,0,2 is allowed, and Helper's 3-note prefix 0,1,0 then repeats one.
+        if (short && Math.max(...level.units) > level.shells) continue;
         const units = short ? level.helperUnits : level.units, longest = Math.max(...units);
         for (const seed of SEEDS)
           for (const [k, song] of songsOf(level, seed, short).entries())
-            if (units[k] === longest) expect(new Set(tuneOf(level, song)).size, `${level.id} seed ${seed}: ${song}`).toBe(Math.min(longest, level.shells));
+            if (units[k] === longest && new Set(tuneOf(level, song)).size !== Math.min(longest, level.shells)) bad.push(`${level.id} Helper ${short} seed ${seed}: ${song}`);
       }
+    expect(bad).toEqual([]);
   });
 
-  it('the seed rotates which shells sit out when there are more shells than notes', () => {
-    for (const level of SCORED.filter(l => l.shells > Math.max(...l.units))) {
+  it.each([false, true])('the seed rotates which shells sit out when there are more shells than notes (Helper %s)', short => {
+    const levels = SCORED.filter(l => l.shells > Math.max(...(short ? l.helperUnits : l.units)));
+    expect(levels.length).toBeGreaterThan(0);
+    for (const level of levels) {
       const sitOut = new Set<number>();
       for (const seed of SEEDS) {
-        const songs = songsOf(level, seed, false), song = tuneOf(level, songs[songs.length - 1]);
+        const songs = songsOf(level, seed, short), song = tuneOf(level, songs[songs.length - 1]);
         for (let s = 0; s < level.shells; s++) if (!song.includes(s)) sitOut.add(s);
       }
       expect(sitOut.size, level.id).toBe(level.shells);
     }
+  });
+
+  it('puts every shell at every place of every song', () => {
+    const bad: string[] = [];
+    for (const level of SCORED)
+      for (const short of [false, true]) {
+        const seen = level.units.map(() => [] as Set<number>[]);
+        for (const seed of SEEDS)
+          songsOf(level, seed, short).forEach((song, k) => song.forEach((n, i) => (seen[k][i] ??= new Set()).add(n)));
+        seen.forEach((places, k) => places.forEach((shells, i) => shells.size !== level.shells && bad.push(`${level.id} Helper ${short} song ${k} place ${i}: ${[...shells]}`)));
+      }
+    for (const short of [false, true]) {
+      const places: Set<number>[] = [];
+      for (const seed of SEEDS) for (let r = 0; r < FREE_ROUNDS; r++) song3DSong(FREE, seed, r, short).forEach((n, i) => (places[i] ??= new Set()).add(n));
+      places.forEach((shells, i) => shells.size !== FREE.shells && bad.push(`Free Play Helper ${short} place ${i}`));
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('draws songs that repeat a shell after a gap where the rules allow it', () => {
+    // World 1's longest song is 4 notes on 3 shells: 0,1,0,2 and 0,1,2,0 shapes both occur.
+    const shapes = new Set<string>();
+    for (const id of ['w1-5', 'w1-8'])
+      for (const seed of SEEDS) {
+        const song = songsOf(song3DLevels.find(l => l.id === id)!, seed, false)[2], first = new Map<number, number>();
+        shapes.add(song.map(n => first.get(n) ?? first.set(n, first.size).get(n)!).join(','));
+      }
+    expect(shapes).toContain('0,1,0,2');
+    expect(shapes).toContain('0,1,2,0');
+    expect(shapes).toContain('0,1,2,1');
+    // World 4's shorter songs may return to a shell: a 3-note new song like 0,1,0.
+    let returns = 0;
+    for (const level of SCORED.filter(l => l.kind === 'response'))
+      for (const seed of SEEDS) for (const song of songsOf(level, seed, false)) if (new Set(song).size < song.length) returns++;
+    expect(returns).toBeGreaterThan(0);
   });
 
   it('no shell appears more than ceil(taps / shells) + 1 times in one song', () => {
@@ -170,6 +237,26 @@ describe('3D song generator', () => {
         }
       expect(bad).toEqual([]);
     }
+  });
+
+  it('keeps a tune\'s first note off its last when a retuned tune is longer than the shells', () => {
+    const rules: Song3DRules = { mode: 'level', shells: 3, kind: 'twins', units: [2, 3, 4, 5] }, bad: string[] = [];
+    expect(song3DDrawable(rules)).toBe(true);
+    for (const seed of SEEDS)
+      for (const short of [false, true])
+        rules.units.forEach((_, k) => {
+          const song = song3DSong(rules, seed, k, short), tune = song.slice(0, song.length / 2);
+          if (tune[0] === tune[tune.length - 1] || runs(song) > 1 || mostOfOne(song) > Math.ceil(song.length / 3) + 1) bad.push(`seed ${seed} song ${k}: ${song}`);
+        });
+    expect(bad).toEqual([]);
+  });
+
+  it('refuses rules no song can keep, rather than break one', () => {
+    // A tune growing to 6, played twice on 3 shells: every tune note after the first avoids it, so two shells share five notes and one passes the cap.
+    const rules: Song3DRules = { mode: 'level', shells: 3, kind: 'twins', units: [2, 3, 4, 5, 6] };
+    expect(song3DDrawable(rules)).toBe(false);
+    expect(() => song3DSong(rules, 1, 0, false)).toThrow(RangeError);
+    for (const level of SCORED) expect(song3DDrawable(song3DRules(level) as Song3DRules & { mode: 'level' }), level.id).toBe(true);
   });
 
   it('serves a retuned rules record from the same generator', () => {

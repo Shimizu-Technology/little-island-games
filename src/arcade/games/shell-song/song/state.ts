@@ -17,7 +17,7 @@
  * fields to this shape, and their checks here, as they land.
  */
 import { createLives, validLives, type Lives } from "../../../lives";
-import { SONG3D_FREE_START, SONG3D_WINDOW, song3DSong, song3DSongTaps, type Song3DRules } from "./generator";
+import { SONG3D_FREE_START, SONG3D_WINDOW, song3DDrawable, song3DSong, song3DSongTaps, type Song3DRules } from "./generator";
 import { SONG3D_MAX_SHELLS, SONG3D_MIN_SHELLS } from "./shells";
 
 /**
@@ -38,7 +38,8 @@ export type Song3DState = {
   /**
    * The first song played at Helper's lengths, or null if Helper's lengths never applied. 0 when the
    * round starts with Helper. Turning Helper on shortens the next song; turning it off keeps Helper's
-   * lengths to the end of the round, so a song never jumps by two.
+   * lengths to the end of the round, so a song never jumps by two. Always null in Sound a Word, where
+   * Helper lights the next shell and never shortens the word.
    */
   readonly shortFrom: number | null;
   /** The current song, from 0. In Free Play, the songs finished so far. */
@@ -67,7 +68,7 @@ const isShort = (shortFrom: number | null, song: number) => shortFrom !== null &
 
 /** A round's opening state. */
 export function createSong3DState(rules: Song3DRules, seed: number, helper = false): Song3DState {
-  const s = seed >>> 0, shortFrom = helper ? 0 : null;
+  const s = seed >>> 0, shortFrom = helper && rules.mode !== "word" ? 0 : null;
   return { version: SONG3D_STATE_VERSION, rules, seed: s, helper, shortFrom, song: 0, pattern: song3DSong(rules, s, 0, isShort(shortFrom, 0)), cursor: 0, phase: "watch", slips: 0, replays: 0, score: 0, helped: false, lives: rules.mode === "free" ? createLives(helper) : null };
 }
 
@@ -99,13 +100,17 @@ const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 const keys = (v: Record<string, unknown>, expected: string) => Object.keys(v).sort().join() === expected;
 const integer = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
 
+/** Rules already checked for drawable songs: the check is a search. */
+const drawable = new Map<string, boolean>();
+
 /**
  * Rules a round can start with: 3 to 6 shells, and song lengths that fit the kind of song. Lengths are
  * never compared with the level table, so a retuned table still passes.
  * - Every song is at least 2 notes (Helper never goes below 2) and at most the 24-note window.
  * - Growing songs and World 5's tunes grow by one note a round.
  * - World 4's new songs are each the same length as the last or one note longer.
- * - World 5's tunes are no longer than the shells, so a tune never returns to its first shell.
+ * - The generator can draw the songs under every song rule. A few retunes can't keep them all at
+ *   once (a tune growing to 6 notes, played twice on 3 shells), and those rules are refused.
  * - Sound a Word is three shells holding one three-letter word's three sounds.
  */
 export function validSong3DRules(v: unknown): v is Song3DRules {
@@ -114,10 +119,19 @@ export function validSong3DRules(v: unknown): v is Song3DRules {
   if (v.mode === "word") return keys(v, "kind,mode,shells,units,word") && v.kind === "word" && v.shells === 3 && Array.isArray(v.units) && v.units.length === 1 && v.units[0] === 3 && typeof v.word === "string" && /^[a-z]{3}$/.test(v.word);
   if (v.mode !== "level" || !keys(v, "kind,mode,shells,units") || !["growing", "response", "twins"].includes(v.kind as string)) return false;
   const units = v.units;
-  if (!Array.isArray(units) || units.length < 1 || units.length > SONG3D_MAX_SONGS || !units.every(u => integer(u, 2, SONG3D_WINDOW))) return false;
-  const steps = (units as number[]).slice(1).map((u, k) => u - (units as number[])[k]);
-  if (v.kind === "response") return steps.every(d => d === 0 || d === 1);
-  return steps.every(d => d === 1) && (v.kind !== "twins" || Math.max(...(units as number[])) <= (v.shells as number));
+  if (!Array.isArray(units) || units.length < 1 || units.length > SONG3D_MAX_SONGS) return false;
+  // An indexed walk, so a hole in a sparse array is read as the missing value it is.
+  for (let k = 0; k < units.length; k++) {
+    if (!integer(units[k], 2, SONG3D_WINDOW)) return false;
+    const step = k === 0 ? 0 : units[k] - units[k - 1];
+    if (k > 0 && (v.kind === "response" ? step !== 0 && step !== 1 : step !== 1)) return false;
+  }
+  const key = `${v.shells}|${v.kind}|${units.join()}`, known = drawable.get(key);
+  if (known !== undefined) return known;
+  const ok = song3DDrawable(v as Song3DRules & { mode: "level" });
+  if (drawable.size >= 256) drawable.delete(drawable.keys().next().value as string);
+  drawable.set(key, ok);
+  return ok;
 }
 
 const STATE_KEYS = "cursor,helped,helper,lives,pattern,phase,replays,rules,score,seed,shortFrom,slips,song,version";
@@ -130,7 +144,9 @@ export function validSong3DState(v: unknown): v is Song3DState {
   if (!integer(v.seed, 0, 0xffffffff) || typeof v.helper !== "boolean" || typeof v.helped !== "boolean" || !integer(v.song, 0, songs - 1)) return false;
   const song = v.song;
   // Helper's lengths start at the round's start or at the song after Helper was turned on, and stay.
-  if (!(v.shortFrom === null || integer(v.shortFrom, 0, song + 1)) || v.helper && v.shortFrom === null) return false;
+  // Sound a Word's Helper never shortens the word, so it never has them.
+  if (!(v.shortFrom === null || integer(v.shortFrom, 0, song + 1))) return false;
+  if (rules.mode === "word" ? v.shortFrom !== null : v.helper && v.shortFrom === null) return false;
   const shortFrom = v.shortFrom as number | null;
   if (!Array.isArray(v.pattern) || !v.pattern.every(n => integer(n, 0, rules.shells - 1))) return false;
   const drawn = song3DSong(rules, v.seed, song, isShort(shortFrom, song));
@@ -140,13 +156,19 @@ export function validSong3DState(v: unknown): v is Song3DState {
   const cursor = v.cursor;
   if (phase === "watch" && cursor !== 0 || phase === "repeat" && cursor === length || (phase === "picture" || phase === "cleared") && cursor !== length) return false;
   if (phase === "cleared" && song !== songs - 1) return false;
+  // Finishing a Free Play song's last note starts the next song, so a round never ends on a finished one.
+  if ((phase === "over" || phase === "stopped") && cursor === length) return false;
   if (!integer(v.slips, 0, SONG3D_COUNT_MAX) || !integer(v.replays, 0, SONG3D_COUNT_MAX)) return false;
-  // Sound a Word: an out-of-order tap or a wrong picture is never a slip.
+  // Sound a Word: an out-of-order tap or a wrong picture is never a slip. A world song allows two
+  // slips; then the guide plays it with the child, and a wrong tap does nothing.
   if (rules.mode === "word" && v.slips !== 0) return false;
+  if (rules.mode === "level" && v.slips > 2 * (song + 1)) return false;
   if (v.score !== song3DExpectedScore({ rules, song, shortFrom, pattern: drawn, cursor, phase })) return false;
   if (!free) return v.lives === null;
   const lives = v.lives;
-  if (!validLives(lives) || lives.maxHearts !== (v.helper ? 5 : 3) || (lives.hearts === 0) !== (phase === "over")) return false;
-  // Each slip spends one heart; Helper switched off with 3 or more spent ends the round at 0 hearts.
+  if (!validLives(lives) || lives.maxHearts !== (v.helper ? 5 : 3) || (lives.hearts === 0) !== (phase === "over") || lives.hit !== v.slips) return false;
+  // Each slip spends one heart, and the last heart ends the round: 3 slips at most, or 5 once Helper
+  // has been on. Helper switched off with 3 or more spent ends the round at 0 hearts.
+  if (v.slips > (shortFrom === null ? 3 : 5)) return false;
   return lives.hearts > 0 ? lives.maxHearts - lives.hearts === v.slips : v.slips >= 3;
 }
