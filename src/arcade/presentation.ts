@@ -7,8 +7,24 @@ import { FLIGHT_GLIDERS } from "./games/fruit-bat-flight/three/gliders";
 import { PADDLE_DESIGNS } from "./games/beach-ball/three/paddleLook";
 import { TRAY_DESIGNS } from "./games/tall-order/three/trayLook";
 import { BASKET_DESIGNS } from "./games/fruit-splash/three/basketLook";
-/** No historical best is reclassified as a level-only or free-play-only score. */
-export const bestLabel = "Best across all modes";
+/**
+ * The two "best" numbers count different things, so each says whose it is and which rounds it counts.
+ * `bestLabel` is the playing learner's own best score in this game (`GameProgress.best`): every round they
+ * finished, levels and free play, Helper on or off. No historical best is reclassified as a level-only or
+ * free-play-only score. `freePlayRecord` is the top score on the family free-play board (`ArcadeSave.scores`):
+ * free play only, from everyone who has played on this device. Side by side they can differ either way (a child
+ * who has only played levels has a best but the board is empty; a brother's free-play score can top a sister's
+ * own best), and the words make that plain instead of showing two "best" numbers that seem to disagree.
+ */
+export const bestLabel = "Your best";
+/** Where the learner's own best comes from, for a screen where it sits beside the free-play record. */
+export const bestScope = "levels and free play";
+export const bestEverywhereLabel = `${bestLabel} in ${bestScope}`;
+export const freePlayRecordLabel = "Family free-play record";
+/** The board keeps only scores above 0, so 0 means no one has a free-play score yet. */
+export const freePlayRecord = (best: number) => `${freePlayRecordLabel}: ${best > 0 ? best : "none yet"}`;
+/** A count with its noun, singular for exactly one: "1 star", "0 stars", "3 stickers". */
+export const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** "Back to" names only a playable game; a switched-off one is no game to go back to. */
 export const returnLabel = (id: string) => playableArcade(id) ? "Back to" : "Continue";
 export const freePlayBest = (save: ArcadeSave | undefined, game: ArcadeId) => Math.max(0, ...(save?.scores ?? []).filter(s => s.game === game).map(s => s.score));

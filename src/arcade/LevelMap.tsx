@@ -1,4 +1,4 @@
-import { bestLabel, closetTitle, currentLevel, shownWorlds, worldNumber } from "./presentation";
+import { bestEverywhereLabel, closetTitle, counted, freePlayRecord, currentLevel, shownWorlds, worldNumber } from "./presentation";
 import React, { useEffect, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from "react-native-reanimated";
@@ -127,8 +127,8 @@ export function LevelMap({
             >
               {game.name}
             </Heading>
-            <HudPill maxFontSizeMultiplier={wordFitMultiplier(`★ ${earnedStars} · ${person.stickers.length} stickers`, 17, Math.max(88, titleWidth - 28))}>
-              <Text style={{ color: "#D6941C" }}>★</Text> {earnedStars} · {person.stickers.length} stickers
+            <HudPill maxFontSizeMultiplier={wordFitMultiplier(`★ ${earnedStars} · ${counted(person.stickers.length, "sticker")}`, 17, Math.max(88, titleWidth - 28))}>
+              <Text style={{ color: "#D6941C" }}>★</Text> {earnedStars} · {counted(person.stickers.length, "sticker")}
             </HudPill>
             <Button
               quiet
@@ -317,7 +317,7 @@ export function LevelMap({
                       testID={`level-${level.id}`}
                       disabled={!levelOpen(p, level.id)}
                       accessibilityRole="button"
-                      accessibilityLabel={`${world.name}, level ${level.index}, ${level.name}, ${stars} stars${mark === "earned" ? ", dare earned" : mark ? ", has a dare" : ""}`}
+                      accessibilityLabel={`${world.name}, level ${level.index}, ${level.name}, ${counted(stars, "star")}${mark === "earned" ? ", dare earned" : mark ? ", has a dare" : ""}`}
                       onPress={() => onLevel(level.id)}
                       style={{ width: 62, height: 62, borderRadius: 24 }}
                     >
@@ -377,11 +377,11 @@ export function LevelMap({
         <Copy style={{ color: SUBTLE_INK }}>Your own pace. Stop whenever you like.</Copy>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           <View style={{ backgroundColor: CREAM, borderRadius: 14, borderWidth: 1, borderColor: BORDER, paddingHorizontal: 12, paddingVertical: 6 }}>
-            <Copy style={{ color: INK, fontSize: 14, lineHeight: 19, fontWeight: "700" }}>Free-play record: {freeBest}</Copy>
+            <Copy style={{ color: INK, fontSize: 14, lineHeight: 19, fontWeight: "700" }}>{freePlayRecord(freeBest)}</Copy>
           </View>
           <View style={{ backgroundColor: CREAM, borderRadius: 14, borderWidth: 1, borderColor: BORDER, paddingHorizontal: 12, paddingVertical: 6 }}>
             <Copy style={{ color: INK, fontSize: 14, lineHeight: 19, fontWeight: "700" }}>
-              {bestLabel}: {p.best}
+              {bestEverywhereLabel}: {p.best}
             </Copy>
           </View>
         </View>

@@ -19,7 +19,7 @@ import type { SplashStage } from '../src/arcade/games/fruit-splash/play/choose';
 import { round, tossesOf } from './fixtures/splash';
 
 const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame }, states: [] as string[] }));
-vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
+vi.mock('react-native', () => ({ View: 'View', AccessibilityInfo: {}, Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
 vi.mock('expo-screen-orientation', () => ({ getOrientationAsync: () => Promise.resolve(3), addOrientationChangeListener: () => ({ remove() {} }) }));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: () => {} }));

@@ -12,8 +12,9 @@ import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { ArcadeFixedResult } from '../../../plays';
 import type { ArcadeLevel, ArcadeResult } from '../../../types';
 import type { OutfitId } from '../../../progress';
-import type { SplashResult } from '../splash/engine';
-import { countScale, splashCues, splashFeel, type Counters } from './cues';
+import type { SplashResult, SplashState } from '../splash/engine';
+import { announce, useScreenReader } from '../../../../components/screenReader';
+import { countScale, splashFeel } from './cues';
 import { splashVibrate } from './haptics';
 import { splashFrame } from './frame';
 import { SplashHud } from './Hud';
@@ -26,6 +27,8 @@ import { useFlip } from './useFlip';
 import { SplashSurface } from './Surface';
 import { lagoonToScreen, NO_INSETS, screenToLagoon, splashView, type Insets, type SplashView } from './view';
 import { PUFFER_COST_WORDS, SURFACE_LABEL, TAP_TO_CONTINUE } from './words';
+import { splashTones } from './sounds';
+import { freshVoice, splashWords } from './voice';
 
 export type SplashBoardProps = {
   level: ArcadeLevel | 'endless';
@@ -46,9 +49,9 @@ export type SplashBoardProps = {
   /** Home's sky and weather, drawn in the 3D lagoon (splash p1.15). Absent: the day sky, clear. */
   atmosphere?: Atmosphere;
   /**
-   * The arcade's cue player (src/arcade/audio.ts): a slice and a big splash each send a cue, with no vibration of its own.
-   * The board vibrates them itself, lightly, while the app's haptics setting is on and never under Reduce Motion (cues.ts,
-   * haptics.ts).
+   * The arcade's cue player (src/arcade/audio.ts): each of the round's sounds (sounds.ts) goes to it with no vibration of
+   * its own. The board vibrates a slice and a big splash itself, lightly, while the app's haptics setting is on and never
+   * under Reduce Motion (cues.ts, haptics.ts).
    */
   onTone?: (tone: string, haptic?: boolean) => void;
   /** The basket design chosen in the Baskets closet, saved as the game's outfit (three/basketLook.ts). */
@@ -99,9 +102,14 @@ const fixedOf = (f: SplashFixed): ArcadeFixedResult => ({ result: plainResult(f.
  * holds still while the number changes.
  *
  * splash p1.16: the Islander holds the basket chosen in the Baskets closet, for the whole round.
+ *
+ * splash p1.17: each frame plays the round's own sounds for what its step changed (sounds.ts: the toss splash, a slice,
+ * a puffer's puff, a big splash with Flip's cheer), and, with a screen reader on, says the start, the
+ * score at each new multiple of 5, big splashes, puffer fish and the result (voice.ts).
  */
 export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height, stage, atmosphere, onTone, outfit }: SplashBoardProps) {
   const reduced = useReducedMotion();
+  const reader = useScreenReader();
   const look = useActiveIslanderLook();
   const { fontScale } = useWindowDimensions();
   const [run] = useState(() => new SplashRun({ level: level === 'endless' ? level : level.id, seed, helper }));
@@ -155,26 +163,31 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
   // The app's haptics setting, from the family's save (HapticsSetting); off until it has loaded.
   const [setting, setSetting] = useState(false);
   const haptics = setting && !reduced;
-  const cue = useRef({ onTone, active, haptics });
-  useLayoutEffect(() => { cue.current = { onTone, active, haptics }; }, [onTone, active, haptics]);
-  const felt = useRef<Counters>(run.state);
+  const cue = useRef({ onTone, active, haptics, reader });
+  useLayoutEffect(() => { cue.current = { onTone, active, haptics, reader }; }, [onTone, active, haptics, reader]);
+  const felt = useRef<SplashState>(run.state);
+  const [voice] = useState(freshVoice);
+  const [heard] = useState<string[]>(() => []);
   const [pop, setPop] = useState(1);
   const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
     run.step(dt);
     const s = run.state, playing = dt > 0 && s.hold === 'none' && s.phase === 'play';
     if (dt > 0 && s.hold === 'none') clock.current += dt;
-    // A slice and a big splash each send their cue, once, while the round is in front, and one light tap between them.
-    const cues = splashCues(felt.current, s), kind = splashFeel(felt.current, s);
+    // The frame's sounds, each once, while the round is in front, and one light tap for a slice or a big splash. With a
+    // screen reader on, the frame's words.
+    const before = felt.current, kind = splashFeel(before, s);
     felt.current = s;
+    const words = splashWords(voice, before, s, cue.current.active && cue.current.reader);
     if (cue.current.active) {
-      for (const key of cues) cue.current.onTone?.(key, false);
+      for (const key of splashTones(before, s, heard)) cue.current.onTone?.(key, false);
       if (kind && cue.current.haptics) splashVibrate(kind, { reduceMotion: reduced });
+      if (words) announce(words);
     }
     setPop(countScale(s, reduced));
     world.update(splashFrame(s, view, clock.current, reduced, lifted.see(s), atmosphere));
     world.render(renderer);
     meter?.frame(shown?.() ?? now(), playing, splashTally());
-  }, [run, world, view, reduced, lifted, meter, atmosphere]);
+  }, [run, world, view, reduced, lifted, meter, atmosphere, voice, heard]);
 
   // Touches arrive in points from the board's top-left; the rules take lagoon points.
   const touch = useMemo(() => ({

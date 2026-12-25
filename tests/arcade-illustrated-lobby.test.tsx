@@ -95,10 +95,10 @@ beforeEach(() => {
 afterEach(async () => { if (screen) await act(async () => screen.unmount()); vi.unstubAllGlobals(); });
 
 /**
- * Switched-off games whose illustration is already bundled for the day they are turned on. Tall Order's was here from
- * order p1.14 until its switch-on; none is waiting now, and a stray illustration still fails the folder check below.
+ * Switched-off games whose illustration is already bundled for the day they are turned on: Fruit Splash's. Tall
+ * Order's was here from order p1.14 until its switch-on. A stray illustration still fails the folder check below.
  */
-const OFF_WITH_ART = [] as const satisfies readonly ArcadeId[];
+const OFF_WITH_ART = ['fruit-splash'] as const satisfies readonly ArcadeId[];
 /** The folder holds exactly the shelf games' illustrations and the switched-off games' listed above, nothing else. */
 const expectArtFiles = (files: readonly string[]) =>
   expect([...files].sort()).toEqual([...games.map(game => game.id), ...OFF_WITH_ART].map(id => `${id}.webp`).sort());
@@ -119,6 +119,7 @@ it('bundles exactly the ten shelf illustrations, and the switched-off games\' ow
     // No larger than the largest shelf illustration (Crab Crossing's, 52,860 bytes).
     expect(bytes.length, id).toBeLessThanOrEqual(52_860);
   }
+  expect(hasArcadeArt('fruit-splash')).toBe(false);
   for (const { id } of games) {
     expect(hasArcadeArt(id), id).toBe(true);
     const header = readFileSync(artPath(id)).subarray(0, 30);
@@ -213,7 +214,7 @@ it.each([[1, 'row'], [2, 'column']] as const)('keeps all ten cards and lobby act
   await mount(<ArcadeLobby/>);
 
   const sentence = screen.root.find(node => node.type === View && node.props.testID === 'arcade-learner');
-  expect(sentence.props.accessibilityLabel).toBe('Mina · 1 island stickers');
+  expect(sentence.props.accessibilityLabel).toBe('Mina · 1 island sticker');
   expect(screen.root.findAll(node => String(node.type) === 'SaveStatus')).toHaveLength(1);
   // A game that draws its own still (Rail Parade since p1.12, Palm Patrol since PP1.16, Fruit Bat at its step 2, Tall
   // Order) shows no illustrated image.

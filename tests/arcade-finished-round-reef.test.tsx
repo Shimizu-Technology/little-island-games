@@ -151,9 +151,10 @@ async function press(label: RegExp) {
   await act(async () => { found[0].props.onPress(); });
 }
 async function flip(label: RegExp, value: boolean) {
-  const found = root!.root.findAll(n => String(n.type) === "Switch" && label.test(String(n.props.accessibilityLabel)));
+  const found = root!.root.findAll(n => (String(n.type) === "Switch" || (typeof n.type === "string" && n.props.accessibilityRole === "switch")) && label.test(String(n.props.accessibilityLabel)));
   expect(found, String(label)).toHaveLength(1);
-  await act(async () => { found[0].props.onValueChange(value); });
+  // A Dare is a platform switch; a setting row (Helper) is one pressable switch that turns over when pressed.
+  await act(async () => { const props = found[0].props; if (props.onValueChange) props.onValueChange(value); else if (props.accessibilityState?.checked !== value) props.onPress(); });
 }
 const resultCard = () => root!.root.findAll(n => n.props.testID === "arcade-dare-result");
 const person = () => latest.save!.arcade!.people.tester;

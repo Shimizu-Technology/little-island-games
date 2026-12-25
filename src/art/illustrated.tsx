@@ -57,6 +57,8 @@ const arcadeArtSources: Readonly<Record<PlayableArcadeId, ImageSourcePropType> &
   'canoe-cargo': require('../../assets/art/arcade/canoe-cargo.webp'),
   'shell-song': require('../../assets/art/arcade/shell-song.webp'),
   'tall-order': require('../../assets/art/arcade/tall-order.webp'),
+  // Switched off (arcadeOffIds): `hasArcadeArt` stays false for it until the game is turned on.
+  'fruit-splash': require('../../assets/art/arcade/fruit-splash.webp'),
 };
 /** A playable game with its picture. A switched-off game draws nothing of its own until it is turned on. */
 export const hasArcadeArt = (id: string): id is PlayableArcadeId => playableArcade(id) && Object.hasOwn(arcadeArtSources, id);

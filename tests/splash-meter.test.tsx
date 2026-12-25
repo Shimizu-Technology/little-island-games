@@ -12,7 +12,7 @@ import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 
 const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame }, meter: true }));
-vi.mock('react-native', () => ({ View: 'View', Text: 'Text', Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
+vi.mock('react-native', () => ({ View: 'View', AccessibilityInfo: {}, Text: 'Text', Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
 vi.mock('expo-screen-orientation', () => ({ getOrientationAsync: () => Promise.resolve(3), addOrientationChangeListener: () => ({ remove() {} }) }));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
