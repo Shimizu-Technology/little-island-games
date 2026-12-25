@@ -22,8 +22,8 @@ vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 
 describe('Fruit Splash as it ships', () => {
-  it('keeps both new games in the off list', () => {
-    expect([...arcadeOffIds]).toEqual(['fruit-splash', 'tall-order']);
+  it('keeps Fruit Splash in the off list, now alone since Tall Order switched on', () => {
+    expect([...arcadeOffIds]).toEqual(['fruit-splash']);
     expect(playableArcade('fruit-splash')).toBe(false);
   });
   it('is in the full games list and the play table only; the shelf, the games list and the routes leave it out', async () => {
