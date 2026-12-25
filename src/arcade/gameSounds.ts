@@ -1,5 +1,6 @@
 import type { AudioSource } from "expo-audio";
 import type { ArcadeId } from "./types";
+import { splashGameSounds } from "./games/fruit-splash/play/tones";
 import { orderGameSounds } from "./games/tall-order/play/tones";
 
 /**
@@ -22,5 +23,6 @@ export type GameSounds = {
  * the same change.
  */
 export const gameSounds: Partial<Record<ArcadeId, GameSounds>> = {
+  "fruit-splash": splashGameSounds,
   "tall-order": orderGameSounds,
 };
