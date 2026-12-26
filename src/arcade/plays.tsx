@@ -45,6 +45,7 @@ import type { Reef3DState } from "./games/reef-builder/play/state";
 import { withReef3D } from "./games/reef-builder/play/entry";
 import { createSong, songLevel, songLevels } from "./games/shell-song/engine";
 import { SongBoard } from "./games/shell-song/View";
+import { withSong3D } from "./games/shell-song/play/entry";
 import { voyageSkill } from "./games/canoe-cargo/cargo/pace";
 import { CargoScene } from "./games/canoe-cargo/play/Backdrop";
 import { cargoPlay } from "./games/canoe-cargo/play/entry";
@@ -277,7 +278,7 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     learningSkill: () => ({ skill: "num.make-ten", config: practice("math") }),
     Board: p => <ReefBoard width={p.width} height={p.height} initial={saved2D(p.savedReef) ?? createReef(p.level === "endless" ? p.level : reefLevel(p.level.id), p.seed, p.helper)} onSave={p.onSaveReef} active={p.active} helper={p.helper} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} />,
   }),
-  "shell-song": {
+  "shell-song": withSong3D({
     levels: songLevels,
     level: songLevel,
     speech: learning => (learning ? "arcade-song-word" : "arcade-song-intro"),
@@ -285,7 +286,7 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     clearedTitle: "A song worth sharing",
     learningSkill: level => ({ skill: wordEntry(songLevel(level.id).word!)!.skill, config: practice("reading") }),
     Board: p => <SongBoard width={p.width} height={p.height} initial={createSong(p.level === "endless" ? p.level : songLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} onSay={p.onSay} debug={p.debug} />,
-  },
+  }),
   "canoe-cargo": cargoPlay({
     Scene: p => <CargoScene world={p.world}/>,
     clearedTitle: "Cargo away, captain!",

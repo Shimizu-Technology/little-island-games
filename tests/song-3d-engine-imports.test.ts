@@ -1,7 +1,7 @@
 /**
  * The pure 3D Shell Song engine stays pure and stays off (SS1.03): `timing.ts` and `engine.ts` load
  * only the SS1.02 foundation, no screen, store, renderer, audio or reading-provenance module and
- * nothing from the 2D game, and no app file imports either of them yet.
+ * nothing from the 2D game, and no app file imports either of them yet but the difficulty table, for the step (SS1.08).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -56,9 +56,12 @@ describe('the pure 3D Shell Song engine', () => {
     expect(loaded.filter(f => !f.startsWith(`${DIR}/`))).toEqual(['src/arcade/lives.ts', 'src/arcade/types.ts']);
   });
 
-  it('no app file outside the unwired Shell 3D set imports it yet', () => {
+  it('no app file outside the unwired Shell 3D set imports it yet, but the difficulty table, for the 3D step', () => {
     const mine = Object.keys(ALLOWED);
     const users = appFiles('.').filter(f => !UNWIRED(f) && /song\//.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && mine.includes(e.to)));
-    expect(users).toEqual([]);
+    // SS1.08: the difficulty table reads a switched-on level's deciding step from the 3D clock, and nothing from the engine.
+    expect(users).toEqual(['src/arcade/boundaries.ts']);
+    const reads = edgesOf('.', 'src/arcade/boundaries.ts').filter(e => e.to !== undefined && mine.includes(e.to)).map(e => [e.to, e.bindings.map(b => b.imported)]);
+    expect(reads).toEqual([[`${DIR}/timing.ts`, ['song3DPace']]]);
   });
 });
