@@ -80,6 +80,19 @@ export function pieceTilts(lean: readonly number[]): number[] {
   return lean.map((l, i) => -Math.atan((i + 1 < lean.length ? (l + lean[i + 1]) / 2 : l) / STEP_HEIGHT));
 }
 
+/**
+ * How big a falling fruit is drawn as it comes in through the window's top edge (three/window.ts): grown about its
+ * bottom, which stays at the engine's place, so the whole fruit is always below the window plane and is never drawn cut.
+ * `bottom` is how far its bottom point is inside the plane (the plane's n · p + c there), `normalY` the plane's normal's
+ * height (below 0: it points down into the playfield) and `reach` the radius round the fruit's middle that holds all of
+ * it, outline and any turn included, at full size; its middle is FRUIT_SIZE/2 above its bottom. 0 while its bottom is at
+ * or above the edge, so it shows the moment its bottom comes in, as before, and whole once there is room. It follows the
+ * fruit's own fall, so it is the same under Reduce Motion.
+ */
+export function entryScale(bottom: number, normalY: number, reach: number): number {
+  return clamp01(bottom / (reach - normalY * (FRUIT_SIZE / 2)));
+}
+
 /** A missed fruit falls on faster (H/s²), and lies in the sand this far behind the fruit plane, behind the tray. */
 export const MISS_PULL = 2.5, SAND_DEPTH = -1;
 /** Its bump on landing: how high and how long; and how long the oldest kept miss takes to sink into the sand. */

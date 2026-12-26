@@ -188,7 +188,9 @@ describe('hit accuracy: drawn and tested places agree within 1% of H, with the b
       world.update({ state: s, framing: f, reducedMotion: true, dt: 1 / 60 });
       const shown = drawnFruit(world, f);
       for (const fr of s.fruit) {
-        const b = bottomAt(fr.from, fr.at, s.tick, fr.fall);
+        const b = bottomAt(fr.from, fr.at, s.tick, fr.fall), w = world.window;
+        // A fruit whose bottom has not yet come in through the window's edge is not drawn (it grows in whole, order p1.18).
+        if (w.normal.x * fr.x + w.normal.y * b + w.constant <= 0) continue;
         const d = shown.find(x => x.kind === fr.kind && Math.abs((x.d.minX + x.d.maxX) / 2 - fr.x) <= ONE_PERCENT && Math.abs(x.d.minY - b) <= ONE_PERCENT);
         expect(d, `tick ${s.tick} fruit ${fr.n}`).toBeDefined();
         checked++;

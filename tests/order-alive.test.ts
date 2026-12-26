@@ -26,11 +26,11 @@ import { FALL_SPEED, FRUIT_SIZE, STEP_HEIGHT, TICKS_PER_SECOND } from '../src/ar
 import { orderFraming, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { CARD_FRUIT_COLOURS } from '../src/arcade/games/tall-order/play/cardLook';
 import { END_WORDS, endWordsPlace } from '../src/arcade/games/tall-order/play/endWords';
-import { fallTurn, pieceTilts, SAND_DEPTH, SETTLE_DROP, SETTLE_SINK, settleLift } from '../src/arcade/games/tall-order/three/alive';
+import { entryScale, fallTurn, pieceTilts, SAND_DEPTH, SETTLE_DROP, SETTLE_SINK, settleLift } from '../src/arcade/games/tall-order/three/alive';
 import { endZoom } from '../src/arcade/games/tall-order/three/endView';
 import { crownsGeometry, FRUIT_COLOURS } from '../src/arcade/games/tall-order/three/pieces';
 import { StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
-import { apart, contrast, rgb } from './helpers/crossing-colour';
+import { apart, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
 import { framingOf, ORDER_VIEWS, roundAt, toScreen, towerOf, viewNamed, type OrderView } from './helpers/order-3d';
 import { play } from './helpers/order-driver';
 
@@ -198,17 +198,26 @@ describe('2. a miss lands in the sand', () => {
   });
 });
 
-describe('3. the three greens are far apart', () => {
-  it('starfruit, breadfruit and lime: each pair at least 3:1 in lightness, on the tower and on the card', () => {
+describe('3. the three greens are told apart', () => {
+  /** CIE L* of a linear-light colour. */
+  const lightness = (c: Rgb) => { const y = luminance(c); return y > 216 / 24389 ? 116 * Math.cbrt(y) - 16 : (24389 / 27) * y; };
+  it('starfruit, breadfruit and lime: each pair at least 15 apart (CIEDE2000) in day light, the lime light, the card the same', () => {
+    const world = new StandWorld(defaultLook);
+    world.update({ state: roundAt(0), framing: framingOf(viewNamed('iPhone 15 upright')), reducedMotion: true, dt: 0 });
+    // Day light on a face toward the camera, and the colours as painted (the card's pictures).
+    const day = lightOn(world.scene, [0, 0, 1]), looks = { painted: (k: FruitKind) => rgb(FRUIT_COLOURS[k]), day: (k: FruitKind) => lit(FRUIT_COLOURS[k], day) };
     const greens = ['starfruit', 'breadfruit', 'lime'] as const, report: string[] = [];
-    for (let i = 0; i < greens.length; i++) for (let j = i + 1; j < greens.length; j++) {
-      const a = FRUIT_COLOURS[greens[i]], b = FRUIT_COLOURS[greens[j]], c = contrast(rgb(a), rgb(b));
-      report.push(`${greens[i]}–${greens[j]} ${c.toFixed(2)}:1, CIEDE2000 ${apart(rgb(a), rgb(b)).toFixed(1)}`);
-      expect(c, `${greens[i]} and ${greens[j]}`).toBeGreaterThanOrEqual(3);
+    for (const [name, look] of Object.entries(looks)) for (let i = 0; i < greens.length; i++) for (let j = i + 1; j < greens.length; j++) {
+      const d = apart(look(greens[i]), look(greens[j]));
+      report.push(`${name} ${greens[i]}–${greens[j]} ${d.toFixed(1)}`);
+      expect(d, `${name}: ${greens[i]} and ${greens[j]}`).toBeGreaterThanOrEqual(15);
     }
+    expect(lightness(rgb(FRUIT_COLOURS.lime)), 'the lime\'s L*').toBeGreaterThanOrEqual(50);
     expect(CARD_FRUIT_COLOURS).toEqual(FRUIT_COLOURS);
-    console.log('the greens:', report.join('; '));
-    // Planted fault: the old greens (#BBD655, #6FA94C, #3B7B52) are 1.73:1 and 1.80:1 apart and fail.
+    console.log('the greens:', report.join('; '), `; lime L* ${lightness(rgb(FRUIT_COLOURS.lime)).toFixed(1)}`);
+    world.dispose();
+    // Planted faults: the near-black lime (#0D3D15) has L* 22 and fails; the old pale greens (#BBD655, #6FA94C) are
+    // closer than 15 and fail.
   });
 });
 
@@ -371,5 +380,42 @@ describe('7. a ribbon stays under the fruit caught above it', () => {
     console.log('ribbon to the next fruit\'s lowest point, least gap along the tower (H):', least.toFixed(4));
     world.dispose();
     // Planted fault: the ribbon at its old height (the order's catch line, 2 × STEP_HEIGHT) cuts 0.05 H into the fruit above.
+  });
+});
+
+describe('8. a fruit comes in whole through the top edge', () => {
+  it('through whole rounds and mid-ease, every fruit drawn is whole inside the window or not drawn at all', () => {
+    const world = new StandWorld(defaultLook), v = new Vector3(), m = new Matrix4();
+    let cut = 0, drawn = 0, entering = 0, worst = '';
+    for (const view of [viewNamed('iPhone 15 upright'), viewNamed('iPad mini sideways')]) {
+      const f = framingOf(view), run = play('w1-3', 11, () => true, { seconds: 40, keep: 1 });
+      for (const s of run.states) {
+        world.update({ state: s, framing: f, reducedMotion: false, dt: 1 / 60 });
+        const w = world.window, inside = (p: Vector3) => w.distanceToPoint(p) >= -1e-9;
+        for (const kind of FRUIT_KINDS) {
+          const mesh = world.fruit[kind].ink, at = mesh.geometry.getAttribute('position');
+          for (let i = 0; i < mesh.count; i++) {
+            mesh.getMatrixAt(i, m);
+            let kept = 0;
+            for (let k = 0; k < at.count; k++) if (inside(v.fromBufferAttribute(at, k).applyMatrix4(m))) kept++;
+            if (kept === 0) continue;
+            drawn++;
+            if (kept < at.count) { cut++; worst ||= `${view.label}, tick ${s.tick}, ${kind}: ${at.count - kept} of ${at.count} points past the edge`; }
+          }
+        }
+        // A fruit whose bottom has just come in is already drawn (small), so it is seen as soon as before.
+        for (const fr of s.fruit) {
+          const b = bottomAt(fr.from, fr.at, s.tick, fr.fall), d = w.normal.x * fr.x + w.normal.y * b + w.constant;
+          if (d > 0.005 && d < 0.05) entering++;
+        }
+      }
+    }
+    expect(cut, worst).toBe(0);
+    expect(drawn).toBeGreaterThan(1000);
+    expect(entering).toBeGreaterThan(20);
+    expect(entryScale(0.005, -0.3, 0.07)).toBeGreaterThan(0);
+    expect(entryScale(0, -0.3, 0.07)).toBe(0);
+    world.dispose();
+    // Planted fault: every falling fruit drawn whole size (entryScale always 1) leaves fruit cut by the edge and fails.
   });
 });

@@ -20,14 +20,13 @@
  * - **Fruit enter cleanly:** the fruit's window materials fade in below the window plane, in the real three shaders.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { Box3, Matrix4, MeshBasicMaterial, ShaderChunk, ShaderLib, Vector3, type BufferGeometry, type Material, type Mesh } from 'three';
+import { Box3, Matrix4, Vector3, type BufferGeometry, type Material, type Mesh } from 'three';
 import { defaultLook } from '../src/islander/look';
 import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { FRUIT_SIZE } from '../src/arcade/games/tall-order/order/tuning';
 import { FRUIT_DEPTH, INK, LIME_WIDE, RIBBON_CLEAR, ribbonGeometry, SHADOW_Z, STAR_INNER, starPrism } from '../src/arcade/games/tall-order/three/pieces';
 import { inkShell, triangles, weldGroups } from '../src/arcade/games/tall-order/three/ink';
 import { StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
-import { FADE_BAND, FADE_LINES, softenWindow } from '../src/arcade/games/tall-order/three/window';
 import { CARD_PICTURES, CARD_UNITS, pictureParts } from '../src/arcade/games/tall-order/play/cardLook';
 import { everyLook, framingOf, ORDER_VIEWS, roundAt, towerOf } from './helpers/order-3d';
 
@@ -353,31 +352,5 @@ describe('the ribbon, the shadow and the window', () => {
     expect(world.shadow.renderOrder).toBeLessThan(world.fruit.mango.lit.renderOrder);
     world.dispose();
     // Planted fault: the old material (depthTest off, drawn last) fails the first line.
-  });
-
-  it('fades each fruit in below the window plane in the real lit and ink shaders, and is whole once the window is off', () => {
-    const world = new StandWorld(defaultLook);
-    for (const [mat, lib] of [[world.fruitLit, ShaderLib.lambert], [world.fruitInk, ShaderLib.basic]] as const) {
-      expect(mat.transparent).toBe(true);
-      const shader = { fragmentShader: lib.fragmentShader, vertexShader: lib.vertexShader, uniforms: {} };
-      mat.onBeforeCompile(shader as never, undefined as never);
-      const at = shader.fragmentShader.indexOf(FADE_LINES);
-      expect(at).toBeGreaterThan(shader.fragmentShader.indexOf('#include <opaque_fragment>'));
-      expect(shader.fragmentShader.indexOf('#include <clipping_planes_fragment>')).toBeLessThan(at);
-      expect(shader.fragmentShader.indexOf('#include <clipping_planes_pars_fragment>')).toBeLessThan(at);
-    }
-    // The names the lines use are the ones three's clipping chunks declare.
-    expect(ShaderChunk.clipping_planes_pars_fragment).toContain('varying vec3 vClipPosition');
-    expect(ShaderChunk.clipping_planes_pars_fragment).toContain('uniform vec4 clippingPlanes[ NUM_CLIPPING_PLANES ]');
-    expect(FADE_LINES).toContain('#if NUM_CLIPPING_PLANES > 0');
-    expect(FADE_BAND).toBeLessThan(FRUIT_SIZE);
-    world.dispose();
-    // The soft window adds to a material's own program key, never replacing it.
-    const own = new MeshBasicMaterial();
-    own.customProgramCacheKey = () => 'its-own';
-    const key = softenWindow(own).customProgramCacheKey();
-    expect(key).toContain('its-own');
-    expect(key).toContain('tall-order-soft-window');
-    own.dispose();
   });
 });

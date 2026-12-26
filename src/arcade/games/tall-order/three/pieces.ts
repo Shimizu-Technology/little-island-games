@@ -14,12 +14,12 @@ import { WEATHER_LOOKS, type WeatherShape } from './sky';
 import { TRAY_DESIGNS, type TrayDesign } from './trayLook';
 
 /**
- * Each kind's colour. Hex only (patches/three+0.187.0.patch). The three greens are set far apart in lightness (order
- * p1.18), so they never blur side by side in the tower: the pale starfruit, the mid-green breadfruit and the deep-green
- * lime are each at least 3:1 from the others (tests/order-alive.test.ts).
+ * Each kind's colour. Hex only (patches/three+0.187.0.patch). The three greens are told apart by colour and shape
+ * (order p1.18): the yellow-gold starfruit, the dull olive breadfruit with its bumps and the bright, fresh lime are each
+ * at least 15 apart (CIEDE2000) in day light, and the lime stays light (tests/order-alive.test.ts).
  */
 export const FRUIT_COLOURS: Record<FruitKind, string> = {
-  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#B8F060', breadfruit: '#4B8D2F', lime: '#0D3D15',
+  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#D9B21E', breadfruit: '#8A8F36', lime: '#6FCF45',
 };
 const LEAF = '#2F7A3A', STEM = '#6B4A2B';
 

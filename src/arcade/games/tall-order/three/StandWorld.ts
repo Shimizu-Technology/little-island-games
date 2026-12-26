@@ -49,14 +49,14 @@ import {
   cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, fruitWidth, INK, PALMS, PICNIC_AT, picnicGeometry, ribbonGeometry, ribbonHeight, RIBBON_BELOW, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
   ribbonSpan, SHADOW_Z, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry, type Palm,
 } from './pieces';
-import { fallTurn, missAt, MissTracker, pieceTilts, SAND_DEPTH, SINK_SECONDS, topLift } from './alive';
+import { entryScale, fallTurn, missAt, MissTracker, pieceTilts, SAND_DEPTH, SINK_SECONDS, topLift } from './alive';
 import { edgeShift } from './edges';
 import { bounceHop, towerWobble } from './feel';
 import { SKY_LOOKS, WEATHER_LOOKS, WEATHER_PIECES, weatherPieces, type SkyId, type SkyLook, type WeatherId } from './sky';
 import { PICNIC_WALK, type EndScene } from './endView';
 import { BEACH_SKY, cameraPose, CLOUDS_FROM, depthScale, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
 import { inkShell } from './ink';
-import { fruitWindow, softenWindow } from './window';
+import { fruitWindow } from './window';
 import { trayDesignFor, type TrayDesign, type TrayDesignId } from './trayLook';
 
 /** Every fruit a kind may need at once: the kept tower, the most ever falling and the missed ones in the sand. */
@@ -117,6 +117,8 @@ export class StandWorld {
   readonly islanderRoot = new Group();
   readonly tray = new Group();
   readonly fruit: Record<FruitKind, Pair>;
+  /** Each kind's reach round its middle, outline included (H): how much room it needs below the window to be whole. */
+  private readonly reach: Record<FruitKind, number>;
   readonly ribbons: Pair;
   readonly column: Mesh;
   readonly shadow: Mesh;
@@ -182,9 +184,9 @@ export class StandWorld {
   constructor(look: IslanderLook, design: TrayDesignId | TrayDesign = 'island') {
     this.design = typeof design === 'string' ? trayDesignFor(design) : design;
     const m = this.materials;
-    // Their window has a soft edge (three/window.ts, `softenWindow`): a fruit fades in as it comes through it.
-    this.fruitLit = softenWindow(m.lit.clone());
-    this.fruitInk = softenWindow(m.ink.clone());
+    // A falling fruit grows in whole through their window's edge (three/alive.ts, `entryScale`), so the plane never cuts one.
+    this.fruitLit = m.lit.clone();
+    this.fruitInk = m.ink.clone();
     this.fruitLit.clippingPlanes = [this.window];
     this.fruitInk.clippingPlanes = [this.window];
     this.extraMaterials.push(this.fruitLit, this.fruitInk);
@@ -226,6 +228,7 @@ export class StandWorld {
       return { lit, ink };
     };
     this.fruit = Object.fromEntries(FRUIT_KINDS.map(kind => [kind, pair(own(fruitGeometry(kind)), FRUIT_SLOTS)])) as Record<FruitKind, Pair>;
+    this.reach = Object.fromEntries(FRUIT_KINDS.map(kind => [kind, fruitReach(kind, this.fruit[kind])])) as Record<FruitKind, number>;
     this.ribbons = pair(own(ribbonGeometry()), KEPT_PIECES);
     // The column's geometry is replaced as the tower grows (placeColumn), so it is held only as the mesh's own: never in
     // fixedGeometries, which would keep a freed geometry and free it twice.
@@ -505,10 +508,14 @@ export class StandWorld {
     // An unneeded fruit hops off the tower top and away, drawn with the fruit's own clipped materials (drawing only).
     const hop = ended ? null : bounceHop(bounced, s.tick);
     if (hop && bounced) put(bounced.kind, hop.x, hop.y, 0);
-    // The falling fruit, straight down at the engine's places, swaying a little and upright by the catch line. A Free
-    // Play round finished with fruit in the air leaves them out of its end view: only the tower goes to the picnic.
-    const line = catchLine(s.height);
-    if (!ended) for (const fr of s.fruit) { const b = bottomAt(fr.from, fr.at, s.tick, fr.fall); put(fr.kind, fr.x, b + r, 0, fallTurn(fr.n, s.tick, b - line, rm)); }
+    // The falling fruit, straight down at the engine's places, swaying a little and upright by the catch line. Each
+    // grows in whole about its bottom as it comes through the window's edge, never cut by it. A Free Play round
+    // finished with fruit in the air leaves them out of its end view: only the tower goes to the picnic.
+    const line = catchLine(s.height), w = this.window;
+    if (!ended) for (const fr of s.fruit) {
+      const b = bottomAt(fr.from, fr.at, s.tick, fr.fall), grow = entryScale(w.normal.x * fr.x + w.normal.y * b + w.constant, w.normal.y, this.reach[fr.kind]);
+      if (grow > 0) put(fr.kind, fr.x, b + r * grow, 0, fallTurn(fr.n, s.tick, b - line, rm), grow);
+    }
     // The missed fruit: each falls on from where the engine let go of it and lands in the sand behind the tray, then
     // lies there; the oldest, pushed out of the engine's kept twelve, sinks into the sand.
     this.misses.update(s, this.clock);
@@ -639,6 +646,23 @@ export class StandWorld {
     this.fixedGeometries.length = 0;
     this.trunkGeometry = this.trunkInkGeometry = null;
   }
+}
+
+/**
+ * A kind's reach: the radius round its middle that holds all of it, its outline included. The same on every beach,
+ * so worked out once (a new round's beach is built at once on Replay).
+ */
+const reachCache = new Map<FruitKind, number>();
+function fruitReach(kind: FruitKind, pair: Pair): number {
+  const known = reachCache.get(kind);
+  if (known !== undefined) return known;
+  let most = 0;
+  for (const g of [pair.lit.geometry, pair.ink.geometry]) {
+    const at = g.getAttribute('position');
+    for (let i = 0; i < at.count; i++) most = Math.max(most, Math.hypot(at.getX(i), at.getY(i), at.getZ(i)));
+  }
+  reachCache.set(kind, most);
+  return most;
 }
 
 /** A geometry's points as (x, z), moved `z` back: for placing a piece at the screen's edge (three/edges.ts). */
