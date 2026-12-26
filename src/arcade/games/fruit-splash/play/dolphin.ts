@@ -10,8 +10,11 @@
  * - **Out in the waves:** his middle is `FLIP_Z` behind the launch plane, and no point of him ever comes nearer than
  *   `DEPTH.flip`, behind the halves' plane and so behind every whole fruit and puffer fish: with the depth test, he can
  *   never cover one (design note §3). He is never nearer the shore than the fruit.
- * - **Each toss:** as a toss leaves the water he leaps up behind it, nose up to nose down, spinning once along his body.
- * - **A big splash:** he leaps high and spins twice, for the `bigSplash` event's first second (frame.ts, CHEER_SECONDS).
+ * - **Each toss:** as a toss leaves the water he leaps up behind it, nose up to nose down, rocking once along his body.
+ * - **A big splash:** he leaps high and rocks twice, for the `bigSplash` event's first second (frame.ts, CHEER_SECONDS).
+ * - **The right way up** (splash p1.21): he never spins belly-up. Each rock turns his back toward the viewer, no more than
+ *   `LEAN`, and back, so his eye and smile read the right way up through the whole leap and his belly never faces the
+ *   viewer (tests/splash-flip-face.test.ts).
  * - **The round's end:** he leaps once to cheer through the end beat (endBeat.ts, splash p1.21), then the card opens.
  *   With no end beat given (a lesson's round) he leaps again and again.
  * - **Between tosses** he rests in the waves, his back, eye and fin above the water, bobbing gently, so even the first
@@ -61,9 +64,11 @@ function latestToss(s: SplashState): { x: number; launch: number } | null {
  */
 export const rise = (u: number) => Math.sin(Math.PI * Math.min(1, Math.max(0, u))) ** 0.6;
 
-/** A leap that rises `height` and comes back, `u` from 0 to 1, nose up to nose down, spinning `spins` times. */
-const leap = (x: number, u: number, height: number, spins: number, pose: DolphinPose): Dolphin => ({
-  x, y: REST_Y + height * rise(u), z: FLIP_Z, pitch: 1.1 * (1 - 2 * u), roll: TAU * spins * u, pose,
+/** How far each rock turns his back toward the viewer, in radians (about 30°): his face still reads, the right way up. */
+export const LEAN = 0.52;
+/** A leap that rises `height` and comes back, `u` from 0 to 1, nose up to nose down, rocking `rocks` times. */
+const leap = (x: number, u: number, height: number, rocks: number, pose: DolphinPose): Dolphin => ({
+  x, y: REST_Y + height * rise(u), z: FLIP_Z, pitch: 1.1 * (1 - 2 * u), roll: LEAN * Math.sin(Math.PI * rocks * Math.min(1, Math.max(0, u))) ** 2, pose,
 });
 
 /**

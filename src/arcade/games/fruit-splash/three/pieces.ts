@@ -559,15 +559,18 @@ export function sprayGeometry(): BufferGeometry {
   return facets(new RingGeometry(0.3, 0.5, 14, 1, 0, Math.PI), () => '#EAFBFF');
 }
 
+/** The tail stock's radius where it meets his body and where it meets the flukes (his length 1). */
+export const TAIL_STOCK = { body: 0.07, flukes: 0.022 } as const;
 /** Flip's body without his face (his length 1, nose +x, back up): body, tail stock, beak, flukes, fin and flippers. */
 export function flipBodyGeometry(): BufferGeometry {
   const c = FLIP_COLOURS;
   const skin = (_x: number, y: number) => (y > 0.035 ? c.back : y < -0.045 ? c.belly : c.flank);
   const parts: BufferGeometry[] = [
     facets(new SphereGeometry(1, 18, 10).scale(0.4, 0.12, 0.1), skin),
-    // The tail stock, tapering to the flukes, and the beak, its root sunk in the body (no rim stands out where it
-    // joins, so the smile lies on it cleanly) and its tip where it always was.
-    facets(new CylinderGeometry(0.075, 0.025, 0.3, 10).rotateZ(Math.PI / 2).translate(-0.45, 0.005, 0), skin),
+    // The tail stock, tapering from the body to the flukes (splash p1.21: slim where it meets them, never a hammer),
+    // and the beak, its root sunk in the body (no rim stands out where it joins, so the smile lies on it cleanly) and
+    // its tip where it always was.
+    facets(new CylinderGeometry(TAIL_STOCK.flukes, TAIL_STOCK.body, 0.3, 10).rotateZ(Math.PI / 2).translate(-0.45, 0.005, 0), skin),
     facets(new CylinderGeometry(0.018, 0.04, 0.18, 8).rotateZ(-Math.PI / 2).translate(0.44, -0.02, 0), (_x, y) => (y > -0.02 ? c.back : c.belly)),
     // The flukes, flat and wide, and the curved dorsal fin.
     facets(new SphereGeometry(1, 10, 4).scale(0.07, 0.014, 0.16).translate(-0.63, 0.005, 0), () => c.back),
