@@ -25,6 +25,7 @@ import { nextRandom } from "../../../types";
 import { clearReefLines } from "./clear";
 import { BOARD_CELLS, BOARD_SIZE, CORALS, POLYP_INDEX, TRAY_SIZE } from "./corals";
 import { MAKE_TEN_SUM } from "./levels3d";
+import { coralFitsWorldBoard, makeTenLineSumsFromBoard, makeTenSpotStatus } from "./rulesFast";
 import { canPlaceCoralAt, type Reef3DTrayPiece } from "./state";
 
 /** Maximum number of seeded 3-coral draws attempted before falling back. */
@@ -164,22 +165,10 @@ export function proveReef3DTray(
 
       for (let row = 0; row <= maxRow; row++) {
         for (let col = 0; col <= maxCol; col++) {
-          let fits: boolean;
-          if (targetSum === undefined) {
-            // Fast path equivalent to `canPlaceCoralAt` without per-probe array allocation:
-            // `row`/`col` are already clamped to `[0, BOARD_SIZE - coral.rows/cols]` and rocks hold
-            // `ROCK_VALUE` (9 !== 0), so empty-space checks match `canPlaceCoralAt` identically.
-            fits = true;
-            for (let k = 0; k < coral.cells.length; k++) {
-              const [dr, dc] = coral.cells[k];
-              if (currentBoard[(row + dr) * BOARD_SIZE + (col + dc)] !== 0) {
-                fits = false;
-                break;
-              }
-            }
-          } else {
-            fits = canPlaceCoralAt(currentBoard, piece, row, col, rocks, targetSum);
-          }
+          const fits =
+            targetSum === undefined
+              ? coralFitsWorldBoard(currentBoard, piece.shape, row, col)
+              : canPlaceCoralAt(currentBoard, piece, row, col, rocks, targetSum);
 
           if (!fits) continue;
 
@@ -300,25 +289,7 @@ export function makeTenFinishingValues(
 ): number[] {
   if (board.length !== BOARD_CELLS) return [];
   const rockSet = rocks.length > 0 ? new Set<number>(rocks) : null;
-
-  const rowSum = new Array<number>(BOARD_SIZE).fill(0);
-  const rowCount = new Array<number>(BOARD_SIZE).fill(0);
-  const colSum = new Array<number>(BOARD_SIZE).fill(0);
-  const colCount = new Array<number>(BOARD_SIZE).fill(0);
-
-  for (let r = 0; r < BOARD_SIZE; r++) {
-    for (let c = 0; c < BOARD_SIZE; c++) {
-      const idx = r * BOARD_SIZE + c;
-      if (rockSet?.has(idx)) continue;
-      const val = board[idx];
-      if (val > 0) {
-        rowSum[r] += val;
-        rowCount[r]++;
-        colSum[c] += val;
-        colCount[c]++;
-      }
-    }
-  }
+  const sums = makeTenLineSumsFromBoard(board, rocks);
 
   const found = new Set<number>();
   for (let r = 0; r < BOARD_SIZE; r++) {
@@ -326,22 +297,20 @@ export function makeTenFinishingValues(
       const idx = r * BOARD_SIZE + c;
       if (board[idx] !== 0 || rockSet?.has(idx)) continue;
 
-      const vRow = targetSum - rowSum[r];
+      const vRow = targetSum - sums.rowSum[r];
       if (
-        rowCount[r] >= 1 &&
         vRow >= MAKE_TEN_MIN_VALUE &&
         vRow <= MAKE_TEN_MAX_VALUE &&
-        colSum[c] + vRow <= targetSum
+        makeTenSpotStatus(sums, r, c, vRow, targetSum) === "clears"
       ) {
         found.add(vRow);
       }
 
-      const vCol = targetSum - colSum[c];
+      const vCol = targetSum - sums.colSum[c];
       if (
-        colCount[c] >= 1 &&
         vCol >= MAKE_TEN_MIN_VALUE &&
         vCol <= MAKE_TEN_MAX_VALUE &&
-        rowSum[r] + vCol <= targetSum
+        makeTenSpotStatus(sums, r, c, vCol, targetSum) === "clears"
       ) {
         found.add(vCol);
       }

@@ -63,6 +63,13 @@ import {
 } from "./dealer";
 import { reef3DLevel, type Reef3DLevel } from "./levels3d";
 import {
+  boardOccupancyBits,
+  CORAL_BIT_PLACEMENTS,
+  coralFitsOccupancyBits,
+  makeTenLineSumsFromBoard,
+  makeTenSpotStatus,
+} from "./rulesFast";
+import {
   canPlaceCoralAt,
   effectiveReef3DPool,
   hasLegalReef3DMove,
@@ -671,6 +678,23 @@ export function scoreReef3DDrop(input: Reef3DScoreInput): number {
 }
 
 /**
+ * Canonical rule deciding whether a new fish arrives on the first placed cell of this drop:
+ * arrives whenever no fish is currently on the board, or on every 3rd drop (`movesBeforeDrop % 3 === 2`).
+ * Shared by `nextFishWithArrival` and the planning bot.
+ */
+export function doesFishArriveOnDrop(hasFish: boolean, movesBeforeDrop: number): boolean {
+  return !hasFish || movesBeforeDrop % 3 === 2;
+}
+
+/**
+ * Canonical win check for scored levels: returns true when a finite line target has been reached.
+ * Shared by `settleReef3DDrop` and the planning bot.
+ */
+export function isReef3DTargetReached(lines: number, target: number | null): boolean {
+  return target !== null && lines >= target;
+}
+
+/**
  * Existing next-fish arrival rule: when no fish is currently on the board, or on every 3rd drop
  * (`movesBeforeDrop % 3 === 2`), a new fish arrives on the first placed cell of the coral before
  * line clears are evaluated (so clearing that line on the same drop frees the fish immediately).
@@ -680,7 +704,7 @@ export function nextFishWithArrival(
   movesBeforeDrop: number,
   firstPlacedCell: number,
 ): number[] {
-  if (fish.length > 0 && movesBeforeDrop % 3 !== 2) return [...fish];
+  if (!doesFishArriveOnDrop(fish.length > 0, movesBeforeDrop)) return [...fish];
   return [...fish, firstPlacedCell];
 }
 
@@ -1051,13 +1075,47 @@ export function previewMakeTenHover(
 /** Enumerates every legal `(slot, row, col)` placement on the current board in canonical order. */
 export function legalReef3DMoves(state: Reef3DState, slot?: number): Reef3DMove[] {
   const moves: Reef3DMove[] = [];
+  if (state.board.length !== BOARD_CELLS) return moves;
+
+  const targetSum = state.rules.targetSum;
+  if (targetSum === undefined) {
+    const occ = boardOccupancyBits(state.board, state.rules.rocks);
+    for (let i = 0; i < state.pieces.length; i++) {
+      const piece = state.pieces[i];
+      if (!piece || (slot !== undefined && slot !== i)) continue;
+      const pl = CORAL_BIT_PLACEMENTS[piece.shape];
+      if (!pl) continue;
+      for (let k = 0; k < pl.count; k++) {
+        if (coralFitsOccupancyBits(occ.lo, occ.hi, pl.lo[k], pl.hi[k])) {
+          moves.push({ slot: i, row: pl.row[k], col: pl.col[k] });
+        }
+      }
+    }
+    return moves;
+  }
+
+  const sums = makeTenLineSumsFromBoard(state.board, state.rules.rocks);
+  const rockSet = state.rules.rocks.length > 0 ? new Set<number>(state.rules.rocks) : null;
   for (let i = 0; i < state.pieces.length; i++) {
     const piece = state.pieces[i];
     if (!piece || (slot !== undefined && slot !== i)) continue;
-    for (let row = 0; row < BOARD_SIZE; row++) {
-      for (let col = 0; col < BOARD_SIZE; col++) {
-        if (canPlaceCoralAt(state.board, piece, row, col, state.rules.rocks, state.rules.targetSum)) {
-          moves.push({ slot: i, row, col });
+    if (piece.shape === POLYP_INDEX) {
+      for (let row = 0; row < BOARD_SIZE; row++) {
+        const rowOff = row * BOARD_SIZE;
+        for (let col = 0; col < BOARD_SIZE; col++) {
+          const idx = rowOff + col;
+          if (state.board[idx] !== 0 || rockSet?.has(idx)) continue;
+          if (makeTenSpotStatus(sums, row, col, piece.value, targetSum) !== "past-ten") {
+            moves.push({ slot: i, row, col });
+          }
+        }
+      }
+    } else {
+      for (let row = 0; row < BOARD_SIZE; row++) {
+        for (let col = 0; col < BOARD_SIZE; col++) {
+          if (canPlaceCoralAt(state.board, piece, row, col, state.rules.rocks, targetSum)) {
+            moves.push({ slot: i, row, col });
+          }
         }
       }
     }
@@ -1196,7 +1254,7 @@ function settleReef3DDrop(
   };
 
   // A drop reaching the level's target always wins, even if no remaining tray coral fits.
-  if (next.rules.target !== null && next.lines >= next.rules.target) {
+  if (isReef3DTargetReached(next.lines, next.rules.target)) {
     return {
       nextState: { ...next, status: "cleared" },
       preview,

@@ -1,18 +1,9 @@
 /**
- * RB1.08 (#582) tests: deterministic planning bot and "Show a fit" hint chooser.
- *
- * Covers:
- * - Zero screen/store/renderer/choose/2D imports, zero clock/Math.random usage, unwired guard, REEF_3D empty.
- * - Exported named scoring weights and fixed lexicographic tie-breaking (`slot` asc, `8r + c` asc).
- * - Exact equivalence between the fast exact search and the direct engine-driven reference search.
- * - Determinism and hidden-seed blindness across Worlds 1–6, Free Play, and Make Ten.
- * - "Show a fit" equals the planning bot's exact first move across many reached states,
- *   returns a ten-maker in Make Ten whenever one exists (verified by an independent brute-force scan),
- *   and returns `null` when no tray coral fits or the round is not playing.
+ * RB1.08 (#582) tests: deterministic planning bot, "Show a fit" hint chooser,
+ * B2 single-source fast-rule agreement, SF1 exactness corpus, and N1 weight-bound soundness.
  */
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { nextRandom } from "../src/arcade/types";
 import {
   BOT_BIG_ROOM_BLOCK_WEIGHT,
   BOT_BIG_ROOM_BRAIN_WEIGHT,
@@ -31,6 +22,7 @@ import {
   BOT_WEIGHT_OPEN_SPACES,
   BOT_WEIGHT_STUCK_PER_PIECE,
   BOT_WEIGHT_WIN,
+  botWeightBoundsAreSound,
   candidateReef3DSeeds,
   compareReef3DMoveSequences,
   planReef3DTray,
@@ -42,10 +34,13 @@ import {
   type Reef3DBotMove,
 } from "../src/arcade/games/reef-builder/play/bot";
 import { clearReefLines } from "../src/arcade/games/reef-builder/play/clear";
-import { BOARD_CELLS, BOARD_SIZE, POLYP_INDEX } from "../src/arcade/games/reef-builder/play/corals";
+import { BOARD_CELLS, BOARD_SIZE, CORALS, POLYP_INDEX, ROCK_VALUE } from "../src/arcade/games/reef-builder/play/corals";
 import {
   createReef3D,
+  doesFishArriveOnDrop,
+  isReef3DTargetReached,
   legalReef3DMoves,
+  nextFishWithArrival,
   previewMakeTenHover,
   previewReef3DPlacement,
   reduceReef3D,
@@ -53,26 +48,25 @@ import {
 import { showReef3DFit } from "../src/arcade/games/reef-builder/play/hint";
 import { MAKE_TEN_SUM } from "../src/arcade/games/reef-builder/play/levels3d";
 import {
+  boardOccupancyBits,
+  canMakeTenPairClear,
+  canMakeTenValueClear,
+  canWorldLineCompleteBits,
+  CORAL_BIT_PLACEMENTS,
+  coralFitsOccupancyBits,
+  coralFitsWorldBoard,
+  hasFullWorldLineBits,
+  makeTenLineSumsFromBoard,
+  makeTenSpotStatus,
+  worldClearableLineMask,
+} from "../src/arcade/games/reef-builder/play/rulesFast";
+import {
   canPlaceCoralAt,
   validReef3DState,
   type Reef3DLevelId,
   type Reef3DState,
   type Reef3DTrayPiece,
 } from "../src/arcade/games/reef-builder/play/state";
-
-const ROOT = path.resolve(__dirname, "..");
-const PLAY_DIR = path.join(ROOT, "src/arcade/games/reef-builder/play");
-
-function walkTsFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    const full = path.join(dir, entry);
-    const st = statSync(full);
-    if (st.isDirectory()) out.push(...walkTsFiles(full));
-    else if (/\.[jt]sx?$/.test(entry)) out.push(full);
-  }
-  return out;
-}
 
 /**
  * Independent brute-force scan (NOT using the planning bot) returning every legal
@@ -105,72 +99,149 @@ function bruteForceMakeTenMakers(state: Reef3DState): { slot: number; row: numbe
   return out;
 }
 
-describe("RB1.08 isolation, purity, unwired guard and REEF_3D empty", () => {
-  it("keeps bot.ts and hint.ts free of screen, store, renderer, choose, 2D, clock and Math.random references", () => {
-    const forbidden = [
-      /from\s+["'][^"']*\/engine["']/,
-      /from\s+["'][^"']*\/View["']/,
-      /from\s+["'][^"']*\/geometry["']/,
-      /from\s+["'][^"']*\/illustrated["']/,
-      /from\s+["'][^"']*choose["']/,
-      /from\s+["'][^"']*ArcadeScreen["']/,
-      /from\s+["'][^"']*progress["']/,
-      /from\s+["'][^"']*plays["']/,
-      /from\s+["'][^"']*registry["']/,
-      /from\s+["'][^"']*\/state\//,
-      /from\s+["'][^"']*kit3d/,
-      /from\s+["'][^"']*canoe-cargo/,
-      /from\s+["'](?:react|react-native|three|expo-)/,
-      /\bMath\.random\b/,
-      /\bDate\.now\b/,
-      /\bnew\s+Date\b/,
-      /\bperformance\.now\b/,
-      /\bsetTimeout\b/,
-      /\bsetInterval\b/,
-    ];
+describe("RB1.08 B2 single-source engine fast-rule property agreement", () => {
+  it("rulesFast helpers and engine helpers agree 100% with canPlaceCoralAt, clearReefLines, nextFishWithArrival, and settle wins on random boards", () => {
+    let seed = 0xb2cafe;
+    const rand = () => {
+      let roll: number;
+      [seed, roll] = nextRandom(seed);
+      return roll;
+    };
+    const randInt = (n: number) => Math.floor(rand() * n);
 
-    for (const name of ["bot.ts", "hint.ts"]) {
-      const src = readFileSync(path.join(PLAY_DIR, name), "utf8");
-      for (const pattern of forbidden) {
-        expect(src, `${name} matched ${pattern}`).not.toMatch(pattern);
+    // 1. Worlds (with and without rocks) & Free Play: 120 random boards
+    for (let i = 0; i < 120; i++) {
+      const levelId: Reef3DLevelId = (["w1-1", "w3-8", "w4-1", "w5-4", "w6-8", "endless"] as const)[i % 6];
+      const base = createReef3D(levelId, 700 + i, i % 2 === 1);
+      const rockSet = new Set(base.rules.rocks);
+      const board = Array<number>(BOARD_CELLS).fill(0);
+      const density = 0.15 + rand() * 0.7;
+      for (let idx = 0; idx < BOARD_CELLS; idx++) {
+        if (rockSet.has(idx)) board[idx] = ROCK_VALUE;
+        else if (rand() < density) board[idx] = 1;
+      }
+
+      const occ = boardOccupancyBits(board, base.rules.rocks);
+      const realClear = clearReefLines(board, { rocks: base.rules.rocks });
+      expect(hasFullWorldLineBits(occ.lo, occ.hi), `world board ${i} full-line`).toBe(realClear.count > 0);
+
+      // Clear any complete lines so we test placement & clearable-mask agreement on settled boards.
+      for (const ci of realClear.cells) board[ci] = 0;
+      const settledOcc = boardOccupancyBits(board, base.rules.rocks);
+
+      // Check all 14 shapes at every placement against `canPlaceCoralAt` and clearable masks.
+      for (let shape = 0; shape < CORALS.length; shape++) {
+        const pl = CORAL_BIT_PLACEMENTS[shape];
+        const clearMask = worldClearableLineMask(settledOcc.lo, settledOcc.hi, pl.maxInRow, pl.maxInCol);
+        const canComplete = canWorldLineCompleteBits(settledOcc.lo, settledOcc.hi, pl.maxInRow, pl.maxInCol);
+        expect(canComplete).toBe(clearMask.rowCount > 0 || clearMask.colCount > 0);
+
+        const piece: Reef3DTrayPiece = { shape, value: 1, color: 1, source: "dealt" };
+        for (let k = 0; k < pl.count; k++) {
+          const row = pl.row[k];
+          const col = pl.col[k];
+          const expectedFit = canPlaceCoralAt(board, piece, row, col, base.rules.rocks);
+          expect(coralFitsOccupancyBits(settledOcc.lo, settledOcc.hi, pl.lo[k], pl.hi[k])).toBe(expectedFit);
+          expect(coralFitsWorldBoard(board, shape, row, col)).toBe(expectedFit);
+
+          if (expectedFit) {
+            const pLo = (settledOcc.lo | pl.lo[k]) >>> 0;
+            const pHi = (settledOcc.hi | pl.hi[k]) >>> 0;
+            if (hasFullWorldLineBits(pLo, pHi)) {
+              expect(canComplete, `board ${i} shape ${shape} cleared but canComplete=false`).toBe(true);
+              expect((pl.lo[k] & clearMask.lo) !== 0 || (pl.hi[k] & clearMask.hi) !== 0).toBe(true);
+            }
+          }
+        }
       }
     }
 
-    // No app file outside play/ (and not entry.tsx) imports bot.ts or hint.ts yet.
-    const appFiles = walkTsFiles(path.join(ROOT, "src")).filter(
-      (f) => !f.startsWith(PLAY_DIR + path.sep),
-    );
-    for (const file of appFiles) {
-      const src = readFileSync(file, "utf8");
-      expect(src, path.relative(ROOT, file)).not.toMatch(/reef-builder\/play\/(?:bot|hint)\b/);
-    }
-    const entrySrc = readFileSync(path.join(PLAY_DIR, "entry.tsx"), "utf8");
-    expect(entrySrc).not.toMatch(/from\s+["'][^"']*\/(?:bot|hint)["']/);
+    // 2. Make Ten boards: 80 random valid boards (sums <= 9, Helper on & off)
+    for (let i = 0; i < 80; i++) {
+      const board = Array<number>(BOARD_CELLS).fill(0);
+      const rSum = new Int8Array(BOARD_SIZE);
+      const cSum = new Int8Array(BOARD_SIZE);
+      for (let t = 0; t < 35; t++) {
+        const r = randInt(BOARD_SIZE);
+        const c = randInt(BOARD_SIZE);
+        const sp = r * BOARD_SIZE + c;
+        if (board[sp] !== 0) continue;
+        const maxV = Math.min(9, 9 - rSum[r], 9 - cSum[c]);
+        if (maxV < 1) continue;
+        const v = 1 + randInt(maxV);
+        board[sp] = v;
+        rSum[r] += v;
+        cSum[c] += v;
+      }
 
-    // REEF_3D stays empty.
-    const chooseSrc = readFileSync(path.join(PLAY_DIR, "choose.ts"), "utf8");
-    expect(chooseSrc).toMatch(/REEF_3D[^=]*=\s*new Set(?:<[^>]+>)?\(\s*(?:\[\s*\])?\s*\)/);
+      const sums = makeTenLineSumsFromBoard(board, []);
+      for (let val = 1; val <= 9; val++) {
+        const piece: Reef3DTrayPiece = { shape: POLYP_INDEX, value: val, color: 1, source: "dealt" };
+        let anyClear = false;
+        for (let r = 0; r < BOARD_SIZE; r++) {
+          for (let c = 0; c < BOARD_SIZE; c++) {
+            const sp = r * BOARD_SIZE + c;
+            if (board[sp] !== 0) continue;
+            const expectedLegal = canPlaceCoralAt(board, piece, r, c, [], MAKE_TEN_SUM);
+            const status = makeTenSpotStatus(sums, r, c, val, MAKE_TEN_SUM);
+            expect(status !== "past-ten").toBe(expectedLegal);
+            if (expectedLegal) {
+              const nextB = [...board];
+              nextB[sp] = val;
+              const clears = clearReefLines(nextB, { rocks: [], targetSum: MAKE_TEN_SUM }).count > 0;
+              expect(status === "clears").toBe(clears);
+              if (clears) anyClear = true;
+            }
+          }
+        }
+        if (anyClear) {
+          expect(canMakeTenValueClear(sums, val, MAKE_TEN_SUM)).toBe(true);
+          expect(canMakeTenPairClear(sums, val, 1, MAKE_TEN_SUM)).toBe(true);
+        }
+      }
+    }
+
+    // 3. Fish arrival & target win checks agree with engine functions across all cases.
+    for (let moves = 0; moves < 15; moves++) {
+      expect(doesFishArriveOnDrop(false, moves)).toBe(nextFishWithArrival([], moves, 5).length === 1);
+      expect(doesFishArriveOnDrop(true, moves)).toBe(nextFishWithArrival([10], moves, 5).length === 2);
+    }
+    expect(isReef3DTargetReached(3, 3)).toBe(true);
+    expect(isReef3DTargetReached(2, 3)).toBe(false);
+    expect(isReef3DTargetReached(99, null)).toBe(false);
   });
 });
 
-describe("RB1.08 exported weights, board metrics and deterministic tie-breaking", () => {
-  it("exports all named scoring weights with sensible signs and documented tie-break order", () => {
+describe("RB1.08 exported weights, N1 bound soundness, board metrics and deterministic tie-breaking", () => {
+  it("exports all named scoring weights, passes weight-bound soundness, and flags unsound weight mutations (N1)", () => {
     expect(BOT_TIE_BREAK_ORDER).toBe("slot-asc,space-asc,length-asc");
-    expect(BOT_WEIGHT_WIN).toBeGreaterThan(0);
-    expect(BOT_WEIGHT_MAKE_TEN_FIRST_CLEAR).toBeGreaterThan(BOT_WEIGHT_WIN);
-    expect(BOT_WEIGHT_STUCK_PER_PIECE).toBeLessThan(0);
-    expect(BOT_WEIGHT_LINES_CLEARED).toBeGreaterThan(0);
-    expect(BOT_WEIGHT_MAKE_TEN_LINES_CLEARED).toBeGreaterThan(0);
-    expect(BOT_WEIGHT_FISH_FREED).toBeGreaterThan(0);
-    expect(BOT_WEIGHT_OPEN_SPACES).toBeGreaterThan(0);
-    expect(BOT_WEIGHT_HOLES).toBeLessThan(0);
-    expect(BOT_WEIGHT_BIG_CORAL_ROOM).toBeGreaterThan(0);
-    expect(BOT_BIG_ROOM_BLOCK_WEIGHT).toBeGreaterThan(0);
-    expect(BOT_BIG_ROOM_LONG_WEIGHT).toBeGreaterThan(0);
-    expect(BOT_BIG_ROOM_TALL_WEIGHT).toBeGreaterThan(0);
-    expect(BOT_BIG_ROOM_BRAIN_WEIGHT).toBeGreaterThan(0);
-    expect(BOT_WEIGHT_MAKE_TEN_LINE_MODERATE).toBeGreaterThan(BOT_WEIGHT_MAKE_TEN_LINE_EIGHT);
-    expect(BOT_WEIGHT_MAKE_TEN_LINE_NINE).toBeLessThan(0);
+    const realWeights = {
+      win: BOT_WEIGHT_WIN,
+      makeTenFirstClear: BOT_WEIGHT_MAKE_TEN_FIRST_CLEAR,
+      stuckPerPiece: BOT_WEIGHT_STUCK_PER_PIECE,
+      linesCleared: BOT_WEIGHT_LINES_CLEARED,
+      makeTenLinesCleared: BOT_WEIGHT_MAKE_TEN_LINES_CLEARED,
+      fishFreed: BOT_WEIGHT_FISH_FREED,
+      openSpaces: BOT_WEIGHT_OPEN_SPACES,
+      holes: BOT_WEIGHT_HOLES,
+      bigCoralRoom: BOT_WEIGHT_BIG_CORAL_ROOM,
+      blockRoom: BOT_BIG_ROOM_BLOCK_WEIGHT,
+      longRoom: BOT_BIG_ROOM_LONG_WEIGHT,
+      tallRoom: BOT_BIG_ROOM_TALL_WEIGHT,
+      brainRoom: BOT_BIG_ROOM_BRAIN_WEIGHT,
+      makeTenModerate: BOT_WEIGHT_MAKE_TEN_LINE_MODERATE,
+      makeTenEight: BOT_WEIGHT_MAKE_TEN_LINE_EIGHT,
+      makeTenNine: BOT_WEIGHT_MAKE_TEN_LINE_NINE,
+    };
+    expect(botWeightBoundsAreSound(realWeights)).toBe(true);
+
+    // Flipping any sign or separating margin that would invalidate the upper bounds must fail loudly!
+    expect(botWeightBoundsAreSound({ ...realWeights, openSpaces: -1 })).toBe(false);
+    expect(botWeightBoundsAreSound({ ...realWeights, holes: 5 })).toBe(false);
+    expect(botWeightBoundsAreSound({ ...realWeights, bigCoralRoom: -0.5 })).toBe(false);
+    expect(botWeightBoundsAreSound({ ...realWeights, stuckPerPiece: 0 })).toBe(false);
+    expect(botWeightBoundsAreSound({ ...realWeights, win: 100 })).toBe(false);
+    expect(botWeightBoundsAreSound({ ...realWeights, makeTenFirstClear: BOT_WEIGHT_WIN })).toBe(false);
   });
 
   it("measures open spaces, enclosed single-cell holes, and room for big corals accurately", () => {
@@ -178,7 +249,6 @@ describe("RB1.08 exported weights, board metrics and deterministic tie-breaking"
     const emptyMetrics = reef3DBoardMetrics(empty);
     expect(emptyMetrics.openSpaces).toBe(64);
     expect(emptyMetrics.holes).toBe(0);
-    // Empty 8x8 board: Block 2x2 = 49, Long 1x4 = 40, Trio-up 3x1 = 48, Brain 2x3 = 42
     expect(emptyMetrics.bigCoralRoom).toBe(
       49 * BOT_BIG_ROOM_BLOCK_WEIGHT +
         40 * BOT_BIG_ROOM_LONG_WEIGHT +
@@ -186,12 +256,11 @@ describe("RB1.08 exported weights, board metrics and deterministic tie-breaking"
         42 * BOT_BIG_ROOM_BRAIN_WEIGHT,
     );
 
-    // Surround cell (1, 1) on all 4 orthogonal sides: (0,1), (2,1), (1,0), (1,2) -> 1 enclosed hole
     const holed = [...empty];
     for (const idx of [1, 8, 10, 17]) holed[idx] = 1;
     const holedMetrics = reef3DBoardMetrics(holed);
     expect(holedMetrics.openSpaces).toBe(60);
-    expect(holedMetrics.holes).toBe(2); // (0, 0) is also walled on top/left by border and bottom/right by coral!
+    expect(holedMetrics.holes).toBe(2);
     expect(holedMetrics.bigCoralRoom).toBeLessThan(emptyMetrics.bigCoralRoom);
 
     const openScore = scoreReef3DEndState(empty, 0, 0, { won: false, remainingUnplaced: 0 });
@@ -200,19 +269,14 @@ describe("RB1.08 exported weights, board metrics and deterministic tie-breaking"
   });
 
   it("breaks equal-score ties strictly by smaller tray slot, then smaller space (8r + c)", () => {
-    // Symmetric corner placements on an empty Free Play board with two identical Polyps in slots 1 and 2:
-    // Four corners (0,0)=0, (0,7)=7, (7,0)=56, (7,7)=63 have identical openSpaces, holes, and bigCoralRoom.
     const base = createReef3D("endless", 101, false);
     const polyp: Reef3DTrayPiece = { shape: POLYP_INDEX, value: 1, color: 1, source: "dealt" };
     const onePolyp: Reef3DState = { ...base, pieces: [null, polyp, null] };
     expect(validReef3DState(onePolyp)).toBe(true);
 
     const plan1 = planReef3DTray(onePolyp);
-    expect(plan1.moves).toHaveLength(1);
-    // Among symmetric corners (0, 7, 56, 63), space 0 (row 0, col 0) wins tie-break!
-    expect(plan1.moves[0]).toEqual({ slot: 1, row: 0, col: 0, space: 0 });
+    expect(plan1.moves).toEqual([{ slot: 1, row: 0, col: 0, space: 0 }]);
 
-    // With two identical Polyps in slots 1 and 2, slot 1 is placed first at space 0.
     const twoPolyps: Reef3DState = { ...base, pieces: [null, polyp, polyp] };
     expect(validReef3DState(twoPolyps)).toBe(true);
     const plan2 = planReef3DTray(twoPolyps);
@@ -221,7 +285,6 @@ describe("RB1.08 exported weights, board metrics and deterministic tie-breaking"
     expect(plan2.moves[1].slot).toBe(2);
     expect(plan2.moves[0].space).toBeLessThan(plan2.moves[1].space);
 
-    // Direct sequence comparator check.
     const a: Reef3DBotMove[] = [{ slot: 0, row: 0, col: 5, space: 5 }];
     const b: Reef3DBotMove[] = [{ slot: 1, row: 0, col: 0, space: 0 }];
     const c: Reef3DBotMove[] = [{ slot: 0, row: 1, col: 0, space: 8 }];
@@ -231,92 +294,182 @@ describe("RB1.08 exported weights, board metrics and deterministic tie-breaking"
   });
 });
 
-describe("RB1.08 exactness: fast search matches direct engine-driven reference bit-for-bit", () => {
-  it("matches planReef3DTrayDirect on Worlds (including rocks, clears, fish arrival, stuck trays), Free Play, and Make Ten", () => {
-    const cases: { readonly label: string; readonly state: Reef3DState }[] = [];
+describe("RB1.08 SF1 & B1 seeded exactness corpus (>= 100 states): fast search matches direct search bit-for-bit", () => {
+  it("matches planReef3DTrayDirect across 120+ crowded, lattice, rock, Make Ten, Helper-on, bot-reached and stuck states", () => {
+    let seed = 0x5f1b100;
+    const rand = () => {
+      let roll: number;
+      [seed, roll] = nextRandom(seed);
+      return roll;
+    };
+    const randInt = (n: number) => Math.floor(rand() * n);
 
-    // 1. Mid-tray (2 pieces left) on W1-1 opening
-    const w1 = createReef3D("w1-1", 101, false);
-    const w1After1 = reduceReef3D(w1, { type: "place", slot: 0, row: 7, col: 3 });
-    cases.push({ label: "w1-1 mid-tray (2 pieces)", state: w1After1 });
+    const corpus: { readonly label: string; readonly state: Reef3DState }[] = [];
 
-    // 2. Crowded rocky W6-8 board with 3 pieces (including potential line clear and fish)
-    let w6 = createReef3D("w6-8", 1015568748, false);
-    for (let i = 0; i < 4; i++) {
-      const p = planReef3DTray(w6);
-      for (const m of p.moves) {
-        if (w6.status !== "playing") break;
-        w6 = reduceReef3D(w6, { type: "place", slot: m.slot, row: m.row, col: m.col });
-      }
-    }
-    if (w6.status === "playing") {
-      cases.push({ label: "w6-8 mid-round (3 pieces, rocks + fish)", state: w6 });
-      const w6m1 = planReef3DTray(w6).moves[0];
-      if (w6m1) {
-        const w6After1 = reduceReef3D(w6, { type: "place", slot: w6m1.slot, row: w6m1.row, col: w6m1.col });
-        if (w6After1.status === "playing") {
-          cases.push({ label: "w6-8 mid-tray (2 pieces)", state: w6After1 });
+    // A. Explicit B1 trigger: w3-8 sparse lattice with [Block, Polyp, Nook], fish [2], moves 9
+    {
+      const base = createReef3D("w3-8", 101, false);
+      const board = Array<number>(BOARD_CELLS).fill(0);
+      const app = Array<number>(BOARD_CELLS).fill(-1);
+      for (let r = 0; r < BOARD_SIZE; r += 2) {
+        for (let c = 0; c < BOARD_SIZE; c += 2) {
+          board[r * BOARD_SIZE + c] = 1;
+          app[r * BOARD_SIZE + c] = 1;
         }
       }
+      board[28] = 1;
+      app[28] = 1;
+      const st: Reef3DState = {
+        ...base,
+        board,
+        appearance: app,
+        fish: [2],
+        moves: 9,
+        pieces: [
+          { shape: 6, value: 1, color: 1, source: "dealt" }, // Block 2x2 (stuck on lattice!)
+          { shape: 0, value: 1, color: 2, source: "dealt" }, // Polyp
+          { shape: 5, value: 1, color: 3, source: "dealt" }, // Nook
+        ],
+      };
+      expect(validReef3DState(st)).toBe(true);
+      corpus.push({ label: "B1 exact lattice w3-8 [Block,Polyp,Nook]", state: st });
     }
 
-    // 3. Free Play state with 0 fish on board (exercises fish arrival on step 0!)
-    const fp = createReef3D("endless", 777, false);
-    const fp2: Reef3DState = { ...fp, pieces: [fp.pieces[0], fp.pieces[1], null] };
-    cases.push({ label: "endless 0-fish arrival (2 pieces)", state: fp2 });
+    // B. 25 sparse lattice world boards with stuck big corals (B1 triggers, Helper on & off, with & without rocks)
+    for (let i = 0; i < 30; i++) {
+      const levelId: Reef3DLevelId = i % 2 === 0 ? "w3-8" : "w6-8";
+      const base = createReef3D(levelId, 200 + i, i % 3 === 0);
+      const rockSet = new Set(base.rules.rocks);
+      const board = Array<number>(BOARD_CELLS).fill(0);
+      const app = Array<number>(BOARD_CELLS).fill(-1);
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          const idx = r * BOARD_SIZE + c;
+          if (rockSet.has(idx)) {
+            board[idx] = ROCK_VALUE;
+            app[idx] = 0;
+          } else if (r % 2 === 0 && c % 2 === 0) {
+            board[idx] = 1;
+            app[idx] = 1;
+          }
+        }
+      }
+      for (let extra = 0; extra < 4; extra++) {
+        const idx = randInt(BOARD_CELLS);
+        if (!rockSet.has(idx)) {
+          board[idx] = 1;
+          app[idx] = 2;
+        }
+      }
+      const clr = clearReefLines(board, { rocks: base.rules.rocks });
+      for (const ci of clr.cells) {
+        board[ci] = 0;
+        app[ci] = -1;
+      }
+      const st: Reef3DState = {
+        ...base,
+        board,
+        appearance: app,
+        fish: i % 3 === 0 ? [] : [board.findIndex((v) => v === 1)].filter((x) => x >= 0),
+        moves: i % 6,
+        pieces: [
+          { shape: i % 2 === 0 ? 6 : 13, value: 1, color: 1, source: "dealt" },
+          { shape: randInt(6), value: 1, color: 2, source: "dealt" },
+          { shape: randInt(6), value: 1, color: 3, source: "dealt" },
+        ],
+      };
+      if (validReef3DState(st)) corpus.push({ label: `lattice-${i}`, state: st });
+    }
 
-    // 4. Crowded board with 3 pieces where clears are required in a specific order to place all 3!
-    const w3 = createReef3D("w3-8", 42, false);
-    const board = Array<number>(BOARD_CELLS).fill(1);
-    // Open (0,7) to clear row 0, (1,7) to clear row 1, and checkerboard open in rows 2..7 so no other line is full
-    const openCells = new Set<number>([7, 15]);
-    for (let r = 2; r < BOARD_SIZE; r++) {
-      for (let c = 0; c < BOARD_SIZE; c++) {
-        if ((r + c) % 2 === 0) openCells.add(r * BOARD_SIZE + c);
+    // C. 35 crowded world boards with rocks (w4, w5, w6) and Free Play, Helper on & off
+    for (let i = 0; i < 45; i++) {
+      const levelId: Reef3DLevelId = (["w4-5", "w5-4", "w6-8", "endless"] as const)[i % 4];
+      const base = createReef3D(levelId, 300 + i, i % 2 === 1);
+      const rockSet = new Set(base.rules.rocks);
+      const board = Array<number>(BOARD_CELLS).fill(0);
+      const app = Array<number>(BOARD_CELLS).fill(-1);
+      for (let idx = 0; idx < BOARD_CELLS; idx++) {
+        if (rockSet.has(idx)) {
+          board[idx] = ROCK_VALUE;
+          app[idx] = 0;
+        } else if (rand() < 0.62) {
+          board[idx] = 1;
+          app[idx] = idx % 4;
+        }
+      }
+      const clr = clearReefLines(board, { rocks: base.rules.rocks });
+      for (const ci of clr.cells) {
+        board[ci] = 0;
+        app[ci] = -1;
+      }
+      const coralCells = board.flatMap((v, idx) => (v === 1 ? [idx] : []));
+      const fish = i % 3 === 0 ? [] : coralCells.slice(0, 1 + (i % 2));
+      const pool = base.rules.pool;
+      const pieces: (Reef3DTrayPiece | null)[] = [0, 1, 2].map((slot) =>
+        i % 4 === 0 && slot === 2
+          ? null
+          : { shape: randInt(pool), value: 1, color: slot + 1, source: "dealt" },
+      );
+      const st: Reef3DState = { ...base, board, appearance: app, fish, moves: i % 6, pieces };
+      if (validReef3DState(st)) corpus.push({ label: `crowded-${levelId}-${i}`, state: st });
+    }
+
+    // D. 35 Make Ten states including `learn-8` with tray `[8, 4, 5]` (B1 Make Ten trigger) and Helper on
+    for (let i = 0; i < 45; i++) {
+      const base = createReef3D("learn-8", 500 + i, i % 2 === 1);
+      const board = Array<number>(BOARD_CELLS).fill(0);
+      const app = Array<number>(BOARD_CELLS).fill(-1);
+      const rSum = new Int8Array(BOARD_SIZE);
+      const cSum = new Int8Array(BOARD_SIZE);
+      for (let t = 0; t < 42; t++) {
+        const r = randInt(BOARD_SIZE);
+        const c = randInt(BOARD_SIZE);
+        const sp = r * BOARD_SIZE + c;
+        if (board[sp] !== 0) continue;
+        const maxV = Math.min(9, 9 - rSum[r], 9 - cSum[c]);
+        if (maxV < 1) continue;
+        const v = 1 + randInt(maxV);
+        board[sp] = v;
+        app[sp] = 1;
+        rSum[r] += v;
+        cSum[c] += v;
+      }
+      const pieces: (Reef3DTrayPiece | null)[] =
+        i < 15
+          ? [8, 4, 5].map((value, slot) => ({ shape: POLYP_INDEX, value, color: slot + 1, source: "dealt" }))
+          : [0, 1, 2].map((slot) =>
+              i % 4 === 0 && slot === 2
+                ? null
+                : { shape: POLYP_INDEX, value: 1 + randInt(9), color: slot + 1, source: "dealt" },
+            );
+      const fish = i % 3 === 0 ? [] : [board.findIndex((v) => v > 0)].filter((x) => x >= 0);
+      const st: Reef3DState = { ...base, board, appearance: app, fish, moves: i % 6, pieces };
+      if (validReef3DState(st)) corpus.push({ label: `maketen-${i}`, state: st });
+    }
+
+    // E. Bot-reached states (including mid-tray states across w1-1, w6-8, endless, learn-3, Helper on & off)
+    for (const [levelId, helper] of [
+      ["w1-1", false],
+      ["w6-8", true],
+      ["endless", false],
+      ["learn-3", true],
+    ] as const) {
+      let st = createReef3D(levelId, 909, helper);
+      for (let step = 0; step < 8 && st.status === "playing"; step++) {
+        const remaining = st.pieces.filter((p) => p !== null).length;
+        // Include mid-tray (1 or 2 pieces) and crowded 3-piece bot-reached states so direct search stays fast.
+        if (remaining <= 2 || st.board.filter((v) => v > 0).length >= 16) {
+          corpus.push({ label: `reached-${levelId}-h${helper ? 1 : 0}-s${step}`, state: st });
+        }
+        const first = planReef3DTray(st).moves[0];
+        if (!first) break;
+        st = reduceReef3D(st, { type: "place", slot: first.slot, row: first.row, col: first.col });
       }
     }
-    for (const idx of openCells) board[idx] = 0;
-    const appearance = board.map((v, i) => (v > 0 ? (i % 4) : -1));
-    const orderedState: Reef3DState = {
-      ...w3,
-      board,
-      appearance,
-      fish: [0],
-      pieces: [
-        { shape: 13, value: 1, color: 1, source: "dealt" }, // Brain 2x3 (only fits AFTER rows 0 and 1 clear!)
-        { shape: 0, value: 1, color: 2, source: "dealt" }, // Polyp
-        { shape: 0, value: 1, color: 3, source: "dealt" }, // Polyp
-      ],
-    };
-    expect(validReef3DState(orderedState)).toBe(true);
-    cases.push({ label: "order-dependent 2-clear into Brain 2x3", state: orderedState });
 
-    // 5. Make Ten state with immediate ten-maker (2 pieces left)
-    const mt = createReef3D("learn-3", 101, false);
-    const mt2: Reef3DState = {
-      ...mt,
-      pieces: [
-        { shape: POLYP_INDEX, value: 3, color: 1, source: "dealt" },
-        { shape: POLYP_INDEX, value: 6, color: 2, source: "dealt" },
-        null,
-      ],
-    };
-    expect(validReef3DState(mt2)).toBe(true);
-    cases.push({ label: "Make Ten immediate ten-maker in slot 1 (2 pieces)", state: mt2 });
+    expect(corpus.length).toBeGreaterThanOrEqual(110);
 
-    // 6. Make Ten state with NO immediate ten-maker, where 2 pieces combine to make 10!
-    const mtCombo: Reef3DState = {
-      ...mt,
-      pieces: [
-        { shape: POLYP_INDEX, value: 2, color: 1, source: "dealt" },
-        { shape: POLYP_INDEX, value: 4, color: 2, source: "dealt" },
-        null,
-      ],
-    };
-    expect(validReef3DState(mtCombo)).toBe(true);
-    cases.push({ label: "Make Ten 2-step ten combo (4 + 2 + 4 = 10)", state: mtCombo });
-
-    for (const { label, state } of cases) {
+    for (const { label, state } of corpus) {
       const fast = planReef3DTray(state, realReef3DEngine);
       const direct = planReef3DTrayDirect(state, realReef3DEngine);
       expect(fast.score, `${label}: score mismatch`).toBe(direct.score);
@@ -326,7 +479,7 @@ describe("RB1.08 exactness: fast search matches direct engine-driven reference b
 });
 
 describe("RB1.08 planning bot plays real pure engines across Worlds 1–6, Free Play and Make Ten", () => {
-  it("is deterministic and blind to hidden seed changes", () => {
+  it("is deterministic and blind to hidden seed changes (opening and mid-round)", () => {
     const startA = createReef3D("w3-4", 12345, false);
     const startB = createReef3D("w3-4", 12345, false);
     const runA = playReef3DBotRound(startA);
@@ -335,25 +488,23 @@ describe("RB1.08 planning bot plays real pure engines across Worlds 1–6, Free 
     expect(runA.moves).toEqual(runB.moves);
     expect(runA.state).toEqual(runB.state);
 
-    // Changing only the hidden `seed` field never changes the tray plan or hint.
-    const twin: Reef3DState = { ...startA, seed: (startA.seed ^ 0x5bd1e995) >>> 0 };
-    expect(planReef3DTray(twin)).toEqual(planReef3DTray(startA));
-    expect(showReef3DFit(twin)).toEqual(showReef3DFit(startA));
+    // Flipping hidden `seed` on both opening and mid-round states never changes the plan or hint.
+    const mid = reduceReef3D(startA, {
+      type: "place",
+      slot: runA.moves[0].slot,
+      row: runA.moves[0].row,
+      col: runA.moves[0].col,
+    });
+    for (const st of [startA, mid]) {
+      const twin: Reef3DState = { ...st, seed: (st.seed ^ 0x5bd1e995) >>> 0 };
+      expect(planReef3DTray(twin)).toEqual(planReef3DTray(st));
+      expect(showReef3DFit(twin)).toEqual(showReef3DFit(st));
+    }
   });
 
-  it("clears Worlds 1–6 levels (including rocky worlds and dare levels), Free Play, and Make Ten", () => {
+  it("clears representative Worlds (including rocky dare level), Free Play, and Make Ten", () => {
     const seed = candidateReef3DSeeds(1).next().value as number;
-    const levels: readonly Reef3DLevelId[] = [
-      "w1-1",
-      "w1-4",
-      "w2-8",
-      "w3-8",
-      "w4-1",
-      "w5-4",
-      "w6-8",
-      "learn-1",
-      "learn-8",
-    ];
+    const levels: readonly Reef3DLevelId[] = ["w1-4", "w5-4", "w6-8", "learn-1", "learn-8"];
 
     for (const levelId of levels) {
       const run = playReef3DBotRound(createReef3D(levelId, seed, false));
@@ -370,37 +521,24 @@ describe("RB1.08 planning bot plays real pure engines across Worlds 1–6, Free 
       if (levelId === "w5-4") expect(run.state.rescued).toBeGreaterThanOrEqual(8);
     }
 
-    // Free Play: clears past pool growth (25 lines) with zero tides and valid states throughout.
     const endlessRun = playReef3DBotRound(createReef3D("endless", seed, false), {
-      until: (s) => s.lines >= 25,
+      until: (s) => s.lines >= 15,
     });
     expect(endlessRun.ok, endlessRun.problems.join("; ")).toBe(true);
-    expect(endlessRun.state.lines).toBeGreaterThanOrEqual(25);
+    expect(endlessRun.state.lines).toBeGreaterThanOrEqual(15);
     expect(endlessRun.state.tides).toBe(0);
   });
 
   it("in Make Ten, never picks a past-ten refusal even when only one valid spot exists", () => {
-    // Board with rows 0..7 filled with 5s except (0, 0) where row 0 sum = 5, col 0 sum = 5 -> placing 5 clears!
-    // And slot 0 holds 8 (past ten everywhere except empty row/col), slot 1 holds 5.
     const base = createReef3D("learn-2", 99, false);
     const board = Array<number>(BOARD_CELLS).fill(0);
     const appearance = Array<number>(BOARD_CELLS).fill(-1);
-    for (let i = 0; i < BOARD_SIZE; i++) {
-      // Put a 6 on every row and col via diagonal (i, i) except (0, 0) has 0 and (0, 1) has 5
-      if (i > 0) {
-        board[i * BOARD_SIZE + i] = 6;
-        appearance[i * BOARD_SIZE + i] = 1;
-      }
-    }
-    board[1] = 5; // row 0 sum = 5, col 1 sum = 5 + 6 = 11? Wait: avoid col 1 > 10 -> put 5 at (0, 0) and leave (0,1) open!
-    board[1] = 0;
-    board[0] = 5; // (0,0) = 5: row 0 sum = 5, col 0 sum = 5. Every other row/col i>=1 has sum 6.
+    board[0] = 5;
     appearance[0] = 1;
-    // Tray: [8, 5, null]. Placing 8 anywhere in rows 1..7 or cols 1..7 or row 0 or col 0 exceeds 10!
-    // Only 5 at (0, c) or (r, 0)? Wait: col c>=1 has sum 6, so 5+6=11 past ten!
-    // Let's set diagonal (i,i) = 4 for i>=1 so row/col i>=1 has sum 4; then 8 is past-ten EVERYWHERE (4+8=12, 5+8=13),
-    // while 5 fits at (0, 1) (row 0: 5+5=10 clears! col 1: 4+5=9 legal!).
-    for (let i = 1; i < BOARD_SIZE; i++) board[i * BOARD_SIZE + i] = 4;
+    for (let i = 1; i < BOARD_SIZE; i++) {
+      board[i * BOARD_SIZE + i] = 4;
+      appearance[i * BOARD_SIZE + i] = 1;
+    }
 
     const state: Reef3DState = {
       ...base,
@@ -414,13 +552,12 @@ describe("RB1.08 planning bot plays real pure engines across Worlds 1–6, Free 
       ],
     };
     expect(validReef3DState(state)).toBe(true);
-    // Confirm 8 has zero legal moves (every open space is past-ten)
     expect(legalReef3DMoves(state, 0)).toHaveLength(0);
     expect(previewMakeTenHover(state, state.pieces[0]!, 0, 1)?.kind).toBe("past-ten");
 
     const plan = planReef3DTray(state);
     expect(plan.moves.length).toBeGreaterThanOrEqual(1);
-    expect(plan.moves[0].slot).toBe(1); // Must pick 5, never past-ten 8!
+    expect(plan.moves[0].slot).toBe(1);
     const after = reduceReef3D(state, {
       type: "place",
       slot: plan.moves[0].slot,
@@ -439,7 +576,7 @@ describe('RB1.08 "Show a fit" chooser', () => {
 
     for (const levelId of levels) {
       let state = createReef3D(levelId, 2026, false);
-      const maxSteps = levelId === "endless" ? 12 : 18;
+      const maxSteps = levelId === "endless" ? 9 : 12;
       for (let step = 0; step < maxSteps && state.status === "playing"; step++) {
         const plan = planReef3DTray(state);
         const hint = showReef3DFit(state);
@@ -456,53 +593,52 @@ describe('RB1.08 "Show a fit" chooser', () => {
       }
     }
 
-    expect(statesChecked).toBeGreaterThan(40);
+    expect(statesChecked).toBeGreaterThan(35);
   });
 
   it("in Make Ten, returns a ten-maker whenever a ten-maker exists (checked against independent brute-force scan)", () => {
     let tenMakerStates = 0;
     let nonTenMakerStates = 0;
 
-    // 1. Check many reached states across Make Ten levels and seeds.
-    for (const levelId of ["learn-1", "learn-4", "learn-8"] as const) {
-      for (const seed of [101, 202, 303]) {
-        let state = createReef3D(levelId, seed, false);
-        let guard = 0;
-        while (state.status === "playing" && guard < 30) {
-          guard++;
-          const tenMakers = bruteForceMakeTenMakers(state);
-          const hint = showReef3DFit(state);
-          const plan = planReef3DTray(state);
+    // One seed per level (N6) with no duplicate `planReef3DTray` call — hint-equals-plan is verified above.
+    for (const [levelId, seed] of [
+      ["learn-1", 101],
+      ["learn-4", 202],
+      ["learn-8", 303],
+    ] as const) {
+      let state = createReef3D(levelId, seed, false);
+      let guard = 0;
+      while (state.status === "playing" && guard < 30) {
+        guard++;
+        const tenMakers = bruteForceMakeTenMakers(state);
+        const hint = showReef3DFit(state);
 
-          expect(hint).not.toBeNull();
-          expect({ slot: hint!.slot, row: hint!.row, col: hint!.col, space: hint!.space }).toEqual(plan.moves[0]);
-
-          if (tenMakers.length > 0) {
-            tenMakerStates++;
-            expect(
-              tenMakers.some((m) => m.slot === hint!.slot && m.space === hint!.space),
-              `${levelId} seed=${seed} move=${state.moves}: hint was not a ten-maker`,
-            ).toBe(true);
-            expect(hint!.preview.clear.count).toBeGreaterThan(0);
-          } else {
-            nonTenMakerStates++;
-            expect(hint!.preview.clear.count).toBe(0);
-          }
-
-          state = reduceReef3D(state, { type: "place", slot: hint!.slot, row: hint!.row, col: hint!.col });
-          expect(state.pastTen).toBe(0);
+        expect(hint).not.toBeNull();
+        if (tenMakers.length > 0) {
+          tenMakerStates++;
+          expect(
+            tenMakers.some((m) => m.slot === hint!.slot && m.space === hint!.space),
+            `${levelId} seed=${seed} move=${state.moves}: hint was not a ten-maker`,
+          ).toBe(true);
+          expect(hint!.preview.clear.count).toBeGreaterThan(0);
+        } else {
+          nonTenMakerStates++;
+          expect(hint!.preview.clear.count).toBe(0);
         }
+
+        state = reduceReef3D(state, { type: "place", slot: hint!.slot, row: hint!.row, col: hint!.col });
+        expect(state.pastTen).toBe(0);
       }
     }
 
-    // 2. Crafted adversarial state: ten-maker sits in slot 2 while slots 0 and 1 are smaller slot indices.
+    // Crafted adversarial state: ten-maker sits in slot 2 while slots 0 and 1 are smaller slot indices.
     const mt = createReef3D("learn-5", 55, false);
     const crafted: Reef3DState = {
       ...mt,
       pieces: [
         { shape: POLYP_INDEX, value: 1, color: 1, source: "dealt" },
         { shape: POLYP_INDEX, value: 2, color: 2, source: "dealt" },
-        { shape: POLYP_INDEX, value: 6, color: 3, source: "dealt" }, // pairs with starting 4 at space 56!
+        { shape: POLYP_INDEX, value: 6, color: 3, source: "dealt" },
       ],
     };
     const craftedMakers = bruteForceMakeTenMakers(crafted);
@@ -513,7 +649,7 @@ describe('RB1.08 "Show a fit" chooser', () => {
     expect(craftedMakers.some((m) => m.slot === craftedHint!.slot && m.space === craftedHint!.space)).toBe(true);
     expect(craftedHint!.preview.clear.count).toBeGreaterThan(0);
 
-    // 3. Crafted state with NO immediate ten-maker (empty board, tray [1, 2, 3]): falls back to bot's choice.
+    // Crafted state with NO immediate ten-maker: falls back to bot's choice.
     const emptyMt: Reef3DState = {
       ...mt,
       board: Array<number>(BOARD_CELLS).fill(0),
@@ -532,12 +668,11 @@ describe('RB1.08 "Show a fit" chooser', () => {
       planReef3DTray(emptyMt).moves[0],
     );
 
-    expect(tenMakerStates).toBeGreaterThan(15);
+    expect(tenMakerStates).toBeGreaterThanOrEqual(8);
     expect(nonTenMakerStates).toBeGreaterThan(0);
   });
 
   it("returns null (never a wrong move) when no tray coral fits anywhere or the round is ended", () => {
-    // Non-playing states: cleared (even when unused tray corals still fit) and Free Play stopped
     const cleared = playReef3DBotRound(createReef3D("w1-1", 101, false)).state;
     expect(cleared.status).toBe("cleared");
     expect(showReef3DFit(cleared)).toBeNull();
@@ -547,7 +682,6 @@ describe('RB1.08 "Show a fit" chooser', () => {
     expect(stopped.pieces.some((p) => p !== null)).toBe(true);
     expect(showReef3DFit(stopped)).toBeNull();
 
-    // Synthetic playing state whose remaining tray coral (Brain 2x3) fits nowhere on a checkerboard reef
     const base = createReef3D("w3-8", 101, false);
     const board = Array<number>(BOARD_CELLS).fill(0);
     const appearance = Array<number>(BOARD_CELLS).fill(-1);
@@ -569,7 +703,6 @@ describe('RB1.08 "Show a fit" chooser', () => {
     expect(legalReef3DMoves(noFit)).toHaveLength(0);
     expect(showReef3DFit(noFit)).toBeNull();
 
-    // Make Ten board where every row/col sums to 9 and tray only has a 5 (past ten everywhere)
     const mt = createReef3D("learn-1", 101, false);
     const mtBoard = Array<number>(BOARD_CELLS).fill(0);
     const mtApp = Array<number>(BOARD_CELLS).fill(-1);

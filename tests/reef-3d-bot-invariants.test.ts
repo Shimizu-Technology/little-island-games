@@ -130,8 +130,42 @@ describe("RB1.08 Pause invariance across Worlds, Free Play and Make Ten", () => 
     expect(afterDrop.state.timeline.stage.kind).toBe("tide");
     expect(afterDrop.state.round.tides).toBe(1);
 
-    const tideReport = checkReef3DPauseInvariance("w3-1", 404, false, script, 900, tideEngine);
+    const tideReport = checkReef3DPauseInvariance("w3-8", 404, false, script, 900, tideEngine);
     expect(tideReport.ok, tideReport.problems.join("; ")).toBe(true);
+
+    // N4: Bot-played full round that goes through a forced tide AND then finishes to cleared with the bot!
+    const fullAfterTideScript = buildBotRuntimeScript("w3-8", 404, false, {}, tideEngine);
+    expect(fullAfterTideScript.length).toBeGreaterThan(10);
+    const playedTideReport = checkReef3DPauseInvariance("w3-8", 404, false, fullAfterTideScript, 640, tideEngine);
+    expect(playedTideReport.ok, playedTideReport.problems.join("; ")).toBe(true);
+
+    // Confirm a broken engine that resets hearts on Resume is caught loudly on this bot-played forced-tide round!
+    const resetHeartsOnResumeEngine: Reef3DBotEngine = {
+      ...tideEngine,
+      reduceRuntime: (rt, input) => {
+        const out = tideEngine.reduceRuntime(rt, input);
+        if (input.type === "resume" && out.state.round.tides > 0) {
+          return {
+            ...out,
+            state: {
+              ...out.state,
+              round: { ...out.state.round, hearts: out.state.round.rules.hearts },
+            },
+          };
+        }
+        return out;
+      },
+    };
+    const brokenHeartReport = checkReef3DPauseInvariance(
+      "w3-8",
+      404,
+      false,
+      fullAfterTideScript,
+      640,
+      resetHeartsOnResumeEngine,
+    );
+    expect(brokenHeartReport.ok).toBe(false);
+    expect(brokenHeartReport.problems.some((p) => /Final round state diverged|validReef3DState/i.test(p))).toBe(true);
 
     // Out-of-hearts ending (1 heart left -> 0.6 s hold + 1.0 s calm settle): pause inside BOTH hold and settle!
     const lastHeartRuntime: Reef3DRuntime = {
