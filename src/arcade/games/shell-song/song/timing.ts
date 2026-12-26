@@ -37,6 +37,34 @@ export const SONG3D_DOUBLE_CONTACT_MS = 30;
 /** After this long on the child's turn with no tap, the Replay button glows softly. */
 export const SONG3D_IDLE_MS = 10_000;
 
+/**
+ * A slip's timeline, from the wrong tap's touch-down. The sounds come one at a time: the tapped note
+ * answers at 0 ms and lets go at 150 ms (its 80 ms fade has ended by 230 ms); the soft "hmm" plays at
+ * 230 ms for 250 ms; the right shell sings from 480 ms for 1.0 s (1.5 s with Helper); then 600 ms of
+ * quiet, and the same song again from the start, 100 ms slower a step. 2.08 s in all (2.58 s with Helper).
+ */
+export const SONG3D_SLIP_RELEASE_MS = 150;
+/** The soft "hmm", and Mina's head tilt with it. */
+export const SONG3D_HMM_AT_MS = SONG3D_SLIP_RELEASE_MS + 80;
+/** The "hmm" lasts this long. */
+export const SONG3D_HMM_MS = 250;
+/** The right shell glows and sings from here. */
+export const SONG3D_SHOW_AT_MS = SONG3D_HMM_AT_MS + SONG3D_HMM_MS;
+/** How long the right shell shows: 1.0 s, or 1.5 s with Helper's longer look. */
+export const SONG3D_SHOW_MS = 1000;
+export const SONG3D_HELPER_SHOW_MS = 1500;
+/** The quiet after the right shell, before the slower replay. */
+export const SONG3D_SLIP_QUIET_MS = 600;
+/** A slip's replay, and the replay before the guide, are this much slower a step. */
+export const SONG3D_SLOWER_MS = 100;
+/** The calm ending: a cleared level's win sweep, or Free Play's out-of-hearts ending, before the result card. */
+export const SONG3D_ENDING_MS = 1200;
+
+/** How long the right shell shows after a slip. */
+export const song3DShowMs = (helper: boolean) => (helper ? SONG3D_HELPER_SHOW_MS : SONG3D_SHOW_MS);
+/** From a slip's touch-down to the slower replay's first note: 2,080 ms, or 2,580 ms with Helper. */
+export const song3DSlipMs = (helper: boolean) => SONG3D_SHOW_AT_MS + song3DShowMs(helper) + SONG3D_SLIP_QUIET_MS;
+
 /** Helper's slower step. */
 export const SONG3D_HELPER_MS = 120;
 /** The shortest dark gap between two notes, about 5 frames at 60 Hz. */
@@ -61,8 +89,8 @@ export function song3DBaseStep(mode: Song3DRules["mode"], taps: number): number 
 }
 
 /**
- * The pace of a song of `taps` taps. `slower` is added to the step on top of Helper's 120 ms: the
- * seam for a slip's replay, 100 ms slower a step, which a later step of the engine adds.
+ * The pace of a song of `taps` taps. `slower` is added to the step on top of Helper's 120 ms: a
+ * slip's replay, and the replay before the guide, play 100 ms slower a step.
  */
 export function song3DPace(mode: Song3DRules["mode"], taps: number, helper: boolean, slower = 0): Song3DPace {
   if (!Number.isInteger(slower) || slower < 0) throw new RangeError(`A song only plays slower, not ${slower} ms`);

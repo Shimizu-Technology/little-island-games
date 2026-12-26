@@ -150,8 +150,10 @@ function play(c: Case, entries: readonly Entry[], slice: Slicer): Played {
     events.push(...r.events);
     check(e);
     longest = Math.max(longest, e.round.pattern.length);
-    // Only a finished song moves the score, by 10 a tap; only Replay or closing "In parts" counts a Replay, once.
-    if (e.round.score !== before.score && !(r.events.some(ev => ev.kind === 'wave') && e.round.score === before.score + 10 * before.pattern.length)) invalid.push(`${c.name}: score moved by ${input.type} at ${e.now}`);
+    // Only a finished song moves the score, by 10 a tap, with its wave (or, on a level's last song, the win sweep's ending
+    // that replaces the wave, SS1.04); only Replay or closing "In parts" counts a Replay, once.
+    const finished = r.events.some(ev => ev.kind === 'wave' || (ev.kind === 'ending' && ev.phase === 'cleared'));
+    if (e.round.score !== before.score && !(finished && e.round.score === before.score + 10 * before.pattern.length)) invalid.push(`${c.name}: score moved by ${input.type} at ${e.now}`);
     if (e.round.replays !== before.replays && !((input.type === 'replay' || input.type === 'parts-close') && e.round.replays === before.replays + 1)) invalid.push(`${c.name}: replays moved by ${input.type} at ${e.now}`);
   };
   check(e);
