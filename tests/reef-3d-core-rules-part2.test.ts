@@ -1371,6 +1371,7 @@ describe("RB1.05 resumeReef3DRuntime from rounds saved mid-lock", () => {
       rt = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 6, col: 6 }).state;
       rt = stepReef3DRuntime(rt, waitMs).state;
       expect(rt.timeline.stage.kind).toBe("ending");
+      expect(reef3DDisplay(rt).hearts).toBe(waitMs < REEF_3D_OVER_HOLD_MS ? 1 : 0);
 
       const savedRound = rt.round;
       expect(validReef3DState(savedRound)).toBe(true);
@@ -1382,6 +1383,10 @@ describe("RB1.05 resumeReef3DRuntime from rounds saved mid-lock", () => {
       );
       expect(reef3DDisplay(resumed).board).toEqual(savedRound.board);
       expect(reef3DDisplay(resumed).dimmed).toEqual([false, true, false]);
+      // The replayed hold shows the last heart, exactly as the live hold did; the calm shows 0.
+      expect(reef3DDisplay(resumed).hearts).toBe(1);
+      expect(reef3DDisplay(stepReef3DRuntime(resumed, REEF_3D_OVER_HOLD_MS - 1).state).hearts).toBe(1);
+      expect(reef3DDisplay(stepReef3DRuntime(resumed, REEF_3D_OVER_HOLD_MS).state).hearts).toBe(0);
       expect(reef3DResultReady(resumed)).toBeNull();
 
       const beforeEnd = stepReef3DRuntime(resumed, REEF_3D_OVER_LOCK_MS - 1);

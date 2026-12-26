@@ -1244,7 +1244,13 @@ export function resumeReef3DRuntime(savedRound: Reef3DState): Reef3DRuntime {
         appearance: savedRound.appearance,
         fish: savedRound.fish,
         pieces: savedRound.pieces,
-        holdHearts: 0,
+        // Match the live ending: a last-heart full reef keeps its last heart showing through the
+        // 0.6 s hold (fewer tides spent than the round's hearts); a Helper-off ending shows 0.
+        holdHearts:
+          savedRound.rules.hearts > 0 &&
+          savedRound.tides < (savedRound.helper ? savedRound.rules.helperHearts : savedRound.rules.hearts)
+            ? 1
+            : 0,
       },
     };
     pendingEndingStart = true;
