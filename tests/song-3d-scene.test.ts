@@ -15,7 +15,6 @@ import {
   conchRadius,
   COS_PITCH,
   drawnBoxOf,
-  footprintOf,
   guideRingStrength,
   hexRgb,
   RING,
