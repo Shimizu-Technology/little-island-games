@@ -17,3 +17,15 @@ export { validArcade, migrateArcade, arcadeTransition } from './src/arcade/progr
 ```
 
 Its save check is today's `validReef`, the one `legacy/v2.ts` freezes. `tests/reef-drop-round.test.ts` runs it over saves after `drop-round`.
+
+## Added for RB1.03 (issue #577)
+
+Produced once on 26 December 2026. Star and Wave are made-up learner names; Coral, Shelly, Reed and Moana are made-up names on the Free Play board. No family data.
+
+| File | What it is | Bytes | SHA-256 |
+|---|---|---:|---|
+| `family-3.0.0-28.json` | The 3.0.0 (28) family build's save (`0f428c2f`, envelope 2), written by an unmodified `git archive` of that build with this branch's `node_modules` linked, through its own Store and 2D engine (`PRODUCER-3.0.0.ts.txt`). Family has a star on every World 1 level, Pip's sun hat open and worn, one sticker, three Free Play names on the board and a half-built W5-4 reef; Star has a star on every World 1 level, a Free Play best and a half-built W1-3 reef; Wave has only a Canoe Cargo finish | 18,778 | `8b922d4c509ac77064298509a9079530548c3f4aeba80e1f3bd52a11dbaf369e` |
+| `program-4.0-964880e4.json` | A family save as `program/4.0` writes it at `964880e4`, the base RB1.03 starts from, opened twice more so it is at rest (`PRODUCER-964880e4.ts.txt`). Family has stars in two worlds, the sun hat worn, a sticker and a chest waiting, a board of five Reef names, and a half-built W5-4 reef with the "Free 8 fish" dare whose column 3 is filled around its two rocks, with a fish in it, so it can never clear in 2D; Star has stars in two worlds, a Free Play best and a half-built W1-3 reef; Wave has no Reef progress | 21,472 | `080d57dc8127a36a3a7a28b934a1b4fb4091ca90fb235d9176fd0e754a55ad3d` |
+| `read-before-rb.json` | What `program/4.0` at `964880e4` reads from each of the three family saves above (each learner's Reef progress, stickers, chest, rounds, session and dare marks, the board's Reef rows, and hashes of the whole save as held and as stored). Written once on the base by running `tests/reef-retired-2d-saves.test.ts` with `REEF_RECORD` set to its path, before any RB1.03 change. Never regenerated | 36,957 | `033a9fc194da1dfc7ee48eac62f32813e8d91e0ccc247c7cf0fa8b82aed8a6e5` |
+
+To repeat `program-4.0-964880e4.json`, copy `PRODUCER-964880e4.ts.txt` to `tests/reef-producer.test.tsx` on `964880e4` and run `REEF_OUT=tests/fixtures/reef-saves npx vitest run tests/reef-producer.test.tsx`. Learner ids and save revisions come from the clock, so a repeat gives new ids: add a new file rather than replacing this one.
