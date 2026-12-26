@@ -16,6 +16,7 @@
  *   original board index preserved.
  */
 import { BOARD_CELLS, BOARD_SIZE } from "./corals";
+import { boardOccupancyBits, hasFullWorldLineBits } from "./rulesFast";
 
 export type ReefClearOptions = {
   /** Permanent rock cell indices on the board (pass `[]` for rockless reefs). */
@@ -59,6 +60,13 @@ export function clearReefLines(board: readonly number[], options: ReefClearOptio
 
   if (board.length !== BOARD_CELLS) {
     return { rows: [], cols: [], count: 0, cells: [], freedFish: [] };
+  }
+
+  if (targetSum === undefined) {
+    const occ = boardOccupancyBits(board, options.rocks);
+    if (!hasFullWorldLineBits(occ.lo, occ.hi)) {
+      return { rows: [], cols: [], count: 0, cells: [], freedFish: [] };
+    }
   }
 
   for (let i = 0; i < BOARD_SIZE; i++) {
