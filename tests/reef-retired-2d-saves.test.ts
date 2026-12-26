@@ -231,7 +231,8 @@ function TestBoard3D(p: ArcadeBoardProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(() => { board3D.opened.push({ level: levelId(p.level), saved: p.savedReef, helper: p.helper }); p.onSaveReef?.(nowRef.current); }, []);
   // A real switch during play changes the round's Helper, as the engine will, and the board sends that state at once,
-  // on or off, as plays.tsx asks of every 3D board.
+  // on or off, as plays.tsx asks of every 3D board. Only a change of `helper` sends; the props are read as they are then.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(() => { if (p.helper !== nowRef.current.helper) { const next = withHelper(nowRef.current, p.helper); nowRef.current = next; setState(next); p.onSaveReef?.(next); } }, [p.helper]);
   return h('View', { testID: 'test-board-3d', level: levelId(p.level), helper: p.helper, moves: state.moves });
 }
