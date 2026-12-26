@@ -238,8 +238,10 @@ export type PlayedRound = {
   readonly choices: readonly string[];
   readonly paused: boolean;
   readonly togglesApplied: number;
-  readonly engine: Song3DEngine;
+  readonly engine: Song3DEngine | null;
 };
+
+const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 const FAST_WAIT_STEP_MS = 1000;
 const FINE_WAIT_STEP_MS = 50;
@@ -526,13 +528,13 @@ export function levelSongsProblems(
   const rules = song3DRules(level);
   const expectedUnits = helper ? level.helperUnits : level.units;
   if (songs.length !== expectedUnits.length) {
-    out.push(`${level.id} (helper=${helper}): played ${songs.length} songs, expected ${expectedUnits.length}`);
+    out.push(`played ${songs.length} songs, expected ${expectedUnits.length}`);
   }
   const longestUnits = Math.max(...expectedUnits);
   const tunes: (readonly number[])[] = [];
   for (let k = 0; k < songs.length; k++) {
     const song = songs[k];
-    const tag = `${level.id} song ${k + 1} (helper=${helper})`;
+    const tag = `song ${k + 1}`;
     out.push(...singleSongRuleProblems(song, level.shells, level.kind, tag));
     if (k < expectedUnits.length) {
       const wantTaps = song3DTaps(rules.kind, expectedUnits[k]);
@@ -572,7 +574,7 @@ export function helperPrefixProblems(
 ): string[] {
   const out: string[] = [];
   if (offSongs.length !== onSongs.length) {
-    out.push(`${level.id}: Helper off played ${offSongs.length} songs vs Helper on ${onSongs.length}`);
+    out.push(`Helper off played ${offSongs.length} songs vs Helper on ${onSongs.length}`);
     return out;
   }
   for (let k = 0; k < offSongs.length; k++) {
@@ -580,12 +582,12 @@ export function helperPrefixProblems(
     const onTune = level.kind === "twins" ? onSongs[k].slice(0, onSongs[k].length / 2) : onSongs[k];
     const want = level.kind === "word" ? offTune.length : song3DHelperUnits(offTune.length);
     if (onTune.length !== want) {
-      out.push(`${level.id} song ${k + 1}: Helper tune length ${onTune.length}, expected ${want}`);
+      out.push(`song ${k + 1}: Helper tune length ${onTune.length}, expected ${want}`);
       continue;
     }
     for (let i = 0; i < onTune.length; i++) {
       if (onTune[i] !== offTune[i]) {
-        out.push(`${level.id} song ${k + 1}: Helper tune diverges from Helper-off prefix at ${i}`);
+        out.push(`song ${k + 1}: Helper tune diverges from Helper-off prefix at ${i}`);
         break;
       }
     }
@@ -602,14 +604,14 @@ export function freeSongsProblems(
   const out: string[] = [];
   const win = helper ? SONG3D_HELPER_WINDOW : SONG3D_WINDOW;
   if (songs.length !== expectedCount) {
-    out.push(`Free Play (helper=${helper}): played ${songs.length} songs, expected ${expectedCount}`);
+    out.push(`played ${songs.length} songs, expected ${expectedCount}`);
   }
   let windowReached = false;
   for (let k = 0; k < songs.length; k++) {
     const song = songs[k];
     const fullLen = Math.min(SONG3D_FREE_START + k, SONG3D_WINDOW);
     const wantLen = helper ? song3DHelperUnits(fullLen) : fullLen;
-    const tag = `Free Play song ${k + 1} (helper=${helper})`;
+    const tag = `song ${k + 1}`;
     if (song.length !== wantLen) out.push(`${tag}: length ${song.length}, expected ${wantLen}`);
     if (song.length === win) windowReached = true;
     const counts = [0, 0, 0, 0];
@@ -649,7 +651,7 @@ export function freeSongsProblems(
       }
     }
   }
-  if (!windowReached) out.push(`Free Play (helper=${helper}): never reached ${win}-note window`);
+  if (!windowReached) out.push(`never reached ${win}-note window`);
   return out;
 }
 
@@ -730,231 +732,258 @@ export function playWorldRound(
   const helper = !!options.helper;
   const validateStates = options.validateStates ?? true;
   const rules = song3DRules(level);
-  const start = eng.create(rules, seed, { helper, listenOnly: !!options.listenOnly });
   const listener = createListener();
   const problems: string[] = [];
-  const driver = makeDriver(start, eng, listener, problems, validateStates);
   const pauseAt = options.pauseAt;
   let pausedOnce = false;
   let replayedOnce = false;
+  let togglesApplied = 0;
+  let latestEngine: Song3DEngine | null = null;
   const stepMs = pauseAt || options.helperToggles?.length ? FINE_WAIT_STEP_MS : FAST_WAIT_STEP_MS;
 
-  const pendingToggles = [...(options.helperToggles ?? [])];
-  let togglesApplied = 0;
-  const totalSongs = level.units.length;
-  const midSongIndex = Math.floor(totalSongs / 2);
+  try {
+    const start = eng.create(rules, seed, { helper, listenOnly: !!options.listenOnly });
+    latestEngine = start;
+    const driver = makeDriver(start, eng, listener, problems, validateStates);
 
-  const applyStartToggles = () => {
-    while (pendingToggles.length && pendingToggles[0].at === "start") {
-      const t = pendingToggles.shift()!;
-      driver.toggleHelperCycle(t.on);
-      togglesApplied++;
-    }
-  };
+    const pendingToggles = [...(options.helperToggles ?? [])];
+    const totalSongs = level.units.length;
+    const midSongIndex = Math.floor(totalSongs / 2);
 
-  // Optional pause or Helper toggle during opening before Song 1 starts.
-  if (pauseAt === "opening" || pendingToggles.some((t) => t.at === "start")) {
-    driver.send({ type: "step", ms: 1000 });
-    if (pauseAt === "opening" && !pausedOnce) {
-      driver.pauseCycle();
-      pausedOnce = true;
-    }
-    applyStartToggles();
-  }
-
-  let totalTurns = 0;
-  let aborted = false;
-  const waitUntil = (pred: () => boolean, reason: string): boolean => {
-    for (let i = 0; i < MAX_WAIT_STEPS; i++) {
-      if (pred()) return true;
-      driver.send({ type: "step", ms: stepMs });
-      if (!pausedOnce) {
-        if (pauseAt === "playback" && listener.sawPlaybackOnset && !listener.turnReady) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        } else if (pauseAt === "slip-show" && listener.sawShowOnset && listener.inShow) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        } else if (pauseAt === "rest" && listener.restSeen && !listener.turnReady && !listener.ended) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        } else if (pauseAt === "ending" && listener.endingSeen && !listener.ended) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        }
+    const applyStartToggles = () => {
+      while (pendingToggles.length && pendingToggles[0].at === "start") {
+        const t = pendingToggles.shift()!;
+        driver.toggleHelperCycle(t.on);
+        togglesApplied++;
       }
-      if (pred()) return true;
-    }
-    problems.push(reason);
-    aborted = true;
-    return false;
-  };
+    };
 
-  while (!listener.ended && !aborted) {
-    if (!waitUntil(() => listener.turnReady || listener.ended, `stalled waiting for turn on ${level.id} song ${listener.songIndex + 1}`)) {
-      break;
+    // Optional pause or Helper toggle during opening before Song 1 starts.
+    if (pauseAt === "opening" || pendingToggles.some((t) => t.at === "start")) {
+      driver.send({ type: "step", ms: 1000 });
+      if (pauseAt === "opening" && !pausedOnce) {
+        driver.pauseCycle();
+        pausedOnce = true;
+      }
+      applyStartToggles();
     }
-    if (listener.ended) break;
 
-    listener.turnReady = false;
-    totalTurns++;
-    if (totalTurns > MAX_TOTAL_TURNS) {
-      problems.push(`exceeded ${MAX_TOTAL_TURNS} turns on ${level.id}`);
+    let totalTurns = 0;
+    let aborted = false;
+    const waitUntil = (pred: () => boolean, reason: string): boolean => {
+      for (let i = 0; i < MAX_WAIT_STEPS; i++) {
+        if (pred()) return true;
+        driver.send({ type: "step", ms: stepMs });
+        latestEngine = driver.state;
+        if (!pausedOnce) {
+          if (pauseAt === "playback" && listener.sawPlaybackOnset && !listener.turnReady) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          } else if (pauseAt === "slip-show" && listener.sawShowOnset && listener.inShow) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          } else if (pauseAt === "rest" && listener.restSeen && !listener.turnReady && !listener.ended) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          } else if (pauseAt === "ending" && listener.endingSeen && !listener.ended) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          }
+        }
+        if (pred()) return true;
+      }
+      problems.push(reason);
       aborted = true;
-      break;
-    }
-    if (listener.turnsOnSong > MAX_TURNS_PER_SONG) {
-      if (!listener.guidedTurn && listener.slipsOnSong >= 2) {
-        problems.push(
-          `no guide after two slips on ${level.id} song ${listener.songIndex + 1} (stuck after ${listener.turnsOnSong} turns, ${listener.slipsOnSong} slips)`,
-        );
+      return false;
+    };
+
+    while (!listener.ended && !aborted) {
+      if (!waitUntil(() => listener.turnReady || listener.ended, `stalled waiting for turn on song ${listener.songIndex + 1}`)) {
+        break;
+      }
+      if (listener.ended) break;
+
+      listener.turnReady = false;
+      totalTurns++;
+      if (totalTurns > MAX_TOTAL_TURNS) {
+        problems.push(`exceeded ${MAX_TOTAL_TURNS} turns`);
+        aborted = true;
+        break;
+      }
+      if (listener.turnsOnSong > MAX_TURNS_PER_SONG) {
+        if (!listener.guidedTurn && listener.slipsOnSong >= 2) {
+          problems.push(
+            `no guide after two slips on song ${listener.songIndex + 1} (stuck after ${listener.turnsOnSong} turns, ${listener.slipsOnSong} slips)`,
+          );
+        } else {
+          problems.push(`guide never ended on song ${listener.songIndex + 1} (${listener.turnsOnSong} turns)`);
+        }
+        aborted = true;
+        break;
+      }
+      if (listener.heard.length === 0) {
+        problems.push(`turn started with no song heard on song ${listener.songIndex + 1}`);
+        aborted = true;
+        break;
+      }
+
+      // Optional single Replay press on Song 1's first turn (exercises the Replay player input).
+      if (options.replayOnce && !replayedOnce) {
+        replayedOnce = true;
+        driver.send({ type: "replay" });
+        latestEngine = driver.state;
+        continue;
+      }
+
+      // Mid-round or end-song Helper toggles applied right at the start of the child's turn.
+      while (
+        pendingToggles.length &&
+        ((pendingToggles[0].at === "middle" && listener.songIndex === midSongIndex) ||
+          (pendingToggles[0].at === "end" && listener.songIndex === totalSongs - 1))
+      ) {
+        const t = pendingToggles.shift()!;
+        driver.toggleHelperCycle(t.on);
+        togglesApplied++;
+      }
+
+      const wasGuided = listener.guidedTurn;
+      const songBefore = listener.songIndex;
+
+      listener.slipped = false;
+      listener.waveSeen = false;
+      listener.restSeen = false;
+
+      if (wasGuided) {
+        // Past two slips, the model taps ONLY what the guide shows on the sand (`eng.guided`), one
+        // shell at a time, never tapping from memory.
+        const totalNotes = listener.heard.length;
+        for (let i = 0; i < totalNotes; i++) {
+          const guidedShell = eng.guided(driver.state);
+          if (guidedShell === null) {
+            problems.push(`guide light missing on song ${songBefore + 1} at tap ${i}`);
+            aborted = true;
+            break;
+          }
+          const id = driver.nextTouchId();
+          driver.send({ type: "down", touches: [{ id, shell: guidedShell }] });
+          latestEngine = driver.state;
+
+          // Pause mid-hold: right after the song's final tap emitted `wave`, before lifting the finger.
+          if (!pausedOnce && pauseAt === "hold" && listener.waveSeen && !listener.ended) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          }
+
+          driver.send({ type: "step", ms: TAP_HOLD_MS });
+          driver.send({ type: "up", ids: [id] });
+          latestEngine = driver.state;
+
+          // Pause mid-guide-turn right after the first guided tap of a song.
+          if (!pausedOnce && pauseAt === "guide-turn" && i === 0 && i + 1 < totalNotes && !listener.slipped && !listener.waveSeen && !listener.endingSeen) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          }
+
+          if (listener.slipped || listener.waveSeen || listener.endingSeen || listener.ended) {
+            break;
+          }
+          driver.send({ type: "step", ms: TAP_GAP_MS });
+        }
+
+        if (aborted) break;
+        if (listener.slipped) {
+          problems.push(`unexpected slip on song ${songBefore + 1} (guided=true)`);
+          break;
+        }
+        if (!listener.waveSeen && !listener.endingSeen && !listener.ended) {
+          problems.push(`guide never ended on song ${songBefore + 1} after tapping all ${totalNotes} guided shells`);
+          break;
+        }
       } else {
-        problems.push(`guide never ended on ${level.id} song ${listener.songIndex + 1} (${listener.turnsOnSong} turns)`);
-      }
-      aborted = true;
-      break;
-    }
-    if (listener.heard.length === 0) {
-      problems.push(`turn started with no song heard on ${level.id} song ${listener.songIndex + 1}`);
-      aborted = true;
-      break;
-    }
+        const { taps, expectSlip } = planTurnTaps(
+          listener.heard,
+          level.shells,
+          level.kind,
+          span,
+          listener.slipsOnSong,
+          false,
+        );
 
-    // Optional single Replay press on Song 1's first turn (exercises the Replay player input).
-    if (options.replayOnce && !replayedOnce) {
-      replayedOnce = true;
-      driver.send({ type: "replay" });
-      continue;
-    }
+        for (let i = 0; i < taps.length; i++) {
+          const id = driver.nextTouchId();
+          driver.send({ type: "down", touches: [{ id, shell: taps[i] }] });
+          latestEngine = driver.state;
 
-    // Mid-round or end-song Helper toggles applied right at the start of the child's turn.
-    while (
-      pendingToggles.length &&
-      ((pendingToggles[0].at === "middle" && listener.songIndex === midSongIndex) ||
-        (pendingToggles[0].at === "end" && listener.songIndex === totalSongs - 1))
-    ) {
-      const t = pendingToggles.shift()!;
-      driver.toggleHelperCycle(t.on);
-      togglesApplied++;
-    }
+          // Pause mid-hold: right after the song's final tap emitted `wave`, before lifting the finger.
+          if (!pausedOnce && pauseAt === "hold" && listener.waveSeen && !listener.ended) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          }
 
-    const wasGuided = listener.guidedTurn;
-    const songBefore = listener.songIndex;
+          driver.send({ type: "step", ms: TAP_HOLD_MS });
+          driver.send({ type: "up", ids: [id] });
+          latestEngine = driver.state;
 
-    listener.slipped = false;
-    listener.waveSeen = false;
-    listener.restSeen = false;
+          // Pause mid-turn right after the first tap of a song.
+          if (!pausedOnce && pauseAt === "turn" && i === 0 && i + 1 < taps.length && !listener.slipped && !listener.waveSeen && !listener.endingSeen) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          }
 
-    if (wasGuided) {
-      // Past two slips, the model taps ONLY what the guide shows on the sand (`eng.guided`), one
-      // shell at a time, never tapping from memory.
-      const totalNotes = listener.heard.length;
-      for (let i = 0; i < totalNotes; i++) {
-        const guidedShell = eng.guided(driver.state);
-        if (guidedShell === null) {
-          problems.push(`guide light missing on ${level.id} song ${songBefore + 1} at tap ${i}`);
-          aborted = true;
+          if (listener.slipped || listener.waveSeen || listener.endingSeen || listener.ended) {
+            break;
+          }
+          driver.send({ type: "step", ms: TAP_GAP_MS });
+        }
+
+        if (expectSlip && !listener.slipped) {
+          problems.push(`expected slip on song ${songBefore + 1} but engine did not slip`);
           break;
         }
-        const id = driver.nextTouchId();
-        driver.send({ type: "down", touches: [{ id, shell: guidedShell }] });
-
-        // Pause mid-hold: right after the song's final tap emitted `wave`, before lifting the finger.
-        if (!pausedOnce && pauseAt === "hold" && listener.waveSeen && !listener.ended) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        }
-
-        driver.send({ type: "step", ms: TAP_HOLD_MS });
-        driver.send({ type: "up", ids: [id] });
-
-        // Pause mid-guide-turn right after the first guided tap of a song.
-        if (!pausedOnce && pauseAt === "guide-turn" && i === 0 && i + 1 < totalNotes && !listener.slipped && !listener.waveSeen && !listener.endingSeen) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        }
-
-        if (listener.slipped || listener.waveSeen || listener.endingSeen || listener.ended) {
+        if (!expectSlip && listener.slipped) {
+          problems.push(`unexpected slip on song ${songBefore + 1} (guided=false)`);
           break;
         }
-        driver.send({ type: "step", ms: TAP_GAP_MS });
       }
-
-      if (aborted) break;
-      if (listener.slipped) {
-        problems.push(`unexpected slip on ${level.id} song ${songBefore + 1} (guided=true)`);
-        break;
-      }
-      if (!listener.waveSeen && !listener.endingSeen && !listener.ended) {
-        problems.push(`guide never ended on ${level.id} song ${songBefore + 1} after tapping all ${totalNotes} guided shells`);
-        break;
-      }
-    } else {
-      const { taps, expectSlip } = planTurnTaps(
-        listener.heard,
-        level.shells,
-        level.kind,
-        span,
-        listener.slipsOnSong,
-        false,
-      );
-
-      for (let i = 0; i < taps.length; i++) {
-        const id = driver.nextTouchId();
-        driver.send({ type: "down", touches: [{ id, shell: taps[i] }] });
-
-        // Pause mid-hold: right after the song's final tap emitted `wave`, before lifting the finger.
-        if (!pausedOnce && pauseAt === "hold" && listener.waveSeen && !listener.ended) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        }
-
-        driver.send({ type: "step", ms: TAP_HOLD_MS });
-        driver.send({ type: "up", ids: [id] });
-
-        // Pause mid-turn right after the first tap of a song.
-        if (!pausedOnce && pauseAt === "turn" && i === 0 && i + 1 < taps.length && !listener.slipped && !listener.waveSeen && !listener.endingSeen) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        }
-
-        if (listener.slipped || listener.waveSeen || listener.endingSeen || listener.ended) {
-          break;
-        }
-        driver.send({ type: "step", ms: TAP_GAP_MS });
-      }
-
-      if (expectSlip && !listener.slipped) {
-        problems.push(`expected slip on ${level.id} song ${songBefore + 1} but engine did not slip`);
-        break;
-      }
-      if (!expectSlip && listener.slipped) {
-        problems.push(`unexpected slip on ${level.id} song ${songBefore + 1} (guided=false)`);
-        break;
+      if (listener.endingSeen && !listener.ended) {
+        waitUntil(() => listener.ended, "ending never finished");
       }
     }
-    if (listener.endingSeen && !listener.ended) {
-      waitUntil(() => listener.ended, `ending never finished on ${level.id}`);
-    }
+
+    latestEngine = driver.state;
+    const result = eng.result(driver.state);
+    if (!result) problems.push("no terminal result at round end");
+    if (pauseAt && !pausedOnce) problems.push(`pause moment "${pauseAt}" was never reached`);
+
+    return {
+      ok: problems.length === 0,
+      problems,
+      result,
+      slips: listener.totalSlips,
+      guidedSongs: listener.guidedSongs,
+      playedSongs: listener.playedSongs,
+      totalFinishedTaps: listener.totalFinishedTaps,
+      choices: [],
+      paused: pausedOnce,
+      togglesApplied,
+      engine: driver.state,
+    };
+  } catch (err) {
+    problems.push(`engine threw: ${errorMessage(err)}`);
+    return {
+      ok: false,
+      problems,
+      result: null,
+      slips: listener.totalSlips,
+      guidedSongs: listener.guidedSongs,
+      playedSongs: listener.playedSongs,
+      totalFinishedTaps: listener.totalFinishedTaps,
+      choices: [],
+      paused: pausedOnce,
+      togglesApplied,
+      engine: latestEngine,
+    };
   }
-
-  const result = eng.result(driver.state);
-  if (!result) problems.push(`${level.id}: no terminal result at round end`);
-  if (pauseAt && !pausedOnce) problems.push(`${level.id}: pause moment "${pauseAt}" was never reached`);
-
-  return {
-    ok: problems.length === 0,
-    problems,
-    result,
-    slips: listener.totalSlips,
-    guidedSongs: listener.guidedSongs,
-    playedSongs: listener.playedSongs,
-    totalFinishedTaps: listener.totalFinishedTaps,
-    choices: [],
-    paused: pausedOnce,
-    togglesApplied,
-    engine: driver.state,
-  };
 }
 
 /** Sound a Word credit scenario tested on every served seed (spec: Q5). */
@@ -987,150 +1016,174 @@ export function playWordRound(
   if (!level.word) throw new RangeError(`${level.id} is not a Sound a Word level`);
   const word = level.word;
 
-  const start = eng.createWord(word, picturePool, seed, { helper });
   const listener = createListener();
   const problems: string[] = [];
-  const driver = makeDriver(start, eng, listener, problems, validateStates);
   const pauseAt = options.pauseAt;
   let pausedOnce = false;
+  let togglesApplied = 0;
+  let choices: string[] = [];
+  let latestEngine: Song3DEngine | null = null;
   const stepMs = pauseAt || options.helperToggles?.length ? FINE_WAIT_STEP_MS : FAST_WAIT_STEP_MS;
   const pendingToggles = [...(options.helperToggles ?? [])];
-  let togglesApplied = 0;
 
-  if (pauseAt === "opening" || pendingToggles.some((t) => t.at === "start")) {
-    driver.send({ type: "step", ms: 1000 });
-    if (pauseAt === "opening" && !pausedOnce) {
-      driver.pauseCycle();
-      pausedOnce = true;
-    }
-    while (pendingToggles.length && pendingToggles[0].at === "start") {
-      driver.toggleHelperCycle(pendingToggles.shift()!.on);
-      togglesApplied++;
-    }
-  }
+  try {
+    const start = eng.createWord(word, picturePool, seed, { helper });
+    latestEngine = start;
+    const driver = makeDriver(start, eng, listener, problems, validateStates);
 
-  const waitUntil = (pred: () => boolean, reason: string): boolean => {
-    for (let i = 0; i < MAX_WAIT_STEPS; i++) {
-      if (pred()) return true;
-      driver.send({ type: "step", ms: stepMs });
-      if (!pausedOnce) {
-        if (pauseAt === "playback" && listener.sawPlaybackOnset && !listener.turnReady) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        } else if (pauseAt === "word-prompt-show" && listener.sawShowOnset && listener.inShow) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        } else if (pauseAt === "ending" && listener.endingSeen && !listener.ended) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        }
-      }
-      if (pred()) return true;
-    }
-    problems.push(reason);
-    return false;
-  };
-
-  if (waitUntil(() => listener.turnReady, `stalled waiting for Sound a Word turn on ${level.id}`)) {
-    listener.turnReady = false;
-    const heard = [...listener.heard];
-    if (heard.length !== 3) {
-      problems.push(`${level.id}: heard ${heard.length} sounds, expected 3`);
-    } else {
-      const tapShell = (shell: number) => {
-        const id = driver.nextTouchId();
-        driver.send({ type: "down", touches: [{ id, shell }] });
-        driver.send({ type: "step", ms: TAP_HOLD_MS });
-        driver.send({ type: "up", ids: [id] });
-      };
-      const outOfOrderAt = (pos: number, offset: 1 | 2) => {
-        const wrong = (heard[pos] + offset) % 3;
-        listener.wrongChildTap = false;
-        listener.turnReady = false;
-        listener.cuedShell = null;
-        tapShell(wrong);
-        if (!listener.wrongChildTap) {
-          problems.push(`${level.id}: out-of-order tap at pos ${pos} did not emit null-dot onset`);
-          return false;
-        }
-        if (!waitUntil(() => listener.turnReady, `stalled waiting for prompt resume on ${level.id}`)) return false;
-        if (listener.cuedShell !== heard[pos]) {
-          problems.push(`${level.id}: cue shell ${listener.cuedShell} !== expected ${heard[pos]}`);
-          return false;
-        }
-        listener.turnReady = false;
-        return true;
-      };
-
-      // Apply optional middle/end Helper toggles on the child's turn.
-      while (pendingToggles.length && (pendingToggles[0].at === "middle" || pendingToggles[0].at === "end")) {
-        driver.toggleHelperCycle(pendingToggles.shift()!.on);
-        togglesApplied++;
-      }
-
-      if (creditCase === "one-wrong") {
-        outOfOrderAt(0, 1);
-      } else if (creditCase === "two-on-one") {
-        if (outOfOrderAt(0, 1)) outOfOrderAt(0, 2);
-      } else if (creditCase === "two-positions") {
-        outOfOrderAt(0, 1);
-      }
-
-      if (problems.length === 0) {
-        tapShell(heard[0]);
-        if (!pausedOnce && pauseAt === "turn") {
-          driver.pauseCycle();
-          pausedOnce = true;
-        }
-        driver.send({ type: "step", ms: TAP_GAP_MS });
-
-        if (creditCase === "two-positions") {
-          outOfOrderAt(1, 1);
-        }
-        if (problems.length === 0) {
-          tapShell(heard[1]);
-          driver.send({ type: "step", ms: TAP_GAP_MS });
-          tapShell(heard[2]);
-        }
-      }
-    }
-  }
-
-  const choices = [...eng.choicesOf(driver.state)];
-  if (problems.length === 0) {
-    if (!listener.pictureSeen) {
-      problems.push(`${level.id}: picture screen never opened after 3 sounds`);
-    } else {
-      if (!pausedOnce && pauseAt === "word-picture") {
+    if (pauseAt === "opening" || pendingToggles.some((t) => t.at === "start")) {
+      driver.send({ type: "step", ms: 1000 });
+      if (pauseAt === "opening" && !pausedOnce) {
         driver.pauseCycle();
         pausedOnce = true;
       }
-      if (choices.length !== 3 || new Set(choices).size !== 3 || !choices.includes(word)) {
-        problems.push(`${level.id}: invalid picture choices (count=${choices.length}, unique=${new Set(choices).size}, hasWord=${choices.includes(word)})`);
-      } else {
-        driver.send({ type: "picture", word });
-        waitUntil(() => listener.ended, `stalled waiting for Sound a Word ending on ${level.id}`);
+      while (pendingToggles.length && pendingToggles[0].at === "start") {
+        driver.toggleHelperCycle(pendingToggles.shift()!.on);
+        togglesApplied++;
       }
     }
+
+    const waitUntil = (pred: () => boolean, reason: string): boolean => {
+      for (let i = 0; i < MAX_WAIT_STEPS; i++) {
+        if (pred()) return true;
+        driver.send({ type: "step", ms: stepMs });
+        latestEngine = driver.state;
+        if (!pausedOnce) {
+          if (pauseAt === "playback" && listener.sawPlaybackOnset && !listener.turnReady) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          } else if (pauseAt === "word-prompt-show" && listener.sawShowOnset && listener.inShow) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          } else if (pauseAt === "ending" && listener.endingSeen && !listener.ended) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          }
+        }
+        if (pred()) return true;
+      }
+      problems.push(reason);
+      return false;
+    };
+
+    if (waitUntil(() => listener.turnReady, "stalled waiting for Sound a Word turn")) {
+      listener.turnReady = false;
+      const heard = [...listener.heard];
+      if (heard.length !== 3) {
+        problems.push(`heard ${heard.length} sounds, expected 3`);
+      } else {
+        const tapShell = (shell: number) => {
+          const id = driver.nextTouchId();
+          driver.send({ type: "down", touches: [{ id, shell }] });
+          driver.send({ type: "step", ms: TAP_HOLD_MS });
+          driver.send({ type: "up", ids: [id] });
+          latestEngine = driver.state;
+        };
+        const outOfOrderAt = (pos: number, offset: 1 | 2) => {
+          const wrong = (heard[pos] + offset) % 3;
+          listener.wrongChildTap = false;
+          listener.turnReady = false;
+          listener.cuedShell = null;
+          tapShell(wrong);
+          if (!listener.wrongChildTap) {
+            problems.push(`out-of-order tap at pos ${pos} did not emit null-dot onset`);
+            return false;
+          }
+          if (!waitUntil(() => listener.turnReady, "stalled waiting for prompt resume")) return false;
+          if (listener.cuedShell !== heard[pos]) {
+            problems.push(`cue shell ${listener.cuedShell} !== expected ${heard[pos]}`);
+            return false;
+          }
+          listener.turnReady = false;
+          return true;
+        };
+
+        // Apply optional middle/end Helper toggles on the child's turn.
+        while (pendingToggles.length && (pendingToggles[0].at === "middle" || pendingToggles[0].at === "end")) {
+          driver.toggleHelperCycle(pendingToggles.shift()!.on);
+          togglesApplied++;
+        }
+
+        if (creditCase === "one-wrong") {
+          outOfOrderAt(0, 1);
+        } else if (creditCase === "two-on-one") {
+          if (outOfOrderAt(0, 1)) outOfOrderAt(0, 2);
+        } else if (creditCase === "two-positions") {
+          outOfOrderAt(0, 1);
+        }
+
+        if (problems.length === 0) {
+          tapShell(heard[0]);
+          if (!pausedOnce && pauseAt === "turn") {
+            driver.pauseCycle();
+            pausedOnce = true;
+          }
+          driver.send({ type: "step", ms: TAP_GAP_MS });
+
+          if (creditCase === "two-positions") {
+            outOfOrderAt(1, 1);
+          }
+          if (problems.length === 0) {
+            tapShell(heard[1]);
+            driver.send({ type: "step", ms: TAP_GAP_MS });
+            tapShell(heard[2]);
+          }
+        }
+      }
+    }
+
+    choices = [...eng.choicesOf(driver.state)];
+    if (problems.length === 0) {
+      if (!listener.pictureSeen) {
+        problems.push("picture screen never opened after 3 sounds");
+      } else {
+        if (!pausedOnce && pauseAt === "word-picture") {
+          driver.pauseCycle();
+          pausedOnce = true;
+        }
+        if (choices.length !== 3 || new Set(choices).size !== 3 || !choices.includes(word)) {
+          problems.push(`invalid picture choices (count=${choices.length}, unique=${new Set(choices).size}, hasWord=${choices.includes(word)})`);
+        } else {
+          driver.send({ type: "picture", word });
+          waitUntil(() => listener.ended, "stalled waiting for Sound a Word ending");
+        }
+      }
+    }
+
+    latestEngine = driver.state;
+    const result = eng.result(driver.state);
+    if (!result) problems.push("no terminal result at Sound a Word end");
+    if (pauseAt && !pausedOnce) problems.push(`pause moment "${pauseAt}" was never reached`);
+
+    return {
+      ok: problems.length === 0,
+      problems,
+      result,
+      slips: listener.totalSlips,
+      guidedSongs: listener.guidedSongs,
+      playedSongs: listener.playedSongs,
+      totalFinishedTaps: listener.totalFinishedTaps,
+      choices,
+      paused: pausedOnce,
+      togglesApplied,
+      engine: driver.state,
+    };
+  } catch (err) {
+    problems.push(`engine threw: ${errorMessage(err)}`);
+    return {
+      ok: false,
+      problems,
+      result: null,
+      slips: listener.totalSlips,
+      guidedSongs: listener.guidedSongs,
+      playedSongs: listener.playedSongs,
+      totalFinishedTaps: listener.totalFinishedTaps,
+      choices,
+      paused: pausedOnce,
+      togglesApplied,
+      engine: latestEngine,
+    };
   }
-
-  const result = eng.result(driver.state);
-  if (!result) problems.push(`${level.id}: no terminal result at Sound a Word end`);
-  if (pauseAt && !pausedOnce) problems.push(`${level.id}: pause moment "${pauseAt}" was never reached`);
-
-  return {
-    ok: problems.length === 0,
-    problems,
-    result,
-    slips: listener.totalSlips,
-    guidedSongs: listener.guidedSongs,
-    playedSongs: listener.playedSongs,
-    totalFinishedTaps: listener.totalFinishedTaps,
-    choices,
-    paused: pausedOnce,
-    togglesApplied,
-    engine: driver.state,
-  };
 }
 
 export type FreePlayOptions = {
@@ -1151,98 +1204,122 @@ export function playFreeRound(seed: number, options: FreePlayOptions = {}): Play
   const helper = !!options.helper;
   const targetSongs = options.songs ?? SONG_FREE_PROOF_SONGS;
   const validateStates = options.validateStates ?? true;
-  const start = eng.create(song3DRules("endless"), seed, { helper });
   const listener = createListener();
   const problems: string[] = [];
-  const driver = makeDriver(start, eng, listener, problems, validateStates);
   const pauseAt = options.pauseAt;
   let pausedOnce = false;
+  let latestEngine: Song3DEngine | null = null;
   const stepMs = pauseAt ? FINE_WAIT_STEP_MS : FAST_WAIT_STEP_MS;
 
-  if (pauseAt === "opening") {
-    driver.send({ type: "step", ms: 1000 });
-    driver.pauseCycle();
-    pausedOnce = true;
-  }
+  try {
+    const start = eng.create(song3DRules("endless"), seed, { helper });
+    latestEngine = start;
+    const driver = makeDriver(start, eng, listener, problems, validateStates);
 
-  const waitUntil = (pred: () => boolean, reason: string): boolean => {
-    for (let i = 0; i < MAX_WAIT_STEPS; i++) {
-      if (pred()) return true;
-      driver.send({ type: "step", ms: stepMs });
-      if (!pausedOnce) {
-        if (pauseAt === "playback" && listener.sawPlaybackOnset && !listener.turnReady) {
-          driver.pauseCycle();
-          pausedOnce = true;
-        } else if (pauseAt === "rest" && listener.restSeen && !listener.turnReady) {
+    if (pauseAt === "opening") {
+      driver.send({ type: "step", ms: 1000 });
+      driver.pauseCycle();
+      pausedOnce = true;
+    }
+
+    const waitUntil = (pred: () => boolean, reason: string): boolean => {
+      for (let i = 0; i < MAX_WAIT_STEPS; i++) {
+        if (pred()) return true;
+        driver.send({ type: "step", ms: stepMs });
+        latestEngine = driver.state;
+        if (!pausedOnce) {
+          if (pauseAt === "playback" && listener.sawPlaybackOnset && !listener.turnReady) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          } else if (pauseAt === "rest" && listener.restSeen && !listener.turnReady) {
+            driver.pauseCycle();
+            pausedOnce = true;
+          }
+        }
+        if (pred()) return true;
+      }
+      problems.push(reason);
+      return false;
+    };
+
+    while (listener.songsFinished < targetSongs && !listener.ended && problems.length === 0) {
+      if (!waitUntil(() => listener.turnReady || listener.ended, `stalled at song ${listener.songIndex + 1}`)) {
+        break;
+      }
+      if (listener.ended) break;
+      listener.turnReady = false;
+      const heard = [...listener.heard];
+      if (heard.length === 0) {
+        problems.push(`turn started with no song heard at song ${listener.songIndex + 1}`);
+        break;
+      }
+      listener.slipped = false;
+      listener.waveSeen = false;
+      for (let i = 0; i < heard.length; i++) {
+        const id = driver.nextTouchId();
+        driver.send({ type: "down", touches: [{ id, shell: heard[i] }] });
+        latestEngine = driver.state;
+        if (!pausedOnce && pauseAt === "hold" && listener.waveSeen) {
           driver.pauseCycle();
           pausedOnce = true;
         }
+        driver.send({ type: "step", ms: TAP_HOLD_MS });
+        driver.send({ type: "up", ids: [id] });
+        latestEngine = driver.state;
+        if (!pausedOnce && pauseAt === "turn" && i === 0 && i + 1 < heard.length) {
+          driver.pauseCycle();
+          pausedOnce = true;
+        }
+        if (listener.slipped || listener.waveSeen || listener.ended) break;
+        driver.send({ type: "step", ms: TAP_GAP_MS });
       }
-      if (pred()) return true;
+      if (listener.slipped) {
+        problems.push(`unlimited model slipped at song ${listener.songIndex + 1}`);
+        break;
+      }
+      if (!listener.waveSeen) {
+        problems.push(`song ${listener.songIndex + 1} did not finish after ${heard.length} taps`);
+        break;
+      }
     }
-    problems.push(reason);
-    return false;
-  };
 
-  while (listener.songsFinished < targetSongs && !listener.ended && problems.length === 0) {
-    if (!waitUntil(() => listener.turnReady || listener.ended, `Free Play stalled at song ${listener.songIndex + 1}`)) {
-      break;
+    if (problems.length === 0 && !listener.ended) {
+      driver.send({ type: "finish" });
     }
-    if (listener.ended) break;
-    listener.turnReady = false;
-    const heard = [...listener.heard];
-    if (heard.length === 0) {
-      problems.push(`Free Play turn started with no song heard at song ${listener.songIndex + 1}`);
-      break;
-    }
-    listener.slipped = false;
-    listener.waveSeen = false;
-    for (let i = 0; i < heard.length; i++) {
-      const id = driver.nextTouchId();
-      driver.send({ type: "down", touches: [{ id, shell: heard[i] }] });
-      if (!pausedOnce && pauseAt === "hold" && listener.waveSeen) {
-        driver.pauseCycle();
-        pausedOnce = true;
-      }
-      driver.send({ type: "step", ms: TAP_HOLD_MS });
-      driver.send({ type: "up", ids: [id] });
-      if (!pausedOnce && pauseAt === "turn" && i === 0 && i + 1 < heard.length) {
-        driver.pauseCycle();
-        pausedOnce = true;
-      }
-      if (listener.slipped || listener.waveSeen || listener.ended) break;
-      driver.send({ type: "step", ms: TAP_GAP_MS });
-    }
-    if (listener.slipped) {
-      problems.push(`Free Play unlimited model slipped at song ${listener.songIndex + 1}`);
-      break;
-    }
-    if (!listener.waveSeen) {
-      problems.push(`Free Play song ${listener.songIndex + 1} did not finish after ${heard.length} taps`);
-      break;
-    }
+    latestEngine = driver.state;
+    const result = eng.result(driver.state);
+    if (!result) problems.push("no terminal result after Finish");
+    if (pauseAt && !pausedOnce) problems.push(`pause moment "${pauseAt}" was never reached`);
+
+    return {
+      ok: problems.length === 0,
+      problems,
+      result,
+      slips: listener.totalSlips,
+      guidedSongs: listener.guidedSongs,
+      playedSongs: listener.playedSongs,
+      totalFinishedTaps: listener.totalFinishedTaps,
+      choices: [],
+      paused: pausedOnce,
+      togglesApplied: 0,
+      engine: driver.state,
+    };
+  } catch (err) {
+    problems.push(`engine threw: ${errorMessage(err)}`);
+    return {
+      ok: false,
+      problems,
+      result: null,
+      slips: listener.totalSlips,
+      guidedSongs: listener.guidedSongs,
+      playedSongs: listener.playedSongs,
+      totalFinishedTaps: listener.totalFinishedTaps,
+      choices: [],
+      paused: pausedOnce,
+      togglesApplied: 0,
+      engine: latestEngine,
+    };
   }
-
-  if (problems.length === 0 && !listener.ended) {
-    driver.send({ type: "finish" });
-  }
-  const result = eng.result(driver.state);
-  if (!result) problems.push("Free Play: no terminal result after Finish");
-  if (pauseAt && !pausedOnce) problems.push(`Free Play: pause moment "${pauseAt}" was never reached`);
-
-  return {
-    ok: problems.length === 0,
-    problems,
-    result,
-    slips: listener.totalSlips,
-    guidedSongs: listener.guidedSongs,
-    playedSongs: listener.playedSongs,
-    totalFinishedTaps: listener.totalFinishedTaps,
-    choices: [],
-    paused: pausedOnce,
-    togglesApplied: 0,
-    engine: driver.state,
-  };
 }
 
 // ---- Proof checks (each returns problems; empty means proved) ----
@@ -1461,14 +1538,97 @@ export function proveHelperInvariance(
   return raw.map((p) => tagProblem(prefix, p));
 }
 
+/** Minimal summary of one Flow run, passed to `classifyCandidateFlow`. */
+export type FlowRunSummary = {
+  readonly cleared: boolean;
+  readonly problems: readonly string[];
+  readonly playedSongs: readonly (readonly number[])[];
+};
+
+export type CandidateFlowClassification =
+  | { readonly kind: "pass" }
+  | { readonly kind: "skip"; readonly songRuleProblems: readonly string[] }
+  | { readonly kind: "stop"; readonly proofProblems: readonly string[] };
+
+/**
+ * Pure classification of a candidate seed's Flow runs (Helper off and on) before recall checks:
+ * - A Flow run counts as "finished" ONLY when it reached its ending (`cleared === true`), played
+ *   the expected number of songs, AND reported zero run-level problems (no invalid state, stall,
+ *   missing `wave`/`turn`, picture-choice fault, or thrown engine error).
+ * - Any unfinished run or non-empty `run.problems` returns `"stop"` immediately, BEFORE song rules
+ *   are evaluated, so an engine or state bug can never be hidden as a song-rule skip.
+ * - Only when both Flow runs finished cleanly are song rules checked; a violation returns `"skip"`.
+ */
+export function classifyCandidateFlow(
+  level: Song3DLevel,
+  seed: number,
+  flowOff: FlowRunSummary,
+  flowOn: FlowRunSummary,
+): CandidateFlowClassification {
+  const offPrefix = `${level.id} seed=${seed} span=unlimited (helper=false)`;
+  const onPrefix = `${level.id} seed=${seed} span=unlimited (helper=true)`;
+
+  if (level.kind === "word") {
+    const offFinished = flowOff.cleared && flowOff.playedSongs.length === 1 && flowOff.problems.length === 0;
+    const onFinished = flowOn.cleared && flowOn.playedSongs.length === 1 && flowOn.problems.length === 0;
+    if (!offFinished || !onFinished) {
+      const proofProblems: string[] = [
+        ...flowOff.problems.map((p) => tagProblem(`${offPrefix} [clean]`, p)),
+        ...flowOn.problems.map((p) => tagProblem(`${onPrefix} [clean]`, p)),
+      ];
+      if (!flowOff.cleared) proofProblems.push(tagProblem(`${offPrefix} [clean]`, "did not clear"));
+      if (!flowOn.cleared) proofProblems.push(tagProblem(`${onPrefix} [clean]`, "did not clear"));
+      if (flowOff.cleared && flowOff.playedSongs.length !== 1) {
+        proofProblems.push(tagProblem(`${offPrefix} [clean]`, `played ${flowOff.playedSongs.length} songs, expected 1`));
+      }
+      if (flowOn.cleared && flowOn.playedSongs.length !== 1) {
+        proofProblems.push(tagProblem(`${onPrefix} [clean]`, `played ${flowOn.playedSongs.length} songs, expected 1`));
+      }
+      return { kind: "stop", proofProblems };
+    }
+    const songRuleProblems: string[] = [];
+    if (flowOff.playedSongs[0].join(",") !== "0,1,2") {
+      songRuleProblems.push(tagProblem(offPrefix, `played [${flowOff.playedSongs[0].join(",")}] instead of [0,1,2]`));
+    }
+    if (flowOn.playedSongs[0].join(",") !== "0,1,2") {
+      songRuleProblems.push(tagProblem(onPrefix, `played [${flowOn.playedSongs[0].join(",")}] instead of [0,1,2]`));
+    }
+    return songRuleProblems.length > 0 ? { kind: "skip", songRuleProblems } : { kind: "pass" };
+  }
+
+  const offFinished = flowOff.cleared && flowOff.playedSongs.length === level.units.length && flowOff.problems.length === 0;
+  const onFinished = flowOn.cleared && flowOn.playedSongs.length === level.units.length && flowOn.problems.length === 0;
+  if (!offFinished || !onFinished) {
+    const proofProblems: string[] = [
+      ...flowOff.problems.map((p) => tagProblem(offPrefix, p)),
+      ...flowOn.problems.map((p) => tagProblem(onPrefix, p)),
+    ];
+    if (!flowOff.cleared) proofProblems.push(tagProblem(offPrefix, "Flow did not clear"));
+    if (!flowOn.cleared) proofProblems.push(tagProblem(onPrefix, "Flow did not clear"));
+    if (flowOff.cleared && flowOff.playedSongs.length !== level.units.length) {
+      proofProblems.push(tagProblem(offPrefix, `played ${flowOff.playedSongs.length} songs, expected ${level.units.length}`));
+    }
+    if (flowOn.cleared && flowOn.playedSongs.length !== level.units.length) {
+      proofProblems.push(tagProblem(onPrefix, `played ${flowOn.playedSongs.length} songs, expected ${level.units.length}`));
+    }
+    return { kind: "stop", proofProblems };
+  }
+
+  const songRuleProblems = [
+    ...levelSongsProblems(level, false, flowOff.playedSongs).map((p) => tagProblem(offPrefix, p)),
+    ...levelSongsProblems(level, true, flowOn.playedSongs).map((p) => tagProblem(onPrefix, p)),
+    ...helperPrefixProblems(level, flowOff.playedSongs, flowOn.playedSongs).map((p) =>
+      tagProblem(`${level.id} seed=${seed} span=unlimited (helper=both)`, p),
+    ),
+  ];
+  return songRuleProblems.length > 0 ? { kind: "skip", songRuleProblems } : { kind: "pass" };
+}
+
 /**
  * Verifies a single candidate seed for a scored level, separating song-rule breaks (the ONLY
  * reason a candidate seed may be skipped, per spec "Fairness and proved seeds" -> "Rules") from
- * proof failures (Flow completion, picture choices, event-stream or state bugs, recall table,
- * never-stuck, Q5 credit, dares), which stop the script loudly with level, seed, span and Helper.
- *
- * Song rules are judged only on Flow runs that actually finished; an aborted Flow run (missing
- * `wave`, missing `turn`, stall, or unreached ending) is always a proof failure, never a skip.
+ * proof failures (Flow completion, invalid state, thrown engine error, picture choices, recall
+ * table, never-stuck, Q5 credit, dares), which stop loudly with level, seed, span and Helper.
  */
 export function proveCandidateSeed(
   level: Song3DLevel,
@@ -1477,49 +1637,33 @@ export function proveCandidateSeed(
   engine: Song3DProofEngine = realSongEngine,
 ): { readonly ok: boolean; readonly songRuleProblems: readonly string[]; readonly proofProblems: readonly string[] } {
   if (level.kind === "word") {
-    const songRuleProblems: string[] = [];
-    const proofProblems: string[] = [];
-    for (const helper of SONG_HELPERS) {
-      const prefix = `${level.id} seed=${seed} span=unlimited (helper=${helper})`;
-      const clean = playWordRound(level, picturePool, seed, { helper, creditCase: "clean", engine });
-      const finished = Boolean(clean.result?.cleared) && clean.playedSongs.length === 1;
-      if (finished && clean.playedSongs[0].join(",") !== "0,1,2") {
-        songRuleProblems.push(tagProblem(prefix, `played [${clean.playedSongs[0].join(",")}] instead of [0,1,2]`));
-      } else {
-        // Any aborted run, picture-choice fault (spec: Flow), or Q5 credit mismatch is a proof failure.
-        proofProblems.push(...proveWordSeed(level, picturePool, seed, helper, engine).problems);
-      }
-    }
-    if (songRuleProblems.length > 0 && proofProblems.length === 0) {
-      return { ok: false, songRuleProblems, proofProblems: [] };
-    }
-    return { ok: songRuleProblems.length === 0 && proofProblems.length === 0, songRuleProblems, proofProblems };
+    const cleanOff = playWordRound(level, picturePool, seed, { helper: false, creditCase: "clean", engine });
+    const cleanOn = playWordRound(level, picturePool, seed, { helper: true, creditCase: "clean", engine });
+    const cls = classifyCandidateFlow(
+      level,
+      seed,
+      { cleared: Boolean(cleanOff.result?.cleared), problems: cleanOff.problems, playedSongs: cleanOff.playedSongs },
+      { cleared: Boolean(cleanOn.result?.cleared), problems: cleanOn.problems, playedSongs: cleanOn.playedSongs },
+    );
+    if (cls.kind === "stop") return { ok: false, songRuleProblems: [], proofProblems: cls.proofProblems };
+    if (cls.kind === "skip") return { ok: false, songRuleProblems: cls.songRuleProblems, proofProblems: [] };
+    const proofProblems = [
+      ...proveWordSeed(level, picturePool, seed, false, engine).problems,
+      ...proveWordSeed(level, picturePool, seed, true, engine).problems,
+    ];
+    return { ok: proofProblems.length === 0, songRuleProblems: [], proofProblems };
   }
 
   const flowOff = proveWorldFlow(level, seed, false, engine);
   const flowOn = proveWorldFlow(level, seed, true, engine);
-  const offFinished = Boolean(flowOff.run.result?.cleared) && flowOff.run.playedSongs.length === level.units.length;
-  const onFinished = Boolean(flowOn.run.result?.cleared) && flowOn.run.playedSongs.length === level.units.length;
-
-  // An aborted Flow run (e.g. missing `wave` or `turn`, stall) is always a proof failure, never a song-rule skip.
-  if (!offFinished || !onFinished) {
-    return { ok: false, songRuleProblems: [], proofProblems: [...flowOff.problems, ...flowOn.problems] };
-  }
-
-  const songRuleProblems = [
-    ...levelSongsProblems(level, false, flowOff.run.playedSongs).map((p) =>
-      tagProblem(`${level.id} seed=${seed} span=unlimited (helper=false)`, p),
-    ),
-    ...levelSongsProblems(level, true, flowOn.run.playedSongs).map((p) =>
-      tagProblem(`${level.id} seed=${seed} span=unlimited (helper=true)`, p),
-    ),
-    ...helperPrefixProblems(level, flowOff.run.playedSongs, flowOn.run.playedSongs).map((p) =>
-      tagProblem(`${level.id} seed=${seed} span=unlimited (helper=both)`, p),
-    ),
-  ];
-  if (songRuleProblems.length > 0) {
-    return { ok: false, songRuleProblems, proofProblems: [] };
-  }
+  const cls = classifyCandidateFlow(
+    level,
+    seed,
+    { cleared: Boolean(flowOff.run.result?.cleared), problems: flowOff.run.problems, playedSongs: flowOff.run.playedSongs },
+    { cleared: Boolean(flowOn.run.result?.cleared), problems: flowOn.run.problems, playedSongs: flowOn.run.playedSongs },
+  );
+  if (cls.kind === "stop") return { ok: false, songRuleProblems: [], proofProblems: cls.proofProblems };
+  if (cls.kind === "skip") return { ok: false, songRuleProblems: cls.songRuleProblems, proofProblems: [] };
 
   const proofProblems = [...flowOff.problems, ...flowOn.problems];
   const isDare = (SONG_DARE_LEVELS as readonly string[]).includes(level.id);
@@ -1534,34 +1678,46 @@ export function proveCandidateSeed(
 
 /**
  * Deterministically finds `count` distinct passing seeds for `level` from `songCandidates(start)`.
- * Skips a candidate ONLY when it breaks a song rule; any other proof failure (Flow, recall table,
- * never-stuck, Q5 credit, dares) throws loudly with the level, seed, span and Helper setting so a
- * harder level or broken engine can never be hidden by choosing easier seeds. Also throws loudly if
+ * Skips a candidate ONLY when it breaks a song rule; any other proof failure (Flow, invalid state,
+ * engine throw, recall table, never-stuck, Q5 credit, dares) throws loudly with level, seed, span
+ * and Helper setting so a harder level or broken engine can never be hidden by choosing easier
+ * seeds. Also throws loudly (naming the first skipped seed and its first song-rule problem) if
  * `count` passing seeds are not found within `maxTries` candidates.
  */
 export function findLevelSeeds(
   level: Song3DLevel,
   levelIndex: number,
   picturePool: readonly string[],
-  options: { readonly count?: number; readonly maxTries?: number; readonly engine?: Song3DProofEngine } = {},
+  options: {
+    readonly count?: number;
+    readonly maxTries?: number;
+    readonly engine?: Song3DProofEngine;
+    readonly checkCandidate?: typeof proveCandidateSeed;
+  } = {},
 ): { readonly seeds: readonly number[]; readonly tried: number; readonly skipped: number } {
   const count = options.count ?? SONG_POOL_SIZE;
   const maxTries = options.maxTries ?? 400;
   const eng = options.engine ?? realSongEngine;
+  const checkFn = options.checkCandidate ?? proveCandidateSeed;
   const seeds: number[] = [];
   let tried = 0;
   let skipped = 0;
+  let firstSkipped: { readonly seed: number; readonly reason: string } | null = null;
   for (const seed of songCandidates(SONG_CANDIDATE_BASE + levelIndex * 977)) {
     if (seeds.length === count) break;
     if (++tried > maxTries) {
-      throw new Error(`${level.id}: only found ${seeds.length} of ${count} passing seeds in ${maxTries} candidates`);
+      const detail = firstSkipped
+        ? ` (first skipped: ${firstSkipped.reason.includes(`seed=${firstSkipped.seed}`) ? firstSkipped.reason : `seed=${firstSkipped.seed}: ${firstSkipped.reason}`})`
+        : "";
+      throw new Error(`${level.id}: only found ${seeds.length} of ${count} passing seeds in ${maxTries} candidates${detail}`);
     }
     if (seeds.includes(seed)) continue;
-    const check = proveCandidateSeed(level, seed, picturePool, eng);
+    const check = checkFn(level, seed, picturePool, eng);
     if (check.proofProblems.length > 0) {
-      throw new Error(`${level.id} seed=${seed}: proof failed (not a song-rule break): ${check.proofProblems.slice(0, 3).join("; ")}`);
+      throw new Error(`proof failed (not a song-rule break): ${check.proofProblems.slice(0, 3).join("; ")}`);
     }
     if (check.songRuleProblems.length > 0) {
+      firstSkipped ??= { seed, reason: check.songRuleProblems[0] };
       skipped++;
       continue;
     }
@@ -1680,7 +1836,13 @@ export function runFullPoolProof(
       const fOff = proveWorldFlow(level, seed, false, eng);
       const fOn = proveWorldFlow(level, seed, true, eng);
       flow += 2;
-      problems.push(...fOff.problems, ...fOn.problems, ...helperPrefixProblems(level, fOff.run.playedSongs, fOn.run.playedSongs));
+      problems.push(
+        ...fOff.problems,
+        ...fOn.problems,
+        ...helperPrefixProblems(level, fOff.run.playedSongs, fOn.run.playedSongs).map((p) =>
+          tagProblem(`${level.id} seed=${seed} span=unlimited (helper=both)`, p),
+        ),
+      );
 
       for (const span of [3, 4, 5] as const) {
         for (const helper of SONG_HELPERS) {
