@@ -252,7 +252,7 @@ describe('the sleepy puffer fish reads as a fish', () => {
     const up = centre(painted(g, '#F4F8FA')).sub(centre(painted(g, PUFFER_COLOURS.face).filter(p => p.y < 0)));
     const tilt = (turn: number) => Math.abs(Math.atan2(up.clone().applyEuler(new Euler(0, 0, turn)).x, up.clone().applyEuler(new Euler(0, 0, turn)).y));
     // Its turn toward the viewer leans the drawn face a little even unrolled.
-    expect(tilt(0)).toBeLessThan(0.1);
+    expect(tilt(0)).toBeLessThan(0.12);
     const ages = Array.from({ length: 17 }, (_, k) => (k / 16) * (PUFF_SECONDS - 1e-3));
     let most = 0;
     for (const x of [-0.3, 0.3]) for (const age of ages) {

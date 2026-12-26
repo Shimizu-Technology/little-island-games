@@ -110,11 +110,11 @@ export const PUFFER_YAW = 0.35;
 /** The most it rocks either way as it flies (radians): it never tumbles, so its face never turns away. */
 export const PUFFER_ROCK = 0.2;
 /**
- * The most a sliced, puffed puffer fish rolls either way as it sinks back into the sea (radians), about 40°: with the slight
+ * The most a sliced, puffed puffer fish rolls either way as it sinks back into the sea (radians), about 38°: with the slight
  * lean its turn toward the viewer gives its face, its grumpy face stays upright to within 45°, so a child still reads "I cut
  * the fish, he's cross".
  */
-export const PUFF_ROLL = 0.7;
+export const PUFF_ROLL = 0.66;
 /** Where the puffer fish's spikes point: spread evenly round it, leaving its face and its tail clear. */
 const SPIKE_COUNT = 34;
 /** The cream face's oval on the front of the body (before the turn): its half-width, half-height and the height of its middle. */
@@ -231,6 +231,13 @@ function flatFin(outline: readonly (readonly [number, number])[]): BufferGeometr
   const shape = new Shape(outline.map(([x, y]) => new Vector2(x, y)));
   return new ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: false }).translate(0, 0, -0.04);
 }
+/** Lays a face feature built at z = 0 onto the body of radius `r`, `lift` proud of it: every point follows the body's curve, so no part of it sinks into the face or stands off it. */
+function onSkin(g: BufferGeometry, r: number, lift: number): BufferGeometry {
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, p.getZ(i) + Math.sqrt(Math.max(0, r * r - x * x - y * y)) + lift); }
+  g.computeVertexNormals();
+  return g;
+}
 /** Turns a puffer fish built facing +z toward the viewer's right, so its face and tail both show, and merges it. */
 const turned = (parts: BufferGeometry[]) => merge(parts).rotateY(PUFFER_YAW);
 
@@ -240,12 +247,11 @@ const turned = (parts: BufferGeometry[]) => merge(parts).rotateY(PUFFER_YAW);
  */
 export function pufferGeometry(): BufferGeometry {
   const c = PUFFER_COLOURS, r = PUFFER_CORE, parts = pufferBody(r);
-  const on = (x: number, y: number, lift = 0.01) => Math.sqrt(r * r - x * x - y * y) + lift;
-  // Closed, sleepy eyes.
-  for (const side of [-1, 1]) parts.push(facets(new TorusGeometry(0.15, 0.035, 5, 10, Math.PI).rotateZ(Math.PI).translate(side * 0.25, 0.2, on(0.25, 0.2, 0.02)), () => c.face));
+  // Closed, sleepy eyes, each following the face's curve.
+  for (const side of [-1, 1]) parts.push(facets(onSkin(new TorusGeometry(0.15, 0.035, 5, 16, Math.PI).rotateZ(Math.PI).translate(side * 0.24, 0.2, 0), r, 0.02), () => c.face));
   // Rosy cheeks, and a small, soft "o" of a mouth.
-  for (const side of [-1, 1]) parts.push(facets(new SphereGeometry(1, 8, 5).scale(0.11, 0.07, 0.03).translate(side * 0.4, -0.04, on(0.4, -0.04)), () => c.cheek));
-  parts.push(facets(new SphereGeometry(1, 12, 6).scale(0.045, 0.055, 0.02).translate(0, -0.14, on(0, -0.14, 0.012)), () => c.mouth));
+  for (const side of [-1, 1]) parts.push(facets(onSkin(new SphereGeometry(1, 8, 5).scale(0.11, 0.07, 0.03).translate(side * 0.4, -0.04, 0), r, 0.01), () => c.cheek));
+  parts.push(facets(onSkin(new SphereGeometry(1, 12, 6).scale(0.045, 0.055, 0.02).translate(0, -0.14, 0), r, 0.012), () => c.mouth));
   return turned(parts);
 }
 /** The sleepy puffer fish's ink outline: hugging its shape (body, spikes and fins), thickness INK. */
@@ -359,15 +365,14 @@ export function dolphinGeometry(): BufferGeometry {
  */
 export function puffedGeometry(): BufferGeometry {
   const c = PUFFER_COLOURS, r = PUFFER_CORE + 0.02, parts = pufferBody(r);
-  const on = (x: number, y: number, lift = 0.01) => Math.sqrt(r * r - x * x - y * y) + lift;
   for (const side of [-1, 1]) {
-    // Open eyes, each with a dark pupil, under a brow slanting down toward the middle.
-    parts.push(facets(new SphereGeometry(0.14, 8, 6).scale(1, 1, 0.5).translate(0.26 * side, 0.18, on(0.26, 0.18, -0.03)), () => '#F4F8FA'));
-    parts.push(facets(new SphereGeometry(0.065, 6, 4).scale(1, 1, 0.5).translate(0.24 * side, 0.16, on(0.24, 0.16, 0.03)), () => c.face));
-    parts.push(facets(new CylinderGeometry(0.032, 0.032, 0.26, 5).rotateZ(Math.PI / 2 + 0.45 * side).translate(0.25 * side, 0.4, on(0.25, 0.4, 0.01)), () => c.face));
+    // Open eyes, each with a dark pupil, under a brow slanting down toward the middle, all following the face's curve.
+    parts.push(facets(onSkin(new SphereGeometry(0.14, 8, 6).scale(1, 1, 0.5).translate(0.26 * side, 0.18, 0), r, -0.03), () => '#F4F8FA'));
+    parts.push(facets(onSkin(new SphereGeometry(0.065, 6, 4).scale(1, 1, 0.5).translate(0.24 * side, 0.16, 0), r, 0.03), () => c.face));
+    parts.push(facets(onSkin(new CylinderGeometry(0.032, 0.032, 0.26, 5).rotateZ(Math.PI / 2 + 0.45 * side).translate(0.25 * side, 0.4, 0), r, 0.01), () => c.face));
   }
   // The frown.
-  parts.push(facets(new TorusGeometry(0.11, 0.028, 4, 8, Math.PI).translate(0, -0.22, on(0, -0.22, 0.01)), () => c.face));
+  parts.push(facets(onSkin(new TorusGeometry(0.11, 0.028, 4, 12, Math.PI).translate(0, -0.22, 0), r, 0.01), () => c.face));
   return turned(parts);
 }
 
