@@ -17,6 +17,7 @@ import type { OrderState } from '../src/arcade/games/tall-order/order/engine';
 import { HELPER_SPLIT_TICKS, PAIR_GAP_TICKS, pairGap, validFree, type FreeBounce } from '../src/arcade/games/tall-order/order/free';
 import { orderLevel } from '../src/arcade/games/tall-order/order/levels';
 import { catchPiece, FACE_FRUIT, SETTLE_BOUNCE, SETTLE_SECONDS, settleBounce } from '../src/arcade/games/tall-order/order/tower';
+import { SETTLE_DROP, settleLift } from '../src/arcade/games/tall-order/three/alive';
 import { COUNT_TICKS, FRUIT_SIZE, TICKS_PER_SECOND } from '../src/arcade/games/tall-order/order/tuning';
 import { orderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { bounceHop, catchFeel, HOP_SECONDS, plusPop, PLUS_SECONDS, PLUS_TEXT, towerWobble } from '../src/arcade/games/tall-order/three/feel';
@@ -93,8 +94,9 @@ describe('a catch: the settle bounce, "+1" and a light tap', () => {
     await frame();
     expect(textIn('order-plus')).toEqual([ISSUE.plus]);
     const top0 = all('order-plus')[0].props.style.top as number, scale0 = all('order-plus')[0].props.style.transform[0].scale as number;
-    // Just above the line the catch raised, where the fruit landed.
-    expect(top0).toBeCloseTo(field.line - (catchLine(1) + 0.03) * field.H - 16, -1);
+    // Just above where the fruit was caught: SETTLE_DROP over the line it raised (order p1.18), as the fruit sinks into
+    // place under it.
+    expect(top0).toBeCloseTo(field.line - (catchLine(1) + SETTLE_DROP + 0.03) * field.H - 16, -1);
     expect(scale0).toBeGreaterThan(1);
     await frame(12);
     const later = all('order-plus')[0].props.style;
@@ -242,12 +244,16 @@ describe('Reduce Motion on the board', () => {
       towerTops.push(towerTop());
       await frame();
     }
+    // The "+1" stands still where it shows, with no pop, as the caught fruit eases into place under it (order p1.18).
     expect(new Set(tops).size).toBe(1);
     expect(new Set(scales)).toEqual(new Set([1]));
-    expect(new Set(towerTops).size).toBe(1);
-    expect(plusPop({ at: 0, x: 0.1, }, 4, 60, true)).toEqual({ x: 0.1, y: catchLine(4) + 0.03, scale: 1, opacity: expect.any(Number) });
+    // Under Reduce Motion the fruit eases down into place and never sinks past it: no bounce.
+    for (let i = 1; i < towerTops.length; i++) expect(towerTops[i]).toBeGreaterThanOrEqual(towerTops[i - 1] - 1e-9);
+    expect(Math.max(...towerTops)).toBeCloseTo(towerTops[towerTops.length - 1], 6);
+    expect(plusPop({ at: 0, x: 0.1, }, 4, 60, true)).toEqual({ x: 0.1, y: catchLine(4) + SETTLE_DROP + 0.03, scale: 1, opacity: expect.any(Number) });
+    expect(plusPop({ at: 0, x: 0.1 }, 4, 60, true, 0.07)!.x).toBe(0.07);
     expect(plusPop({ at: 0, x: 0.1 }, 4, 60, true)!.opacity).toBeLessThan(1);
-    // Without it, the top fruit rises by the settle bounce and falls back.
+    // Without it, the caught fruit sinks a little past its place and comes back: the settle's bounce, at most 0.01 H.
     runtime.reduced = false;
     await act(async () => { root!.unmount(); });
     root = undefined;
@@ -255,11 +261,13 @@ describe('Reduce Motion on the board', () => {
     next(caught);
     await frame();
     const moving: number[] = [];
-    for (let i = 0; i < 12; i++) { moving.push(towerTop()); await frame(); }
-    expect(Math.max(...moving) - Math.min(...moving)).toBeGreaterThan(0.005 * field.H);
-    expect(Math.max(...moving) - Math.min(...moving)).toBeLessThanOrEqual(ISSUE.settle * field.H + 1e-9);
-    // Planted faults: the stand-in's settle bounce kept under Reduce Motion fails the tower check; the "+1"'s rise kept
-    // fails the first.
+    for (let i = 0; i < 20; i++) { moving.push(towerTop()); await frame(); }
+    const rest = moving[moving.length - 1];
+    expect(Math.max(...moving) - rest).toBeGreaterThan(0.004 * field.H);
+    expect(Math.max(...moving) - rest).toBeLessThanOrEqual(ISSUE.settle * field.H + 1e-9);
+    expect(Math.min(...Array.from({ length: 41 }, (_, t) => settleLift(t, true)))).toBeGreaterThanOrEqual(0);
+    // Planted faults: the settle's sink kept under Reduce Motion fails the never-past-its-place check; the "+1"'s rise
+    // kept fails the still check.
   });
 
   it('the 3, 2, 1 count changes number without moving', async () => {
