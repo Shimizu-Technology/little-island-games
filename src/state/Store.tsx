@@ -50,7 +50,8 @@ import { type ArcadeAction, type ArcadeExpected, type ArcadeId } from "../arcade
 import { applyArcadeAction } from "../arcade/saveAction";
 import { flushDeadline, launchClock, newLearnerId, reefRecordDeadline, restorePause, slowOpenNotice } from "./storeClocks";
 import { reefRecordStorage } from "./reefRecordStorage";
-import { ReefRecords, reefLearners, rejectReefState, type Bound, type ReefRecord, type ReefStateCheck, type ReefView } from "./reefRecords";
+import { ReefRecords, reefLearners, type Bound, type ReefRecord, type ReefStateCheck, type ReefView } from "./reefRecords";
+import { validReef3DState } from "../arcade/games/reef-builder/play/state";
 type WorkingPatch = {bridge?:LearnId;signal?:Signal;choice?:ChallengeProgress['choice']};
 type WorkingExpected = {owner:string;epoch:number;game:string;id:string;revision:number;kind:'school'|'challenge'};
 type Store = {
@@ -115,8 +116,8 @@ type Store = {
   retry: () => Promise<void>;
   startFresh: () => Promise<void>;
   /**
-   * Unfinished 3D reefs on this device, by learner: read before `ready` and kept as the session's truth. Nothing in
-   * this build writes one, so it stays empty (`REEF_3D` is empty).
+   * Unfinished 3D reefs on this device, by learner: read before `ready` and kept as the session's truth. Each one's
+   * state passed `validReef3DState` for its own level; one that didn't is never here, and its text is kept aside.
    */
   reefRecords: Readonly<Record<string, ReefRecord>>;
   /** Learners whose record read failed this session (spec Z5), or whose record operation missed its 2 s bound (Z7). */
@@ -155,8 +156,13 @@ async function readNotices(store: StorageAdapter) {
   }
 }
 const ownersOf = (save: Save) => [...Object.keys(save.profiles?.people ?? {}), ...Object.keys(save.cove?.people ?? {})];
-/** `reefState` checks a stored 3D round; until the 3D reef is wired (RB1.03), none is accepted. */
-export function StoreProvider({ children, reefState = rejectReefState }: { children: React.ReactNode; reefState?: ReefStateCheck }) {
+/**
+ * The 3D state check for a device record (spec R6, issue #577): its state must pass `validReef3DState` and be a round of
+ * the level the record names. A record that fails is ignored for play and its original text kept aside, never deleted.
+ */
+export const reef3DRecordState: ReefStateCheck = (state, record) => validReef3DState(state) && state.level === record.level;
+/** `reefState` checks a stored 3D round: `reef3DRecordState` unless a test gives its own. */
+export function StoreProvider({ children, reefState = reef3DRecordState }: { children: React.ReactNode; reefState?: ReefStateCheck }) {
   const [save, setSave] = useState(emptySave),
     [ready, setReady] = useState(false),
     [error, setError] = useState<string | null>(null),
