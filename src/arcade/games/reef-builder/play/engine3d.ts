@@ -16,8 +16,12 @@
  * Zero screen, store, renderer, `choose.ts` or 2D-game imports. Never uses unseeded randomness or
  * reads a clock: randomness uses `nextRandom` and elapsed time is passed in through `stepReef3D`.
  *
- * Make Ten Reef (`learn-1`..`learn-8`) lands in RB1.06; the full kind dealer, animation/lock
- * timers, Pause freeze and Helper forgiving drop / mid-round toggle land in RB1.05.
+ * Part-1 stand-ins owned by RB1.05 (#579): `dealReef3DTray` (plain uniform draw), `resolveFullReef`
+ * (zero-time full-reef resolution so RB1.02's `validReef3DState` holds on every reachable state),
+ * `reef3DResult`'s stars calculation, and immediate `finish`. RB1.05 replaces these with the kind
+ * dealer, timed hold/tide/ending locks, Pause freeze and Helper forgiving drop / mid-round toggle.
+ * Make Ten Reef (`learn-1`..`learn-8`) lands in RB1.06; the planning bot for "Show a fit" lands
+ * in RB1.08.
  */
 import { nextRandom, type ArcadeEngine, type ArcadeResult } from "../../../types";
 import { applyReefClear, type ReefClearResult } from "./clear";
@@ -100,7 +104,6 @@ export type Reef3DScoreInput = {
   /** Streak value after this drop (0..999). */
   readonly streak: number;
   readonly cleanReef: boolean;
-  readonly makeTen?: boolean;
 };
 
 /**
@@ -150,9 +153,7 @@ export function nextReef3DStreak(
   streak: number,
   emptyDrops: number,
   clearedLines: number,
-  makeTen = false,
 ): { readonly streak: number; readonly emptyDrops: number } {
-  if (makeTen) return { streak: 0, emptyDrops: 0 };
   if (clearedLines > 0) {
     return { streak: Math.min(REEF_3D_MAX_STREAK, streak + 1), emptyDrops: 0 };
   }
@@ -164,17 +165,14 @@ export function nextReef3DStreak(
 }
 
 /**
- * Computes points awarded for a single drop:
- * `cells * 10 + lines * 80 + fish * 50 + (lines >= 2 ? lines * 40 : 0) + (lines > 0 && streak >= 2 ? (streak - 1) * 40 : 0) + (cleanReef ? 400 : 0)`
- *
- * The streak bonus applies on clearing drops (`lines > 0 && streak >= 2`) so holding a streak
- * through non-clearing drops does not award streak points without clearing a line.
+ * Computes points awarded for a single drop following the spec formula literally:
+ * `cells * 10 + lines * 80 + fish * 50 + (lines >= 2 ? lines * 40 : 0) + (streak >= 2 ? (streak - 1) * 40 : 0) + (cleanReef ? 400 : 0)`
+ * where `streak` is the value after this drop, capped at `99,999,999`.
  */
 export function scoreReef3DDrop(input: Reef3DScoreInput): number {
   const base = input.cells * 10 + input.lines * 80 + input.fish * 50;
-  if (input.makeTen) return Math.min(REEF_3D_SCORE_CAP, Math.max(0, base));
   const multiLineBonus = input.lines >= 2 ? input.lines * 40 : 0;
-  const streakBonus = input.lines > 0 && input.streak >= STREAK_DISPLAY_MIN ? (input.streak - 1) * 40 : 0;
+  const streakBonus = input.streak >= STREAK_DISPLAY_MIN ? (input.streak - 1) * 40 : 0;
   const cleanReefBonus = input.cleanReef ? 400 : 0;
   return Math.min(REEF_3D_SCORE_CAP, Math.max(0, base + multiLineBonus + streakBonus + cleanReefBonus));
 }
@@ -190,13 +188,13 @@ export function nextFishWithArrival(
   firstPlacedCell: number,
 ): number[] {
   if (fish.length > 0 && movesBeforeDrop % 3 !== 2) return [...fish];
-  if (fish.includes(firstPlacedCell)) return [...fish];
   return [...fish, firstPlacedCell];
 }
 
 /**
- * Deals a fresh 3-coral tray from `0..poolSize - 1` using `nextRandom`.
- * Colour follows tray slot (`1, 2, 3`), matching the spec and existing appearance table.
+ * Part-1 stand-in owned by RB1.05 (#579): plain uniform 3-coral draw from `0..poolSize - 1`
+ * using `nextRandom`, with colour following tray slot (`1, 2, 3`). Replaced by the kind dealer
+ * in RB1.05.
  */
 export function dealReef3DTray(
   seed: number,
@@ -392,12 +390,10 @@ export function previewReef3DPlacement(
     targetSum: state.rules.targetSum,
   });
 
-  const makeTen = state.rules.targetSum !== undefined;
   const { streak: nextStreak, emptyDrops: nextEmptyDrops } = nextReef3DStreak(
     state.streak,
     state.emptyDrops,
     settled.clear.count,
-    makeTen,
   );
   const points = scoreReef3DDrop({
     cells: cells.length,
@@ -405,7 +401,6 @@ export function previewReef3DPlacement(
     fish: settled.clear.freedFish.length,
     streak: nextStreak,
     cleanReef: settled.cleanReef,
-    makeTen,
   });
 
   return {
@@ -441,8 +436,9 @@ export function legalReef3DMoves(state: Reef3DState, slot?: number): Reef3DMove[
 }
 
 /**
- * Pure one-step hint helper built directly on `legalReef3DMoves` and `previewReef3DPlacement`
- * so hints and rules share the exact same placement, clear and scoring engine.
+ * Interim one-step hint helper for part 1, built directly on `legalReef3DMoves` and
+ * `previewReef3DPlacement` so hints and rules share the exact same placement, clear and scoring
+ * engine. "Show a fit" uses the planning bot (RB1.08), which replaces this interim ranking.
  */
 export function hintReef3DMove(
   state: Reef3DState,
@@ -469,6 +465,12 @@ export function hintReef3DMove(
   return best;
 }
 
+/**
+ * Part-1 stand-in owned by RB1.05 (#579): resolves a full reef immediately (zero-time) using the
+ * spec's tide/heart outcomes so every reachable state satisfies RB1.02's `validReef3DState`.
+ * RB1.05 replaces the plain draw with the kind dealer and times the 0.6 s hold / 0.9 s tide /
+ * 1.0 s settle phases.
+ */
 function resolveFullReef(state: Reef3DState): Reef3DState {
   if (state.hearts <= 1) {
     return {
@@ -506,6 +508,7 @@ function resolveFullReef(state: Reef3DState): Reef3DState {
 export function reduceReef3D(state: Reef3DState, input: Reef3DInput): Reef3DState {
   if (!input || typeof input !== "object" || state.status !== "playing") return state;
   if (input.type === "tick") return state;
+  // Part-1 stand-in owned by RB1.05 (#579): immediate Free Play Finish (RB1.05 sequences it after any clear in flight).
   if (input.type === "finish") {
     return state.level === "endless" ? { ...state, status: "stopped" } : state;
   }
@@ -563,15 +566,18 @@ export function reduceReef3D(state: Reef3DState, input: Reef3DInput): Reef3DStat
 
 /**
  * Time-stepped entry point for deterministic simulation.
- * Elapsed time `dt` is passed in (never read from a clock) and how elapsed time is sliced into
- * steps never changes the state or result produced for a given seed and action sequence.
+ * Part 1 has no timers, so `stepReef3D` ignores elapsed time `dt` and time-slicing invariance
+ * holds by construction (RB1.05 introduces timed hold/tide/ending phases and tests slicing over them).
  */
 export function stepReef3D(state: Reef3DState, input: Reef3DInput, dt: number): Reef3DState {
-  if (!Number.isFinite(dt) || dt < 0) return reduceReef3D(state, input);
+  void dt;
   return reduceReef3D(state, input);
 }
 
-/** Computes the terminal `ArcadeResult` once the round has ended, or `null` while playing. */
+/**
+ * Computes the terminal `ArcadeResult` once the round has ended, or `null` while playing.
+ * Star rules here are a part-1 stand-in owned by RB1.05 (#579) alongside tide and ending locks.
+ */
 export function reef3DResult(state: Reef3DState): ArcadeResult | null {
   if (state.status === "playing") return null;
   const cleared = state.status === "cleared";
@@ -583,9 +589,7 @@ export function reef3DResult(state: Reef3DState): ArcadeResult | null {
 
   let stars: 0 | 1 | 2 | 3 = 0;
   if (cleared && state.level !== "endless") {
-    if (state.rules.targetSum !== undefined) {
-      stars = 3;
-    } else if (state.tides === 0) {
+    if (state.tides === 0) {
       stars = 3;
     } else if (state.tides <= 1) {
       stars = 2;

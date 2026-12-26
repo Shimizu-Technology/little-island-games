@@ -28,7 +28,6 @@ import {
 } from "../src/arcade/games/reef-builder/play/state";
 import {
   createReef3D,
-  dealReef3DTray,
   hintReef3DMove,
   legalReef3DMoves,
   nextFishWithArrival,
@@ -569,6 +568,82 @@ describe("RB1.04 simultaneous line clears, rock-line rule, fish and target-win p
     // Fish on row 0 stays; fish on row 7 swims off
     expect(washed.fish).toEqual([0]);
   });
+
+  it("applies spec-matching tide and out-of-hearts outcomes through reduceReef3D on a forced full reef", () => {
+    // Non-adjacent fullest rows (rows 2, 4, 6 have 6 coral each; rows 0, 1, 3, 5, 7 have 4 coral each
+    // in alternating columns, with zero full rows or columns, so no 2x2 Block fits anywhere before or
+    // even after washing rows 2, 4, 6).
+    // Note: tests spec-matching tide outcomes without locking in the stand-in post-tide tray or timing.
+    const coralCells: number[] = [];
+    for (const r of [0, 3, 7]) {
+      for (const c of [0, 2, 4, 6]) coralCells.push(r * BOARD_SIZE + c);
+    }
+    for (const r of [1, 5]) {
+      for (const c of [1, 3, 5, 7]) coralCells.push(r * BOARD_SIZE + c);
+    }
+    for (const c of [1, 2, 3, 4, 5, 6]) coralCells.push(2 * BOARD_SIZE + c);
+    for (const c of [0, 2, 3, 4, 5, 6]) coralCells.push(4 * BOARD_SIZE + c);
+    for (const c of [0, 1, 2, 3, 4, 5]) coralCells.push(6 * BOARD_SIZE + c);
+    // Leave (6, 6) = 54 open for slot 0 Polyp (brings row 6 to 7 coral, still not full);
+    // slot 1 Block 2x2 fits nowhere before or after -> forces a tide!
+    const preTide = makeCustomBoardState(
+      "endless",
+      coralCells,
+      [
+        { shape: 0, value: 1, color: 1, source: "dealt" }, // Polyp at (6, 6)
+        { shape: 6, value: 1, color: 2, source: "dealt" }, // Block 2x2: fits nowhere
+        null,
+      ],
+      {
+        seed: 498,
+        hearts: WORLD_HEARTS,
+        tides: 0,
+        streak: 3,
+        emptyDrops: 1,
+        lines: 70,
+        fish: [0, 48], // fish at row 0 (unwashed) and row 6 (washed)
+        moves: 1,
+        score: 500,
+      },
+    );
+    expect(validReef3DState(preTide)).toBe(true);
+
+    const afterTide = reduceReef3D(preTide, { type: "place", slot: 0, row: 6, col: 6 });
+    expect(validReef3DState(afterTide)).toBe(true);
+    expect(afterTide.status).toBe("playing");
+    expect(afterTide.hearts).toBe(WORLD_HEARTS - 1);
+    expect(afterTide.tides).toBe(1);
+    expect(afterTide.streak).toBe(0);
+    expect(afterTide.emptyDrops).toBe(0);
+    // Goal progress preserved; washed fish on row 6 swam off uncounted; unwashed fish on row 0 stays
+    expect(afterTide.lines).toBe(70);
+    expect(afterTide.rescued).toBe(0);
+    expect(afterTide.fish).toEqual([0]);
+    expect(afterTide.moves).toBe(2);
+    // Rows 2, 4, 6 were the 3 fullest -> washed empty; row 0 coral untouched
+    for (const r of [2, 4, 6]) {
+      for (let c = 0; c < BOARD_SIZE; c++) expect(afterTide.board[r * BOARD_SIZE + c]).toBe(0);
+    }
+    expect(afterTide.board[0]).toBe(1);
+    expect(legalReef3DMoves(afterTide).length).toBeGreaterThan(0);
+
+    // Same forced full reef on the last heart -> out of hearts ("over", 0 stars)
+    const lastHeart = { ...preTide, hearts: 1, tides: WORLD_HEARTS - 1 };
+    expect(validReef3DState(lastHeart)).toBe(true);
+    const over = reduceReef3D(lastHeart, { type: "place", slot: 0, row: 6, col: 6 });
+    expect(validReef3DState(over)).toBe(true);
+    expect(over.status).toBe("over");
+    expect(over.hearts).toBe(0);
+    expect(over.tides).toBe(WORLD_HEARTS - 1);
+    expect(reef3DResult(over)).toEqual({
+      cleared: false,
+      outcome: "game-over",
+      stars: 0,
+      score: over.score,
+      facts: { fish: over.rescued },
+      detail: `70 lines · 0 fish · 2 moves`,
+    });
+  });
 });
 
 describe("RB1.04 streak rules, spec worked scoring examples (110, 370, 620), Clean Reef and cap", () => {
@@ -644,26 +719,28 @@ describe("RB1.04 streak rules, spec worked scoring examples (110, 370, 620), Cle
     // 1*10 + 1*80 + 0 + 0 + (2-1)*40 = 130
     expect(state.lastPoints).toBe(130);
 
-    // Non-clearing drop 1 while streak 2 -> holds at 2, no streak bonus on non-clearing drop
+    // Non-clearing drop 1 while streak 2 -> holds at 2 and earns streak bonus per spec line 441:
+    // 1 * 10 + (2 - 1) * 40 = 50
     state = reduceReef3D(state, { type: "place", slot: 1, row: 7, col: 2 });
     expect(state.streak).toBe(2);
     expect(state.emptyDrops).toBe(1);
-    expect(state.lastPoints).toBe(10);
+    expect(state.lastPoints).toBe(50);
 
-    // Non-clearing drop 2 while streak 2 -> holds at 2
+    // Non-clearing drop 2 while streak 2 -> holds at 2 and earns streak bonus (50)
     state = reduceReef3D(state, { type: "place", slot: 2, row: 7, col: 3 });
     expect(state.streak).toBe(2);
     expect(state.emptyDrops).toBe(2);
-    expect(state.lastPoints).toBe(10);
+    expect(state.lastPoints).toBe(50);
 
     state = {
       ...state,
       pieces: [{ shape: 0, value: 1, color: 1, source: "dealt" }, null, null],
     };
-    // Non-clearing drop 3 -> streak ends back at 0!
+    // Non-clearing drop 3 -> streak ends back at 0; streak after drop is 0 so no streak bonus (10)
     state = reduceReef3D(state, { type: "place", slot: 0, row: 7, col: 4 });
     expect(state.streak).toBe(0);
     expect(state.emptyDrops).toBe(0);
+    expect(state.lastPoints).toBe(10);
     expect(validReef3DState(state)).toBe(true);
 
     // Cap at 999 on board clear
@@ -772,6 +849,22 @@ describe("RB1.04 streak rules, spec worked scoring examples (110, 370, 620), Cle
     expect(ex3After.board.filter((v) => v === 1)).toHaveLength(0);
     expect(ex3After.lastPoints).toBe(620 + 50);
 
+    // Live rockless Clean Reef reducer fixture (endless): clearing the sole remaining row empties all 64 spaces
+    const cleanOpen = makeCustomBoardState(
+      "endless",
+      [0, 1, 2, 3, 4, 5],
+      [{ shape: 1, value: 1, color: 1, source: "dealt" }, null, null],
+      { streak: 0, fish: [0], moves: 1 },
+    );
+    expect(validReef3DState(cleanOpen)).toBe(true);
+    const cleanOpenAfter = reduceReef3D(cleanOpen, { type: "place", slot: 0, row: 0, col: 6 });
+    expect(validReef3DState(cleanOpenAfter)).toBe(true);
+    expect(cleanOpenAfter.board.every((v) => v === 0)).toBe(true);
+    expect(cleanOpenAfter.lines).toBe(1);
+    expect(cleanOpenAfter.rescued).toBe(1);
+    // 2*10 + 1*80 + 1*50 + 400 (Clean Reef) = 550
+    expect(cleanOpenAfter.lastPoints).toBe(550);
+
     // Score cap at 99,999,999
     const nearCap = makeCustomBoardState(
       "endless",
@@ -786,7 +879,7 @@ describe("RB1.04 streak rules, spec worked scoring examples (110, 370, 620), Cle
 });
 
 describe("RB1.04 Free Play pool growth and Finish", () => {
-  it("grows the Free Play coral pool from 7 by +1 every 10 lines up to 14 at 70 lines", () => {
+  it("grows the Free Play coral pool from 7 by +1 every 10 lines up to 14 at 70 lines through live reducer play", () => {
     const thresholds: readonly [number, number][] = [
       [0, 7],
       [9, 7],
@@ -809,43 +902,45 @@ describe("RB1.04 Free Play pool growth and Finish", () => {
         { lines },
       );
       expect(effectiveReef3DPool(state.level, state.rules, state.lines)).toBe(expectedPool);
+    }
 
-      // Verify many refills at this line count strictly stay within 0..expectedPool-1 and cover every unlocked shape
-      const seenShapes = new Set<number>();
-      let seed = 12345 + lines * 97;
-      for (let i = 0; i < 80; i++) {
-        const dealt = dealReef3DTray(seed, expectedPool);
-        seed = dealt.seed;
-        for (const p of dealt.pieces) {
-          expect(p.shape).toBeGreaterThanOrEqual(0);
-          expect(p.shape).toBeLessThan(expectedPool);
-          seenShapes.add(p.shape);
-        }
-      }
-      expect(seenShapes.size).toBe(expectedPool);
+    // Play 2 long Free Play rounds (~400 drops each) with the interim hint bot and verify
+    // actual pool-step crossings through reduceReef3D without locking in any specific plain draw.
+    let maxLinesReached = 0;
+    let maxPoolReached = 7;
+    const poolsObserved = new Set<number>();
+    const unlockedHighShapes = new Set<number>();
 
-      // Also verify an actual tray refill in reduceReef3D crossing a 10-line boundary (lines 9 -> 10 unlocks shape 7)
-      if (lines === 10) {
-        const crossing = makeCustomBoardState(
-          "endless",
-          [0, 1, 2, 3, 4, 5, 6],
-          [null, null, { shape: 0, value: 1, color: 3, source: "dealt" }],
-          { lines: 9, fish: [0] },
-        );
-        // Find a seed whose next refill draws shape 7 (Long, across)
-        let matchingSeed = 1;
-        for (let s = 1; s < 500; s++) {
-          if (dealReef3DTray(s, 8).pieces.some((p) => p.shape === 7)) {
-            matchingSeed = s;
-            break;
+    for (const seed of [101, 202]) {
+      let state = createReef3D("endless", seed, true);
+      expect(validReef3DState(state)).toBe(true);
+      for (let drop = 0; drop < 400 && state.status === "playing"; drop++) {
+        const chosen = hintReef3DMove(state);
+        expect(chosen).not.toBeNull();
+        const next = reduceReef3D(state, { type: "place", slot: chosen!.slot, row: chosen!.row, col: chosen!.col });
+        expect(validReef3DState(next)).toBe(true);
+
+        const activePool = effectiveReef3DPool(next.level, next.rules, next.lines);
+        poolsObserved.add(activePool);
+        if (next.lines > maxLinesReached) maxLinesReached = next.lines;
+        if (activePool > maxPoolReached) maxPoolReached = activePool;
+
+        for (const piece of next.pieces) {
+          if (piece) {
+            expect(piece.shape).toBeGreaterThanOrEqual(0);
+            expect(piece.shape).toBeLessThan(activePool);
+            if (piece.shape >= 7) unlockedHighShapes.add(piece.shape);
           }
         }
-        const afterCross = reduceReef3D({ ...crossing, seed: matchingSeed }, { type: "place", slot: 2, row: 0, col: 7 });
-        expect(afterCross.lines).toBe(10);
-        expect(afterCross.pieces.some((p) => p?.shape === 7)).toBe(true);
-        expect(validReef3DState(afterCross)).toBe(true);
+        state = next;
       }
     }
+
+    // Must cross multiple 10-line pool thresholds through live reducer clears and deal unlocked shapes
+    expect(maxLinesReached).toBeGreaterThanOrEqual(20);
+    expect(maxPoolReached).toBeGreaterThanOrEqual(9);
+    expect(poolsObserved.size).toBeGreaterThanOrEqual(3);
+    expect(unlockedHighShapes.size).toBeGreaterThan(0);
   });
 
   it("handles Free Play finish cleanly with 0 stars and ignores finish on world levels", () => {
@@ -869,8 +964,9 @@ describe("RB1.04 Free Play pool growth and Finish", () => {
 });
 
 describe("RB1.04 determinism across time slicing and seed replay", () => {
-  it("produces the exact same state and result regardless of how elapsed time is sliced", () => {
-    // Build a deterministic sequence of 18 actions on W4-1 (with rocks, clears, fish, refills)
+  it("ignores elapsed time by construction in part 1 (no timers yet) and replays identically for the same seed and actions", () => {
+    // Part 1 has no timers, so `stepReef3D` ignores `dt` and time-slicing invariance holds by construction.
+    // RB1.05 introduces timed hold/tide/ending phases and exercises real timer slicing across them.
     const actions: Reef3DInput[] = [];
     let probe = createReef3D("w4-1", 20261226, false);
     for (let stepIdx = 0; stepIdx < 18 && probe.status === "playing"; stepIdx++) {
@@ -937,30 +1033,43 @@ describe("RB1.04 tampered state rejection and seeded property test across all le
     }
   });
 
-  it("satisfies validReef3DState on every reachable state across all 48 arcade levels and Free Play", () => {
+  it("satisfies validReef3DState and preview/reducer parity on every drop across all 48 arcade levels and Free Play", () => {
     let totalDrops = 0;
     let totalTides = 0;
     let totalClears = 0;
     let totalWins = 0;
     let totalOvers = 0;
+    const worldsWon = new Set<string>();
 
     // Play 2 seeded rounds per arcade level (all 48 levels w1-1..w6-8: 1 normal + 1 Helper)
-    // plus 8 seeded Free Play rounds, exercising placements, clears, streaks, refills, tides,
-    // wins and out-of-hearts while keeping runtime fast even under heavy host load.
-    const runs: { level: (typeof ARCADE_LEVELS)[number] | "endless"; seed: number; helper: boolean; maxDrops: number }[] =
-      [];
+    // plus 4 seeded Free Play rounds, exercising preview/reducer parity on every drop,
+    // wins across multiple worlds, tides and at least one real out-of-hearts ending.
+    const runs: {
+      level: (typeof ARCADE_LEVELS)[number] | "endless";
+      seed: number;
+      helper: boolean;
+      maxDrops: number;
+      useHint: boolean;
+    }[] = [];
 
     for (let i = 0; i < ARCADE_LEVELS.length; i++) {
       const level = ARCADE_LEVELS[i];
-      runs.push({ level, seed: 1000 + i * 37, helper: false, maxDrops: 30 });
-      runs.push({ level, seed: 5000 + i * 53, helper: true, maxDrops: 30 });
+      const useHint = level.index === 1 && (level.world === "w1" || level.world === "w2" || level.world === "w3");
+      const pushOutOfHearts = level.world === "w6" && level.index >= 6;
+      runs.push({
+        level,
+        seed: 1000 + i * 37,
+        helper: false,
+        maxDrops: useHint ? 75 : pushOutOfHearts ? 120 : 30,
+        useHint,
+      });
+      runs.push({ level, seed: 5000 + i * 53, helper: true, maxDrops: 30, useHint: false });
     }
-    for (let i = 0; i < 8; i++) {
-      runs.push({ level: "endless", seed: 9000 + i * 71, helper: i % 2 === 1, maxDrops: 45 });
+    for (let i = 0; i < 4; i++) {
+      runs.push({ level: "endless", seed: 9000 + i * 71, helper: i % 2 === 1, maxDrops: 45, useHint: false });
     }
 
-    for (let runIdx = 0; runIdx < runs.length; runIdx++) {
-      const run = runs[runIdx];
+    for (const run of runs) {
       let state = createReef3D(run.level, run.seed, run.helper);
       expect(validReef3DState(state), `${typeof run.level === "string" ? run.level : run.level.id} initial`).toBe(true);
 
@@ -969,10 +1078,8 @@ describe("RB1.04 tampered state rejection and seeded property test across all le
         const moves = legalReef3DMoves(state);
         expect(moves.length).toBeGreaterThan(0);
 
-        // Use hintReef3DMove on early-world rounds to exercise wins & streaks, and fast seeded
-        // legal picks (row-major greedy / random) on remaining rounds to exercise fills & tides.
         let chosen: { slot: number; row: number; col: number };
-        if (runIdx < 16 && drop % 2 === 0) {
+        if (run.useHint) {
           chosen = hintReef3DMove(state) ?? moves[0];
         } else if (drop % 3 === 0) {
           chosen = moves[0];
@@ -982,14 +1089,35 @@ describe("RB1.04 tampered state rejection and seeded property test across all le
           chosen = moves[Math.floor(roll * moves.length)];
         }
 
+        // N1: verify preview matches reducer on every single property-test drop
+        const chosenPiece = state.pieces[chosen.slot]!;
+        const preview = previewReef3DPlacement(state, chosenPiece, chosen.row, chosen.col);
+        expect(preview).not.toBeNull();
+
         const prevTides = state.tides;
         const prevLines = state.lines;
         const next = reduceReef3D(state, { type: "place", ...chosen });
         expect(validReef3DState(next), `${state.level} drop ${drop}`).toBe(true);
         expect(next.moves).toBe(state.moves + 1);
-        expect(next.lines).toBeGreaterThanOrEqual(prevLines);
-        expect(next.score).toBeGreaterThanOrEqual(state.score);
-        expect(next.score).toBeLessThanOrEqual(REEF_3D_SCORE_CAP);
+        expect(next.lines).toBe(prevLines + preview!.clear.count);
+        expect(next.rescued).toBe(state.rescued + preview!.clear.freedFish.length);
+        expect(next.score).toBe(Math.min(REEF_3D_SCORE_CAP, state.score + preview!.points));
+        expect(next.lastClear).toEqual(preview!.clear.cells);
+        expect(next.lastFishCells).toEqual(preview!.clear.freedFish);
+        expect(next.lastPoints).toBe(preview!.points);
+
+        if (next.tides === prevTides) {
+          expect(next.board).toEqual(preview!.nextBoard);
+          expect(next.appearance).toEqual(preview!.nextAppearance);
+          expect(next.fish).toEqual(preview!.nextFish);
+          expect(next.streak).toBe(preview!.nextStreak);
+          expect(next.emptyDrops).toBe(preview!.nextEmptyDrops);
+        } else {
+          expect(next.tides).toBe(prevTides + 1);
+          expect(next.hearts).toBe(state.hearts - 1);
+          expect(next.streak).toBe(0);
+          expect(next.emptyDrops).toBe(0);
+        }
 
         // Verify tray pieces stay within active pool
         const activePool = effectiveReef3DPool(next.level, next.rules, next.lines);
@@ -1009,7 +1137,10 @@ describe("RB1.04 tampered state rejection and seeded property test across all le
       }
 
       if (state.status !== "playing") {
-        if (state.status === "cleared") totalWins++;
+        if (state.status === "cleared") {
+          totalWins++;
+          worldsWon.add(state.level.split("-")[0]);
+        }
         if (state.status === "over") totalOvers++;
         const result = reef3DResult(state);
         expect(result).not.toBeNull();
@@ -1026,6 +1157,7 @@ describe("RB1.04 tampered state rejection and seeded property test across all le
     expect(totalClears).toBeGreaterThan(20);
     expect(totalTides).toBeGreaterThan(0);
     expect(totalWins).toBeGreaterThan(0);
-    expect(totalOvers).toBeGreaterThanOrEqual(0);
+    expect(worldsWon.size).toBeGreaterThanOrEqual(2);
+    expect(totalOvers).toBeGreaterThan(0);
   });
 });
