@@ -222,7 +222,11 @@ function makeRandomSettledBoard(
 
 describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
   it("keeps every Reef play/ engine file pure and unwired, and leaves REEF_3D empty", () => {
-    const playFiles = walkTsFiles(PLAY_DIR).filter((f) => path.basename(f) !== "choose.ts");
+    // `choose.ts` holds the switch and `entry.tsx` is the RB1.03 wiring that reads it (pinned as the switch's only
+    // reader by tests/reef-off-switch.test.ts); every other play/ file is a pure engine file.
+    const wiring = new Set(["choose.ts", "entry.tsx"]);
+    const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
+    expect(playFiles.map((f) => path.basename(f))).toEqual(expect.arrayContaining(["engine3d.ts", "dealer.ts"]));
     const forbidden = [
       /from\s+["'][^"']*\/engine["']/,
       /from\s+["'][^"']*\/View["']/,
@@ -260,6 +264,9 @@ describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
       const src = readFileSync(file, "utf8");
       expect(src, path.relative(ROOT, file)).not.toMatch(/reef-builder\/play\/(?:engine3d|dealer)\b/);
     }
+    // The wiring stays unwired from this engine until a later ticket connects it.
+    const entrySrc = readFileSync(path.join(PLAY_DIR, "entry.tsx"), "utf8");
+    expect(entrySrc).not.toMatch(/from\s+["'][^"']*\/(?:engine3d|dealer)["']/);
   });
 });
 
