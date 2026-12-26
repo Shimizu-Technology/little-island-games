@@ -1,7 +1,7 @@
 /**
  * The pure 3D Shell Song foundation stays pure and stays off (SS1.02): its four modules import no
  * screen, store, renderer or reading-provenance module, `levels3d.ts` takes only `songWords` from the
- * 2D game, and no app file imports any of them yet.
+ * 2D game, and no app file imports any of them yet but the difficulty table (SS1.08).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -41,9 +41,12 @@ describe('the 3D Shell Song foundation', () => {
     for (const e of edgesOf('.', file)) expect(e.to, `${file} -> ${e.spec}`).toBeDefined();
   });
 
-  it('no app file outside the unwired Shell 3D set imports it yet', () => {
+  it('no app file outside the unwired Shell 3D set imports it yet, but the difficulty table', () => {
     // Only a file that names a `song/` path can import one; the rest are read but not parsed.
     const users = appFiles('.').filter(f => !UNWIRED(f) && /song\//.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to?.startsWith(`${DIR}/`)));
-    expect(users).toEqual([]);
+    // SS1.08: the difficulty table reads a switched-on level's rows from the 3D level table and its step from the 3D clock.
+    expect(users).toEqual(['src/arcade/boundaries.ts']);
+    const reads = edgesOf('.', 'src/arcade/boundaries.ts').filter(e => e.to?.startsWith(`${DIR}/`)).map(e => [e.to, e.bindings.map(b => b.imported).sort()]);
+    expect(reads).toEqual([[`${DIR}/levels3d.ts`, ['song3DLevel', 'song3DRules']], [`${DIR}/timing.ts`, ['song3DPace']]]);
   });
 });

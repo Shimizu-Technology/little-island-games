@@ -1,4 +1,6 @@
 import type { EasingNote } from "./boundaries";
+import { SONG_3D } from "./games/shell-song/play/choose";
+import type { WorldId } from "./types";
 /**
  * Reviewed reasons for every easing in the generated boundary table (AR-00).
  * A rest beat eases one parameter while the world teaches something new. Every other
@@ -14,6 +16,9 @@ const owned = (game: EasingNote["game"], level: EasingNote["level"], metric: str
 type Boundary = "w2-1" | "w3-1" | "w4-1" | "w5-1" | "w6-1";
 /** One reason at several world entries, each with its own reviewed bound. */
 const each = (bounds: Partial<Record<Boundary, number>>, note: (level: Boundary, upTo: number) => EasingNote) => (Object.entries(bounds) as [Boundary, number][]).map(([level, upTo]) => note(level, upTo));
+
+/** Whether both sides of a Shell Song world entry play this version (`SONG_3D`). */
+const songEntry = (before: WorldId, after: WorldId, version: "2D" | "3D") => [before, after].every(w => SONG_3D.has(w) === (version === "3D"));
 
 const runTarget = "World entry target drops by 2 while speed and chunk demands rise. Target continuity is AR-08's change, re-certified with the Lagoon witnesses.";
 
@@ -33,12 +38,18 @@ export const flightWorldBeats: readonly EasingNote[] = [
 ];
 
 export const restBeats: readonly EasingNote[] = [
-  // Shell Song (AR-02): each world adds a voice or a new way to listen, so its first phrase holds fewer
-  // motif units. Phrase count and playback tempo never fall back at a world entry.
-  beat("shell-song", "w2-1", "units", 14.3, "a fourth shell", "The new voice is easier to learn on a phrase one unit shorter."),
-  beat("shell-song", "w3-1", "units", 12.5, "a fifth shell", "The new voice is easier to learn on a phrase one unit shorter."),
-  beat("shell-song", "w4-1", "units", 22.3, "new phrases", "Each round is a new phrase instead of a growing song, so the longest starts two units shorter."),
-  beat("shell-song", "w5-1", "units", 11.2, "paired echoes", "Each unit is now a pair of taps, so the longest phrase starts one unit shorter."),
+  // Shell Song (AR-02): each world adds a shell or a new kind of song, so its first song is shorter. Song counts and
+  // pace never fall at a world entry, except at W5-1 in the 3D game, where songs become a tune played twice and the
+  // first levels have three songs, not four. Each world entry keeps the notes of the version both its sides play
+  // (`SONG_3D`, shell-song/play/choose.ts): today's 2D notes where both play 2D, the 3D notes where both play 3D.
+  ...(songEntry("w1", "w2", "2D") ? [beat("shell-song", "w2-1", "units", 14.3, "a fourth shell", "The new voice is easier to learn on a phrase one unit shorter.")] : []),
+  ...(songEntry("w2", "w3", "2D") ? [beat("shell-song", "w3-1", "units", 12.5, "a fifth shell", "The new voice is easier to learn on a phrase one unit shorter.")] : []),
+  ...(songEntry("w3", "w4", "2D") ? [beat("shell-song", "w4-1", "units", 22.3, "new phrases", "Each round is a new phrase instead of a growing song, so the longest starts two units shorter.")] : []),
+  ...(songEntry("w4", "w5", "2D") ? [beat("shell-song", "w5-1", "units", 11.2, "paired echoes", "Each unit is now a pair of taps, so the longest phrase starts one unit shorter.")] : []),
+  ...(songEntry("w4", "w5", "3D") ? [
+    beat("shell-song", "w5-1", "units", 20.0, "songs that repeat", "Each song is a tune played twice, so the tune starts shorter: 4 units after World 4's 5."),
+    beat("shell-song", "w5-1", "phrases", 25.0, "songs that repeat", "Three songs while the repeat is new.", "units"),
+  ] : []),
   // Rail Parade (p1.04, p1.12): the parade's step time never slows at a world entry. Clever Chicks counts
   // five numbers at level 4 and spells three letters from level 5, so its rest beat stays.
   beat("rail-parade", "learn-5", "food", 40, "spelling words", "Learn levels 5–8 switch from counting to spelling three-sound words, so there are three stops instead of five."),
