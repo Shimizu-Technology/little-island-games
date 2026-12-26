@@ -25,8 +25,16 @@ import { nextRandom } from "../../../types";
 import { clearReefLines } from "./clear";
 import { BOARD_CELLS, BOARD_SIZE, CORALS, POLYP_INDEX, TRAY_SIZE } from "./corals";
 import { MAKE_TEN_SUM } from "./levels3d";
-import { coralFitsWorldBoard, makeTenLineSumsFromBoard, makeTenSpotStatus } from "./rulesFast";
-import { canPlaceCoralAt, type Reef3DTrayPiece } from "./state";
+import {
+  boardOccupancyBits,
+  canPlaceReef3DCoralAt,
+  CORAL_BIT_PLACEMENTS,
+  coralFitsOccupancyBits,
+  isMakeTenSpaceOpen,
+  makeTenLineSumsFromBoard,
+  makeTenSpotStatus,
+} from "./rulesFast";
+import { type Reef3DTrayPiece } from "./state";
 
 /** Maximum number of seeded 3-coral draws attempted before falling back. */
 export const KIND_DEALER_MAX_DRAWS = 12 as const;
@@ -147,6 +155,8 @@ export function proveReef3DTray(
   function search(currentBoard: readonly number[], remainingMask: number, remainingCount: number): boolean {
     // Deduplicate identical (shape, value) pieces at the same DFS level: trying either first is equivalent.
     const seenKeys = new Set<number>();
+    const occ = targetSum === undefined ? boardOccupancyBits(currentBoard, rocks) : null;
+    const sums = targetSum !== undefined ? makeTenLineSumsFromBoard(currentBoard, rocks) : null;
 
     for (let i = 0; i < activePieces.length; i++) {
       const bit = 1 << i;
@@ -154,52 +164,53 @@ export function proveReef3DTray(
 
       const piece = activePieces[i];
       const coral = CORALS[piece.shape];
-      if (!coral) return false;
+      const pl = CORAL_BIT_PLACEMENTS[piece.shape];
+      if (!coral || !pl) return false;
 
       const dedupeKey = piece.shape * 16 + piece.value;
       if (seenKeys.has(dedupeKey)) continue;
       seenKeys.add(dedupeKey);
 
-      const maxRow = BOARD_SIZE - coral.rows;
-      const maxCol = BOARD_SIZE - coral.cols;
+      for (let k = 0; k < pl.count; k++) {
+        const row = pl.row[k];
+        const col = pl.col[k];
+        const fits =
+          occ !== null
+            ? coralFitsOccupancyBits(occ.lo, occ.hi, pl.lo[k], pl.hi[k])
+            : piece.shape === POLYP_INDEX
+              ? isMakeTenSpaceOpen(currentBoard, rocks, pl.space[k]) &&
+                makeTenSpotStatus(sums!, row, col, piece.value, targetSum!) !== "past-ten"
+              : canPlaceReef3DCoralAt(currentBoard, piece, row, col, rocks, targetSum);
 
-      for (let row = 0; row <= maxRow; row++) {
-        for (let col = 0; col <= maxCol; col++) {
-          const fits =
-            targetSum === undefined
-              ? coralFitsWorldBoard(currentBoard, piece.shape, row, col)
-              : canPlaceCoralAt(currentBoard, piece, row, col, rocks, targetSum);
+        if (!fits) continue;
 
-          if (!fits) continue;
-
-          if (triedPlacements >= maxPlacements) {
-            capped = true;
-            return false;
-          }
-          triedPlacements++;
-
-          if (remainingCount === 1) {
-            return true;
-          }
-
-          const nextBoard = currentBoard.slice();
-          for (let k = 0; k < coral.cells.length; k++) {
-            const [dr, dc] = coral.cells[k];
-            nextBoard[(row + dr) * BOARD_SIZE + (col + dc)] = piece.value;
-          }
-
-          const cleared = clearReefLines(nextBoard, { rocks, targetSum });
-          if (cleared.cells.length > 0) {
-            for (let k = 0; k < cleared.cells.length; k++) {
-              nextBoard[cleared.cells[k]] = 0;
-            }
-          }
-
-          if (search(nextBoard, remainingMask ^ bit, remainingCount - 1)) {
-            return true;
-          }
-          if (capped) return false;
+        if (triedPlacements >= maxPlacements) {
+          capped = true;
+          return false;
         }
+        triedPlacements++;
+
+        if (remainingCount === 1) {
+          return true;
+        }
+
+        const nextBoard = currentBoard.slice();
+        for (let ci = 0; ci < coral.cells.length; ci++) {
+          const [dr, dc] = coral.cells[ci];
+          nextBoard[(row + dr) * BOARD_SIZE + (col + dc)] = piece.value;
+        }
+
+        const cleared = clearReefLines(nextBoard, { rocks, targetSum });
+        if (cleared.cells.length > 0) {
+          for (let ci = 0; ci < cleared.cells.length; ci++) {
+            nextBoard[cleared.cells[ci]] = 0;
+          }
+        }
+
+        if (search(nextBoard, remainingMask ^ bit, remainingCount - 1)) {
+          return true;
+        }
+        if (capped) return false;
       }
     }
 
@@ -288,31 +299,38 @@ export function makeTenFinishingValues(
   targetSum: number = MAKE_TEN_SUM,
 ): number[] {
   if (board.length !== BOARD_CELLS) return [];
-  const rockSet = rocks.length > 0 ? new Set<number>(rocks) : null;
   const sums = makeTenLineSumsFromBoard(board, rocks);
 
+  // For standard Make Ten, MAKE_TEN_MAX_VALUE (9) < targetSum (10), so an empty line cannot be
+  // completed by one number. The explicit `rowCnt >= 1` / `colCnt >= 1` guards and canonical
+  // `makeTenSpotStatus(...) === "clears"` (which requires >= 2 numbers) preserve that contract
+  // even if a caller passes a smaller `targetSum`.
   const found = new Set<number>();
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       const idx = r * BOARD_SIZE + c;
-      if (board[idx] !== 0 || rockSet?.has(idx)) continue;
+      if (!isMakeTenSpaceOpen(board, rocks, idx)) continue;
 
-      const vRow = targetSum - sums.rowSum[r];
-      if (
-        vRow >= MAKE_TEN_MIN_VALUE &&
-        vRow <= MAKE_TEN_MAX_VALUE &&
-        makeTenSpotStatus(sums, r, c, vRow, targetSum) === "clears"
-      ) {
-        found.add(vRow);
+      if (sums.rowCnt[r] >= 1) {
+        const vRow = targetSum - sums.rowSum[r];
+        if (
+          vRow >= MAKE_TEN_MIN_VALUE &&
+          vRow <= MAKE_TEN_MAX_VALUE &&
+          makeTenSpotStatus(sums, r, c, vRow, targetSum) === "clears"
+        ) {
+          found.add(vRow);
+        }
       }
 
-      const vCol = targetSum - sums.colSum[c];
-      if (
-        vCol >= MAKE_TEN_MIN_VALUE &&
-        vCol <= MAKE_TEN_MAX_VALUE &&
-        makeTenSpotStatus(sums, r, c, vCol, targetSum) === "clears"
-      ) {
-        found.add(vCol);
+      if (sums.colCnt[c] >= 1) {
+        const vCol = targetSum - sums.colSum[c];
+        if (
+          vCol >= MAKE_TEN_MIN_VALUE &&
+          vCol <= MAKE_TEN_MAX_VALUE &&
+          makeTenSpotStatus(sums, r, c, vCol, targetSum) === "clears"
+        ) {
+          found.add(vCol);
+        }
       }
     }
   }

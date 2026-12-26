@@ -64,15 +64,18 @@ import {
 import { reef3DLevel, type Reef3DLevel } from "./levels3d";
 import {
   boardOccupancyBits,
+  canPlaceReef3DCoralAt,
   CORAL_BIT_PLACEMENTS,
   coralFitsOccupancyBits,
+  hasLegalReef3DPlacement,
+  isMakeTenLineComplete,
+  isMakeTenSpaceOpen,
+  isMakeTenSumPastTarget,
   makeTenLineSumsFromBoard,
   makeTenSpotStatus,
 } from "./rulesFast";
 import {
-  canPlaceCoralAt,
   effectiveReef3DPool,
-  hasLegalReef3DMove,
   REEF_3D_MAX_STREAK,
   REEF_3D_SCORE_CAP,
   REEF_3D_STATE_VERSION,
@@ -565,7 +568,7 @@ export function resolveDropSpot(
     return null;
   }
 
-  if (canPlaceCoralAt(state.board, piece, snapped.row, snapped.col, state.rules.rocks, state.rules.targetSum)) {
+  if (canPlaceReef3DCoralAt(state.board, piece, snapped.row, snapped.col, state.rules.rocks, state.rules.targetSum)) {
     return { row: snapped.row, col: snapped.col, forgiven: false };
   }
 
@@ -576,7 +579,13 @@ export function resolveDropSpot(
   if (state.rules.targetSum !== undefined) {
     let blockedByOccupancy = false;
     for (const [dr, dc] of coral.cells) {
-      if (state.board[(snapped.row + dr) * BOARD_SIZE + (snapped.col + dc)] !== 0) {
+      if (
+        !isMakeTenSpaceOpen(
+          state.board,
+          state.rules.rocks,
+          (snapped.row + dr) * BOARD_SIZE + (snapped.col + dc),
+        )
+      ) {
         blockedByOccupancy = true;
         break;
       }
@@ -594,7 +603,7 @@ export function resolveDropSpot(
       const nr = snapped.row + dr;
       const nc = snapped.col + dc;
       if (nr < 0 || nr > maxRow || nc < 0 || nc > maxCol) continue;
-      if (!canPlaceCoralAt(state.board, piece, nr, nc, state.rules.rocks, state.rules.targetSum)) continue;
+      if (!canPlaceReef3DCoralAt(state.board, piece, nr, nc, state.rules.rocks, state.rules.targetSum)) continue;
 
       const dRow = nr - row;
       const dCol = nc - col;
@@ -627,7 +636,7 @@ export function dimmedTraySlots(
   for (let i = 0; i < TRAY_SIZE; i++) {
     const piece = state.pieces[i];
     if (!piece) continue;
-    dimmed[i] = !hasLegalReef3DMove(state.board, [piece], state.rules.rocks, state.rules.targetSum);
+    dimmed[i] = !hasLegalReef3DPlacement(state.board, [piece], state.rules.rocks, state.rules.targetSum);
   }
   return dimmed;
 }
@@ -959,8 +968,8 @@ function computeMakeTenLineSum(
     index,
     values,
     sum,
-    clears: values.length >= 2 && sum === targetSum,
-    exceeds: sum > targetSum,
+    clears: isMakeTenLineComplete(values.length, sum, targetSum),
+    exceeds: isMakeTenSumPastTarget(sum, targetSum),
     bubble: `${values.join(" + ")} = ${sum}`,
   };
 }
@@ -1035,7 +1044,7 @@ export function previewMakeTenHover(
   }
 
   const space = snapped.row * BOARD_SIZE + snapped.col;
-  if (state.board[space] !== 0) {
+  if (!isMakeTenSpaceOpen(state.board, state.rules.rocks, space)) {
     return { kind: "blocked", row: snapped.row, col: snapped.col, space };
   }
 
@@ -1095,7 +1104,6 @@ export function legalReef3DMoves(state: Reef3DState, slot?: number): Reef3DMove[
   }
 
   const sums = makeTenLineSumsFromBoard(state.board, state.rules.rocks);
-  const rockSet = state.rules.rocks.length > 0 ? new Set<number>(state.rules.rocks) : null;
   for (let i = 0; i < state.pieces.length; i++) {
     const piece = state.pieces[i];
     if (!piece || (slot !== undefined && slot !== i)) continue;
@@ -1104,7 +1112,7 @@ export function legalReef3DMoves(state: Reef3DState, slot?: number): Reef3DMove[
         const rowOff = row * BOARD_SIZE;
         for (let col = 0; col < BOARD_SIZE; col++) {
           const idx = rowOff + col;
-          if (state.board[idx] !== 0 || rockSet?.has(idx)) continue;
+          if (!isMakeTenSpaceOpen(state.board, state.rules.rocks, idx)) continue;
           if (makeTenSpotStatus(sums, row, col, piece.value, targetSum) !== "past-ten") {
             moves.push({ slot: i, row, col });
           }
@@ -1113,7 +1121,7 @@ export function legalReef3DMoves(state: Reef3DState, slot?: number): Reef3DMove[
     } else {
       for (let row = 0; row < BOARD_SIZE; row++) {
         for (let col = 0; col < BOARD_SIZE; col++) {
-          if (canPlaceCoralAt(state.board, piece, row, col, state.rules.rocks, targetSum)) {
+          if (canPlaceReef3DCoralAt(state.board, piece, row, col, state.rules.rocks, targetSum)) {
             moves.push({ slot: i, row, col });
           }
         }
@@ -1125,8 +1133,9 @@ export function legalReef3DMoves(state: Reef3DState, slot?: number): Reef3DMove[
 
 /**
  * Interim one-step hint helper, built directly on `legalReef3DMoves` and `previewReef3DPlacement`
- * so hints and rules share the exact same placement, clear and scoring engine. "Show a fit" uses
- * the planning bot (RB1.08), which replaces this interim ranking.
+ * so hints and rules share the exact same placement, clear and scoring engine.
+ *
+ * @deprecated Use `showReef3DFit` in `./hint` (planning bot, RB1.08) for Helper's "Show a fit" hint.
  */
 export function hintReef3DMove(
   state: Reef3DState,
@@ -1328,7 +1337,7 @@ function settleReef3DDrop(
       };
     }
 
-    if (!hasLegalReef3DMove(next.board, next.pieces, next.rules.rocks, next.rules.targetSum)) {
+    if (!hasLegalReef3DPlacement(next.board, next.pieces, next.rules.rocks, next.rules.targetSum)) {
       const dealt = dealMakeTenReef3DTray(next.board, next.seed, next.rules.rocks, {
         targetSum: next.rules.targetSum,
       });
@@ -1371,7 +1380,7 @@ function settleReef3DDrop(
   }
 
   // Full reef check: either the kind dealer could not fit even 3 Polyps, or no remaining piece fits.
-  if (dealerFull || !hasLegalReef3DMove(next.board, next.pieces, next.rules.rocks, next.rules.targetSum)) {
+  if (dealerFull || !hasLegalReef3DPlacement(next.board, next.pieces, next.rules.rocks, next.rules.targetSum)) {
     if (next.hearts <= 1) {
       const overSnapshot: Reef3DOverSnapshot = {
         board: next.board,

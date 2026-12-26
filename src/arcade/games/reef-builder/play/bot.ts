@@ -62,12 +62,16 @@ import {
 import { MAKE_TEN_SUM, type Reef3DLevel } from "./levels3d";
 import {
   boardOccupancyBits,
-  canMakeTenPairClear,
-  canMakeTenValueClear,
+  canPlaceReef3DCoralAt,
   CORAL_BIT_PLACEMENTS,
   coralFitsOccupancyBits,
   hasFullWorldLineBits,
+  isMakeTenLineComplete,
+  isMakeTenSpaceOpen,
+  isMakeTenSumPastTarget,
+  makeTenClearableLinesForValue,
   makeTenLineSumsFromBoard,
+  makeTenPairClearInfo,
   makeTenSpotStatus,
   popcount32,
   worldClearableLineMask,
@@ -75,7 +79,6 @@ import {
   type MakeTenLineSums,
 } from "./rulesFast";
 import {
-  canPlaceCoralAt,
   validReef3DState,
   type Reef3DLevelId,
   type Reef3DState,
@@ -144,16 +147,16 @@ const MAX_EMPTY_BIG_CORAL_ROOM =
   48 * BOT_BIG_ROOM_TALL_WEIGHT +
   42 * BOT_BIG_ROOM_BRAIN_WEIGHT;
 
+/** Weight-derived maximum Make Ten line-setup bonus for a single non-empty row or column. */
+const MAX_MAKE_TEN_LINE_WEIGHT = Math.max(
+  0,
+  BOT_WEIGHT_MAKE_TEN_LINE_MODERATE,
+  BOT_WEIGHT_MAKE_TEN_LINE_EIGHT,
+  BOT_WEIGHT_MAKE_TEN_LINE_NINE,
+);
+
 /** Weight-derived maximum Make Ten line-setup bonus across all 16 lines. */
-const MAX_MAKE_TEN_SETUP =
-  2 *
-  BOARD_SIZE *
-  Math.max(
-    0,
-    BOT_WEIGHT_MAKE_TEN_LINE_MODERATE,
-    BOT_WEIGHT_MAKE_TEN_LINE_EIGHT,
-    BOT_WEIGHT_MAKE_TEN_LINE_NINE,
-  );
+const MAX_MAKE_TEN_SETUP = 2 * BOARD_SIZE * MAX_MAKE_TEN_LINE_WEIGHT;
 
 /** Weight-derived maximum board-feature score (open spaces + 0 holes + max big-coral room). */
 const MAX_BOARD_FEATURE_SCORE =
@@ -1092,6 +1095,9 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
   const initOcc = boardOccupancyBits(state.board, rocks);
   const initLo = initOcc.lo;
   const initHi = initOcc.hi;
+  const rockOcc = rocks.length > 0 ? boardOccupancyBits([], rocks) : { lo: 0, hi: 0 };
+  const rockLo = rockOcc.lo;
+  const rockHi = rockOcc.hi;
 
   let initFishLo = 0;
   let initFishHi = 0;
@@ -1101,6 +1107,21 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
   }
   initFishLo >>>= 0;
   initFishHi >>>= 0;
+
+  // Single-row / single-col clear dominance and fast post-clear upper bounds assume no
+  // pre-existing complete 10-line (true on every settled valid state) and no fish on empty cells.
+  let hasPreExistingTen = false;
+  for (let i = 0; i < BOARD_SIZE; i++) {
+    if (
+      isMakeTenLineComplete(sums.rowCnt[i], sums.rowSum[i], targetSum) ||
+      isMakeTenLineComplete(sums.colCnt[i], sums.colSum[i], targetSum)
+    ) {
+      hasPreExistingTen = true;
+      break;
+    }
+  }
+  const fishOnEmpty = (initFishLo & ~initLo) !== 0 || (initFishHi & ~initHi) !== 0;
+  const exactSingleLineSafe = !hasPreExistingTen && !fishOnEmpty;
 
   // Function-scoped scratch buffers (N2).
   const metricBuf = new Float64Array(3);
@@ -1222,7 +1243,7 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
         for (let r = 0; r < BOARD_SIZE; r++) {
           for (let c = 0; c < BOARD_SIZE; c++) {
             const sp = (r << 3) + c;
-            if (wb[sp] !== 0) continue;
+            if (!isMakeTenSpaceOpen(wb, rocks, sp)) continue;
             const status = makeTenSpotStatus(wSums, r, c, val, targetSum);
             if (status === "past-ten") continue;
             wb[sp] = val;
@@ -1347,7 +1368,7 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
     for (let r = 0; r < BOARD_SIZE && !hasImmediateTen; r++) {
       const rowOff = r << 3;
       for (let c = 0; c < BOARD_SIZE; c++) {
-        if (board[rowOff + c] !== 0) continue;
+        if (!isMakeTenSpaceOpen(board, rocks, rowOff + c)) continue;
         if (makeTenSpotStatus(sums, r, c, val, targetSum) === "clears") {
           hasImmediateTen = true;
           break;
@@ -1358,6 +1379,294 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
 
   const seenDepth1Clear = [new Set<string>(), new Set<string>(), new Set<string>()];
   const seenDepth2Clear = [new Set<string>(), new Set<string>(), new Set<string>()];
+
+  /**
+   * Returns true iff `cur[0..prefixLen-1]` is strictly worse lexicographically than
+   * `best[0..bestLen-1]` (or extends `best` beyond `bestLen`), so no completion of this
+   * prefix can win a score tie against `best`.
+   */
+  function isPrefixStrictlyWorse(prefixLen: number): boolean {
+    if (bestLen === 0) return false;
+    const n = prefixLen < bestLen ? prefixLen : bestLen;
+    for (let i = 0; i < n; i++) {
+      if (curSlot[i] !== bestSlot[i]) return curSlot[i] > bestSlot[i];
+      if (curSpace[i] !== bestSpace[i]) return curSpace[i] > bestSpace[i];
+    }
+    return prefixLen >= bestLen;
+  }
+
+  function evalLastMakeTen(
+    lo: number,
+    hi: number,
+    fishLo: number,
+    fishHi: number,
+    entry: { readonly slot: number; readonly value: number },
+    depth: number,
+    linesCleared: number,
+    fishFreed: number,
+    movesSoFar: number,
+    prevSlot: number,
+    prevCleared: boolean,
+    firstMoveCleared: boolean,
+    hasCompleteBest: boolean,
+  ): void {
+    const val = entry.value;
+    const slot = entry.slot;
+    const firstBonus = firstMoveCleared ? BOT_WEIGHT_MAKE_TEN_FIRST_CLEAR : 0;
+    const fishArrivesNow = doesFishArriveOnDrop(fishLo !== 0 || fishHi !== 0, movesSoFar);
+    const clearLines = makeTenClearableLinesForValue(sums, val, targetSum);
+    const mayClear = clearLines.rowCount > 0 || clearLines.colCount > 0;
+    const onlyImmediateTens = depth === 0 && hasImmediateTen;
+    const canSkipNonClear = !prevCleared && prevSlot > slot;
+    const prefixWorse = isPrefixStrictlyWorse(depth);
+
+    let canNonClearBeat = true;
+    if (hasCompleteBest) {
+      if (onlyImmediateTens || canSkipNonClear || bestScore >= firstBonus + BOT_WEIGHT_WIN) {
+        canNonClearBeat = false;
+      } else {
+        writeBoardMetrics(lo, hi, metricBuf);
+        const nonClearOcc = BOARD_CELLS - (metricBuf[0] - 1);
+        const nonClearUpper =
+          firstBonus +
+          linesCleared * BOT_WEIGHT_MAKE_TEN_LINES_CLEARED +
+          fishFreed * BOT_WEIGHT_FISH_FREED +
+          (metricBuf[0] - 1) * BOT_WEIGHT_OPEN_SPACES +
+          Math.max(0, metricBuf[1] - 1) * BOT_WEIGHT_HOLES +
+          metricBuf[2] * BOT_WEIGHT_BIG_CORAL_ROOM +
+          2 * Math.min(BOARD_SIZE, nonClearOcc) * MAX_MAKE_TEN_LINE_WEIGHT;
+        if (prefixWorse ? nonClearUpper <= bestScore : nonClearUpper < bestScore) {
+          canNonClearBeat = false;
+        }
+      }
+    }
+
+    if (!canNonClearBeat && !mayClear) return;
+
+    curSlot[depth] = slot;
+
+    function evalClearAt(r: number, c: number, rowClears: boolean, colClears: boolean): void {
+      const sp = (r << 3) + c;
+      curSpace[depth] = sp;
+      const nFishLo = fishArrivesNow && sp < 32 ? (fishLo | (1 << sp)) >>> 0 : fishLo;
+      const nFishHi = fishArrivesNow && sp >= 32 ? (fishHi | (1 << (sp - 32))) >>> 0 : fishHi;
+
+      if (exactSingleLineSafe && hasCompleteBest && rowClears !== colClears) {
+        const seqWorse = isPrefixStrictlyWorse(depth + 1);
+        let cLo: number;
+        let cHi: number;
+        let freedNow: number;
+        if (rowClears) {
+          const rMask = (0xff << ((r & 3) << 3)) >>> 0;
+          cLo = r < 4 ? ((lo & ~rMask) | (rockLo & rMask)) >>> 0 : lo;
+          cHi = r >= 4 ? ((hi & ~rMask) | (rockHi & rMask)) >>> 0 : hi;
+          freedNow = popcount32((r < 4 ? nFishLo : nFishHi) & rMask);
+        } else {
+          const cMask = (0x01010101 << c) >>> 0;
+          cLo = ((lo & ~cMask) | (rockLo & cMask)) >>> 0;
+          cHi = ((hi & ~cMask) | (rockHi & cMask)) >>> 0;
+          freedNow = popcount32(nFishLo & cMask) + popcount32(nFishHi & cMask);
+        }
+        const nLines = linesCleared + 1;
+        const nFreed = fishFreed + freedNow;
+        const won = isReef3DTargetReached(startLines + nLines, target);
+        const nFirstClear = depth === 0 ? true : firstMoveCleared;
+        const fb = nFirstClear ? BOT_WEIGHT_MAKE_TEN_FIRST_CLEAR : 0;
+        if (won) {
+          const winScore =
+            fb +
+            BOT_WEIGHT_WIN +
+            nLines * BOT_WEIGHT_MAKE_TEN_LINES_CLEARED +
+            nFreed * BOT_WEIGHT_FISH_FREED;
+          if (seqWorse ? winScore <= bestScore : winScore < bestScore) return;
+        } else {
+          writeBoardMetrics(cLo, cHi, metricBuf);
+          const upper =
+            fb +
+            nLines * BOT_WEIGHT_MAKE_TEN_LINES_CLEARED +
+            nFreed * BOT_WEIGHT_FISH_FREED +
+            metricBuf[0] * BOT_WEIGHT_OPEN_SPACES +
+            metricBuf[1] * BOT_WEIGHT_HOLES +
+            metricBuf[2] * BOT_WEIGHT_BIG_CORAL_ROOM +
+            2 * Math.min(BOARD_SIZE, BOARD_CELLS - metricBuf[0]) * MAX_MAKE_TEN_LINE_WEIGHT;
+          if (seqWorse ? upper <= bestScore : upper < bestScore) return;
+        }
+      }
+
+      const rs = sums.rowSum[r];
+      const cs = sums.colSum[c];
+      board[sp] = val;
+      sums.rowSum[r] = rs + val;
+      sums.colSum[c] = cs + val;
+      sums.rowCnt[r]++;
+      sums.colCnt[c]++;
+      curSpace[depth] = sp;
+
+      let nLo = sp < 32 ? (lo | (1 << sp)) >>> 0 : lo;
+      let nHi = sp >= 32 ? (hi | (1 << (sp - 32))) >>> 0 : hi;
+      const res = applyClearEngine(board, nFishLo, nFishHi);
+      const savedCells: number[] = [];
+      const savedVals: number[] = [];
+      for (let i = 0; i < res.cells.length; i++) {
+        const ci = res.cells[i];
+        const cv = board[ci];
+        savedCells.push(ci);
+        savedVals.push(cv);
+        board[ci] = 0;
+        if (ci < 32) nLo = (nLo & ~(1 << ci)) >>> 0;
+        else nHi = (nHi & ~(1 << (ci - 32))) >>> 0;
+        const cr = ci >>> 3;
+        const cc = ci & 7;
+        sums.rowSum[cr] -= cv;
+        sums.colSum[cc] -= cv;
+        sums.rowCnt[cr]--;
+        sums.colCnt[cc]--;
+      }
+      const nLines = linesCleared + res.count;
+      const nFreed = fishFreed + res.freedFish.length;
+      const nFirstClear = depth === 0 ? res.count > 0 : firstMoveCleared;
+      const won = isReef3DTargetReached(startLines + nLines, target);
+      consider(
+        depth + 1,
+        scoreMakeTenBits(nLo, nHi, sums, nLines, nFreed, nFirstClear, won, 0, metricBuf),
+      );
+
+      for (let i = 0; i < savedCells.length; i++) {
+        const ci = savedCells[i];
+        const cv = savedVals[i];
+        board[ci] = cv;
+        const cr = ci >>> 3;
+        const cc = ci & 7;
+        sums.rowSum[cr] += cv;
+        sums.colSum[cc] += cv;
+        sums.rowCnt[cr]++;
+        sums.colCnt[cc]++;
+      }
+      board[sp] = 0;
+      sums.rowSum[r] = rs;
+      sums.colSum[c] = cs;
+      sums.rowCnt[r]--;
+      sums.colCnt[c]--;
+    }
+
+    // Fast path: when only clearing moves can beat `bestScore`, scan only clearable rows/cols
+    // with exact single-row / single-col clear dominance (smallest space strictly wins tie-break).
+    if (!canNonClearBeat) {
+      if (clearLines.rowMask !== 0) {
+        for (let r = 0; r < BOARD_SIZE; r++) {
+          if ((clearLines.rowMask & (1 << r)) === 0) continue;
+          let doneSingleRow = false;
+          const rowOff = r << 3;
+          for (let c = 0; c < BOARD_SIZE; c++) {
+            const sp = rowOff + c;
+            if (!isMakeTenSpaceOpen(board, rocks, sp)) continue;
+            const colClears = (clearLines.colMask & (1 << c)) !== 0;
+            if (!colClears) {
+              if (doneSingleRow && exactSingleLineSafe) continue;
+              if (makeTenSpotStatus(sums, r, c, val, targetSum) === "past-ten") continue;
+              doneSingleRow = true;
+              evalClearAt(r, c, true, false);
+            } else {
+              evalClearAt(r, c, true, true);
+            }
+          }
+        }
+      }
+      if (clearLines.colMask !== 0) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          if ((clearLines.colMask & (1 << c)) === 0) continue;
+          for (let r = 0; r < BOARD_SIZE; r++) {
+            if ((clearLines.rowMask & (1 << r)) !== 0) continue;
+            const sp = (r << 3) + c;
+            if (!isMakeTenSpaceOpen(board, rocks, sp)) continue;
+            if (makeTenSpotStatus(sums, r, c, val, targetSum) === "past-ten") continue;
+            evalClearAt(r, c, false, true);
+            if (exactSingleLineSafe) break;
+          }
+        }
+      }
+      return;
+    }
+
+    // General path: evaluate both clears (with single-line dominance) and non-clears,
+    // and record stuck-by-1 end states when no legal move exists (`!anyMove`).
+    let anyMove = false;
+    let doneSingleRowMask = 0;
+    let doneSingleColMask = 0;
+
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      const rs = sums.rowSum[r];
+      if (isMakeTenSumPastTarget(rs + val, targetSum)) continue;
+      const rowClears = (clearLines.rowMask & (1 << r)) !== 0;
+      const rowOff = r << 3;
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        const sp = rowOff + c;
+        if (!isMakeTenSpaceOpen(board, rocks, sp)) continue;
+        const status = makeTenSpotStatus(sums, r, c, val, targetSum);
+        if (status === "past-ten") continue;
+        anyMove = true;
+
+        if (status === "clears") {
+          const colClears = (clearLines.colMask & (1 << c)) !== 0;
+          if (exactSingleLineSafe) {
+            if (rowClears && !colClears) {
+              if ((doneSingleRowMask & (1 << r)) !== 0) continue;
+              doneSingleRowMask |= 1 << r;
+            } else if (!rowClears && colClears) {
+              if ((doneSingleColMask & (1 << c)) !== 0) continue;
+              doneSingleColMask |= 1 << c;
+            }
+          }
+          evalClearAt(r, c, rowClears, colClears);
+        } else {
+          if (onlyImmediateTens || canSkipNonClear) continue;
+          const cs = sums.colSum[c];
+          sums.rowSum[r] = rs + val;
+          sums.colSum[c] = cs + val;
+          sums.rowCnt[r]++;
+          sums.colCnt[c]++;
+          curSpace[depth] = sp;
+          const pLo = sp < 32 ? (lo | (1 << sp)) >>> 0 : lo;
+          const pHi = sp >= 32 ? (hi | (1 << (sp - 32))) >>> 0 : hi;
+          consider(
+            depth + 1,
+            scoreMakeTenBits(
+              pLo,
+              pHi,
+              sums,
+              linesCleared,
+              fishFreed,
+              firstMoveCleared,
+              false,
+              0,
+              metricBuf,
+            ),
+          );
+          sums.rowSum[r] = rs;
+          sums.colSum[c] = cs;
+          sums.rowCnt[r]--;
+          sums.colCnt[c]--;
+        }
+      }
+    }
+
+    if (!anyMove && depth > 0) {
+      consider(
+        depth,
+        scoreMakeTenBits(
+          lo,
+          hi,
+          sums,
+          linesCleared,
+          fishFreed,
+          firstMoveCleared,
+          false,
+          1,
+          metricBuf,
+        ),
+      );
+    }
+  }
 
   function dfs(
     lo: number,
@@ -1372,7 +1681,7 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
     movesSoFar: number,
     prevSlot: number,
     prevCleared: boolean,
-    prevFishArrived: boolean,
+    prevFishCell: number,
     firstMoveCleared: boolean,
     anyClearSoFar: boolean,
   ): void {
@@ -1380,27 +1689,26 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
     const stuckThreshold = firstMoveCleared ? MAX_STUCK_BY_ONE_MAKE_TEN_SCORE : MAX_STUCK_BY_ONE_WORLD_SCORE;
     const hasCompleteBest = bestScore > stuckThreshold;
 
-    // B1: never return early on `skipNonClear && !mayClear` — stuck-by-1 end states must still be reached!
-    if (remainingCount === 1 && hasCompleteBest) {
+    if (remainingCount === 1) {
       const lastIdx = remainingMask === 1 ? 0 : remainingMask === 2 ? 1 : 2;
-      const entry = activeSlots[lastIdx];
-      const mayClear = canMakeTenValueClear(sums, entry.value, targetSum);
-      if (!mayClear) {
-        if (bestScore >= firstBonus + BOT_WEIGHT_WIN) return;
-        writeBoardMetrics(lo, hi, metricBuf);
-        const upper =
-          firstBonus +
-          linesCleared * BOT_WEIGHT_MAKE_TEN_LINES_CLEARED +
-          fishFreed * BOT_WEIGHT_FISH_FREED +
-          (metricBuf[0] - 1) * BOT_WEIGHT_OPEN_SPACES +
-          Math.max(0, metricBuf[1] - 1) * BOT_WEIGHT_HOLES +
-          metricBuf[2] * BOT_WEIGHT_BIG_CORAL_ROOM +
-          MAX_MAKE_TEN_SETUP;
-        if (upper < bestScore) return;
-      }
+      evalLastMakeTen(
+        lo,
+        hi,
+        fishLo,
+        fishHi,
+        activeSlots[lastIdx],
+        depth,
+        linesCleared,
+        fishFreed,
+        movesSoFar,
+        prevSlot,
+        prevCleared,
+        firstMoveCleared,
+        hasCompleteBest,
+      );
+      return;
     }
 
-    let canPairClear = true;
     if (remainingCount === 2 && hasCompleteBest) {
       let v1 = -1;
       let v2 = -1;
@@ -1410,10 +1718,12 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
           else v2 = activeSlots[i].value;
         }
       }
-      canPairClear = canMakeTenPairClear(sums, v1, v2, targetSum);
-      if (!canPairClear) {
+      const prefixWorse = isPrefixStrictlyWorse(depth);
+      const { existingClearable, pairCompletesEmpty } = makeTenPairClearInfo(sums, v1, v2, targetSum);
+      if (!existingClearable && !pairCompletesEmpty) {
         if (bestScore >= firstBonus + BOT_WEIGHT_WIN) return;
         writeBoardMetrics(lo, hi, metricBuf);
+        const nonClearOcc = BOARD_CELLS - (metricBuf[0] - 2);
         const upper =
           firstBonus +
           linesCleared * BOT_WEIGHT_MAKE_TEN_LINES_CLEARED +
@@ -1421,8 +1731,42 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
           (metricBuf[0] - 2) * BOT_WEIGHT_OPEN_SPACES +
           Math.max(0, metricBuf[1] - 2) * BOT_WEIGHT_HOLES +
           metricBuf[2] * BOT_WEIGHT_BIG_CORAL_ROOM +
-          MAX_MAKE_TEN_SETUP;
-        if (upper < bestScore) return;
+          2 * Math.min(BOARD_SIZE, nonClearOcc) * MAX_MAKE_TEN_LINE_WEIGHT;
+        if (prefixWorse ? upper <= bestScore : upper < bestScore) return;
+      } else if (!existingClearable && pairCompletesEmpty && exactSingleLineSafe) {
+        // Exact bound: no existing non-empty line can clear, so the only possible clear places
+        // both v1 and v2 on one empty line, clearing 1 line and returning to `(lo, hi, sums)`.
+        const arr1 = doesFishArriveOnDrop(fishLo !== 0 || fishHi !== 0, movesSoFar);
+        const arr2 = doesFishArriveOnDrop(true, movesSoFar + 1);
+        const maxFishAdd = (arr1 ? 1 : 0) + (arr2 ? 1 : 0);
+        const nextLines = linesCleared + 1;
+        const clearWon = isReef3DTargetReached(startLines + nextLines, target);
+        const clearBound = scoreMakeTenBits(
+          lo,
+          hi,
+          sums,
+          nextLines,
+          fishFreed + maxFishAdd,
+          firstMoveCleared,
+          clearWon,
+          0,
+          metricBuf,
+        );
+        let totalBound = clearBound;
+        if (bestScore < firstBonus + BOT_WEIGHT_WIN) {
+          writeBoardMetrics(lo, hi, metricBuf);
+          const nonClearOcc = BOARD_CELLS - (metricBuf[0] - 2);
+          const nonClearUpper =
+            firstBonus +
+            linesCleared * BOT_WEIGHT_MAKE_TEN_LINES_CLEARED +
+            fishFreed * BOT_WEIGHT_FISH_FREED +
+            (metricBuf[0] - 2) * BOT_WEIGHT_OPEN_SPACES +
+            Math.max(0, metricBuf[1] - 2) * BOT_WEIGHT_HOLES +
+            metricBuf[2] * BOT_WEIGHT_BIG_CORAL_ROOM +
+            2 * Math.min(BOARD_SIZE, nonClearOcc) * MAX_MAKE_TEN_LINE_WEIGHT;
+          if (nonClearUpper > totalBound) totalBound = nonClearUpper;
+        }
+        if (prefixWorse ? totalBound <= bestScore : totalBound < bestScore) return;
       }
     }
 
@@ -1440,30 +1784,47 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
       const val = entry.value;
       const slot = entry.slot;
       const nextMask = remainingMask ^ bit;
-      const isLast = remainingCount === 1;
       const fishArrivesNow = doesFishArriveOnDrop(fishLo !== 0 || fishHi !== 0, movesSoFar);
-      const fishMatters = canPairClear && (prevFishArrived || fishArrivesNow);
-      const canSkipNonClear = !prevCleared && prevSlot > slot && (isLast || !fishMatters);
       const onlyImmediateTens = depth === 0 && hasImmediateTen;
+      const clearLines = makeTenClearableLinesForValue(sums, val, targetSum);
 
-      if (onlyImmediateTens && !canMakeTenValueClear(sums, val, targetSum)) continue;
+      if (onlyImmediateTens && clearLines.rowCount === 0 && clearLines.colCount === 0) continue;
+
+      const lastIdx = remainingCount === 2 ? (nextMask === 1 ? 0 : nextMask === 2 ? 1 : 2) : -1;
+      const lastVal = lastIdx >= 0 ? activeSlots[lastIdx].value : 0;
+      const swapCandidate = !prevCleared && prevSlot > slot;
+      const swapFishDiffers = (prevFishCell >= 0) !== fishArrivesNow;
 
       curSlot[depth] = slot;
+      let doneSingleRowMask = 0;
+      let doneSingleColMask = 0;
 
       for (let r = 0; r < BOARD_SIZE; r++) {
         const rs = sums.rowSum[r];
-        if (rs + val > targetSum) continue;
+        if (isMakeTenSumPastTarget(rs + val, targetSum)) continue;
+        const rowClears = (clearLines.rowMask & (1 << r)) !== 0;
         const rowOff = r << 3;
         for (let c = 0; c < BOARD_SIZE; c++) {
           const sp = rowOff + c;
-          if (board[sp] !== 0) continue;
+          if (!isMakeTenSpaceOpen(board, rocks, sp)) continue;
           const status = makeTenSpotStatus(sums, r, c, val, targetSum);
           if (status === "past-ten") continue;
           anyMove = true;
           const clears = status === "clears";
 
           if (onlyImmediateTens && !clears) continue;
-          if (!clears && canSkipNonClear) continue;
+          if (!clears && swapCandidate && !swapFishDiffers) continue;
+
+          if (clears && exactSingleLineSafe) {
+            const colClears = (clearLines.colMask & (1 << c)) !== 0;
+            if (rowClears && !colClears) {
+              if ((doneSingleRowMask & (1 << r)) !== 0) continue;
+              doneSingleRowMask |= 1 << r;
+            } else if (!rowClears && colClears) {
+              if ((doneSingleColMask & (1 << c)) !== 0) continue;
+              doneSingleColMask |= 1 << c;
+            }
+          }
 
           const cs = sums.colSum[c];
           board[sp] = val;
@@ -1483,57 +1844,54 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
           }
 
           if (!clears) {
-            if (isLast) {
-              consider(
-                depth + 1,
-                scoreMakeTenBits(
-                  pLo,
-                  pHi,
-                  sums,
-                  linesCleared,
-                  fishFreed,
-                  firstMoveCleared,
-                  false,
-                  0,
-                  metricBuf,
-                ),
-              );
-            } else {
-              let skip = false;
-              if (remainingCount === 2 && (anyClearSoFar || fishMatters)) {
-                const lastIdx = nextMask === 1 ? 0 : nextMask === 2 ? 1 : 2;
+            let skip = false;
+            if (remainingCount === 2 && (swapCandidate || anyClearSoFar)) {
+              const lastClear = makeTenClearableLinesForValue(sums, lastVal, targetSum);
+              if (swapCandidate) {
+                // Exact fish-clearability swap check: our order's differing fish only matters if
+                // `lastVal` can clear a line containing it; otherwise the swapped earlier order
+                // reaches the identical board with >= fish freed and strictly better tie-break.
+                const myFish = prevFishCell >= 0 ? prevFishCell : sp;
+                const myFishClearable =
+                  (lastClear.rowMask & (1 << (myFish >>> 3))) !== 0 ||
+                  (lastClear.colMask & (1 << (myFish & 7))) !== 0;
+                if (!myFishClearable) skip = true;
+              }
+              if (!skip && anyClearSoFar) {
+                const relFishLo = (nFishLo & lastClear.cellLo) >>> 0;
+                const relFishHi = (nFishHi & lastClear.cellHi) >>> 0;
                 const nextSkipFlag = slot > activeSlots[lastIdx].slot;
                 const key = boardKey(
                   board,
                   linesCleared,
                   fishFreed,
-                  nFishLo,
-                  nFishHi,
+                  relFishLo,
+                  relFishHi,
                   firstMoveCleared,
                   nextSkipFlag,
                 );
                 if (seenDepth2Clear[lastIdx].has(key)) skip = true;
                 else seenDepth2Clear[lastIdx].add(key);
               }
-              if (!skip) {
-                dfs(
-                  pLo,
-                  pHi,
-                  nFishLo,
-                  nFishHi,
-                  nextMask,
-                  remainingCount - 1,
-                  depth + 1,
-                  linesCleared,
-                  fishFreed,
-                  movesSoFar + 1,
-                  slot,
-                  false,
-                  fishArrivesNow,
-                  firstMoveCleared,
-                  anyClearSoFar,
-                );
-              }
+            }
+            if (!skip) {
+              dfs(
+                pLo,
+                pHi,
+                nFishLo,
+                nFishHi,
+                nextMask,
+                remainingCount - 1,
+                depth + 1,
+                linesCleared,
+                fishFreed,
+                movesSoFar + 1,
+                slot,
+                false,
+                fishArrivesNow ? sp : -1,
+                firstMoveCleared,
+                anyClearSoFar,
+              );
             }
           } else {
             const res = applyClearEngine(board, nFishLo, nFishHi);
@@ -1566,7 +1924,7 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
             const nFirstClear = depth === 0 ? res.count > 0 : firstMoveCleared;
             const won = isReef3DTargetReached(startLines + nLines, target);
 
-            if (won || isLast) {
+            if (won) {
               consider(
                 depth + 1,
                 scoreMakeTenBits(
@@ -1576,7 +1934,7 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
                   nLines,
                   nFreed,
                   nFirstClear,
-                  won,
+                  true,
                   0,
                   metricBuf,
                 ),
@@ -1588,8 +1946,10 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
                 if (seenDepth1Clear[idx].has(key)) skip = true;
                 else seenDepth1Clear[idx].add(key);
               } else if (remainingCount === 2) {
-                const lastIdx = nextMask === 1 ? 0 : nextMask === 2 ? 1 : 2;
-                const key = boardKey(board, nLines, nFreed, nFishLo, nFishHi, nFirstClear, false);
+                const lastClear = makeTenClearableLinesForValue(sums, lastVal, targetSum);
+                const relFishLo = (nFishLo & lastClear.cellLo) >>> 0;
+                const relFishHi = (nFishHi & lastClear.cellHi) >>> 0;
+                const key = boardKey(board, nLines, nFreed, relFishLo, relFishHi, nFirstClear, false);
                 if (seenDepth2Clear[lastIdx].has(key)) skip = true;
                 else seenDepth2Clear[lastIdx].add(key);
               }
@@ -1607,7 +1967,7 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
                   movesSoFar + 1,
                   slot,
                   res.count > 0,
-                  fishArrivesNow,
+                  -1,
                   nFirstClear,
                   true,
                 );
@@ -1667,7 +2027,7 @@ function planMakeTenTrayExact(state: Reef3DState, clearFn: typeof clearReefLines
     state.moves,
     -1,
     false,
-    false,
+    -1,
     false,
     false,
   );
@@ -2500,11 +2860,11 @@ export function checkReef3DEngineGuards(
     }
   }
 
-  // Also verify `canPlaceCoralAt` consistency on occupied cells for completeness.
+  // Also verify canonical `canPlaceReef3DCoralAt` consistency on occupied cells for completeness.
   const probe = engine.create("w1-1", 101, false);
   const probePiece: Reef3DTrayPiece = { shape: POLYP_INDEX, value: 1, color: 1, source: "dealt" };
-  if (canPlaceCoralAt(probe.board, probePiece, 7, 0, probe.rules.rocks, probe.rules.targetSum)) {
-    problems.push("Broken engine: canPlaceCoralAt allowed occupied space (7, 0).");
+  if (canPlaceReef3DCoralAt(probe.board, probePiece, 7, 0, probe.rules.rocks, probe.rules.targetSum)) {
+    problems.push("Broken engine: canPlaceReef3DCoralAt allowed occupied space (7, 0).");
   }
 
   return { ok: problems.length === 0, problems };

@@ -1,19 +1,23 @@
 /**
- * Shared fast pure rule primitives for Reef Builder 3D (RB1.08 B2 single-source rule engine).
+ * Shared fast pure rule primitives for Reef Builder 3D (RB1.08 single-source rule engine).
  *
- * Both the core engine (`clear.ts`, `engine3d.ts`, `dealer.ts`) and the planning bot (`bot.ts`)
- * call these exact functions so there is only ONE implementation of:
- * - 64-bit board occupancy masks (coral + rocks) and bitmask coral placement legality;
- * - world/Free Play full-line detection and line-completion reachability masks;
- * - Make Ten running row/column sums, past-ten refusal detection, and 10-line clear detection.
+ * Every live engine path (`clear.ts`, `dealer.ts`, `engine3d.ts`) and the planning bot (`bot.ts`)
+ * call these exact functions so there is ONE implementation of:
+ * - 64-bit board occupancy masks (coral + rocks) and coral placement legality (`coralFitsOccupancyBits`,
+ *   `canPlaceReef3DCoralAt`, `hasLegalReef3DPlacement`);
+ * - world/Free Play full-line detection (`hasFullWorldLineBits`) and clearable-line reachability;
+ * - Make Ten single-line predicates (`isMakeTenSumPastTarget`, `isMakeTenLineComplete`), open-space
+ *   check (`isMakeTenSpaceOpen`), running sums (`makeTenLineSumsFromBoard`), and spot evaluation
+ *   (`makeTenSpotStatus`).
  *
+ * All lookup tables are deeply frozen at module init (N3); internal tables are unexported.
  * Pure module: zero screen, store, renderer, `choose.ts`, `entry.tsx`, or 2D-game imports;
  * never reads a clock or uses unseeded randomness.
  */
-import { BOARD_CELLS, BOARD_SIZE, CORALS } from "./corals";
+import { BOARD_CELLS, BOARD_SIZE, CORALS, POLYP_INDEX } from "./corals";
 
-/** 256-entry byte popcount lookup table for 8-bit row/column occupancy counts. */
-export const BYTE_POPCOUNT = new Uint8Array(256);
+/** Internal 256-entry byte popcount lookup table (unexported; never mutated after init). */
+const BYTE_POPCOUNT = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
   let x = i;
   let c = 0;
@@ -34,82 +38,85 @@ export function popcount32(x: number): number {
   );
 }
 
-/** Precomputed legal on-board placements and 64-bit occupancy masks for one coral shape. */
+/** Precomputed deeply frozen legal on-board placements and 64-bit masks for one coral shape. */
 export type CoralBitPlacements = {
   readonly shape: number;
   readonly count: number;
   readonly size: number;
   readonly rows: number;
   readonly cols: number;
+  readonly colsSpan: number;
   readonly maxInRow: number;
   readonly maxInCol: number;
-  readonly row: Uint8Array;
-  readonly col: Uint8Array;
-  readonly space: Uint8Array;
-  readonly firstCell: Uint8Array;
-  readonly lo: Uint32Array;
-  readonly hi: Uint32Array;
+  readonly row: readonly number[];
+  readonly col: readonly number[];
+  readonly space: readonly number[];
+  readonly firstCell: readonly number[];
+  readonly lo: readonly number[];
+  readonly hi: readonly number[];
 };
 
-/** Precomputed placement tables for all 14 `CORALS` in canonical `(row, col)` order. */
-export const CORAL_BIT_PLACEMENTS: readonly CoralBitPlacements[] = CORALS.map((coral) => {
-  const rowCounts = new Map<number, number>();
-  const colCounts = new Map<number, number>();
-  for (const [r, c] of coral.cells) {
-    rowCounts.set(r, (rowCounts.get(r) ?? 0) + 1);
-    colCounts.set(c, (colCounts.get(c) ?? 0) + 1);
-  }
-  const maxInRow = Math.max(...rowCounts.values());
-  const maxInCol = Math.max(...colCounts.values());
-
-  const maxRow = BOARD_SIZE - coral.rows;
-  const maxCol = BOARD_SIZE - coral.cols;
-  const count = (maxRow + 1) * (maxCol + 1);
-  const rowArr = new Uint8Array(count);
-  const colArr = new Uint8Array(count);
-  const spaceArr = new Uint8Array(count);
-  const firstArr = new Uint8Array(count);
-  const loArr = new Uint32Array(count);
-  const hiArr = new Uint32Array(count);
-
-  let k = 0;
-  for (let row = 0; row <= maxRow; row++) {
-    for (let col = 0; col <= maxCol; col++) {
-      let lo = 0;
-      let hi = 0;
-      let first = -1;
-      for (const [dr, dc] of coral.cells) {
-        const idx = (row + dr) * BOARD_SIZE + (col + dc);
-        if (first < 0) first = idx;
-        if (idx < 32) lo |= 1 << idx;
-        else hi |= 1 << (idx - 32);
-      }
-      rowArr[k] = row;
-      colArr[k] = col;
-      spaceArr[k] = row * BOARD_SIZE + col;
-      firstArr[k] = first;
-      loArr[k] = lo >>> 0;
-      hiArr[k] = hi >>> 0;
-      k++;
+/** Precomputed deeply frozen placement tables for all 14 `CORALS` in canonical `(row, col)` order. */
+export const CORAL_BIT_PLACEMENTS: readonly CoralBitPlacements[] = Object.freeze(
+  CORALS.map((coral) => {
+    const rowCounts = new Map<number, number>();
+    const colCounts = new Map<number, number>();
+    for (const [r, c] of coral.cells) {
+      rowCounts.set(r, (rowCounts.get(r) ?? 0) + 1);
+      colCounts.set(c, (colCounts.get(c) ?? 0) + 1);
     }
-  }
+    const maxInRow = Math.max(...rowCounts.values());
+    const maxInCol = Math.max(...colCounts.values());
 
-  return {
-    shape: coral.index,
-    count,
-    size: coral.size,
-    rows: coral.rows,
-    cols: coral.cols,
-    maxInRow,
-    maxInCol,
-    row: rowArr,
-    col: colArr,
-    space: spaceArr,
-    firstCell: firstArr,
-    lo: loArr,
-    hi: hiArr,
-  };
-});
+    const maxRow = BOARD_SIZE - coral.rows;
+    const maxCol = BOARD_SIZE - coral.cols;
+    const colsSpan = maxCol + 1;
+    const count = (maxRow + 1) * colsSpan;
+    const rowArr: number[] = [];
+    const colArr: number[] = [];
+    const spaceArr: number[] = [];
+    const firstArr: number[] = [];
+    const loArr: number[] = [];
+    const hiArr: number[] = [];
+
+    for (let row = 0; row <= maxRow; row++) {
+      for (let col = 0; col <= maxCol; col++) {
+        let lo = 0;
+        let hi = 0;
+        let first = -1;
+        for (const [dr, dc] of coral.cells) {
+          const idx = (row + dr) * BOARD_SIZE + (col + dc);
+          if (first < 0) first = idx;
+          if (idx < 32) lo |= 1 << idx;
+          else hi |= 1 << (idx - 32);
+        }
+        rowArr.push(row);
+        colArr.push(col);
+        spaceArr.push(row * BOARD_SIZE + col);
+        firstArr.push(first);
+        loArr.push(lo >>> 0);
+        hiArr.push(hi >>> 0);
+      }
+    }
+
+    return Object.freeze({
+      shape: coral.index,
+      count,
+      size: coral.size,
+      rows: coral.rows,
+      cols: coral.cols,
+      colsSpan,
+      maxInRow,
+      maxInCol,
+      row: Object.freeze(rowArr),
+      col: Object.freeze(colArr),
+      space: Object.freeze(spaceArr),
+      firstCell: Object.freeze(firstArr),
+      lo: Object.freeze(loArr),
+      hi: Object.freeze(hiArr),
+    });
+  }),
+);
 
 /** 64-bit occupancy bitmask for an 8×8 reef board (`lo` = rows 0..3, `hi` = rows 4..7). */
 export type BoardOccupancyBits = {
@@ -118,18 +125,18 @@ export type BoardOccupancyBits = {
 };
 
 /**
- * Encodes an 8×8 board's occupied cells (`board[i] > 0`, including coral and `ROCK_VALUE`)
+ * Encodes an 8×8 board's occupied cells (`board[i] !== 0`, including coral and `ROCK_VALUE`)
  * plus any explicit `rocks` indices into a 64-bit `(lo, hi)` occupancy pair.
  */
 export function boardOccupancyBits(
-  board: readonly number[],
+  board: ArrayLike<number>,
   rocks: readonly number[] = [],
 ): BoardOccupancyBits {
   let lo = 0;
   let hi = 0;
   const len = Math.min(board.length, BOARD_CELLS);
   for (let i = 0; i < len; i++) {
-    if (board[i] > 0) {
+    if (board[i] !== 0) {
       if (i < 32) lo |= 1 << i;
       else hi |= 1 << (i - 32);
     }
@@ -143,7 +150,7 @@ export function boardOccupancyBits(
 }
 
 /**
- * Canonical Worlds / Free Play placement check on 64-bit occupancy bits:
+ * Single canonical placement occupancy check on 64-bit occupancy bits:
  * returns true iff every cell of the placement `(mLo, mHi)` is empty on `(lo, hi)`.
  */
 export function coralFitsOccupancyBits(lo: number, hi: number, mLo: number, mHi: number): boolean {
@@ -151,26 +158,112 @@ export function coralFitsOccupancyBits(lo: number, hi: number, mLo: number, mHi:
 }
 
 /**
- * Canonical Worlds / Free Play board-array fit check at integer `(row, col)` (equivalent to
- * `canPlaceCoralAt` when `targetSum` is undefined and rocks hold `ROCK_VALUE > 0`).
+ * Single canonical placement legality check shared by live drops (`resolveDropSpot`),
+ * full-reef checks (`settleReef3DDrop`), dimming (`dimmedTraySlots`), the dealer
+ * (`proveReef3DTray`), `legalReef3DMoves`, and the planning bot:
+ * delegates occupancy to `boardOccupancyBits` + `coralFitsOccupancyBits`, and Make Ten
+ * sum checks to `makeTenLineSumsFromBoard` + `makeTenSpotStatus` / `isMakeTenSumPastTarget`.
  */
-export function coralFitsWorldBoard(
+export function canPlaceReef3DCoralAt(
   board: readonly number[],
-  shape: number,
+  piece: { readonly shape: number; readonly value: number },
   row: number,
   col: number,
+  rocks: readonly number[],
+  targetSum?: number,
 ): boolean {
-  const coral = CORALS[shape];
-  if (!coral || board.length !== BOARD_CELLS) return false;
+  if (board.length !== BOARD_CELLS) return false;
   if (!Number.isInteger(row) || !Number.isInteger(col)) return false;
-  if (row < 0 || row > BOARD_SIZE - coral.rows || col < 0 || col > BOARD_SIZE - coral.cols) {
+  const pl = CORAL_BIT_PLACEMENTS[piece.shape];
+  if (!pl) return false;
+  if (row < 0 || row > BOARD_SIZE - pl.rows || col < 0 || col > BOARD_SIZE - pl.cols) {
     return false;
   }
-  for (let k = 0; k < coral.cells.length; k++) {
-    const [dr, dc] = coral.cells[k];
-    if (board[(row + dr) * BOARD_SIZE + (col + dc)] !== 0) return false;
+
+  const placementIndex = row * pl.colsSpan + col;
+  const occ = boardOccupancyBits(board, rocks);
+  if (!coralFitsOccupancyBits(occ.lo, occ.hi, pl.lo[placementIndex], pl.hi[placementIndex])) {
+    return false;
   }
+
+  if (targetSum !== undefined) {
+    const sums = makeTenLineSumsFromBoard(board, rocks);
+    if (piece.shape === POLYP_INDEX) {
+      return makeTenSpotStatus(sums, row, col, piece.value, targetSum) !== "past-ten";
+    }
+    const coral = CORALS[piece.shape];
+    for (let k = 0; k < coral.cells.length; k++) {
+      const [dr, dc] = coral.cells[k];
+      const r = row + dr;
+      const c = col + dc;
+      sums.rowSum[r] += piece.value;
+      sums.colSum[c] += piece.value;
+    }
+    for (let k = 0; k < coral.cells.length; k++) {
+      const [dr, dc] = coral.cells[k];
+      if (
+        isMakeTenSumPastTarget(sums.rowSum[row + dr], targetSum) ||
+        isMakeTenSumPastTarget(sums.colSum[col + dc], targetSum)
+      ) {
+        return false;
+      }
+    }
+  }
+
   return true;
+}
+
+/**
+ * Single canonical "does any non-null tray piece fit anywhere" check shared by dimming
+ * (`dimmedTraySlots`) and full-reef / tide / swap settlement (`settleReef3DDrop`).
+ */
+export function hasLegalReef3DPlacement(
+  board: readonly number[],
+  pieces: readonly ({ readonly shape: number; readonly value: number } | null)[],
+  rocks: readonly number[],
+  targetSum?: number,
+): boolean {
+  if (board.length !== BOARD_CELLS) return false;
+
+  if (targetSum === undefined) {
+    const occ = boardOccupancyBits(board, rocks);
+    for (let i = 0; i < pieces.length; i++) {
+      const piece = pieces[i];
+      if (!piece) continue;
+      const pl = CORAL_BIT_PLACEMENTS[piece.shape];
+      if (!pl) continue;
+      for (let k = 0; k < pl.count; k++) {
+        if (coralFitsOccupancyBits(occ.lo, occ.hi, pl.lo[k], pl.hi[k])) return true;
+      }
+    }
+    return false;
+  }
+
+  const sums = makeTenLineSumsFromBoard(board, rocks);
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i];
+    if (!piece) continue;
+    if (piece.shape === POLYP_INDEX) {
+      for (let row = 0; row < BOARD_SIZE; row++) {
+        const rowOff = row * BOARD_SIZE;
+        for (let col = 0; col < BOARD_SIZE; col++) {
+          if (!isMakeTenSpaceOpen(board, rocks, rowOff + col)) continue;
+          if (makeTenSpotStatus(sums, row, col, piece.value, targetSum) !== "past-ten") {
+            return true;
+          }
+        }
+      }
+    } else {
+      const pl = CORAL_BIT_PLACEMENTS[piece.shape];
+      if (!pl) continue;
+      for (let k = 0; k < pl.count; k++) {
+        if (canPlaceReef3DCoralAt(board, piece, pl.row[k], pl.col[k], rocks, targetSum)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -331,8 +424,32 @@ export function canWorldLineCompleteBits(
 }
 
 // ---------------------------------------------------------------------------
-// Make Ten shared running sums, past-ten legality, and clear-trigger rules
+// Make Ten shared single-line predicates, open-space check, and running sums
 // ---------------------------------------------------------------------------
+
+/** Single canonical Make Ten past-target predicate shared by engine, dealer and bot. */
+export function isMakeTenSumPastTarget(sum: number, targetSum: number): boolean {
+  return sum > targetSum;
+}
+
+/** Single canonical Make Ten line-clear predicate shared by `clearReefLines`, `engine3d.ts`, dealer and bot. */
+export function isMakeTenLineComplete(count: number, sum: number, targetSum: number): boolean {
+  return count >= 2 && sum === targetSum;
+}
+
+/** Single canonical Make Ten open non-rock space check shared by engine, dealer and bot. */
+export function isMakeTenSpaceOpen(
+  board: ArrayLike<number>,
+  rocks: readonly number[],
+  index: number,
+): boolean {
+  if (board[index] !== 0) return false;
+  if (rocks.length === 0) return true;
+  for (let i = 0; i < rocks.length; i++) {
+    if (rocks[i] === index) return false;
+  }
+  return true;
+}
 
 /** Mutable running row/column non-rock sums and number counts for Make Ten boards. */
 export type MakeTenLineSums = {
@@ -389,12 +506,53 @@ export function makeTenSpotStatus(
   targetSum: number,
 ): MakeTenSpotStatus {
   const nextRowSum = sums.rowSum[row] + value;
-  if (nextRowSum > targetSum) return "past-ten";
+  if (isMakeTenSumPastTarget(nextRowSum, targetSum)) return "past-ten";
   const nextColSum = sums.colSum[col] + value;
-  if (nextColSum > targetSum) return "past-ten";
-  const rowClears = sums.rowCnt[row] >= 1 && nextRowSum === targetSum;
-  const colClears = sums.colCnt[col] >= 1 && nextColSum === targetSum;
+  if (isMakeTenSumPastTarget(nextColSum, targetSum)) return "past-ten";
+  const rowClears = isMakeTenLineComplete(sums.rowCnt[row] + 1, nextRowSum, targetSum);
+  const colClears = isMakeTenLineComplete(sums.colCnt[col] + 1, nextColSum, targetSum);
   return rowClears || colClears ? "clears" : "fits";
+}
+
+/** Bitmask of rows (`rowMask`, bits 0..7) and cols (`colMask`, bits 0..7) that `value` could complete. */
+export type MakeTenClearableLines = {
+  readonly rowMask: number;
+  readonly colMask: number;
+  readonly rowCount: number;
+  readonly colCount: number;
+  readonly cellLo: number;
+  readonly cellHi: number;
+};
+
+/** Exact rows, columns and 64-bit cell mask that a single Make Ten number `value` could complete. */
+export function makeTenClearableLinesForValue(
+  sums: MakeTenLineSums,
+  value: number,
+  targetSum: number,
+): MakeTenClearableLines {
+  let rowMask = 0;
+  let colMask = 0;
+  let rowCount = 0;
+  let colCount = 0;
+  let cellLo = 0;
+  let cellHi = 0;
+
+  for (let i = 0; i < BOARD_SIZE; i++) {
+    if (isMakeTenLineComplete(sums.rowCnt[i] + 1, sums.rowSum[i] + value, targetSum)) {
+      rowMask |= 1 << i;
+      rowCount++;
+      if (i < 4) cellLo |= 0xff << (i << 3);
+      else cellHi |= 0xff << ((i - 4) << 3);
+    }
+    if (isMakeTenLineComplete(sums.colCnt[i] + 1, sums.colSum[i] + value, targetSum)) {
+      colMask |= 1 << i;
+      colCount++;
+      const cm = COL_HALF_MASKS[i];
+      cellLo |= cm;
+      cellHi |= cm;
+    }
+  }
+  return { rowMask, colMask, rowCount, colCount, cellLo: cellLo >>> 0, cellHi: cellHi >>> 0 };
 }
 
 /** Returns true iff placing `value` on some row or column of `sums` could complete `targetSum`. */
@@ -403,13 +561,65 @@ export function canMakeTenValueClear(
   value: number,
   targetSum: number,
 ): boolean {
-  const need = targetSum - value;
   for (let i = 0; i < BOARD_SIZE; i++) {
-    if ((sums.rowCnt[i] >= 1 && sums.rowSum[i] === need) || (sums.colCnt[i] >= 1 && sums.colSum[i] === need)) {
+    if (
+      isMakeTenLineComplete(sums.rowCnt[i] + 1, sums.rowSum[i] + value, targetSum) ||
+      isMakeTenLineComplete(sums.colCnt[i] + 1, sums.colSum[i] + value, targetSum)
+    ) {
       return true;
     }
   }
   return false;
+}
+
+/** Pair clearability breakdown for two Make Ten numbers `(v1, v2)` on `sums`. */
+export type MakeTenPairClearInfo = {
+  /** True iff at least one currently non-empty row or column can be completed by `v1`, `v2`, or `v1 + v2`. */
+  readonly existingClearable: boolean;
+  /** True iff `v1 + v2` alone completes an empty line to `targetSum`. */
+  readonly pairCompletesEmpty: boolean;
+};
+
+/**
+ * Classifies how two Make Ten numbers `(v1, v2)` could complete `targetSum` on `sums`,
+ * using the single canonical `isMakeTenLineComplete` predicate.
+ */
+export function makeTenPairClearInfo(
+  sums: MakeTenLineSums,
+  v1: number,
+  v2: number,
+  targetSum: number,
+): MakeTenPairClearInfo {
+  const both = v1 + v2;
+  const pairCompletesEmpty = isMakeTenLineComplete(2, both, targetSum);
+  let existingClearable = false;
+  for (let i = 0; i < BOARD_SIZE; i++) {
+    const rc = sums.rowCnt[i];
+    if (rc >= 1) {
+      const rs = sums.rowSum[i];
+      if (
+        isMakeTenLineComplete(rc + 1, rs + v1, targetSum) ||
+        isMakeTenLineComplete(rc + 1, rs + v2, targetSum) ||
+        (rc <= BOARD_SIZE - 2 && isMakeTenLineComplete(rc + 2, rs + both, targetSum))
+      ) {
+        existingClearable = true;
+        break;
+      }
+    }
+    const cc = sums.colCnt[i];
+    if (cc >= 1) {
+      const cs = sums.colSum[i];
+      if (
+        isMakeTenLineComplete(cc + 1, cs + v1, targetSum) ||
+        isMakeTenLineComplete(cc + 1, cs + v2, targetSum) ||
+        (cc <= BOARD_SIZE - 2 && isMakeTenLineComplete(cc + 2, cs + both, targetSum))
+      ) {
+        existingClearable = true;
+        break;
+      }
+    }
+  }
+  return { existingClearable, pairCompletesEmpty };
 }
 
 /** Returns true iff placing `v1` and/or `v2` could complete `targetSum` on any row or column of `sums`. */
@@ -419,27 +629,49 @@ export function canMakeTenPairClear(
   v2: number,
   targetSum: number,
 ): boolean {
-  if (v1 + v2 === targetSum) return true;
-  const need1 = targetSum - v1;
-  const need2 = targetSum - v2;
-  const needBoth = targetSum - v1 - v2;
+  const info = makeTenPairClearInfo(sums, v1, v2, targetSum);
+  return info.pairCompletesEmpty || info.existingClearable;
+}
+
+/**
+ * Exact 64-bit mask of cells belonging to any row or column that a pair `(v1, v2)` could complete
+ * on `sums` (either alone or together). When `v1 + v2 === targetSum`, any empty line with `>= 2`
+ * open spaces can be completed, so the full board mask is returned.
+ */
+export function makeTenPairClearableCellMask(
+  sums: MakeTenLineSums,
+  v1: number,
+  v2: number,
+  targetSum: number,
+): BoardOccupancyBits {
+  if (isMakeTenLineComplete(2, v1 + v2, targetSum)) {
+    return { lo: 0xffffffff, hi: 0xffffffff };
+  }
+  const both = v1 + v2;
+  let cellLo = 0;
+  let cellHi = 0;
   for (let i = 0; i < BOARD_SIZE; i++) {
     const rs = sums.rowSum[i];
     const rc = sums.rowCnt[i];
     if (
-      (rc >= 1 && (rs === need1 || rs === need2)) ||
-      (needBoth >= 0 && rs === needBoth && rc <= BOARD_SIZE - 2)
+      isMakeTenLineComplete(rc + 1, rs + v1, targetSum) ||
+      isMakeTenLineComplete(rc + 1, rs + v2, targetSum) ||
+      (rc <= BOARD_SIZE - 2 && isMakeTenLineComplete(rc + 2, rs + both, targetSum))
     ) {
-      return true;
+      if (i < 4) cellLo |= 0xff << (i << 3);
+      else cellHi |= 0xff << ((i - 4) << 3);
     }
     const cs = sums.colSum[i];
     const cc = sums.colCnt[i];
     if (
-      (cc >= 1 && (cs === need1 || cs === need2)) ||
-      (needBoth >= 0 && cs === needBoth && cc <= BOARD_SIZE - 2)
+      isMakeTenLineComplete(cc + 1, cs + v1, targetSum) ||
+      isMakeTenLineComplete(cc + 1, cs + v2, targetSum) ||
+      (cc <= BOARD_SIZE - 2 && isMakeTenLineComplete(cc + 2, cs + both, targetSum))
     ) {
-      return true;
+      const cm = COL_HALF_MASKS[i];
+      cellLo |= cm;
+      cellHi |= cm;
     }
   }
-  return false;
+  return { lo: cellLo >>> 0, hi: cellHi >>> 0 };
 }

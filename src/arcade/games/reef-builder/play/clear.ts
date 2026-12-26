@@ -16,7 +16,7 @@
  *   original board index preserved.
  */
 import { BOARD_CELLS, BOARD_SIZE } from "./corals";
-import { boardOccupancyBits, hasFullWorldLineBits } from "./rulesFast";
+import { boardOccupancyBits, hasFullWorldLineBits, isMakeTenLineComplete } from "./rulesFast";
 
 export type ReefClearOptions = {
   /** Permanent rock cell indices on the board (pass `[]` for rockless reefs). */
@@ -88,7 +88,7 @@ export function clearReefLines(board: readonly number[], options: ReefClearOptio
 
       const complete =
         targetSum !== undefined
-          ? coralCells.length >= 2 && sum === targetSum
+          ? isMakeTenLineComplete(coralCells.length, sum, targetSum)
           : nonRockCount > 0 && coralCells.length === nonRockCount;
 
       if (complete) {
