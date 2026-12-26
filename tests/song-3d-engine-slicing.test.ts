@@ -113,7 +113,11 @@ function atMoments(moments: Iterable<number>): Slicer {
   return (now, wait) => {
     const cuts: number[] = [];
     let at = now;
-    for (const m of marks) if (m > at && m < now + wait) (cuts.push(m - at), (at = m));
+    for (const m of marks)
+      if (m > at && m < now + wait) {
+        cuts.push(m - at);
+        at = m;
+      }
     if (now + wait > at) cuts.push(now + wait - at);
     return cuts;
   };

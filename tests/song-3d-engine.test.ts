@@ -281,14 +281,14 @@ describe('"In parts"', () => {
     const w5 = createSong3DEngine(W5, SEED);
     const lengths: [number, boolean][] = [];
     let e = w5;
-    for (let song = 0; song < W5.units.length; song++) {
+    for (let song = 0; song < song3DLevel('w5-8').units.length; song++) {
       e = toTurn(e);
       lengths.push([e.round.pattern.length, song3DCanOpenParts(e)]);
       e = rested(playSong(e));
     }
     expect(lengths).toEqual([[4, false], [6, false], [8, true], [10, true]]);
     let w6 = createSong3DEngine(W6, SEED);
-    for (let song = 0; song < W6.units.length; song++) {
+    for (let song = 0; song < song3DLevel('w6-8').units.length; song++) {
       w6 = toTurn(w6);
       expect(song3DCanOpenParts(w6)).toBe(false);
       w6 = rested(playSong(w6));
@@ -300,7 +300,7 @@ describe('"In parts"', () => {
   it('never opens by itself, and opens only on the child\'s turn', () => {
     const e = createSong3DEngine(W5, SEED), events: Song3DEvent[] = [];
     let x = e;
-    for (let song = 0; song < W5.units.length; song++) {
+    for (let song = 0; song < song3DLevel('w5-8').units.length; song++) {
       x = toTurn(x, events);
       x = run(x, [step(20_000)]).engine;
       expect(x.stage.kind).toBe('turn');
