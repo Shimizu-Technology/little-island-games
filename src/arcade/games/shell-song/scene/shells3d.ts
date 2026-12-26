@@ -231,21 +231,12 @@ function sundialShell(): BufferGeometry[] {
 }
 
 /**
- * Slot 3, helmet conch: the big heavy shell, a whorled body tapering to a stepped spiral spire at one end
+ * Slot 3, helmet conch: the big heavy shell, a whorled body tapering to a spire of sutured whorls at one end
  * and a short canal at the other, a crown of knobs on its shoulder, and its opening turned to the viewer:
  * a long dark aperture inside a pale rolled lip.
  */
 function helmetConch(): BufferGeometry[] {
-  const L = 0.72, R = 0.29, whorls = 3.5, DEEP = 1.3;
-  // The shell's radius along its axis: the spire (v up to 0.38), the body whorl, then the canal.
-  const radius = (v: number) => {
-    if (v <= 0.38) { const t = v / 0.38; return R * 0.8 * Math.pow(t, 0.9); }
-    if (v <= 0.8) { const t = (v - 0.38) / 0.42; return R * (0.8 + 0.2 * Math.sin(Math.PI * Math.min(1, t * 1.4)) - 0.28 * smooth((t - 0.45) / 0.55)); }
-    const t = (v - 0.8) / 0.2;
-    return R * 0.45 * (1 - t) * (1 - 0.3 * t) + 0.012 * (1 - t);
-  };
-  // Each whorl of the spire steps in at a spiral seam.
-  const seam = (u: number, v: number) => (v <= 0.38 ? frac((v / 0.38) * whorls + u) : 1);
+  const { L, DEEP } = CONCH;
   // The aperture: a long opening on the front of the body whorl, from its shoulder to the canal. `inside` is
   // 1 down its middle and 0 at its edge; `rim` is the rolled lip just outside its edge, broad on the outer
   // (lower) side and a thin pale band on the inner side.
@@ -258,33 +249,67 @@ function helmetConch(): BufferGeometry[] {
     const edge = Math.abs(off) - half, width = off < 0 ? 0.42 : 0.2;
     return { inside: half > 1e-6 ? clamp01(-edge / half) : 0, rim: edge > -0.05 ? Math.exp(-Math.pow(edge / width, 2)) * Math.pow(along, 0.5) * (off < 0 ? 1 : 0.35) : 0 };
   };
-  const axis = (v: number): V3 => [-L / 2 + L * v, R * 0.92 + 0.05 * (1 - smooth(v / 0.45)), 0];
+  const axis = (v: number): V3 => [-L / 2 + L * v, CONCH.R * 0.92 + 0.05 * (1 - smooth(v / 0.45)), 0];
   const at = (u: number, v: number): V3 => {
-    const c = axis(v), ang = 2 * Math.PI * u, step = 1 - 0.28 * Math.pow(seam(u, v), 3), { inside, rim } = aperture(u, v);
-    const r = (v <= 0 || v >= 1 ? 0 : radius(v)) * step * (1 - 0.05 * smooth(inside * 1.6) + 0.08 * rim);
+    const c = axis(v), ang = 2 * Math.PI * u, { inside, rim } = aperture(u, v);
+    const r = conchRadius(u, v) * (1 - 0.05 * smooth(inside * 1.6) + 0.08 * rim);
     return [c[0], c[1] + r * Math.sin(ang), c[2] + DEEP * r * Math.cos(ang)];
   };
-  const AROUND_C = 54, RINGS_C = 40;
-  const body = surface(AROUND_C, RINGS_C, at, (u, v) => {
+  const { around, rings } = CONCH;
+  const body = surface(around, rings, at, (u, v) => {
     // The opening takes one colour per grid cell (both its triangles), so its edge steps cell by cell, never in slivers.
-    const { inside, rim } = aperture((Math.floor(u * AROUND_C) + 0.5) / AROUND_C, (Math.floor(v * RINGS_C) + 0.5) / RINGS_C);
+    const { inside, rim } = aperture((Math.floor(u * around) + 0.5) / around, (Math.floor(v * rings) + 0.5) / rings);
     // A pale glossy lip all round the opening (its rolled rim and the band just inside), shading dark deeper in.
     if (inside > 0.55) return grey(0.3);
     if (inside > 0.3) return grey(0.55);
     if (inside > 0 || rim > 0.2) return grey(1);
-    if (v <= 0.38) return grey(seam(u, v) > 0.8 ? 0.6 : 0.94);
+    // The spire's sutures draw as a darker spiral line; the body whorl carries growth bands.
+    if (v < CONCH.spire) return grey(conchSuture(u, v) > 0.45 ? 0.6 : 0.94);
     return grey(frac(v * 9 + 0.06 * Math.sin(u * 2 * Math.PI * 11)) < 0.34 ? 0.74 : 0.94);
   });
   const parts = [body];
-  // A crown of blunt knobs along the shoulder, on top of the body whorl, each sunk into it at its base.
+  // A crown of blunt knobs along the shoulder, each standing on the body whorl with its base sunk into it.
   for (let k = 0; k < 5; k++) {
-    const v = 0.44 + 0.075 * k, c = axis(v), ang = Math.PI / 2 + 0.3, r = radius(v);
-    const knob = lathe(12, 8, w => [0.05 * Math.pow(w, 0.6) * (w > 0.85 ? (1 - w) / 0.15 : 1), 0.065 * (1 - w)], () => grey(0.9));
-    knob.rotateX(Math.PI / 2 - ang).translate(c[0], c[1] + r * 0.82 * Math.sin(ang), c[2] + DEEP * r * 0.82 * Math.cos(ang));
+    const v = 0.44 + 0.075 * k, c = axis(v), ang = Math.PI / 2 + 0.3, r = conchRadius(ang / (2 * Math.PI), v) * CONCH.knobSeat;
+    // A rounded top on straight sides that run on down into the body, closing only well inside it, so no pocket
+    // opens under the knob where its outline could show through.
+    const knob = lathe(12, 8, w => [0.05 * Math.pow(Math.min(1, w / 0.6), 0.5) * (w > 0.9 ? (1 - w) / 0.1 : 1), 0.085 - 0.16 * w], () => grey(0.9));
+    knob.rotateX(Math.PI / 2 - ang).translate(c[0], c[1] + r * Math.sin(ang), c[2] + DEEP * r * Math.cos(ang));
     parts.push(knob);
   }
-  // Lying with its spire raised and its opening turned up toward the viewer.
-  return parts.map(p => turn(p, 0, 0.12, 0.1));
+  // Lying with its spire raised and its opening turned up toward the viewer, resting on the sand (its lowest point at y = 0).
+  for (const p of parts) turn(p, 0, 0.12, 0.1);
+  let low = Infinity;
+  for (const p of parts) { const q = p.getAttribute('position'); for (let i = 0; i < q.count; i++) low = Math.min(low, q.getY(i)); }
+  for (const p of parts) p.translate(0, -low, 0);
+  return parts;
+}
+
+/**
+ * The helmet conch's build: its length and radius, its grid, how deep its section runs toward the viewer, where
+ * the spire ends, and how far into the body whorl its knobs sit.
+ */
+export const CONCH = { L: 0.72, R: 0.23, DEEP: 1.3, around: 54, rings: 40, spire: 0.38, whorls: 3.5, suture: 0.1, knobSeat: 1 } as const;
+
+/**
+ * Where the conch's spire whorls meet: 1 on each suture, falling smoothly to 0 halfway between two, and fading to
+ * 0 before the spire joins the body whorl, so the spire grows into the body with no step.
+ */
+export function conchSuture(u: number, v: number): number {
+  if (v >= CONCH.spire) return 0;
+  const s = frac((v / CONCH.spire) * CONCH.whorls + u);
+  return Math.pow(1 - Math.sin(Math.PI * s), 2) * (1 - smooth((v - CONCH.spire * 0.62) / (CONCH.spire * 0.3)));
+}
+
+/** The conch's distance from its axis at (u around, v along), before the aperture's lip: spire, body whorl, then canal. */
+export function conchRadius(u: number, v: number): number {
+  const { R, spire } = CONCH;
+  if (v <= 0 || v >= 1) return 0;
+  let r: number;
+  if (v <= spire) r = R * 0.8 * Math.pow(v / spire, 0.9);
+  else if (v <= 0.8) { const t = (v - spire) / (0.8 - spire); r = R * (0.8 + 0.2 * Math.sin(Math.PI * Math.min(1, t * 1.4)) - 0.28 * smooth((t - 0.45) / 0.55)); }
+  else { const t = (v - 0.8) / 0.2; r = R * 0.45 * (1 - t) * (1 - 0.3 * t) + 0.012 * (1 - t); }
+  return r * (1 - CONCH.suture * conchSuture(u, v));
 }
 
 /** Slot 4, gold top shell: a tall cone standing on its flat base, with slanted flame stripes. */

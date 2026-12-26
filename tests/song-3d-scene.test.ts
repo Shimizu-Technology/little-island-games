@@ -11,8 +11,11 @@ import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmospher
 import { song3DLayout, type Song3DLayout, type Song3DRect, type Song3DScreen } from '../src/arcade/games/shell-song/play/layout';
 import { SONG3D_SHELLS } from '../src/arcade/games/shell-song/song/shells';
 import {
+  CONCH,
+  conchRadius,
   COS_PITCH,
   drawnBoxOf,
+  footprintOf,
   guideRingStrength,
   hexRgb,
   RING,
@@ -28,7 +31,7 @@ import {
   symbolShape,
   waveStrength,
 } from '../src/arcade/games/shell-song/scene/shells3d';
-import { resolveShoreLook, SEA_Y, ShoreWorld, shoreFraming, SYMBOL_RIDGE, type Song3DShellLook, type Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
+import { resolveShoreLook, SEA_Y, SHORE_INK_PT, ShoreWorld, shoreFraming, SYMBOL_RIDGE, type Song3DShellLook, type Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
 import { SONG3D_SHELL_COUNTS, SONG3D_WINDOWS } from './helpers/song-3d-windows';
 import { apart, hexOf, lightOn, luminance, rgb, SIGHT_NAMES, type Rgb } from './helpers/crossing-colour';
 import { appFiles, closure, edgesOf } from './helpers/import-graph';
@@ -446,6 +449,94 @@ describe('Shell Song 3D: one Guam tide-line beach', () => {
 });
 
 describe('Shell Song 3D: six distinct island shells', () => {
+  it('grows the helmet conch\'s spire into its body whorl with no step: no ring stands out past its neighbour', () => {
+    // Along the shell (ring to ring) and around it (column to column), on its own build grid, no point's distance
+    // from the axis differs from its neighbour's by more than 12% of the shell's radius: a smooth taper, never a
+    // ledge that hangs a prong under the shell or folds its surface where the outline can show through.
+    const { around, rings, R } = CONCH, faults: string[] = [];
+    for (let a = 0; a < around; a++) for (let r = 1; r < rings; r++) {
+      const u = a / around, v = r / rings, here = conchRadius(u, v);
+      const along = Math.abs(conchRadius(u, (r + 1) / rings) - here) / R, round = Math.abs(conchRadius((a + 1) / around, v) - here) / R;
+      if (along > 0.12 || round > 0.12) faults.push(`u ${u.toFixed(3)} v ${v.toFixed(3)}: ${along.toFixed(3)} along, ${round.toFixed(3)} around`);
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it('draws no outline across the helmet conch\'s front at the smallest phones\' ink width: no ink face in front of its lit surface', () => {
+    // The ink hull is drawn from its back faces. Wherever one of those comes nearer the camera than the lit surface
+    // over the same spot, a dark line shows through the shell's face. Rasterised at 2 pixels a point on the
+    // smallest phones (portrait and sideways), and judged away from the outline itself (more than 1 pt inside the
+    // lit silhouette), where the two meet at a grazing angle.
+    const sizes = [...new Set(SONG3D_WINDOWS.filter(r => Math.min(r.width, r.height) === 320).flatMap(r => SONG3D_SHELL_COUNTS.map(n => layoutOf(r, n).size)))];
+    expect(sizes.length).toBeGreaterThan(0);
+    const depthOf = (x: number, y: number, z: number) => -(y * SIN_PITCH + z * COS_PITCH);
+    for (const D of sizes) {
+      const m = shellModel(3, SHORE_INK_PT / D), S = 2 * D, W = Math.ceil(S * 1.2), half = W / 2;
+      const raster = (g: BufferGeometry, back: boolean) => {
+        const buf = new Float32Array(W * W).fill(Infinity), p = g.getAttribute('position');
+        for (let t = 0; t < p.count; t += 3) {
+          const P = [0, 1, 2].map(k => new Vector3().fromBufferAttribute(p, t + k));
+          const n = P[1].clone().sub(P[0]).cross(P[2].clone().sub(P[0])), facing = n.y * SIN_PITCH + n.z * COS_PITCH;
+          if (back ? facing >= 0 : facing <= 0) continue;
+          const [a, b, c] = P.map(q => [half + q.x * S, half + (q.z * SIN_PITCH - q.y * COS_PITCH) * S, depthOf(q.x, q.y, q.z)]);
+          const area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+          if (Math.abs(area) < 1e-12) continue;
+          for (let py = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))); py <= Math.min(W - 1, Math.ceil(Math.max(a[1], b[1], c[1]))); py++)
+            for (let px = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))); px <= Math.min(W - 1, Math.ceil(Math.max(a[0], b[0], c[0]))); px++) {
+              const X = px + 0.5, Y = py + 0.5, w0 = ((b[0] - X) * (c[1] - Y) - (c[0] - X) * (b[1] - Y)) / area, w1 = ((c[0] - X) * (a[1] - Y) - (a[0] - X) * (c[1] - Y)) / area, w2 = 1 - w0 - w1;
+              if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+              const k = py * W + px, d = w0 * a[2] + w1 * b[2] + w2 * c[2];
+              if (d < buf[k]) buf[k] = d;
+            }
+        }
+        return buf;
+      };
+      const lit = raster(m.lit, false), ink = raster(m.ink, true);
+      m.lit.dispose(); m.ink.dispose();
+      const inner = (k: number) => { const x = k % W, y = (k - x) / W; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (!(lit[(y + dy) * W + x + dx] < Infinity)) return false; return true; };
+      let shows = 0, face = 0;
+      for (let k = 0; k < W * W; k++) if (lit[k] < Infinity && inner(k)) { face++; if (ink[k] < lit[k] - 1e-4) shows++; }
+      expect(face, `D ${D}`).toBeGreaterThan(1000);
+      expect(shows, `D ${D}: ink shows through on ${shows} of ${face} pixels`).toBe(0);
+    }
+  });
+
+  it('rests every shell on the sand, the helmet conch with its lowest point on it like the others', () => {
+    const low = SONG3D_SHELLS.map((_, slot) => {
+      const m = shellModel(slot, 0.02);
+      m.lit.computeBoundingBox();
+      const y = m.lit.boundingBox!.min.y;
+      m.lit.dispose(); m.ink.dispose();
+      return y;
+    });
+    // None hovers above the sand; none sinks into it past a twentieth of a shell; the conch sits right on it.
+    for (const y of low) { expect(y).toBeLessThanOrEqual(0.002); expect(y).toBeGreaterThan(-0.05); }
+    expect(Math.abs(low[3])).toBeLessThan(0.002);
+  });
+
+  it('casts the helmet conch\'s contact shadow from where it rests, not from its whole plan, on all 17 rows', () => {
+    // Measured from the drawn scene alone: the conch's lowest tenth (where it touches the sand) and its whole plan,
+    // each laid flat on the sand at the shadow's height and seen through the camera, against the drawn shadow.
+    const world = theWorld(), faults: string[] = [], id = SONG3D_SHELLS[3].id;
+    for (const row of SONG3D_WINDOWS) {
+      const layout = layoutOf(row), spot = layout.shells[3];
+      world.update(frameOf(layout));
+      const body = named(world, `shell.${id}.body`), shadows = named(world, 'shadows');
+      body.updateWorldMatrix(true, false); shadows.updateWorldMatrix(true, false);
+      const pos = body.geometry.getAttribute('position'), pts = Array.from({ length: pos.count }, (_, k) => new Vector3().fromBufferAttribute(pos, k).applyMatrix4(body.matrixWorld));
+      const sandY = new Vector3().fromBufferAttribute(shadows.geometry.getAttribute('position'), 0).applyMatrix4(shadows.matrixWorld).y;
+      const { X, Y } = windowRows(world), flat = (q: Vector3) => ({ x: rowDot(X, q.x, sandY, q.z), y: rowDot(Y, q.x, sandY, q.z) });
+      const y0 = Math.min(...pts.map(q => q.y)), y1 = Math.max(...pts.map(q => q.y));
+      const plan = boxOf(pts.map(flat)), rest = boxOf(pts.filter(q => q.y <= y0 + 0.1 * (y1 - y0)).map(flat));
+      const drawn = boxOf(drawnPoints(world, shadows).filter(p => p.x >= spot.area.x && p.x <= spot.area.x + spot.area.width && p.y >= spot.area.y && p.y <= spot.area.y + spot.area.height));
+      const w = (drawn.maxX - drawn.minX) / (plan.maxX - plan.minX), h = (drawn.maxY - drawn.minY) / (plan.maxY - plan.minY);
+      // Its drawn box covers well under half of the drawn box of the conch's whole plan.
+      if (!(w * h < 0.45)) faults.push(`${row.name}: shadow ${w.toFixed(2)} × ${h.toFixed(2)} of its whole plan`);
+      if (!(rest.cx > drawn.minX && rest.cx < drawn.maxX && rest.cy > drawn.minY && rest.cy < drawn.maxY)) faults.push(`${row.name}: shadow not under where it rests`);
+    }
+    expect(faults).toEqual([]);
+  });
+
   it('builds the six shells in SS1.02\'s slot order, each with its own silhouette', () => {
     expect(SONG3D_SHELLS.map(s => [s.slot, s.shell, s.symbol])).toEqual([
       [0, 'striped turban', 'diamond'], [1, 'auger spire', 'square'], [2, 'sundial shell', 'star'],
