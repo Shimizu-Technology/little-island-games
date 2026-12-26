@@ -269,6 +269,11 @@ export type Reef3DTimeline = {
    * Resume, and then the normal 1.6 s out-of-hearts ending runs.
    */
   readonly pendingOver: boolean;
+  /**
+   * True when `resumeReef3DRuntime` opened into a replayed ending (`cleared` or `over`) whose
+   * `ending-start` event has not been emitted yet; emitted once on the first unpaused step/resume.
+   */
+  readonly pendingEndingStart: boolean;
   readonly drag: Reef3DDrag | null;
   /** Non-blocking clear-in-flight animation (zero input lockout). */
   readonly clear: Reef3DClearAnim | null;
@@ -1118,8 +1123,9 @@ export function reef3DDisplay(runtime: Reef3DRuntime): Reef3DDisplay {
         fish: snap.preFish,
         pieces: snap.prePieces,
         dimmed: allDimmed,
-        // Always read hearts from the settled round so hold and wash never disagree with mid-tide Helper toggles.
-        hearts: round.hearts,
+        // Spec :498: the heart is spent after the 0.6 s hold, so during hold show settled hearts + 1
+        // (still tracking any mid-tide Helper switch); wash then shows `round.hearts` in step with `tide-wash-start`.
+        hearts: round.hearts + 1,
         streak: snap.preStreak,
         washingRows: [],
         locked: true,
@@ -1189,6 +1195,7 @@ export function createReef3DRuntime(
       stage: { kind: "playing" },
       paused: false,
       pendingOver: false,
+      pendingEndingStart: false,
       drag: null,
       clear: null,
       trayBud: { remainingMs: REEF_3D_TRAY_BUD_MS, durationMs: REEF_3D_TRAY_BUD_MS },
@@ -1200,20 +1207,23 @@ export function createReef3DRuntime(
 /**
  * Resumes a validated `Reef3DState` (such as a device record or converted v2 round from `fromSavedReef`).
  *
- * Why `cleared` replays the 1.2 s win ending while `over` and `stopped` resume directly as `ended`:
- * - Spec line 682 requires a converted v2 round whose one-shot welcome-back rocky-line clear reaches
- *   the level target (`fromSavedReef` returns `status: "cleared"`) to open straight into its normal
- *   1.2 s win ending so the child sees the welcome-back clear and celebration before the result card.
- * - By contrast, `over` and `stopped` cannot be produced by welcome-back conversion and represent
- *   already-finished rounds whose result is ready immediately without replaying a loss/Finish lock.
- * - A round saved mid-tide (`status: "playing"`) is already settled on the post-tide board and
- *   resumes straight into `playing`, never into a half-done tide.
+ * Resume rules by settled round status:
+ * - `playing` (including a round saved mid-tide): already settled on the post-tide board, so it resumes
+ *   straight into `playing` (never into a half-done tide).
+ * - `cleared`: opens into the normal 1.2 s win ending lock (`pendingEndingStart: true` emits `ending-start`
+ *   once when the ending begins), covering both spec :682's welcome-back clear win and a quit mid-win.
+ * - `over`: opens into the normal 1.6 s out-of-hearts ending from the start (0.6 s dimmed-tray hold +
+ *   1.0 s calm settle, `pendingEndingStart: true` emits `ending-start` once when the ending begins),
+ *   covering both a quit while the over ending was pending under Pause and a quit mid out-of-hearts ending.
+ *   A device record only exists if the round was never credited, so `onEnd` fixes the result once.
+ * - `stopped` (Free Play Finish): resumes directly as `ended` with its saved score ready immediately.
  */
 export function resumeReef3DRuntime(savedRound: Reef3DState): Reef3DRuntime {
   if (!validReef3DState(savedRound)) {
     throw new Error("Cannot resume an invalid Reef3DState.");
   }
   let stage: Reef3DStage;
+  let pendingEndingStart = false;
   if (savedRound.status === "cleared") {
     stage = {
       kind: "ending",
@@ -1221,8 +1231,23 @@ export function resumeReef3DRuntime(savedRound: Reef3DState): Reef3DRuntime {
       remainingMs: REEF_3D_WIN_LOCK_MS,
       durationMs: REEF_3D_WIN_LOCK_MS,
     };
+    pendingEndingStart = true;
   } else if (savedRound.status === "over") {
-    stage = { kind: "ended", reason: "over" };
+    stage = {
+      kind: "ending",
+      reason: "over",
+      phase: "hold",
+      remainingMs: REEF_3D_OVER_HOLD_MS,
+      settleMs: REEF_3D_OVER_SETTLE_MS,
+      snapshot: {
+        board: savedRound.board,
+        appearance: savedRound.appearance,
+        fish: savedRound.fish,
+        pieces: savedRound.pieces,
+        holdHearts: 0,
+      },
+    };
+    pendingEndingStart = true;
   } else if (savedRound.status === "stopped") {
     stage = { kind: "ended", reason: "stopped" };
   } else {
@@ -1236,6 +1261,7 @@ export function resumeReef3DRuntime(savedRound: Reef3DState): Reef3DRuntime {
       stage,
       paused: false,
       pendingOver: false,
+      pendingEndingStart,
       drag: null,
       clear: null,
       trayBud: null,
@@ -1283,14 +1309,40 @@ function nextDueMs(timeline: Reef3DTimeline): number | null {
   return min;
 }
 
+function flushPendingEndingStart(
+  round: Reef3DState,
+  timeline: Reef3DTimeline,
+  events: Reef3DEvent[],
+): Reef3DTimeline {
+  if (timeline.paused || !timeline.pendingEndingStart || timeline.stage.kind !== "ending") {
+    return timeline;
+  }
+  const durationMs =
+    timeline.stage.reason === "over"
+      ? REEF_3D_OVER_LOCK_MS
+      : timeline.stage.reason === "cleared"
+        ? REEF_3D_WIN_LOCK_MS
+        : timeline.stage.durationMs;
+  events.push({
+    kind: "ending-start",
+    at: timeline.playTimeMs,
+    reason: timeline.stage.reason,
+    durationMs,
+    result: reef3DResult(round)!,
+  });
+  return { ...timeline, pendingEndingStart: false };
+}
+
 function advanceTimeline(
   runtime: Reef3DRuntime,
   ms: number,
   events: Reef3DEvent[],
 ): Reef3DRuntime {
-  if (ms === 0) return runtime;
   let round = runtime.round;
-  let timeline = runtime.timeline;
+  let timeline = flushPendingEndingStart(round, runtime.timeline, events);
+  if (ms === 0) {
+    return timeline === runtime.timeline ? runtime : { round, timeline };
+  }
   let remaining = ms;
 
   while (remaining > 0) {
@@ -1546,13 +1598,11 @@ export function reduceReef3DRuntime(
           events,
         };
       }
+      const resumedTimeline = flushPendingEndingStart(round, { ...timeline, paused: false }, events);
       return {
         state: {
           round,
-          timeline: {
-            ...timeline,
-            paused: false,
-          },
+          timeline: resumedTimeline,
         },
         events,
       };
