@@ -24,7 +24,9 @@ describe('the 3D Shell Song layout and touch math', () => {
   });
 
   it('no app file imports either yet (siblings in play/ are parsed whatever their import path looks like)', () => {
-    const users = appFiles('.').filter(f => !MINE.includes(f) && (f.startsWith(`${DIR}/`) || /play\/(layout|gesture)/.test(readFileSync(f, 'utf8'))) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
+    // SS1.10's unwired stage reads the layout; it is itself imported by no app file yet (tests/song-3d-scene.test.ts).
+    const unwired = (f: string) => f.startsWith('src/arcade/games/shell-song/scene/');
+    const users = appFiles('.').filter(f => !MINE.includes(f) && !unwired(f) && (f.startsWith(`${DIR}/`) || /play\/(layout|gesture)/.test(readFileSync(f, 'utf8'))) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
     expect(users).toEqual([]);
   });
 });
