@@ -12,6 +12,8 @@
  *   never drifts sideways: there is no breeze in World 1. Each piece is far smaller than a fruit or a puffer fish, none
  *   is round and fruit-sized, and none is in a fruit's or a puffer fish's colour: rain is a thin streak, snow a small
  *   flat flake, a leaf a thin dry sliver, a firefly a tiny glowing dot.
+ * - **Fireflies** (splash p1.20) glow warm yellow by day and at sunset, never snow's white, and hover slowly up and down
+ *   in place, far slower than snow falls, pulsing as they glow. They never drift sideways either.
  * - **Reduce Motion** removes the rain, snow and leaves, and the fireflies hold still (no drift, no flicker).
  */
 import type { Atmosphere } from '../../../../home/atmosphere';
@@ -63,13 +65,13 @@ export const LAGOON_SKIES: Readonly<Record<SkyId, LagoonSky>> = {
   sunset: {
     sky: [[4, '#FCD9B6'], [12, '#F6B796'], [40, '#D99AB4'], [Infinity, '#A889C0']],
     water: [[0, '#5FB3C2'], [4, '#5AA2BA'], [16, '#5E8FB2'], [Infinity, '#6285AD']],
-    isle: ['#6C9A66', '#5E8C5E'], reef: '#FBE6DA', flip: '#FFF0E6', ink: '#2E211B', basket: '#FFFFFF', basketGlow: '#686060',
+    isle: ['#6C9A66', '#5E8C5E'], reef: '#FBE6DA', flip: '#FFFAF5', ink: '#2E211B', basket: '#FFFFFF', basketGlow: '#686060',
     hemi: { sky: '#FFD8C4', ground: '#A9785C', intensity: 1.05 }, ambient: 0.12, sun: { color: '#FFB27A', intensity: 2.3 },
   },
   night: {
     sky: [[4, '#2B3A66'], [12, '#222F58'], [40, '#1A2449'], [Infinity, '#131B3C']],
     water: [[0, '#20506F'], [4, '#1B4565'], [16, '#173A58'], [Infinity, '#14314D']],
-    isle: ['#1F3B36', '#19312D'], reef: '#56708A', flip: '#5A6290', ink: '#FFF1CC', basket: '#604840', basketGlow: '#000000',
+    isle: ['#1F3B36', '#19312D'], reef: '#56708A', flip: '#7682B0', ink: '#FFF1CC', basket: '#604840', basketGlow: '#000000',
     hemi: { sky: '#C9D2EE', ground: '#5A5468', intensity: 1.05 }, ambient: 0.14, sun: { color: '#E6E9FF', intensity: 1.9 },
   },
 };
@@ -84,6 +86,8 @@ export type WeatherLook = {
   readonly size: readonly [number, number];
   /** How fast it falls, in H a second: straight down, never sideways. */
   readonly fall: number;
+  /** A slow hover up and down in place, never sideways: how far (H, either way) and how long one hover takes (s). */
+  readonly hover: readonly [height: number, seconds: number];
   /** Its colour under each sky: never a fruit's or a puffer fish's, and dim enough at night for the light outline. */
   readonly colour: Readonly<Record<SkyId, string>>;
   /** Removed under Reduce Motion (rain, snow and leaves); fireflies stay, holding still. */
@@ -91,10 +95,10 @@ export type WeatherLook = {
 };
 
 export const WEATHER_LOOKS: Readonly<Record<Exclude<WeatherId, 'clear'>, WeatherLook>> = {
-  rain: { shape: 'streak', size: [0.005, 0.06], fall: 1.6, colour: { day: '#C2D3DE', sunset: '#E2D3DC', night: '#60685E' }, removedByReduceMotion: true },
-  snow: { shape: 'flake', size: [0.016, 0.016], fall: 0.12, colour: { day: '#FFFFFF', sunset: '#FFFFFF', night: '#788878' }, removedByReduceMotion: true },
-  leaves: { shape: 'sliver', size: [0.03, 0.01], fall: 0.16, colour: { day: '#A8957C', sunset: '#A08A86', night: '#4A4238' }, removedByReduceMotion: true },
-  fireflies: { shape: 'dot', size: [0.01, 0.01], fall: 0, colour: { day: '#FFF8C8', sunset: '#FFF8D6', night: '#3F7F9A' }, removedByReduceMotion: false },
+  rain: { shape: 'streak', size: [0.005, 0.06], fall: 1.6, hover: [0, 1], colour: { day: '#C2D3DE', sunset: '#E2D3DC', night: '#60685E' }, removedByReduceMotion: true },
+  snow: { shape: 'flake', size: [0.016, 0.016], fall: 0.12, hover: [0, 1], colour: { day: '#FFFFFF', sunset: '#FFFFFF', night: '#788878' }, removedByReduceMotion: true },
+  leaves: { shape: 'sliver', size: [0.03, 0.01], fall: 0.16, hover: [0, 1], colour: { day: '#A8957C', sunset: '#A08A86', night: '#4A4238' }, removedByReduceMotion: true },
+  fireflies: { shape: 'dot', size: [0.013, 0.013], fall: 0, hover: [0.018, 7], colour: { day: '#F4E55A', sunset: '#F2E14E', night: '#3F7F9A' }, removedByReduceMotion: false },
 };
 
 /** How many weather pieces are drawn at once, all in one draw. */
@@ -130,9 +134,12 @@ export function weatherPieces(weather: WeatherId, clock: number, camera: { left:
     const top = lo.y + 0.06 * k, span = top;
     const x = lo.x + (hi.x - lo.x) * hash01(i * 3 + 2);
     // Falling from the top of the view to the water's surface, and round again.
-    const y = wrap(hash01(i * 3 + 3) * span - t * look.fall * k * (0.85 + 0.3 * hash01(i * 7 + 5)), span);
+    const [hover, hoverSeconds] = look.hover;
+    // A hover never takes a piece below the water's surface.
+    const y = Math.max(0, wrap(hash01(i * 3 + 3) * span - t * look.fall * k * (0.85 + 0.3 * hash01(i * 7 + 5)), span)
+      + hover * k * Math.sin((2 * Math.PI * t) / (hoverSeconds * (0.8 + 0.4 * hash01(i * 5 + 4))) + 6 * hash01(i * 11 + 7)));
     const turn = weather === 'leaves' ? t * 1.4 + i : weather === 'snow' ? t * 0.6 + i : 0;
-    const scale = weather === 'fireflies' && !reduceMotion ? 0.75 + 0.25 * Math.sin(t * 3 + i * 1.3) : 1;
+    const scale = weather === 'fireflies' && !reduceMotion ? 0.8 + 0.2 * Math.sin(t * 1.6 + i * 1.3) : 1;
     out.push({ x, y, z, turn, scale });
   }
   return out;
