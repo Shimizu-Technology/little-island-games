@@ -115,10 +115,10 @@ describe('each kind\'s picture on the card', () => {
       expect(JSON.stringify(CARD_PICTURES[a]), `${a} and ${b}`).not.toBe(JSON.stringify(CARD_PICTURES[b]));
     }
     // The closest pairs, as measured: the mango and the breadfruit (and the papaya and the breadfruit) as drawn, the
-    // breadfruit and the lime scaled to one size.
+    // breadfruit and the lime scaled to one size. The lime stands upright since order p1.17, as the 3D lime does.
     expect(shared['mango/breadfruit']).toEqual([0.73, 0.73]);
     expect(shared['papaya/breadfruit']).toEqual([0.73, 0.71]);
-    expect(shared['breadfruit/lime']).toEqual([0.55, 0.74]);
+    expect(shared['breadfruit/lime']).toEqual([0.63, 0.7]);
     // The two green kinds the stand-in rounds mixed up differ by shape: the star's points against the small oval.
     expect(Math.max(...shared['starfruit/lime'])).toBeLessThanOrEqual(0.7);
     // Planted fault: drawing the lime with the starfruit's star, in the lime's colour, fails the first check in the loop.
