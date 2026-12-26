@@ -7,7 +7,7 @@
  *
  * Planted faults (each fails a test here): `onDone` in the same frame as `onEnd` (the old snap); the card handed the
  * engine's result read again at the beat's end; Reduce Motion's beat as long as the full one; Flip leaping under Reduce
- * Motion.
+ * Motion; the last swipe's trail frozen through the beat.
  */
 import { describe, expect, it } from 'vitest';
 import { dolphinAt, REST_Y } from '../src/arcade/games/fruit-splash/play/dolphin';
@@ -16,6 +16,7 @@ import { splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { GLIDE_END } from '../src/arcade/games/fruit-splash/play/halves';
 import { SplashRun, type SplashFixed } from '../src/arcade/games/fruit-splash/play/run';
 import { splashView } from '../src/arcade/games/fruit-splash/play/view';
+import { TRAIL_SECONDS } from '../src/arcade/games/fruit-splash/play/trail';
 import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
 import type { SplashResult } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
@@ -126,6 +127,17 @@ describe('the round\'s end beat', () => {
     expect(y(0.3)!.y).not.toBe(y(0)!.y);
     // Once it is down, it is gone.
     expect(y((o.land - s.tick) / TICKS_PER_SECOND + 0.01)).toBeUndefined();
+  });
+
+  it('the last swipe\'s trail fades out through the beat, never frozen in the sky', () => {
+    const { run } = lastCut(false), s = run.state;
+    const lifted = [{ finger: 1, points: [{ x: -0.2, y: 0.5, age: 0.05 }, { x: 0, y: 0.5, age: 0.02 }, { x: 0.2, y: 0.5, age: 0 }] }];
+    const at = (after: number) => splashFrame(s, view, 60, false, lifted, undefined, after).trails;
+    expect(at(0)).toHaveLength(1);
+    expect(at(0.1)[0].points.every(p => p.age >= 0.1)).toBe(true);
+    expect(at(TRAIL_SECONDS + 0.01)).toHaveLength(0);
+    // In play, the trail is as the board gives it.
+    expect(splashFrame({ ...s, phase: 'play' }, view, 60, false, lifted, undefined, 1).trails[0].points).toEqual(lifted[0].points);
   });
 
   it('Reduce Motion: a shorter beat, no leap, and the halves fade where they are', () => {

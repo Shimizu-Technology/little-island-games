@@ -11,7 +11,7 @@ import { weatherPieces, type SkyId, type WeatherId, type WeatherPiece } from '..
 import { dolphinAt, type Dolphin } from './dolphin';
 import { END_BEAT_REDUCED_SECONDS } from './endBeat';
 import { halfAt, type Half } from './halves';
-import { TRAIL_SLOTS, trailPoints } from './trail';
+import { TRAIL_SECONDS, TRAIL_SLOTS, trailPoints } from './trail';
 import { screenToLagoon, type SplashView } from './view';
 
 /**
@@ -75,7 +75,8 @@ export type SplashFrame = {
  * the rain, snow and leaves (fireflies hold still), Flip's movement between tosses and the fruit's slow spin.
  *
  * `afterEnd` is the seconds of the round's end beat drawn so far (endBeat.ts, splash p1.21), drawing only: the engine's
- * state stays as the round ended. Through the beat the halves glide on into the basket, the juice and splashes play out,
+ * state stays as the round ended. Through the beat the halves glide on into the basket, the juice, splashes and the last
+ * swipe's trail play out,
  * anything still in the air (Free Play's Finish) falls on along its arc into the water, and Flip leaps once. Under Reduce
  * Motion the halves stay where they are and fade out over the beat.
  */
@@ -103,7 +104,10 @@ export function splashFrame(s: SplashState, view: SplashView, clock: number, red
     } else if (!reduced && t < SPLASH_SECONDS) splashes.push({ x: e.x, age: t });
   }
   const live = s.hands.fingers.filter(f => !f.stale).map(f => ({ finger: f.id, points: trailPoints(f.trace, s.tick) })).filter(t => t.points.length > 1);
-  const trails = [...live, ...lifted].slice(0, TRAIL_SLOTS);
+  // Through the end beat the engine's ticks stand still, so every trail ages by the beat's seconds and fades out as a
+  // lifted finger's does, never frozen in the sky.
+  const aged = after > 0 ? [...live, ...lifted].map(t => ({ ...t, points: t.points.map(p => ({ ...p, age: p.age + after })).filter(p => p.age <= TRAIL_SECONDS) })).filter(t => t.points.length > 1) : [...live, ...lifted];
+  const trails = aged.slice(0, TRAIL_SLOTS);
   const r = view.islander, feet = screenToLagoon(view, r.x + r.width / 2, r.y + r.height);
   const islander = { x: feet.x, y: feet.y, width: r.width / view.H, height: r.height / view.H };
   // Flip cheers the newest big splash still in the frame.
