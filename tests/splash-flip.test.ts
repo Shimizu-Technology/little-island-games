@@ -28,7 +28,7 @@ import { hudOf } from '../src/arcade/games/fruit-splash/play/run';
 import { screenToLagoon } from '../src/arcade/games/fruit-splash/play/view';
 import { PUFFER_COST_WORDS } from '../src/arcade/games/fruit-splash/play/words';
 import { LagoonWorld, PUFF_GROW, PUFF_SLOTS } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { dolphinGeometry, FLIP_COLOURS, INK, puffedGeometry, pufferGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
+import { dolphinGeometry, FLIP_COLOURS, INK, PUFF_ROLL, puffedGeometry, pufferGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
 import { createSplash, splashReduce, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { BAND_HALF, PUFFER_COST, PUFFER_SIZE, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
@@ -293,10 +293,11 @@ describe('the sleepy puffer fish', () => {
       expect(slot.ink.position.z + slot.ink.scale.x * (1 + INK)).toBeLessThanOrEqual(DEPTH.halves + 1e-9);
       seen.push({ y: slot.lit.position.y, z: slot.lit.position.z, scale: slot.lit.scale.x, turn: slot.lit.rotation.z });
     }
-    // It puffs up, then rolls away and sinks below the water's surface.
+    // It puffs up, then rolls away, no more than PUFF_ROLL, and sinks below the water's surface.
     expect(seen[2].scale).toBeGreaterThan(seen[0].scale * (PUFF_GROW - 0.05));
     expect(seen[4].y).toBeLessThan(0);
-    expect(Math.abs(seen[4].turn)).toBeGreaterThan(1);
+    expect(Math.abs(seen[4].turn)).toBeGreaterThan(0.5);
+    expect(Math.abs(seen[4].turn)).toBeLessThanOrEqual(PUFF_ROLL + 1e-9);
     expect(PUFF_SLOTS).toBeGreaterThanOrEqual(1);
     // Once its −3 has gone, it is gone too.
     world.update(splashFrame(runTo(s, s.tick + Math.round(PUFF_SECONDS * TICKS_PER_SECOND) + 1, fixed(1 / 60)), v, 1, false));

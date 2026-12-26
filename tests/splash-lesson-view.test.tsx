@@ -9,7 +9,8 @@
  * - **Drawn from the real round.** The lagoon is given the showing's own round state each frame; the finger shows while
  *   the round's finger is down. Under Reduce Motion it is one still frame, with no frame ticking, and Reduce Motion is
  *   followed live. A new level or basket starts a new showing; while not active there is no lagoon. It is one picture
- *   for VoiceOver.
+ *   for VoiceOver, with its own words for each lesson (splash p2.01 adds World 2's: one fruit sliced and the puffer fish
+ *   beside it left alone).
  * - **Nothing kept.** The lesson's own modules load no save, store, progress, meter or board module, and played through
  *   whole showings its round never ends (tests/splash-lesson-save.test.tsx plays it on the real lagoon inside a store and
  *   checks the save itself).
@@ -22,11 +23,11 @@ import path from 'node:path';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lessonBox, WIDE_LESSON } from '../src/arcade/lessonBox';
-import { FREE_PLAY_LESSON, lessonInputs, lessonLength, WORLD_1_LESSON, type SplashLessonScript } from '../src/arcade/games/fruit-splash/play/lesson';
+import { FREE_PLAY_LESSON, lessonInputs, lessonLength, SplashLessonRound, WORLD_1_LESSON, WORLD_2_LESSON, type SplashLessonScript } from '../src/arcade/games/fruit-splash/play/lesson';
 import { lessonThumb, splashLessonView } from '../src/arcade/games/fruit-splash/play/lessonLayout';
 import { lagoonToScreen, splashView } from '../src/arcade/games/fruit-splash/play/view';
 import { REACH_TOP } from '../src/arcade/games/fruit-splash/splash/tuning';
-import { splashLevels } from '../src/arcade/games/fruit-splash/splash/levels';
+import { splashLevels, worldTwoLevels } from '../src/arcade/games/fruit-splash/splash/levels';
 
 const env = vi.hoisted(() => ({ width: 852, height: 393, fontScale: 1, top: 0, bottom: 21, reduced: false }));
 // Reduce Motion as the app's hook follows it: read on each render, and changed later by the system (`setReduced`).
@@ -74,7 +75,7 @@ const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b
 const rect = (r: { x: number; y: number; width: number; height: number }): Box => ({ x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height });
 
 describe('the lesson lays out with the round\'s own view on every view', () => {
-  for (const view of VIEWS) for (const fontScale of [1, 2]) for (const script of [WORLD_1_LESSON, FREE_PLAY_LESSON]) {
+  for (const view of VIEWS) for (const fontScale of [1, 2]) for (const script of [WORLD_1_LESSON, WORLD_2_LESSON, FREE_PLAY_LESSON]) {
     it(`${view.name}, text ${fontScale}, ${script.name}`, () => {
       const box = lessonBox({ width: view.width, height: view.height, insets: { top: view.top, bottom: view.bottom }, fontScale }, WIDE_LESSON);
       const v = splashLessonView(box.width, box.height, fontScale);
@@ -292,7 +293,7 @@ describe('a new level or basket, and an inactive sheet', () => {
 
 describe('VoiceOver', () => {
   it('is one picture for VoiceOver, described for each lesson, moving or still', async () => {
-    for (const [level, script] of [[splashLevels[0], WORLD_1_LESSON], ['endless', FREE_PLAY_LESSON]] as const) for (const reduced of [false, true]) {
+    for (const [level, script] of [[splashLevels[0], WORLD_1_LESSON], [worldTwoLevels[0], WORLD_2_LESSON], ['endless', FREE_PLAY_LESSON]] as const) for (const reduced of [false, true]) {
       env.reduced = reduced;
       const tree = await draw(<SplashShowMe level={level}/>);
       const view = tree.findByProps({ testID: 'splash-lesson' });
@@ -302,8 +303,8 @@ describe('VoiceOver', () => {
       await act(async () => root!.unmount());
       root = undefined;
     }
-    const labels = [WORLD_1_LESSON, FREE_PLAY_LESSON].flatMap(s => [splashLessonLabel(s, false), splashLessonLabel(s, true)]);
-    expect(new Set(labels).size).toBe(4);
+    const labels = [WORLD_1_LESSON, WORLD_2_LESSON, FREE_PLAY_LESSON].flatMap(s => [splashLessonLabel(s, false), splashLessonLabel(s, true)]);
+    expect(new Set(labels).size).toBe(6);
     for (const label of labels) {
       expect(label).not.toMatch(/'/);
       expect(label).toMatch(/basket/);
@@ -313,13 +314,67 @@ describe('VoiceOver', () => {
     expect(splashLessonLabel(FREE_PLAY_LESSON, true)).toMatch(/puffer fish/);
     for (const reduced of [false, true]) expect(splashLessonLabel(WORLD_1_LESSON, reduced)).not.toMatch(/puffer/);
     expect(splashLessonLabel(WORLD_1_LESSON, false)).toMatch(/big splash/);
+    // World 2's speak of the puffer fish left alone. Its still is one fruit sliced beside it, never a big splash; its
+    // moving words name the big splash its first clip shows too (the beats test below).
+    for (const reduced of [false, true]) expect(splashLessonLabel(WORLD_2_LESSON, reduced)).toMatch(/puffer fish (next to it )?is left alone/);
+    expect(splashLessonLabel(WORLD_2_LESSON, true)).toMatch(/One fruit has just been sliced/);
+    expect(splashLessonLabel(WORLD_2_LESSON, true)).not.toMatch(/big splash|[Tt]wo fruit/);
+    expect(splashLessonLabel(WORLD_2_LESSON, false)).toMatch(/big splash/);
     // World 1's lesson plays W1-4's seed, so its big splash is what comes when two fruit fly up together, never a
     // promise for the level the child opened (W1-1 and W1-2 toss one at a time).
     const named = labels.filter(label => /big splash/.test(label));
-    expect(named).toHaveLength(3);
+    expect(named).toHaveLength(4);
     for (const label of named) expect(label).toMatch(/[Tt]wo fruit (fly|flew) up together/);
   });
+
+  it.each([WORLD_1_LESSON, WORLD_2_LESSON, FREE_PLAY_LESSON])('$name: the moving words name every beat its clips show, in the order they show them', script => {
+    const beats = lessonBeats(script), label = splashLessonLabel(script, false);
+    const at = beats.map(b => label.search(BEAT_WORDS[b]));
+    expect(at.every(i => i >= 0), `${beats.join(', ')} in: ${label}`).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    // No beat is named that the clips do not show.
+    for (const b of Object.keys(BEAT_WORDS) as Beat[]) if (!beats.includes(b)) expect(label).not.toMatch(BEAT_WORDS[b]);
+  });
+  it('World 2\'s clips show one fruit sliced, then a big splash, then a fruit sliced beside a puffer fish', () => {
+    expect(lessonBeats(WORLD_2_LESSON)).toEqual(['one fruit', 'big splash', 'beside a puffer fish']);
+    // Planted fault: words that leave the big splash out fail the beats check.
+    const left = 'Flip tosses a fruit, and one swipe slices it into the basket your Islander holds. Then a fruit flies up with a sleepy puffer fish. One swipe slices the fruit, and the puffer fish is left alone.';
+    expect(left.search(BEAT_WORDS['big splash'])).toBe(-1);
+    // Planted fault: World 2's last swipe carried on through the puffer fish is refused, never read as a beat.
+    const last = WORLD_2_LESSON.swipes[2];
+    const through: SplashLessonScript = { ...WORLD_2_LESSON, swipes: [...WORLD_2_LESSON.swipes.slice(0, 2), { ...last, reach: last.reach + 60, to: [0.42, 0.66], up: last.up + 60 }] };
+    expect(() => lessonBeats(through)).toThrow(/sliced a puffer fish/);
+  });
 });
+
+type Beat = 'one fruit' | 'big splash' | 'beside a puffer fish';
+/** How each beat is named in a lesson's moving words. */
+const BEAT_WORDS: Record<Beat, RegExp> = {
+  'one fruit': /one swipe slices it\b/,
+  'big splash': /[Tt]wo fruit fly up together, and one swipe slices both: a big splash/,
+  'beside a puffer fish': /puffer fish is left alone/,
+};
+/**
+ * What each swipe that slices something inside a lesson's clips shows, in order, from its real round: a big splash when
+ * the engine counts one for it (its `bigSplashes`), else one fruit with a puffer fish in the air beside it, or one
+ * alone. No swipe ever slices a puffer fish (the engine's `puffed` stays 0), so a fruit beside one was left alone.
+ */
+function lessonBeats(script: SplashLessonScript): Beat[] {
+  const round = new SplashLessonRound(script), end = script.clips[script.clips.length - 1][1];
+  const shown = (t: number) => script.clips.some(([from, to]) => t >= from && t < to);
+  const bySwipe = new Map<number, { fruit: number; big: boolean; puffer: boolean }>();
+  while (round.tick < end) {
+    const before = round.state;
+    round.seek(round.tick + 1);
+    const s = round.state;
+    if (s.puffed !== 0) throw new Error(`${script.name}: a swipe sliced a puffer fish on tick ${s.tick}`);
+    const sliced = s.sliced - before.sliced, big = s.bigSplashes > before.bigSplashes;
+    if ((!sliced && !big) || !shown(s.tick)) continue;
+    const b = bySwipe.get(round.swipes) ?? { fruit: 0, big: false, puffer: false };
+    bySwipe.set(round.swipes, { fruit: b.fruit + sliced, big: b.big || big, puffer: b.puffer || (sliced > 0 && s.objects.some(o => o.kind === 'puffer')) });
+  }
+  return [...bySwipe.values()].map((b): Beat => (b.big ? 'big splash' : b.puffer ? 'beside a puffer fish' : 'one fruit'));
+}
 
 /** The repository files one module imports at run time. */
 function directImports(file: string): string[] {

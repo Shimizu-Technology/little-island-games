@@ -12,20 +12,25 @@
  *   level swipe across each fruit as it slows at the top, late by the bot's 0.35 s reaction, at 1 H/s, up to 0.03 H off)
  *   slices by the third.
  * - **Nothing kept.** A lesson is only an engine state: it never reports a result and never ends its round.
+ *
+ * splash p2.01 (issue #488): Show me leaves a puffer fish alone from World 2 on. World 2's lesson plays one of W2-1's
+ * served seeds (World 2 is off the map until Phase 2 opens, so it is a level the rules know, not one the game lists),
+ * and shows a puffer fish in the air beside a fruit it slices, left alone, splashing back at no cost. Every World 2
+ * level gets it. Planted fault: the same lesson with its last swipe carried on through the puffer fish slices it.
  */
 import { describe, expect, it } from 'vitest';
 import { REACTION_TICKS, sightOf, type Sight } from '../src/arcade/games/fruit-splash/splash/bot';
 import { createSplash, splashReduce, splashResult, splashStep, validSplash, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
-import { splashLevel, splashLevels } from '../src/arcade/games/fruit-splash/splash/levels';
+import { knownSplashLevel, splashLevels, worldTwoLevels } from '../src/arcade/games/fruit-splash/splash/levels';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { halfAt, GLIDE_END } from '../src/arcade/games/fruit-splash/play/halves';
 import {
-  FREE_PLAY_LESSON, lessonAt, lessonFor, lessonInputs, lessonLength, SplashLessonRound, WORLD_1_LESSON, type SplashLessonScript,
+  FREE_PLAY_LESSON, lessonAt, lessonFor, lessonInputs, lessonLength, SplashLessonRound, WORLD_1_LESSON, WORLD_2_LESSON, type SplashLessonScript,
 } from '../src/arcade/games/fruit-splash/play/lesson';
 
 /** The issue's numbers, as literals. */
 const ISSUE = { swipes: 3 } as const;
-const LESSONS = [WORLD_1_LESSON, FREE_PLAY_LESSON] as const;
+const LESSONS = [WORLD_1_LESSON, WORLD_2_LESSON, FREE_PLAY_LESSON] as const;
 const DT = 1 / TICKS_PER_SECOND;
 
 /** What a lesson shows, tick by tick, with what changed on each. */
@@ -51,14 +56,14 @@ describe.each(LESSONS)('the $name lesson', script => {
 
   it('is the real engine on a served seed: the same touches made by hand, a tick at a time, give the same round on every tick', () => {
     const inputs = lessonInputs(script);
-    let s = createSplash(script.level === 'endless' ? 'endless' : splashLevel(script.level), script.seed, false), next = 0;
+    let s = createSplash(script.level === 'endless' ? 'endless' : knownSplashLevel(script.level), script.seed, false), next = 0;
     for (const m of run) {
       while (next < inputs.length && inputs[next][0] <= s.tick) s = splashReduce(s, inputs[next++][1]);
       s = splashStep(s, { type: 'tick' }, DT);
       expect(m.state, `tick ${m.tick}`).toEqual(s);
     }
     for (const m of run.filter((_, i) => i % 60 === 0)) expect(validSplash(m.state), `tick ${m.tick}`).toBe(true);
-    if (script.level !== 'endless') expect(splashLevel(script.level).seeds).toContain(script.seed);
+    if (script.level !== 'endless') expect(knownSplashLevel(script.level).seeds).toContain(script.seed);
   });
 
   it('shows a toss, a swipe that splits a fruit into the basket, and a big splash, each inside what it shows', () => {
@@ -97,8 +102,8 @@ describe.each(LESSONS)('the $name lesson', script => {
 });
 
 describe('what each lesson leaves in or out', () => {
-  it('Free Play\'s lesson shows a puffer fish in the air beside a fruit that is sliced, left alone, splashing back at no cost', () => {
-    const run = runs.get('free-play')!;
+  it.each([['free-play', FREE_PLAY_LESSON], ['world-2', WORLD_2_LESSON]] as const)('%s: the swipe beside the puffer fish takes the fruit and leaves it whole, and it splashes back at no cost', (name, script) => {
+    const run = runs.get(name)!;
     const flying = run.filter(m => m.puffer && m.shown);
     expect(flying.length).toBeGreaterThan(0.5 * TICKS_PER_SECOND);
     // The swipe that slices the fruit beside it is made while it is in the air.
@@ -109,7 +114,25 @@ describe('what each lesson leaves in or out', () => {
     expect(back.shown).toBe(true);
     expect(back.state.puffed).toBe(0);
     // The still shows it, still whole in the air, beside the fresh halves.
-    expect(run.find(m => m.tick === FREE_PLAY_LESSON.still)!.puffer).toBe(true);
+    expect(run.find(m => m.tick === script.still)!.puffer).toBe(true);
+  });
+
+  it('World 2\'s lesson plays World 2: a W2-1 seed, its first puffer fish 10 s or more into the round', () => {
+    expect(WORLD_2_LESSON.level).toBe('w2-1');
+    const first = runs.get('world-2')!.find(m => m.puffer)!;
+    expect(first.tick / TICKS_PER_SECOND).toBeGreaterThanOrEqual(10);
+  });
+
+  it('planted fault: World 2\'s lesson with its last swipe carried on through the puffer fish slices it', () => {
+    const last = WORLD_2_LESSON.swipes[2];
+    const through: SplashLessonScript = { ...WORLD_2_LESSON, swipes: [...WORLD_2_LESSON.swipes.slice(0, 2), { ...last, reach: last.reach + 60, to: [0.42, 0.66], up: last.up + 60 }] };
+    const round = new SplashLessonRound(through);
+    round.seek(through.clips[1][1]);
+    expect(round.state.puffed).toBe(1);
+    // The real lesson leaves it whole.
+    const real = new SplashLessonRound(WORLD_2_LESSON);
+    real.seek(WORLD_2_LESSON.clips[1][1]);
+    expect(real.state.puffed).toBe(0);
   });
 
   it('World 1\'s lesson leaves the puffer fish out: none is ever in its round', () => {
@@ -118,10 +141,12 @@ describe('what each lesson leaves in or out', () => {
     expect(moments({ ...FREE_PLAY_LESSON, name: 'world-1' }).some(m => m.puffer && m.shown)).toBe(true);
   });
 
-  it('gives Free Play its own lesson, and every level World 1\'s', () => {
+  it('gives Free Play its own lesson, World 2\'s levels World 2\'s, and World 1\'s levels World 1\'s', () => {
     expect(lessonFor('endless')).toBe(FREE_PLAY_LESSON);
     for (const level of splashLevels) expect(lessonFor(level)).toBe(WORLD_1_LESSON);
     expect(lessonFor(undefined)).toBe(WORLD_1_LESSON);
+    // From World 2 on, the lesson that leaves a puffer fish alone.
+    for (const level of worldTwoLevels) expect(lessonFor(level)).toBe(WORLD_2_LESSON);
   });
 
   it('planted fault: a lesson that skips the engine (time moved, no rules stepped) shows no toss and no slice', () => {
