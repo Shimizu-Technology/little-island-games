@@ -96,6 +96,15 @@ function playRound(c: Case, how: Disturbance, salt: number): Round {
         const frozen = e, still = song3DReduce(e, { type: 'step', ms: 1 + r.int(5000) });
         if (still.engine !== frozen || still.events.length) invalid.push(`${c.name}: time ran while paused at ${e.now}`);
         if (e.note || e.touches.length) invalid.push(`${c.name}: a note or a finger survived Pause at ${e.now}`);
+        // Now and then the screen turns under the sheet (once or twice): nothing happens until resume.
+        if (r.next() < 0.35) {
+          paused.turned = (paused.turned ?? 0) + 1;
+          for (let k = r.next() < 0.3 ? 2 : 1; k > 0; k--) {
+            const under = song3DReduce(e, ROTATE);
+            if (under.events.length) invalid.push(`${c.name}: a turn under Pause sent ${under.events.map(ev => ev.kind).join()} at ${e.now}`);
+            apply(ROTATE);
+          }
+        }
         apply(RESUME);
       } else {
         if (e.stage.kind !== 'ending') rotatedSongs.add(e.round.song);
@@ -155,7 +164,7 @@ function playRound(c: Case, how: Disturbance, salt: number): Round {
 }
 
 describe('Pause and screen turns change nothing that counts', () => {
-  it('a round paused at random moments in every phase ends exactly as the same round played without Pause', () => {
+  it('a round paused at random moments in every phase, with turns under the sheet, ends exactly as the same round played without Pause or turns', () => {
     const invalid: string[] = [], differ: string[] = [], unended: string[] = [], phases: Record<string, number> = {};
     let pauses = 0;
     CASES.forEach((c, n) => {
@@ -172,7 +181,7 @@ describe('Pause and screen turns change nothing that counts', () => {
     expect(unended).toEqual([]);
     expect(differ).toEqual([]);
     // Pause opened in every phase: the opening and rests, playback, the turn, the hold, a slip, "In parts" and the endings.
-    for (const phase of ['rest', 'play', 'turn', 'hold', 'slip', 'parts', 'ending']) expect(phases[phase] ?? 0, phase).toBeGreaterThan(0);
+    for (const phase of ['rest', 'play', 'turn', 'hold', 'slip', 'parts', 'ending', 'turned']) expect(phases[phase] ?? 0, phase).toBeGreaterThan(0);
     expect(pauses).toBeGreaterThan(CASES.length * 5);
   });
 

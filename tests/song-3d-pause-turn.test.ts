@@ -116,10 +116,19 @@ describe('Helper switched mid-round, from the Pause sheet', () => {
     expect(shortened.round).toMatchObject({ song: 2, shortFrom: 2 });
     expect(shortened.round.pattern).toEqual(resting.round.pattern.slice(0, 3));
     expect(validSong3DState(shortened.round)).toBe(true);
-    // In the opening the first song (2 notes) can't be shorter.
+    // In the opening a 2-note first song can't be shorter.
     const opening = run(createSong3DEngine(W6, SEED), [step(100), PAUSE, helperTo(true), RESUME]).engine;
     expect(opening.round).toMatchObject({ shortFrom: 0, pattern: createSong3DEngine(W6, SEED).round.pattern });
     expect(lengths(opening, 5)).toEqual([2, 2, 3, 4, 5]);
+  });
+
+  it('in W6-1\'s opening Helper on shortens the 3-note first song to 2, a prefix of it', () => {
+    const e = createSong3DEngine(W61, SEED), full = e.round.pattern;
+    expect(full.length).toBe(3);
+    const on = run(e, [step(100), PAUSE, helperTo(true), RESUME]).engine;
+    expect(on.round).toMatchObject({ shortFrom: 0, song: 0, pattern: full.slice(0, 2) });
+    expect(validSong3DState(on.round)).toBe(true);
+    expect(lengths(on, 4)).toEqual([2, 3, 4, 5]);
   });
 
   it('turning Helper off keeps Helper\'s lengths to the end of the round, so a song never jumps by two', () => {
@@ -370,10 +379,80 @@ describe('turning the screen', () => {
     expect(e.round).toMatchObject({ slips: before.slips, replays: before.replays, score: before.score, lives: before.lives });
   });
 
-  it('a turn while Pause is open moves the song back to its rest, and resuming carries on from there', () => {
-    const turn = right(toTurn(createSong3DEngine(W6, SEED)), 1), r = run(turn, [PAUSE, ROTATE]);
-    expect(r.engine.stage).toMatchObject({ kind: 'rest', why: 'again', until: turn.now + 1000 });
-    const resumed = run(r.engine, [step(400), RESUME, step(1000)]);
-    expect(of(resumed.events, 'onset').map(o => o.at)).toEqual([turn.now + 1000]);
+});
+
+describe('a turn while Pause is open: nothing under the sheet, and the turn\'s rule once on resume', () => {
+  it('mid-turn: the turn emits nothing and changes nothing but its note; on resume exactly one rest, then the replay', () => {
+    const turn = right(toTurn(createSong3DEngine(W6, SEED)), 1), paused = run(turn, [step(500), PAUSE]).engine;
+    const r = run(paused, [ROTATE, step(400)]);
+    expect(r.events).toEqual([]);
+    expect(r.engine).toEqual({ ...paused, turned: true });
+    const t = r.engine.now, resumed = run(r.engine, [RESUME, step(1000)]);
+    expect(of(resumed.events, 'rest')).toEqual([{ kind: 'rest', at: t, ms: 1000 }]);
+    expect(of(resumed.events, 'onset').map(o => [o.at, o.dot])).toEqual([[t + 1000, 0]]);
+    expect(resumed.engine.round).toMatchObject({ cursor: 0, replays: 0, slips: 0 });
+    expect(resumed.engine.turned).toBe(false);
+  });
+
+  it('pause → rotate → rotate → resume: the second turn adds nothing, and resume applies one', () => {
+    const turn = right(toTurn(createSong3DEngine(W6, SEED)), 1), once = run(turn, [step(500), PAUSE, ROTATE]).engine;
+    expect(song3DReduce(once, ROTATE).engine).toBe(once);
+    const r = run(once, [ROTATE, RESUME, step(1000)]);
+    expect(of(r.events, 'rest')).toHaveLength(1);
+    expect(r.events.map(ev => ev.kind)).toEqual(['rest', 'onset']);
+  });
+
+  it('during Free Play\'s last-heart slip: no ending under the sheet, then exactly one ending at resume', () => {
+    let e = toTurn(createSong3DEngine(FREE, SEED));
+    e = toTurn(slipNow(e));
+    e = toTurn(slipNow(e));
+    e = run(slipNow(e), [step(600)]).engine;
+    const paused = run(e, [PAUSE, ROTATE, step(60_000)]);
+    expect(paused.events.map(ev => ev.kind)).toEqual(['stop']);
+    expect(paused.engine.stage.kind).toBe('slip');
+    const t = paused.engine.now, r = run(paused.engine, [RESUME, step(1199)]);
+    expect(of(r.events, 'ending')).toEqual([{ kind: 'ending', at: t, phase: 'over', ms: 1200 }]);
+    expect(of(r.events, 'rest')).toEqual([]);
+    const ended = run(r.engine, [step(5000)]);
+    expect(ended.events).toEqual([{ kind: 'end', at: t + 1200, phase: 'over' }]);
+  });
+
+  it('with "In parts" open, idle or playing: it stays open, exactly one rest at resume, then its part plays', () => {
+    let e = toTurn(createSong3DEngine(W5, SEED));
+    e = toTurn(finishSong(toTurn(finishSong(e))));
+    const idle = run(e, [{ type: 'parts-open' }, { type: 'parts-next' }]).engine;
+    const playing = run(idle, [{ type: 'parts-play' }, step(700)]).engine;
+    for (const [name, x] of [['idle', idle], ['playing', playing]] as const) {
+      const under = run(x, [PAUSE, ROTATE, step(3000)]);
+      expect(under.events.filter(ev => ev.kind !== 'stop'), name).toEqual([]);
+      const t = under.engine.now, r = run(under.engine, [RESUME, step(1000)]);
+      expect(of(r.events, 'rest'), name).toEqual([{ kind: 'rest', at: t, ms: 1000 }]);
+      expect(of(r.events, 'onset'), name).toEqual([{ kind: 'onset', at: t + 1000, shell: e.round.pattern[4], by: 'song', dot: 4 }]);
+      expect(r.engine.stage, name).toMatchObject({ kind: 'parts', part: 1 });
+      expect(r.engine.round.replays, name).toBe(e.round.replays);
+    }
+  });
+
+  it('mid-guide and mid-slip the replay after resume keeps the 100 ms slower step, and a show isn\'t played again', () => {
+    const slip = run(slipNow(toTurn(createSong3DEngine(W61, SEED))), [step(900)]).engine, events: Song3DEvent[] = [];
+    const r = run(slip, [PAUSE, ROTATE, RESUME]);
+    expect(r.events.map(ev => ev.kind)).toEqual(['stop', 'rest']);
+    toTurn(r.engine, events);
+    expect(steps(events)).toEqual([700, 700]);
+    let g = slipNow(right(toTurn(r.engine), 1));
+    g = right(toTurn(g), 1);
+    expect(g.guide).toBe(true);
+    const resumed = run(g, [step(500), PAUSE, ROTATE, RESUME]), guided: Song3DEvent[] = [], back = toTurn(resumed.engine, guided);
+    expect(of(resumed.events, 'rest')).toHaveLength(1);
+    expect(of(guided, 'rest')).toEqual([]);
+    expect(steps(guided)).toEqual([700, 700]);
+    expect(song3DGuided(back)).toBe(back.round.pattern[0]);
+  });
+
+  it('during an ending, or one waiting for Pause to close, the turn is nothing and the ending plays once', () => {
+    const ending = finishSong(toTurn(finishSong(toTurn(createSong3DEngine(W1, SEED)))));
+    const p = run(ending, [step(300), PAUSE]).engine;
+    expect(song3DReduce(p, ROTATE).engine).toBe(p);
+    expect(of(run(p, [ROTATE, RESUME, step(900)]).events, 'end')).toHaveLength(1);
   });
 });

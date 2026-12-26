@@ -50,7 +50,9 @@
  *   slips spent it marks the round over, and the ending plays only after Pause closes.
  * - A screen turn stops what is sounding and plays the song again from note 1 after the 1.0 s rest
  *   (a rest plays the song it was leading into, "In parts" stays open and plays its part again). The
- *   replay keeps a slip's or the guide's slower step. It counts nothing and never clears the guide.
+ *   replay keeps a slip's or the guide's slower step. It counts nothing and never clears the guide. A
+ *   turn while Pause is open only notes itself: nothing happens under the sheet, and on resume the
+ *   turn's rule applies once, in place of the resume rules (Free Play's last-heart ending starts then).
  * Sound a Word has its own rules (SS1.05) and is refused here.
  */
 import { configureLives } from "../../../lives";
@@ -160,10 +162,9 @@ export type Song3DStage =
   | { readonly kind: "parts"; readonly part: number; readonly play: Song3DPlayback | null }
   /**
    * A slip's timeline, from the wrong tap at `at`. `next` is its next beat, due at `until`: the "hmm",
-   * the right shell's show, then what comes `after` (the slower replay, or Free Play's ending). `show`
-   * is how long the right shell shows, once its show has begun.
+   * the right shell's show, then what comes `after` (the slower replay, or Free Play's ending).
    */
-  | { readonly kind: "slip"; readonly at: number; readonly shell: number; readonly expected: number; readonly next: "hmm" | "show" | "after"; readonly until: number; readonly show: number }
+  | { readonly kind: "slip"; readonly at: number; readonly shell: number; readonly expected: number; readonly next: "hmm" | "show" | "after"; readonly until: number }
   /** The calm 1.2 s ending, until `end`. `until` is null while it waits for Pause to close. */
   | { readonly kind: "ending"; readonly phase: "cleared" | "over"; readonly until: number | null }
   | { readonly kind: "ended" };
@@ -196,6 +197,8 @@ export type Song3DEngine = {
   readonly listenOnly: boolean;
   /** Pause is open: the clock and every timer stand still. */
   readonly paused: boolean;
+  /** The screen turned while Pause was open. Nothing happens under the sheet; the turn's rule applies once, on resume. */
+  readonly turned: boolean;
   /** Slips on the current song. */
   readonly songSlips: number;
   /** The guide is on for the current song (two slips on it, in a world). It ends with the song. */
@@ -220,7 +223,7 @@ export function createSong3DEngine(rules: Song3DRules, seed: number, options: So
   if (rules.mode === "word") throw new RangeError("Sound a Word plays by its own rules, not this engine's");
   return {
     round: createSong3DState(rules, seed, !!options.helper), now: 0, stage: { kind: "rest", until: SONG3D_OPENING_MS, why: "opening", slower: 0 },
-    note: null, touches: [], last: null, listenOnly: !!options.listenOnly, paused: false, songSlips: 0, guide: false,
+    note: null, touches: [], last: null, listenOnly: !!options.listenOnly, paused: false, turned: false, songSlips: 0, guide: false,
   };
 }
 
@@ -257,7 +260,7 @@ export const song3DCanReplay = (e: Song3DEngine) => !e.paused && e.stage.kind ==
 /** "In parts" can open: on the child's turn, for a song of 7 taps or more. */
 export const song3DCanOpenParts = (e: Song3DEngine) => !e.paused && e.stage.kind === "turn" && e.round.pattern.length >= SONG3D_PARTS_FROM;
 /** Replay glows softly. */
-export const song3DIdle = (e: Song3DEngine) => e.stage.kind === "turn" && e.stage.idle;
+export const song3DIdle = (e: Song3DEngine) => !e.paused && e.stage.kind === "turn" && e.stage.idle;
 
 type Out = Song3DEvent[];
 
@@ -336,7 +339,9 @@ function pause(e: Song3DEngine, out: Out): Song3DEngine {
 /** Pause closes. */
 function resume(e: Song3DEngine, out: Out): Song3DEngine {
   if (!e.paused) return e;
-  const x: Song3DEngine = { ...e, paused: false }, s = x.stage;
+  const x: Song3DEngine = { ...e, paused: false, turned: false }, s = x.stage;
+  // A turn while Pause was open: its rule applies now, once, in place of the resume rules below.
+  if (e.turned && s.kind !== "ending" && s.kind !== "ended") return rotate(x, out);
   switch (s.kind) {
     // Mid-playback the song starts again after the 1.0 s rest, at the step Helper now gives it, and as slow as the playback was.
     case "play": return again(x, s.play.slower, out);
@@ -344,7 +349,7 @@ function resume(e: Song3DEngine, out: Out): Song3DEngine {
     // The fingers are forgotten, so the song's rest begins.
     case "hold": return beginRest(x, x.now, out);
     // The right shell's show was stopped: it plays again in full, then the slip goes on.
-    case "slip": return s.next === "after" && x.now < s.until - SONG3D_SLIP_QUIET_MS ? { ...x, stage: { ...s, next: "show", until: x.now, show: 0 } } : x;
+    case "slip": return s.next === "after" && x.now < s.until - SONG3D_SLIP_QUIET_MS ? { ...x, stage: { ...s, next: "show", until: x.now } } : x;
     // Free Play's ending after Helper was switched off waited for Pause to close.
     case "ending": return s.until === null ? beginEnding(x, x.now, s.phase, out) : x;
     // A rest goes on; the child's turn keeps its place and its guide.
@@ -380,9 +385,9 @@ function helper(e: Song3DEngine, on: unknown): Song3DEngine {
 function rotate(e: Song3DEngine, out: Out): Song3DEngine {
   const s = e.stage;
   if (s.kind === "ending" || s.kind === "ended") return e;
-  let x = letGo(e);
-  if (!e.paused) x = advance(x, x.now, out);
-  x = { ...x, touches: [] };
+  // Under the Pause sheet nothing plays, rests or ends: the turn is only noted, and resume applies it.
+  if (e.paused) return e.turned ? e : { ...e, turned: true };
+  const x: Song3DEngine = { ...advance(letGo(e), e.now, out), touches: [] };
   // A replay after a turn mid-guide or mid-slip keeps the slower step.
   const slower = (fallback: number) => (e.guide || s.kind === "slip" ? SONG3D_SLOWER_MS : fallback);
   switch (s.kind) {
@@ -478,7 +483,7 @@ function slip(e: Song3DEngine, shell: number, expected: number, out: Out): Song3
     guide = true;
     round = { ...round, helped: true };
   }
-  return { ...e, round, songSlips, guide, stage: { kind: "slip", at, shell, expected, next: "hmm", until: at + SONG3D_HMM_AT_MS, show: 0 } };
+  return { ...e, round, songSlips, guide, stage: { kind: "slip", at, shell, expected, next: "hmm", until: at + SONG3D_HMM_AT_MS } };
 }
 
 /** The next beat of a slip's timeline. */
@@ -492,7 +497,7 @@ function slipBeat(e: Song3DEngine, s: Extract<Song3DStage, { kind: "slip" }>, ou
     // The right shell glows and sings, and its dot glows.
     const show = song3DShowMs(e.round.helper);
     const shown = start(e, { shell: s.expected, by: "song", onset: at, release: at + show, tail: 0, faded: false, dark: false }, e.round.cursor, out);
-    return { ...shown, stage: { ...s, next: "after", until: at + show + SONG3D_SLIP_QUIET_MS, show } };
+    return { ...shown, stage: { ...s, next: "after", until: at + show + SONG3D_SLIP_QUIET_MS } };
   }
   if (e.round.phase === "over") return beginEnding(e, at, "over", out);
   // The same song from the start, 100 ms slower a step; the child starts again on note 1.
