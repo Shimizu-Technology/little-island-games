@@ -156,10 +156,10 @@ export function wordPromptBeat(
     };
   }
   // The lit shell's 1,900 ms has ended and the child's turn resumes: now fire "Next: <letter>".
+  // `turn` carries state for the board; the `cue` in the same tick replaces the "Your turn" announcement.
+  const word = (e.round.rules as Extract<Song3DEngine["round"]["rules"], { readonly mode: "word" }>).word;
   out.push({ kind: "turn", at });
-  if (e.round.rules.mode === "word") {
-    out.push({ kind: "cue", at, text: song3DWordNextCue(e.round.rules.word, s.expected), shell: s.expected });
-  }
+  out.push({ kind: "cue", at, text: song3DWordNextCue(word, s.expected), shell: s.expected });
   return { ...e, touches: [], stage: { kind: "turn", quiet: at, idle: false } };
 }
 
@@ -187,12 +187,12 @@ export function wordPickPicture(
     const score = Math.min(SONG3D_COUNT_MAX, e.round.score + SONG3D_WORD_PICTURE_BONUS);
     return startEnding({ ...e, round: { ...e.round, phase: "cleared", score } }, e.now, "cleared", out);
   }
-  // Wrong picture: fades that picture, marks helped, keeps slips at 0, does not highlight or show "Blend it: <word>.".
+  // Wrong picture: fades that picture, marks helped, keeps slips at 0, sets HUD to "Hear it again.", and keeps any existing highlight.
   out.push({ kind: "picture-fade", at: e.now, word: picked });
   return {
     ...e,
     round: e.round.helped ? e.round : { ...e.round, helped: true },
-    word: { ...w, faded: [...w.faded, picked], hud: w.shown ? w.hud : SONG3D_WORD_HUD_AGAIN },
+    word: { ...w, faded: [...w.faded, picked], hud: SONG3D_WORD_HUD_AGAIN },
   };
 }
 
@@ -219,13 +219,10 @@ export function wordShow(e: Song3DEngine, out: Song3DEvent[]): Song3DEngine {
 export const song3DWordChoicesOf = (e: Song3DEngine): readonly string[] => (e.word ? e.word.choices : []);
 /** Wrong pictures already faded on the picture screen. */
 export const song3DWordFaded = (e: Song3DEngine): readonly string[] => (e.word ? e.word.faded : []);
-/** The picture-screen HUD line, or null before the picture screen. */
+/** The picture-screen HUD line (single source of truth for "Which picture?", "Hear it again.", and "Blend it: <word>."), or null before the picture screen. */
 export const song3DWordHud = (e: Song3DEngine): string | null => (e.word ? e.word.hud : null);
-/** The highlighted right picture (only set by `show`), or null. */
+/** The highlighted right picture (only set by `show`, kept across subsequent wrong picks), or null. */
 export const song3DWordHighlighted = (e: Song3DEngine): string | null => (e.round.rules.mode === "word" && e.word?.shown ? e.round.rules.word : null);
-/** The "Blend it: <word>." line (only set by `show`), or null. */
-export const song3DWordBlendLine = (e: Song3DEngine): string | null =>
-  e.round.rules.mode === "word" && e.word?.shown ? song3DWordBlendText(e.round.rules.word) : null;
 /** Distinct sound positions (0, 1, 2) where the right shell had to light. */
 export const song3DWordLitPositions = (e: Song3DEngine): readonly number[] => (e.word ? e.word.litPositions : []);
 /** In Sound a Word with Helper on, the next shell glows softly on the child's turn; null otherwise. */

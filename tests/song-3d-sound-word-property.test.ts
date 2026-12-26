@@ -17,7 +17,7 @@ import {
 } from '../src/arcade/games/shell-song/song/engine';
 import { song3DLevels } from '../src/arcade/games/shell-song/song/levels3d';
 import {
-  SONG3D_WORD_HUD_AGAIN, SONG3D_WORD_HUD_PICK, createSong3DWordEngine, song3DWordBlendLine, song3DWordBlendText,
+  SONG3D_WORD_HUD_AGAIN, SONG3D_WORD_HUD_PICK, createSong3DWordEngine, song3DWordBlendText,
   song3DWordChoicesOf, song3DWordFaded, song3DWordHighlighted, song3DWordHud, song3DWordLitPositions,
 } from '../src/arcade/games/shell-song/song/soundWord';
 import { validSong3DState, type Song3DState } from '../src/arcade/games/shell-song/song/state';
@@ -244,6 +244,15 @@ function replay(c: Case, script: readonly Entry[], slice: (wait: number, at: num
   const broken: string[] = [];
   const seen = new WeakSet<Song3DState>();
 
+  let expectedHud: string | null = null;
+  const trackHud = (evs: readonly Song3DEvent[]) => {
+    for (const ev of evs) {
+      if (ev.kind === 'picture') expectedHud = SONG3D_WORD_HUD_PICK;
+      else if (ev.kind === 'picture-fade') expectedHud = SONG3D_WORD_HUD_AGAIN;
+      else if (ev.kind === 'show') expectedHud = song3DWordBlendText(c.word);
+    }
+  };
+
   const check = (label: string) => {
     if (!seen.has(e.round)) {
       seen.add(e.round);
@@ -253,17 +262,16 @@ function replay(c: Case, script: readonly Entry[], slice: (wait: number, at: num
       if (e.round.lives !== null) broken.push(`${c.name} ${label}: lives non-null`);
     }
     if (e.word) {
+      if (song3DWordHud(e) !== expectedHud) {
+        broken.push(`${c.name} ${label}: hud=${song3DWordHud(e)} want=${expectedHud}`);
+      }
       if (e.word.shown) {
-        if (song3DWordHighlighted(e) !== c.word || song3DWordBlendLine(e) !== song3DWordBlendText(c.word)) {
-          broken.push(`${c.name} ${label}: show invariant failed`);
+        if (song3DWordHighlighted(e) !== c.word) {
+          broken.push(`${c.name} ${label}: show highlight invariant failed`);
         }
       } else {
-        if (song3DWordHighlighted(e) !== null || song3DWordBlendLine(e) !== null) {
+        if (song3DWordHighlighted(e) !== null || song3DWordHud(e) === song3DWordBlendText(c.word)) {
           broken.push(`${c.name} ${label}: highlight/blend leaked without show`);
-        }
-        if (e.stage.kind === 'picture') {
-          const wantHud = e.word.faded.length > 0 ? SONG3D_WORD_HUD_AGAIN : SONG3D_WORD_HUD_PICK;
-          if (song3DWordHud(e) !== wantHud) broken.push(`${c.name} ${label}: hud=${song3DWordHud(e)} want=${wantHud}`);
         }
       }
       if (e.word.litPositions.length >= 2 && !e.round.helped) broken.push(`${c.name} ${label}: >=2 lit positions without helped`);
@@ -279,6 +287,7 @@ function replay(c: Case, script: readonly Entry[], slice: (wait: number, at: num
         const r = song3DReduce(e, { type: 'step', ms });
         e = r.engine;
         events.push(...r.events);
+        trackHud(r.events);
         if (prev.paused && r.events.length) broken.push(`${c.name}: events while paused`);
         check(`step(${ms})`);
       }
@@ -288,6 +297,7 @@ function replay(c: Case, script: readonly Entry[], slice: (wait: number, at: num
       const r = song3DReduce(e, entry.input);
       e = r.engine;
       events.push(...r.events);
+      trackHud(r.events);
       // Turning screen reader mid-rest must never mutate the running rest's end time.
       if (entry.input.type === 'screen-reader' && prev.stage.kind === 'rest' && e.stage.kind === 'rest' && e.stage.until !== prev.stage.until) {
         broken.push(`${c.name}: screen-reader mutated running rest`);

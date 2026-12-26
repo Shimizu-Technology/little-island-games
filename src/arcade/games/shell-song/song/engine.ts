@@ -123,7 +123,7 @@ export type Song3DEvent =
   | { readonly kind: "cut"; readonly at: number; readonly shell: number }
   /** Pause stops this note at once: its sound with no fade (the pools are disabled) and its glow. */
   | { readonly kind: "stop"; readonly at: number; readonly shell: number }
-  /** Playback is over: the child's turn. */
+  /** Playback is over: the child's turn. Carries state for the board; a `cue` in the same tick replaces the "Your turn" announcement. */
   | { readonly kind: "turn"; readonly at: number }
   /** This turn is guided: the next shell lights gently before each tap, and Mina shows "Let's play it together". */
   | { readonly kind: "guide"; readonly at: number }
@@ -146,7 +146,7 @@ export type Song3DEvent =
   | { readonly kind: "end"; readonly at: number; readonly phase: "cleared" | "over" | "stopped" }
   /** Sound a Word: cut the narration player with no fade (a fallback shell tone still gets its 80 ms `fade`). */
   | { readonly kind: "narration-cut"; readonly at: number; readonly shell: number }
-  /** Sound a Word: the "Next: <letter>" cue, only after the lit shell's 1,900 ms ends and the turn resumes. */
+  /** Sound a Word: the "Next: <letter>" cue, only after the lit shell's 1,900 ms ends and the turn resumes; in the same tick as `turn`, it replaces "Your turn". */
   | { readonly kind: "cue"; readonly at: number; readonly text: string; readonly shell: number }
   /** Sound a Word: the three sounds are tapped and the picture screen opens. */
   | { readonly kind: "picture"; readonly at: number }
@@ -242,7 +242,7 @@ export type Song3DEngine = {
   readonly word: Song3DWordState | null;
 };
 
-export type Song3DOptions = { readonly helper?: boolean; readonly listenOnly?: boolean; readonly screenReader?: boolean };
+export type Song3DOptions = { readonly helper?: boolean; readonly listenOnly?: boolean };
 
 /** A round's result, once its phase is final (from the start of its ending). The shared screen titles `game-over` "So close!" and `stopped` "A lovely place to stop". */
 export type Song3DResult = {
@@ -261,7 +261,7 @@ export function createSong3DEngine(rules: Song3DRules, seed: number, options: So
   return {
     round: createSong3DState(rules, seed, !!options.helper), now: 0, stage: { kind: "rest", until: SONG3D_OPENING_MS, why: "opening", slower: 0 },
     note: null, touches: [], last: null, listenOnly: !!options.listenOnly, paused: false, turned: false, songSlips: 0, guide: false,
-    screenReader: !!options.screenReader, word: null,
+    screenReader: false, word: null,
   };
 }
 

@@ -10,13 +10,13 @@ import {
   type Song3DEngine, type Song3DEvent, type Song3DInput,
 } from '../src/arcade/games/shell-song/song/engine';
 import {
-  SONG3D_WORD_HUD_AGAIN, SONG3D_WORD_HUD_PICK, createSong3DWordEngine, song3DWordBlendLine, song3DWordBlendText, song3DWordChoices,
+  SONG3D_WORD_HUD_AGAIN, SONG3D_WORD_HUD_PICK, createSong3DWordEngine, song3DWordBlendText, song3DWordChoices,
   song3DWordChoicesOf, song3DWordFaded, song3DWordHighlighted, song3DWordHud, song3DWordLitPositions, song3DWordNextCue, song3DWordNextGlow,
   song3DWordRestMs,
 } from '../src/arcade/games/shell-song/song/soundWord';
 import { validSong3DState } from '../src/arcade/games/shell-song/song/state';
 import { SONG3D_READER_REST_MS, SONG3D_WORD_PACE } from '../src/arcade/games/shell-song/song/timing';
-import { down, run, step, toTurn, up } from './helpers/song-3d-drive';
+import { cancel, down, run, step, toTurn, up } from './helpers/song-3d-drive';
 
 /** Synthetic example words and pool, not from any word list. */
 const WORD = 'zog';
@@ -212,6 +212,36 @@ describe('out-of-order tap timeline and credit tracking', () => {
     const done2 = run(tapAllSounds(e2), [pick(WORD), step(1200)]).engine;
     expect(song3DResult(done2)).toEqual({ cleared: true, outcome: 'cleared', stars: 3, score: 130, helped: true, facts: { replays: 0 } });
   });
+
+  it('ignores shell taps during the entire out-of-order sequence (0–480 ms and 480–2,380 ms), tracking nothing so lift/cancel do nothing', () => {
+    const turn = toTurn(createSong3DWordEngine(WORD, POOL, SEED));
+    const started = run(turn, [down([1, 2])]).engine;
+
+    const checkpoints: [string, number][] = [
+      ['10 ms (before narration-cut)', 10],
+      ['150 ms (at narration-cut)', 150],
+      ['300 ms (during hmm)', 300],
+      ['480 ms (lit shell onset)', 480],
+      ['1,000 ms (mid lit window)', 1000],
+      ['2,379 ms (1 ms before turn resumes)', 2379],
+    ];
+
+    for (const [label, offset] of checkpoints) {
+      const at = run(started, [step(offset)]).engine;
+      expect(at.stage.kind, label).toBe('prompt');
+      for (const shell of [0, 1, 2]) {
+        const tapAttempt = song3DReduce(at, down([50 + shell, shell]));
+        expect(tapAttempt.events, `${label} shell ${shell} down`).toEqual([]);
+        expect(tapAttempt.engine, `${label} shell ${shell} down`).toBe(at);
+        const liftAttempt = song3DReduce(tapAttempt.engine, up(50 + shell));
+        expect(liftAttempt.events, `${label} shell ${shell} up`).toEqual([]);
+        expect(liftAttempt.engine, `${label} shell ${shell} up`).toBe(at);
+        const cancelAttempt = song3DReduce(tapAttempt.engine, cancel(50 + shell));
+        expect(cancelAttempt.events, `${label} shell ${shell} cancel`).toEqual([]);
+        expect(cancelAttempt.engine, `${label} shell ${shell} cancel`).toBe(at);
+      }
+    }
+  });
 });
 
 describe('picture screen: wrong picks, hear-word, show, score and stars', () => {
@@ -225,7 +255,6 @@ describe('picture screen: wrong picks, hear-word, show, score and stars', () => 
     expect(song3DWordHud(pic)).toBe(SONG3D_WORD_HUD_PICK);
     expect(song3DWordFaded(pic)).toEqual([]);
     expect(song3DWordHighlighted(pic)).toBeNull();
-    expect(song3DWordBlendLine(pic)).toBeNull();
     expect(song3DCanReplay(pic)).toBe(false);
     expect(validSong3DState(pic.round)).toBe(true);
     // No clock on the picture screen.
@@ -241,7 +270,6 @@ describe('picture screen: wrong picks, hear-word, show, score and stars', () => 
     expect(song3DWordFaded(r1.engine)).toEqual([w1]);
     expect(song3DWordHud(r1.engine)).toBe(SONG3D_WORD_HUD_AGAIN);
     expect(song3DWordHighlighted(r1.engine)).toBeNull();
-    expect(song3DWordBlendLine(r1.engine)).toBeNull();
     expect(validSong3DState(r1.engine.round)).toBe(true);
 
     // Picking an already-faded picture or unknown word does nothing.
@@ -252,7 +280,6 @@ describe('picture screen: wrong picks, hear-word, show, score and stars', () => 
     const r2 = song3DReduce(r1.engine, pick(w2));
     expect(song3DWordFaded(r2.engine)).toEqual([w1, w2]);
     expect(song3DWordHighlighted(r2.engine)).toBeNull();
-    expect(song3DWordBlendLine(r2.engine)).toBeNull();
     expect(song3DWordHud(r2.engine)).toBe(SONG3D_WORD_HUD_AGAIN);
 
     // Picking the right picture clears with 3 stars and +100 (score 130).
@@ -272,29 +299,48 @@ describe('picture screen: wrong picks, hear-word, show, score and stars', () => 
     expect(r.events).toEqual([{ kind: 'hear-word', at: pic.now, word: WORD }]);
     expect(r.engine.round.helped).toBe(true);
     expect(song3DWordHighlighted(r.engine)).toBeNull();
-    expect(song3DWordBlendLine(r.engine)).toBeNull();
     expect(song3DWordHud(r.engine)).toBe(SONG3D_WORD_HUD_PICK);
     expect(validSong3DState(r.engine.round)).toBe(true);
   });
 
-  it('show is the only input that highlights the right picture and shows "Blend it: <word>."', () => {
+  it('show as the first help on a clean picture screen sets helped true, highlights the right picture, and shows "Blend it: <word>."', () => {
+    const pic = tapAllSounds(toTurn(createSong3DWordEngine(WORD, POOL, SEED)));
+    expect(pic.round.helped).toBe(false);
+    const r = song3DReduce(pic, SHOW);
+    expect(r.events).toEqual([{ kind: 'show', at: pic.now, word: WORD }]);
+    expect(r.engine.round.helped).toBe(true);
+    expect(song3DWordHighlighted(r.engine)).toBe(WORD);
+    expect(song3DWordHud(r.engine)).toBe(song3DWordBlendText(WORD));
+    expect(validSong3DState(r.engine.round)).toBe(true);
+    const done = run(r.engine, [pick(WORD), step(1200)]).engine;
+    expect(song3DResult(done)).toEqual({ cleared: true, outcome: 'cleared', stars: 3, score: 130, helped: true, facts: { replays: 0 } });
+  });
+
+  it('show is the only input that highlights the right picture and shows "Blend it: <word>."; a wrong pick after show sets HUD "Hear it again." while keeping the highlight', () => {
     const turn = toTurn(createSong3DWordEngine(WORD, POOL, SEED));
     expect(song3DReduce(turn, SHOW).engine).toBe(turn);
     const pic = tapAllSounds(turn);
-    const [w1] = wrongPictures(pic);
+    const [w1, w2] = wrongPictures(pic);
     const afterWrong = run(pic, [pick(w1), HEAR]).engine;
     expect(song3DWordHighlighted(afterWrong)).toBeNull();
-    expect(song3DWordBlendLine(afterWrong)).toBeNull();
+    expect(song3DWordHud(afterWrong)).toBe(SONG3D_WORD_HUD_AGAIN);
 
     const r = song3DReduce(afterWrong, SHOW);
     expect(r.events).toEqual([{ kind: 'show', at: afterWrong.now, word: WORD }]);
     expect(r.engine.round.helped).toBe(true);
     expect(song3DWordHighlighted(r.engine)).toBe(WORD);
-    expect(song3DWordBlendLine(r.engine)).toBe(song3DWordBlendText(WORD));
     expect(song3DWordHud(r.engine)).toBe(`Blend it: ${WORD}.`);
     // Already-faded picture remains faded.
     expect(song3DWordFaded(r.engine)).toEqual([w1]);
     expect(validSong3DState(r.engine.round)).toBe(true);
+
+    // A wrong pick after show sets HUD to "Hear it again." while keeping the right-picture highlight.
+    const wrongAfterShow = song3DReduce(r.engine, pick(w2));
+    expect(wrongAfterShow.events).toEqual([{ kind: 'picture-fade', at: r.engine.now, word: w2 }]);
+    expect(song3DWordHud(wrongAfterShow.engine)).toBe(SONG3D_WORD_HUD_AGAIN);
+    expect(song3DWordHighlighted(wrongAfterShow.engine)).toBe(WORD);
+    expect(song3DWordFaded(wrongAfterShow.engine)).toEqual([w1, w2]);
+    expect(validSong3DState(wrongAfterShow.engine.round)).toBe(true);
   });
 
   it('finishing with no help awards 3 stars, score 130, and helped: false', () => {
