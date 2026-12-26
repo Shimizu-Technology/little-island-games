@@ -12,8 +12,9 @@
  *   calyx lies raised on the skin, every point of it at or above the skin, its tips joined. The lime's nub faces the
  *   camera at every spin a fruit takes in flight, and Reduce Motion's none. Every part's ink outline closes: wherever
  *   two corners meet at one point they share one normal, so the inflated ink has no cracks or dark horns. A raised
- *   patch's ink (lime pits and nub patch, star apple calyx) lies flush with the body's, so on the fruit's edge it adds
- *   no dark tick outside the outline.
+ *   patch's ink (lime pits and nub patch, star apple calyx) and a leaf's (the mango's and the lime's) lie flush with the
+ *   body's, so on the fruit's edge, a leaf turned edge-on included, they add no dark tick or second stroke outside the
+ *   outline.
  * - **Every fruit reads without its colour.** In grey, each look carries a marking (papaya ribs, mango blush, star
  *   apple calyx, lime pits) at least `GREY_MARK`:1 from its own skin over at least `GREY_AREA` of it, and the star
  *   apple's plain skin is darker than every other look's by at least `GREY_DARKEST`:1. The pictures are the proof that
@@ -24,7 +25,7 @@
  *
  * Planted faults (each fails here): the sandbar dropped back below the feet (the 6c fault); a round mango; a shoulder
  * cut through the grid's rings (the old sawtooth); a stalk with flat caps (the old horns); a nub on the lime's side; patches inked a full
- * `INK` out from their own lift (the ticks on the lime's edge).
+ * `INK` out from their own lift (the ticks on the lime's edge); a leaf inked the same way (the mango leaf's second stroke).
  */
 import { Box3, Color, CylinderGeometry, Euler, Mesh, Vector3, type BufferGeometry, type MeshBasicMaterial } from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -223,6 +224,34 @@ describe('every marking is clean', () => {
 
   it('planted fault: patches inked a full INK out from their own lift stand past the outline', () => {
     expect(patchInkPast(1 / FLUSH).worst).toBeGreaterThan(0.002);
+  });
+
+  /** How far a leaf's ink reaches past the skin plus `INK`, at its worst corner (the mango's and the lime's), its normals stretched by `stretch`. */
+  function leafInkPast(stretch = 1) {
+    const leaf = [FRUIT_PARTS.leaf, FRUIT_PARTS.rib, FRUIT_PARTS.limeLeaf, FRUIT_PARTS.limeRib].map(h => new Color(h));
+    let worst = -Infinity, count = 0;
+    for (const look of [1, 3]) {
+      const g = fruitGeometry(look), p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), q = new Vector3(), m = new Vector3();
+      for (let i = BODY_FACES * 3; i < p.count; i++) {
+        if (!leaf.some(h => Math.abs(c.getX(i) - h.r) + Math.abs(c.getY(i) - h.g) + Math.abs(c.getZ(i) - h.b) < 3e-3)) continue;
+        count++;
+        q.fromBufferAttribute(p, i).addScaledVector(m.fromBufferAttribute(n, i), INK * stretch);
+        worst = Math.max(worst, q.length() - skinAt(look, q) - INK);
+      }
+      g.dispose();
+    }
+    return { worst, count };
+  }
+
+  it('lays a leaf\'s ink flush with the body\'s, so a leaf turned edge-on draws no second stroke past the outline', () => {
+    const got = leafInkPast();
+    console.log(`leaves: ${got.count} corners, their ink at most ${got.worst.toFixed(4)} past the skin plus the ink`);
+    expect(got.count).toBeGreaterThan(100);
+    expect(got.worst).toBeLessThanOrEqual(0.002);
+  });
+
+  it('planted fault: a leaf inked a full INK out from its own lift (the mango\'s second stroke) stands past the outline', () => {
+    expect(leafInkPast(1 / FLUSH).worst).toBeGreaterThan(0.002);
   });
 
   it('planted fault: a stalk with flat caps (the old horns) opens a crack in its ink', () => {

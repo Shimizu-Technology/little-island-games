@@ -163,7 +163,8 @@ function onSkin(look: number, points: Vector3[], triangles: [number, number, num
 
 /**
  * A leaf lying on the skin from the stalk toward `toward` (a direction), `length` (radians along the skin) long and
- * `width` (radians) across at its widest, pointed at both ends, with a paler midrib.
+ * `width` (radians) across at its widest, pointed at both ends, with a paler midrib. Inked flush with the body as a
+ * raised patch is (`FLUSH`), so turned edge-on at the fruit's outline it draws no second ink stroke outside it.
  */
 function leafGeometry(look: number, toward: Vector3, length: number, width: number, colour: string, rib: string): BufferGeometry {
   const up = new Vector3(0, 1, 0), dir = toward.clone().sub(up.clone().multiplyScalar(toward.dot(up))).normalize(), side = new Vector3().crossVectors(up, dir);
@@ -183,7 +184,8 @@ function leafGeometry(look: number, toward: Vector3, length: number, width: numb
   // The midrib: the two middle strips, paler.
   const ribFaces = new Set<number>();
   for (let i = 0; i < along; i++) for (const j of [across / 2 - 1, across / 2]) ribFaces.add((i * across + j) * 2).add((i * across + j) * 2 + 1);
-  const g = onSkin(look, points, triangles), c = new Float32Array(g.getAttribute('position').count * 3), leaf = new Color(colour), pale = new Color(rib);
+  const g = onSkin(look, points, triangles), c = new Float32Array(g.getAttribute('position').count * 3), leaf = new Color(colour), pale = new Color(rib), n = g.getAttribute('normal');
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, n.getX(i) * FLUSH, n.getY(i) * FLUSH, n.getZ(i) * FLUSH);
   for (let f = 0; f < triangles.length; f++) for (let k = 0; k < 3; k++) (ribFaces.has(f) ? pale : leaf).toArray(c, (f * 3 + k) * 3);
   g.setAttribute('color', new Float32BufferAttribute(c, 3));
   return g;
@@ -307,8 +309,13 @@ export function fruitGeometry(look: number): BufferGeometry {
   if (look === 2) parts.push(calyxGeometry(2, 0.68, c.calyx), stalkGeometry(c.stalk));
   if (look === 3) parts.push(stalkGeometry(c.stalk, 0.8), leafGeometry(3, front, 0.62, 0.32, c.limeLeaf, c.limeRib), ...limeNub(), ...limePits());
   const fruit = merge(parts);
-  // The mango leans, its stalk to one side and its beak to the other.
-  return look === 1 ? fruit.rotateZ(MANGO.lean) : fruit;
+  // The mango leans, its stalk to one side and its beak to the other. Turning a geometry rescales its normals to unit
+  // length, so each keeps its own length (a leaf's `FLUSH`, which keeps its ink flush with the body's).
+  if (look !== 1) return fruit;
+  const n = fruit.getAttribute('normal'), lengths = Array.from({ length: n.count }, (_, i) => Math.hypot(n.getX(i), n.getY(i), n.getZ(i)));
+  fruit.rotateZ(MANGO.lean);
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, n.getX(i) * lengths[i], n.getY(i) * lengths[i], n.getZ(i) * lengths[i]);
+  return fruit;
 }
 
 /** The sleepy puffer fish, radius 1: a round grey-blue body with a pale belly, soft spikes, closed eyes and a fin. */
