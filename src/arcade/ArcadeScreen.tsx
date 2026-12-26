@@ -14,7 +14,6 @@ import { ShellMedal } from "./games/fruit-bat-flight/Art";
 import { useIslandAtmosphere, atmosphereFlightPalette } from "../atmosphere/useIslandAtmosphere";
 import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
 import { GlobalWeatherLayer } from "../atmosphere/GlobalWeatherLayer";
-import type { ReefState } from "./games/reef-builder/engine";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform, ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -37,6 +36,7 @@ import { Hero, StarReveal } from "./Juice";
 import { ChestArt } from "./TreasureArt";
 import { activeLearner } from "../learn/learners";
 import { useStore } from "../state/Store";
+import { reefSeal, type ReefRecord, type ReefSeal } from "../state/reefRecords";
 import { GameIcon } from "../components/GameIcon";
 import { ArcadeIsland, StarDisplay } from "./Art";
 import { TreasureChest } from "./Chest";
@@ -47,9 +47,9 @@ import { useArcadeAudio } from "./audio";
 import { acknowledgeArcadeBreak, arcadeBreakDue, markArcadePlaying } from "./breakClock";
 import { useArcadeForeground } from "./loop";
 import { arcadeShelfGames } from "./registry";
-import { arcadePlays, type ArcadeHeaderMode, type ArcadeFixedResult } from "./plays";
+import { arcadePlays, type ArcadeHeaderMode, type ArcadeFixedResult, type ArcadeSavedReef } from "./plays";
 import { playSurfaceIn } from "./playSurface";
-import { arcadeLearner, gameProgress, levelOpen, endlessOpen, reefSessionHelped, withReefHelp, type ChestOffer } from "./progress";
+import { arcadeLearner, gameProgress, levelOpen, endlessOpen, reefSessionHelped, withReefHelp, type ChestOffer, type ReefSession } from "./progress";
 import { type ArcadeGame, type ArcadeLevel, type ArcadeResult, type LevelId, starCount } from "./types";
 
 const lobbyPaper = "#FFFDF7";
@@ -72,6 +72,16 @@ const SHELL_MUTED = "#6A5246";
 const SHELL_CORAL = theme.colors.coral;
 const SHELL_LAGOON = theme.colors.lagoon;
 const SHELL_CARD_SHADOW = "0 6px 0 rgba(61, 43, 36, 0.12), 0 12px 24px rgba(61, 43, 36, 0.08)";
+/** The one line a refused Start shows on the card it came from (spec *Saves* item 5, W1). */
+export const START_REFUSED = "Couldn’t start just now. Your saved reef is safe. Tap Start to try again.";
+/** What Continue offers: a device record, or the family save's v2 session. */
+type ReefOffer = { kind: "record"; record: ReefRecord } | { kind: "session"; session: ReefSession };
+/** A device record's round counts as helped if Helper was on in it, or a Make Ten drop went past ten (U1). */
+function recordHelped(record: ReefRecord) {
+  // The Store checked this state with `validReef3DState` before it put the record in memory.
+  const state = record.state as ArcadeSavedReef;
+  return record.helped || !!state.helped || ("pastTen" in state && state.pastTen > 0);
+}
 
 /** The "controls" bar's height below the top safe area, in points: a 44 pt button with 2 pt above and below. */
 export const ARCADE_CONTROLS_BAR = 48;
@@ -184,7 +194,12 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const comfort = learningComfort(store.save, owner.id), marked = (slot: number) => dareMarked(store.save, owner.id, slot);
   const [level, setLevel] = useState<ArcadeLevel | "endless" | null>(null), [playing, setPlaying] = useState(false), [paused, setPaused] = useState(false);
   const [sheet, setSheet] = useState<"book" | "outfits" | "settings" | "teach" | "chest" | "leave" | null>(null), [result, setResult] = useState<ArcadeResult | null>(null);
-  const [savedReef, setSavedReef] = useState<ReefState | undefined>(undefined);
+  const [savedReef, setSavedReef] = useState<ArcadeSavedReef | undefined>(undefined);
+  // A device-kept round's own Helper (`savedRound`): set while one plays, null for every other round, which follows
+  // the learner's Helper as before.
+  const [roundHelper, setRoundHelper] = useState<boolean | null>(null);
+  // Where a refused Start shows its line: the level card (Start, Free Play, "Show me") or the result card.
+  const [startRefused, setStartRefused] = useState<"card" | "result" | null>(null);
   const [round, setRound] = useState(""), [seed, setSeed] = useState(1), [name, setName] = useState(owner.id === "family" ? store.save.players?.[0] ?? "Family" : owner.name);
   const [mode, setMode] = useState<ArcadeFamily["mode"]>("solo"), [strength, setStrength] = useState<ArcadeFamily["strength"]>("gentle");
   const [match, setMatch] = useState(() => newMatch(store.save.players));
@@ -207,6 +222,31 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const seat1 = useMemo(() => learnersOn ? partnerFor(store.save, partner) : undefined, [learnersOn, store.save, partner]);
   const family: ArcadeFamily = { mode, strength, names: together ? match.names : [name, { gentle: "Bibi", steady: "Bibi ••", zippy: "Bibi •••" }[strength]], ...(seat1 && { partner: seat1 }) };
   const helperUsed = useRef(person.helper);
+  // Reef Builder's device-kept rounds (`savedRound`, plays.tsx). Every other game leaves it out, and none of this acts.
+  const saved = play.savedRound;
+  const record: ReefRecord | undefined = saved ? store.reefRecords[owner.id] : undefined;
+  const recordUnsure = !!saved && store.reefUnsure.includes(owner.id);
+  // Only a key the load could not read (Z4) is ever removed with no record in memory. A Z7 timeout alone gates Start
+  // but removes nothing, so a finished round's device removal still waits for its finish's family write (Z8).
+  const recordUnread = !!saved && store.reefUnread.includes(owner.id);
+  const plays3D = (at: ArcadeLevel | "endless") => !!saved && saved.plays3D(at);
+  const levelById = (id: LevelId | "endless"): ArcadeLevel | "endless" => id === "endless" ? id : play.level(id);
+  // The one Start gate (W1, Y1, Z1, Z5): some level or Free Play keeps its round on the device, or this learner holds a
+  // device record, or had a record read or operation fail this session.
+  const startGated = !!saved && (play.levels.some(l => plays3D(l)) || plays3D("endless") || !!record || recordUnsure);
+  // The one Continue rule, which the level card's warning and the leaving sheet read too: a record that passed every
+  // check, else the v2 session. With both, the same round's record (it is newer), or a different round's session (it is
+  // newer, and the older record goes). A record of a world switched back off is held untouched and never offered (R5).
+  const session = person.session?.game === game.id ? person.session : undefined;
+  const offer: ReefOffer | null = !saved || !record ? (session ? { kind: "session", session } : null)
+    : session && session.round !== record.round ? { kind: "session", session }
+      : plays3D(levelById(record.level)) ? { kind: "record", record }
+        : session ? { kind: "session", session } : null;
+  const staleRecord = !!saved && !!record && !!session && session.round !== record.round;
+  // A held round a new Start would replace, offered or not, so the child is always warned first.
+  const holdsReef = !!offer || !!record;
+  // The last state a device-kept round sent, and the seal its record carries: its learner's Reef progress when it began (R10).
+  const lastReef = useRef<ArcadeSavedReef | undefined>(undefined), roundSeal = useRef<ReefSeal>("none");
   // The round whose play has ended, the Helper its board had then, and the result the board fixed, if it passed one.
   // From that moment the result is fixed: a Helper switch in the Pause sheet during the clear or ending beat counts from the next round.
   // The ref holds the same value at once, so a save in the same moment as `onEnd` reads the fixed result.
@@ -228,7 +268,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     setPlaying(false); setPaused(false); setResult(null); setRound(""); setLevel(null);
     startAfterTeach.current = false; credited.current = ""; cardRound.current = ""; failedResult.current = null; setFinishError("");
     setSheet(current => current === "settings" ? current : null);
-    setSavedReef(undefined); setChestOffer(null); setEnded(null);
+    setSavedReef(undefined); setChestOffer(null); setEnded(null); setRoundHelper(null); setStartRefused(null); lastReef.current = undefined;
     setName(owner.id === "family" ? "Family" : owner.name); setPartner({});
   }, [identity, owner.id, owner.name, setEnded]);
   function openChest() { if (person.chest?.game !== game.id) return; setChestOffer(person.chest); setSheet("chest"); }
@@ -237,16 +277,43 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const quiet = playing && !!level && !!play.quietDuringPlay?.(level);
   const active = foreground && playing && !paused && !sheet && !finishError, sound = useArcadeAudio(game.id, store.save.settings, store.save.arcade?.music ?? false, foreground && !paused, !!sheet, quiet);
   useEffect(() => { markArcadePlaying(active); return () => markArcadePlaying(false); }, [active]);
-  const { arcade } = store;
+  const { arcade, reefRecordRemove } = store;
+  // The round's own Helper while a device-kept round plays (R11), and the learner's otherwise, as before.
+  const helperOn = roundHelper ?? person.helper;
+  // Each device-kept round's record operations, read when a board or a result calls them, never during render.
+  const reefNow = useRef<{ round3D: boolean; write: (round: string, state: ArcadeSavedReef) => boolean; saved2D: (round: string) => void; finished: (round: string) => void }>({ round3D: false, write: () => false, saved2D: () => {}, finished: () => {} });
+  useLayoutEffect(() => {
+    const learner = owner.id, epoch = store.epoch, at = level;
+    reefNow.current = {
+      round3D: !!at && plays3D(at),
+      write: (id, state) => !!at && store.reefRecordWrite({ version: 1, learner, round: id, level: at === "endless" ? at : at.id, ...(launchDare.current !== null && liveRound.current === id ? { dare: launchDare.current } : {}), helped: helperUsed.current || !!state.helped, seal: roundSeal.current, state }, epoch),
+      // An accepted 2D save of a round drops the same round's record (Q5), or the key a failed read left unread (Z4).
+      saved2D: id => {
+        if (!saved) return;
+        if (record?.round === id) reefRecordRemove(learner, epoch);
+        else if (!record && recordUnread) reefRecordRemove(learner, epoch);
+      },
+      // A credited finish: the record leaves memory now and the device once the finish's family write has landed (Z8).
+      finished: id => { if (saved && ((!!at && plays3D(at)) || record?.round === id)) store.reefRoundFinished(learner, id, epoch); },
+    };
+  });
+  // A different round's session is newer than the record, so the record goes (*Which round Continue offers*). This runs
+  // when Reef Builder's screen opens rather than at load: until then nothing offers either round, and the record stays
+  // whole on the device, so the order changes nothing a child sees or keeps.
+  useEffect(() => { if (staleRecord) reefRecordRemove(owner.id, store.epoch); }, [staleRecord, reefRecordRemove, owner.id, store.epoch]);
   useEffect(() => {
-    if (!playing || !person.helper || endedNow.current?.round === liveRound.current) return;
+    if (!playing || !helperOn || endedNow.current?.round === liveRound.current) return;
     helperUsed.current = true;
-    // Helper switched on from the pause sheet reaches no reef move, so mark the saved round helped now.
+    // Helper switched on from the pause sheet reaches no reef move, so mark the saved round helped now: a device-kept
+    // round in its record, at once (R17), and never through `save-round`.
+    // A 3D board sends its own state on every Helper change (plays.tsx), and that write carries the round's helper and
+    // hearts. Only a last state not yet marked helped is written here, so a resumed helped round writes nothing twice.
+    if (reefNow.current.round3D) { if (lastReef.current && !lastReef.current.helped) reefNow.current.write(liveRound.current, lastReef.current); return; }
     const session = person.session;
     if (session && session.round === liveRound.current && !session.state.helped) arcade({ type: "save-round", session: { ...session, state: withReefHelp(session.state, true) } }, expected);
     // Only a change of Helper or play state latches; the session is read fresh each time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, person.helper]);
+  }, [playing, helperOn]);
   useEffect(() => { arcade({ type: "visit", game: game.id }, expected); }, [arcade, expected, game.id]);
   // A game may hold the phone upright or sideways while its screen is open (never both: an entry asks for one hold);
   // closing the screen gives back the app's own rotation.
@@ -260,7 +327,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   useEffect(() => { if (playing && !foreground) setPaused(true); }, [playing, foreground]);
   function toTop() { scroll.current?.scrollTo({ y: 0, animated: false }); }
   function choose(id: LevelId | "endless") {
-    liveRound.current = ''; setDare(null);
+    liveRound.current = ''; setDare(null); setStartRefused(null);
     if (id === "endless" ? !endlessOpen(p) : !levelOpen(p, id)) return;
     setLevel(id === "endless" ? id : play.level(id)); setResult(null); setPlaying(false); setPaused(false); setSheet(null); toTop();
   }
@@ -268,7 +335,14 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     if (lastIdentity.current !== identity || !level || (level === 'endless' ? !endlessOpen(p) : !levelOpen(p,level.id))) {
       startAfterTeach.current = false; setLevel(null); setSheet(null); return;
     }
-    failedResult.current = null; setFinishError('');
+    failedResult.current = null; setFinishError(''); setStartRefused(null);
+    // A held round goes only on an accepted drop (W1): the family save's session first, then any device record. With no
+    // record in memory and no key left unread by a failed load read (Z4), the device holds none of this learner's but a
+    // finished round's, whose own removal waits for its finish to reach the family save (Z8). A Z7 timeout gates this
+    // Start, but is no reason to remove anything.
+    if (startGated && ((!!person.session && !arcade({ type: "drop-round" }, expected)) || ((!!record || recordUnread) && !reefRecordRemove(owner.id, store.epoch)))) {
+      startAfterTeach.current = false; setSheet(null); setStartRefused(result ? "result" : "card"); return;
+    }
     // eslint-disable-next-line react-hooks/purity -- This user-invoked Start handler creates round entropy, never called by render.
     const round = `arcade-${Date.now().toString(36)}-${Math.floor(Math.random() * 0x1000000).toString(36)}`;
     // eslint-disable-next-line react-hooks/purity -- User-invoked Start handler, not a render calculation.
@@ -278,6 +352,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     launchDare.current = !together && !comfort.youngChild && dare !== null && level !== "endless" && arcadeDare(dare)?.level === level.id ? dare : null; setRoundDare(launchDare.current);
     setSavedReef(undefined); setEnded(null); setRound(round); setSeed(nextSeed === seed ? (seed + 1) >>> 0 : nextSeed); setResult(null); setPaused(false); setPlaying(true); setSheet(null);
     helperUsed.current = person.helper;
+    // A device-kept round keeps its own Helper from its start, and its record's seal is the learner's progress now.
+    lastReef.current = undefined; roundSeal.current = reefSeal(store.save, owner.id); setRoundHelper(plays3D(level) ? person.helper : null);
     if (together) setMatch(previous => ({ ...previous, names: newMatch(previous.names).names }));
     // A typed Player 2 name is matched to a saved learner when the round starts, and that learner's id is then held,
     // so Play again never works the learner out again from a name that a rename may since have changed.
@@ -285,19 +361,35 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     if (level === "endless" || play.familyMatch) store.rememberPlayers(together ? newMatch(match.names).names : [name]);
     sound.say((play.startSpeech ?? play.speech)(level !== "endless" && level?.world === "learn", together, level ?? undefined)); toTop();
   }
-  const onSaveReef = useCallback((state: ReefState) => {
-    if (round) arcade({ type: "save-round", session: { version: 1, game: "reef-builder", round, state: withReefHelp(state, helperUsed.current), ...(launchDare.current !== null && liveRound.current === round ? { dare: launchDare.current } : {}) } }, expected);
+  // A device-kept round's state goes into its record, never the family save; a 2D round's is today's `save-round`.
+  const onSaveReef = useCallback((state: ArcadeSavedReef) => {
+    if (!round) return;
+    if (reefNow.current.round3D) { lastReef.current = state; reefNow.current.write(round, state); return; }
+    if (state.version !== 2) return;
+    if (arcade({ type: "save-round", session: { version: 1, game: "reef-builder", round, state: withReefHelp(state, helperUsed.current), ...(launchDare.current !== null && liveRound.current === round ? { dare: launchDare.current } : {}) } }, expected)) reefNow.current.saved2D(round);
   }, [arcade, round, expected]);
   function resumeReef() {
-    const session = person.session;
-    if (!session || session.game !== game.id) return;
-    liveRound.current = session.round; launchDare.current = session.dare ?? null; setDare(session.dare ?? null); setRoundDare(session.dare ?? null);
-    setSavedReef(session.state); setEnded(null); setRound(session.round); setLevel(session.state.level);
-    helperUsed.current = reefSessionHelped(session);
+    if (!offer) return;
+    if (offer.kind === "record") {
+      // The Store checked this state with `validReef3DState`; the board plays it as it was left, Helper included.
+      const r = offer.record, state = r.state as ArcadeSavedReef;
+      liveRound.current = r.round; launchDare.current = r.dare ?? null; setDare(r.dare ?? null); setRoundDare(r.dare ?? null);
+      lastReef.current = state; roundSeal.current = r.seal;
+      setSavedReef(state); setEnded(null); setRound(r.round); setLevel(levelById(r.level));
+      helperUsed.current = recordHelped(r); setRoundHelper(state.helper);
+    } else {
+      const s = offer.session, byId = levelById(s.state.level === "endless" ? "endless" : s.state.level.id), round3D = plays3D(byId);
+      liveRound.current = s.round; launchDare.current = s.dare ?? null; setDare(s.dare ?? null); setRoundDare(s.dare ?? null);
+      // A 3D level is found by id and the board converts the v2 round itself; a 2D level plays the saved level as today.
+      setSavedReef(s.state); setEnded(null); setRound(s.round); setLevel(round3D ? byId : s.state.level);
+      // A same-id record held while its world is switched off latches its Helper mark into the 2D round (U1).
+      helperUsed.current = reefSessionHelped(s) || (!!record && record.round === s.round && recordHelped(record));
+      lastReef.current = undefined; roundSeal.current = reefSeal(store.save, owner.id); setRoundHelper(round3D ? s.state.helper : null);
+    }
     setResult(null); setPaused(false); setPlaying(true); setSheet(null); toTop();
   }
-  const helperNow = useRef(person.helper);
-  useLayoutEffect(() => { helperNow.current = person.helper; }, [person.helper]);
+  const helperNow = useRef(helperOn);
+  useLayoutEffect(() => { helperNow.current = helperOn; }, [helperOn]);
   const onEnd = useCallback((fixed?: ArcadeFixedResult) => {
     if (endedNow.current?.round !== round) setEnded({ round, helper: helperNow.current, ...(fixed ? { fixed } : {}) });
   }, [round, setEnded]);
@@ -315,6 +407,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       setFinishError("Your result could not be saved. Keep this round open and try again, or return to your map."); return false;
     }
     credited.current = round; failedResult.current = null; setFinishError('');
+    reefNow.current.finished(round);
     if (together && winner != null) setMatch(previous => settle(previous, winner));
     if (level !== "endless" && level.world === "learn" && next.cleared) {
       const credit = play.learningSkill(level);
@@ -350,8 +443,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   function leaveRound() {
     setSheet(null);
     if (!finishError && !saveFixed()) return;
-    liveRound.current = ""; failedResult.current = null; setFinishError("");
-    setPaused(false); setPlaying(false); setLevel(null); setResult(null); setEnded(null);
+    liveRound.current = ""; failedResult.current = null; setFinishError(""); setStartRefused(null);
+    setPaused(false); setPlaying(false); setLevel(null); setResult(null); setEnded(null); setRoundHelper(null);
   }
   // A reef left in play can be continued, but a round that has ended with a fixed result is saved as it is left.
   // After a failed save, leaving gives the finished round up, so the leave sheet must not promise to save it.
@@ -418,7 +511,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     backToPlay.current = false;
     return back && pauseGate.current.playing && !pauseGate.current.sheet ? playSurfaceIn(arenaRef.current, game.name) : null;
   }, [game.name]);
-  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : person.helper} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={arcadeOverlayTop(headerMode, headerHeight, topSafe)} overlayInsets={edgeChrome ? insets : undefined} family={family} onPause={pause}/> : null;
+  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : helperOn} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={arcadeOverlayTop(headerMode, headerHeight, topSafe)} overlayInsets={edgeChrome ? insets : undefined} family={family} onPause={pause}/> : null;
   const helperCopy = typeof play.helperDetail === "function" ? play.helperDetail(isLearning, level ?? undefined) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
   // Free Play shows the screen's own Helper line unless the game gives its own (ArcadePlay.helperDetailInFreePlay).
   const helperLine = level === "endless" && !(play.helperDetailInFreePlay && typeof play.helperDetail === "function") ? "Slower play. No level stars in free play." : helperCopy;
@@ -463,7 +556,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     <PressableScale
       accessibilityRole="button"
       accessibilityLabel={level ? "Map" : "Arcade"}
-      onPress={() => { if (playing) setSheet("leave"); else if (level) { setLevel(null); setResult(null); toTop(); } else router.replace("/arcade"); }}
+      onPress={() => { if (playing) setSheet("leave"); else if (level) { setLevel(null); setResult(null); setStartRefused(null); toTop(); } else router.replace("/arcade"); }}
       style={{
         minWidth: 44,
         minHeight: 44,
@@ -645,7 +738,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <ScrollView ref={scroll} contentContainerStyle={{ flexGrow: 1, width: "100%", paddingTop: 10, paddingBottom: 24, gap: 12 }}>
       <SaveStatus/>
       {!level ? <>
-        {person.session?.game === game.id && (
+        {!!offer && (
           <View style={{ paddingHorizontal: 16, maxWidth: 740, width: "100%", alignSelf: "center", gap: 6 }}>
             <View style={{ backgroundColor: SHELL_PAPER, borderRadius: 24, borderWidth: 1.5, borderColor: SHELL_BORDER, padding: 16, gap: 8, boxShadow: SHELL_CARD_SHADOW }}>
               <Button onPress={resumeReef} style={{ backgroundColor: SHELL_CORAL, borderColor: "#D95D42", borderRadius: 18, boxShadow: "0 4px 0 #C8573D" }} textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 17 }}>
@@ -779,6 +872,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
 
           {resultColumn("arcade-result-next", <>
           <View testID="arcade-result-actions" style={{ width: "100%", gap: 10 }}>
+            {startRefused === "result" && <Copy testID="arcade-start-refused" style={{ textAlign: "center", fontSize: 14, color: SHELL_INK, fontWeight: "700" }}>{START_REFUSED}</Copy>}
             {showNextPrimary && (
               <Button
                 maxFontSizeMultiplier={actionText}
@@ -829,7 +923,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
                 maxFontSizeMultiplier={actionText}
                 quiet
                 compact
-                onPress={() => { setLevel(null); setResult(null); toTop(); }}
+                onPress={() => { setLevel(null); setResult(null); setStartRefused(null); toTop(); }}
                 style={{ minHeight: 46, paddingHorizontal: 20, borderRadius: 999, backgroundColor: SHELL_PAPER, borderWidth: 1.5, borderColor: SHELL_BORDER, boxShadow: "0 2px 0 rgba(61, 43, 36, 0.08)" }}
                 textStyle={{ color: SHELL_INK, fontSize: 15, fontWeight: "800" }}
               >
@@ -906,9 +1000,11 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
               {goal}
             </Heading>
 
-            {person.session?.game === game.id && (
+            {holdsReef && (
               <Copy style={{ textAlign: "center", fontSize: 14, color: SHELL_MUTED }}>Starting a new round replaces your saved reef. Use Map to continue it instead.</Copy>
             )}
+
+            {startRefused === "card" && <Copy testID="arcade-start-refused" style={{ textAlign: "center", fontSize: 14, color: SHELL_INK, fontWeight: "700" }}>{START_REFUSED}</Copy>}
 
             <View style={{ width: "100%", gap: 10, backgroundColor: SHELL_CREAM, borderRadius: 20, borderWidth: 1, borderColor: "#EFE0C6", padding: 14 }}>
               {level === "endless" ? (
@@ -1014,13 +1110,13 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         </Button>
       )}
       {play.PauseExtra && level && !finishError ? <play.PauseExtra level={level}/> : null}
-      <ToggleRow label="Helper" detail={helperLine} value={person.helper} onChange={value => arcade({ type: "helper", value }, expected)} />
+      <ToggleRow label="Helper" detail={helperLine} value={helperOn} onChange={value => { if (roundHelper !== null) setRoundHelper(value); arcade({ type: "helper", value }, expected); }} />
       <Button quiet onPress={() => teach(false)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>How to play</Button>
       <Button quiet onPress={leaveRound} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Back to level map</Button>
     </Sheet>
 
     <Sheet overGame visible={sheet === "leave"} title="Back to the map?" onClose={() => setSheet(null)}>
-      <Copy style={{ color: SHELL_MUTED }}>{finishedRound ? "Your finished round will be saved." : person.session?.round === round ? "Your reef is saved. Continue this round from the map next time." : "This round will start fresh next time. Your earned stars and stickers are saved."}</Copy>
+      <Copy style={{ color: SHELL_MUTED }}>{finishedRound ? "Your finished round will be saved." : person.session?.round === round || (!!record && record.round === round) ? "Your reef is saved. Continue this round from the map next time." : "This round will start fresh next time. Your earned stars and stickers are saved."}</Copy>
       <Button onPress={leaveRound} style={{ backgroundColor: SHELL_CORAL, borderColor: "#D95D42", borderRadius: 18, boxShadow: "0 4px 0 #C8573D" }} textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 17 }}>Leave round · back to map</Button>
       <Button quiet onPress={() => setSheet(null)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Keep playing</Button>
     </Sheet>

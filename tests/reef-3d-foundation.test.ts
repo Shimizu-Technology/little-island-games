@@ -158,15 +158,23 @@ describe("RB1.02 import isolation and untouched wiring", () => {
     }
   });
 
-  it("is not imported by any app file outside play/ yet", () => {
+  it("is reached from outside play/ only by RB1.03's wiring: the Store's record check and the board props' type", () => {
     const srcFiles = walkTsFiles(path.join(ROOT, "src")).filter(
       (f) => !f.startsWith(PLAY_DIR + path.sep),
     );
-    const playImport = /reef-builder\/play\/(?:corals|levels3d|clear|state|fromSavedReef)\b/;
+    const playImport = /^.*reef-builder\/play\/(?:corals|levels3d|clear|state|fromSavedReef)\b.*$/gm;
+    // RB1.03 (issue #577): the Store checks each device record with `validReef3DState`, and `ArcadeBoardProps` carries
+    // the 3D state's type. Nothing else outside play/ reaches the foundation, and the screen never does.
+    const allowed: Record<string, string[]> = {
+      "src/state/Store.tsx": ['import { validReef3DState } from "../arcade/games/reef-builder/play/state";'],
+      "src/arcade/plays.tsx": ['import type { Reef3DState } from "./games/reef-builder/play/state";'],
+    };
+    const seen: Record<string, string[]> = {};
     for (const file of srcFiles) {
-      const src = readFileSync(file, "utf8");
-      expect(src, path.relative(ROOT, file)).not.toMatch(playImport);
+      const lines = readFileSync(file, "utf8").match(playImport);
+      if (lines) seen[path.relative(ROOT, file)] = lines;
     }
+    expect(seen).toEqual(allowed);
   });
 });
 
