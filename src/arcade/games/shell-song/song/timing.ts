@@ -65,8 +65,9 @@ export function song3DBaseStep(mode: Song3DRules["mode"], taps: number): number 
  * seam for a slip's replay, 100 ms slower a step, which a later step of the engine adds.
  */
 export function song3DPace(mode: Song3DRules["mode"], taps: number, helper: boolean, slower = 0): Song3DPace {
-  if (mode === "word") return SONG3D_WORD_PACE;
   if (!Number.isInteger(slower) || slower < 0) throw new RangeError(`A song only plays slower, not ${slower} ms`);
-  const step = song3DBaseStep(mode, taps) + (helper ? SONG3D_HELPER_MS : 0) + slower, dark = song3DDark(step);
+  const base = song3DBaseStep(mode, taps);
+  if (mode === "word") return SONG3D_WORD_PACE;
+  const step = base + (helper ? SONG3D_HELPER_MS : 0) + slower, dark = song3DDark(step);
   return { step, lit: step - dark, dark };
 }

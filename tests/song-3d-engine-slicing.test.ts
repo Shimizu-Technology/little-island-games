@@ -60,17 +60,20 @@ function draw(c: Case, salt: number, budget: number): Entry[] {
     }
     if (e.stage.kind !== 'turn') {
       const left = untilNext(e), roll = r.next();
-      if (roll < 0.2) apply(r.int(400), { type: 'down', touches: [{ id: id++, shell: someShell() }] });
+      // A stray touch. Outside the slipping half it lands before the stage hands over, so it never reaches the turn.
+      if (roll < 0.2) apply(salt % 2 === 1 || left === null ? r.int(400) : Math.min(r.int(400), Math.max(0, left - 1)), { type: 'down', touches: [{ id: id++, shell: someShell() }] });
       else if (roll < 0.25) apply(r.int(200), { type: r.pick(['replay', 'parts-open', 'parts-next', 'parts-play'] as const) });
+      // Free Play's Finish also lands outside the turn, where it is allowed except while "In parts" is open.
+      else if (c.rules.mode === 'free' && songs >= 10 && roll < 0.27) apply(r.int(300), { type: 'finish' });
       else if (e.stage.kind === 'parts' && roll < 0.55) apply(r.pick([0, 200, left ?? 0]), { type: r.pick(['parts-play', 'parts-next', 'parts-next', 'parts-close'] as const) });
       else if (left !== null && roll < 0.8) apply(Math.max(0, left + r.pick([-1, 0, 0, 0, 1])), null);
       else apply(r.pick([r.pick(EDGES), r.int(1500)]), null);
       continue;
     }
     const expected = e.round.pattern[e.round.cursor], roll = r.next();
-    // Free Play may play one shell twice in a row: a finger still on it must lift before the shell counts again.
-    const note = e.note;
-    if (note && note.by === 'child' && note.release === null && note.shell === expected && roll < 0.8) {
+    // Free Play may play one shell twice in a row: every finger still on it must lift before the shell counts again.
+    const slipping = salt % 2 === 1;
+    if (e.touches.some(t => t.shell === expected) && (!slipping || roll < 0.8)) {
       apply(r.int(300), { type: 'up', ids: e.touches.filter(t => t.shell === expected).map(t => t.id) });
       continue;
     }
@@ -78,13 +81,14 @@ function draw(c: Case, salt: number, budget: number): Entry[] {
     else if (roll < 0.05) apply(r.int(2000), { type: 'replay' });
     else if (roll < 0.1 && song3DCanOpenParts(e)) apply(r.int(500), { type: 'parts-open' });
     // Half the scripts tap a wrong shell now and then, which parks the round at the slip seam.
-    else if (roll < 0.11 && salt % 2 === 1 && songs >= 1) apply(r.int(300), { type: 'down', touches: [{ id: id++, shell: otherThan(expected) }] });
+    else if (roll < 0.11 && slipping && songs >= 1) apply(r.int(300), { type: 'down', touches: [{ id: id++, shell: otherThan(expected) }] });
     else if (roll < 0.18) {
       // A double contact: the right shell, then another within 30 ms (up to 40 ms, a wrong tap, in the slipping half).
-      apply(r.int(200), { type: 'down', touches: [{ id: id++, shell: expected }] });
-      apply(r.int(salt % 2 === 1 ? 41 : 31), { type: 'down', touches: [{ id: id++, shell: otherThan(expected) }] });
+      // Outside the slipping half the first touch comes more than 30 ms after the last that counted, so it counts.
+      apply((slipping ? 0 : 31) + r.int(200), { type: 'down', touches: [{ id: id++, shell: expected }] });
+      apply(r.int(slipping ? 41 : 31), { type: 'down', touches: [{ id: id++, shell: otherThan(expected) }] });
     } else if (roll < 0.22) apply(r.int(200), { type: 'down', touches: [{ id: id++, shell: expected }, { id: id++, shell: someShell() }] });
-    else if (roll < 0.26 && e.note && e.note.by === 'child' && e.note.release === null) apply(r.int(300), { type: 'down', touches: [{ id: id++, shell: e.note.shell }] });
+    else if (roll < 0.26 && e.touches.length) apply(r.pick([r.int(300), 1499, 1500, 1700]), { type: 'down', touches: [{ id: id++, shell: e.touches[0].shell }] });
     else if (roll < 0.29 && e.touches.length) apply(r.int(100), { type: 'move', touches: [{ id: e.touches[0].id, shell: someShell() }] });
     else if (roll < 0.31) apply(r.pick([10_000, 9_999, 12_000]), null);
     else apply(r.pick([r.int(60), r.int(400), r.pick(EDGES), 30, 31]), { type: 'down', touches: [{ id: id++, shell: expected }] });
@@ -123,13 +127,16 @@ function atMoments(moments: Iterable<number>): Slicer {
   };
 }
 
-type Played = { readonly states: string[]; readonly events: Song3DEvent[]; readonly invalid: string[]; readonly checked: number; readonly longest: number };
+/** Inputs that took effect, by type. */
+type Used = Partial<Record<Song3DInput['type'], number>>;
+type Played = { readonly states: string[]; readonly events: Song3DEvent[]; readonly invalid: string[]; readonly checked: number; readonly longest: number; readonly used: Used };
 
 /** Plays a script with its waits cut by `slice`, checking every round record reached. */
 function play(c: Case, entries: readonly Entry[], slice: Slicer): Played {
   let e = createSong3DEngine(c.rules, c.seed, { helper: c.helper, listenOnly: c.listenOnly });
   const states: string[] = [], events: Song3DEvent[] = [], invalid: string[] = [], seen = new WeakSet<Song3DState>();
   let checked = 0, longest = 0;
+  const used: Used = {};
   const check = (x: Song3DEngine) => {
     if (seen.has(x.round)) return;
     seen.add(x.round);
@@ -138,6 +145,7 @@ function play(c: Case, entries: readonly Entry[], slice: Slicer): Played {
   };
   const reduce = (input: Song3DInput) => {
     const before = e.round, r = song3DReduce(e, input);
+    if (r.engine !== e) used[input.type] = (used[input.type] ?? 0) + 1;
     e = r.engine;
     events.push(...r.events);
     check(e);
@@ -152,7 +160,7 @@ function play(c: Case, entries: readonly Entry[], slice: Slicer): Played {
     if (input) reduce(input);
     states.push(JSON.stringify(e));
   }
-  return { states, events, invalid, checked, longest };
+  return { states, events, invalid, checked, longest, used };
 }
 
 /** What every event list must keep: time never runs back, and a note only starts once the last one is over or cut. */
@@ -177,7 +185,8 @@ function eventRules(events: readonly Song3DEvent[]): string[] {
 /** Every level but Sound a Word's, and Free Play, Helper off and on, a listen-only dare now and then. */
 const CASES: Case[] = [...song3DLevels.filter(l => l.kind !== 'word'), 'endless' as const].flatMap((level, i) =>
   [false, true].flatMap(helper =>
-    [0x5eed + i, Math.imul(i + 7, 2654435761) >>> 0].map((seed, k): Case => ({
+    // Free Play gets four seeds, so its Finish is reached however the slipping half goes.
+    (level === 'endless' ? [0x5eed + i, Math.imul(i + 7, 2654435761) >>> 0, 0xf1ee, 0xc0ffee] : [0x5eed + i, Math.imul(i + 7, 2654435761) >>> 0]).map((seed, k): Case => ({
       name: `${level === 'endless' ? 'endless' : level.id} Helper ${helper} seed ${seed}`, rules: song3DRules(level), seed, helper, listenOnly: (i + k) % 5 === 0,
     })),
   ),
@@ -186,9 +195,11 @@ const CASES: Case[] = [...song3DLevels.filter(l => l.kind !== 'word'), 'endless'
 describe('the same inputs give the same round, however time is sliced', () => {
   it('every level and Free Play, Helper off and on: one step, random cuts, and cuts on every moment that mattered', () => {
     const mismatched: string[] = [], invalid: string[] = [], broken: string[] = [], unfinished: string[] = [];
-    let checked = 0, endings = 0, slips = 0, parts = 0, freeLongest = 0;
+    let checked = 0, endings = 0, slips = 0, freeLongest = 0;
+    // Real use, counted from what took effect: "In parts" opened, a part played while open, and closed; Free Play's Finish.
+    const real = { partsOpen: 0, partsPlay: 0, partsClose: 0, finish: 0 };
     CASES.forEach((c, n) => {
-      const entries = draw(c, n, c.rules.mode === 'free' ? 600 : 400), one = play(c, entries, whole);
+      const entries = draw(c, n, c.rules.mode === 'free' ? 600 : 500), one = play(c, entries, whole);
       const moments = one.events.map(ev => ev.at);
       for (const [how, slice] of [['random cuts', randomCuts(c.seed + n)], ['cuts on every moment', atMoments(moments)]] as const) {
         const other = play(c, entries, slice);
@@ -203,7 +214,10 @@ describe('the same inputs give the same round, however time is sliced', () => {
       endings += Number(one.events.some(ev => ev.kind === 'end'));
       if (c.rules.mode === 'level' && !one.events.some(ev => ev.kind === 'end' || ev.kind === 'slip')) unfinished.push(`${c.name} (salt ${n})`);
       slips += Number(one.events.some(ev => ev.kind === 'slip'));
-      parts += Number(entries.some(en => en.input?.type === 'parts-play'));
+      real.partsOpen += one.used['parts-open'] ?? 0;
+      real.partsPlay += one.used['parts-play'] ?? 0;
+      real.partsClose += one.used['parts-close'] ?? 0;
+      real.finish += one.events.filter(ev => ev.kind === 'end' && ev.phase === 'stopped').length;
       if (c.rules.mode === 'free') freeLongest = Math.max(freeLongest, one.longest);
     });
     expect(mismatched).toEqual([]);
@@ -214,14 +228,18 @@ describe('the same inputs give the same round, however time is sliced', () => {
     expect(unfinished).toEqual([]);
     expect(endings).toBeGreaterThan(CASES.length / 2);
     expect(slips).toBeGreaterThan(10);
-    expect(parts).toBeGreaterThan(5);
+    expect(real.partsOpen).toBeGreaterThan(0);
+    expect(real.partsPlay).toBeGreaterThan(0);
+    expect(real.partsClose).toBeGreaterThan(0);
+    expect(real.finish).toBeGreaterThan(0);
     expect(checked).toBeGreaterThan(CASES.length * 20);
     // Free Play reaches its 440 ms pace, from 10 notes.
     expect(freeLongest).toBeGreaterThanOrEqual(10);
   });
 
   it('1 ms steps against one step, for World 1, World 5, World 6 and Free Play, Helper off and on', () => {
-    const picked = CASES.filter(c => /^(w1-1|w5-8|w6-8|endless) /.test(c.name)).filter((_, i) => i % 2 === 0);
+    // The first seed of each, Helper off and on.
+    const picked = CASES.filter(c => /^(w1-1|w5-8|w6-8|endless) /.test(c.name)).filter((c, i, all) => all.findIndex(x => x.name.split(' seed ')[0] === c.name.split(' seed ')[0]) === i);
     expect(picked.length).toBe(8);
     for (const c of picked) {
       const entries = draw(c, 99, 120), one = play(c, entries, whole), fine = play(c, entries, milliseconds);

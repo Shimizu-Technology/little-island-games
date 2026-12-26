@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  createSong3DEngine, song3DAddScore, song3DCanOpenParts, song3DCanReplay, song3DIdle, song3DIdleAllowed, song3DLit, song3DParts, song3DReduce,
+  createSong3DEngine, song3DAddScore, song3DCanOpenParts, song3DCanReplay, song3DIdle, song3DIdleAllowed, song3DLit, song3DParts, song3DReduce, song3DStep,
   type Song3DEngine, type Song3DEvent,
 } from '../src/arcade/games/shell-song/song/engine';
 import { song3DLevel, song3DRules } from '../src/arcade/games/shell-song/song/levels3d';
@@ -123,11 +123,43 @@ describe('playback', () => {
     expect(of(played.events, 'onset')).toEqual([{ kind: 'onset', at: at + 4000, shell: held.round.pattern[0], by: 'song', dot: 0 }]);
   });
 
-  it('a second finger after the last tap keeps the rest waiting until it lifts too', () => {
-    const held = playSong(toTurn(createSong3DEngine(W1, SEED))), at = held.now;
-    const r = run(held, [step(100), down([9, 2]), step(100), up(1001), step(500)]);
+  it('a turn finger still down when the song ends holds the rest until it lifts too', () => {
+    const turn = toTurn(createSong3DEngine(W1, SEED)), [a, b] = turn.round.pattern;
+    const r = run(turn, [down([1, a]), step(100), down([2, b]), step(100), up(2), step(500)]), at = turn.now + 100;
     expect(of(r.events, 'rest')).toEqual([]);
-    expect(of(run(r.engine, [up(9)]).events, 'rest')).toEqual([{ kind: 'rest', at: at + 700, ms: 1000 }]);
+    expect(of(run(r.engine, [up(1)]).events, 'rest')).toEqual([{ kind: 'rest', at: at + 600, ms: 1000 }]);
+  });
+});
+
+describe('touches outside the child\'s turn are ignored completely', () => {
+  it('a touch-down outside the turn is never tracked, and its lift changes nothing', () => {
+    const e = createSong3DEngine(W1, SEED);
+    for (const at of [100, 2500, 2950]) {
+      const x = run(e, [step(at)]).engine, r = song3DReduce(x, down([9, 0]));
+      expect(r.engine, `${at} ms`).toBe(x);
+      expect(song3DReduce(r.engine, up(9)).engine, `${at} ms`).toBe(x);
+      expect(song3DReduce(r.engine, cancel(9)).engine, `${at} ms`).toBe(x);
+    }
+  });
+
+  it('a thumb resting from playback doesn\'t stop a turn note\'s release', () => {
+    const e = createSong3DEngine(W1, SEED), a = e.round.pattern[0];
+    const thumb = run(e, [step(2500), down([9, a])]).engine, turn = toTurn(thumb), t = turn.now;
+    expect(turn.touches).toEqual([]);
+    const r = run(turn, [down([1, a]), step(300), up(1)]);
+    expect(r.events).toEqual([{ kind: 'onset', at: t, shell: a, by: 'child', dot: 0 }, { kind: 'fade', at: t + 300, shell: a }]);
+  });
+
+  it('a thumb resting from playback doesn\'t stretch the rest', () => {
+    const e = createSong3DEngine(W1, SEED), turn = toTurn(run(e, [step(2500), down([9, 2])]).engine), held = playSong(turn), at = held.now;
+    expect(of(run(held, [step(200), up(1001)]).events, 'rest')).toEqual([{ kind: 'rest', at: at + 200, ms: 1000 }]);
+  });
+
+  it('a stray tap during the hold after a song doesn\'t delay the rest', () => {
+    const held = playSong(toTurn(createSong3DEngine(W1, SEED))), at = held.now;
+    const r = run(held, [step(100), down([9, 2]), step(100), up(1001)]);
+    expect(of(r.events, 'rest')).toEqual([{ kind: 'rest', at: at + 200, ms: 1000 }]);
+    expect(song3DReduce(r.engine, up(9)).engine).toBe(r.engine);
   });
 });
 
@@ -218,6 +250,20 @@ describe('two hands and two fingers', () => {
     expect(kinds(r.events)).toEqual(['onset']);
     expect(r.engine.round.cursor).toBe(1);
     expect(run(r.engine, [up(2)]).events).toEqual([{ kind: 'fade', at: t + 700, shell: a }]);
+  });
+
+  it('the second finger on a shell a turn finger still holds stays ignored after the 1.5 s sustain', () => {
+    const turn = toTurn(createSong3DEngine(W6S, SEED)), a = turn.round.pattern[0];
+    for (const at of [1499, 1500, 1700]) {
+      const held = run(turn, [down([1, a]), step(at)]).engine, r = song3DReduce(held, down([2, a]));
+      expect(r.events, `${at} ms`).toEqual([]);
+      expect(r.engine.round, `${at} ms`).toBe(held.round);
+      expect(r.engine.stage.kind, `${at} ms`).toBe('turn');
+      expect(r.engine.touches, `${at} ms`).toEqual([{ id: 1, shell: a }, { id: 2, shell: a }]);
+    }
+    // Once every finger on it has lifted, the shell counts again.
+    const lifted = run(turn, [down([1, a]), step(1700), up(1), step(100)]).engine;
+    expect(of(song3DReduce(lifted, down([2, a])).events, 'onset')).toHaveLength(1);
   });
 
   it('slides: a finger sliding onto another shell does nothing, and its note lets go when it lifts', () => {
@@ -334,6 +380,33 @@ describe('"In parts"', () => {
     expect(done.round).toMatchObject({ phase: 'repeat', cursor: 0, replays: 0 });
     const wrapped = run(done, [{ type: 'parts-next' }, { type: 'parts-next' }]).engine;
     expect(wrapped.stage).toEqual({ kind: 'parts', part: 0, play: null });
+  });
+
+  it('closing it lets a playing part note go at once, so the pause before the replay is dark and quiet (Helper, 527 ms lit)', () => {
+    const turn = toLength(createSong3DEngine(FREE, SEED, { helper: true }), 7), p = turn.round.pattern;
+    const playing = run(turn, [{ type: 'parts-open' }, { type: 'parts-play' }]), t = turn.now;
+    expect(playing.engine.stage.kind === 'parts' && playing.engine.stage.play?.pace).toEqual({ step: 620, lit: 527, dark: 93 });
+    const lit = run(playing.engine, [step(200)]).engine;
+    expect(song3DLit(lit)).toBe(p[0]);
+    const closed = song3DReduce(lit, { type: 'parts-close' });
+    expect(closed.events).toEqual([{ kind: 'fade', at: t + 200, shell: p[0] }, { kind: 'dark', at: t + 200, shell: p[0] }]);
+    expect(song3DLit(closed.engine)).toBeNull();
+    let x = closed.engine;
+    for (let ms = 0; ms < 499; ms++) {
+      const r = song3DReduce(x, step(1));
+      expect(r.events, `${ms + 1} ms after closing`).toEqual([]);
+      expect(song3DLit(r.engine)).toBeNull();
+      x = r.engine;
+    }
+    expect(x.note).toBeNull();
+    expect(song3DReduce(x, step(1)).events).toEqual([{ kind: 'onset', at: t + 700, shell: p[0], by: 'song', dot: 0 }]);
+  });
+
+  it('Finish is refused while it is open', () => {
+    const open = run(toLength(createSong3DEngine(FREE, SEED), 7), [{ type: 'parts-open' }]).engine;
+    expect(song3DReduce(open, { type: 'finish' }).engine).toBe(open);
+    const playing = run(open, [{ type: 'parts-play' }, step(100)]).engine;
+    expect(song3DReduce(playing, { type: 'finish' }).engine).toBe(playing);
   });
 
   it('closing it replays the whole song after 0.5 s, counting one Replay; opening counts nothing', () => {
@@ -470,7 +543,10 @@ describe('the score: +10 a tap, once, when a song finishes', () => {
     expect(validSong3DState(r.engine.round)).toBe(true);
     // Finish during a rest keeps the finished songs, and nothing more.
     const resting = run(playSong(turn), [up(1003), step(10)]).engine;
-    expect(song3DReduce(resting, { type: 'finish' }).engine.round).toMatchObject({ phase: 'stopped', score: score + 40, cursor: 0 });
+    expect(resting.stage.kind).toBe('rest');
+    const stopped = song3DReduce(resting, { type: 'finish' }).engine.round;
+    expect(stopped).toMatchObject({ phase: 'stopped', score: score + 40, cursor: 0 });
+    expect(validSong3DState(stopped)).toBe(true);
   });
 
   it('Finish is Free Play\'s alone, and does nothing once the round has ended', () => {
@@ -495,6 +571,13 @@ describe('the seams left for the engine\'s second part', () => {
 
   it('Sound a Word is refused: it plays by its own rules', () => {
     expect(() => createSong3DEngine(song3DRules(song3DLevel('learn-1')), SEED)).toThrow(RangeError);
+  });
+
+  it('song3DStep is a time step', () => {
+    const e = createSong3DEngine(W1, SEED);
+    expect(song3DStep(e, 2400)).toEqual(song3DReduce(e, step(2400)));
+    expect(song3DStep(e, 2400).events).toEqual([{ kind: 'onset', at: 2400, shell: e.round.pattern[0], by: 'song', dot: 0 }]);
+    expect(song3DStep(e, -5).engine).toBe(e);
   });
 
   it('a step that isn\'t a whole number of milliseconds is ignored', () => {

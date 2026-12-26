@@ -16,14 +16,17 @@
  *
  * How a round goes:
  * - Song 1 starts 2.4 s after the level card closes, which is when the engine is made.
- * - Playback lights and sounds each note as one `onset`. During playback, the rest and the endings
- *   the shells don't answer: a touch makes no sound, no glow and no count, and Replay is off.
+ * - Playback lights and sounds each note as one `onset`. Outside the child's turn (the opening,
+ *   playback, the rest, "In parts", the hold after a song and the endings) the shells don't answer:
+ *   a touch-down there is ignored completely, so it is never tracked and its lift changes nothing.
+ *   Replay is off.
  * - The child's turn has no clock. A tap counts on touch-down and fills its dot at once. The note
  *   sounds and glows at least 180 ms, sustains while held up to 1.5 s, fades over 80 ms on release, and
- *   its glow goes out 120 ms after release. At most one note sounds at a time: any new onset ends the
- *   note before it at once (`cut`).
+ *   its glow goes out 120 ms after release. Any new onset ends the note before it at once (`cut`): its
+ *   glow goes out, and its sound gets the shared 80 ms crossfade, never a hard stop.
  * - A finished song adds 10 points a tap, once, and a soft `wave`. The next song's 1.0 s rest starts
- *   when the last finger lifts, or 3 s after the song's last tap if a finger stays down.
+ *   when the last finger that came down on the turn lifts, or 3 s after the song's last tap if one
+ *   stays down.
  *
  * Left for the engine's second part (SS1.04), each with its seam here:
  * - a tap on the wrong shell answers like any tap, publishes `slip`, and parks the round in the
@@ -75,7 +78,7 @@ export type Song3DEvent =
   | { readonly kind: "fade"; readonly at: number; readonly shell: number }
   /** The note's glow goes out. */
   | { readonly kind: "dark"; readonly at: number; readonly shell: number }
-  /** A new onset ends this note at once: what is left of its sound and glow stops now. */
+  /** A new onset ends this note at once: its glow goes out now, and its sound gets the 80 ms crossfade (the board's `release()`), never a hard stop. */
   | { readonly kind: "cut"; readonly at: number; readonly shell: number }
   /** Playback is over: the child's turn. */
   | { readonly kind: "turn"; readonly at: number }
@@ -136,7 +139,7 @@ export type Song3DEngine = {
   readonly now: number;
   readonly stage: Song3DStage;
   readonly note: Song3DNote | null;
-  /** Fingers down, in the order they came down. */
+  /** Fingers that came down on the child's turn and are still down, in the order they came down. */
   readonly touches: readonly Song3DTouch[];
   /** The last touch-down that counted, for the 30 ms double-contact rule. */
   readonly last: { readonly at: number; readonly shell: number } | null;
@@ -192,7 +195,7 @@ export function song3DReduce(e: Song3DEngine, input: Song3DInput): { engine: Son
     case "parts-open": next = song3DCanOpenParts(e) ? { ...e, stage: { kind: "parts", part: 0, play: null } } : e; break;
     case "parts-play": next = e.stage.kind === "parts" && !e.stage.play ? { ...e, stage: { ...e.stage, play: partPlayback(e, e.stage.part) } } : e; break;
     case "parts-next": next = e.stage.kind === "parts" && !e.stage.play ? { ...e, stage: { ...e.stage, part: (e.stage.part + 1) % song3DParts(e.round).length } } : e; break;
-    case "parts-close": next = e.stage.kind === "parts" ? restart(e) : e; break;
+    case "parts-close": next = e.stage.kind === "parts" ? restart(releasePart(e)) : e; break;
     case "finish": next = finish(e, out); break;
     // A slide keeps every touch on the shell it came down on.
     default: return { engine: e, events: out };
@@ -214,8 +217,15 @@ function restart(e: Song3DEngine): Song3DEngine {
   return { ...e, round: { ...e.round, phase: "watch", cursor: 0, replays: Math.min(SONG3D_COUNT_MAX, e.round.replays + 1) }, stage: { kind: "rest", until: e.now + SONG3D_REPLAY_MS, why: "replay" } };
 }
 
+/** Closing "In parts" lets a playing part note go at once, so the pause before the replay is dark and quiet. */
+function releasePart(e: Song3DEngine): Song3DEngine {
+  const note = e.note;
+  return note && note.by === "song" && !note.faded ? { ...e, note: { ...note, release: e.now } } : e;
+}
+
+/** Free Play's Finish. It is hidden, and refused, while "In parts" is open. */
 function finish(e: Song3DEngine, out: Out): Song3DEngine {
-  if (e.round.rules.mode !== "free" || e.stage.kind === "ended") return e;
+  if (e.round.rules.mode !== "free" || e.stage.kind === "ended" || e.stage.kind === "parts") return e;
   out.push({ kind: "end", at: e.now, phase: "stopped" });
   return { ...e, round: { ...e.round, phase: "stopped" }, stage: { kind: "ended" } };
 }
@@ -230,7 +240,8 @@ function partPlayback(e: Song3DEngine, part: number): Song3DPlayback {
 const integer = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
 
 function down(e: Song3DEngine, touches: readonly Song3DTouch[], out: Out): Song3DEngine {
-  if (!Array.isArray(touches)) return e;
+  // Outside the child's turn a touch-down is ignored completely: it is never tracked, so its lift changes nothing.
+  if (!Array.isArray(touches) || e.stage.kind !== "turn") return e;
   const fresh: Song3DTouch[] = [];
   for (const t of touches) {
     if (!t || !integer(t.id) || !integer(t.shell) || t.shell < 0 || t.shell >= e.round.rules.shells) continue;
@@ -240,9 +251,9 @@ function down(e: Song3DEngine, touches: readonly Song3DTouch[], out: Out): Song3
   if (!fresh.length) return e;
   const held = { ...e, touches: [...e.touches, ...fresh] };
   // Only the event's first touch-down can count; the others are the ignored double contact.
-  const first = fresh[0], note = e.note;
-  if (e.stage.kind !== "turn") return held;
-  if (note && note.by === "child" && note.release === null && note.shell === first.shell) return held;
+  const first = fresh[0];
+  // A second finger on a shell a turn finger still holds is ignored, even after the 1.5 s sustain has let the note go.
+  if (e.touches.some(t => t.shell === first.shell)) return held;
   if (e.last && e.last.shell !== first.shell && e.now - e.last.at <= SONG3D_DOUBLE_CONTACT_MS) return held;
   return tap(held, first.shell, out);
 }

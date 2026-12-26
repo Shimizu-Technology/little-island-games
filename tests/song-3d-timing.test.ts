@@ -48,6 +48,12 @@ describe('the pace table', () => {
       }
     expect(() => song3DPace('level', 3, false, -1)).toThrow(RangeError);
     expect(() => song3DPace('level', 0, false)).toThrow(RangeError);
+    // Sound a Word checks its arguments too, though its pace never changes.
+    expect(() => song3DPace('word', 0, false)).toThrow(RangeError);
+    expect(() => song3DPace('word', 2.5, true)).toThrow(RangeError);
+    expect(() => song3DPace('word', 3, false, -1)).toThrow(RangeError);
+    expect(() => song3DPace('word', 3, false, 0.5)).toThrow(RangeError);
+    expect(song3DPace('word', 3, true, 100)).toEqual({ step: 3200, lit: 1900, dark: 1300 });
   });
 
   it('scored levels never step faster than 500 ms, at every song of every level, Helper off and on', () => {
