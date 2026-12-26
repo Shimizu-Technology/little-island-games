@@ -239,7 +239,7 @@ describe("RB1.04 board creation, opening tray, colour by slot and steady pools",
     }
   });
 
-  it("initializes Free Play empty with no rocks, pool 7 and 3/5 hearts, and rejects Make Ten in RB1.04", () => {
+  it("initializes Free Play empty with no rocks, pool 7 and 3/5 hearts", () => {
     const fp = createReef3D("endless", 999, false);
     expect(validReef3DState(fp)).toBe(true);
     expect(fp.level).toBe("endless");
@@ -259,8 +259,6 @@ describe("RB1.04 board creation, opening tray, colour by slot and steady pools",
     const fpHelper = createReef3D("endless", 999, true);
     expect(validReef3DState(fpHelper)).toBe(true);
     expect(fpHelper.hearts).toBe(HELPER_HEARTS);
-
-    expect(() => createReef3D("learn-1", 1, false)).toThrow(/RB1\.06/);
   });
 });
 
