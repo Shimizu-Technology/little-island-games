@@ -122,6 +122,11 @@ type Store = {
   reefRecords: Readonly<Record<string, ReefRecord>>;
   /** Learners whose record read failed this session (spec Z5), or whose record operation missed its 2 s bound (Z7). */
   reefUnsure: readonly string[];
+  /**
+   * Learners whose key the load could not read (Z4), until this session writes or removes it. Only such a key is
+   * removed without a record in memory: a Z7 timeout alone never is, so a finished round's removal waits for its write.
+   */
+  reefUnread: readonly string[];
   /** Keeps a learner's record: in memory now, on the device in queue order. Refused unless the save would offer it back. */
   reefRecordWrite: (record: ReefRecord, expectedEpoch: number) => boolean;
   reefRecordRemove: (learner: string, expectedEpoch: number) => boolean;
@@ -208,7 +213,7 @@ export function StoreProvider({ children, reefState = reef3DRecordState }: { chi
   const familyWritten = useRef(Promise.resolve(true));
   // The 3D state check is fixed when the Store mounts.
   const [reefCheck] = useState(() => reefState);
-  const [reefView, setReefView] = useState<ReefView>({ records: {}, unsure: [] });
+  const [reefView, setReefView] = useState<ReefView>({ records: {}, unsure: [], unread: [] });
   // Unfinished reefs: their own queue, fenced like every other write of this Store, never joined to `queue`.
   // eslint-disable-next-line react-hooks/refs -- The check runs at write time, never during render.
   const [reef] = useState(() => new ReefRecords(reefRecordStorage, reefBound, () => owner.current !== 0 && owner.current === liveStore, setReefView));
@@ -963,7 +968,7 @@ export function StoreProvider({ children, reefState = reef3DRecordState }: { chi
         restore,
         retry: recovery ? load : () => persist(latest.current),
         startFresh,
-        reefRecords: reefView.records, reefUnsure: reefView.unsure, reefRecordWrite, reefRecordRemove, reefRoundFinished,
+        reefRecords: reefView.records, reefUnsure: reefView.unsure, reefUnread: reefView.unread, reefRecordWrite, reefRecordRemove, reefRoundFinished,
       }}
     >
       <AudioPreferences.Provider value={audioPreferences}>{children}</AudioPreferences.Provider>

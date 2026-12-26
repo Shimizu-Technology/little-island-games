@@ -226,6 +226,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const saved = play.savedRound;
   const record: ReefRecord | undefined = saved ? store.reefRecords[owner.id] : undefined;
   const recordUnsure = !!saved && store.reefUnsure.includes(owner.id);
+  // Only a key the load could not read (Z4) is ever removed with no record in memory. A Z7 timeout alone gates Start
+  // but removes nothing, so a finished round's device removal still waits for its finish's family write (Z8).
+  const recordUnread = !!saved && store.reefUnread.includes(owner.id);
   const plays3D = (at: ArcadeLevel | "endless") => !!saved && saved.plays3D(at);
   const levelById = (id: LevelId | "endless"): ArcadeLevel | "endless" => id === "endless" ? id : play.level(id);
   // The one Start gate (W1, Y1, Z1, Z5): some level or Free Play keeps its round on the device, or this learner holds a
@@ -244,8 +247,6 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const holdsReef = !!offer || !!record;
   // The last state a device-kept round sent, and the seal its record carries: its learner's Reef progress when it began (R10).
   const lastReef = useRef<ArcadeSavedReef | undefined>(undefined), roundSeal = useRef<ReefSeal>("none");
-  // A learner whose record read failed has their unread key removed at their first accepted 2D save (Z4), once.
-  const unreadCleared = useRef(new Set<string>());
   // The round whose play has ended, the Helper its board had then, and the result the board fixed, if it passed one.
   // From that moment the result is fixed: a Helper switch in the Pause sheet during the clear or ending beat counts from the next round.
   // The ref holds the same value at once, so a save in the same moment as `onEnd` reads the fixed result.
@@ -290,20 +291,24 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       saved2D: id => {
         if (!saved) return;
         if (record?.round === id) reefRecordRemove(learner, epoch);
-        else if (!record && recordUnsure && !unreadCleared.current.has(learner) && reefRecordRemove(learner, epoch)) unreadCleared.current.add(learner);
+        else if (!record && recordUnread) reefRecordRemove(learner, epoch);
       },
       // A credited finish: the record leaves memory now and the device once the finish's family write has landed (Z8).
       finished: id => { if (saved && ((!!at && plays3D(at)) || record?.round === id)) store.reefRoundFinished(learner, id, epoch); },
     };
   });
-  // A different round's session is newer than the record, so the record goes (*Which round Continue offers*).
+  // A different round's session is newer than the record, so the record goes (*Which round Continue offers*). This runs
+  // when Reef Builder's screen opens rather than at load: until then nothing offers either round, and the record stays
+  // whole on the device, so the order changes nothing a child sees or keeps.
   useEffect(() => { if (staleRecord) reefRecordRemove(owner.id, store.epoch); }, [staleRecord, reefRecordRemove, owner.id, store.epoch]);
   useEffect(() => {
     if (!playing || !helperOn || endedNow.current?.round === liveRound.current) return;
     helperUsed.current = true;
     // Helper switched on from the pause sheet reaches no reef move, so mark the saved round helped now: a device-kept
     // round in its record, at once (R17), and never through `save-round`.
-    if (reefNow.current.round3D) { if (lastReef.current) reefNow.current.write(liveRound.current, lastReef.current); return; }
+    // A 3D board sends its own state on every Helper change (plays.tsx), and that write carries the round's helper and
+    // hearts. Only a last state not yet marked helped is written here, so a resumed helped round writes nothing twice.
+    if (reefNow.current.round3D) { if (lastReef.current && !lastReef.current.helped) reefNow.current.write(liveRound.current, lastReef.current); return; }
     const session = person.session;
     if (session && session.round === liveRound.current && !session.state.helped) arcade({ type: "save-round", session: { ...session, state: withReefHelp(session.state, true) } }, expected);
     // Only a change of Helper or play state latches; the session is read fresh each time.
@@ -332,13 +337,12 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     }
     failedResult.current = null; setFinishError(''); setStartRefused(null);
     // A held round goes only on an accepted drop (W1): the family save's session first, then any device record. With no
-    // record in memory and a read that didn't fail, the device holds none of this learner's but a finished round's,
-    // whose own removal waits for its finish to reach the family save (Z8).
-    if (startGated && ((!!person.session && !arcade({ type: "drop-round" }, expected)) || ((!!record || recordUnsure) && !reefRecordRemove(owner.id, store.epoch)))) {
+    // record in memory and no key left unread by a failed load read (Z4), the device holds none of this learner's but a
+    // finished round's, whose own removal waits for its finish to reach the family save (Z8). A Z7 timeout gates this
+    // Start, but is no reason to remove anything.
+    if (startGated && ((!!person.session && !arcade({ type: "drop-round" }, expected)) || ((!!record || recordUnread) && !reefRecordRemove(owner.id, store.epoch)))) {
       startAfterTeach.current = false; setSheet(null); setStartRefused(result ? "result" : "card"); return;
     }
-    // Start removed the key a failed read left unread (Z4), so the new round's first 2D save has none left to remove.
-    if (startGated && !record && recordUnsure) unreadCleared.current.add(owner.id);
     // eslint-disable-next-line react-hooks/purity -- This user-invoked Start handler creates round entropy, never called by render.
     const round = `arcade-${Date.now().toString(36)}-${Math.floor(Math.random() * 0x1000000).toString(36)}`;
     // eslint-disable-next-line react-hooks/purity -- User-invoked Start handler, not a render calculation.

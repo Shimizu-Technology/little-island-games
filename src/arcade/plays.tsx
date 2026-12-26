@@ -67,7 +67,9 @@ export type ArcadeBoardProps = {
   savedReef?: ArcadeSavedReef;
   /**
    * The board sends each drop's state here, and its opening state too, as the 2D board does: a 2D level's goes into
-   * the family save, a 3D level's into the device record.
+   * the family save, a 3D level's into the device record. A 3D board also sends its updated state on every change of
+   * its `helper` prop, on or off, with that state's own `helper` and `hearts`, so the record written after a Pause
+   * Helper switch resumes with that Helper and those hearts.
    */
   onSaveReef?: (state: ArcadeSavedReef) => void;
   helper: boolean;

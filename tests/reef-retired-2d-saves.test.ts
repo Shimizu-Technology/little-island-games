@@ -230,8 +230,9 @@ function TestBoard3D(p: ArcadeBoardProps) {
   // The board sends its opening state as the 2D board does, so a record exists from the first frame.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(() => { board3D.opened.push({ level: levelId(p.level), saved: p.savedReef, helper: p.helper }); p.onSaveReef?.(nowRef.current); }, []);
-  // A real switch during play changes the round's Helper, as the engine will.
-  React.useEffect(() => { if (p.helper !== nowRef.current.helper) { const next = withHelper(nowRef.current, p.helper); nowRef.current = next; setState(next); } }, [p.helper]);
+  // A real switch during play changes the round's Helper, as the engine will, and the board sends that state at once,
+  // on or off, as plays.tsx asks of every 3D board.
+  React.useEffect(() => { if (p.helper !== nowRef.current.helper) { const next = withHelper(nowRef.current, p.helper); nowRef.current = next; setState(next); p.onSaveReef?.(next); } }, [p.helper]);
   return h('View', { testID: 'test-board-3d', level: levelId(p.level), helper: p.helper, moves: state.moves });
 }
 
@@ -623,6 +624,59 @@ describe('the saved-progress conditions', () => {
     expect(onDisk().arcade!.people[STAR].rounds.filter(r => r === round)).toHaveLength(1);
   });
 
+  it('condition 3: after a record write misses its 2 s bound (Z7) and the round finishes, a 2D Start while that finish\'s family write is held removes nothing, and the write failing leaves the round', async () => {
+    put(record(STAR, played('w1-3', 1)));
+    await launch(['w1', 'endless']);
+    await selectLearner(STAR);
+    await press(/Continue saved Reef Builder round/);
+    // One record write takes 2.5 s: past the bound, so Star is unsure for the session (Z7), but no key is unread.
+    double.next('set', 'slow');
+    await onBoard(b => b.drop());
+    await waitFor(() => store().reefUnsure.includes(STAR), 4_000);
+    await waitFor(() => double.waiting.length === 0, 4_000);
+    expect(store().reefUnread).toEqual([]);
+    const kept = recordOnDisk(STAR)!;
+    expect(JSON.parse(kept).state.moves).toBe(board3D.live!.state.moves);
+    // R1 finishes, and its family write is held.
+    family.holdNext = true;
+    await onBoard(b => b.end({ stars: 2 })); await onBoard(b => b.result());
+    expect(person(STAR).rounds).toContain('reef-star-w13');
+    expect(store().reefRecords[STAR]).toBeUndefined();
+    // A 2D round starts before that write lands: the Start is gated, and removes nothing.
+    await press(/^Map$/);
+    await pickLevel('w2-1'); await startRound();
+    expect(board2D()).toHaveLength(1);
+    await sleep(60); await settle();
+    expect(removals()).toEqual([]);
+    expect(recordOnDisk(STAR)).toBe(kept);
+    // The finish's write fails: the unfinished round is still on the device.
+    family.held[0].fail();
+    await sleep(100); await settle();
+    expect(recordOnDisk(STAR)).toBe(kept);
+    expect(removals()).toEqual([]);
+  });
+
+  it('leaving a round that only a device record holds says the reef is saved, and Continue brings it back', async () => {
+    await launch(['w1', 'endless']);
+    await selectLearner(WAVE);
+    await pickLevel('w1-2'); await startRound();
+    expect(testBoard()).toHaveLength(1);
+    // Wave had no Reef progress, so the round's seal is "none". "Show me" then marks Wave coached, which makes an empty
+    // Reef progress: no change of stars or best (R10), so the seal is still "none" and the round's records are written.
+    expect(store().save.arcade!.people[WAVE].games['reef-builder']).toMatchObject({ coached: true, best: 0, stars: {} });
+    expect(reefSeal(store().save, WAVE)).toBe('none');
+    await onBoard(b => b.drop());
+    expect(person(WAVE).session).toBeUndefined();
+    await waitFor(() => store().reefRecords[WAVE]?.state !== undefined, 1_000);
+    // The header's Map button mid-round asks first, and says what happens to the round.
+    await press(/^Map$/);
+    expect(screenText()).toContain('Back to the map?');
+    expect(screenText()).toContain('Your reef is saved. Continue this round from the map next time.');
+    expect(screenText()).not.toContain('This round will start fresh next time.');
+    await press(/^Leave round · back to map$/);
+    expect(continueOffered()).toBe(true);
+  });
+
   it('condition 4: every record Continue offers passes validReef3DState and resumes', async () => {
     const save = validation.parseSave(SAVE);
     put(record(STAR, played('w1-3', 4), {}, save));
@@ -831,15 +885,44 @@ describe('the saved-progress conditions', () => {
       const after = JSON.parse(recordOnDisk(STAR)!);
       expect(reefRecordShape(after)).toBe(true);
       expect(after).toMatchObject({ version: 1, learner: STAR, round: 'reef-star-w13', level: 'w1-3', helped: true });
-      expect(after.state).toEqual(before.state);
+      // The board's own state after the switch: its Helper on, its helper hearts, and nothing else changed.
+      expect(after.state).toEqual(withHelper(before.state, true));
+      expect(after.state).toMatchObject({ helper: true, helped: true, hearts: 5 });
       expect(reef3DRecordState(after.state, after)).toBe(true);
       expect([...double.data.keys()].sort()).toEqual([COVE, reefRecordKey(STAR)].sort());
       expect(actionsOf('save-round')).toEqual([]);
       expect(JSON.stringify(sessionOf(store().save, STAR))).toBe(JSON.stringify(sessionOf(validation.parseSave(SAVE), STAR)));
       await press(/Resume play/);
       expect(testBoard()[0].props.helper).toBe(true);
+      // Leaving before any drop and continuing comes back with that Helper and those hearts.
+      await press(/^Pause$/); await press(/^Back to level map$/);
+      await press(/Continue saved Reef Builder round/);
+      expect(testBoard()[0].props.helper).toBe(true);
+      expect(board3D.live!.state).toMatchObject({ helper: true, hearts: 5 });
+      // And switched off again: the record says off and three hearts, still helped, and so does the resumed round.
+      await press(/^Pause$/);
+      const offSets = double.calls.filter(c => c.method === 'set').length;
+      await flip(/^Helper$/, false);
+      await waitFor(() => double.calls.filter(c => c.method === 'set').length > offSets, 1_000);
+      expect(double.calls.filter(c => c.method === 'set').slice(offSets).map(c => c.key)).toEqual([reefRecordKey(STAR)]);
+      expect(JSON.parse(recordOnDisk(STAR)!)).toMatchObject({ helped: true, state: { helper: false, helped: true, hearts: 3 } });
+      await press(/^Back to level map$/);
+      await press(/Continue saved Reef Builder round/);
+      expect(testBoard()[0].props.helper).toBe(false);
+      expect(board3D.live!.state).toMatchObject({ helper: false, helped: true, hearts: 3 });
       await close();
     }
+  });
+  it('condition 7: continuing a round whose record already has Helper on writes its record once, not twice', async () => {
+    put(record(STAR, withHelper(played('w1-3', 2), true), { round: 'reef-star-w13', helped: true }));
+    await launch(['w1', 'endless']);
+    await selectLearner(STAR);
+    const sets = double.calls.filter(c => c.method === 'set').length;
+    await press(/Continue saved Reef Builder round/);
+    expect(testBoard()[0].props.helper).toBe(true);
+    await sleep(100); await settle();
+    // Only the board's opening state; the Helper being on already is no second write.
+    expect(double.calls.filter(c => c.method === 'set').slice(sets).map(c => c.key)).toEqual([reefRecordKey(STAR)]);
   });
 });
 
@@ -1024,17 +1107,25 @@ describe('loaded before ready, failed reads and slow writes (Z3, Z4, Z7)', () =>
     expect((store().reefRecords[STAR].state as Reef3DState).moves).toBe(moves);
   });
   it('Z4: for a learner whose read failed, the first accepted 2D save removes the unread key, and so does a new round\'s Start', async () => {
-    for (const how of ['2D save', 'Start'] as const) {
+    for (const how of ['2D save', 'Start', '2D save, then Start'] as const) {
       double.reset(); family.reset(SAVE); double.data.set(COVE, COVE_ROW);
       const text = put(record(STAR, played('w1-3', 1), { round: 'reef-star-w13' }));
       double.nextOn(reefRecordKey(STAR), 'get', 'fail', 'fail');
       await launch();
       await selectLearner(STAR);
+      expect(store().reefUnread).toEqual([STAR]);
       expect(recordOnDisk(STAR)).toBe(text);
-      if (how === '2D save') await press(/Continue saved Reef Builder round/);
-      else { await pickLevel('w1-5'); await startRound(); }
+      if (how === 'Start') { await pickLevel('w1-5'); await startRound(); }
+      else await press(/Continue saved Reef Builder round/);
       await waitFor(() => recordOnDisk(STAR) === undefined, 1_000);
+      expect(store().reefUnread, how).toEqual([]);
+      // Once removed, the key is decided: neither the new round's first 2D save nor a later Start removes it again.
+      if (how === '2D save, then Start') { await press(/^Pause$/); await press(/^Back to level map$/); await pickLevel('w1-5'); await startRound(); }
+      await sleep(60); await settle();
+      expect(board2D(), how).toHaveLength(1);
       expect(removals().map(c => c.key), how).toEqual([reefRecordKey(STAR)]);
+      // Star stays gated for the session (Z5), as before.
+      expect(store().reefUnsure, how).toContain(STAR);
       await close();
     }
   });
