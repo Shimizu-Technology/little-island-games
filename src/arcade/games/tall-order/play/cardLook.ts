@@ -9,7 +9,7 @@
  * - **Papaya:** a long pear, a wide bottom and a small, narrow top, with a stem.
  * - **Starfruit:** a five-pointed star, end on.
  * - **Breadfruit:** a big bumpy round with a short stalk.
- * - **Lime:** a small smooth oval lying on its side, with a nub at each end.
+ * - **Lime:** a smooth oval standing on its end, with a nub at its top and its foot (order p1.17).
  *
  * Each picture is a list of rounded boxes (`PictureBox`), drawn in plain views as Rio is (Rio.tsx), so it needs no SVG
  * renderer and draws the same on every platform. Each group of boxes is drawn first in ink, `CARD_OUTLINE` larger all
@@ -106,7 +106,7 @@ export const CARD_PICTURES: Readonly<Record<FruitKind, CardPicture>> = {
     bumpy(20, 22.5, 25, 10, 9, C.breadfruit),
   ],
   lime: [
-    [part(20, 21, 22, 18, 9, 0, C.lime), part(30.5, 21, 7, 4.5, 2.25, 0, C.lime), part(9.5, 21, 6, 4, 2, 0, C.lime)],
+    [part(20, 20.5, 17, 26, 8.5, 0, C.lime), part(20, 6.5, 5.5, 4.5, 2.25, 0, C.lime), part(20, 34.5, 5, 4, 2, 0, C.lime)],
   ],
 };
 
