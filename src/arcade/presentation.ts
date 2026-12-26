@@ -89,7 +89,8 @@ export type ClosetWords = {
  * are the paddle designs the child's Islander uses, each pictured by itself. Tall Order's are the woven tray designs
  * the child's Islander carries, in the Trays closet: its words say carry, and none names Rio.
  * Fruit Splash's are the woven basket designs the child's Islander carries, in the Baskets closet: its words say carry,
- * and none names Flip.
+ * and none names Flip. Reef Builder's closet keeps today's words ("Dress Pip", from the registry's hero) and pictures
+ * Pip alone in each outfit in place of the shelf picture in an outfit ring (R15).
  */
 export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => ClosetWords | undefined>> = {
   "lagoon-run": () => ({
@@ -105,6 +106,7 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
     name: id => FLIGHT_GLIDERS[id].saddle, choose: "Ride on it", chosen: "Riding", chooseLabel: "choose saddle", chosenLabel: "riding", picture: "pair",
   }),
   "canoe-cargo": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "canoe-cargo")!), picture: "alone" }),
+  "reef-builder": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "reef-builder")!), picture: "alone" }),
   "beach-ball": () => ({
     title: "Paddles", verb: "use", intro: "Paddles open with your stars. Your Islander uses the one you choose.", name: id => PADDLE_DESIGNS[id].name,
     choose: "Use it", chosen: "Using", chooseLabel: "choose paddle", chosenLabel: "using", picture: "alone",
