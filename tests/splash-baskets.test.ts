@@ -27,7 +27,7 @@ import { FLIP_Z } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { TRAIL_SLOTS } from '../src/arcade/games/fruit-splash/play/frame';
 import { createSplashWorld } from '../src/arcade/games/fruit-splash/play/choose';
 import { HALF_SLOTS, JUICE_DROPS, JUICE_SLOTS, LagoonWorld, PUFF_SLOTS, WHOLE_SLOTS } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { basketGeometry, FRUIT_LOOKS, fruitGeometry, PUFFER_COLOURS, pufferGeometry, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
+import { basketGeometry, FRUIT_LOOKS, PUFFER_COLOURS, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
 import { weatherPieces } from '../src/arcade/games/fruit-splash/three/sky';
 import { BASKET_DESIGN_IDS, BASKET_DESIGNS, basketDesignFor, type BasketDesign } from '../src/arcade/games/fruit-splash/three/basketLook';
 import { apart, contrast, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
@@ -274,7 +274,9 @@ describe('the drawing budget with every basket', () => {
 /** Each fruit's and the puffer fish's two looks the p1.15 colour checks compare: lit straight on, and as the camera sees it. */
 function looksOf(world: LagoonWorld): { name: string; colour: Rgb }[] {
   const toward = new Vector3(0, 0, 1), out: { name: string; colour: Rgb }[] = [];
-  const shapes: [string, BufferGeometry, string][] = [...Array.from({ length: FRUIT_LOOKS }, (_, k) => [`fruit ${k}`, fruitGeometry(k), SKINS[k]] as [string, BufferGeometry, string]), ['puffer fish', pufferGeometry(), PUFFER_COLOURS.back]];
+  // The world's own looks, built once with it and shared (never rebuilt here, and freed only with the world).
+  const own = world.looks();
+  const shapes: [string, BufferGeometry, string][] = [...own.fruit.map((g, k) => [`fruit ${k}`, g, SKINS[k]] as [string, BufferGeometry, string]), ['puffer fish', own.puffer, PUFFER_COLOURS.back]];
   for (const [name, made, skin] of shapes) {
     const g = made.index ? made.toNonIndexed() : made, p = g.getAttribute('position'), col = g.getAttribute('color');
     const A = new Vector3(), B = new Vector3(), C = new Vector3(), n = new Vector3();
@@ -295,7 +297,6 @@ function looksOf(world: LagoonWorld): { name: string; colour: Rgb }[] {
     }
     out.push({ name: `${name} straight on`, colour: lit(skin, lightOn(world.scene, [0, 0, 1])) }, { name: `${name} as seen`, colour: sum.map(x => x / total) as unknown as Rgb });
     if (g !== made) g.dispose();
-    made.dispose();
   }
   return out;
 }

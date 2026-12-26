@@ -410,10 +410,12 @@ function pufferShape(core: number): BufferGeometry[] {
 }
 /**
  * The puffer fish's body with its cream face: its shape, and the face's oval laid just proud of the body's front, its rim
- * a smooth curve of 96 points. The face has no ink of its own: the outline is the shape's (pufferInkGeometry).
+ * a smooth curve of 48 points. Four rings are the fewest whose flat triangles all stay outside the body's sphere at this
+ * lift (three dip under it in their middles), so the face is 384 triangles. The face has no ink of its own: the outline
+ * is the shape's (pufferInkGeometry).
  */
 function pufferBody(core: number): BufferGeometry[] {
-  const r = core + 0.004, face = new RingGeometry(0, 1, 96, 8), p = face.getAttribute('position'), at = new Vector3();
+  const r = core + 0.006, face = new RingGeometry(0, 1, 48, 4), p = face.getAttribute('position'), at = new Vector3();
   for (let i = 0; i < p.count; i++) { at.copy(faceAt(p.getX(i), p.getY(i), r)); p.setXYZ(i, at.x, at.y, at.z); }
   face.computeVertexNormals();
   return [...pufferShape(core), facets(face, () => PUFFER_COLOURS.belly)];

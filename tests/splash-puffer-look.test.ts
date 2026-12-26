@@ -309,13 +309,11 @@ describe('the sleepy puffer fish reads as a fish', () => {
   });
 
   it('its ink outline hugs it, whole and puffed: a closed skin with no face come loose; planted fault: each face pushed out on its own', () => {
-    for (const [ink, lit] of [[pufferInkGeometry(), pufferGeometry()], [puffedInkGeometry(), puffedGeometry()]]) {
+    for (const ink of [pufferInkGeometry(), puffedInkGeometry()]) {
       expect(openEdges(trianglesOf(ink, () => true))).toEqual([]);
       // Every point of the ink within INK of the fish's own reach, so the hit circle is unchanged.
-      ink.computeBoundingSphere();
-      lit.computeBoundingSphere();
       expect(Math.max(...samples(ink).map(v => v.length()))).toBeLessThanOrEqual(1 + INK + 1e-6);
-      ink.dispose(); lit.dispose();
+      ink.dispose();
     }
     // The round-3 outline: kit3d's inflate pushes each face out along its own normal, so spikes and fins open into slivers.
     const g = pufferGeometry(), loose = inflate(g, INK);

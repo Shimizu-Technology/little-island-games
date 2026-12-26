@@ -22,7 +22,7 @@ import { FLIP_Z, REST_Y, type Dolphin } from '../src/arcade/games/fruit-splash/p
 import type { SplashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { lagoonToScreen, type SplashView } from '../src/arcade/games/fruit-splash/play/view';
 import { LagoonWorld } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { basketGeometry, FRUIT_LOOKS, fruitGeometry, PUFFER_COLOURS, pufferGeometry, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
+import { basketGeometry, PUFFER_COLOURS, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, WEATHER_LOOKS, weatherPieces, type SkyId } from '../src/arcade/games/fruit-splash/three/sky';
 import { BASKET_DESIGN_IDS, BASKET_DESIGNS, type BasketDesign } from '../src/arcade/games/fruit-splash/three/basketLook';
 import { BAND_HALF, REACH_TOP } from '../src/arcade/games/fruit-splash/splash/tuning';
@@ -65,10 +65,10 @@ const BACKDROP = { day: 3.46, sunset: 3.34, night: 3.35 } as const;
  * (tests/splash-lagoon-sky), and the same with it on, so the 32.4 is written here and the move is #559's report, not the
  * switch. splash p2.01 redraws the puffer fish (a deep blue back, pale blue spikes, teal fins and a cream face): day rain
  * and night fireflies were nearest the old grey-blue puffer fish, and move out to 35.1 and 18.1; its smoother face with
- * no spike on it (World 2's look review) takes day rain to 35.0, still nearest the puffer fish. Day leaves, nearest a
- * fruit, stays at 15.2.
+ * no spike on it (World 2's look review) took day rain to 35.0, and the same face in fewer triangles (48 by 4) brings it
+ * back to 35.1, still nearest the puffer fish. Day leaves, nearest a fruit, stays at 15.2.
  */
-const WEATHER_NEAREST = { 'day leaves': 15.2, 'day rain': 35.0, 'night fireflies': 18.1 } as const;
+const WEATHER_NEAREST = { 'day leaves': 15.2, 'day rain': 35.1, 'night fireflies': 18.1 } as const;
 /**
  * #562's figures across the four basket designs, by sky and facing: outline contrast band (x:1) and least CIEDE2000
  * from a fruit or the puffer fish. The side faces are #562's "weakest" column. Night top's moved from 18.9 to 18.8
@@ -165,7 +165,9 @@ function skyFrame(v: SplashView, atmosphere: Atmosphere, flip: Dolphin, clock: n
 /** Each fruit's and the puffer fish's two looks the p1.15 colour checks compare: lit straight on, and as the camera sees it. */
 function looksOf(world: LagoonWorld): { name: string; colour: Rgb }[] {
   const toward = new Vector3(0, 0, 1), out: { name: string; colour: Rgb }[] = [];
-  const shapes: [string, BufferGeometry, string][] = [...Array.from({ length: FRUIT_LOOKS }, (_, k) => [`fruit ${k}`, fruitGeometry(k), SKINS[k]] as [string, BufferGeometry, string]), ['puffer fish', pufferGeometry(), PUFFER_COLOURS.back]];
+  // The world's own looks, built once with it and shared (never rebuilt here, and freed only with the world).
+  const own = world.looks();
+  const shapes: [string, BufferGeometry, string][] = [...own.fruit.map((g, k) => [`fruit ${k}`, g, SKINS[k]] as [string, BufferGeometry, string]), ['puffer fish', own.puffer, PUFFER_COLOURS.back]];
   for (const [name, made, skin] of shapes) {
     const g = made.index ? made.toNonIndexed() : made, p = g.getAttribute('position'), col = g.getAttribute('color');
     const A = new Vector3(), B = new Vector3(), C = new Vector3(), n = new Vector3();
@@ -186,7 +188,6 @@ function looksOf(world: LagoonWorld): { name: string; colour: Rgb }[] {
     }
     out.push({ name: `${name} straight on`, colour: lit(skin, lightOn(world.scene, [0, 0, 1])) }, { name: `${name} as seen`, colour: sum.map(x => x / total) as unknown as Rgb });
     if (g !== made) g.dispose();
-    made.dispose();
   }
   return out;
 }

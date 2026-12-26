@@ -144,6 +144,7 @@ export class LagoonWorld implements SplashWorld {
   private readonly extraMaterials: Material[] = [];
   private readonly fruitGeos: { lit: BufferGeometry; ink: BufferGeometry }[] = [];
   private readonly pufferGeo: { lit: BufferGeometry; ink: BufferGeometry };
+  private readonly puffedGeo: BufferGeometry;
   private cameraKey = '';
   private placeKey = '';
   /** The rig's own height and half-width in its metres, in its rest pose (shadow left out). */
@@ -227,6 +228,7 @@ export class LagoonWorld implements SplashWorld {
     this.seaInk.clippingPlanes = [this.seaSurface];
     this.extraMaterials.push(this.seaLit, this.seaInk);
     const puffed = own(puffedGeometry()), puffedInk = own(puffedInkGeometry());
+    this.puffedGeo = puffed;
     for (let i = 0; i < PUFF_SLOTS; i++) {
       const lit = new Mesh(puffed, this.seaLit), ink = new Mesh(puffedInk, this.seaInk);
       for (const mesh of [lit, ink]) { mesh.visible = false; mesh.frustumCulled = false; this.scene.add(mesh); }
@@ -672,6 +674,15 @@ export class LagoonWorld implements SplashWorld {
   }
 
   /** Frees every geometry, instance buffer and material, each exactly once. The Islander frees only its own geometry. */
+  /**
+   * The whole-object looks, each built once with the scene and shared by every slot and every toss: one geometry per
+   * fruit look, the sleepy puffer fish and the puffed one. They belong to the world, so a caller reads them and never
+   * frees them; `dispose` frees them with the scene.
+   */
+  looks(): { fruit: readonly BufferGeometry[]; puffer: BufferGeometry; puffed: BufferGeometry } {
+    return { fruit: this.fruitGeos.map(f => f.lit), puffer: this.pufferGeo.lit, puffed: this.puffedGeo };
+  }
+
   dispose(): void {
     const rigOwn = new Set<BufferGeometry>();
     this.islander.root.traverse(o => { const mesh = o as Mesh; if (mesh.isMesh) rigOwn.add(mesh.geometry); });
