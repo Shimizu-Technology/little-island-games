@@ -117,29 +117,63 @@ export const PUFFER_ROCK = 0.2;
 export const PUFF_ROLL = 0.7;
 /** Where the puffer fish's spikes point: spread evenly round it, leaving its face and its tail clear. */
 const SPIKE_COUNT = 34;
-/** Whether a point on the body (before the turn) is its cream face or belly: an oval round its face, and its underside. */
-const pale = (x: number, y: number, z: number) => y < -0.62 || (z > 0.4 && Math.hypot(x / 0.44, (y - 0.04) / 0.36) < 1);
+/** The cream face's oval on the front of the body (before the turn): its half-width, half-height and the height of its middle. */
+const FACE = { x: 0.44, y: 0.36, at: 0.04 } as const;
+/** Whether a point on the body (before the turn) is its cream face or belly: the face's oval, and its underside. */
+const pale = (x: number, y: number, z: number) => y < -0.62 || (z > 0.4 && Math.hypot(x / FACE.x, (y - FACE.at) / FACE.y) < 1);
+/** The point of the face's oval at (u, v) of its unit circle, on a body of radius `r`, before the turn. */
+const faceAt = (u: number, v: number, r: number) => {
+  const x = FACE.x * u, y = FACE.at + FACE.y * v;
+  return new Vector3(x, y, Math.sqrt(r * r - x * x - y * y));
+};
+const YAW = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), PUFFER_YAW);
+/** The face's rim as the camera sees it, turned toward the viewer's right and grown by `grow` about its middle (x, y). */
+function faceRim(r: number, grow: number): Vector2[] {
+  const rim: Vector2[] = [], middle = new Vector2();
+  for (let k = 0; k < 64; k++) {
+    const a = (k / 64) * Math.PI * 2, p = faceAt(Math.cos(a), Math.sin(a), r).applyQuaternion(YAW);
+    rim.push(new Vector2(p.x, p.y));
+    middle.add(rim[k]);
+  }
+  middle.divideScalar(rim.length);
+  return rim.map(p => p.sub(middle).multiplyScalar(grow).add(middle));
+}
+/** Whether (x, y) is inside the closed outline `rim`. */
+function inside(rim: readonly Vector2[], x: number, y: number): boolean {
+  let hit = false;
+  for (let i = 0, j = rim.length - 1; i < rim.length; j = i++) {
+    const a = rim[i], b = rim[j];
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
+  }
+  return hit;
+}
 
 /**
- * The puffer fish's body without its face, radius 1, facing +z with its tail to −x: a round body of `core` radius, soft
+ * The puffer fish's outline-making shape, radius 1, facing +z with its tail to −x: a round body of `core` radius, soft
  * spikes all round it (their tips at 0.99), a forked tail fin, a fin on top and a fin each side, every point within
- * radius 1. The body's colours: the back deep blue, the face and belly cream.
+ * radius 1. Its colours: the back deep blue, the belly cream. No spike stands on its face: a spike any part of which,
+ * as the camera sees it, would lie on the face (grown a little, for the spike's own ink) is left out.
  */
-function pufferBody(core: number): BufferGeometry[] {
+function pufferShape(core: number): BufferGeometry[] {
   const c = PUFFER_COLOURS;
-  // The body, cream underneath; its cream face is a finer cap just proud of it, so the face's edge is a smooth oval.
   const parts: BufferGeometry[] = [facets(new SphereGeometry(core, 32, 22), (_x, y) => (y < -0.62 ? c.belly : c.back))];
-  const face = new SphereGeometry(core + 0.004, 36, 26, Math.PI / 2 - 0.8, 1.6, 0.85, 1.25);
-  parts.push(facets(kept(face, (x, y, z) => z > 0.4 && pale(x, y, z)), () => c.belly));
-  const up = new Vector3(0, 1, 0), dir = new Vector3(), turn = new Quaternion();
+  const up = new Vector3(0, 1, 0), dir = new Vector3(), turn = new Quaternion(), seen = new Vector3(), rim = faceRim(core, 1.15);
   const length = 0.99 - (core - 0.04);
   for (let k = 0; k < SPIKE_COUNT; k++) {
-    // An even spread (a Fibonacci sphere), skipping the face and the tail.
+    // An even spread (a Fibonacci sphere), skipping the front, the tail and any spike over the face.
     const y = 1 - (2 * (k + 0.5)) / SPIKE_COUNT, ring = Math.sqrt(1 - y * y), a = k * Math.PI * (3 - Math.sqrt(5));
     dir.set(Math.cos(a) * ring, y, Math.sin(a) * ring);
     if ((dir.z > 0.55 && dir.y < 0.6) || dir.x < -0.75) continue;
+    const spike = new ConeGeometry(0.13, length, 6).translate(0, core - 0.04 + length / 2, 0).applyQuaternion(turn.setFromUnitVectors(up, dir));
+    const p = spike.getAttribute('position');
+    let onFace = false;
+    for (let i = 0; i < p.count && !onFace; i++) {
+      seen.fromBufferAttribute(p, i).applyQuaternion(YAW);
+      onFace = seen.z > 0 && inside(rim, seen.x, seen.y);
+    }
+    if (onFace) { spike.dispose(); continue; }
     const colour = pale(dir.x, dir.y, dir.z) ? c.spikeLow : c.spike;
-    parts.push(facets(new ConeGeometry(0.13, length, 6).translate(0, core - 0.04 + length / 2, 0).applyQuaternion(turn.setFromUnitVectors(up, dir)), () => colour));
+    parts.push(facets(spike, () => colour));
   }
   const fin = () => c.fin;
   // The forked tail and the fin on top: flat fins, set back by the fish's turn so that, turned, they lie flat across the
@@ -150,17 +184,47 @@ function pufferBody(core: number): BufferGeometry[] {
   for (const side of [1, -1]) parts.push(facets(new SphereGeometry(1, 8, 5).scale(0.2, 0.1, 0.05).rotateZ(-side * 0.35).translate(side * 0.72, -0.16, 0.2), fin));
   return parts;
 }
-/** The triangles of `g` whose middles pass `keep`. */
-function kept(g: BufferGeometry, keep: (x: number, y: number, z: number) => boolean): BufferGeometry {
-  const geo = g.index ? g.toNonIndexed() : g, p = geo.getAttribute('position'), out: number[] = [];
+/**
+ * The puffer fish's body with its cream face: its shape, and the face's oval laid just proud of the body's front, its rim
+ * a smooth curve of 96 points. The face has no ink of its own: the outline is the shape's (pufferInkGeometry).
+ */
+function pufferBody(core: number): BufferGeometry[] {
+  const r = core + 0.004, face = new RingGeometry(0, 1, 96, 8), p = face.getAttribute('position'), at = new Vector3();
+  for (let i = 0; i < p.count; i++) { at.copy(faceAt(p.getX(i), p.getY(i), r)); p.setXYZ(i, at.x, at.y, at.z); }
+  face.computeVertexNormals();
+  return [...pufferShape(core), facets(face, () => PUFFER_COLOURS.belly)];
+}
+/**
+ * An ink outline that hugs `g`: a copy pushed out by `d` along normals smoothed over every corner that meets at a point,
+ * so the faces of a spike or a thin fin stay joined and no line comes loose from it (kit3d's inflate pushes each face out
+ * along its own normal, which opens the sharp edges of spikes and fins into separate slivers).
+ */
+export function hugging(g: BufferGeometry, d: number): BufferGeometry {
+  const geo = g.index ? g.toNonIndexed() : g, p = geo.getAttribute('position'), key = (i: number) => `${Math.round(p.getX(i) * 1e4)},${Math.round(p.getY(i) * 1e4)},${Math.round(p.getZ(i) * 1e4)}`;
+  const sums = new Map<string, Vector3>(), a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3(), e1 = new Vector3(), e2 = new Vector3();
   for (let i = 0; i + 2 < p.count; i += 3) {
-    const x = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3, z = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
-    if (keep(x, y, z)) for (let k = 0; k < 3; k++) out.push(p.getX(i + k), p.getY(i + k), p.getZ(i + k));
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+    n.subVectors(c, b).cross(e1.subVectors(a, b));
+    if (n.lengthSq() < 1e-14) continue;
+    n.normalize();
+    // Each corner adds the face's normal weighted by its angle there, so how a face is cut into triangles does not matter.
+    const corners: [Vector3, Vector3, Vector3, number][] = [[a, b, c, i], [b, c, a, i + 1], [c, a, b, i + 2]];
+    for (const [at, next, prev, k] of corners) {
+      const angle = e1.subVectors(next, at).angleTo(e2.subVectors(prev, at)), id = key(k);
+      (sums.get(id) ?? sums.set(id, new Vector3()).get(id)!).addScaledVector(n, angle);
+    }
   }
-  const g2 = new BufferGeometry();
-  g2.setAttribute('position', new Float32BufferAttribute(out, 3));
-  g2.computeVertexNormals();
-  return g2;
+  const out = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const m = sums.get(key(i));
+    if (m && m.lengthSq() > 1e-12) n.copy(m).normalize(); else n.set(0, 0, 0);
+    out[i * 3] = p.getX(i) + n.x * d; out[i * 3 + 1] = p.getY(i) + n.y * d; out[i * 3 + 2] = p.getZ(i) + n.z * d;
+  }
+  const ink = new BufferGeometry();
+  ink.setAttribute('position', new Float32BufferAttribute(out, 3));
+  ink.computeVertexNormals();
+  ink.computeBoundingSphere();
+  return ink;
 }
 /** A flat fin through the given outline (x, y), 0.08 thick, centred on z = 0. */
 function flatFin(outline: readonly (readonly [number, number])[]): BufferGeometry {
@@ -172,18 +236,22 @@ const turned = (parts: BufferGeometry[]) => merge(parts).rotateY(PUFFER_YAW);
 
 /**
  * The sleepy puffer fish, radius 1: the puffer fish's body with a sleeping face on its cream front: big closed eyes,
- * two rosy cheeks and a little round mouth.
+ * two rosy cheeks and a small, soft "o" of a mouth.
  */
 export function pufferGeometry(): BufferGeometry {
   const c = PUFFER_COLOURS, r = PUFFER_CORE, parts = pufferBody(r);
   const on = (x: number, y: number, lift = 0.01) => Math.sqrt(r * r - x * x - y * y) + lift;
   // Closed, sleepy eyes.
   for (const side of [-1, 1]) parts.push(facets(new TorusGeometry(0.15, 0.035, 5, 10, Math.PI).rotateZ(Math.PI).translate(side * 0.25, 0.2, on(0.25, 0.2, 0.02)), () => c.face));
-  // Rosy cheeks, and a little round mouth.
+  // Rosy cheeks, and a small, soft "o" of a mouth.
   for (const side of [-1, 1]) parts.push(facets(new SphereGeometry(1, 8, 5).scale(0.11, 0.07, 0.03).translate(side * 0.4, -0.04, on(0.4, -0.04)), () => c.cheek));
-  parts.push(facets(new TorusGeometry(0.06, 0.026, 5, 10).translate(0, -0.13, on(0, -0.13, 0.015)), () => c.mouth));
+  parts.push(facets(new SphereGeometry(1, 12, 6).scale(0.045, 0.055, 0.02).translate(0, -0.14, on(0, -0.14, 0.012)), () => c.mouth));
   return turned(parts);
 }
+/** The sleepy puffer fish's ink outline: hugging its shape (body, spikes and fins), thickness INK. */
+export const pufferInkGeometry = () => hugging(turned(pufferShape(PUFFER_CORE)), INK);
+/** The puffed puffer fish's ink outline: hugging its fuller shape, thickness INK. */
+export const puffedInkGeometry = () => hugging(turned(pufferShape(PUFFER_CORE + 0.02)), INK);
 
 /**
  * One half of a split fruit, radius 1: its inside, a flat half-disc facing the camera (+z) at z = 0, the half's

@@ -53,8 +53,8 @@ import { PUFFER_SIZE, TICKS_PER_SECOND } from '../splash/tuning';
 import type { SplashWorld } from '../play/world';
 import { atDepth, CAMERA_DISTANCE, FAR, NEAR, onLaunchPlane, splashCamera, waterlinePlane } from './camera';
 import {
-  BASKET_HANDLE, basketGeometry, dolphinGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonColour, horizonGeometry, INK, INSIDE_COLOURS, juiceGeometry, puffedGeometry,
-  pufferGeometry, PUFF_ROLL, PUFFER_ROCK, repaint, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
+  BASKET_HANDLE, basketGeometry, dolphinGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonColour, horizonGeometry, INK, INSIDE_COLOURS, juiceGeometry, puffedGeometry, puffedInkGeometry,
+  pufferGeometry, pufferInkGeometry, PUFF_ROLL, PUFFER_ROCK, repaint, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
 } from './pieces';
 import { basketDesignFor, type BasketDesign } from './basketLook';
 import { LAGOON_SKIES, WEATHER_LOOKS, WEATHER_PIECES, type SkyId, type WeatherId } from './sky';
@@ -186,7 +186,7 @@ export class LagoonWorld implements SplashWorld {
     // Whole fruit and puffer fish: a pool of slots, each with its lit body and ink outline on the clipped materials.
     for (let k = 0; k < FRUIT_LOOKS; k++) { const lit = own(fruitGeometry(k)); this.fruitGeos.push({ lit, ink: own(inflate(lit, INK)) }); }
     const puffer = own(pufferGeometry());
-    this.pufferGeo = { lit: puffer, ink: own(inflate(puffer, INK)) };
+    this.pufferGeo = { lit: puffer, ink: own(pufferInkGeometry()) };
     for (let i = 0; i < WHOLE_SLOTS; i++) {
       const lit = new Mesh(this.fruitGeos[0].lit, this.wholeLit), ink = new Mesh(this.fruitGeos[0].ink, this.wholeInk);
       for (const mesh of [lit, ink]) { mesh.visible = false; mesh.frustumCulled = false; this.scene.add(mesh); }
@@ -218,7 +218,7 @@ export class LagoonWorld implements SplashWorld {
     this.seaLit.clippingPlanes = [this.seaSurface];
     this.seaInk.clippingPlanes = [this.seaSurface];
     this.extraMaterials.push(this.seaLit, this.seaInk);
-    const puffed = own(puffedGeometry()), puffedInk = own(inflate(puffed, INK));
+    const puffed = own(puffedGeometry()), puffedInk = own(puffedInkGeometry());
     for (let i = 0; i < PUFF_SLOTS; i++) {
       const lit = new Mesh(puffed, this.seaLit), ink = new Mesh(puffedInk, this.seaInk);
       for (const mesh of [lit, ink]) { mesh.visible = false; mesh.frustumCulled = false; this.scene.add(mesh); }

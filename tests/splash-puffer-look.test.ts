@@ -20,14 +20,14 @@
  * Planted faults (each fails here): the p1.14 puffer fish, a grey-blue ball with short spikes, fails the outline; a back
  * in the day's deepest water colour fails the colours; a tumbling puffer fish turns its face away; the p1.15 roll of a turn and a half turns the grumpy face upside down.
  */
-import { BufferGeometry, ConeGeometry, Euler, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { BufferGeometry, ConeGeometry, Euler, Quaternion, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultLook } from '../src/islander/look';
 import { timesOfDay } from '../src/home/atmosphere';
 import { LagoonWorld, PUFF_ROLL_FROM } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
 import { PUFF_SECONDS } from '../src/arcade/games/fruit-splash/play/frame';
-import { merge } from '../src/arcade/kit3d/paint';
-import { facets, FLIP_COLOURS, PUFFER_COLOURS, PUFFER_CORE, PUFF_ROLL, PUFFER_ROCK, PUFFER_YAW, puffedGeometry, pufferGeometry, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
+import { inflate, merge } from '../src/arcade/kit3d/paint';
+import { facets, FLIP_COLOURS, INK, puffedInkGeometry, PUFFER_COLOURS, pufferInkGeometry, PUFFER_CORE, PUFF_ROLL, PUFFER_ROCK, PUFFER_YAW, puffedGeometry, pufferGeometry, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, type SkyId } from '../src/arcade/games/fruit-splash/three/sky';
 import { apart, contrast, hexOf, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
 import { devices, viewOf } from './helpers/splash-devices';
@@ -43,6 +43,8 @@ const POINTS = 10;
 const EYE_ACROSS = 0.28;
 const COLOUR_APART = 15, FACE_CONTRAST = 3;
 const BIN = 2;
+/** The sharpest turn the face's rim may make, in degrees: a smooth oval of many points, no stair steps. */
+const SMOOTH_TURN = 15;
 
 /** Every corner, edge middle and face middle of a geometry's triangles: enough points to find its outline. */
 function samples(g: BufferGeometry): Vector3[] {
@@ -84,6 +86,58 @@ function outlineProblems(g: BufferGeometry, rock: number): string[] {
   if (runs.filter(r => near(r.at, 180 + rockDeg) <= 30).reduce((w, r) => w + r.width, 0) < 20) out.push('no tail fanning out at its back');
   if (!runs.some(r => near(r.at, 105 + rockDeg) <= 20)) out.push('no fin on top');
   return out;
+}
+
+type Tri = [Vector3, Vector3, Vector3];
+/** The triangles of `g` (skipping any with no area) whose colour is `hex` and whose middles pass `keep`. */
+function trianglesOf(g: BufferGeometry, keep: (m: Vector3) => boolean, hex?: string): Tri[] {
+  const geo = g.index ? g.toNonIndexed() : g, p = geo.getAttribute('position'), c = geo.getAttribute('color'), want = hex ? rgb(hex) : null, out: Tri[] = [];
+  for (let t = 0; t + 2 < p.count; t += 3) {
+    if (want && ![0, 1, 2].every(k => Math.abs(c.getComponent(t, k) - want[k]) < 1e-3)) continue;
+    const tri = [0, 1, 2].map(k => new Vector3().fromBufferAttribute(p, t + k)) as Tri;
+    if (new Vector3().subVectors(tri[2], tri[1]).cross(new Vector3().subVectors(tri[0], tri[1])).lengthSq() < 1e-14) continue;
+    if (keep(tri[0].clone().add(tri[1]).add(tri[2]).divideScalar(3))) out.push(tri);
+  }
+  return out;
+}
+const at = (v: Vector3) => `${Math.round(v.x * 1e4)},${Math.round(v.y * 1e4)},${Math.round(v.z * 1e4)}`;
+/** The edges used by just one of `tris`: where the surface they make stops, or has come apart. */
+function openEdges(tris: Tri[]): [Vector3, Vector3][] {
+  const uses = new Map<string, { n: number; edge: [Vector3, Vector3] }>();
+  for (const tri of tris) for (let k = 0; k < 3; k++) {
+    const a = tri[k], b = tri[(k + 1) % 3], ka = at(a), kb = at(b);
+    if (ka === kb) continue;
+    const id = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`, u = uses.get(id);
+    if (u) u.n++; else uses.set(id, { n: 1, edge: [a, b] });
+  }
+  return [...uses.values()].filter(u => u.n === 1).map(u => u.edge);
+}
+/** Its cream face patch: the cream triangles on its front, above its cream belly. */
+const facePatch = (g: BufferGeometry) => trianglesOf(g, m => m.z > 0.3 && m.y > -0.55, PUFFER_COLOURS.belly);
+/** The sharpest turn, in degrees, the face's rim makes as the camera sees it: small for a smooth oval, 90° at a stair step. */
+function sharpestTurn(face: Tri[]): number {
+  const joins = new Map<string, { v: Vector3; ends: Vector3[] }>();
+  const join = (u: Vector3, v: Vector3) => (joins.get(at(u)) ?? joins.set(at(u), { v: u, ends: [] }).get(at(u))!).ends.push(v);
+  for (const [a, b] of openEdges(face)) { join(a, b); join(b, a); }
+  let most = 0;
+  for (const { v, ends } of joins.values()) {
+    if (ends.length !== 2) return 180;
+    const d1 = new Vector2(v.x - ends[0].x, v.y - ends[0].y), d2 = new Vector2(ends[1].x - v.x, ends[1].y - v.y);
+    most = Math.max(most, (Math.acos(Math.max(-1, Math.min(1, d1.dot(d2) / (d1.length() * d2.length())))) * 180) / Math.PI);
+  }
+  return most;
+}
+/** Its face patch's outline on the screen (x, y): the convex hull of its points. */
+function hull(face: Tri[]): Vector2[] {
+  const pts = face.flat().map(v => new Vector2(v.x, v.y)).sort((a, b) => a.x - b.x || a.y - b.y), cross = (o: Vector2, a: Vector2, b: Vector2) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const half = (list: Vector2[]) => list.reduce<Vector2[]>((h, p) => { while (h.length > 1 && cross(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop(); h.push(p); return h; }, []);
+  const lower = half(pts), upper = half([...pts].reverse());
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+/** The points of its spikes, on the camera's side, that the camera sees on its face. */
+function spikesOnFace(g: BufferGeometry): Vector3[] {
+  const rim = hull(facePatch(g)), on = (v: Vector3) => rim.every((a, i) => { const b = rim[(i + 1) % rim.length]; return (b.x - a.x) * (v.y - a.y) - (b.y - a.y) * (v.x - a.x) > 0; });
+  return [PUFFER_COLOURS.spike, PUFFER_COLOURS.spikeLow].flatMap(hex => painted(g, hex)).filter(v => v.z > 0 && on(v));
 }
 
 /** The p1.14 puffer fish: a grey-blue ball of 0.92 with short spikes and a small tail cone (the planted fault). */
@@ -226,6 +280,47 @@ describe('the sleepy puffer fish reads as a fish', () => {
     const world = new LagoonWorld(defaultLook);
     expect(colourProblems(world, sky as SkyId, PUFFER_COLOURS)).toEqual([]);
     world.dispose();
+  });
+
+  it('its cream face has a smooth oval edge, whole and puffed; planted fault: a face cut from a sphere\'s triangles is stair-stepped', () => {
+    for (const g of [pufferGeometry(), puffedGeometry()]) {
+      const face = facePatch(g);
+      expect(face.length).toBeGreaterThan(100);
+      expect(sharpestTurn(face)).toBeLessThanOrEqual(SMOOTH_TURN);
+      g.dispose();
+    }
+    // The round-3 face: the triangles of a coarse sphere cap whose middles fall inside the oval, so its edge steps.
+    const cap = new SphereGeometry(PUFFER_CORE + 0.004, 36, 26, Math.PI / 2 - 0.8, 1.6, 0.85, 1.25);
+    const stepped = facets(cap, (x, y, z) => (z > 0.4 && Math.hypot(x / 0.44, (y - 0.04) / 0.36) < 1 ? PUFFER_COLOURS.belly : '#000000'));
+    expect(sharpestTurn(facePatch(stepped))).toBeGreaterThan(SMOOTH_TURN);
+    stepped.dispose();
+  });
+
+  it('no spike stands on its face as the camera sees it, whole and puffed; planted fault: a spike on its forehead', () => {
+    for (const g of [pufferGeometry(), puffedGeometry()]) {
+      expect(spikesOnFace(g)).toEqual([]);
+      g.dispose();
+    }
+    const dir = new Vector3(-0.2, 0.62, 0.76).normalize(), length = 0.99 - (PUFFER_CORE - 0.04);
+    const spike = facets(new ConeGeometry(0.13, length, 6).translate(0, PUFFER_CORE - 0.04 + length / 2, 0).applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir)).rotateY(PUFFER_YAW), () => PUFFER_COLOURS.spike);
+    const faulty = merge([pufferGeometry(), spike]);
+    expect(spikesOnFace(faulty).length).toBeGreaterThan(0);
+    faulty.dispose();
+  });
+
+  it('its ink outline hugs it, whole and puffed: a closed skin with no face come loose; planted fault: each face pushed out on its own', () => {
+    for (const [ink, lit] of [[pufferInkGeometry(), pufferGeometry()], [puffedInkGeometry(), puffedGeometry()]]) {
+      expect(openEdges(trianglesOf(ink, () => true))).toEqual([]);
+      // Every point of the ink within INK of the fish's own reach, so the hit circle is unchanged.
+      ink.computeBoundingSphere();
+      lit.computeBoundingSphere();
+      expect(Math.max(...samples(ink).map(v => v.length()))).toBeLessThanOrEqual(1 + INK + 1e-6);
+      ink.dispose(); lit.dispose();
+    }
+    // The round-3 outline: kit3d's inflate pushes each face out along its own normal, so spikes and fins open into slivers.
+    const g = pufferGeometry(), loose = inflate(g, INK);
+    expect(openEdges(trianglesOf(loose, () => true)).length).toBeGreaterThan(50);
+    g.dispose(); loose.dispose();
   });
 
   it('planted fault: a fish painted so that, as the day lights it, back and cream alike are the day\'s deepest water fails the colours', () => {
