@@ -14,6 +14,11 @@
  * ahead in the same round to the first fruit the card doesn't want (Free Play drops those from 20 s on), and a fourth
  * drag puts the tray under it, so it bounces off the tower top.
  *
+ * World 2's lesson (from World 2 on; issue #513): three drags catch W2-1's first card, two breadfruit and a mango, and
+ * the order gets its ribbon. Then it skips ahead in the same round to the first fruit dropped as unneeded, and a fourth
+ * drag puts the tray under it, so it bounces off the tower top with its "−2". World 2 is behind the Phase 2 switch
+ * (order/world2.ts), so the shipped game never shows this lesson until `order p2.09` opens the world.
+ *
  * Nothing here touches a save, the stars or the chosen tray: a lesson is only an engine state the sheet draws.
  */
 import type { LevelId } from '../../../types';
@@ -27,7 +32,7 @@ export type LessonInput = readonly [tick: number, input: OrderInput];
 export type LessonDrag = { readonly down: number; readonly x0: number; readonly to: number; readonly x1: number; readonly up: number };
 
 export type OrderLessonScript = {
-  readonly name: 'world-1' | 'free-play';
+  readonly name: 'world-1' | 'world-2' | 'free-play';
   /** The lesson plays this real level (or Free Play) with this seed, Helper off. */
   readonly level: LevelId | 'endless';
   readonly seed: number;
@@ -88,8 +93,29 @@ export const FREE_PLAY_LESSON: OrderLessonScript = {
   still: ticksOf(25.9),
 };
 
-/** A level's lesson: Free Play's for Free Play, World 1's for every level (and with no level, as on the level map). */
-export const lessonFor = (level: { world: string } | 'endless' | undefined): OrderLessonScript => (level === 'endless' ? FREE_PLAY_LESSON : WORLD_1_LESSON);
+/**
+ * World 2's lesson, on W2-1 with its first served seed. The card asks for 2 breadfruit and 1 mango: a mango at x −0.062
+ * from 1.5 s, then breadfruit at x 0.064 and 0.055 from 3.0 s and 4.5 s. The round's first unneeded fruit drops at 12.0 s
+ * at x −0.051 and lands at about 14.3 s.
+ */
+export const WORLD_2_LESSON: OrderLessonScript = {
+  name: 'world-2', level: 'w2-1', seed: 3160794068,
+  drags: [
+    { down: ticksOf(1.9), x0: 0, to: ticksOf(2.5), x1: -0.062, up: ticksOf(4.7) },
+    { down: ticksOf(4.85), x0: -0.062, to: ticksOf(5.5), x1: 0.064, up: ticksOf(6.3) },
+    { down: ticksOf(6.45), x0: 0.064, to: ticksOf(6.8), x1: 0.055, up: ticksOf(7.75) },
+    // Skipped ahead: the tray goes under the fruit the card doesn't want, and it bounces off.
+    { down: ticksOf(13.2), x0: 0.055, to: ticksOf(13.8), x1: -0.051, up: ticksOf(15.0) },
+  ],
+  clips: [[0, ticksOf(8.2)], [ticksOf(12.9), ticksOf(15.4)]],
+  still: ticksOf(14.9),
+};
+
+/**
+ * A level's lesson: Free Play's for Free Play, World 1's for World 1 (and with no level, as on the level map), and World
+ * 2's, with its unneeded fruit bouncing, for World 2 on (spec L217).
+ */
+export const lessonFor = (level: { world: string } | 'endless' | undefined): OrderLessonScript => (level === 'endless' ? FREE_PLAY_LESSON : !level || level.world === 'w1' ? WORLD_1_LESSON : WORLD_2_LESSON);
 
 /** The lesson's whole length in ticks: what it shows of each clip. */
 export const lessonLength = (script: OrderLessonScript) => script.clips.reduce((sum, [from, to]) => sum + to - from, 0);

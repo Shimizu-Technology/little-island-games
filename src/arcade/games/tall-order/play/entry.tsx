@@ -6,7 +6,7 @@
 import React, { Suspense } from 'react';
 import type { ArcadePlay } from '../../../plays';
 import type { LevelId } from '../../../types';
-import { orderLevel, orderLevels, servedSeed } from '../order/levels';
+import { orderLevel, playOrderLevels, servedSeed } from '../order/levels';
 import { orderRoundHeaderMode } from './framing';
 import { LazyOrderLesson } from './lessonEntry';
 import { resetOrderTally } from './meter';
@@ -23,7 +23,7 @@ export const OrderPauseMeter = React.lazy(() => import('./PauseMeter').then(m =>
 
 export const ORDER_GOAL = 'Slide the tray. Catch the fruit on the card.';
 export const ORDER_TEACHING = 'Drag to slide the tray under the falling fruit. Catch the fruit Rio’s card asks for. A miss just drops in the sand.';
-/** Free Play's lesson also shows a fruit the card doesn't want bouncing off, so its words say so. */
+/** Free Play's lesson, and World 2's on, also show a fruit the card doesn't want bouncing off, so their words say so. */
 export const ORDER_FREE_TEACHING = `${ORDER_TEACHING} A fruit the card doesn’t want bounces off the top.`;
 /**
  * The playing intro, spoken by "Hear how to play" in both voices (scripts/arcade-speech.json `arcade-order-intro`; the
@@ -38,14 +38,15 @@ export const ORDER_HELPER = 'Helper makes the fruit fall slower and the tray wid
 export const orderOwnWeather = (level: { world: string } | 'endless') => ORDER_3D.has(level === 'endless' ? level : level.world);
 
 export const orderPlay: ArcadePlay = {
-  levels: orderLevels,
-  level: (id: LevelId) => orderLevel(id) ?? orderLevels[0],
+  // World 1's levels; World 2's join only once Phase 2 opens on the map (order/world2.ts, ORDER_PHASE_2).
+  levels: playOrderLevels,
+  level: (id: LevelId) => orderLevel(id) ?? playOrderLevels[0],
   // The playing intro's words are written (ORDER_INTRO); its two voices are recorded at turn-on.
   speech: () => ORDER_INTRO_KEY,
   clearedTitle: 'Picnic time!',
   goal: () => ORDER_GOAL,
-  teachingDetail: (_learning, _together, level) => (level === 'endless' ? ORDER_FREE_TEACHING : ORDER_TEACHING),
-  // "Show me" plays a real round on the 3D beach: World 1's lesson, or Free Play's with a bounce (play/lesson.ts).
+  teachingDetail: (_learning, _together, level) => (level === 'endless' || (level && level.world !== 'w1') ? ORDER_FREE_TEACHING : ORDER_TEACHING),
+  // "Show me" plays a real round on the 3D beach: World 1's lesson, or Free Play's or World 2's with a bounce (play/lesson.ts).
   Teach: p => <LazyOrderLesson level={p.level} outfit={p.outfit} active={p.active}/>,
   helperDetail: ORDER_HELPER,
   learningSkill: () => null,
@@ -64,7 +65,7 @@ export const orderPlay: ArcadePlay = {
   // Home's sky and weather are drawn in 3D by the board's beach, through this entry, never by the game's name.
   ownWeather: orderOwnWeather,
   Board: p => {
-    const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? orderLevels[0];
+    const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? playOrderLevels[0];
     // A level plays only a seed the planning bot proved (order/proved.ts); Free Play gets its own proofs later.
     const seed = level === 'endless' ? p.seed : servedSeed(level, p.seed);
     return <Suspense fallback={null}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} onTone={p.onTone} atmosphere={p.atmosphere} outfit={p.outfit}/></Suspense>;

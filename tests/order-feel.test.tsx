@@ -122,10 +122,10 @@ describe('a catch: the settle bounce, "+1" and a light tap', () => {
     next(s => ({ ...s, missed: s.missed + 1, sand: [...s.sand, { kind: 'lime', x: 0 }] }));
     await frame();
     // A bounce that cost points, and one with Helper on.
-    next(s => ({ ...s, score: Math.max(0, s.score - 2), free: { ...s.free!, bounced: s.free!.bounced + 1, bounce: { at: s.tick, x: 0, kind: 'lime', on: s.height, cost: 2 } } }));
+    next(s => ({ ...s, score: Math.max(0, s.score - 2), bounced: s.bounced + 1, bounce: { at: s.tick, x: 0, kind: 'lime', on: s.height, cost: 2 } }));
     await frame(3);
     expect(textIn('order-bounce')).toEqual([ISSUE.bounce]);
-    next(s => ({ ...s, free: { ...s.free!, bounced: s.free!.bounced + 1, bounce: { at: s.tick, x: 0, kind: 'lime', on: s.height, cost: 0 } } }));
+    next(s => ({ ...s, bounced: s.bounced + 1, bounce: { at: s.tick, x: 0, kind: 'lime', on: s.height, cost: 0 } }));
     await frame(3);
     expect(textIn('order-bounce')).toEqual([]);
     await frame(30);
@@ -218,7 +218,7 @@ describe('a bounce: off the tower top with a wobble, and "−2" (none with Helpe
 
   it('the stand-in board draws the bounced fruit hopping through the falling-fruit window', async () => {
     await board('endless', () => {});
-    next(s => ({ ...s, free: { ...s.free!, bounced: s.free!.bounced + 1, bounce: { at: s.tick, x: 0, kind: 'lime', on: s.height, cost: 2 } } }));
+    next(s => ({ ...s, bounced: s.bounced + 1, bounce: { at: s.tick, x: 0, kind: 'lime', on: s.height, cost: 2 } }));
     await frame();
     const win = root!.root.findByProps({ testID: 'order-window' });
     const hops = () => win.findAll(n => n.props.testID === 'order-hop' && typeof n.type === 'string');
@@ -321,7 +321,7 @@ describe('carried from #550', () => {
     // A reached Free Play state with a queued pair, then the same queue nudged to unreachable gaps.
     const s = await queuedState();
     const plan = s.free!, at = (queued: number) => ({ ...plan, queued: { ...plan.queued!, at: s.last + queued } });
-    const round = { card: s.card, tick: s.tick, drops: s.drops, last: s.last, helped: s.helped, fall: s.tune.fall, height: s.height, missed: s.missed, falling: s.fruit.length };
+    const round = { card: s.card, tick: s.tick, drops: s.drops, last: s.last, helped: s.helped, fall: s.tune.fall, height: s.height, missed: s.missed, falling: s.fruit.length, bounced: s.bounced };
     expect(validFree(plan, round)).toBe(true);
     expect(validFree(at(10), round)).toBe(false);
     expect(validFree(at(HELPER_SPLIT_TICKS), round)).toBe(false);

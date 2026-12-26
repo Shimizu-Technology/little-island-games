@@ -11,12 +11,16 @@
  *   kind to catch. From two sightings of a fruit it works out how fast it falls, and so which fruit lands next and
  *   which have already landed in the 0.35 s it hasn't seen yet.
  *
- * It goes under the next fruit of the card's kind to land, and stops there. A shaky hand stops each time up to 0.03 H
- * to either side of where it meant to (`shake`), following one of ten fixed patterns per seed.
+ * It goes under the next fruit to land of a kind the card still asks for, and stops there. From World 2 on, fruit the
+ * card doesn't ask for fall too: when one of them will land before the next fruit it wants, it steps the tray far
+ * enough aside that the fruit misses the tower, then goes on to the fruit it wants. Once it reckons the card is
+ * finished, by the fruit it has seen land, it waits for the next card rather than guess. A shaky hand stops each time
+ * up to 0.03 H to either side of where it meant to (`shake`), following one of ten fixed patterns per seed.
  */
 import type { OrderState } from './engine';
 import { cameraBottom, catchLine } from './camera';
 import type { FruitKind } from './levels';
+import type { CardPart } from './orders';
 import { topOffset } from './tower';
 import { TICKS_PER_SECOND, TRAY_RANGE } from './tuning';
 
@@ -32,6 +36,11 @@ export const SHAKY_PATTERNS = 10;
 /** The bot looks and moves its finger 60 times a second. */
 export const FRAME_TICKS = 4;
 export const FRAME_SECONDS = FRAME_TICKS / TICKS_PER_SECOND;
+/**
+ * How far aside the tray steps from a fruit the card doesn't want: the tower's reach (0.08 H, 0.10 H with Helper) plus
+ * room for its lean behind a moving tray. Near the middle the tray's range allows less, and it goes as far as it can.
+ */
+export const DODGE = 0.16;
 
 /** A fruit in view, where it is drawn: its middle sideways, its bottom above the tray's line, and its kind. */
 export type SeenFruit = { x: number; bottom: number; kind: FruitKind };
@@ -45,8 +54,8 @@ export type Sight = {
   top: number;
   /** The catch line: the top of the tower. */
   line: number;
-  /** The card on screen: its kind, how many it asks for and how many it has. */
-  card: { kind: FruitKind; need: number; got: number };
+  /** The card on screen: its first kind, how many it asks for and how many it has, and its other kinds (from World 2). */
+  card: { kind: FruitKind; need: number; got: number; more: readonly CardPart[] };
   fruit: SeenFruit[];
 };
 
@@ -67,7 +76,7 @@ export function sightOf(s: OrderState): Sight {
     tray: s.tray.x,
     top: s.height ? s.tray.x + topOffset(s.bend, s.tick, s.tray.x) : s.tray.x,
     line: catchLine(s.height),
-    card: { kind: s.card.kind, need: s.card.need, got: s.card.got },
+    card: { kind: s.card.kind, need: s.card.need, got: s.card.got, more: s.card.more.map(p => ({ ...p })) },
     fruit,
   };
 }
@@ -84,6 +93,8 @@ export type OrderBot = { aim: (sight: Sight, finger: number) => number };
 
 export function createBot(shake: Shake = steady): OrderBot {
   let before: Sight | null = null, target: SeenFruit | null = null, stops = 0, stop = 0;
+  /** The place of the fruit the tray is stepping away from, while it is. */
+  let dodge: number | null = null;
   /** How fast a fruit falls, from two sightings of it (fruit fall straight down, so it keeps its place sideways). */
   const speedOf = (f: SeenFruit, now: Sight) => {
     const was = before?.fruit.find(g => g.x === f.x);
@@ -92,16 +103,35 @@ export function createBot(shake: Shake = steady): OrderBot {
   return {
     aim(sight, finger) {
       const late = REACTION_SECONDS + FRAME_SECONDS;
-      // The fruit still to land: each one's bottom now, worked out from its fall, over the catch line.
-      const next = sight.fruit
-        .filter(f => f.kind === sight.card.kind)
-        .map(f => { const v = speedOf(f, sight); return { f, gone: v !== null && f.bottom - v * late < sight.line - 1e-9 }; })
-        .filter(c => !c.gone)
-        .sort((a, b) => a.f.bottom - b.f.bottom)[0];
+      const parts = [sight.card, ...sight.card.more], wants = (k: FruitKind) => parts.some(p => p.kind === k && p.got < p.need);
+      // Each fruit's bottom now, worked out from its fall: those still over the catch line are coming, the rest landed
+      // in the moment the bot hasn't seen yet.
+      const seen = sight.fruit.map(f => { const v = speedOf(f, sight); return { f, gone: v !== null && f.bottom - v * late < sight.line - 1e-9 }; });
+      const coming = seen.filter(c => !c.gone).sort((a, b) => a.f.bottom - b.f.bottom);
+      const next = coming.find(c => wants(c.f.kind));
+      // A fruit the card doesn't want, landing before the next it does. Once the fruit it has seen land fill the card,
+      // the next card is about to show, so it doesn't guess which fruit that card wants.
+      const done = parts.every(p => p.need - p.got - seen.filter(c => c.gone && c.f.kind === p.kind).length <= 0);
+      const threat = done ? undefined : coming.find(c => !wants(c.f.kind) && (!next || c.f.bottom < next.f.bottom));
       before = sight;
+      if (threat) {
+        const meant = next ? next.f.x : target ? stop : finger, x = threat.f.x;
+        const sides = [x - DODGE, x + DODGE].map(c => Math.max(-TRAY_RANGE, Math.min(TRAY_RANGE, c)));
+        const clear = sides.filter(c => Math.abs(c - x) >= DODGE - 1e-9);
+        const aside = clear.length ? clear.sort((a, b) => Math.abs(a - meant) - Math.abs(b - meant))[0] : sides.sort((a, b) => Math.abs(b - x) - Math.abs(a - x))[0];
+        if (!target || dodge !== x) {
+          target = threat.f;
+          dodge = x;
+          stop = Math.max(-TRAY_RANGE, Math.min(TRAY_RANGE, aside + shake(stops++)));
+          // A shaky stop never shakes back toward the fruit it steps away from.
+          if (Math.abs(stop - x) < Math.abs(aside - x)) stop = aside;
+        }
+        return stop;
+      }
       if (!next) return target ? stop : finger;
-      if (!target || next.f.x !== target.x) {
+      if (!target || dodge !== null || next.f.x !== target.x) {
         target = next.f;
+        dodge = null;
         stop = Math.max(-TRAY_RANGE, Math.min(TRAY_RANGE, target.x + shake(stops++)));
       }
       return stop;
