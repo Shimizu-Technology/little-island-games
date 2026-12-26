@@ -89,7 +89,7 @@ export function runProveSong(log: (line: string) => void = console.log): {
     for (const helper of SONG_HELPERS) {
       const check = proveFreeSeed(seed, helper, SONG_FREE_PROOF_SONGS);
       if (check.problems.length) {
-        throw new Error(`Free Play seed ${seed} (helper=${helper}) failed: ${check.problems.join("; ")}`);
+        throw new Error(`endless seed=${seed} span=unlimited (helper=${helper}) failed: ${check.problems.join("; ")}`);
       }
     }
     endless.push(seed);

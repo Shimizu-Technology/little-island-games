@@ -1247,6 +1247,8 @@ export function playFreeRound(seed: number, options: FreePlayOptions = {}): Play
 
 // ---- Proof checks (each returns problems; empty means proved) ----
 
+const tagProblem = (prefix: string, msg: string) => (msg.startsWith(prefix) ? msg : `${prefix}: ${msg}`);
+
 /** Checks a Flow run (unlimited span) on a world level: 3 stars, 0 slips, song rules, exact score. */
 export function proveWorldFlow(
   level: Song3DLevel,
@@ -1254,19 +1256,20 @@ export function proveWorldFlow(
   helper: boolean,
   engine: Song3DProofEngine = realSongEngine,
 ): { readonly run: PlayedRound; readonly problems: readonly string[] } {
+  const prefix = `${level.id} seed=${seed} span=unlimited (helper=${helper})`;
   const run = playWorldRound(level, seed, "unlimited", { helper, engine });
-  const problems = [...run.problems, ...levelSongsProblems(level, helper, run.playedSongs)];
+  const raw = [...run.problems, ...levelSongsProblems(level, helper, run.playedSongs)];
   const r = run.result;
-  if (!r || !r.cleared) problems.push(`${level.id} (helper=${helper}): Flow did not clear`);
+  if (!r || !r.cleared) raw.push("Flow did not clear");
   else {
-    if (r.stars !== 3) problems.push(`${level.id} (helper=${helper}): Flow earned ${r.stars} stars, expected 3`);
-    if (r.helped) problems.push(`${level.id} (helper=${helper}): Flow reported helped=true`);
-    if (r.facts.replays !== 0) problems.push(`${level.id} (helper=${helper}): Flow had ${r.facts.replays} replays`);
+    if (r.stars !== 3) raw.push(`Flow earned ${r.stars} stars, expected 3`);
+    if (r.helped) raw.push("Flow reported helped=true");
+    if (r.facts.replays !== 0) raw.push(`Flow had ${r.facts.replays} replays`);
     const wantScore = run.totalFinishedTaps * 10;
-    if (r.score !== wantScore) problems.push(`${level.id} (helper=${helper}): score ${r.score} !== ${wantScore}`);
+    if (r.score !== wantScore) raw.push(`score ${r.score} !== ${wantScore}`);
   }
-  if (run.slips !== 0) problems.push(`${level.id} (helper=${helper}): Flow had ${run.slips} slips`);
-  return { run, problems };
+  if (run.slips !== 0) raw.push(`Flow had ${run.slips} slips`);
+  return { run, problems: raw.map((p) => tagProblem(prefix, p)) };
 }
 
 /** Checks one recall-model run (span 2, 3, 4 or 5) against the spec's recall-model table row. */
@@ -1277,38 +1280,39 @@ export function proveWorldRecall(
   helper: boolean,
   options: { readonly listenOnly?: boolean; readonly engine?: Song3DProofEngine } = {},
 ): { readonly run: PlayedRound; readonly expected: SpecRecallCell; readonly problems: readonly string[] } {
+  const prefix = `${level.id} seed=${seed} span=${span} (helper=${helper})`;
   const run = playWorldRound(level, seed, span, { helper, listenOnly: options.listenOnly, engine: options.engine });
   const expected = specRecallCell(level, span, helper);
-  const problems = [...run.problems, ...levelSongsProblems(level, helper, run.playedSongs)];
+  const raw = [...run.problems, ...levelSongsProblems(level, helper, run.playedSongs)];
   const r = run.result;
   if (run.guidedSongs !== expected.guided) {
-    problems.push(`${level.id} span=${span} (helper=${helper}): ${run.guidedSongs} guided songs, expected ${expected.guided}`);
+    raw.push(`${run.guidedSongs} guided songs, expected ${expected.guided}`);
   }
   if (!r || !r.cleared) {
-    problems.push(`${level.id} span=${span} (helper=${helper}): did not clear`);
+    raw.push("did not clear");
   } else {
-    if (r.stars < 1) problems.push(`${level.id} span=${span} (helper=${helper}): earned ${r.stars} stars (< 1)`);
+    if (r.stars < 1) raw.push(`earned ${r.stars} stars (< 1)`);
     if (run.slips > expected.slips) {
-      problems.push(`${level.id} span=${span} (helper=${helper}): ${run.slips} slips exceeds spec ${expected.slips}`);
+      raw.push(`${run.slips} slips exceeds spec ${expected.slips}`);
     }
     if (r.stars < expected.stars) {
-      problems.push(`${level.id} span=${span} (helper=${helper}): ${r.stars} stars harder than spec ${expected.stars}`);
+      raw.push(`${r.stars} stars harder than spec ${expected.stars}`);
     }
     if (run.guidedSongs > 0 && !r.helped) {
-      problems.push(`${level.id} span=${span} (helper=${helper}): guided round reported helped=false`);
+      raw.push("guided round reported helped=false");
     }
     if (run.guidedSongs === 0 && r.helped) {
-      problems.push(`${level.id} span=${span} (helper=${helper}): unguided round reported helped=true`);
+      raw.push("unguided round reported helped=true");
     }
     if (r.facts.replays !== 0) {
-      problems.push(`${level.id} span=${span} (helper=${helper}): ${r.facts.replays} replays, expected 0`);
+      raw.push(`${r.facts.replays} replays, expected 0`);
     }
     const wantScore = run.totalFinishedTaps * 10;
     if (r.score !== wantScore) {
-      problems.push(`${level.id} span=${span} (helper=${helper}): score ${r.score} !== ${wantScore}`);
+      raw.push(`score ${r.score} !== ${wantScore}`);
     }
   }
-  return { run, expected, problems };
+  return { run, expected, problems: raw.map((p) => tagProblem(prefix, p)) };
 }
 
 /** Checks Sound a Word Flow (clean) and Q5 credit rules on one seed. */
@@ -1319,6 +1323,7 @@ export function proveWordSeed(
   helper: boolean,
   engine: Song3DProofEngine = realSongEngine,
 ): { readonly problems: readonly string[] } {
+  const prefix = `${level.id} seed=${seed} span=unlimited (helper=${helper})`;
   const problems: string[] = [];
   const cases: readonly { readonly name: WordCreditCase; readonly wantHelped: boolean }[] = [
     { name: "clean", wantHelped: false },
@@ -1328,21 +1333,22 @@ export function proveWordSeed(
   ];
   for (const tc of cases) {
     const run = playWordRound(level, picturePool, seed, { helper, creditCase: tc.name, engine });
-    problems.push(...run.problems);
+    const casePrefix = `${prefix} [${tc.name}]`;
+    for (const p of run.problems) problems.push(tagProblem(casePrefix, p));
     if (run.playedSongs.length !== 1 || run.playedSongs[0].join(",") !== "0,1,2") {
-      problems.push(`${level.id} ${tc.name} (helper=${helper}): played [${run.playedSongs.map((s) => s.join(",")).join(";")}] instead of [0,1,2]`);
+      problems.push(tagProblem(casePrefix, `played [${run.playedSongs.map((s) => s.join(",")).join(";")}] instead of [0,1,2]`));
     }
     const r = run.result;
     if (!r || !r.cleared) {
-      problems.push(`${level.id} ${tc.name} (helper=${helper}): did not clear`);
+      problems.push(tagProblem(casePrefix, "did not clear"));
       continue;
     }
-    if (r.stars !== 3) problems.push(`${level.id} ${tc.name} (helper=${helper}): ${r.stars} stars, expected 3`);
+    if (r.stars !== 3) problems.push(tagProblem(casePrefix, `${r.stars} stars, expected 3`));
     if (r.helped !== tc.wantHelped) {
-      problems.push(`${level.id} ${tc.name} (helper=${helper}): helped=${r.helped}, expected ${tc.wantHelped}`);
+      problems.push(tagProblem(casePrefix, `helped=${r.helped}, expected ${tc.wantHelped}`));
     }
-    if (r.score !== 130) problems.push(`${level.id} ${tc.name} (helper=${helper}): score ${r.score}, expected 130`);
-    if (run.slips !== 0) problems.push(`${level.id} ${tc.name} (helper=${helper}): ${run.slips} slips, expected 0`);
+    if (r.score !== 130) problems.push(tagProblem(casePrefix, `score ${r.score}, expected 130`));
+    if (run.slips !== 0) problems.push(tagProblem(casePrefix, `${run.slips} slips, expected 0`));
   }
   return { problems };
 }
@@ -1354,18 +1360,19 @@ export function proveFreeSeed(
   songs = SONG_FREE_PROOF_SONGS,
   engine: Song3DProofEngine = realSongEngine,
 ): { readonly run: PlayedRound; readonly problems: readonly string[] } {
+  const prefix = `endless seed=${seed} span=unlimited (helper=${helper})`;
   const run = playFreeRound(seed, { helper, songs, engine });
-  const problems = [...run.problems, ...freeSongsProblems(helper, run.playedSongs, songs)];
+  const raw = [...run.problems, ...freeSongsProblems(helper, run.playedSongs, songs)];
   const r = run.result;
   if (!r || r.outcome !== "stopped") {
-    problems.push(`Free Play seed=${seed} (helper=${helper}): outcome=${r?.outcome}, expected stopped`);
+    raw.push(`outcome=${r?.outcome}, expected stopped`);
   } else {
     const wantScore = run.totalFinishedTaps * 10;
     if (r.score !== wantScore) {
-      problems.push(`Free Play seed=${seed} (helper=${helper}): score ${r.score} !== ${wantScore}`);
+      raw.push(`score ${r.score} !== ${wantScore}`);
     }
   }
-  return { run, problems };
+  return { run, problems: raw.map((p) => tagProblem(prefix, p)) };
 }
 
 /**
@@ -1381,6 +1388,7 @@ export function provePauseInvariance(
   picturePool: readonly string[] = [],
   engine: Song3DProofEngine = realSongEngine,
 ): readonly string[] {
+  const prefix = `${level.id} seed=${seed} span=${span} (helper=${helper}) pause=${moment}`;
   const isWord = level.kind === "word";
   const wordCase: WordCreditCase = moment === "word-prompt-show" ? "one-wrong" : "clean";
   const plain = isWord
@@ -1389,18 +1397,18 @@ export function provePauseInvariance(
   const paused = isWord
     ? playWordRound(level, picturePool, seed, { helper, creditCase: wordCase, pauseAt: moment, engine })
     : playWorldRound(level, seed, span, { helper, pauseAt: moment, engine });
-  const out = [...plain.problems, ...paused.problems];
-  if (!paused.paused) out.push(`${level.id} pause=${moment}: pause never triggered`);
+  const raw = [...plain.problems, ...paused.problems];
+  if (!paused.paused) raw.push("pause never triggered");
   if (JSON.stringify(paused.result) !== JSON.stringify(plain.result)) {
-    out.push(`${level.id} pause=${moment}: result ${JSON.stringify(paused.result)} !== ${JSON.stringify(plain.result)}`);
+    raw.push(`result ${JSON.stringify(paused.result)} !== ${JSON.stringify(plain.result)}`);
   }
   if (paused.slips !== plain.slips || paused.guidedSongs !== plain.guidedSongs || paused.totalFinishedTaps !== plain.totalFinishedTaps) {
-    out.push(`${level.id} pause=${moment}: counters differ`);
+    raw.push("counters differ");
   }
   if (JSON.stringify(paused.playedSongs) !== JSON.stringify(plain.playedSongs)) {
-    out.push(`${level.id} pause=${moment}: played songs changed across pause`);
+    raw.push("played songs changed across pause");
   }
-  return out;
+  return raw.map((p) => tagProblem(prefix, p));
 }
 
 /**
@@ -1417,46 +1425,50 @@ export function proveHelperInvariance(
   picturePool: readonly string[] = [],
   engine: Song3DProofEngine = realSongEngine,
 ): readonly string[] {
+  const prefix = `${level.id} seed=${seed} span=${span} (helper=${startHelper})`;
   const isWord = level.kind === "word";
   const run = isWord
     ? playWordRound(level, picturePool, seed, { helper: startHelper, helperToggles: toggles, engine })
     : playWorldRound(level, seed, span, { helper: startHelper, helperToggles: toggles, engine });
-  const out = [...run.problems];
+  const raw = [...run.problems];
   if (run.togglesApplied !== toggles.length) {
-    out.push(`${level.id}: applied ${run.togglesApplied} of ${toggles.length} Helper toggles`);
+    raw.push(`applied ${run.togglesApplied} of ${toggles.length} Helper toggles`);
   }
   const r = run.result;
   if (!r || !r.cleared) {
-    out.push(`${level.id}: round with Helper toggles did not clear`);
+    raw.push("round with Helper toggles did not clear");
   } else {
-    if (r.stars < 1) out.push(`${level.id}: earned ${r.stars} stars (< 1)`);
-    if (!r.helped) out.push(`${level.id}: Helper switched mid-round did not report helped=true`);
+    if (r.stars < 1) raw.push(`earned ${r.stars} stars (< 1)`);
+    if (!r.helped) raw.push("Helper switched mid-round did not report helped=true");
     const wantScore = run.totalFinishedTaps * 10 + (isWord ? 100 : 0);
-    if (r.score !== wantScore) out.push(`${level.id}: score ${r.score} !== ${wantScore}`);
+    if (r.score !== wantScore) raw.push(`score ${r.score} !== ${wantScore}`);
   }
   if (!isWord) {
     if (run.playedSongs.length !== level.units.length) {
-      out.push(`${level.id}: played ${run.playedSongs.length} songs, expected ${level.units.length}`);
+      raw.push(`played ${run.playedSongs.length} songs, expected ${level.units.length}`);
     }
     let prevUnits: number | null = null;
     for (let k = 0; k < run.playedSongs.length; k++) {
       const song = run.playedSongs[k];
-      out.push(...singleSongRuleProblems(song, level.shells, level.kind, `${level.id} song ${k + 1}`));
+      raw.push(...singleSongRuleProblems(song, level.shells, level.kind, `song ${k + 1}`));
       const units = unitsOfHeard(level.kind, song.length);
       if (prevUnits !== null && units - prevUnits > 1) {
-        out.push(`${level.id} song ${k + 1}: jumped by ${units - prevUnits} units (${prevUnits} -> ${units})`);
+        raw.push(`song ${k + 1}: jumped by ${units - prevUnits} units (${prevUnits} -> ${units})`);
       }
       prevUnits = units;
     }
   }
-  return out;
+  return raw.map((p) => tagProblem(prefix, p));
 }
 
 /**
  * Verifies a single candidate seed for a scored level, separating song-rule breaks (the ONLY
  * reason a candidate seed may be skipped, per spec "Fairness and proved seeds" -> "Rules") from
- * proof failures (Flow, recall table, never-stuck, Q5 credit, dares), which must stop the script
- * loudly rather than hiding a harder level behind seed selection.
+ * proof failures (Flow completion, picture choices, event-stream or state bugs, recall table,
+ * never-stuck, Q5 credit, dares), which stop the script loudly with level, seed, span and Helper.
+ *
+ * Song rules are judged only on Flow runs that actually finished; an aborted Flow run (missing
+ * `wave`, missing `turn`, stall, or unreached ending) is always a proof failure, never a skip.
  */
 export function proveCandidateSeed(
   level: Song3DLevel,
@@ -1467,28 +1479,43 @@ export function proveCandidateSeed(
   if (level.kind === "word") {
     const songRuleProblems: string[] = [];
     const proofProblems: string[] = [];
-    const word = level.word!;
     for (const helper of SONG_HELPERS) {
+      const prefix = `${level.id} seed=${seed} span=unlimited (helper=${helper})`;
       const clean = playWordRound(level, picturePool, seed, { helper, creditCase: "clean", engine });
-      if (clean.playedSongs.length !== 1 || clean.playedSongs[0].join(",") !== "0,1,2") {
-        songRuleProblems.push(`${level.id} (helper=${helper}): played [${clean.playedSongs.map((s) => s.join(",")).join(";")}] instead of [0,1,2]`);
-      }
-      if (clean.choices.length !== 3 || new Set(clean.choices).size !== 3 || !clean.choices.includes(word)) {
-        songRuleProblems.push(`${level.id} (helper=${helper}): invalid picture choices`);
-      }
-      if (songRuleProblems.length === 0) {
+      const finished = Boolean(clean.result?.cleared) && clean.playedSongs.length === 1;
+      if (finished && clean.playedSongs[0].join(",") !== "0,1,2") {
+        songRuleProblems.push(tagProblem(prefix, `played [${clean.playedSongs[0].join(",")}] instead of [0,1,2]`));
+      } else {
+        // Any aborted run, picture-choice fault (spec: Flow), or Q5 credit mismatch is a proof failure.
         proofProblems.push(...proveWordSeed(level, picturePool, seed, helper, engine).problems);
       }
+    }
+    if (songRuleProblems.length > 0 && proofProblems.length === 0) {
+      return { ok: false, songRuleProblems, proofProblems: [] };
     }
     return { ok: songRuleProblems.length === 0 && proofProblems.length === 0, songRuleProblems, proofProblems };
   }
 
   const flowOff = proveWorldFlow(level, seed, false, engine);
   const flowOn = proveWorldFlow(level, seed, true, engine);
+  const offFinished = Boolean(flowOff.run.result?.cleared) && flowOff.run.playedSongs.length === level.units.length;
+  const onFinished = Boolean(flowOn.run.result?.cleared) && flowOn.run.playedSongs.length === level.units.length;
+
+  // An aborted Flow run (e.g. missing `wave` or `turn`, stall) is always a proof failure, never a song-rule skip.
+  if (!offFinished || !onFinished) {
+    return { ok: false, songRuleProblems: [], proofProblems: [...flowOff.problems, ...flowOn.problems] };
+  }
+
   const songRuleProblems = [
-    ...levelSongsProblems(level, false, flowOff.run.playedSongs),
-    ...levelSongsProblems(level, true, flowOn.run.playedSongs),
-    ...helperPrefixProblems(level, flowOff.run.playedSongs, flowOn.run.playedSongs),
+    ...levelSongsProblems(level, false, flowOff.run.playedSongs).map((p) =>
+      tagProblem(`${level.id} seed=${seed} span=unlimited (helper=false)`, p),
+    ),
+    ...levelSongsProblems(level, true, flowOn.run.playedSongs).map((p) =>
+      tagProblem(`${level.id} seed=${seed} span=unlimited (helper=true)`, p),
+    ),
+    ...helperPrefixProblems(level, flowOff.run.playedSongs, flowOn.run.playedSongs).map((p) =>
+      tagProblem(`${level.id} seed=${seed} span=unlimited (helper=both)`, p),
+    ),
   ];
   if (songRuleProblems.length > 0) {
     return { ok: false, songRuleProblems, proofProblems: [] };
@@ -1508,9 +1535,9 @@ export function proveCandidateSeed(
 /**
  * Deterministically finds `count` distinct passing seeds for `level` from `songCandidates(start)`.
  * Skips a candidate ONLY when it breaks a song rule; any other proof failure (Flow, recall table,
- * never-stuck, Q5 credit, dares) throws loudly with the level, seed and model so a harder level or
- * broken engine can never be hidden by choosing easier seeds. Also throws loudly if `count` passing
- * seeds are not found within `maxTries` candidates.
+ * never-stuck, Q5 credit, dares) throws loudly with the level, seed, span and Helper setting so a
+ * harder level or broken engine can never be hidden by choosing easier seeds. Also throws loudly if
+ * `count` passing seeds are not found within `maxTries` candidates.
  */
 export function findLevelSeeds(
   level: Song3DLevel,
@@ -1531,12 +1558,12 @@ export function findLevelSeeds(
     }
     if (seeds.includes(seed)) continue;
     const check = proveCandidateSeed(level, seed, picturePool, eng);
+    if (check.proofProblems.length > 0) {
+      throw new Error(`${level.id} seed=${seed}: proof failed (not a song-rule break): ${check.proofProblems.slice(0, 3).join("; ")}`);
+    }
     if (check.songRuleProblems.length > 0) {
       skipped++;
       continue;
-    }
-    if (check.proofProblems.length > 0) {
-      throw new Error(`${level.id} seed ${seed}: proof failed (not a song-rule break): ${check.proofProblems.slice(0, 3).join("; ")}`);
     }
     seeds.push(seed);
   }
@@ -1622,11 +1649,12 @@ export function runFullPoolProof(
     if (level.kind === "word") {
       for (const seed of seeds) {
         for (const helper of SONG_HELPERS) {
+          const prefix = `${level.id} seed=${seed} span=unlimited (helper=${helper}) [clean]`;
           const clean = playWordRound(level, picturePool, seed, { helper, creditCase: "clean", engine: eng });
           flow++;
-          problems.push(...clean.problems);
+          for (const p of clean.problems) problems.push(tagProblem(prefix, p));
           if (!clean.result?.cleared || clean.result.stars !== 3 || clean.result.helped || clean.result.score !== 130) {
-            problems.push(`${level.id} seed=${seed} Flow (helper=${helper}): invalid clean result`);
+            problems.push(tagProblem(prefix, "invalid clean result"));
           }
         }
         // Q5 credit rules: 1 wrong tap (helped=false), 2 positions (helped=true), 2 wrong taps on 1 sound (helped=false).
@@ -1636,11 +1664,12 @@ export function runFullPoolProof(
           { name: "two-positions" as const, wantHelped: true },
           { name: "two-on-one" as const, wantHelped: false },
         ]) {
+          const prefix = `${level.id} seed=${seed} span=unlimited (helper=false) [${tc.name}]`;
           const run = playWordRound(level, picturePool, seed, { helper: false, creditCase: tc.name, engine: eng });
           wordCreditRounds++;
-          problems.push(...run.problems);
+          for (const p of run.problems) problems.push(tagProblem(prefix, p));
           if (!run.result?.cleared || run.result.stars !== 3 || run.result.helped !== tc.wantHelped || run.result.score !== 130) {
-            problems.push(`${level.id} seed=${seed} ${tc.name}: credit rule mismatch`);
+            problems.push(tagProblem(prefix, "credit rule mismatch"));
           }
         }
       }

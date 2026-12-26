@@ -463,9 +463,9 @@ describe("deliberately broken engines fail the proof loudly", () => {
     }
     const sampleBroken = runFullPoolProof(provedSong, SYNTHETIC_POOL, { samplePerLevel: 1, engine: noGuideEverywhere });
     expect(sampleBroken.problems.some((p) => p.includes("no guide after two slips"))).toBe(true);
-    // Seed finder must stop loudly on a no-guide engine instead of skipping candidates.
+    // Seed finder must stop loudly on a no-guide engine instead of skipping candidates, naming level, seed, span and helper.
     expect(() => findLevelSeeds(w61, 40, SYNTHETIC_POOL, { engine: noGuideEverywhere })).toThrow(
-      /w6-1 seed \d+: proof failed \(not a song-rule break\)/,
+      /w6-1 seed=\d+: proof failed \(not a song-rule break\): w6-1 seed=\d+ span=2 \(helper=false\): .*no guide after two slips/,
     );
 
     // Form 3: emits the guide event but never lights the guided shell on the sand (`guided` returns null).
@@ -504,7 +504,7 @@ describe("deliberately broken engines fail the proof loudly", () => {
       /only found 0 of 8 passing seeds in 10 candidates/,
     );
 
-    // Non-song-rule failure (harder than spec row): stops loudly on the very first candidate, never skipping.
+    // Non-song-rule failure (harder than spec row): stops loudly on the very first candidate with level, seed, span and helper.
     const harshStars: Song3DProofEngine = {
       ...realSongEngine,
       result: (e) => {
@@ -513,7 +513,48 @@ describe("deliberately broken engines fail the proof loudly", () => {
       },
     };
     expect(() => findLevelSeeds(w15, 4, SYNTHETIC_POOL, { count: 8, maxTries: 10, engine: harshStars })).toThrow(
-      /w1-5 seed \d+: proof failed \(not a song-rule break\)/,
+      /w1-5 seed=\d+: proof failed \(not a song-rule break\): w1-5 seed=\d+ span=unlimited \(helper=false\): /,
+    );
+
+    // SF1: missing-wave broken engine on even seeds only must stop the script loudly, never skip to 8 odd seeds.
+    const dropWaveEven: Song3DProofEngine = {
+      ...realSongEngine,
+      reduce: (e, input) => {
+        const r = realSongEngine.reduce(e, input);
+        if ((r.engine.round.seed >>> 0) % 2 !== 0) return r;
+        return { ...r, events: r.events.filter((ev) => ev.kind !== "wave") };
+      },
+    };
+    expect(() => findLevelSeeds(w15, 4, SYNTHETIC_POOL, { count: 8, maxTries: 20, engine: dropWaveEven })).toThrow(
+      /w1-5 seed=\d+: proof failed \(not a song-rule break\): w1-5 seed=\d+ span=unlimited \(helper=false\): /,
+    );
+
+    // SF1: missing second-turn broken engine on even seeds only must stop both world and Sound a Word seed finding loudly.
+    const stallEven: Song3DProofEngine = {
+      ...realSongEngine,
+      reduce: (e, input) => {
+        const r = realSongEngine.reduce(e, input);
+        if ((r.engine.round.seed >>> 0) % 2 !== 0) return r;
+        if (r.engine.round.rules.mode === "word" || r.engine.round.song >= 1) {
+          return { ...r, events: r.events.filter((ev) => ev.kind !== "turn") };
+        }
+        return r;
+      },
+    };
+    expect(() => findLevelSeeds(w15, 4, SYNTHETIC_POOL, { count: 8, maxTries: 20, engine: stallEven })).toThrow(
+      /w1-5 seed=\d+: proof failed \(not a song-rule break\): w1-5 seed=\d+ span=unlimited \(helper=false\): /,
+    );
+    expect(() => findLevelSeeds(song3DLevel("learn-1"), 48, SYNTHETIC_POOL, { count: 8, maxTries: 20, engine: stallEven })).toThrow(
+      /learn-1 seed=\d+: proof failed \(not a song-rule break\): learn-1 seed=\d+ span=unlimited \(helper=false\)/,
+    );
+
+    // SF1: Sound a Word invalid picture choices on even seeds is a Flow proof failure (spec 812), never a song-rule skip.
+    const badChoicesEven: Song3DProofEngine = {
+      ...realSongEngine,
+      choicesOf: (e) => ((e.round.seed >>> 0) % 2 === 0 ? ["mip", "vek", "bup"] : realSongEngine.choicesOf(e)),
+    };
+    expect(() => findLevelSeeds(song3DLevel("learn-1"), 48, SYNTHETIC_POOL, { count: 8, maxTries: 20, engine: badChoicesEven })).toThrow(
+      /learn-1 seed=\d+: proof failed \(not a song-rule break\): learn-1 seed=\d+ span=unlimited \(helper=false\)/,
     );
   });
 
@@ -577,10 +618,18 @@ describe("proof module isolation and import boundaries", () => {
   const PROVE = `${DIR}/prove.ts`;
   const PROVED = `${DIR}/proved.ts`;
 
-  /** Parses every app file (`src`, `content`, `modules`, including `song/`), static or dynamic, through `edgesOf`. */
+  /**
+   * Parses every app file (`src`, `content`, `modules`, including `song/`) that mentions `prove`,
+   * static or dynamic, through `edgesOf`. The `/prove/` pre-filter is sound because every literal
+   * path resolving to `prove.ts` or `proved.ts` contains `prove` and neither is a directory index.
+   */
   const findProofImporters = (root: string): string[] =>
     appFiles(root).filter(
-      (f) => f !== PROVE && f !== PROVED && edgesOf(root, f).some((e) => e.to === PROVE || e.to === PROVED),
+      (f) =>
+        f !== PROVE &&
+        f !== PROVED &&
+        /prove/.test(readFileSync(join(root, f), "utf8")) &&
+        edgesOf(root, f).some((e) => e.to === PROVE || e.to === PROVED),
     );
 
   it("prove.ts never imports provenance or the 2D game directly, and proved.ts has zero imports", () => {
