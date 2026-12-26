@@ -5,7 +5,7 @@
  * tests/song-3d-rules-property.test.ts.
  */
 import { describe, expect, it } from 'vitest';
-import { createSong3DEngine, song3DGuided, song3DReduce, song3DResult, type Song3DEngine, type Song3DEvent, type Song3DInput } from '../src/arcade/games/shell-song/song/engine';
+import { createSong3DEngine, song3DGuided, song3DIdle, song3DReduce, song3DResult, type Song3DEngine, type Song3DEvent, type Song3DInput } from '../src/arcade/games/shell-song/song/engine';
 import { song3DSong } from '../src/arcade/games/shell-song/song/generator';
 import { song3DLevel, song3DRules } from '../src/arcade/games/shell-song/song/levels3d';
 import { validSong3DState } from '../src/arcade/games/shell-song/song/state';
@@ -219,6 +219,33 @@ describe('Pause', () => {
     expect(of(r.events, 'onset').map(o => [o.at, o.dot])).toEqual([[2400, 0], [3700, 0]]);
     expect(r.engine.round.replays).toBe(0);
     expect(r.engine.stage).toMatchObject({ kind: 'play' });
+  });
+
+  it('a turn is not idle while Pause is open, and is idle again on resume', () => {
+    // The idle glow shows after the turn has been quiet for a while; an hour is more than enough.
+    const turn = run(toTurn(createSong3DEngine(W1, SEED)), [step(3_600_000)]).engine;
+    expect(song3DIdle(turn)).toBe(true);
+    const paused = run(turn, [PAUSE]).engine;
+    expect(song3DIdle(paused)).toBe(false);
+    expect(song3DIdle(run(paused, [RESUME]).engine)).toBe(true);
+  });
+
+  it('mid-guide, a turn the moment a resumed rest begins still takes the slower step, and sends no second rest', () => {
+    let e = toTurn(createSong3DEngine(W61, SEED));
+    e = toTurn(slipNow(e));
+    e = toTurn(slipNow(e));
+    expect(e.guide).toBe(true);
+    // Pause and resume during a guided Replay's playback: the song starts again after the 1.0 s rest.
+    const resumed = run(e, [{ type: 'replay' }, step(900), PAUSE, RESUME]).engine;
+    expect(resumed.stage).toMatchObject({ kind: 'rest', why: 'again', slower: 0 });
+    for (const lead of [[], [step(1)]]) {
+      const r = run(resumed, [...lead, ROTATE]);
+      expect(r.engine.stage).toMatchObject({ kind: 'rest', slower: 100 });
+      expect(of(r.events, 'rest')).toHaveLength(lead.length);
+      const events: Song3DEvent[] = [];
+      toTurn(r.engine, events);
+      expect(steps(events)).toEqual(Array<number>(e.round.pattern.length - 1).fill(600 + 100));
+    }
   });
 
   it('mid-turn: the place is kept, and so is the guide', () => {

@@ -394,9 +394,15 @@ function rotate(e: Song3DEngine, out: Out): Song3DEngine {
     case "rest": {
       // The rest plays the song it was leading into. The opening keeps its 2.4 s, so the start line is never talked over.
       const until = s.why === "opening" ? Math.max(s.until, x.now + SONG3D_REST_MS) : x.now + SONG3D_REST_MS;
-      if (until === s.until) return x.note === e.note && !e.touches.length ? e : x;
+      const step = slower(s.slower);
+      // A turn the very moment a rest began changes no timing, so it sends no second rest; mid-guide it still
+      // takes the slower step.
+      if (until === s.until) {
+        if (step !== s.slower) return { ...x, stage: { ...s, slower: step } };
+        return x.note === e.note && !e.touches.length ? e : x;
+      }
       out.push({ kind: "rest", at: x.now, ms: until - x.now });
-      return { ...x, stage: { kind: "rest", until, why: s.why === "replay" ? "again" : s.why, slower: slower(s.slower) } };
+      return { ...x, stage: { kind: "rest", until, why: s.why === "replay" ? "again" : s.why, slower: step } };
     }
     case "hold": return beginRest(x, x.now, out);
     case "play": return again(x, slower(s.play.slower), out);
