@@ -14,12 +14,15 @@
  *   readably, with each toss.
  * - **Fruit read as fruit.** Every point of every fruit look and the puffer fish lies within radius 1, so the engine's
  *   circle, the stored proofs and the results are unchanged. Each look has a stalk, leaf or calyx standing proud of its
- *   skin, at least `PART_SEEN_PT` across on screen at a 390 pt window for the smallest fruit.
+ *   skin, at least `PART_SEEN_PT` across on screen at a 390 pt window for the smallest fruit. The papaya's thick stalk
+ *   (World 2's look review) stands at least `STALK_CLEAR_PT` clear of its shoulders there seen square on, and at least
+ *   `STALK_TURNED_PT` with its top turned 0.3 toward or away from the camera: a stub, never a dot.
  * - **Sunset fireflies** glow warm yellow, never snow's white, and hover slowly up and down in place, far slower than
  *   snow falls and never sideways; under Reduce Motion they hold still.
  *
  * Planted faults (each fails a check here, run in this file): the HUD's fill matching the night sky with no edge (and the
- * 6c look, `rgba(23,61,74,.72)` with no edge); a fruit piece pushed past radius 1; Flip held under the water at a toss.
+ * 6c look, `rgba(23,61,74,.72)` with no edge); a fruit piece pushed past radius 1; Flip held under the water at a toss;
+ * the papaya's stalk sunk to the base branch's height, its top 0.005 above the skin.
  * Replanted by hand for review: Flip's toss leaps suppressed under Reduce Motion fails the Reduce Motion check.
  */
 import { Matrix4, Raycaster, Vector2, Vector3, type BufferGeometry, type Intersection, type Mesh } from 'three';
@@ -36,7 +39,7 @@ import { FREE_PLAY_LESSON, SplashLessonRound, WORLD_1_LESSON } from '../src/arca
 import { splashLessonView } from '../src/arcade/games/fruit-splash/play/lessonLayout';
 import type { SplashView } from '../src/arcade/games/fruit-splash/play/view';
 import { LagoonWorld } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { FLIP_COLOURS, FRUIT_LOOKS, FRUIT_PARTS, fruitGeometry, pufferGeometry, skinAt, SKINS, FLIP_EYE } from '../src/arcade/games/fruit-splash/three/pieces';
+import { FLIP_COLOURS, FRUIT_LOOKS, FRUIT_PARTS, fruitGeometry, PAPAYA_DIMPLE, pufferGeometry, skinAt, SKINS, FLIP_EYE } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, WEATHER_LOOKS, weatherPieces, type SkyId, type WeatherId } from '../src/arcade/games/fruit-splash/three/sky';
 import { createSplash } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
@@ -60,7 +63,7 @@ vi.mock('../src/arcade/games/fruit-splash/play/LessonLagoon', () => ({ LessonLag
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); });
 
 /** The bars. */
-const SHAPE = 3, TEXT = 4.5, FLIP_CONTRAST = 1.8, FLIP_SEEN_PT = 60, FIN_SEEN_PT = 8, PART_SEEN_PT = 4;
+const SHAPE = 3, TEXT = 4.5, FLIP_CONTRAST = 1.8, FLIP_SEEN_PT = 60, FIN_SEEN_PT = 8, PART_SEEN_PT = 4, STALK_CLEAR_PT = 5, STALK_TURNED_PT = 3;
 const WEATHERS = weatherKinds;
 const AT_390 = devices.find(d => d.label === 'narrow web window')!;
 const tinted = (c: string, tint: string): Rgb => { const a = rgb(c), b = rgb(tint); return [a[0] * b[0], a[1] * b[1], a[2] * b[2]]; };
@@ -327,6 +330,38 @@ describe('the fruit read as fruit', () => {
       g.dispose();
     }
     console.log(`fruit parts at 390 (smallest fruit, ${r.toFixed(1)} pt radius):`, report);
+  });
+
+  /** How far the papaya's stalk stands above its body's top, on screen at 390 on the smallest fruit: square on and tilted as the lagoon turns it. */
+  const stalkClear = (sink = 0, turns = [0.3, -0.3]) => {
+    const v = viewOf(AT_390), r = (SIZE[0] / 2) * v.H, g = fruitGeometry(0), p = g.getAttribute('position'), col = g.getAttribute('color'), stalk = rgb(FRUIT_PARTS.stalk);
+    let least = Infinity;
+    for (const turn of turns) {
+      const tilt = new Matrix4().makeRotationX(turn);
+      let top = -Infinity, body = -Infinity;
+      for (let i = 0; i < p.count; i++) {
+        const isStalk = [col.getX(i), col.getY(i), col.getZ(i)].every((x, k) => Math.abs(x - stalk[k]) < 1e-4);
+        const q = new Vector3().fromBufferAttribute(p, i);
+        if (isStalk) q.y -= sink;
+        q.applyMatrix4(tilt);
+        if (isStalk) top = Math.max(top, q.y); else body = Math.max(body, q.y);
+      }
+      least = Math.min(least, (top - body) * r);
+    }
+    g.dispose();
+    return least;
+  };
+
+  it('stands the papaya\'s thick stalk clear of its shoulders at 390 on the smallest fruit, a stub and not a dot', () => {
+    const square = stalkClear(0, [0]), turned = stalkClear();
+    console.log(`the papaya's stalk at 390 (smallest fruit): ${square.toFixed(1)} pt clear of its shoulders square on, ${turned.toFixed(1)} pt turned`);
+    expect(square).toBeGreaterThanOrEqual(STALK_CLEAR_PT);
+    expect(turned).toBeGreaterThanOrEqual(STALK_TURNED_PT);
+  });
+
+  it('planted fault: the papaya\'s stalk sunk to the base branch\'s height (its top 0.005 above the skin) fails', () => {
+    // The stalk lowered until its top is 0.005 above the papaya's top, as the base branch drew it.
+    expect(stalkClear(0.99 - (0.975 * (1 - PAPAYA_DIMPLE) + 0.005), [0])).toBeLessThan(STALK_CLEAR_PT);
   });
 
   it('planted fault: a piece pushed past radius 1 fails', () => {

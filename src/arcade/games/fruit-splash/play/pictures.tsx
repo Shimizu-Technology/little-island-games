@@ -30,7 +30,7 @@ const INK = PICTURE_INK;
  * Flip's colours in the pictures: his back, flank and belly, the same as the 3D dolphin's (three/pieces.ts
  * `FLIP_COLOURS`; tests/splash-baskets-pictures.test.tsx keeps them the same).
  */
-export const PICTURE_FLIP = { back: '#C4DCEA', flank: '#E2EEF5', belly: '#F7FBFD' } as const;
+export const PICTURE_FLIP = { back: '#BED7E8', flank: '#D8E7F0', belly: '#F7FBFD' } as const;
 /** The waves Flip leaps from. */
 const WAVE = '#3E9FB8', FOAM = '#E6F6F8', SAND = '#EBD7A8';
 /** The fruit's skins in the pictures, the round's own four (three/pieces.ts `SKINS`; tests/splash-pictures.test.tsx keeps them the same). */

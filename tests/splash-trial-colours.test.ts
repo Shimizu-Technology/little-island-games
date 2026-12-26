@@ -54,9 +54,11 @@ const two = (v: number) => Math.round(v * 100) / 100, one = (v: number) => Math.
 /**
  * #559's least outline contrast behind the band, by sky. Sunset's moved from 3.26 to 3.49 with splash p1.20's lighter
  * sunset tint on Flip (#622, `#FFF0E6` → `#FFFAF5`): his eye and smile (`#5A7E99`) were the weakest face at sunset, and
- * under the lighter tint stand further from the dark ink.
+ * under the lighter tint stand further from the dark ink. Day's moved from 3.48 to 3.46 and sunset's from 3.49 to 3.34
+ * with Flip's slate outline (World 2's look review, `FLIP_COLOURS.outline` `#4F7C98`), now his weakest face under both
+ * skies, and still over 3:1.
  */
-const BACKDROP = { day: 3.48, sunset: 3.49, night: 3.35 } as const;
+const BACKDROP = { day: 3.46, sunset: 3.34, night: 3.35 } as const;
 /**
  * The nearest weather colours to a fruit or the puffer fish, in CIEDE2000. #559 reported day leaves 15.2, day rain 15.2
  * and night fireflies 16.3; day rain measures 32.4 on program/4.0 before this ticket, with the switch off
