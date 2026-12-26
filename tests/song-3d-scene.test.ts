@@ -12,7 +12,6 @@ import { song3DLayout, type Song3DLayout, type Song3DRect, type Song3DScreen } f
 import { SONG3D_SHELLS } from '../src/arcade/games/shell-song/song/shells';
 import {
   CONCH,
-  conchRadius,
   COS_PITCH,
   drawnBoxOf,
   guideRingStrength,
@@ -448,15 +447,30 @@ describe('Shell Song 3D: one Guam tide-line beach', () => {
 });
 
 describe('Shell Song 3D: six distinct island shells', () => {
-  it('grows the helmet conch\'s spire into its body whorl with no step: no ring stands out past its neighbour', () => {
-    // Along the shell (ring to ring) and around it (column to column), on its own build grid, no point's distance
-    // from the axis differs from its neighbour's by more than 12% of the shell's radius: a smooth taper, never a
-    // ledge that hangs a prong under the shell or folds its surface where the outline can show through.
-    const { around, rings, R } = CONCH, faults: string[] = [];
-    for (let a = 0; a < around; a++) for (let r = 1; r < rings; r++) {
-      const u = a / around, v = r / rings, here = conchRadius(u, v);
-      const along = Math.abs(conchRadius(u, (r + 1) / rings) - here) / R, round = Math.abs(conchRadius((a + 1) / around, v) - here) / R;
-      if (along > 0.12 || round > 0.12) faults.push(`u ${u.toFixed(3)} v ${v.toFixed(3)}: ${along.toFixed(3)} along, ${round.toFixed(3)} around`);
+  it('grows the helmet conch\'s spire into its body whorl with no ledge: read from the built model, no ring stands out past the next', () => {
+    // The built conch (shellModel), its body read back ring by ring: its body is the first part of the merged model,
+    // made by surface(around, rings, …), which lays down `around` triangles round the spire's tip, then two a grid
+    // cell, ring by ring, the first corner of each cell's first triangle being that ring's point in that column.
+    const { around, rings } = CONCH, m = shellModel(3, 0.02), p = m.lit.getAttribute('position');
+    const point = (r: number, a: number) => new Vector3().fromBufferAttribute(p, (around + ((r - 1) * around + a) * 2) * 3);
+    const radii: number[][] = [];
+    for (let r = 1; r <= rings - 2; r++) {
+      const ring = Array.from({ length: around }, (_, a) => point(r, a)), mid = ring.reduce((c, q) => c.add(q), new Vector3()).divideScalar(around);
+      radii.push(ring.map(q => q.distanceTo(mid)));
+    }
+    m.lit.dispose(); m.ink.dispose();
+    const mean = radii.map(ring => ring.reduce((x, y) => x + y, 0) / around), widest = mean.indexOf(Math.max(...mean)), R = mean[widest];
+    // The body whorl is the widest part: no spire tier stands out wider than the body it grows into.
+    expect(widest, 'the widest ring lies in the body whorl').toBeGreaterThan(rings * 0.4);
+    expect(widest, 'the widest ring lies in the body whorl').toBeLessThan(rings * 0.8);
+    // From the spire's tip to the widest ring, no ring stands out past the next one toward the body by more than 12% of
+    // the widest radius (the spire's tiers step up toward the body, never down onto it, so no ledge hangs a prong
+    // or folds where the outline shows through); past the widest ring, none stands out past the next toward the canal.
+    // The lip rolling into the opening is the largest drop the shell is built with, about 10%.
+    const faults: string[] = [];
+    for (let i = 0; i + 1 < radii.length; i++) for (let a = 0; a < around; a++) {
+      const out = i < widest ? radii[i][a] - radii[i + 1][a] : radii[i + 1][a] - radii[i][a];
+      if (out > 0.12 * R) faults.push(`ring ${i + 1} column ${a}: ${(out / R).toFixed(3)} of the widest radius`);
     }
     expect(faults).toEqual([]);
   });
