@@ -1,0 +1,444 @@
+/**
+ * Reef Builder 3D pure layout solver tests (RB1.07, issue #581; spec: "Screen layout",
+ * "Header", "The score line", "The streak badge", "Upright rules", "Solving them",
+ * "Choosing the layout", "Sideways", "Touch targets"; Testing Decisions, "View seam").
+ *
+ * Verifies every row of all three spec layout tables by name to the spec's exact precision,
+ * tie-break boundaries both ways, the upright fallback, the score-line budget and step-downs
+ * at 296 pt room, and zero-overlap lower-band geometry across every row at 1× and max text.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  REEF3D_BAND_MAX,
+  REEF3D_BAND_MIN,
+  REEF3D_BUTTON_SIZE,
+  REEF3D_ISLANDER_WIDTH,
+  REEF3D_OVERLAY_TOP,
+  REEF3D_PIP_WIDTH,
+  REEF3D_SCORE_LINE_FIXED,
+  REEF3D_SCORE_LINE_HEIGHT,
+  REEF3D_SCORE_LINE_INSET,
+  REEF3D_TRAY_SCALE,
+  REEF3D_TRAY_SCALE_MIN,
+  reef3DLayout,
+  reef3DScoreLineBudget,
+  reef3DStreakBadgeWidth,
+  type Reef3DLayoutMode,
+  type Reef3DRect,
+} from "../src/arcade/games/reef-builder/play/layout";
+import {
+  REEF3D_EVERY_WINDOW_ROWS,
+  REEF3D_SIDEWAYS_ROWS,
+  REEF3D_TEXT_SIZES,
+  REEF3D_UPRIGHT_PHONE_ROWS,
+  REEF3D_UPRIGHT_WEB_ROWS,
+} from "./helpers/reef-3d-windows";
+
+const r1 = (n: number) => Math.round(n * 10) / 10 + 0;
+const right = (r: Reef3DRect) => r.x + r.width;
+const bottom = (r: Reef3DRect) => r.y + r.height;
+const overlapArea = (a: Reef3DRect, b: Reef3DRect) =>
+  Math.max(0, Math.min(right(a), right(b)) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y));
+
+function expectInside(inner: Reef3DRect, outer: Reef3DRect, label: string) {
+  expect(inner.x, `${label} left`).toBeGreaterThanOrEqual(outer.x - 1e-6);
+  expect(inner.y, `${label} top`).toBeGreaterThanOrEqual(outer.y - 1e-6);
+  expect(right(inner), `${label} right`).toBeLessThanOrEqual(right(outer) + 1e-6);
+  expect(bottom(inner), `${label} bottom`).toBeLessThanOrEqual(bottom(outer) + 1e-6);
+}
+
+describe("Table 1: upright phones and iPad mini 6 upright (5 rows)", () => {
+  it.each(REEF3D_UPRIGHT_PHONE_ROWS.map((row) => [row.name, row] as const))(
+    "%s matches every column of the spec table",
+    (_, row) => {
+      const l = reef3DLayout(row.width, row.height, row.insets, 1, "world", true, 12);
+
+      expect(l.orientation).toBe("upright");
+      expect(l.fallback).toBe(false);
+      expect(l.overlayTop).toBe(REEF3D_OVERLAY_TOP);
+      expect(l.bar).toEqual({
+        x: row.insets.left,
+        y: row.insets.top,
+        width: row.width - row.insets.left - row.insets.right,
+        height: 48,
+      });
+
+      expect(r1(l.space)).toBe(row.c);
+      expect(r1(l.board.width)).toBe(row.board);
+      expect(r1(l.board.height)).toBe(row.board);
+      expect(r1((l.board.width / l.arena.width) * 100)).toBe(89.0);
+      expect(r1(l.board.y)).toBe(row.boardTop);
+      expect(r1(bottom(l.board))).toBe(row.boardBottom);
+      expect(r1((l.board.y / row.height) * 100)).toBe(row.boardTopPct);
+      expect(r1((bottom(l.board) / row.height) * 100)).toBe(row.boardBottomPct);
+      expect(r1(l.band.rect.height)).toBe(row.band);
+      expect(r1(l.lift)).toBe(row.lift);
+      expect(r1(l.tray.rect.y)).toBe(row.trayTop);
+      expect(r1(bottom(l.tray.rect))).toBe(row.trayBottom);
+      expect(r1(l.tray.centreY)).toBe(row.trayCentre);
+      expect(r1(l.tray.centreShare * 100)).toBe(row.trayCentrePct);
+      expect(r1(l.tray.slotWidth)).toBe(row.slotWidth);
+      expect(r1(l.tray.slotHeight)).toBe(row.slotHeight);
+      expect(r1(l.boardToTrayGap)).toBe(row.boardToTrayGap);
+      expect(r1(l.topRowFingerY)).toBe(row.topRowFinger);
+      expect(r1(l.bottomRowFingerY)).toBe(row.bottomRowFinger);
+      expect(r1(l.spareBelowTray)).toBe(row.spareBelowTray);
+      expect(l.tray.scale).toBe(REEF3D_TRAY_SCALE);
+
+      // Board centred across arena width, band sits directly above board with zero overlap.
+      expect(l.board.x - l.arena.x).toBeCloseTo(right(l.arena) - right(l.board), 9);
+      expect(bottom(l.band.rect)).toBeCloseTo(l.board.y, 9);
+    },
+  );
+});
+
+describe("Table 2: upright web and iPad Split View rows (5 rows)", () => {
+  it.each(REEF3D_UPRIGHT_WEB_ROWS.map((row) => [row.name, row] as const))(
+    "%s matches every column of the spec table",
+    (_, row) => {
+      const l = reef3DLayout(row.width, row.height, row.insets, 1, "world", true, 12);
+
+      expect(l.orientation).toBe("upright");
+      expect(l.fallback).toBe(false);
+      expect(r1(l.space)).toBe(row.c);
+      expect(r1(l.board.width)).toBe(row.board);
+      expect(r1(l.board.y)).toBe(row.boardTop);
+      expect(r1(bottom(l.board))).toBe(row.boardBottom);
+      expect(r1(l.band.rect.height)).toBe(row.band);
+      expect(r1(l.lift)).toBe(row.lift);
+      expect(r1(l.tray.centreY)).toBe(row.trayCentre);
+      expect(r1(l.tray.centreShare * 100)).toBe(row.trayCentrePct);
+      expect(r1(l.tray.slotWidth)).toBe(row.slotWidth);
+      expect(r1(l.tray.slotHeight)).toBe(row.slotHeight);
+      expect(l.board.x - l.arena.x).toBeCloseTo(right(l.arena) - right(l.board), 9);
+    },
+  );
+});
+
+describe("Table 3: all 11 sideways phone, iPad, web and desktop rows", () => {
+  it.each(REEF3D_SIDEWAYS_ROWS.map((row) => [row.name, row] as const))(
+    "%s matches every column of the spec table",
+    (_, row) => {
+      const l = reef3DLayout(row.width, row.height, row.insets, 1, "world", true, 12);
+
+      expect(l.orientation).toBe("sideways");
+      expect(l.fallback).toBe(false);
+      expect(l.rightColumn).not.toBeNull();
+      expect(r1(l.space)).toBe(row.c);
+      expect(r1(l.board.width)).toBe(row.board);
+      expect(r1(l.board.height)).toBe(row.board);
+      expect(r1(l.board.x)).toBe(row.boardLeft);
+      expect(r1(right(l.board))).toBe(row.boardRight);
+      expect(r1(l.board.y)).toBe(row.boardTop);
+      expect(r1(bottom(l.board))).toBe(row.boardBottom);
+      expect(r1(l.lift)).toBe(row.lift);
+      expect(r1(l.rightColumn!.width)).toBe(row.rightColWidth);
+      expect(r1(l.band.rect.y)).toBe(row.bandTop);
+      expect(r1(bottom(l.band.rect))).toBe(row.bandBottom);
+      expect(r1(l.tray.slotWidth)).toBe(row.slotWidth);
+      expect(r1(l.tray.slotHeight)).toBe(row.slotHeight);
+      expect(r1(l.tray.rect.y)).toBe(row.trayTop);
+      expect(r1(bottom(l.tray.rect))).toBe(row.trayBottom);
+      expect(r1(l.bottomRowFingerY)).toBe(row.bottomRowFinger);
+
+      // Board 16 pt from arena left, right column 24 pt right of board and 16 pt from arena right.
+      expect(l.board.x - l.arena.x).toBeCloseTo(16, 9);
+      expect(l.rightColumn!.x - right(l.board)).toBeCloseTo(24, 9);
+      expect(right(l.arena) - right(l.rightColumn!)).toBeCloseTo(16, 9);
+    },
+  );
+});
+
+describe("Choosing the layout: Every window table (all 21 rows) and exact tie-break boundaries", () => {
+  it.each(REEF3D_EVERY_WINDOW_ROWS.map((row) => [row.name, row] as const))(
+    "%s computes both candidates, limits and chosen orientation",
+    (_, row) => {
+      const l = reef3DLayout(row.width, row.height, row.insets, 1, "world", false, 0);
+
+      expect(l.orientation).toBe(row.plays);
+      expect(l.candidates.upright.passed).toBe(true);
+      expect(r1(l.candidates.upright.space)).toBe(row.uprightC);
+      expect(l.candidates.upright.limit).toBe(row.uprightLimit);
+
+      if (row.sidewaysC === null) {
+        expect(l.candidates.sideways.passed).toBe(false);
+        expect(l.candidates.sideways.checks.hasPositiveSpace).toBe(false);
+      } else {
+        expect(l.candidates.sideways.passed).toBe(true);
+        expect(r1(l.candidates.sideways.space)).toBe(row.sidewaysC);
+        expect(l.candidates.sideways.limit).toBe(row.sidewaysLimit);
+      }
+    },
+  );
+
+  it("picks upright on an exact tie in space c, and switches cleanly 1 pt either side", () => {
+    const none = { top: 0, bottom: 0, left: 0, right: 0 };
+
+    // Witness 1 (column-6c tie): at 896×738, upright height limit = (738-144)*10/99 = 60,
+    // sideways 6c limit = (896-56)/14 = 60. Exact tie -> upright wins.
+    const tie60 = reef3DLayout(896, 738, none, 1, "world", false, 0);
+    expect(tie60.candidates.upright.passed).toBe(true);
+    expect(tie60.candidates.sideways.passed).toBe(true);
+    expect(tie60.candidates.upright.space).toBe(60);
+    expect(tie60.candidates.sideways.space).toBe(60);
+    expect(tie60.orientation).toBe("upright");
+
+    // 1 pt wider or 1 pt shorter -> sideways wins strictly.
+    expect(reef3DLayout(897, 738, none, 1, "world", false, 0).orientation).toBe("sideways");
+    expect(reef3DLayout(896, 737, none, 1, "world", false, 0).orientation).toBe("sideways");
+
+    // 1 pt narrower or 1 pt taller -> upright wins strictly.
+    expect(reef3DLayout(895, 738, none, 1, "world", false, 0).orientation).toBe("upright");
+    expect(reef3DLayout(896, 739, none, 1, "world", false, 0).orientation).toBe("upright");
+
+    // Witness 2 (column-320 tie): at 776×639, upright = (639-144)*10/99 = 50,
+    // sideways = (776-376)/8 = 50. Exact tie -> upright wins.
+    const tie50 = reef3DLayout(776, 639, none, 1, "world", false, 0);
+    expect(tie50.candidates.upright.space).toBe(50);
+    expect(tie50.candidates.sideways.space).toBe(50);
+    expect(tie50.orientation).toBe("upright");
+    expect(reef3DLayout(777, 639, none, 1, "world", false, 0).orientation).toBe("sideways");
+    expect(reef3DLayout(776, 638, none, 1, "world", false, 0).orientation).toBe("sideways");
+    expect(reef3DLayout(775, 639, none, 1, "world", false, 0).orientation).toBe("upright");
+    expect(reef3DLayout(776, 640, none, 1, "world", false, 0).orientation).toBe("upright");
+  });
+
+  it("falls back to upright with tray scale >= 0.30 c when neither candidate passes", () => {
+    const none = { top: 0, bottom: 0, left: 0, right: 0 };
+    // Arena width 280 < 292 -> score line fails at 1× in upright, and sideways has negative space.
+    const narrow = reef3DLayout(280, 568, none, 1, "world", false, 0);
+    expect(narrow.candidates.upright.passed).toBe(false);
+    expect(narrow.candidates.upright.checks.scoreLineFitsAtOne).toBe(false);
+    expect(narrow.candidates.sideways.passed).toBe(false);
+    expect(narrow.orientation).toBe("upright");
+    expect(narrow.fallback).toBe(true);
+    // Board spaces never shrink below the upright formula.
+    expect(narrow.space).toBeCloseTo((0.89 * 280) / 8, 9);
+    expect(narrow.tray.scale).toBeGreaterThanOrEqual(REEF3D_TRAY_SCALE_MIN);
+    expect(narrow.tray.scale).toBeLessThanOrEqual(REEF3D_TRAY_SCALE);
+
+    // Boundary: 292 pt arena width passes at 1×; 291 pt falls back.
+    expect(reef3DLayout(292, 568, none, 1, "world", false, 0).fallback).toBe(false);
+    expect(reef3DLayout(291, 568, none, 1, "world", false, 0).fallback).toBe(true);
+  });
+
+  it("throws RangeError on impossible non-positive windows", () => {
+    const none = { top: 0, bottom: 0, left: 0, right: 0 };
+    expect(() => reef3DLayout(0, 568, none, 1, "world", false, 0)).toThrow(RangeError);
+    expect(() => reef3DLayout(320, 48, none, 1, "world", false, 0)).toThrow(RangeError);
+    expect(() => reef3DLayout(320, 120, none, 1, "world", false, 0)).toThrow(RangeError);
+  });
+});
+
+describe("Score-line budget (roundHeaderFit.ts advances, MARGIN = 0.95, 128 pt fixed)", () => {
+  it("matches every cell of the spec's score-line table", () => {
+    const worldCap320 = reef3DScoreLineBudget(296, 1.3, "15/15", "99,999,999");
+    expect(r1(worldCap320.widthAtOne)).toBe(267.6);
+    expect(r1(worldCap320.widthAtMax)).toBe(309.5);
+    expect(worldCap320.multiplier).toBe(1.2);
+    expect(r1(worldCap320.width)).toBe(295.5);
+    expect(worldCap320.fits).toBe(true);
+    expect(worldCap320.lineHeight).toBeLessThanOrEqual(REEF3D_SCORE_LINE_HEIGHT);
+
+    const worldCap390 = reef3DScoreLineBudget(366, 1.3, "15/15", "99,999,999");
+    expect(r1(worldCap390.widthAtOne)).toBe(267.6);
+    expect(r1(worldCap390.widthAtMax)).toBe(309.5);
+    expect(worldCap390.multiplier).toBe(1.3);
+    expect(worldCap390.lineHeight).toBe(27);
+
+    const freeCap320 = reef3DScoreLineBudget(296, 1.3, "9,999", "99,999,999");
+    expect(r1(freeCap320.widthAtOne)).toBe(254.0);
+    expect(r1(freeCap320.widthAtMax)).toBe(291.8);
+    expect(freeCap320.multiplier).toBe(1.3);
+
+    const longWorld320 = reef3DScoreLineBudget(296, 1.3, "15/15", "999,999");
+    expect(r1(longWorld320.widthAtOne)).toBe(244.5);
+    expect(r1(longWorld320.widthAtMax)).toBe(279.5);
+    expect(longWorld320.multiplier).toBe(1.3);
+
+    // Fixed icons + gaps + five hearts is 128 pt.
+    expect(REEF3D_SCORE_LINE_FIXED).toBe(128);
+    expect(REEF3D_SCORE_LINE_HEIGHT).toBe(28);
+    expect(REEF3D_SCORE_LINE_INSET).toBe(12);
+  });
+
+  it("steps down to exactly 1.29× for seven-digit and 1.20× for eight-digit world scores at 296 pt room", () => {
+    // Both 320×568 upright and 568×320 sideways have exactly 296 pt score-line room (320 - 24).
+    const twoRooms = [
+      {
+        label: "Smallest phone 320×568 upright",
+        width: 320,
+        height: 568,
+        insets: { top: 20, bottom: 0, left: 0, right: 0 },
+      },
+      {
+        label: "Phone sideways 568×320",
+        width: 568,
+        height: 320,
+        insets: { top: 0, bottom: 0, left: 0, right: 0 },
+      },
+    ];
+
+    for (const w of twoRooms) {
+      const seven = reef3DLayout(w.width, w.height, w.insets, 2.0, "world", true, 12, {
+        goalText: "15/15",
+        scoreText: "9,999,999",
+      });
+      expect(seven.band.scoreLine.room, w.label).toBe(296);
+      expect(r1(seven.band.scoreLine.widthAtMax), w.label).toBe(297.1);
+      expect(seven.band.scoreLine.multiplier, w.label).toBe(1.29);
+      expect(seven.band.scoreLine.width, w.label).toBeLessThanOrEqual(296);
+      expect(seven.band.scoreLine.fits, w.label).toBe(true);
+      expect(seven.band.scoreLine.lineHeight, w.label).toBeLessThanOrEqual(28);
+
+      const eight = reef3DLayout(w.width, w.height, w.insets, 2.0, "world", true, 12, {
+        goalText: "15/15",
+        scoreText: "99,999,999",
+      });
+      expect(eight.band.scoreLine.room, w.label).toBe(296);
+      expect(eight.band.scoreLine.multiplier, w.label).toBe(1.2);
+      expect(r1(eight.band.scoreLine.width), w.label).toBe(295.5);
+      expect(eight.band.scoreLine.width, w.label).toBeLessThanOrEqual(296);
+      expect(eight.band.scoreLine.fits, w.label).toBe(true);
+      expect(eight.band.scoreLine.lineHeight, w.label).toBeLessThanOrEqual(28);
+    }
+  });
+});
+
+describe("Lower-band geometry, streak badge and zero overlap across every row at 1× and max text", () => {
+  it("matches every streak-badge width in the spec table", () => {
+    expect(r1(reef3DStreakBadgeWidth("Streak ×12", 1))).toBe(102.3);
+    expect(r1(reef3DStreakBadgeWidth("Streak ×12", 1.3))).toBe(125.8);
+    expect(r1(reef3DStreakBadgeWidth("Streak ×999", 1))).toBe(110.5);
+    expect(r1(reef3DStreakBadgeWidth("Streak ×999", 1.3))).toBe(136.4);
+    expect(r1(reef3DStreakBadgeWidth("×12", 1))).toBe(55.7);
+    expect(r1(reef3DStreakBadgeWidth("×12", 1.3))).toBe(65.3);
+    expect(r1(reef3DStreakBadgeWidth("×999", 1))).toBe(64.0);
+    expect(r1(reef3DStreakBadgeWidth("×999", 1.3))).toBe(75.9);
+  });
+
+  it("chooses 'Streak ×N' where it fits and '×N' otherwise, holds at ×999, and omits badge in Make Ten", () => {
+    // 320×568 Free Play + Helper: room 296, badgeRoom = 80 -> uses short "×N" even at 1×.
+    const smallFree12 = reef3DLayout(320, 568, { top: 20, bottom: 0, left: 0, right: 0 }, 1.3, "free", true, 12);
+    expect(smallFree12.band.lower.badgeRoom).toBe(80);
+    expect(smallFree12.band.lower.streakBadge?.label).toBe("×12");
+    expect(smallFree12.band.lower.streakBadge?.form).toBe("short");
+    expect(smallFree12.band.lower.streakBadge?.accessibilityLabel).toBe("streak 12");
+
+    // 320×568 World + Helper (no Finish): badgeRoom = 132 -> "Streak ×12" (125.8) fits at 1.3×,
+    // while "Streak ×999" (136.4) switches to "×999" at 1.3× and fits full at 1× (110.5).
+    const smallWorld12 = reef3DLayout(320, 568, { top: 20, bottom: 0, left: 0, right: 0 }, 1.3, "world", true, 12);
+    expect(smallWorld12.band.lower.badgeRoom).toBe(132);
+    expect(smallWorld12.band.lower.streakBadge?.label).toBe("Streak ×12");
+
+    const smallWorld999Max = reef3DLayout(320, 568, { top: 20, bottom: 0, left: 0, right: 0 }, 1.3, "world", true, 1500);
+    expect(smallWorld999Max.band.lower.streakBadge?.count).toBe(999);
+    expect(smallWorld999Max.band.lower.streakBadge?.label).toBe("×999");
+    expect(smallWorld999Max.band.lower.streakBadge?.accessibilityLabel).toBe("streak 999");
+
+    const smallWorld999One = reef3DLayout(320, 568, { top: 20, bottom: 0, left: 0, right: 0 }, 1, "world", true, 1500);
+    expect(smallWorld999One.band.lower.streakBadge?.label).toBe("Streak ×999");
+
+    // 390×844 Free Play + Helper: room 366, badgeRoom = 150 -> "Streak ×999" (136.4) fits at 1.3×.
+    const stdFree999 = reef3DLayout(390, 844, { top: 47, bottom: 34, left: 0, right: 0 }, 2.0, "free", true, 999);
+    expect(stdFree999.band.lower.badgeRoom).toBe(150);
+    expect(stdFree999.band.lower.streakBadge?.label).toBe("Streak ×999");
+
+    // Streak < 2 shows no badge; Make Ten never shows a badge.
+    expect(reef3DLayout(390, 844, { top: 47, bottom: 34, left: 0, right: 0 }, 1, "world", true, 1).band.lower.streakBadge).toBeNull();
+    expect(reef3DLayout(390, 844, { top: 47, bottom: 34, left: 0, right: 0 }, 1, "make-ten", true, 12).band.lower.streakBadge).toBeNull();
+  });
+
+  it("keeps every control, character, badge, board and tray inside the safe arena with zero overlap on every row at 1× and max text", () => {
+    const modes: readonly Reef3DLayoutMode[] = ["world", "free", "make-ten"];
+
+    for (const row of REEF3D_EVERY_WINDOW_ROWS) {
+      for (const text of REEF3D_TEXT_SIZES) {
+        for (const mode of modes) {
+          for (const helper of [false, true]) {
+            const l = reef3DLayout(row.width, row.height, row.insets, text, mode, helper, 999);
+            const tag = `${row.name} ${text}× ${mode} helper=${helper}`;
+
+            // Fixed 48 pt controls bar at every text size.
+            expect(l.bar.height, tag).toBe(48);
+            expect(l.overlayTop, tag).toBe(48);
+
+            // Band height strictly inside [76, 104].
+            expect(l.band.rect.height, tag).toBeGreaterThanOrEqual(REEF3D_BAND_MIN - 1e-6);
+            expect(l.band.rect.height, tag).toBeLessThanOrEqual(REEF3D_BAND_MAX + 1e-6);
+
+            // Score line fits with zero wrap inside 28 pt band top.
+            expect(l.band.scoreLine.fits, tag).toBe(true);
+            expect(l.band.scoreLine.lineHeight, tag).toBeLessThanOrEqual(28);
+            expectInside(l.band.scoreLineRect, l.band.rect, `${tag} scoreLine`);
+
+            // All major regions strictly inside safe-area arena and non-overlapping.
+            expectInside(l.bar, l.arena, `${tag} bar`);
+            expectInside(l.band.rect, l.arena, `${tag} band`);
+            expectInside(l.board, l.arena, `${tag} board`);
+            expectInside(l.tray.rect, l.arena, `${tag} tray`);
+            for (let i = 0; i < l.tray.slots.length; i++) {
+              expectInside(l.tray.slots[i], l.tray.rect, `${tag} slot ${i}`);
+            }
+
+            expect(overlapArea(l.band.rect, l.board), `${tag} band/board`).toBe(0);
+            expect(overlapArea(l.board, l.tray.rect), `${tag} board/tray`).toBe(0);
+            expect(overlapArea(l.band.rect, l.tray.rect), `${tag} band/tray`).toBe(0);
+            expect(overlapArea(l.bar, l.band.rect), `${tag} bar/band`).toBe(0);
+            expect(overlapArea(l.bar, l.board), `${tag} bar/board`).toBe(0);
+
+            // Lower band items: sizes, containment and pairwise zero overlap.
+            const { lower } = l.band;
+            expectInside(lower.rect, l.band.rect, `${tag} lower`);
+            expect(overlapArea(lower.rect, l.band.scoreLineRect), `${tag} lower/scoreLine`).toBe(0);
+
+            const items: Reef3DRect[] = [lower.islander, lower.pip];
+            expect(lower.islander.width, tag).toBe(REEF3D_ISLANDER_WIDTH);
+            expect(lower.pip.width, tag).toBe(REEF3D_PIP_WIDTH);
+
+            if (helper) {
+              expect(lower.showFit, tag).not.toBeNull();
+              expect([lower.showFit!.width, lower.showFit!.height], tag).toEqual([
+                REEF3D_BUTTON_SIZE,
+                REEF3D_BUTTON_SIZE,
+              ]);
+              items.push(lower.showFit!);
+            } else {
+              expect(lower.showFit, tag).toBeNull();
+            }
+
+            if (mode === "free") {
+              expect(lower.finish, tag).not.toBeNull();
+              expect([lower.finish!.width, lower.finish!.height], tag).toEqual([
+                REEF3D_BUTTON_SIZE,
+                REEF3D_BUTTON_SIZE,
+              ]);
+              items.push(lower.finish!);
+            } else {
+              expect(lower.finish, tag).toBeNull();
+            }
+
+            if (mode === "make-ten") {
+              expect(lower.streakBadge, tag).toBeNull();
+            } else {
+              expect(lower.streakBadge, tag).not.toBeNull();
+              expect(lower.streakBadge!.width, tag).toBeLessThanOrEqual(lower.badgeRoom + 1e-6);
+              items.push(lower.streakBadge!.rect);
+            }
+
+            for (const item of items) {
+              expectInside(item, lower.rect, `${tag} lower item`);
+              expect(overlapArea(item, l.board), `${tag} item/board`).toBe(0);
+            }
+            for (let i = 0; i < items.length; i++) {
+              for (let j = i + 1; j < items.length; j++) {
+                expect(overlapArea(items[i], items[j]), `${tag} overlap ${i}/${j}`).toBe(0);
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+});
