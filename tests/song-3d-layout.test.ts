@@ -12,7 +12,7 @@ import {
 } from '../src/arcade/games/shell-song/play/layout';
 import { SONG3D_SHELL_COUNTS, SONG3D_TEXT_SIZES, SONG3D_WINDOWS, type Song3DWindowRow } from './helpers/song-3d-windows';
 
-const SCREENS: readonly Song3DScreen[] = ['world', 'world-parts', 'free', 'free-parts', 'parts-open'];
+const SCREENS: readonly Song3DScreen[] = ['world', 'world-parts', 'free', 'free-parts', 'parts-open', 'word'];
 const lay = (w: Song3DWindowRow, text: number, shells: number, screen: Song3DScreen) => song3DLayout(w.width, w.height, w.insets, text, shells, screen);
 const bottom = (r: Song3DRect) => r.y + r.height;
 const right = (r: Song3DRect) => r.x + r.width;
@@ -150,7 +150,9 @@ describe.each(SONG3D_WINDOWS.map(w => [name(w), w] as const))('%s', (_, w) => {
     for (const text of SONG3D_TEXT_SIZES) for (const shells of SONG3D_SHELL_COUNTS) for (const screen of SCREENS) {
       const l = lay(w, text, shells, screen);
       const fewerShells = w.rows === 2 && shells === 3 ? w.t + 12 : 0;
-      expect(l.scene.height).toBe(w.scene + (w.reserve - l.controls.height) + fewerShells);
+      // Sound a Word keeps the table's scene on two-row windows (the lead's decision on PR #636).
+      const keeps = screen === 'word' && w.rows === 2;
+      expect(l.scene.height, `${shells} shells, ${screen}`).toBe(keeps ? w.scene : w.scene + (w.reserve - l.controls.height) + fewerShells);
       expect(Math.max(...l.shells.map(s => bottom(s.area)))).toBe(l.controls.y - 8);
     }
   });
@@ -175,6 +177,31 @@ describe.each(SONG3D_WINDOWS.map(w => [name(w), w] as const))('%s', (_, w) => {
     }
     // "Which picture?" beside the letter tiles takes 268 pt at the largest text.
     expect(l.hud.line.width).toBeGreaterThanOrEqual(268);
+  });
+});
+
+describe('Sound a Word\'s scene is one height for the whole level (the lead\'s decision on PR #636)', () => {
+  it.each(SONG3D_TEXT_SIZES)('on every two-row window its shell screen and picture screen share the table\'s scene, at %s× text', text => {
+    for (const w of SONG3D_WINDOWS.filter(r => r.rows === 2)) {
+      const shellScreen = lay(w, text, 3, 'word'), pictureScreen = lay(w, text, 3, 'picture');
+      expect(shellScreen.scene, w.name).toEqual(pictureScreen.scene);
+      expect(shellScreen.scene.height, w.name).toBe(w.scene);
+      // The height left over stays in the field, and the shells sit just above Replay.
+      expect(shellScreen.buttonRows).toEqual([['replay']]);
+      expect(bottom(shellScreen.field)).toBe(shellScreen.controls.y - 8);
+      expect(Math.max(...shellScreen.shells.map(s => bottom(s.area)))).toBe(shellScreen.controls.y - 8);
+      expect([shellScreen.size, shellScreen.touch]).toEqual([w.d, w.t]);
+    }
+  });
+  it.each(SONG3D_TEXT_SIZES)('a 3-shell world still gains T + 12 on two-row windows, and one-row windows lay Sound a Word out as a world, at %s× text', text => {
+    for (const w of SONG3D_WINDOWS) {
+      const world = lay(w, text, 3, 'world'), word = lay(w, text, 3, 'word');
+      if (w.rows === 2) expect(world.scene.height, w.name).toBe(w.scene + w.t + 12 + (w.reserve - world.controls.height));
+      else {
+        expect(word, w.name).toEqual(world);
+        expect(word.scene).toEqual(lay(w, text, 3, 'picture').scene);
+      }
+    }
   });
 });
 

@@ -1,7 +1,8 @@
 /**
- * The 3D Shell Song layout and touch math stay pure and stay off (SS1.06): `play/layout.ts` loads
- * nothing, `play/gesture.ts` names only the layout's types, neither reaches a screen, store,
- * renderer or the 2D game, and no app file imports either of them yet.
+ * The 3D Shell Song layout and touch math stay pure and stay off (SS1.06): `play/layout.ts` names
+ * nothing, `play/gesture.ts` names only the layout's types and the engine's input type, so neither
+ * loads anything at run time or reaches a screen, store, renderer or the 2D game, and no app file
+ * imports either of them yet.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -10,7 +11,7 @@ import { appFiles, closure, edgesOf } from './helpers/import-graph';
 const DIR = 'src/arcade/games/shell-song/play';
 const MINE = [`${DIR}/layout.ts`, `${DIR}/gesture.ts`];
 /** Each module and every module it names, type-only names included. */
-const NAMED: Record<string, string[]> = { [`${DIR}/layout.ts`]: [], [`${DIR}/gesture.ts`]: [`${DIR}/layout.ts`] };
+const NAMED: Record<string, string[]> = { [`${DIR}/layout.ts`]: [], [`${DIR}/gesture.ts`]: [`${DIR}/layout.ts`, 'src/arcade/games/shell-song/song/engine.ts'] };
 
 describe('the 3D Shell Song layout and touch math', () => {
   it.each(MINE)('%s names only what it may, and loads nothing at run time', file => {

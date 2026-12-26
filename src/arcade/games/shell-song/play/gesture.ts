@@ -1,6 +1,7 @@
 /**
  * The 3D Shell Song board's touch math (spec: "The 3D scene follows the layout", round 4 K1; "The
- * child's turn"). Pure: it imports only the layout's types, and no app file uses it yet.
+ * child's turn"). Pure: it names only the layout's types and the engine's input type, and no app
+ * file uses it yet.
  *
  * It does the part before the song engine, and nothing after it:
  * - it hit-tests each touch-down against the layout's shell rectangles, never by a ray into the 3D
@@ -13,6 +14,7 @@
  * the first in an event's order winning, a new shell ending the held note, a second finger on the held
  * shell, a slide doing nothing and a cancel ending as a lift. None of them lives here.
  */
+import type { Song3DInput } from "../song/engine";
 import type { Song3DRect } from "./layout";
 
 /** One finger in a raw event, in the same points as the rectangles. */
@@ -23,6 +25,11 @@ export type Song3DRawTouch = { readonly kind: "down" | "move" | "up" | "cancel";
 /** The fingers on the board, each with the shell it came down on, in touch-down order. */
 export type Song3DFingers = readonly { readonly id: number; readonly shell: number }[];
 export const SONG3D_NO_FINGERS: Song3DFingers = [];
+
+/** The engine inputs a touch event becomes. */
+export type Song3DTouchInput = Extract<Song3DInput, { readonly type: "down" | "move" | "up" | "cancel" }>;
+/** The fingers after an event, and its input for the engine, or `null` when nothing in it counts. */
+export type Song3DGestureStep = { readonly fingers: Song3DFingers; readonly input: Song3DTouchInput | null };
 
 const inside = (r: Song3DRect, x: number, y: number) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
 
@@ -44,7 +51,7 @@ export function song3DShellAt(hits: readonly Song3DRect[], x: number, y: number)
  * - up and cancel: the known fingers' ids, which leave the board.
  * A touch-down from a finger already on the board keeps its first shell and is not sent again.
  */
-export function song3DGesture(fingers: Song3DFingers, hits: readonly Song3DRect[], event: Song3DRawTouch) {
+export function song3DGesture(fingers: Song3DFingers, hits: readonly Song3DRect[], event: Song3DRawTouch): Song3DGestureStep {
   const known = (id: number) => fingers.find(f => f.id === id);
   if (event.kind === "down") {
     const touches: { id: number; shell: number }[] = [];
@@ -53,22 +60,22 @@ export function song3DGesture(fingers: Song3DFingers, hits: readonly Song3DRect[
       const shell = song3DShellAt(hits, p.x, p.y);
       if (shell !== null) touches.push({ id: p.id, shell });
     }
-    return { fingers: touches.length ? [...fingers, ...touches] : fingers, input: touches.length ? { type: "down" as const, touches } : null };
+    return { fingers: touches.length ? [...fingers, ...touches] : fingers, input: touches.length ? { type: "down", touches } : null };
   }
   if (event.kind === "move") {
     const touches = event.points.flatMap(p => {
       const f = known(p.id);
       return f ? [{ id: f.id, shell: f.shell }] : [];
     });
-    return { fingers, input: touches.length ? { type: "move" as const, touches } : null };
+    return { fingers, input: touches.length ? { type: "move", touches } : null };
   }
   const ids = [...new Set(event.points.map(p => p.id))].filter(id => known(id));
   const left = fingers.filter(f => !ids.includes(f.id));
   if (!ids.length) return { fingers, input: null };
-  return { fingers: left, input: event.kind === "up" ? { type: "up" as const, ids } : { type: "cancel" as const, ids } };
+  return { fingers: left, input: event.kind === "up" ? { type: "up", ids } : { type: "cancel", ids } };
 }
 
 /** The system took the gesture (a finalize with fingers still down): every finger on the board is cancelled. */
-export function song3DGestureCancelAll(fingers: Song3DFingers) {
-  return { fingers: SONG3D_NO_FINGERS, input: fingers.length ? { type: "cancel" as const, ids: fingers.map(f => f.id) } : null };
+export function song3DGestureCancelAll(fingers: Song3DFingers): Song3DGestureStep {
+  return { fingers: SONG3D_NO_FINGERS, input: fingers.length ? { type: "cancel", ids: fingers.map(f => f.id) } : null };
 }

@@ -30,9 +30,15 @@ export type Song3DButton = "replay" | "in-parts" | "finish" | "this-part" | "nex
  * - `world`: Replay; `world-parts` adds "In parts" (songs of 7 or more taps, World 5);
  * - `free`: Free Play's Replay and Finish; `free-parts` with "In parts" between them (from 7 taps);
  * - `parts-open`: "This part", "Next part" and "Whole song";
+ * - `word`: Sound a Word's shells, with Replay;
  * - `picture`: Sound a Word's picture screen.
+ *
+ * Sound a Word's scene is one height for the whole level (lead's decision on PR #636): on two-row
+ * windows its shell screen keeps the layout table's scene, as its picture screen does, so the Islander
+ * and Mina never move when the pictures open. It takes neither the 3-shell `T + 12` nor the spare
+ * 60 pt; that height stays in the shell field, and the shells still sit just above its buttons.
  */
-export type Song3DScreen = "world" | "world-parts" | "free" | "free-parts" | "parts-open" | "picture";
+export type Song3DScreen = "world" | "world-parts" | "free" | "free-parts" | "parts-open" | "word" | "picture";
 
 export const SONG3D_SCREEN_BUTTONS: Readonly<Record<Song3DScreen, readonly Song3DButton[]>> = {
   world: ["replay"],
@@ -40,6 +46,7 @@ export const SONG3D_SCREEN_BUTTONS: Readonly<Record<Song3DScreen, readonly Song3
   free: ["replay", "finish"],
   "free-parts": ["replay", "in-parts", "finish"],
   "parts-open": ["this-part", "next-part", "whole-song"],
+  word: ["replay"],
   picture: ["hear-word", "show-picture"],
 };
 
@@ -236,7 +243,8 @@ export function song3DLayout(width: number, height: number, insets: Song3DInsets
   const fieldHeight = layoutRows.length * touch + (layoutRows.length - 1) * SONG3D_ROW_GAP;
   // The picture screen keeps the scene and re-lays only the reserved field and band (spec: "The picture screen").
   const band = screen === "picture" ? reserve : bandOf(buttonRows.length);
-  const field = screen === "picture" ? fullField : fieldHeight;
+  // Sound a Word keeps the table's scene on two-row windows; the field takes whatever the band leaves.
+  const field = screen === "picture" ? fullField : screen === "word" && rows === 2 ? fullField + reserve - band : fieldHeight;
   const controls = rect(arena.x, arenaBottom - SONG3D_GAP - band, arena.width, band);
   const fieldRect = rect(arena.x, controls.y - SONG3D_GAP - field, arena.width, field);
   const scene = rect(arena.x, sceneTop, arena.width, fieldRect.y - SONG3D_GAP - sceneTop);
@@ -245,7 +253,8 @@ export function song3DLayout(width: number, height: number, insets: Song3DInsets
   layoutRows.forEach((count, r) => {
     const rowWidth = count * size + (count - 1) * SONG3D_GAP;
     const left = arena.x + (arena.width - rowWidth) / 2;
-    const top = fieldRect.y + r * (touch + SONG3D_ROW_GAP);
+    // The shells sit just above the buttons, at the foot of the field.
+    const top = controls.y - SONG3D_GAP - fieldHeight + r * (touch + SONG3D_ROW_GAP);
     const reachUp = r > 0 ? SONG3D_ROW_GAP / 2 : 0;
     const reachDown = r < layoutRows.length - 1 ? SONG3D_ROW_GAP / 2 : 0;
     for (let i = 0; i < count; i++) {
