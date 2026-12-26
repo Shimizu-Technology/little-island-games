@@ -385,8 +385,8 @@ describe('the tray\'s shadow once the camera climbs', () => {
         if (gap < worst.gap) Object.assign(worst, { gap, at: tag });
       }
     }
-    // It draws over the tower's fruit at the playfield's bottom, never hidden inside them.
-    expect((world.shadow.material as Material).depthTest).toBe(false);
+    // It lies under the tower's fruit and the Islander, never drawn over them (order p1.17; tests/order-3d-ink.test.ts).
+    expect((world.shadow.material as Material).depthTest).toBe(true);
     console.log('tray shadow: least gap above the bottom safe inset (H)', worst);
     world.dispose();
     // Planted fault: the shadow drawn 0.04 H in front of the fruit plane falls 6.37 pt below the line on a narrow iPad window.
