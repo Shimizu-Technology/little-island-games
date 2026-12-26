@@ -19,7 +19,7 @@ import { TRAY_DESIGNS, type TrayDesign } from './trayLook';
  * at least 15 apart (CIEDE2000) in day light, and the lime stays light (tests/order-alive.test.ts).
  */
 export const FRUIT_COLOURS: Record<FruitKind, string> = {
-  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#D9B21E', breadfruit: '#8A8F36', lime: '#6FCF45',
+  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#C29A0E', breadfruit: '#7F8C38', lime: '#6FCF45',
 };
 const LEAF = '#2F7A3A', STEM = '#6B4A2B';
 
