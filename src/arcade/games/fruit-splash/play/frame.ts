@@ -9,8 +9,9 @@ import type { SplashState } from '../splash/engine';
 import { TICKS_PER_SECOND } from '../splash/tuning';
 import { weatherPieces, type SkyId, type WeatherId, type WeatherPiece } from '../three/sky';
 import { dolphinAt, type Dolphin } from './dolphin';
+import { END_BEAT_REDUCED_SECONDS } from './endBeat';
 import { halfAt, type Half } from './halves';
-import { TRAIL_SLOTS, trailPoints } from './trail';
+import { TRAIL_SECONDS, TRAIL_SLOTS, trailPoints } from './trail';
 import { screenToLagoon, type SplashView } from './view';
 
 /**
@@ -61,6 +62,8 @@ export type SplashFrame = {
   readonly weather: WeatherId;
   readonly weatherPieces: readonly WeatherPiece[];
   readonly reduced: boolean;
+  /** How much of the halves shows, 1 to 0: 1 but in Reduce Motion's end beat, where they fade where they are (splash p1.21). */
+  readonly halvesFade: number;
 };
 
 /**
@@ -70,20 +73,29 @@ export type SplashFrame = {
  *
  * Reduce Motion keeps the arcs and slicing exactly as the engine has them, and drops the juice spray and the splashes,
  * the rain, snow and leaves (fireflies hold still), Flip's movement between tosses and the fruit's slow spin.
+ *
+ * `afterEnd` is the seconds of the round's end beat drawn so far (endBeat.ts, splash p1.21), drawing only: the engine's
+ * state stays as the round ended. Through the beat the halves glide on into the basket, the juice, splashes and the last
+ * swipe's trail play out,
+ * anything still in the air (Free Play's Finish) falls on along its arc into the water, and Flip leaps once. Under Reduce
+ * Motion the halves stay where they are and fade out over the beat.
  */
-export function splashFrame(s: SplashState, view: SplashView, clock: number, reduced: boolean, lifted: readonly FrameTrail[] = [], atmosphere?: Atmosphere): SplashFrame {
+export function splashFrame(s: SplashState, view: SplashView, clock: number, reduced: boolean, lifted: readonly FrameTrail[] = [], atmosphere?: Atmosphere, afterEnd?: number): SplashFrame {
+  const after = s.phase === 'done' ? Math.max(0, afterEnd ?? 0) : 0, later = after * TICKS_PER_SECOND;
   // Oldest toss first; within a toss, in launch order (the state keeps both already, and the sort keeps them so).
-  const objects = [...s.objects].sort((a, b) => a.toss - b.toss || a.id - b.id).map(o => {
-    const at = objectAt(o, s.tick);
+  // Through the end beat, an object still in the air falls on along its arc and goes once it is down in the water.
+  const objects = [...s.objects].filter(o => s.tick + later < o.land).sort((a, b) => a.toss - b.toss || a.id - b.id).map(o => {
+    const at = objectAt(o, s.tick + later);
     // Spin is a picture only: each fruit turns slowly, its way set by its id.
     return { id: o.id, kind: o.kind, look: o.look, toss: o.toss, x: at.x, y: at.y, r: o.r, spin: reduced ? 0 : ((o.id % 2 ? 1 : -1) * (s.tick - o.launch)) / TICKS_PER_SECOND };
   });
   const halves: Half[] = [], splashes: { x: number; age: number }[] = [], bigSplashes: SplashFrame['bigSplashes'][number][] = [], puffs: SplashFrame['puffs'][number][] = [];
   const juice: SplashFrame['juice'][number][] = [];
   for (const e of s.events) {
-    const t = (s.tick - e.tick) / TICKS_PER_SECOND;
+    // Under Reduce Motion the halves hold where the round left them through the end beat; everything else plays on.
+    const t = (s.tick - e.tick) / TICKS_PER_SECOND + after, held = reduced ? t - after : t;
     if (e.kind === 'split') {
-      halves.push(...halfAt(e, view.basket, t));
+      halves.push(...halfAt(e, view.basket, held));
       if (!reduced && t < JUICE_SECONDS) juice.push({ id: e.id, x: e.x, y: e.y, look: e.look, dx: e.dx, dy: e.dy, age: t });
     } else if (e.kind === 'bigSplash') {
       if (t < CHEER_SECONDS) bigSplashes.push({ fruit: e.fruit, x: e.x, y: e.y, age: t });
@@ -92,15 +104,19 @@ export function splashFrame(s: SplashState, view: SplashView, clock: number, red
     } else if (!reduced && t < SPLASH_SECONDS) splashes.push({ x: e.x, age: t });
   }
   const live = s.hands.fingers.filter(f => !f.stale).map(f => ({ finger: f.id, points: trailPoints(f.trace, s.tick) })).filter(t => t.points.length > 1);
-  const trails = [...live, ...lifted].slice(0, TRAIL_SLOTS);
+  // Through the end beat the engine's ticks stand still, so every trail ages by the beat's seconds and fades out as a
+  // lifted finger's does, never frozen in the sky.
+  const aged = after > 0 ? [...live, ...lifted].map(t => ({ ...t, points: t.points.map(p => ({ ...p, age: p.age + after })).filter(p => p.age <= TRAIL_SECONDS) })).filter(t => t.points.length > 1) : [...live, ...lifted];
+  const trails = aged.slice(0, TRAIL_SLOTS);
   const r = view.islander, feet = screenToLagoon(view, r.x + r.width / 2, r.y + r.height);
   const islander = { x: feet.x, y: feet.y, width: r.width / view.H, height: r.height / view.H };
   // Flip cheers the newest big splash still in the frame.
   const cheer = bigSplashes.length ? Math.min(...bigSplashes.map(b => b.age)) : null;
-  const flip = dolphinAt(s, clock, cheer, reduced);
+  const flip = dolphinAt(s, clock, cheer, reduced, afterEnd === undefined ? undefined : after);
   const sky = atmosphere?.timeOfDay ?? 'day', weather = atmosphere?.weather ?? 'clear';
   return {
     camera: view.camera, objects, halves, trails, flip, basket: view.basket, islander, splashes, bigSplashes, puffs, juice,
     sky, weather, weatherPieces: weatherPieces(weather, clock, view.camera, reduced), reduced,
+    halvesFade: reduced && after > 0 ? Math.max(0, 1 - after / END_BEAT_REDUCED_SECONDS) : 1,
   };
 }

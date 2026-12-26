@@ -24,6 +24,7 @@ import { FrameClock, showFrameMeter, splashTally } from './meter';
 import { TrailMemory } from './trail';
 import { escapeKey, type EscapeKey } from './keys';
 import { useFlip } from './useFlip';
+import { SplashBackdrop } from './lazy';
 import { SplashSurface } from './Surface';
 import { lagoonToScreen, NO_INSETS, screenToLagoon, splashView, type Insets, type SplashView } from './view';
 import { PUFFER_COST_WORDS, SURFACE_LABEL, TAP_TO_CONTINUE } from './words';
@@ -106,6 +107,10 @@ const fixedOf = (f: SplashFixed): ArcadeFixedResult => ({ result: plainResult(f.
  * splash p1.17: each frame plays the round's own sounds for what its step changed (sounds.ts: the toss splash, a slice,
  * a puffer's puff, a big splash with Flip's cheer), and, with a screen reader on, says the start, the
  * score at each new multiple of 5, big splashes, puffer fish and the result (voice.ts).
+ *
+ * splash p1.21: the lagoon's plain sky colour lies under the GL surface, so the frame before the lagoon's first is never
+ * another scene. The round ends with a beat before the card (endBeat.ts): the result is fixed at the last cut, and the
+ * card opens once the last halves are in and Flip has leapt.
  */
 export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height, stage, atmosphere, onTone, outfit }: SplashBoardProps) {
   const reduced = useReducedMotion();
@@ -126,7 +131,7 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
   useLayoutEffect(() => { latest.current = { onResult, onEnd }; }, [onResult, onEnd]);
   const ended = useCallback((fixed: SplashFixed) => latest.current.onEnd?.(fixedOf(fixed)), []);
   const done = useCallback((r: SplashResult) => latest.current.onResult(plainResult(r), r.helped), []);
-  useLayoutEffect(() => { run.configure({ active, helper, onHud: setHud, onEnd: ended, onDone: done }); }, [run, active, helper, ended, done]);
+  useLayoutEffect(() => { run.configure({ active, helper, reduced, onHud: setHud, onEnd: ended, onDone: done }); }, [run, active, helper, reduced, ended, done]);
   useEffect(() => () => run.release(), [run]);
 
   // Any change of size freezes the round, as Pause does.
@@ -184,7 +189,7 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
       if (words) announce(words);
     }
     setPop(countScale(s, reduced));
-    world.update(splashFrame(s, view, clock.current, reduced, lifted.see(s), atmosphere));
+    world.update(splashFrame(s, view, clock.current, reduced, lifted.see(s), atmosphere, run.afterEnd));
     world.render(renderer);
     meter?.frame(shown?.() ?? now(), playing, splashTally());
   }, [run, world, view, reduced, lifted, meter, atmosphere, voice, heard]);
@@ -204,6 +209,8 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
     {/* The status bar is hidden while a round's board is up, and given back when it goes: the app's own bar is mounted first. */}
     <StatusBar hidden style="dark"/>
     <HapticsSetting onChange={setSetting}/>
+    {/* The lagoon's plain sky under the GL surface: until the lagoon's first frame is drawn, this shows, never another scene. */}
+    <SplashBackdrop atmosphere={atmosphere} testID="splash-backdrop"/>
     <GLStage onFrame={frame} active={active} testID="splash-gl"/>
     <SplashSurface active={active && !hud.over} label={SURFACE_LABEL} {...touch}/>
     {hud.hold === 'tap' && !hud.over ? <View pointerEvents="none" testID="splash-tap" style={notice}>

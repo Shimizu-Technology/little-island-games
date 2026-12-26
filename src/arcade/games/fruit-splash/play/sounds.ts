@@ -9,8 +9,8 @@
  * - **Puffer puff:** a puffer fish sliced.
  * - **Big splash and Flip's cheer:** both on the one `bigSplash` event a chain raises as it closes (design note §1,
  *   rule 7; `bigSplashes` goes up with it), the close-time bonus already paid.
- * - **Round's end:** no sound of its own. The result card opens in the same frame the round ends (play/run.ts calls
- *   `onEnd`, then `onDone`), and the arcade screen's shared result chime plays then.
+ * - **Round's end:** no sound of its own. The result card opens after the end beat (play/endBeat.ts: run.ts calls
+ *   `onEnd` at the last cut, then `onDone`), and the arcade screen's shared result chime plays then.
  *
  * A miss and a swipe that cuts nothing play nothing. Each sound plays at most once a frame, however many of its moments
  * the frame holds, so four fingers cutting at once never stack four copies into one loud clip.

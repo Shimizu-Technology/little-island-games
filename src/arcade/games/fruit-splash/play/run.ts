@@ -11,12 +11,16 @@
  *   3, 2, 1 count. Any change of size (an iPad turned between upright and sideways) freezes it the same way (`hold`).
  * - A 180° flip that keeps the size (a phone from one sideways way to the other, an upright iPad turned over) never
  *   freezes: every touch ends as if lifted, and play goes on (`flip`).
+ * - The round's end (splash p1.21): the result is fixed at the last cut or Finish (`onEnd`), and the card opens
+ *   (`onDone`) only after the end beat (endBeat.ts), counted in drawn seconds of play, so a held board's beat waits.
+ *   The card is handed the result fixed at the last cut; the engine's result is never read again.
  */
 import { createSplash, splashReduce, splashResult, splashStep, type SplashInput, type SplashResult, type SplashState } from '../splash/engine';
 import { splashLevel } from '../splash/levels';
 import { COUNT_TICKS, TICKS_PER_SECOND } from '../splash/tuning';
 import type { LevelId } from '../../../types';
 import { PUFF_SECONDS } from './frame';
+import { endBeatSeconds } from './endBeat';
 
 const TICK: SplashInput = { type: 'tick' };
 /** A quarter second of play: a size change before this is the arena's opening layout, not a turn. */
@@ -67,6 +71,11 @@ export class SplashRun {
   private hud: SplashHud;
   private ended = false;
   private done = false;
+  /** The result fixed at the round's end, and the seconds of the end beat drawn since. */
+  private fixed: SplashFixed | null = null;
+  private beat = 0;
+  /** Reduce Motion's shorter end beat. */
+  reduced = false;
 
   constructor(o: SplashRunOptions) {
     this.state = createSplash(o.level === 'endless' ? 'endless' : splashLevel(o.level), o.seed, o.helper);
@@ -76,9 +85,14 @@ export class SplashRun {
   get currentHud() {
     return this.hud;
   }
-  configure(o: { active: boolean; helper: boolean; onHud: (hud: SplashHud) => void; onEnd: (fixed: SplashFixed) => void; onDone: (result: SplashResult) => void }) {
+  /** Seconds of the end beat drawn so far: 0 until the round ends. */
+  get afterEnd() {
+    return this.beat;
+  }
+  configure(o: { active: boolean; helper: boolean; reduced?: boolean; onHud: (hud: SplashHud) => void; onEnd: (fixed: SplashFixed) => void; onDone: (result: SplashResult) => void }) {
     const was = this.active;
     this.active = o.active;
+    this.reduced = !!o.reduced;
     this.onHud = o.onHud;
     this.onEnd = o.onEnd;
     this.onDone = o.onDone;
@@ -139,7 +153,16 @@ export class SplashRun {
     const waiting = this.waiting;
     for (let i = 0; i < waiting.length; i++) this.apply(waiting[i]);
     waiting.length = 0;
-    if (dt > 0) this.moved(splashStep(this.state, TICK, dt));
+    const playing = !this.ended;
+    if (dt > 0 && playing) this.moved(splashStep(this.state, TICK, dt));
+    // The end beat runs in drawn seconds after the frame the round ended on; a held board (dt 0) waits.
+    if (this.fixed && !this.done) {
+      if (dt > 0 && !playing) this.beat += dt;
+      if (this.beat >= endBeatSeconds(this.reduced) - 1e-9) {
+        this.done = true;
+        this.onDone(this.fixed.result);
+      }
+    }
   }
   private apply(input: SplashInput) {
     const next = splashReduce(this.state, input);
@@ -152,15 +175,13 @@ export class SplashRun {
       this.hud = hud;
       this.onHud(hud);
     }
+    if (this.ended) return;
     const result = splashResult(next);
-    if (result && !this.ended) {
+    if (result) {
       this.ended = true;
       this.release();
-      this.onEnd({ result, helped: result.helped });
-    }
-    if (result && !this.done) {
-      this.done = true;
-      this.onDone(result);
+      this.fixed = { result, helped: result.helped };
+      this.onEnd(this.fixed);
     }
   }
 }

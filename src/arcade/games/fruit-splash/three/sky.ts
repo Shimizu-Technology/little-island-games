@@ -122,6 +122,13 @@ export type WeatherPiece = { readonly x: number; readonly y: number; readonly z:
  * coming round again at the top. A piece's x and depth never change. Empty for a clear sky, and for rain, snow and
  * leaves under Reduce Motion; fireflies then hold still and never flicker.
  */
+/**
+ * The lagoon's plain sky colour under each sky (splash p1.21): what a round's board shows until the 3D lagoon has drawn
+ * its first frame, and while the board itself is still loading, so the frame before the lagoon is never another scene.
+ * It is the sky's own colour just above the horizon.
+ */
+export const plainSky = (sky: SkyId = 'day'): string => LAGOON_SKIES[sky].sky[1][1];
+
 export function weatherPieces(weather: WeatherId, clock: number, camera: { left: number; right: number; top: number; bottom: number }, reduceMotion: boolean): WeatherPiece[] {
   if (weather === 'clear') return [];
   const look = WEATHER_LOOKS[weather];

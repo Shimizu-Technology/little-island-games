@@ -154,7 +154,7 @@ describe('VoiceOver through the start of W1-1, on the real board', () => {
     expect(shown.label).toBe(SURFACE_LABEL);
   });
 
-  it('Free Play: Finish, then the next frame, says the result through the board, as the result card opens', async () => {
+  it('Free Play: Finish, then the next frame, says the result through the board, and the result card opens after the end beat', async () => {
     const onResult = vi.fn();
     runtime.size = { width: 852, height: 393 };
     await act(async () => { root = create(<SplashBoard level="endless" seed={4} helper={false} active onResult={onResult} onEnd={() => {}} onPause={() => {}} width={852} height={393}/>); });
@@ -164,8 +164,11 @@ describe('VoiceOver through the start of W1-1, on the real board', () => {
     act(() => { finish.props.onPress(); });
     act(() => { runtime.gl!.onFrame(renderer, 1, 1, 1 / 60); });
     expect(runtime.said).toEqual([START_WORDS, 'Finished! 0 points.']);
-    // The result card opens in that same frame: the round's end has no beat of its own.
+    // The result card waits for the round's end beat (splash p1.21), and nothing more is said through it.
+    expect(onResult).not.toHaveBeenCalled();
+    for (let k = 0; k < 90; k++) act(() => { runtime.gl!.onFrame(renderer, 1, 1, 1 / 60); });
     expect(onResult).toHaveBeenCalledTimes(1);
+    expect(runtime.said).toEqual([START_WORDS, 'Finished! 0 points.']);
   });
 
   it('a level: the round\'s last frame says the result through the board', async () => {
