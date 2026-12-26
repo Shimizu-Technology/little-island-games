@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { lagoonToScreen, splashView } from '../src/arcade/games/fruit-splash/play/view';
+import { PUFF_INK, puffLabelBox } from '../src/arcade/games/fruit-splash/play/puffLabel';
 import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { createSplash, round, tossesOf } from './fixtures/splash';
@@ -33,6 +34,8 @@ const runtime = vi.hoisted(() => ({
   orientation: 3, listeners: new Set<(e: { orientationInfo: { orientation: number } }) => void>(),
   // Every getOrientationAsync call, and the answers a test holds back (null answers at once with `orientation`).
   asks: 0, held: null as null | ((now: number) => void)[],
+  // Reduce Motion, as the system reports it; a test may turn it on mid-round.
+  reduced: false,
 }));
 vi.mock('react-native', () => ({ View: 'View', AccessibilityInfo: {}, Platform: { get OS() { return runtime.os; } }, useWindowDimensions: () => ({ width: 844, height: 330, fontScale: 1 }) }));
 vi.mock('expo-screen-orientation', () => ({
@@ -45,7 +48,7 @@ vi.mock('expo-status-bar', async () => {
   return { StatusBar: (p: { hidden?: boolean }) => { useEffect(() => { const me = {}; if (p.hidden) runtime.bars.add(me); return () => { runtime.bars.delete(me); }; }, [p.hidden]); return null; } };
 });
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: (n: unknown) => { runtime.focus.push(n); } }));
-vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
+vi.mock('../src/components/motion', () => ({ useReducedMotion: () => runtime.reduced }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'PressableScale' }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { runtime.gl = p; return null; } }));
@@ -59,7 +62,7 @@ const renderer = { autoClear: true, render() {}, clearDepth() {} } as never;
 const frame = (dt: number) => act(() => { runtime.gl!.onFrame(renderer, 1, 1, dt); });
 const W = 844, H = 330;
 let root: ReactTestRenderer | undefined;
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); runtime.focus.length = 0; runtime.os = 'ios'; runtime.orientation = 3; runtime.asks = 0; runtime.held = null; });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); runtime.focus.length = 0; runtime.os = 'ios'; runtime.orientation = 3; runtime.asks = 0; runtime.held = null; runtime.reduced = false; });
 afterEach(() => { act(() => root?.unmount()); root = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function mount(level: 'w1-1' | 'endless', onResult = vi.fn(), onEnd = vi.fn(), active = true) {
@@ -356,8 +359,15 @@ describe('Free Play on the stand-in board', () => {
     act(() => { const h = handlersOf(); h.down(1, a.x, a.y); h.move(1, b.x, b.y); h.up(1); });
     frame(1 / 60);
     const cost = byId('splash-puff')!;
-    expect(textOf(cost)).toBe('−3');
-    // Centred over the cut, above it, touching nothing.
+    // The digits once, and eight dark copies behind them for the outline.
+    expect(textOf(cost)).toBe('−3'.repeat(9));
+    // Where puffLabelBox puts it (clear of the puffed fish: tests/splash-puff-label), with its dark outline: eight copies of the digits in PUFF_INK.
+    const box = puffLabelBox(view, p);
+    expect(cost.props.style).toMatchObject({ left: box.left, top: box.top, width: box.width, height: box.height });
+    const outline = cost.findAll(n => n.props.testID === 'splash-puff-outline' && typeof n.type === 'string');
+    expect(outline).toHaveLength(8);
+    for (const o of outline) expect([o.props.style].flat(3).some(st => st && st.color === PUFF_INK)).toBe(true);
+    // Centred over the cut, touching nothing.
     expect(cost.props.pointerEvents).toBe('none');
     expect(cost.props.style.left + cost.props.style.width / 2).toBeCloseTo(lagoonToScreen(view, p.x, p.y).x, 0);
     expect(inside(cost, byId('splash-touch')!)).toBe(false);
@@ -412,4 +422,50 @@ describe('Free Play on the stand-in board', () => {
     expect(onResult.mock.calls[0][0]).toMatchObject({ cleared: false, outcome: 'stopped', stars: 0, score: 0 });
     expect(byId('splash-finish')).toBeUndefined();
   });
+
+  // splash p1.21 review: the board through the end beat.
+  it('mid-beat: Pause still works, Finish is gone and the surface takes no touch; a held beat never opens the card, even with Reduce Motion turned on', () => {
+    const onResult = vi.fn(), onEnd = vi.fn(), onPause = vi.fn();
+    const props = { level: 'endless' as const, seed: 5, helper: false, active: true, onResult, onEnd, onPause, width: W, height: H };
+    act(() => { root = create(<SplashBoard {...props}/>); });
+    for (let k = 0; k < 30; k++) frame(1 / 60);
+    act(() => { root!.root.findAll(n => String(n.type) === 'Button' && n.props.label === 'Finish')[0].props.onPress(); });
+    frame(1 / 60);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    // 0.75 s into the 1.2 s beat: past Reduce Motion's 0.6 s.
+    for (let k = 0; k < 45; k++) frame(1 / 60);
+    expect(onResult).not.toHaveBeenCalled();
+    expect(byId('splash-finish')).toBeUndefined();
+    expect(root!.root.findAll(n => typeof n.type !== 'string' && typeof n.props.down === 'function')[0].props.active).toBe(false);
+    act(() => { byId('splash-pause')!.props.onPress(); });
+    expect(onPause).toHaveBeenCalledTimes(1);
+    // Paused, and Reduce Motion turned on while it is: the held frames (dt 0) open nothing.
+    act(() => { root!.update(<SplashBoard {...props} active={false}/>); });
+    runtime.reduced = true;
+    act(() => { root!.update(<SplashBoard {...props} active={false} seed={5}/>); });
+    for (let k = 0; k < 30; k++) frame(0);
+    expect(onResult).not.toHaveBeenCalled();
+    // Back from Pause, the rest of the (now shorter) beat runs and the card opens once.
+    act(() => { root!.update(<SplashBoard {...props} active/>); });
+    for (let k = 0; k < 5; k++) frame(1 / 60);
+    expect(onResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('a board taken away mid-beat never reports a late result', () => {
+    const onResult = vi.fn(), onEnd = vi.fn();
+    const props = { level: 'endless' as const, seed: 5, helper: false, active: true, onResult, onEnd, onPause: vi.fn(), width: W, height: H };
+    act(() => { root = create(<SplashBoard {...props}/>); });
+    for (let k = 0; k < 30; k++) frame(1 / 60);
+    act(() => { root!.root.findAll(n => String(n.type) === 'Button' && n.props.label === 'Finish')[0].props.onPress(); });
+    frame(1 / 60);
+    for (let k = 0; k < 20; k++) frame(1 / 60);
+    const late = runtime.gl!.onFrame;
+    act(() => { root!.unmount(); });
+    root = undefined;
+    // Frames the stage might still draw after the board has gone.
+    act(() => { for (let k = 0; k < 200; k++) late(renderer, 1, 1, 1 / 60); });
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onResult).not.toHaveBeenCalled();
+  });
+
 });

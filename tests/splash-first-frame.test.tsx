@@ -10,11 +10,9 @@
 import React, { isValidElement, type ReactElement } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
 import { LAGOON_SKIES, plainSky, type SkyId } from '../src/arcade/games/fruit-splash/three/sky';
 
-const runtime = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame }, drawn: 0 }));
 vi.mock('react-native', () => ({ View: 'View', AccessibilityInfo: {}, Platform: { OS: 'ios' }, useWindowDimensions: () => ({ width: 844, height: 390, fontScale: 1 }) }));
 vi.mock('expo-screen-orientation', () => ({ getOrientationAsync: () => Promise.resolve(3), addOrientationChangeListener: () => ({ remove() {} }) }));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -23,7 +21,7 @@ vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/ui', () => ({ Button: 'Button', PressableScale: 'PressableScale' }));
 // The GL surface never draws a frame here: what shows is what lies under it.
-vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame }) => { runtime.gl = p; return React.createElement('GLView', { testID: 'splash-gl' }); } }));
+vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: () => React.createElement('GLView', { testID: 'splash-gl' }) }));
 vi.mock('../src/islander/active', async () => { const { defaultLook } = await import('../src/islander/look'); return { useActiveIslanderLook: () => defaultLook }; });
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));

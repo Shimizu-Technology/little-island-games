@@ -17,7 +17,7 @@
  */
 import { createSplash, splashReduce, splashResult, splashStep, type SplashInput, type SplashResult, type SplashState } from '../splash/engine';
 import { splashLevel } from '../splash/levels';
-import { COUNT_TICKS, TICKS_PER_SECOND } from '../splash/tuning';
+import { COUNT_TICKS, MAX_STEP_SECONDS, TICKS_PER_SECOND } from '../splash/tuning';
 import type { LevelId } from '../../../types';
 import { PUFF_SECONDS } from './frame';
 import { endBeatSeconds } from './endBeat';
@@ -143,6 +143,17 @@ export class SplashRun {
   finish() {
     if (this.active) this.waiting.push({ type: 'finish' });
   }
+  /**
+   * When the board goes away: drops what waits, holds the round and lets go of the board's callbacks, so a frame the
+   * stage still draws after that (mid-beat, say) never reports a result to a screen that has moved on.
+   */
+  detach() {
+    this.release();
+    this.active = false;
+    this.onHud = () => {};
+    this.onEnd = () => {};
+    this.onDone = () => {};
+  }
   /** Drops what waits and forgets every finger: on pause, and when the board goes away. */
   release() {
     this.waiting.length = 0;
@@ -150,14 +161,16 @@ export class SplashRun {
   }
   /** One drawn frame: the waiting input first, then `dt` seconds of play. A paused frame passes 0. */
   step(dt: number) {
+    // Whether the round was still on before this frame: the frame a Finish or the last cut ends it on adds no beat.
+    const playing = !this.ended;
     const waiting = this.waiting;
     for (let i = 0; i < waiting.length; i++) this.apply(waiting[i]);
     waiting.length = 0;
-    const playing = !this.ended;
-    if (dt > 0 && playing) this.moved(splashStep(this.state, TICK, dt));
-    // The end beat runs in drawn seconds after the frame the round ended on; a held board (dt 0) waits.
-    if (this.fixed && !this.done) {
-      if (dt > 0 && !playing) this.beat += dt;
+    if (dt > 0 && !this.ended) this.moved(splashStep(this.state, TICK, dt));
+    // The end beat runs in drawn seconds after the frame the round ended on, each frame's share capped as the engine's
+    // is. A held board (dt 0), or a frame with no real time, adds nothing and never opens the card.
+    if (this.fixed && !this.done && !playing && Number.isFinite(dt) && dt > 0) {
+      this.beat += Math.min(MAX_STEP_SECONDS, dt);
       if (this.beat >= endBeatSeconds(this.reduced) - 1e-9) {
         this.done = true;
         this.onDone(this.fixed.result);

@@ -86,8 +86,8 @@ export function splashFrame(s: SplashState, view: SplashView, clock: number, red
   // Through the end beat, an object still in the air falls on along its arc and goes once it is down in the water.
   const objects = [...s.objects].filter(o => s.tick + later < o.land).sort((a, b) => a.toss - b.toss || a.id - b.id).map(o => {
     const at = objectAt(o, s.tick + later);
-    // Spin is a picture only: each fruit turns slowly, its way set by its id.
-    return { id: o.id, kind: o.kind, look: o.look, toss: o.toss, x: at.x, y: at.y, r: o.r, spin: reduced ? 0 : ((o.id % 2 ? 1 : -1) * (s.tick - o.launch)) / TICKS_PER_SECOND };
+    // Spin is a picture only: each fruit turns slowly, its way set by its id, and keeps turning as it falls through the end beat.
+    return { id: o.id, kind: o.kind, look: o.look, toss: o.toss, x: at.x, y: at.y, r: o.r, spin: reduced ? 0 : ((o.id % 2 ? 1 : -1) * (s.tick + later - o.launch)) / TICKS_PER_SECOND };
   });
   const halves: Half[] = [], splashes: { x: number; age: number }[] = [], bigSplashes: SplashFrame['bigSplashes'][number][] = [], puffs: SplashFrame['puffs'][number][] = [];
   const juice: SplashFrame['juice'][number][] = [];

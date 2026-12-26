@@ -20,14 +20,14 @@ import { TRAIL_SECONDS } from '../src/arcade/games/fruit-splash/play/trail';
 import { objectAt } from '../src/arcade/games/fruit-splash/splash/arc';
 import type { SplashResult } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
-import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
+import { MAX_STEP_SECONDS, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 
 const noop = () => {};
 const DT = 1 / 60;
 const view = splashView(844, 390);
 
 /** A W1-1 round whose last fruit is sliced at the top of its arc: that cut ends the round. */
-function lastCut(reduced: boolean) {
+function lastCut(reduced: boolean, lift = true) {
   const ends: SplashFixed[] = [], dones: SplashResult[] = [];
   const level = splashLevel('w1-1'), run = new SplashRun({ level: 'w1-1', seed: level.seeds[0], helper: false });
   run.configure({ active: true, helper: false, reduced, onHud: noop, onEnd: f => ends.push(f), onDone: r => dones.push(r) });
@@ -36,8 +36,10 @@ function lastCut(reduced: boolean) {
     if (last && Math.abs(s.tick - (last.launch + Math.round((last.vy / last.pull) * TICKS_PER_SECOND))) < 1) {
       const at = objectAt(last, s.tick);
       run.touchDown(1, at.x - 0.3, at.y);
+      // A finger left down draws a trail: one trace point per tick, so its move comes a tick after it touched down.
+      if (!lift) run.step(1 / TICKS_PER_SECOND);
       run.touchMove(1, at.x + 0.3, at.y);
-      run.touchUp(1);
+      if (lift) run.touchUp(1);
     }
     run.step(1 / TICKS_PER_SECOND);
   }
@@ -125,6 +127,8 @@ describe('the round\'s end beat', () => {
     expect(o).toBeDefined();
     const y = (after: number) => splashFrame(s, view, 0, false, [], undefined, after).objects.find(x => x.id === o.id);
     expect(y(0.3)!.y).not.toBe(y(0)!.y);
+    // It keeps turning as it falls, never frozen mid-turn.
+    expect(y(0.3)!.spin).not.toBe(y(0)!.spin);
     // Once it is down, it is gone.
     expect(y((o.land - s.tick) / TICKS_PER_SECOND + 0.01)).toBeUndefined();
   });
@@ -138,6 +142,59 @@ describe('the round\'s end beat', () => {
     expect(at(TRAIL_SECONDS + 0.01)).toHaveLength(0);
     // In play, the trail is as the board gives it.
     expect(splashFrame({ ...s, phase: 'play' }, view, 60, false, lifted, undefined, 1).trails[0].points).toEqual(lifted[0].points);
+  });
+
+  // splash p1.21 review: the beat's edges.
+  it('a held beat never opens the card, even when Reduce Motion turns on while held past its shorter beat', () => {
+    const { run, dones } = lastCut(false);
+    // 0.75 s in: past Reduce Motion's 0.6 s beat, short of the 1.2 s one.
+    for (let k = 0; k < 45; k++) run.step(DT);
+    expect(dones).toHaveLength(0);
+    run.configure({ active: false, helper: false, reduced: true, onHud: noop, onEnd: noop, onDone: r => dones.push(r) });
+    for (let k = 0; k < 30; k++) run.step(0);
+    expect(dones).toHaveLength(0);
+    // A frame with no real time opens nothing either.
+    run.step(Number.NaN);
+    run.step(-1);
+    expect(dones).toHaveLength(0);
+    run.configure({ active: true, helper: false, reduced: true, onHud: noop, onEnd: noop, onDone: r => dones.push(r) });
+    run.step(DT);
+    expect(dones).toHaveLength(1);
+  });
+
+  it('Finish twice, or a long frame on Finish: one onEnd, and the beat starts at 0 on the frame the round ended on', () => {
+    const go = (dt: number, twice: boolean) => {
+      const ends: SplashFixed[] = [], dones: SplashResult[] = [];
+      const run = new SplashRun({ level: 'endless', seed: 5, helper: false });
+      run.configure({ active: true, helper: false, onHud: noop, onEnd: f => ends.push(f), onDone: r => dones.push(r) });
+      for (let k = 0; k < 120; k++) run.step(1 / TICKS_PER_SECOND);
+      run.finish();
+      if (twice) run.finish();
+      run.step(dt);
+      expect(ends).toHaveLength(1);
+      expect(run.afterEnd).toBe(0);
+      expect(dones).toHaveLength(0);
+      return { run, ends, dones };
+    };
+    go(DT, true);
+    // A long frame (a stall, the app coming back) counts no more than the engine's longest step: the beat still plays.
+    const { run, ends, dones } = go(5, false);
+    run.step(5);
+    expect(run.afterEnd).toBe(MAX_STEP_SECONDS);
+    expect(dones).toHaveLength(0);
+    run.finish();
+    run.step(5);
+    expect(dones).toHaveLength(1);
+    expect(ends).toHaveLength(1);
+  });
+
+  it('a finger still down on the last cut: its trail fades out through the beat too', () => {
+    const { run } = lastCut(false, false), s = run.state;
+    expect(s.hands.fingers.some(f => !f.stale)).toBe(true);
+    const at = (after: number) => splashFrame(s, view, 60, false, [], undefined, after).trails;
+    expect(at(0).length).toBeGreaterThan(0);
+    expect(at(0.1).every(t => t.points.every(p => p.age >= 0.1))).toBe(true);
+    expect(at(TRAIL_SECONDS + 0.01)).toHaveLength(0);
   });
 
   it('Reduce Motion: a shorter beat, no leap, and the halves fade where they are', () => {

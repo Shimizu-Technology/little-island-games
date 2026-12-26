@@ -680,7 +680,6 @@ export class LagoonWorld implements SplashWorld {
     return { geometries: [...this.fixedGeometries, this.weather.geometry], materials: [...this.extraMaterials, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow] };
   }
 
-  /** Frees every geometry, instance buffer and material, each exactly once. The Islander frees only its own geometry. */
   /**
    * The whole-object looks, each built once with the scene and shared by every slot and every toss: one geometry per
    * fruit look, the sleepy puffer fish and the puffed one. They belong to the world, so a caller reads them and never
@@ -690,6 +689,7 @@ export class LagoonWorld implements SplashWorld {
     return { fruit: this.fruitGeos.map(f => f.lit), puffer: this.pufferGeo.lit, puffed: this.puffedGeo };
   }
 
+  /** Frees every geometry, instance buffer and material, each exactly once. The Islander frees only its own geometry. */
   dispose(): void {
     const rigOwn = new Set<BufferGeometry>();
     this.islander.root.traverse(o => { const mesh = o as Mesh; if (mesh.isMesh) rigOwn.add(mesh.geometry); });
