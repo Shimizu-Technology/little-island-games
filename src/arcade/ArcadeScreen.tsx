@@ -15,7 +15,7 @@ import { useIslandAtmosphere, atmosphereFlightPalette } from "../atmosphere/useI
 import { AtmosphereHeader } from "../atmosphere/AtmosphereHeader";
 import { GlobalWeatherLayer } from "../atmosphere/GlobalWeatherLayer";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Platform, ScrollView, TextInput, View, useWindowDimensions } from "react-native";
+import { Platform, ScrollView, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { newMatch, settle, type Match } from "../games/match";
 import { FamilySetup, type ArcadeFamily } from "./FamilySetup";
@@ -25,7 +25,7 @@ import { PlayTeaching } from "./PlayTeaching";
 import { router, useNavigation } from "expo-router";
 import { Button, Chip, Copy, Heading, IconButton, PressableScale, Sheet, ToggleRow, styles } from "../components/ui";
 import { Settings } from "../components/Settings";
-import { LARGE_TEXT, wordFitMultiplier } from "../components/wordFit";
+import { CHROME_MAX, LARGE_TEXT, wordFitMultiplier } from "../components/wordFit";
 import { roundHeaderText } from "./roundHeaderFit";
 import { Text, TextFit, entryRegion } from "../components/Text";
 import { SaveStatus } from "../components/SaveStatus";
@@ -85,6 +85,27 @@ function recordHelped(record: ReefRecord) {
 
 /** The "controls" bar's height below the top safe area, in points: a 44 pt button with 2 pt above and below. */
 export const ARCADE_CONTROLS_BAR = 48;
+/** The hero beside the level's name on a phone held sideways (the result card's sideways hero is 76). */
+const START_SIDE_HERO = 72;
+/** The start card's choices column beside its words column (1) held sideways: wide enough that a star goal such as
+ * "Reach row 41 with at most 1 bump" keeps to one line on a phone. */
+const START_CHOICES = 1.5;
+/** How tall "More below" is over the bottom of the sideways start card's scroll view, in points. */
+export const START_MORE = 26;
+/**
+ * "More below", over the bottom edge of the start card's scroll view held sideways while some of the card is still
+ * below it: a soft fade, so the card reads as going on rather than cut off at the dock, and a small label with an arrow.
+ * It is only a picture of the scroll: touches pass through it, and a screen reader, which scrolls by itself, skips it.
+ */
+function StartMore() {
+  return <View testID="arcade-start-more" pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: START_MORE, alignItems: "center", justifyContent: "flex-end" }}>
+    {[0.3, 0.55, 0.8, 0.95].map((opacity, i) => <View key={i} style={{ position: "absolute", left: 0, right: 0, bottom: (3 - i) * 6.5, height: 6.5, backgroundColor: SHELL_BG, opacity }}/>)}
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 3, paddingHorizontal: 10, paddingVertical: 1, borderRadius: 999, backgroundColor: SHELL_PAPER, borderWidth: 1, borderColor: SHELL_BORDER }}>
+      <Icon name="down" size={14} color={SHELL_INK}/>
+      <Copy maxFontSizeMultiplier={1} style={{ color: SHELL_INK, fontSize: 12, lineHeight: 16, fontWeight: "800" }}>More below</Copy>
+    </View>
+  </View>;
+}
 /** The widest the "side" header's column grows, so it stays inside the side margins of a short landscape phone. */
 const SIDE_COLUMN = 200;
 /**
@@ -463,8 +484,16 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // Crab and Lagoon draw under a translucent header and place their HUDs below its measured height.
   // Header and start-dock text stop growing at 2x: at the largest sizes they otherwise fill the screen and leave the
   // start card, with its Helper and Dare choices, only a sliver to scroll in.
+  // Held sideways and at least 560 pt wide (every phone held sideways, every iPad held sideways), the start card has room
+  // for two columns. `sideways` (below) is the short case of this: a phone held sideways, at most 500 pt tall.
+  const twoColumns = width > height && width >= 560;
+  // On a sideways screen at standard text sizes, the start card's words sit in the left column and its choices (star
+  // goals or the free-play line, Helper, a dare, the family board name) in the right, so the star goals and Helper are on
+  // screen above the dock without scrolling. At accessibility sizes two columns would leave a few words a line, so the
+  // card stays one wide column, as before.
+  const startColumns = twoColumns && fontScale < LARGE_TEXT;
   // A wider start card in landscape wraps large text into fewer lines, so Helper and the Dare are fewer scrolls away.
-  const cardMax = width > height ? 640 : 480;
+  const cardMax = startColumns ? 960 : width > height ? 640 : 480;
   // In landscape at large text the hero would fill most of the short scroll window above the card.
   const cardHero = width > height && fontScale >= 2 ? 72 : 108;
   // Where the child's Islander plays (Crab Crossing's 3D worlds), the pictures show them with the hero beside them.
@@ -522,7 +551,116 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // 2x there, as the start dock's does. Reading order stays the same as upright: summary, buttons, rewards.
   // Every phone held sideways is at least 568 pt wide; a narrower short window (a small web or Stage Manager window)
   // keeps one column, so each column is never too narrow for the buttons' words.
-  const sideways = width > height && height <= 500 && width >= 560, actionText = sideways ? headerTextMax : undefined;
+  const sideways = twoColumns && height <= 500, actionText = sideways ? headerTextMax : undefined;
+  // The start card's pieces, drawn in one column upright and at accessibility sizes, or in two columns held sideways.
+  const startShown = !playing && !!level && !result, startLevel = startShown ? level : null, phoneColumns = startColumns && sideways;
+  const startAlign = phoneColumns ? "left" as const : "center" as const;
+  const startCardWidth = Math.min(cardMax, width - insets.left - insets.right - 32);
+  // The level name's line: the whole card upright; held sideways, its column (beside the picture on a phone).
+  const titleLine = startColumns
+    ? (startCardWidth - 2 * (phoneColumns ? 12 : 22) - 3 - (phoneColumns ? 16 : 24)) / (1 + START_CHOICES) - (phoneColumns ? START_SIDE_HERO + 12 : 0)
+    : startCardWidth - 50;
+  const startBadge = startLevel && (
+    <View style={{ backgroundColor: SHELL_BG, borderRadius: 999, borderWidth: 1, borderColor: SHELL_BORDER, paddingHorizontal: 14, paddingVertical: 4 }}>
+      <Copy maxFontSizeMultiplier={headerTextMax} style={{ color: SHELL_LAGOON, fontSize: 13, lineHeight: 18, fontWeight: "800", textAlign: "center" }}>
+        {startLevel === "endless" ? "Free play" : `${game.worlds.find(w => w.id === startLevel.world)?.name} · Level\u00a0${startLevel.index}`}
+      </Copy>
+    </View>
+  );
+  const startTitle = startLevel && (
+    <Heading
+      maxFontSizeMultiplier={wordFitMultiplier(startLevel === "endless" ? "Make it your own" : startLevel.name, 28, titleLine, headerTextMax)}
+      style={{ ...headingFace, textAlign: startAlign, fontSize: 28, lineHeight: 33, color: SHELL_INK }}
+    >
+      {startLevel === "endless" ? "Make it your own" : startLevel.name}
+    </Heading>
+  );
+  const startWords = startLevel && <>
+    <Heading maxFontSizeMultiplier={headerTextMax} style={{ ...titleFace, textAlign: startAlign, fontSize: 20, lineHeight: 25, color: SHELL_MUTED }}>
+      {goal}
+    </Heading>
+
+    {holdsReef && (
+      <Copy style={{ textAlign: startAlign, fontSize: 14, color: SHELL_MUTED }}>Starting a new round replaces your saved reef. Use Map to continue it instead.</Copy>
+    )}
+
+    {startRefused === "card" && <Copy testID="arcade-start-refused" style={{ textAlign: startAlign, fontSize: 14, color: SHELL_INK, fontWeight: "700" }}>{START_REFUSED}</Copy>}
+  </>;
+  const startChoices = startLevel && <>
+    <View style={{ width: "100%", gap: phoneColumns ? 6 : 10, backgroundColor: SHELL_CREAM, borderRadius: 20, borderWidth: 1, borderColor: "#EFE0C6", padding: phoneColumns ? 10 : 14 }}>
+      {startLevel === "endless" ? (
+        <Copy style={{ textAlign: "center", color: SHELL_INK }}>Your own pace. Finish whenever you like.</Copy>
+      ) : (
+        startLevel.goals.map((goalLine, i) => (
+          <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <StarDisplay stars={i + 1} size={18} />
+            <Copy style={{ flex: 1, color: i === 0 ? SHELL_INK : SHELL_MUTED, fontSize: i === 0 ? 17 : 14, lineHeight: i === 0 ? 22 : 19, fontWeight: i === 0 ? "800" : "600" }}>
+              {goalLine}
+            </Copy>
+          </View>
+        ))
+      )}
+    </View>
+
+    <View style={{ width: "100%" }}>
+      <ToggleRow
+        label="Helper"
+        detail={helperLine}
+        value={person.helper}
+        onChange={value => arcade({ type: "helper", value }, expected)}
+      />
+    </View>
+
+    {startLevel !== "endless" && !together && !comfort.youngChild && daresFor(game.id, startLevel.id).length > 0 && (
+      <DareChoice dares={daresFor(game.id, startLevel.id)} selected={dare} marked={marked} onSelect={slot => { setDare(slot); if (slot !== null) setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 0); }} />
+    )}
+
+    {play.familyMatch && <FamilySetup mode={mode} strength={strength} match={match} onMode={setMode} onStrength={setStrength} onMatch={editMatch} learners={learnersOn ? { people: partnerChips(store.save, owner.id), choice: partner, onChoice: setPartner } : undefined} />}
+
+    {startLevel === "endless" && !together && (
+      <View style={{ width: "100%", gap: 10 }}>
+        <Copy style={{ color: SHELL_INK, fontWeight: "700" }}>Name for the local family board</Copy>
+        <TextInput accessibilityLabel="Free-play player name" value={name} maxLength={24} onChangeText={setName} style={[styles.input, { borderColor: SHELL_BORDER, backgroundColor: SHELL_PAPER, color: SHELL_INK }]} />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{store.save.players?.map(n => <Chip key={n} selected={name === n} onPress={() => setName(n)}>{n}</Chip>)}</View>
+      </View>
+    )}
+  </>;
+  // Upright, "How to play" ends the card. Held sideways it sits in the dock beside Start, once Start says "Let's play".
+  const dockHowTo = twoColumns && p.coached;
+  const startHowTo = twoColumns ? (
+    <Button
+      quiet
+      compact
+      maxFontSizeMultiplier={sideways ? CHROME_MAX : headerTextMax}
+      onPress={() => teach(true)}
+      style={{ flex: 1, minHeight: sideways ? 48 : 54, borderRadius: 20, backgroundColor: SHELL_CREAM, borderWidth: 1.5, borderColor: SHELL_BORDER }}
+      textStyle={{ color: SHELL_INK, fontSize: 16, fontWeight: "700", textAlign: "center" }}
+    >
+      How to play · show me
+    </Button>
+  ) : (
+    <View style={{ width: "100%" }}>
+      <Button
+        quiet
+        compact
+        onPress={() => teach(true)}
+        style={{ width: "100%", minHeight: 46, borderRadius: 16, backgroundColor: SHELL_CREAM, borderWidth: 1.5, borderColor: SHELL_BORDER }}
+        textStyle={{ color: SHELL_INK, fontSize: 15, fontWeight: "700" }}
+      >
+        How to play · show me
+      </Button>
+    </View>
+  );
+  // Held sideways, while some of the start card is below the scroll view's bottom edge, "More below" shows over that
+  // edge, so the card plainly scrolls and nothing looks cut off by the dock. It goes once the card's end is in view.
+  const startTracked = twoColumns && startShown;
+  // The measure reads only refs: React Native Web may keep the first layout callback it was given (from the level map).
+  const startBox = useRef({ tracked: false, view: 0, y: 0, top: 0, bottom: 0 }), [moreBelow, setMoreBelow] = useState(false);
+  const measureMore = useCallback(() => {
+    const box = startBox.current, next = box.tracked && box.view > 0 && box.bottom > 0 && box.top + box.bottom - box.y > box.view + 1;
+    setMoreBelow(previous => previous === next ? previous : next);
+  }, []);
+  useLayoutEffect(() => { startBox.current.tracked = startTracked; measureMore(); }, [startTracked, measureMore]);
   const resultColumn = (testID: string, children: React.ReactNode) => sideways
     ? <View testID={testID} style={{ flex: 1, minWidth: 0, gap: 14, alignItems: "center" }}>{children}</View>
     : children;
@@ -735,7 +873,12 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     {playing ? <View ref={arenaRef} testID="arcade-arena" {...web && { tabIndex: -1 as const }} style={[{ flex: 1, minHeight: 0, overflow: "hidden" }, web && { outlineWidth: 0 }]} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setArena(previous => previous.width === width && previous.height === height ? previous : { width, height });
-    }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <ScrollView ref={scroll} contentContainerStyle={{ flexGrow: 1, width: "100%", paddingTop: 10, paddingBottom: 24, gap: 12 }}>
+    }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <View style={{ flex: 1, minHeight: 0 }}><ScrollView ref={scroll}
+      // Always reported, from the level map on: a scroll view reports its size only when it changes, which may be before the card opens.
+      onLayout={(event: LayoutChangeEvent) => { startBox.current.view = event.nativeEvent.layout.height; measureMore(); }}
+      onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => { startBox.current.y = event.nativeEvent.contentOffset.y; measureMore(); }}
+      scrollEventThrottle={32}
+      contentContainerStyle={{ flexGrow: 1, width: "100%", paddingTop: startShown && startColumns && sideways ? 6 : 10, paddingBottom: 24, gap: 12 }}>
       <SaveStatus/>
       {!level ? <>
         {!!offer && (
@@ -966,10 +1109,11 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         </View>
       ) : !playing ? (
         /* Elevated Warm Storybook Start Card */
-        <View style={{ flexGrow: 1, minHeight: Math.max(0, height - insets.top - insets.bottom - 162), justifyContent: "center", alignItems: "center", paddingHorizontal: 16, paddingBottom: 12, gap: 12 }}>
-          <Hero game={game.id} size={cardHero} outfit={p.outfit} active={foreground && !sheet} companion={heroPicture} />
+        <View style={{ flexGrow: 1, minHeight: Math.max(0, height - insets.top - insets.bottom - 162), justifyContent: "center", alignItems: "center", paddingHorizontal: 16, paddingBottom: 12, gap: 12 }} {...twoColumns && { onLayout: (event: LayoutChangeEvent) => { startBox.current.top = event.nativeEvent.layout.y; measureMore(); } }}>
+          {!startColumns && <Hero game={game.id} size={cardHero} outfit={p.outfit} active={foreground && !sheet} companion={heroPicture} />}
           <View
             testID="arcade-start-card"
+            {...twoColumns && { onLayout: (event: LayoutChangeEvent) => { const { y, height: tall } = event.nativeEvent.layout; startBox.current.bottom = y + tall; measureMore(); } }}
             style={{
               width: "100%",
               maxWidth: cardMax,
@@ -977,88 +1121,39 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
               borderRadius: 28,
               borderWidth: 1.5,
               borderColor: SHELL_BORDER,
-              padding: 22,
-              gap: 14,
-              alignItems: "center",
+              padding: startColumns && sideways ? 12 : 22,
+              gap: startColumns ? sideways ? 16 : 24 : 14,
+              alignItems: startColumns ? "flex-start" : "center",
               boxShadow: SHELL_CARD_SHADOW,
+              ...startColumns && { flexDirection: "row" as const },
             }}
           >
-            <View style={{ backgroundColor: SHELL_BG, borderRadius: 999, borderWidth: 1, borderColor: SHELL_BORDER, paddingHorizontal: 14, paddingVertical: 4 }}>
-              <Copy maxFontSizeMultiplier={headerTextMax} style={{ color: SHELL_LAGOON, fontSize: 13, lineHeight: 18, fontWeight: "800", textAlign: "center" }}>
-                {level === "endless" ? "Free play" : `${game.worlds.find(w => w.id === level.world)?.name} · Level\u00a0${level.index}`}
-              </Copy>
-            </View>
-
-            <Heading
-              maxFontSizeMultiplier={wordFitMultiplier(level === "endless" ? "Make it your own" : level.name, 28, Math.min(cardMax, width - insets.left - insets.right - 32) - 50, headerTextMax)}
-              style={{ ...headingFace, textAlign: "center", fontSize: 28, lineHeight: 33, color: SHELL_INK }}
-            >
-              {level === "endless" ? "Make it your own" : level.name}
-            </Heading>
-
-            <Heading maxFontSizeMultiplier={headerTextMax} style={{ ...titleFace, textAlign: "center", fontSize: 20, lineHeight: 25, color: SHELL_MUTED }}>
-              {goal}
-            </Heading>
-
-            {holdsReef && (
-              <Copy style={{ textAlign: "center", fontSize: 14, color: SHELL_MUTED }}>Starting a new round replaces your saved reef. Use Map to continue it instead.</Copy>
-            )}
-
-            {startRefused === "card" && <Copy testID="arcade-start-refused" style={{ textAlign: "center", fontSize: 14, color: SHELL_INK, fontWeight: "700" }}>{START_REFUSED}</Copy>}
-
-            <View style={{ width: "100%", gap: 10, backgroundColor: SHELL_CREAM, borderRadius: 20, borderWidth: 1, borderColor: "#EFE0C6", padding: 14 }}>
-              {level === "endless" ? (
-                <Copy style={{ textAlign: "center", color: SHELL_INK }}>Your own pace. Finish whenever you like.</Copy>
-              ) : (
-                level.goals.map((goalLine, i) => (
-                  <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                    <StarDisplay stars={i + 1} size={18} />
-                    <Copy style={{ flex: 1, color: i === 0 ? SHELL_INK : SHELL_MUTED, fontSize: i === 0 ? 17 : 14, lineHeight: i === 0 ? 22 : 19, fontWeight: i === 0 ? "800" : "600" }}>
-                      {goalLine}
-                    </Copy>
+            {startColumns ? <>
+              <View testID="arcade-start-about" style={{ flex: 1, minWidth: 0, gap: sideways ? 10 : 14, alignItems: sideways ? "stretch" : "center" }}>
+                {sideways ? (
+                  // A phone held sideways: the picture beside the level's name, so the words start near the top.
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                    <Hero game={game.id} size={START_SIDE_HERO} outfit={p.outfit} active={foreground && !sheet} companion={heroPicture} />
+                    <View style={{ flex: 1, minWidth: 0, gap: 6, alignItems: "flex-start" }}>{startBadge}{startTitle}</View>
                   </View>
-                ))
-              )}
-            </View>
-
-            <View style={{ width: "100%" }}>
-              <ToggleRow
-                label="Helper"
-                detail={helperLine}
-                value={person.helper}
-                onChange={value => arcade({ type: "helper", value }, expected)}
-              />
-            </View>
-
-            {level !== "endless" && !together && !comfort.youngChild && daresFor(game.id, level.id).length > 0 && (
-              <DareChoice dares={daresFor(game.id, level.id)} selected={dare} marked={marked} onSelect={slot => { setDare(slot); if (slot !== null) setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 0); }} />
-            )}
-
-            {play.familyMatch && <FamilySetup mode={mode} strength={strength} match={match} onMode={setMode} onStrength={setStrength} onMatch={editMatch} learners={learnersOn ? { people: partnerChips(store.save, owner.id), choice: partner, onChoice: setPartner } : undefined} />}
-
-            {level === "endless" && !together && (
-              <View style={{ width: "100%", gap: 10 }}>
-                <Copy style={{ color: SHELL_INK, fontWeight: "700" }}>Name for the local family board</Copy>
-                <TextInput accessibilityLabel="Free-play player name" value={name} maxLength={24} onChangeText={setName} style={[styles.input, { borderColor: SHELL_BORDER, backgroundColor: SHELL_PAPER, color: SHELL_INK }]} />
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{store.save.players?.map(n => <Chip key={n} selected={name === n} onPress={() => setName(n)}>{n}</Chip>)}</View>
+                ) : <>
+                  <Hero game={game.id} size={cardHero} outfit={p.outfit} active={foreground && !sheet} companion={heroPicture} />
+                  {startBadge}{startTitle}
+                </>}
+                {startWords}
               </View>
-            )}
-
-            <View style={{ width: "100%" }}>
-              <Button
-                quiet
-                compact
-                onPress={() => teach(true)}
-                style={{ width: "100%", minHeight: 46, borderRadius: 16, backgroundColor: SHELL_CREAM, borderWidth: 1.5, borderColor: SHELL_BORDER }}
-                textStyle={{ color: SHELL_INK, fontSize: 15, fontWeight: "700" }}
-              >
-                How to play · show me
-              </Button>
-            </View>
+              <View testID="arcade-start-choices" style={{ flex: START_CHOICES, minWidth: 0, gap: sideways ? 10 : 14 }}>
+                {startChoices}
+              </View>
+            </> : <>
+              {startBadge}{startTitle}{startWords}{startChoices}
+              {/* Held sideways, "How to play" sits in the dock beside Start instead, so it is never cut at the dock's edge. */}
+              {!twoColumns && startHowTo}
+            </>}
           </View>
         </View>
       ) : board}
-    </ScrollView>}
+    </ScrollView>{startTracked && moreBelow && <StartMore/>}</View>}
 
     {/* Coral Primary CTA Start Dock */}
     {!playing && level && !result && (
@@ -1066,29 +1161,33 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         testID="arcade-start-dock"
         style={{
           paddingHorizontal: 16,
-          paddingVertical: 12,
+          paddingVertical: sideways ? 6 : 12,
           backgroundColor: SHELL_BG,
           borderTopWidth: 1.5,
           borderColor: SHELL_BORDER,
         }}
       >
-        <View style={{ width: "100%", maxWidth: cardMax, alignSelf: "center" }}>
+        {/* Held sideways, "How to play" sits beside Start (drawn second, so a screen reader meets Start first). Before
+            the child has been shown the game, Start itself says "Show me & play" and does the same, so it stands alone. */}
+        <View style={{ width: "100%", maxWidth: twoColumns ? 960 : cardMax, alignSelf: "center", ...dockHowTo && { flexDirection: "row-reverse" as const, gap: 12 } }}>
           <Button
             maxFontSizeMultiplier={headerTextMax}
             onPress={() => { if (p.coached) start(); else teach(true); }}
             style={{
-              width: "100%",
-              minHeight: 54,
+              ...dockHowTo ? { flex: 1.25 } : { width: "100%" },
+              minHeight: sideways ? 48 : 54,
               borderRadius: 20,
               backgroundColor: SHELL_CORAL,
               borderWidth: 1.5,
               borderColor: "#D95D42",
               boxShadow: "0 4px 0 #C8573D",
+              ...sideways && { paddingVertical: 8 },
             }}
             textStyle={{ ...headingFace, color: SHELL_INK, fontSize: 18 }}
           >
             {p.coached ? "Let’s play" : "Show me & play"}
           </Button>
+          {dockHowTo && startHowTo}
         </View>
       </View>
     )}

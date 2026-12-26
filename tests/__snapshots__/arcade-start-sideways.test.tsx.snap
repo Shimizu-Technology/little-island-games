@@ -1,0 +1,481 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`arcade start card upright renders exactly as before > free at 390 x 844, text scale 1 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "Make it your own"
+    Text
+      "Slice as many fruit as you like, and leave the puffer fish alone. Tap Finish to stop."
+    View
+      Text
+    View
+      Pressable#toggle-row
+    View
+      Text
+      TextInput
+      View
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "1fcd80bae86683a64e6e44a8405fdf7741c5ec98c1dced03780e5faeebaa7c28",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > free at 390 x 844, text scale 1, not yet shown 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "Make it your own"
+    Text
+      "Slice as many fruit as you like, and leave the puffer fish alone. Tap Finish to stop."
+    View
+      Text
+    View
+      Pressable#toggle-row
+    View
+      Text
+      TextInput
+      View
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "e33ee78a154edda2690cf6a2a217d97653c2096f3b8f17badfed9ff96f336a14",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > free at 390 x 844, text scale 3.12 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "Make it your own"
+    Text
+      "Slice as many fruit as you like, and leave the puffer fish alone. Tap Finish to stop."
+    View
+      Text
+    View
+      Pressable#toggle-row
+    View
+      Text
+      TextInput
+      View
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "400131e9be2472f087202aa6df2e0935b1b795b1a863b3ee50ccf0c875be8a93",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > free at 390 x 844, text scale 3.12, not yet shown 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "Make it your own"
+    Text
+      "Slice as many fruit as you like, and leave the puffer fish alone. Tap Finish to stop."
+    View
+      Text
+    View
+      Pressable#toggle-row
+    View
+      Text
+      TextInput
+      View
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "ea9efc28e5d4f469ebc475cbf3192bd58535ab248f26cc88fb8448f459aeb833",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > free at 744 x 1133, text scale 1 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "Make it your own"
+    Text
+      "Slice as many fruit as you like, and leave the puffer fish alone. Tap Finish to stop."
+    View
+      Text
+    View
+      Pressable#toggle-row
+    View
+      Text
+      TextInput
+      View
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "3e576bdc6b99ad467aba1cfb718da3e158bdae2528cd9a0f42dc2ee7f9d5b6f8",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > free at 744 x 1133, text scale 1, not yet shown 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "Make it your own"
+    Text
+      "Slice as many fruit as you like, and leave the puffer fish alone. Tap Finish to stop."
+    View
+      Text
+    View
+      Pressable#toggle-row
+    View
+      Text
+      TextInput
+      View
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "b73208b6b046a1c17039ce008d6c7ef21744efe4b9f18270e3546311029fdf12",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > free at 744 x 1133, text scale 3.12 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "Make it your own"
+    Text
+      "Slice as many fruit as you like, and leave the puffer fish alone. Tap Finish to stop."
+    View
+      Text
+    View
+      Pressable#toggle-row
+    View
+      Text
+      TextInput
+      View
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "88da605c05dd5f94de074e8b2da68c9d22e87e35ae6e4e4acde323ccc875d3da",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > free at 744 x 1133, text scale 3.12, not yet shown 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "Make it your own"
+    Text
+      "Slice as many fruit as you like, and leave the puffer fish alone. Tap Finish to stop."
+    View
+      Text
+    View
+      Pressable#toggle-row
+    View
+      Text
+      TextInput
+      View
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "a6f17c7414bb484e87f9f8a4a36198a956255efeaec6c3f8ef9bbb1f0238fd62",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > w1-1 at 390 x 844, text scale 1 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "To the sea!"
+    Text
+      "Look, hop, ride. How far can you go?"
+    View
+      View
+      View
+      View
+    View
+      Pressable#toggle-row
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "8a3e42ab702e16bcc88fd3b071224350f917dd82348c3fcf12e91fbf0809ecd2",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > w1-1 at 390 x 844, text scale 1, not yet shown 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "To the sea!"
+    Text
+      "Look, hop, ride. How far can you go?"
+    View
+      View
+      View
+      View
+    View
+      Pressable#toggle-row
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "6f5a4c0336c95591d8b522dc53dd7d625cbb541648c4207b74113643668b6660",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > w1-1 at 390 x 844, text scale 3.12 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "To the sea!"
+    Text
+      "Look, hop, ride. How far can you go?"
+    View
+      View
+      View
+      View
+    View
+      Pressable#toggle-row
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "503a672c9724e6ba2a090a3128773a456ea4e77ce516adabd71a6573cae63e94",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > w1-1 at 390 x 844, text scale 3.12, not yet shown 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "To the sea!"
+    Text
+      "Look, hop, ride. How far can you go?"
+    View
+      View
+      View
+      View
+    View
+      Pressable#toggle-row
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "6026579fb64d32b4f4e31413de8ea900af13d46627d64a62a578bdf383e1b639",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > w1-1 at 744 x 1133, text scale 1 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "To the sea!"
+    Text
+      "Look, hop, ride. How far can you go?"
+    View
+      View
+      View
+      View
+    View
+      Pressable#toggle-row
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "047c4f8b2c48e1bfaecada4cf6db95b125b5d88c3fd183938854fa3c8378e3e5",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > w1-1 at 744 x 1133, text scale 1, not yet shown 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "To the sea!"
+    Text
+      "Look, hop, ride. How far can you go?"
+    View
+      View
+      View
+      View
+    View
+      Pressable#toggle-row
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "938c179946f82f1dc3fe4e47b3c61bc871254ff0984ffcfeef5ae000cccd28ef",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > w1-1 at 744 x 1133, text scale 3.12 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "To the sea!"
+    Text
+      "Look, hop, ride. How far can you go?"
+    View
+      View
+      View
+      View
+    View
+      Pressable#toggle-row
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "b79a38a34ea718285c8b1248344ad8d3c054109948f082e3f24efe913f03a859",
+}
+`;
+
+exports[`arcade start card upright renders exactly as before > w1-1 at 744 x 1133, text scale 3.12, not yet shown 1`] = `
+{
+  "outline": "View
+  View
+    AnimatedView
+      View#arcade-medallion-crab-crossing
+  View#arcade-start-card
+    View
+      Text
+    Text
+      "To the sea!"
+    Text
+      "Look, hop, ride. How far can you go?"
+    View
+      View
+      View
+      View
+    View
+      Pressable#toggle-row
+    View
+      Pressable
+View#arcade-start-dock
+  View
+    Pressable
+      Text",
+  "sha256": "8720f9eb6cd42c961685acae8b50b6da20adfc2e87aa78504b81ec363bc94e8b",
+}
+`;
