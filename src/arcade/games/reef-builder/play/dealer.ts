@@ -10,7 +10,7 @@
  * 4. If none of the 12 draws is proved and at least 3 spaces are open, deal three Polyps.
  * 5. Otherwise report `{ kind: "full" }` so the engine triggers a tide or out-of-hearts ending.
  *
- * Make Ten Reef ("The number dealer", spec lines 604–608):
+ * Make Ten Reef ("The number dealer", spec lines 605–608):
  * - Whenever >= 3 spaces are open, proves every fresh 3-number tray placeable in some order
  *   using the same 2,000-placement / 12-draw DFS with `targetSum`.
  * - Guarantees at least one tray number can finish a 10-line whenever some number 1..9 could.
@@ -409,7 +409,7 @@ function drawMakeTenTray(
 }
 
 /**
- * Deterministic Make Ten number dealer (RB1.06, spec lines 604–608):
+ * Deterministic Make Ten number dealer (RB1.06, spec lines 605–608):
  * - Returns `{ kind: "full" }` only when 0 open spaces remain (64 numbers on the board).
  * - Draws up to 12 seeded 3-number trays (`1..9`), guaranteeing at least one number can finish
  *   a 10-line whenever `makeTenFinishingValues` is non-empty, and proves each tray placeable in

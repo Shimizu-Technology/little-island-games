@@ -610,6 +610,51 @@ describe("RB1.06 past-ten refusal, confirm-twice (R9) and at-most-once counting"
     expect(occupied.state.round.pastTen).toBe(1);
     expect(occupied.events.map((e) => e.kind)).toEqual(["float-home-start"]);
   });
+
+  it("resets at-most-once memory on resume so the same number on the same space counts again while keeping credit and 3 stars unchanged", () => {
+    const nearWin = makeLearnState(
+      "learn-1",
+      [[7 * 8 + 0, 4]],
+      [makePiece(7, 1), makePiece(6, 2), makePiece(1, 3)],
+      { fish: [56], lines: 1 },
+    );
+    let rt = resumeReef3DRuntime(nearWin);
+
+    // Before resume: first drag counts once, repeat on same slot+space does not count again
+    const first = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 7, col: 1, mode: "drag" });
+    rt = first.state;
+    expect(first.events[0]).toMatchObject({ kind: "past-ten-refused", counted: true, pastTen: 1 });
+    expect(rt.round.pastTen).toBe(1);
+    expect(rt.round.helped).toBe(false);
+    expect(reef3DSkillAssisted(rt.round)).toBe(true);
+
+    const repeatBeforeResume = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 7, col: 1, mode: "drag" });
+    rt = repeatBeforeResume.state;
+    expect(repeatBeforeResume.events[0]).toMatchObject({ kind: "past-ten-refused", counted: false, pastTen: 1 });
+    expect(rt.round.pastTen).toBe(1);
+
+    // After resume: at-most-once memory starts empty (accepted SF1 departure from :603),
+    // so repeating the same slot on the same space increments pastTen again, while credit
+    // (`pastTen > 0`), `helped` and 3-star completion remain identical.
+    let resumed = resumeReef3DRuntime(rt.round);
+    expect(resumed.timeline.pastTenCounted).toEqual([]);
+    expect(resumed.round.pastTen).toBe(1);
+
+    const afterResume = reduceReef3DRuntime(resumed, { type: "place", slot: 0, row: 7, col: 1, mode: "drag" });
+    resumed = afterResume.state;
+    expect(afterResume.events[0]).toMatchObject({ kind: "past-ten-refused", counted: true, pastTen: 2 });
+    expect(resumed.round.pastTen).toBe(2);
+    expect(resumed.round.helped).toBe(false);
+    expect(reef3DSkillAssisted(resumed.round)).toBe(true);
+
+    // Finish the level (slot 1 = 6 next to 4 at 56) -> still 3 stars and assisted credit
+    const won = reduceReef3DRuntime(resumed, { type: "place", slot: 1, row: 7, col: 1, mode: "drag" });
+    expect(won.state.round.status).toBe("cleared");
+    expect(won.state.round.helped).toBe(false);
+    expect(won.state.round.pastTen).toBe(2);
+    expect(reef3DResult(won.state.round)?.stars).toBe(3);
+    expect(reef3DSkillAssisted(won.state.round)).toBe(true);
+  });
 });
 
 describe("RB1.06 Helper forgiving drop and mid-round Helper toggle in Make Ten", () => {
@@ -1060,17 +1105,42 @@ describe("RB1.06 Make Ten time-slicing determinism across every boundary ±1 ms"
   }
 
   it("matches identically under big steps, 1 ms steps, random cuts, and ±1 ms cuts on every Make Ten timer boundary", () => {
-    // Start from a 63-one board with 1 open space at (7,7) and learn-1 target = 2, lines = 1,
-    // plus a custom Make Ten sequence covering: trayBud (150), past-ten preview + refused + floatHome (90),
-    // pause + floatHome completing during pause, tide hold (600) + tide wash (900) + post-tide trayBud (150),
-    // clear (750) + win ending (1200)!
+    // Start from a 62-one board with 2 open spaces at (6, 7) and (7, 7) (learn-1 target = 2, lines = 1),
+    // so one deterministic script hits EVERY Make Ten timer and lock:
+    // opening trayBud (150), tap confirm-twice past-ten refusal + floatHome (90) paused partway,
+    // silent tray-swap + swapTrayBud (150), 0-open-space 2-row tide hold (600) + wash (900) + postTideBud (150),
+    // clear (750) + win ending (1200).
     const entries: [number, number][] = [];
-    for (let i = 0; i < BOARD_CELLS - 1; i++) entries.push([i, 1]);
-    // Set row 5 col 0 to 2 (so row 5 sum = 9, col 0 sum = 9) -> dropping 8 at (7, 7) exceeds 10!
-    // Actually row 7 sum = 7, col 7 sum = 7 -> dropping 8 at (7, 7) gives 7 + 8 = 15 > 10!
+    for (let i = 0; i < BOARD_CELLS; i++) {
+      if (i !== 6 * BOARD_SIZE + 7 && i !== 7 * BOARD_SIZE + 7) entries.push([i, 1]);
+    }
+    // Choose a deterministic seed whose post-swap tray (for the 1 remaining open space at (7, 7))
+    // contains a non-clearing 1 or 2 so step 4 fills the 64th cell and triggers the 2-row gentle tide.
+    let chosenSeed = 1;
+    let fillSlot = -1;
+    for (let s = 1; s <= 50; s++) {
+      const candidate = makeLearnState("learn-1", entries, [makePiece(1, 1), makePiece(8, 2), makePiece(9, 3)], {
+        lines: 1,
+        seed: s,
+      });
+      const afterSwap = reduceReef3DRuntime(resumeReef3DRuntime(candidate), {
+        type: "place",
+        slot: 0,
+        row: 6,
+        col: 7,
+      });
+      const idx = afterSwap.state.round.pieces.findIndex((p) => p !== null && p.value <= 2);
+      if (afterSwap.events.some((e) => e.kind === "tray-swap") && idx >= 0) {
+        chosenSeed = s;
+        fillSlot = idx;
+        break;
+      }
+    }
+    expect(fillSlot).toBeGreaterThanOrEqual(0);
+
     const customStart = makeLearnState("learn-1", entries, [makePiece(1, 1), makePiece(8, 2), makePiece(9, 3)], {
       lines: 1,
-      seed: 42,
+      seed: chosenSeed,
     });
     expect(validReef3DState(customStart)).toBe(true);
 
@@ -1082,9 +1152,13 @@ describe("RB1.06 Make Ten time-slicing determinism across every boundary ±1 ms"
       },
     };
 
-    // Inspect what post-tide tray contains so we can pick a winning 10-finisher after the tide
+    // Probe post-swap -> post-tide tray so we pick a winning 10-finisher after the tide
+    const probeAfterSwap = stepReef3DRuntime(
+      reduceReef3DRuntime(initial, { type: "place", slot: 0, row: 6, col: 7 }).state,
+      REEF_3D_TRAY_BUD_MS,
+    ).state;
     const probeAfterTide = stepReef3DRuntime(
-      reduceReef3DRuntime(initial, { type: "place", slot: 0, row: 7, col: 7 }).state,
+      reduceReef3DRuntime(probeAfterSwap, { type: "place", slot: fillSlot, row: 7, col: 7 }).state,
       REEF_3D_TIDE_LOCK_MS,
     ).state;
     const winMove = hintReef3DMove(probeAfterTide.round);
@@ -1094,18 +1168,21 @@ describe("RB1.06 Make Ten time-slicing determinism across every boundary ±1 ms"
     const script: ScriptItem[] = [
       // 1. Opening tray bud (150 ms)
       { kind: "wait", ms: REEF_3D_TRAY_BUD_MS + 20 },
-      // 2. Tap confirm-twice past-ten refusal -> floatHome (90 ms), paused partway through!
-      { kind: "input", input: { type: "place", slot: 1, row: 7, col: 7, mode: "tap" } },
+      // 2. Tap confirm-twice past-ten refusal (8 at (6,7): row 6 sum 7+8=15) -> floatHome (90 ms), paused partway!
+      { kind: "input", input: { type: "place", slot: 1, row: 6, col: 7, mode: "tap" } },
       { kind: "wait", ms: 25 },
-      { kind: "input", input: { type: "place", slot: 1, row: 7, col: 7, mode: "tap" } },
+      { kind: "input", input: { type: "place", slot: 1, row: 6, col: 7, mode: "tap" } },
       { kind: "wait", ms: 30 },
       { kind: "input", input: { type: "pause" } },
       { kind: "wait", ms: REEF_3D_FLOAT_HOME_MS }, // floatHome finishes at 60 ms while paused!
       { kind: "input", input: { type: "resume" } },
-      // 3. Drop 1 at (7, 7) -> 0 open spaces -> Make Ten 2-row tide (600 hold + 900 wash + 150 trayBud)
-      { kind: "input", input: { type: "place", slot: 0, row: 7, col: 7 } },
+      // 3. Drop 1 at (6, 7) -> 1 open space remains, [null, 8, 9] fits nowhere -> silent tray-swap + 150 ms swapTrayBud!
+      { kind: "input", input: { type: "place", slot: 0, row: 6, col: 7 } },
+      { kind: "wait", ms: REEF_3D_TRAY_BUD_MS + 20 },
+      // 4. Drop non-clearing <=2 at (7, 7) -> 0 open spaces -> Make Ten 2-row tide (600 hold + 900 wash + 150 postTideBud)
+      { kind: "input", input: { type: "place", slot: fillSlot, row: 7, col: 7 } },
       { kind: "wait", ms: REEF_3D_TIDE_HOLD_MS + REEF_3D_TIDE_WASH_MS + REEF_3D_TRAY_BUD_MS + 10 },
-      // 4. Winning 10-line drop -> clear (750 ms) + win lock (1200 ms)
+      // 5. Winning 10-line drop -> clear (750 ms) + win lock (1200 ms)
       { kind: "input", input: { type: "place", slot: winMove!.slot, row: winMove!.row, col: winMove!.col } },
       { kind: "wait", ms: REEF_3D_WIN_LOCK_MS + 50 },
     ];
@@ -1128,6 +1205,7 @@ describe("RB1.06 Make Ten time-slicing determinism across every boundary ±1 ms"
     // Cut at every real Make Ten timer boundary d-1, d, d+1 (verified separately by timer category!)
     const hitTimers = new Set<string>();
     let boundaryCuts = 0;
+    let sawSwap = false;
     const boundarySliced = runScript(initial, script, (rt, ms) => {
       const duePoints = new Set<number>();
       const addDue = (label: string, d: number) => {
@@ -1142,7 +1220,12 @@ describe("RB1.06 Make Ten time-slicing determinism across every boundary ±1 ms"
       const tl = rt.timeline;
       for (const fh of tl.floatHomes) addDue("floatHome", fh.remainingMs);
       if (!tl.paused) {
-        if (tl.trayBud) addDue("trayBud", tl.trayBud.remainingMs);
+        if (tl.trayBud) {
+          // Distinguish opening trayBud (moves === 0) from post-silent-swap trayBud (moves === 1)
+          const budLabel = rt.round.moves === 0 ? "trayBud" : "swapTrayBud";
+          if (budLabel === "swapTrayBud") sawSwap = true;
+          addDue(budLabel, tl.trayBud.remainingMs);
+        }
         if (tl.clear) addDue("clear", tl.clear.remainingMs);
         if (tl.stage.kind === "tide") {
           addDue("tideHold", tl.stage.remainingMs);
@@ -1167,12 +1250,14 @@ describe("RB1.06 Make Ten time-slicing determinism across every boundary ±1 ms"
       return chunks.length > 0 ? chunks : [ms];
     });
 
-    // Verify all Make Ten timer categories were actually exercised and cut at d-1, d, d+1
-    expect(boundaryCuts).toBeGreaterThanOrEqual(15);
+    // Verify all Make Ten timer categories (including swapTrayBud after a silent swap) were cut at d-1, d, d+1
+    expect(sawSwap).toBe(true);
+    expect(boundaryCuts).toBeGreaterThanOrEqual(18);
     expect([...hitTimers].sort()).toEqual([
       "clear",
       "floatHome",
       "postTideBud",
+      "swapTrayBud",
       "tideHold",
       "tideWash",
       "trayBud",
@@ -1181,6 +1266,7 @@ describe("RB1.06 Make Ten time-slicing determinism across every boundary ±1 ms"
 
     expect(bigStep.state.round.status).toBe("cleared");
     expect(reef3DResultReady(bigStep.state)?.stars).toBe(3);
+    expect(bigStep.events.some((e) => e.kind === "tray-swap")).toBe(true);
     expect(bigStep.events.some((e) => e.kind === "clear-done" && e.at > 0)).toBe(true);
     expect(bigStep.events.some((e) => e.kind === "tide-wash-start")).toBe(true);
     expect(bigStep.events.some((e) => e.kind === "past-ten-refused")).toBe(true);
@@ -1193,20 +1279,23 @@ describe("RB1.06 Make Ten time-slicing determinism across every boundary ±1 ms"
 });
 
 describe("RB1.06 seeded property test across learn-1..learn-8 and tampered-state rejection", () => {
-  it("keeps validReef3DState true across every reachable Make Ten state, lock, resume, Helper switch and past-ten attempt", () => {
+  it("keeps validReef3DState true across every reachable Make Ten state, lock, resume, Helper switch, swap, tide and past-ten attempt", () => {
     const rng = makeRng(8080);
     let totalSteps = 0;
     let totalClears = 0;
     let totalPastTen = 0;
     let totalSwaps = 0;
+    let totalTides = 0;
     let totalResumes = 0;
 
+    // 1. Fresh-start rounds across all 8 levels (learn-1..learn-8):
+    //    seeds 0..1 play mixed clearing/random play; seed 2 uses a non-clearing fill strategy to drive real silent swaps.
     for (const level of LEARN_LEVELS) {
       for (let seedIdx = 0; seedIdx < 3; seedIdx++) {
         let rt = createReef3DRuntime(level.id, 1000 + level.index * 31 + seedIdx, seedIdx === 2);
         expect(validReef3DState(rt.round)).toBe(true);
 
-        for (let step = 0; step < 60 && rt.timeline.stage.kind !== "ended"; step++) {
+        for (let step = 0; step < 80 && rt.timeline.stage.kind !== "ended"; step++) {
           totalSteps++;
 
           // Periodically exercise Pause + Helper toggle (including during locks)
@@ -1252,11 +1341,25 @@ describe("RB1.06 seeded property test across learn-1..learn-8 and tampered-state
             }
           }
 
-          // Prefer clearing move 60% of the time so rounds reach completion, else random legal move
-          const hint = hintReef3DMove(rt.round);
           const moves = legalReef3DMoves(rt.round);
           expect(moves.length).toBeGreaterThan(0);
-          const chosen = hint && rng.int(5) < 3 ? hint : rng.pick(moves);
+          let chosen = moves[0];
+          if (seedIdx === 2) {
+            // Fill strategy: pick non-clearing moves preferring small numbers to crowd rows/cols and trigger real swaps
+            let bestScore = Number.POSITIVE_INFINITY;
+            for (const m of moves) {
+              const p = rt.round.pieces[m.slot]!;
+              const prev = previewReef3DPlacement(rt.round, p, m.row, m.col, false)!;
+              const sc = (prev.clear.count > 0 ? 1000 : 0) + p.value * 10 + (m.row + m.col) * 0.01;
+              if (sc < bestScore) {
+                bestScore = sc;
+                chosen = m;
+              }
+            }
+          } else {
+            const hint = hintReef3DMove(rt.round);
+            chosen = hint && rng.int(5) < 3 ? hint : rng.pick(moves);
+          }
 
           const placed = reduceReef3DRuntime(rt, {
             type: "place",
@@ -1266,6 +1369,7 @@ describe("RB1.06 seeded property test across learn-1..learn-8 and tampered-state
           });
           rt = placed.state;
           if (placed.events.some((e) => e.kind === "tray-swap")) totalSwaps++;
+          if (placed.events.some((e) => e.kind === "tide-hold-start")) totalTides++;
 
           expect(validReef3DState(rt.round)).toBe(true);
           expect(rt.round.hearts).toBe(0);
@@ -1274,7 +1378,7 @@ describe("RB1.06 seeded property test across learn-1..learn-8 and tampered-state
           expect(rt.round.status).not.toBe("over");
           expect(rt.round.status).not.toBe("stopped");
 
-          // Periodically resume from the saved round snapshot (including mid-win)
+          // Periodically resume from the saved round snapshot (including mid-win and mid-tide)
           if (rng.int(12) === 0) {
             const resumed = resumeReef3DRuntime(rt.round);
             expect(validReef3DState(resumed.round)).toBe(true);
@@ -1293,40 +1397,104 @@ describe("RB1.06 seeded property test across learn-1..learn-8 and tampered-state
       }
     }
 
-    // Also exercise Make Ten tide + mid-tide resume + mid-win resume in property checks
-    const entries63: [number, number][] = [];
-    for (let i = 0; i < BOARD_CELLS - 1; i++) entries63.push([i, 1]);
-    const fullState = makeLearnState("learn-1", entries63, [makePiece(1, 1), makePiece(8, 2), makePiece(9, 3)], {
-      lines: 1,
-    });
-    const tideRt = reduceReef3DRuntime(resumeReef3DRuntime(fullState), { type: "place", slot: 0, row: 7, col: 7 }).state;
-    expect(tideRt.timeline.stage.kind).toBe("tide");
-    expect(validReef3DState(tideRt.round)).toBe(true);
-    // Resuming a round saved mid-tide opens directly in playing with the post-tide 16-open-space board
-    const resumedMidTide = resumeReef3DRuntime(tideRt.round);
-    expect(resumedMidTide.timeline.stage).toEqual({ kind: "playing" });
-    expect(validReef3DState(resumedMidTide.round)).toBe(true);
-    const finishMove = hintReef3DMove(resumedMidTide.round)!;
-    expect(finishMove.preview.clear.count).toBeGreaterThanOrEqual(1);
-    const wonRt = reduceReef3DRuntime(resumedMidTide, {
-      type: "place",
-      slot: finishMove.slot,
-      row: finishMove.row,
-      col: finishMove.col,
-    }).state;
-    expect(wonRt.round.status).toBe("cleared");
-    // Resuming a cleared Make Ten round replays the 1.2 s win ending and emits ending-start once
-    const resumedWin = resumeReef3DRuntime(wonRt.round);
-    expect(resumedWin.timeline.stage.kind).toBe("ending");
-    const stepWin = stepReef3DRuntime(resumedWin, REEF_3D_WIN_LOCK_MS);
-    expect(stepWin.events.filter((e) => e.kind === "ending-start")).toHaveLength(1);
-    expect(reef3DResultReady(stepWin.state)?.stars).toBe(3);
+    // 2. Near-full valid starts dealt by the real Make Ten dealer across learn-1..learn-8,
+    //    driven by a fill strategy so real play reaches 0-open-space 2-row tides, plays through
+    //    the tide lock (with mid-tide/mid-win resumes and Pause/Helper toggles), and finishes.
+    for (const level of LEARN_LEVELS) {
+      for (let variant = 0; variant < 3; variant++) {
+        const base = createReef3D(level.id, 4000 + level.index * 17 + variant, variant === 2);
+        const board = Array<number>(BOARD_CELLS).fill(1);
+        const appearance = Array.from({ length: BOARD_CELLS }, (_, i) => (i + 1) % 4);
+        // Leave 1 or 2 open spaces on rows 6..7; every row/col sums to 7..8 (valid settled board)
+        const openSpaces = variant === 0 ? [7 * BOARD_SIZE + 7] : [6 * BOARD_SIZE + 6, 7 * BOARD_SIZE + 7];
+        for (const idx of openSpaces) {
+          board[idx] = 0;
+          appearance[idx] = -1;
+        }
+        const dealt = dealMakeTenReef3DTray(board, 7000 + level.index * 53 + variant * 19);
+        expect(dealt.kind).toBe("dealt");
+        if (dealt.kind !== "dealt") continue;
 
-    expect(totalSteps).toBeGreaterThan(150);
+        const startState: Reef3DState = {
+          ...base,
+          board,
+          appearance,
+          fish: [0, 56],
+          pieces: dealt.pieces,
+          seed: dealt.seed,
+        };
+        expect(validReef3DState(startState)).toBe(true);
+
+        let rt = resumeReef3DRuntime(startState);
+        for (let step = 0; step < 30 && rt.timeline.stage.kind !== "ended"; step++) {
+          totalSteps++;
+          if (isReef3DInputLocked(rt)) {
+            // Exercise Pause/Helper and mid-lock resume inside real tides and win endings
+            if (rt.timeline.stage.kind === "tide") {
+              expect(reef3DDisplay(rt).hearts).toBe(0);
+              const resumedMidTide = resumeReef3DRuntime(rt.round);
+              expect(validReef3DState(resumedMidTide.round)).toBe(true);
+              expect(resumedMidTide.timeline.stage).toEqual({ kind: "playing" });
+              totalResumes++;
+            } else if (rt.timeline.stage.kind === "ending" && rt.timeline.stage.reason === "cleared") {
+              const resumedWin = resumeReef3DRuntime(rt.round);
+              const finishedWin = stepReef3DRuntime(resumedWin, REEF_3D_WIN_LOCK_MS);
+              expect(finishedWin.events.filter((e) => e.kind === "ending-start")).toHaveLength(1);
+              expect(reef3DResultReady(finishedWin.state)?.stars).toBe(3);
+              totalResumes++;
+            }
+            rt = stepReef3DRuntime(rt, REEF_3D_TIDE_LOCK_MS).state;
+            expect(validReef3DState(rt.round)).toBe(true);
+            continue;
+          }
+
+          const moves = legalReef3DMoves(rt.round);
+          expect(moves.length).toBeGreaterThan(0);
+          // Before a tide happens on this board, prefer non-clearing small numbers to fill the last spaces;
+          // once a tide has happened, prefer clearing moves to finish the level!
+          let chosen = moves[0];
+          if (rt.round.tides === 0) {
+            let bestScore = Number.POSITIVE_INFINITY;
+            for (const m of moves) {
+              const p = rt.round.pieces[m.slot]!;
+              const prev = previewReef3DPlacement(rt.round, p, m.row, m.col, false)!;
+              const sc = (prev.clear.count > 0 ? 1000 : 0) + p.value * 10;
+              if (sc < bestScore) {
+                bestScore = sc;
+                chosen = m;
+              }
+            }
+          } else {
+            chosen = hintReef3DMove(rt.round) ?? moves[0];
+          }
+
+          const placed = reduceReef3DRuntime(rt, {
+            type: "place",
+            slot: chosen.slot,
+            row: chosen.row,
+            col: chosen.col,
+          });
+          rt = placed.state;
+          if (placed.events.some((e) => e.kind === "tray-swap")) totalSwaps++;
+          if (placed.events.some((e) => e.kind === "tide-hold-start")) totalTides++;
+          expect(validReef3DState(rt.round)).toBe(true);
+          expect(rt.round.hearts).toBe(0);
+          expect(rt.round.streak).toBe(0);
+        }
+
+        if (rt.round.status === "cleared") {
+          totalClears++;
+          expect(reef3DResult(rt.round)?.stars).toBe(3);
+        }
+      }
+    }
+
+    expect(totalSteps).toBeGreaterThan(200);
     expect(totalClears).toBeGreaterThanOrEqual(16);
     expect(totalPastTen).toBeGreaterThan(0);
     expect(totalResumes).toBeGreaterThan(0);
-    expect(totalSwaps).toBeGreaterThanOrEqual(0);
+    expect(totalSwaps).toBeGreaterThan(0);
+    expect(totalTides).toBeGreaterThan(0);
   });
 
   it("rejects tampered Make Ten states via validReef3DState", () => {

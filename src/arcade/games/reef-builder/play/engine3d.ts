@@ -367,11 +367,17 @@ export type Reef3DTimeline = {
    */
   readonly pastTenPreview: MakeTenPastTenPreview | null;
   /**
-   * Make Ten at-most-once memory for the current tray (`slot * BOARD_CELLS + space`), sorted
-   * ascending. Resets on every new tray (refill, silent swap, or Make Ten tide) so a new number
-   * from a later tray counts again (`spec:603`). Lives in the timeline beside the round and
-   * resets on resume (`state.ts` persists `pastTen`, and skill credit / rollback latching only
-   * check `pastTen > 0`, `spec:599,615,685,701`).
+   * Make Ten at-most-once memory for the current tray, keyed by tray slot
+   * (`slot * BOARD_CELLS + space`), sorted ascending (so two equal numbers in different slots of
+   * the same tray each count once). Resets on every new tray (refill, silent swap, or Make Ten
+   * tide) so a new number from a later tray counts again (`spec:603`).
+   *
+   * Accepted SF1 reading: this memory lives in the timeline beside the round and resets to empty
+   * on `resumeReef3DRuntime`, so repeating the same number on the same space after a resume can
+   * count again (departing from the letter of `spec:603`, "at most once in a round"). Every
+   * reader checks only `pastTen > 0` (skill credit `spec:616`, rollback latch `spec:699`), so
+   * nothing visible to the child, stars, credit, or the `v1` device record (`spec:670`) differs,
+   * and `state.ts` stays unchanged for saved records already on devices.
    */
   readonly pastTenCounted: readonly number[];
 };
@@ -1397,6 +1403,10 @@ function settleReef3DDrop(
  * Never mutates `state`; every reachable output state satisfies `validReef3DState`.
  * For full timed holds, tides, endings, locks, tray bud, float home and Pause freeze,
  * drive `reduceReef3DRuntime` / `stepReef3DRuntime`.
+ *
+ * Make Ten note (spec :601–604): only the runtime (`reduceReef3DRuntime`) enforces confirm-twice
+ * (tap/keyboard/VoiceOver) and at-most-once `pastTen` counting; stateless `reduceReef3D` counts
+ * every past-ten refusal, so RB1.21 must drive Make Ten through `reduceReef3DRuntime`.
  */
 export function reduceReef3D(state: Reef3DState, input: Reef3DInput): Reef3DState {
   if (!input || typeof input !== "object" || state.status !== "playing") return state;
