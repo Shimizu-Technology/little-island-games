@@ -405,6 +405,9 @@ describe('Free Play on the stand-in board', () => {
     act(() => { root!.root.findAll(n => String(n.type) === 'Button' && n.props.label === 'Finish')[0].props.onPress(); });
     frame(1 / 60);
     expect(onEnd).toHaveBeenCalledTimes(1);
+    // The card waits for the end beat (splash p1.21).
+    expect(onResult).not.toHaveBeenCalled();
+    for (let k = 0; k < 90; k++) frame(1 / 60);
     expect(onResult).toHaveBeenCalledTimes(1);
     expect(onResult.mock.calls[0][0]).toMatchObject({ cleared: false, outcome: 'stopped', stars: 0, score: 0 });
     expect(byId('splash-finish')).toBeUndefined();

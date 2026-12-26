@@ -142,6 +142,7 @@ export class LagoonWorld implements SplashWorld {
 
   private readonly fixedGeometries: BufferGeometry[] = [];
   private readonly extraMaterials: Material[] = [];
+  private readonly halvesLit: Material;
   private readonly fruitGeos: { lit: BufferGeometry; ink: BufferGeometry }[] = [];
   private readonly pufferGeo: { lit: BufferGeometry; ink: BufferGeometry };
   private readonly puffedGeo: BufferGeometry;
@@ -170,7 +171,9 @@ export class LagoonWorld implements SplashWorld {
     this.wholeInk = m.ink.clone();
     this.wholeLit.clippingPlanes = [this.waterline];
     this.wholeInk.clippingPlanes = [this.waterline];
-    this.extraMaterials.push(this.wholeLit, this.wholeInk, this.basketLit);
+    // The halves' own copy of the lit material, so Reduce Motion's end beat can fade them alone (splash p1.21).
+    this.halvesLit = m.lit.clone();
+    this.extraMaterials.push(this.wholeLit, this.wholeInk, this.basketLit, this.halvesLit);
     // A sky mesh, never a background colour: a Color background clears the picture on every pass.
     this.scene.background = null;
     addLights(this.scene);
@@ -205,7 +208,7 @@ export class LagoonWorld implements SplashWorld {
     // Halves: one instanced mesh per fruit look, on the scene's lit material (never clipped: a half may glide below
     // the waterline to a basket on the shore).
     for (let k = 0; k < FRUIT_LOOKS; k++) {
-      const mesh = new InstancedMesh(own(halfGeometry(k)), m.lit, HALF_SLOTS);
+      const mesh = new InstancedMesh(own(halfGeometry(k)), this.halvesLit, HALF_SLOTS);
       mesh.count = 0;
       mesh.frustumCulled = false;
       this.scene.add(mesh);
@@ -579,6 +582,10 @@ export class LagoonWorld implements SplashWorld {
       counts[look] = i + 1;
     }
     this.halves.forEach((mesh, k) => { mesh.count = counts[k]; mesh.instanceMatrix.needsUpdate = true; });
+    // Reduce Motion's end beat fades the halves where they are; otherwise they are solid, as every other piece.
+    const fade = Math.min(1, Math.max(0, f.halvesFade ?? 1)), see = fade < 1, mat = this.halvesLit;
+    if (mat.transparent !== see) { mat.transparent = see; mat.needsUpdate = true; }
+    mat.opacity = fade;
   }
 
   private placeSpray(f: SplashFrame) {
