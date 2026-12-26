@@ -30,8 +30,8 @@
  *
  * Zero screen, store, renderer, `choose.ts` or 2D-game imports. Never uses unseeded randomness or
  * reads a clock: randomness uses `nextRandom` and elapsed time arrives only as explicit steps.
- * Make Ten Reef (`learn-1`..`learn-8`) lands in RB1.06; the planning bot for "Show a fit" lands
- * in RB1.08.
+ * Make Ten Reef (`learn-1`..`learn-8`, RB1.06 #580) runs through this same engine, timeline and
+ * validated state; the planning bot for "Show a fit" lands in RB1.08.
  */
 import { type ArcadeEngine, type ArcadeResult } from "../../../types";
 import { applyReefClear, type ReefClearResult } from "./clear";
@@ -39,18 +39,25 @@ import {
   BOARD_CELLS,
   BOARD_SIZE,
   CORALS,
+  POLYP_INDEX,
   ROCK_VALUE,
   TRAY_SIZE,
   W1_OPENING_CORALS,
 } from "./corals";
 import {
+  createMakeTenFallbackTray,
   createPolypFallbackTray,
   dealKindReef3DTray,
+  dealMakeTenReef3DTray,
   KIND_DEALER_MAX_DRAWS,
   KIND_DEALER_MAX_PLACEMENTS,
   KIND_DEALER_MAX_TOTAL_PLACEMENTS,
+  MAKE_TEN_MAX_VALUE,
+  MAKE_TEN_MIN_VALUE,
+  makeTenFinishingValues,
   proveReef3DTray,
   type KindDealResult,
+  type MakeTenDealOptions,
   type Reef3DTrayProof,
   type Reef3DTrayProofOptions,
 } from "./dealer";
@@ -70,13 +77,19 @@ import {
 } from "./state";
 
 export {
+  createMakeTenFallbackTray,
   createPolypFallbackTray,
   dealKindReef3DTray,
+  dealMakeTenReef3DTray,
   KIND_DEALER_MAX_DRAWS,
   KIND_DEALER_MAX_PLACEMENTS,
   KIND_DEALER_MAX_TOTAL_PLACEMENTS,
+  MAKE_TEN_MAX_VALUE,
+  MAKE_TEN_MIN_VALUE,
+  makeTenFinishingValues,
   proveReef3DTray,
   type KindDealResult,
+  type MakeTenDealOptions,
   type Reef3DTrayProof,
   type Reef3DTrayProofOptions,
 };
@@ -87,8 +100,17 @@ export const OPENING_CORAL_CELLS = [56, 57, 58] as const;
 /** Opening trapped fish space for Worlds 1–6: row 7, column 1 (space 57). */
 export const OPENING_FISH_CELL = 57 as const;
 
-/** Number of fullest rows washed by a gentle tide when a reef fills. */
+/** Opening Make Ten space (row 7, col 0 = space 56), starting number 4 with a trapped fish. */
+export const MAKE_TEN_OPENING_CELL = 56 as const;
+export const MAKE_TEN_OPENING_VALUE = 4 as const;
+/** Make Ten opening tray slot 0 value (6 pairs with starting 4 to make 10). */
+export const MAKE_TEN_FIRST_TRAY_VALUE = 6 as const;
+
+/** Number of fullest rows washed by a gentle tide when a Worlds/Free Play reef fills. */
 export const TIDE_WASH_ROWS = 3 as const;
+
+/** Number of fullest rows washed by a Make Ten gentle tide when 0 open spaces remain. */
+export const MAKE_TEN_TIDE_WASH_ROWS = 2 as const;
 
 /** Minimum streak count at which the streak badge displays. */
 export const STREAK_DISPLAY_MIN = 2 as const;
@@ -163,6 +185,63 @@ export type Reef3DScoreInput = {
   /** Streak value after this drop (0..999). */
   readonly streak: number;
   readonly cleanReef: boolean;
+  /** Make Ten uses base scoring only: no multi-line, streak, or Clean Reef bonus. */
+  readonly makeTen?: boolean;
+};
+
+/** Input channel for a Make Ten placement/confirm action (`drag` counts at once; others confirm twice). */
+export type Reef3DPlaceMode = "drag" | "tap" | "keyboard" | "voiceover";
+
+/** Running sum details for one row or column touched by a hovered Make Ten number. */
+export type MakeTenLineSum = {
+  readonly axis: "row" | "col";
+  readonly index: number;
+  /** Non-zero numbers along the line in board order (left-to-right for row, top-to-bottom for col), including the hovered number. */
+  readonly values: readonly number[];
+  readonly sum: number;
+  readonly clears: boolean;
+  readonly exceeds: boolean;
+  /** Exact sum bubble text, e.g. `"4 + 7 = 11"`. */
+  readonly bubble: string;
+};
+
+/** Hover/confirm preview for a Make Ten number over an on-board space. */
+export type MakeTenHoverPreview =
+  | {
+      readonly kind: "fit";
+      readonly row: number;
+      readonly col: number;
+      readonly space: number;
+      readonly forgiven: boolean;
+      readonly placement: Reef3DPlacementPreview;
+      readonly rowSum: MakeTenLineSum;
+      readonly colSum: MakeTenLineSum;
+    }
+  | {
+      readonly kind: "past-ten";
+      readonly row: number;
+      readonly col: number;
+      readonly space: number;
+      readonly rowSum: MakeTenLineSum;
+      readonly colSum: MakeTenLineSum;
+      /** Every line (row and/or column) this number would take past 10. */
+      readonly overLines: readonly MakeTenLineSum[];
+    }
+  | {
+      readonly kind: "blocked";
+      readonly row: number;
+      readonly col: number;
+      readonly space: number;
+    };
+
+/** Pending confirm-twice past-ten bubble shown on the first tap/Enter/VoiceOver confirm (R9). */
+export type MakeTenPastTenPreview = {
+  readonly slot: number;
+  readonly row: number;
+  readonly col: number;
+  readonly space: number;
+  readonly value: number;
+  readonly overLines: readonly MakeTenLineSum[];
 };
 
 /** Pre-tide visual snapshot held beside the settled round during the 0.6 s hold and 0.9 s wash. */
@@ -281,6 +360,26 @@ export type Reef3DTimeline = {
   readonly trayBud: Reef3DTrayBudAnim | null;
   /** Non-blocking 90 ms float-home animations (continue to completion even if Pause opens). */
   readonly floatHomes: readonly Reef3DFloatHomeAnim[];
+  /**
+   * Make Ten confirm-twice bubble for tap, keyboard and VoiceOver play (R9):
+   * first confirm on a past-ten space sets this without counting; second confirm on the same
+   * `(slot, space)` counts once (under `pastTenCounted`) and floats home.
+   */
+  readonly pastTenPreview: MakeTenPastTenPreview | null;
+  /**
+   * Make Ten at-most-once memory for the current tray, keyed by tray slot
+   * (`slot * BOARD_CELLS + space`), sorted ascending (so two equal numbers in different slots of
+   * the same tray each count once). Resets on every new tray (refill, silent swap, or Make Ten
+   * tide) so a new number from a later tray counts again (`spec:603`).
+   *
+   * Accepted SF1 reading: this memory lives in the timeline beside the round and resets to empty
+   * on `resumeReef3DRuntime`, so repeating the same number on the same space after a resume can
+   * count again (departing from the letter of `spec:603`, "at most once in a round"). Every
+   * reader checks only `pastTen > 0` (skill credit `spec:616`, rollback latch `spec:699`), so
+   * nothing visible to the child, stars, credit, or the `v1` device record (`spec:670`) differs,
+   * and `state.ts` stays unchanged for saved records already on devices.
+   */
+  readonly pastTenCounted: readonly number[];
 };
 
 export type Reef3DRuntime = {
@@ -293,7 +392,14 @@ export type Reef3DRuntime = {
 export type Reef3DRuntimeInput =
   | { readonly type: "step"; readonly ms: number }
   | { readonly type: "pick"; readonly slot: number }
-  | { readonly type: "place"; readonly slot: number; readonly row: number; readonly col: number }
+  | {
+      readonly type: "place";
+      readonly slot: number;
+      readonly row: number;
+      readonly col: number;
+      /** Input channel (defaults to `"drag"`). `"tap"`, `"keyboard"` and `"voiceover"` use confirm-twice on past-ten spaces (R9). */
+      readonly mode?: Reef3DPlaceMode;
+    }
   | { readonly type: "cancel-drag" }
   | { readonly type: "pause" }
   | { readonly type: "resume" }
@@ -314,6 +420,29 @@ export type Reef3DEvent =
       readonly streak: number;
       readonly cleanReef: boolean;
     }
+  | {
+      readonly kind: "past-ten-preview";
+      readonly at: number;
+      readonly slot: number;
+      readonly row: number;
+      readonly col: number;
+      readonly space: number;
+      readonly value: number;
+      readonly overLines: readonly MakeTenLineSum[];
+    }
+  | {
+      readonly kind: "past-ten-refused";
+      readonly at: number;
+      readonly slot: number;
+      readonly row: number;
+      readonly col: number;
+      readonly space: number;
+      readonly value: number;
+      readonly overLines: readonly MakeTenLineSum[];
+      readonly counted: boolean;
+      readonly pastTen: number;
+    }
+  | { readonly kind: "tray-swap"; readonly at: number }
   | { readonly kind: "drag-cancelled"; readonly at: number; readonly slot: number }
   | { readonly kind: "float-home-start"; readonly at: number; readonly slot: number; readonly durationMs: number }
   | { readonly kind: "float-home-done"; readonly at: number; readonly slot: number }
@@ -369,6 +498,7 @@ export type Reef3DDisplay = {
   readonly washingRows: readonly number[];
   readonly locked: boolean;
   readonly paused: boolean;
+  readonly pastTenPreview: MakeTenPastTenPreview | null;
 };
 
 /**
@@ -531,6 +661,9 @@ export function nextReef3DStreak(
  */
 export function scoreReef3DDrop(input: Reef3DScoreInput): number {
   const base = input.cells * 10 + input.lines * 80 + input.fish * 50;
+  if (input.makeTen) {
+    return Math.min(REEF_3D_SCORE_CAP, Math.max(0, base));
+  }
   const multiLineBonus = input.lines >= 2 ? input.lines * 40 : 0;
   const streakBonus = input.streak >= STREAK_DISPLAY_MIN ? (input.streak - 1) * 40 : 0;
   const cleanReefBonus = input.cleanReef ? 400 : 0;
@@ -618,10 +751,13 @@ function resolveLevel(level: Reef3DLevel | Reef3DLevelId): Reef3DLevel | "endles
 }
 
 /**
- * Creates a deterministic initial `Reef3DState` for Worlds 1–6 or Free Play (`"endless"`).
+ * Creates a deterministic initial `Reef3DState` for Worlds 1–6, Make Ten Reef (`learn-1`..`learn-8`),
+ * or Free Play (`"endless"`).
  * - Worlds 1–6: rocks placed at `ROCK_VALUE`, opening coral at row 7 cols 0–2 (spaces 56–58),
  *   trapped fish at space 57; World 1 deals its fixed opening tray (Trio across, Block 2×2, Nook └);
- *   Worlds 2–6 and Free Play deal through the kind dealer (`dealKindReef3DTray`).
+ *   Worlds 2–6 deal through the kind dealer (`dealKindReef3DTray`).
+ * - Make Ten Reef (`learn-1`..`learn-8`): starting 4 at space 56 with a fish, no rocks, no hearts,
+ *   Polyp-only tray dealt through `dealMakeTenReef3DTray` with slot 0 fixed at 6.
  * - Free Play: empty 8×8 board, no rocks, no starting coral or fish, pool starting at 7.
  */
 export function createReef3D(
@@ -630,15 +766,15 @@ export function createReef3D(
   helper = false,
 ): Reef3DState {
   const resolved = resolveLevel(level);
-  if (resolved !== "endless" && resolved.targetSum !== undefined) {
-    throw new Error(`Make Ten Reef (${resolved.id}) is not enabled in core arcade engine yet (RB1.06).`);
-  }
-
   const rules = rulesForReef3DLevel(resolved);
+  const isMakeTen = resolved !== "endless" && rules.targetSum !== undefined;
   const board = Array<number>(BOARD_CELLS).fill(0);
   const fish: number[] = [];
 
-  if (resolved !== "endless") {
+  if (isMakeTen) {
+    board[MAKE_TEN_OPENING_CELL] = MAKE_TEN_OPENING_VALUE;
+    fish.push(MAKE_TEN_OPENING_CELL);
+  } else if (resolved !== "endless") {
     for (const rockIdx of rules.rocks) board[rockIdx] = ROCK_VALUE;
     for (const idx of OPENING_CORAL_CELLS) board[idx] = 1;
     fish.push(OPENING_FISH_CELL);
@@ -649,7 +785,14 @@ export function createReef3D(
 
   let nextSeed: number;
   let pieces: Reef3DTrayPiece[];
-  if (resolved !== "endless" && resolved.world === "w1") {
+  if (isMakeTen) {
+    const dealt = dealMakeTenReef3DTray(board, initialSeed, rules.rocks, {
+      targetSum: rules.targetSum,
+      pinFirstValue: MAKE_TEN_FIRST_TRAY_VALUE,
+    });
+    nextSeed = dealt.seed;
+    pieces = dealt.kind === "dealt" ? dealt.pieces : createMakeTenFallbackTray();
+  } else if (resolved !== "endless" && resolved.world === "w1") {
     nextSeed = initialSeed;
     pieces = W1_OPENING_CORALS.map((shape, slot) => ({
       shape,
@@ -676,7 +819,7 @@ export function createReef3D(
     seed: nextSeed,
     helper,
     helped: helper,
-    hearts: helper ? rules.helperHearts : rules.hearts,
+    hearts: rules.hearts === 0 ? 0 : helper ? rules.helperHearts : rules.hearts,
     tides: 0,
     streak: 0,
     emptyDrops: 0,
@@ -726,17 +869,17 @@ export function previewReef3DPlacement(
     targetSum: state.rules.targetSum,
   });
 
-  const { streak: nextStreak, emptyDrops: nextEmptyDrops } = nextReef3DStreak(
-    state.streak,
-    state.emptyDrops,
-    settled.clear.count,
-  );
+  const isMakeTen = state.rules.targetSum !== undefined;
+  const { streak: nextStreak, emptyDrops: nextEmptyDrops } = isMakeTen
+    ? { streak: 0, emptyDrops: 0 }
+    : nextReef3DStreak(state.streak, state.emptyDrops, settled.clear.count);
   const points = scoreReef3DDrop({
     cells: cells.length,
     lines: settled.clear.count,
     fish: settled.clear.freedFish.length,
     streak: nextStreak,
-    cleanReef: settled.cleanReef,
+    cleanReef: isMakeTen ? false : settled.cleanReef,
+    makeTen: isMakeTen,
   });
 
   return {
@@ -745,13 +888,163 @@ export function previewReef3DPlacement(
     forgiven: resolved.forgiven,
     cells,
     clear: settled.clear,
-    cleanReef: settled.cleanReef,
+    cleanReef: isMakeTen ? false : settled.cleanReef,
     nextStreak,
     nextEmptyDrops,
     points,
     nextBoard: settled.board,
     nextAppearance: settled.appearance,
     nextFish: settled.fish,
+  };
+}
+
+function computeMakeTenLineSum(
+  board: readonly number[],
+  rocks: readonly number[],
+  targetSum: number,
+  axis: "row" | "col",
+  index: number,
+  placedRow: number,
+  placedCol: number,
+  placedValue: number,
+): MakeTenLineSum {
+  const rockSet = rocks.length > 0 ? new Set<number>(rocks) : null;
+  const values: number[] = [];
+  let sum = 0;
+
+  for (let i = 0; i < BOARD_SIZE; i++) {
+    const r = axis === "row" ? index : i;
+    const c = axis === "row" ? i : index;
+    const idx = r * BOARD_SIZE + c;
+    let val: number;
+    if (r === placedRow && c === placedCol) {
+      val = placedValue;
+    } else if (rockSet?.has(idx)) {
+      val = 0;
+    } else {
+      val = board[idx];
+    }
+    if (val > 0) {
+      values.push(val);
+      sum += val;
+    }
+  }
+
+  return {
+    axis,
+    index,
+    values,
+    sum,
+    clears: values.length >= 2 && sum === targetSum,
+    exceeds: sum > targetSum,
+    bubble: `${values.join(" + ")} = ${sum}`,
+  };
+}
+
+/**
+ * Pure Make Ten hover/confirm preview helper:
+ * - Reuses `previewReef3DPlacement` / `resolveDropSpot` directly (Helper redirects only from an
+ *   occupied space, never from a past-ten space).
+ * - For a valid fit: returns `{ kind: "fit", rowSum, colSum, placement, ... }` with running row
+ *   and column totals including the hovered number.
+ * - For an open on-board space that would take a row and/or column past 10: returns
+ *   `{ kind: "past-ten", rowSum, colSum, overLines, ... }` with exact sum bubbles (e.g. `"4 + 7 = 11"`).
+ * - For an occupied space that cannot redirect: returns `{ kind: "blocked", ... }`.
+ * - For off-board (> 0.5 space past any edge) or non-Make-Ten states: returns `null`.
+ */
+export function previewMakeTenHover(
+  state: Reef3DState,
+  piece: Pick<Reef3DTrayPiece, "shape" | "value" | "color">,
+  row: number,
+  col: number,
+  helperOverride?: boolean,
+): MakeTenHoverPreview | null {
+  const targetSum = state.rules.targetSum;
+  if (targetSum === undefined) return null;
+  if (
+    piece.shape !== POLYP_INDEX ||
+    !Number.isInteger(piece.value) ||
+    piece.value < MAKE_TEN_MIN_VALUE ||
+    piece.value > MAKE_TEN_MAX_VALUE
+  ) {
+    return null;
+  }
+
+  const placement = previewReef3DPlacement(state, piece, row, col, helperOverride);
+  if (placement) {
+    const rowSum = computeMakeTenLineSum(
+      state.board,
+      state.rules.rocks,
+      targetSum,
+      "row",
+      placement.row,
+      placement.row,
+      placement.col,
+      piece.value,
+    );
+    const colSum = computeMakeTenLineSum(
+      state.board,
+      state.rules.rocks,
+      targetSum,
+      "col",
+      placement.col,
+      placement.row,
+      placement.col,
+      piece.value,
+    );
+    return {
+      kind: "fit",
+      row: placement.row,
+      col: placement.col,
+      space: placement.row * BOARD_SIZE + placement.col,
+      forgiven: placement.forgiven,
+      placement,
+      rowSum,
+      colSum,
+    };
+  }
+
+  const snapped = snapDropSpot(piece, row, col);
+  if (!snapped) return null;
+  if (snapped.row < 0 || snapped.row >= BOARD_SIZE || snapped.col < 0 || snapped.col >= BOARD_SIZE) {
+    return null;
+  }
+
+  const space = snapped.row * BOARD_SIZE + snapped.col;
+  if (state.board[space] !== 0) {
+    return { kind: "blocked", row: snapped.row, col: snapped.col, space };
+  }
+
+  const rowSum = computeMakeTenLineSum(
+    state.board,
+    state.rules.rocks,
+    targetSum,
+    "row",
+    snapped.row,
+    snapped.row,
+    snapped.col,
+    piece.value,
+  );
+  const colSum = computeMakeTenLineSum(
+    state.board,
+    state.rules.rocks,
+    targetSum,
+    "col",
+    snapped.col,
+    snapped.row,
+    snapped.col,
+    piece.value,
+  );
+  const overLines = [rowSum, colSum].filter((line) => line.exceeds);
+
+  return {
+    kind: "past-ten",
+    row: snapped.row,
+    col: snapped.col,
+    space,
+    rowSum,
+    colSum,
+    overLines,
   };
 }
 
@@ -845,10 +1138,19 @@ type SettledDropResult = {
   readonly nextState: Reef3DState;
   readonly preview: Reef3DPlacementPreview;
   readonly refilled: boolean;
+  readonly swapped?: boolean;
   readonly outcome: "playing" | "cleared" | "tide" | "over";
   readonly tideSnapshot?: Reef3DTideSnapshot;
   readonly overSnapshot?: Reef3DOverSnapshot;
 };
+
+function countOpenBoardSpaces(board: readonly number[]): number {
+  let open = 0;
+  for (let i = 0; i < board.length; i++) {
+    if (board[i] === 0) open++;
+  }
+  return open;
+}
 
 /**
  * Single canonical drop-settlement step shared by `reduceReef3D` and `reduceReef3DRuntime`.
@@ -900,6 +1202,93 @@ function settleReef3DDrop(
       preview,
       refilled: false,
       outcome: "cleared",
+    };
+  }
+
+  // Make Ten Reef settlement: number dealer refill, silent swap while >= 1 open space,
+  // and 2-row gentle tide only when 0 open spaces remain (no hearts, `helped` unchanged).
+  if (next.rules.targetSum !== undefined) {
+    const openSpaces = countOpenBoardSpaces(next.board);
+
+    if (openSpaces === 0) {
+      const preTidePieces = next.pieces;
+      const washed = washFullestRows(
+        next.board,
+        next.appearance,
+        next.fish,
+        next.rules.rocks,
+        MAKE_TEN_TIDE_WASH_ROWS,
+      );
+      const postDeal = dealMakeTenReef3DTray(washed.board, next.seed, next.rules.rocks, {
+        targetSum: next.rules.targetSum,
+      });
+      const freshPieces = postDeal.kind === "dealt" ? postDeal.pieces : createMakeTenFallbackTray();
+
+      const tideSnapshot: Reef3DTideSnapshot = {
+        preBoard: next.board,
+        preAppearance: next.appearance,
+        preFish: next.fish,
+        prePieces: preTidePieces,
+        preStreak: 0,
+        washedRows: washed.washedRows,
+        washedCells: washed.washedCells,
+        washedFish: washed.washedFish,
+      };
+
+      const postTideState: Reef3DState = {
+        ...next,
+        board: washed.board,
+        appearance: washed.appearance,
+        fish: washed.fish,
+        pieces: freshPieces,
+        seed: postDeal.seed,
+        hearts: 0,
+        tides: next.tides + 1,
+        streak: 0,
+        emptyDrops: 0,
+      };
+
+      return {
+        nextState: postTideState,
+        preview,
+        refilled: false,
+        outcome: "tide",
+        tideSnapshot,
+      };
+    }
+
+    if (next.pieces.every((p) => p === null)) {
+      const dealt = dealMakeTenReef3DTray(next.board, next.seed, next.rules.rocks, {
+        targetSum: next.rules.targetSum,
+      });
+      const freshPieces = dealt.kind === "dealt" ? dealt.pieces : createMakeTenFallbackTray();
+      return {
+        nextState: { ...next, seed: dealt.seed, pieces: freshPieces },
+        preview,
+        refilled: true,
+        outcome: "playing",
+      };
+    }
+
+    if (!hasLegalReef3DMove(next.board, next.pieces, next.rules.rocks, next.rules.targetSum)) {
+      const dealt = dealMakeTenReef3DTray(next.board, next.seed, next.rules.rocks, {
+        targetSum: next.rules.targetSum,
+      });
+      const freshPieces = dealt.kind === "dealt" ? dealt.pieces : createMakeTenFallbackTray();
+      return {
+        nextState: { ...next, seed: dealt.seed, pieces: freshPieces },
+        preview,
+        refilled: true,
+        swapped: true,
+        outcome: "playing",
+      };
+    }
+
+    return {
+      nextState: next,
+      preview,
+      refilled: false,
+      outcome: "playing",
     };
   }
 
@@ -1014,6 +1403,10 @@ function settleReef3DDrop(
  * Never mutates `state`; every reachable output state satisfies `validReef3DState`.
  * For full timed holds, tides, endings, locks, tray bud, float home and Pause freeze,
  * drive `reduceReef3DRuntime` / `stepReef3DRuntime`.
+ *
+ * Make Ten note (spec :601–604): only the runtime (`reduceReef3DRuntime`) enforces confirm-twice
+ * (tap/keyboard/VoiceOver) and at-most-once `pastTen` counting; stateless `reduceReef3D` counts
+ * every past-ten refusal, so RB1.21 must drive Make Ten through `reduceReef3DRuntime`.
  */
 export function reduceReef3D(state: Reef3DState, input: Reef3DInput): Reef3DState {
   if (!input || typeof input !== "object" || state.status !== "playing") return state;
@@ -1025,7 +1418,24 @@ export function reduceReef3D(state: Reef3DState, input: Reef3DInput): Reef3DStat
   if (input.type !== "place") return state;
 
   const settled = settleReef3DDrop(state, input.slot, input.row, input.col);
-  return settled ? settled.nextState : state;
+  if (settled) return settled.nextState;
+
+  if (
+    state.rules.targetSum !== undefined &&
+    Number.isInteger(input.slot) &&
+    input.slot >= 0 &&
+    input.slot < state.pieces.length
+  ) {
+    const piece = state.pieces[input.slot];
+    if (piece && previewMakeTenHover(state, piece, input.row, input.col)?.kind === "past-ten") {
+      return {
+        ...state,
+        pastTen: Math.min(REEF_3D_SCORE_CAP, state.pastTen + 1),
+      };
+    }
+  }
+
+  return state;
 }
 
 /**
@@ -1040,8 +1450,9 @@ export function stepReef3D(state: Reef3DState, input: Reef3DInput, dt: number): 
 /**
  * Computes the terminal `ArcadeResult` once the round has settled to a terminal status, or `null`
  * while playing.
- * Stars (Worlds 1–6): 3 for 0 tides, 2 for <= 1 tide, 1 for finish with >= 2 tides, 0 when out of hearts.
- * Free Play always awards 0 level stars and keeps its score.
+ * - Worlds 1–6: 3 for 0 tides, 2 for <= 1 tide, 1 for finish with >= 2 tides, 0 when out of hearts.
+ * - Make Ten Reef: always 3 stars on finishing (`helped` and `pastTen` stay intact on `state`).
+ * - Free Play: always 0 level stars and keeps its score.
  */
 export function reef3DResult(state: Reef3DState): ArcadeResult | null {
   if (state.status === "playing") return null;
@@ -1054,7 +1465,9 @@ export function reef3DResult(state: Reef3DState): ArcadeResult | null {
 
   let stars: 0 | 1 | 2 | 3 = 0;
   if (cleared && state.level !== "endless") {
-    if (state.tides === 0) {
+    if (state.rules.targetSum !== undefined) {
+      stars = 3;
+    } else if (state.tides === 0) {
       stars = 3;
     } else if (state.tides <= 1) {
       stars = 2;
@@ -1071,6 +1484,18 @@ export function reef3DResult(state: Reef3DState): ArcadeResult | null {
     facts: { fish: state.rescued },
     detail: `${state.lines} line${state.lines === 1 ? "" : "s"} · ${state.rescued} fish · ${state.moves} move${state.moves === 1 ? "" : "s"}`,
   };
+}
+
+/**
+ * Pure skill-credit helper for RB1.21's `onResult` wiring (spec *Make Ten Reef*,
+ * "Stars and skill credit are separate", Q5):
+ * - In Make Ten: `helped || pastTen > 0` (no-open-space tides affect neither stars nor credit).
+ * - Outside Make Ten: `helped`.
+ */
+export function reef3DSkillAssisted(
+  state: Pick<Reef3DState, "helped" | "pastTen" | "rules">,
+): boolean {
+  return state.rules.targetSum !== undefined ? state.helped || state.pastTen > 0 : state.helped;
 }
 
 export const reef3DEngine: ArcadeEngine<Reef3DState, Reef3DInput, Reef3DLevel> = {
@@ -1124,12 +1549,14 @@ export function reef3DDisplay(runtime: Reef3DRuntime): Reef3DDisplay {
         pieces: snap.prePieces,
         dimmed: allDimmed,
         // Spec :498: the heart is spent after the 0.6 s hold, so during hold show settled hearts + 1
-        // (still tracking any mid-tide Helper switch); wash then shows `round.hearts` in step with `tide-wash-start`.
-        hearts: round.hearts + 1,
+        // (still tracking any mid-tide Helper switch); Make Ten has no hearts (0); wash then shows
+        // `round.hearts` in step with `tide-wash-start`.
+        hearts: round.rules.hearts === 0 ? 0 : round.hearts + 1,
         streak: snap.preStreak,
         washingRows: [],
         locked: true,
         paused,
+        pastTenPreview: null,
       };
     }
     return {
@@ -1143,6 +1570,7 @@ export function reef3DDisplay(runtime: Reef3DRuntime): Reef3DDisplay {
       washingRows: snap.washedRows,
       locked: true,
       paused,
+      pastTenPreview: null,
     };
   }
 
@@ -1164,6 +1592,7 @@ export function reef3DDisplay(runtime: Reef3DRuntime): Reef3DDisplay {
       washingRows: [],
       locked: true,
       paused,
+      pastTenPreview: null,
     };
   }
 
@@ -1178,6 +1607,7 @@ export function reef3DDisplay(runtime: Reef3DRuntime): Reef3DDisplay {
     washingRows: [],
     locked: stage.kind !== "playing" || timeline.pendingOver,
     paused,
+    pastTenPreview: stage.kind === "playing" ? timeline.pastTenPreview : null,
   };
 }
 
@@ -1200,6 +1630,8 @@ export function createReef3DRuntime(
       clear: null,
       trayBud: { remainingMs: REEF_3D_TRAY_BUD_MS, durationMs: REEF_3D_TRAY_BUD_MS },
       floatHomes: [],
+      pastTenPreview: null,
+      pastTenCounted: [],
     },
   };
 }
@@ -1272,6 +1704,8 @@ export function resumeReef3DRuntime(savedRound: Reef3DState): Reef3DRuntime {
       clear: null,
       trayBud: null,
       floatHomes: [],
+      pastTenPreview: null,
+      pastTenCounted: [],
     },
   };
 }
@@ -1557,6 +1991,7 @@ export function reduceReef3DRuntime(
             ...timeline,
             paused: true,
             drag: null,
+            pastTenPreview: null,
             floatHomes,
           },
         },
@@ -1702,6 +2137,7 @@ export function reduceReef3DRuntime(
           timeline: {
             ...timeline,
             drag: { slot: input.slot, helper: round.helper },
+            pastTenPreview: null,
             floatHomes: removeFloatHome(timeline.floatHomes, input.slot),
           },
         },
@@ -1722,6 +2158,7 @@ export function reduceReef3DRuntime(
           timeline: {
             ...timeline,
             drag: null,
+            pastTenPreview: null,
             floatHomes: upsertFloatHome(timeline.floatHomes, slot),
           },
         },
@@ -1802,6 +2239,94 @@ export function reduceReef3DRuntime(
       const settled = settleReef3DDrop(round, input.slot, input.row, input.col, helperForDrop);
 
       if (!settled) {
+        const piece = round.pieces[input.slot]!;
+        const hover =
+          round.rules.targetSum !== undefined
+            ? previewMakeTenHover(round, piece, input.row, input.col, helperForDrop)
+            : null;
+
+        if (hover && hover.kind === "past-ten") {
+          const mode: Reef3DPlaceMode = input.mode ?? "drag";
+          const isConfirmMode = mode === "tap" || mode === "keyboard" || mode === "voiceover";
+          const samePreview =
+            timeline.pastTenPreview !== null &&
+            timeline.pastTenPreview.slot === input.slot &&
+            timeline.pastTenPreview.space === hover.space;
+
+          if (isConfirmMode && !samePreview) {
+            const previewEntry: MakeTenPastTenPreview = {
+              slot: input.slot,
+              row: hover.row,
+              col: hover.col,
+              space: hover.space,
+              value: piece.value,
+              overLines: hover.overLines,
+            };
+            events.push({
+              kind: "past-ten-preview",
+              at,
+              slot: input.slot,
+              row: hover.row,
+              col: hover.col,
+              space: hover.space,
+              value: piece.value,
+              overLines: hover.overLines,
+            });
+            return {
+              state: {
+                round,
+                timeline: {
+                  ...timeline,
+                  pastTenPreview: previewEntry,
+                },
+              },
+              events,
+            };
+          }
+
+          const key = input.slot * BOARD_CELLS + hover.space;
+          const alreadyCounted = timeline.pastTenCounted.includes(key);
+          const nextPastTen = alreadyCounted
+            ? round.pastTen
+            : Math.min(REEF_3D_SCORE_CAP, round.pastTen + 1);
+          const nextRound = alreadyCounted ? round : { ...round, pastTen: nextPastTen };
+          const nextCounted = alreadyCounted
+            ? timeline.pastTenCounted
+            : [...timeline.pastTenCounted, key].sort((a, b) => a - b);
+
+          events.push({
+            kind: "past-ten-refused",
+            at,
+            slot: input.slot,
+            row: hover.row,
+            col: hover.col,
+            space: hover.space,
+            value: piece.value,
+            overLines: hover.overLines,
+            counted: !alreadyCounted,
+            pastTen: nextPastTen,
+          });
+          events.push({
+            kind: "float-home-start",
+            at,
+            slot: input.slot,
+            durationMs: REEF_3D_FLOAT_HOME_MS,
+          });
+          return {
+            state: {
+              round: nextRound,
+              timeline: {
+                ...timeline,
+                drag: null,
+                pastTenPreview: null,
+                pastTenCounted: nextCounted,
+                floatHomes: upsertFloatHome(timeline.floatHomes, input.slot),
+              },
+            },
+            events,
+          };
+        }
+
         // Invalid drop: silent 90 ms float home with zero input lockout and unchanged round.
         events.push({
           kind: "float-home-start",
@@ -1815,6 +2340,7 @@ export function reduceReef3DRuntime(
             timeline: {
               ...timeline,
               drag: null,
+              pastTenPreview: null,
               floatHomes: upsertFloatHome(timeline.floatHomes, input.slot),
             },
           },
@@ -1822,7 +2348,7 @@ export function reduceReef3DRuntime(
         };
       }
 
-      const { nextState, preview, refilled, outcome, tideSnapshot, overSnapshot } = settled;
+      const { nextState, preview, refilled, swapped, outcome, tideSnapshot, overSnapshot } = settled;
       events.push({
         kind: "place",
         at,
@@ -1911,6 +2437,9 @@ export function reduceReef3DRuntime(
           result,
         });
       } else if (refilled) {
+        if (swapped) {
+          events.push({ kind: "tray-swap", at });
+        }
         nextTrayBud = {
           remainingMs: REEF_3D_TRAY_BUD_MS,
           durationMs: REEF_3D_TRAY_BUD_MS,
@@ -1922,6 +2451,7 @@ export function reduceReef3DRuntime(
         });
       }
 
+      const freshTray = refilled || outcome === "tide";
       return {
         state: {
           round: nextState,
@@ -1932,6 +2462,8 @@ export function reduceReef3DRuntime(
             clear: nextClear,
             trayBud: nextTrayBud,
             floatHomes: removeFloatHome(timeline.floatHomes, input.slot),
+            pastTenPreview: null,
+            pastTenCounted: freshTray ? [] : timeline.pastTenCounted,
           },
         },
         events,
