@@ -183,6 +183,8 @@ export type Reef3DOverSnapshot = {
   readonly appearance: readonly number[];
   readonly fish: readonly number[];
   readonly pieces: readonly (Reef3DTrayPiece | null)[];
+  /** Hearts shown during the 0.6 s hold (1 for a last-heart full reef; 0 after Helper turned off with >= 3 tides). */
+  readonly holdHearts: number;
 };
 
 export type Reef3DClearAnim = {
@@ -261,6 +263,12 @@ export type Reef3DTimeline = {
   readonly playTimeMs: number;
   readonly stage: Reef3DStage;
   readonly paused: boolean;
+  /**
+   * True when Helper was turned off with >= 3 tides spent while paused or during a tide:
+   * nothing plays under Pause, any in-progress tide finishes its remaining time first after
+   * Resume, and then the normal 1.6 s out-of-hearts ending runs.
+   */
+  readonly pendingOver: boolean;
   readonly drag: Reef3DDrag | null;
   /** Non-blocking clear-in-flight animation (zero input lockout). */
   readonly clear: Reef3DClearAnim | null;
@@ -903,6 +911,8 @@ function settleReef3DDrop(
       next = { ...next, seed: dealt.seed, pieces: dealt.pieces };
       refilled = true;
     } else {
+      // Unreachable guard on valid settled 8×8 reefs (every non-rock row keeps >= 1 open space after clears,
+      // so >= 8 spaces are always open and the 3-Polyp fallback fits); kept to match spec step 5 defensively.
       next = { ...next, seed: dealt.seed, pieces: [null, null, null] };
       dealerFull = true;
     }
@@ -916,6 +926,7 @@ function settleReef3DDrop(
         appearance: next.appearance,
         fish: next.fish,
         pieces: next.pieces,
+        holdHearts: 1,
       };
       return {
         nextState: { ...next, hearts: 0, status: "over" },
@@ -934,12 +945,14 @@ function settleReef3DDrop(
     });
 
     if (postDeal.kind === "full") {
-      // Defensive guard for non-standard synthetic boards with > 61 rocks: never emit an invalid state.
+      // Unreachable defensive guard: every world has at most 1 rock per row, so washing 3 rows opens >= 21
+      // spaces and the kind dealer always deals a fitting tray; never emit an invalid state on synthetic inputs.
       const overSnapshot: Reef3DOverSnapshot = {
         board: next.board,
         appearance: next.appearance,
         fish: next.fish,
         pieces: preTidePieces,
+        holdHearts: 1,
       };
       return {
         nextState: { ...next, hearts: 0, status: "over" },
@@ -1067,9 +1080,9 @@ export const reef3DEngine: ArcadeEngine<Reef3DState, Reef3DInput, Reef3DLevel> =
 // Engine-level timeline beside the settled round (RB1.05, #579)
 // ---------------------------------------------------------------------------
 
-/** Returns true when gameplay input is locked (1.5 s tide, 1.2 s win, 1.6 s out-of-hearts, pending Finish, or ended). */
+/** Returns true when gameplay input is locked (1.5 s tide, 1.2 s win, 1.6 s out-of-hearts, pending Finish/over, or ended). */
 export function isReef3DInputLocked(runtime: Reef3DRuntime): boolean {
-  return runtime.timeline.stage.kind !== "playing";
+  return runtime.timeline.stage.kind !== "playing" || runtime.timeline.pendingOver;
 }
 
 /**
@@ -1105,7 +1118,8 @@ export function reef3DDisplay(runtime: Reef3DRuntime): Reef3DDisplay {
         fish: snap.preFish,
         pieces: snap.prePieces,
         dimmed: allDimmed,
-        hearts: round.hearts + 1,
+        // Always read hearts from the settled round so hold and wash never disagree with mid-tide Helper toggles.
+        hearts: round.hearts,
         streak: snap.preStreak,
         washingRows: [],
         locked: true,
@@ -1139,7 +1153,7 @@ export function reef3DDisplay(runtime: Reef3DRuntime): Reef3DDisplay {
       fish: snap.fish,
       pieces: snap.pieces,
       dimmed: allDimmed,
-      hearts: stage.phase === "hold" ? 1 : 0,
+      hearts: stage.phase === "hold" ? snap.holdHearts : 0,
       streak: round.streak,
       washingRows: [],
       locked: true,
@@ -1156,7 +1170,7 @@ export function reef3DDisplay(runtime: Reef3DRuntime): Reef3DDisplay {
     hearts: round.hearts,
     streak: round.streak,
     washingRows: [],
-    locked: stage.kind !== "playing",
+    locked: stage.kind !== "playing" || timeline.pendingOver,
     paused,
   };
 }
@@ -1174,6 +1188,7 @@ export function createReef3DRuntime(
       playTimeMs: 0,
       stage: { kind: "playing" },
       paused: false,
+      pendingOver: false,
       drag: null,
       clear: null,
       trayBud: { remainingMs: REEF_3D_TRAY_BUD_MS, durationMs: REEF_3D_TRAY_BUD_MS },
@@ -1184,8 +1199,15 @@ export function createReef3DRuntime(
 
 /**
  * Resumes a validated `Reef3DState` (such as a device record or converted v2 round from `fromSavedReef`).
- * If a welcome-back clear already reached the target (`status === "cleared"`), opens straight into
- * the 1.2 s win ending lock.
+ *
+ * Why `cleared` replays the 1.2 s win ending while `over` and `stopped` resume directly as `ended`:
+ * - Spec line 682 requires a converted v2 round whose one-shot welcome-back rocky-line clear reaches
+ *   the level target (`fromSavedReef` returns `status: "cleared"`) to open straight into its normal
+ *   1.2 s win ending so the child sees the welcome-back clear and celebration before the result card.
+ * - By contrast, `over` and `stopped` cannot be produced by welcome-back conversion and represent
+ *   already-finished rounds whose result is ready immediately without replaying a loss/Finish lock.
+ * - A round saved mid-tide (`status: "playing"`) is already settled on the post-tide board and
+ *   resumes straight into `playing`, never into a half-done tide.
  */
 export function resumeReef3DRuntime(savedRound: Reef3DState): Reef3DRuntime {
   if (!validReef3DState(savedRound)) {
@@ -1213,6 +1235,7 @@ export function resumeReef3DRuntime(savedRound: Reef3DState): Reef3DRuntime {
       playTimeMs: 0,
       stage,
       paused: false,
+      pendingOver: false,
       drag: null,
       clear: null,
       trayBud: null,
@@ -1330,6 +1353,7 @@ function advanceTimeline(
 
     // 4. Locking stage timer (tide hold/wash, win/over/finish endings).
     let nextStage = timeline.stage;
+    let nextPendingOver = timeline.pendingOver;
     if (nextStage.kind === "tide") {
       const left = nextStage.remainingMs - delta;
       if (left <= 0) {
@@ -1349,10 +1373,38 @@ function advanceTimeline(
             snapshot: nextStage.snapshot,
           };
         } else {
-          nextStage = { kind: "playing" };
-          nextTrayBud = { remainingMs: REEF_3D_TRAY_BUD_MS, durationMs: REEF_3D_TRAY_BUD_MS };
           events.push({ kind: "tide-done", at: nextPlayTime });
-          events.push({ kind: "tray-bud-start", at: nextPlayTime, durationMs: REEF_3D_TRAY_BUD_MS });
+          if (nextPendingOver) {
+            // Helper was turned off with >= 3 tides spent while this tide was running:
+            // now that the tide's remaining time finished, run the normal 1.6 s out-of-hearts ending.
+            nextPendingOver = false;
+            const result = reef3DResult(round)!;
+            nextStage = {
+              kind: "ending",
+              reason: "over",
+              phase: "hold",
+              remainingMs: REEF_3D_OVER_HOLD_MS,
+              settleMs: REEF_3D_OVER_SETTLE_MS,
+              snapshot: {
+                board: round.board,
+                appearance: round.appearance,
+                fish: round.fish,
+                pieces: round.pieces,
+                holdHearts: 0,
+              },
+            };
+            events.push({
+              kind: "ending-start",
+              at: nextPlayTime,
+              reason: "over",
+              durationMs: REEF_3D_OVER_LOCK_MS,
+              result,
+            });
+          } else {
+            nextStage = { kind: "playing" };
+            nextTrayBud = { remainingMs: REEF_3D_TRAY_BUD_MS, durationMs: REEF_3D_TRAY_BUD_MS };
+            events.push({ kind: "tray-bud-start", at: nextPlayTime, durationMs: REEF_3D_TRAY_BUD_MS });
+          }
         }
       } else {
         nextStage = { ...nextStage, remainingMs: left };
@@ -1392,6 +1444,7 @@ function advanceTimeline(
       ...timeline,
       playTimeMs: nextPlayTime,
       stage: nextStage,
+      pendingOver: nextPendingOver,
       clear: nextClear,
       trayBud: nextTrayBud,
       floatHomes: nextFloatHomes,
@@ -1456,6 +1509,43 @@ export function reduceReef3DRuntime(
     case "resume": {
       if (!timeline.paused) return { state: runtime, events };
       events.push({ kind: "resumed", at });
+      // If Helper was turned off with >= 3 tides spent while paused (and no tide is running),
+      // start the normal 1.6 s out-of-hearts ending now that the Pause sheet has closed.
+      if (timeline.pendingOver && timeline.stage.kind === "playing") {
+        const result = reef3DResult(round)!;
+        events.push({
+          kind: "ending-start",
+          at,
+          reason: "over",
+          durationMs: REEF_3D_OVER_LOCK_MS,
+          result,
+        });
+        return {
+          state: {
+            round,
+            timeline: {
+              ...timeline,
+              paused: false,
+              pendingOver: false,
+              stage: {
+                kind: "ending",
+                reason: "over",
+                phase: "hold",
+                remainingMs: REEF_3D_OVER_HOLD_MS,
+                settleMs: REEF_3D_OVER_SETTLE_MS,
+                snapshot: {
+                  board: round.board,
+                  appearance: round.appearance,
+                  fish: round.fish,
+                  pieces: round.pieces,
+                  holdHearts: 0,
+                },
+              },
+            },
+          },
+          events,
+        };
+      }
       return {
         state: {
           round,
@@ -1469,8 +1559,9 @@ export function reduceReef3DRuntime(
     }
 
     case "helper": {
+      // During a finished/ending round (win, out-of-hearts, or stopped), the Pause-sheet Helper switch
+      // only updates the profile default for new rounds; this finished round stays completely untouched.
       if (round.status !== "playing") return { state: runtime, events };
-      // Helper can be toggled during play or from the Pause sheet (including while paused during a tide lock).
       // Outside Pause, input is ignored during locks.
       if (!timeline.paused && timeline.stage.kind !== "playing") return { state: runtime, events };
       const nextRound = applyReef3DHelper(round, input.enabled);
@@ -1484,16 +1575,53 @@ export function reduceReef3DRuntime(
       });
 
       if (nextRound.status === "over") {
+        // Off with >= 3 tides spent always ends through the normal 1.6 s ending (never 0 ms):
+        // - If paused or a tide is still running, defer the 1.6 s ending (`pendingOver: true`) so
+        //   nothing plays under Pause and any in-progress tide finishes its remaining time first.
+        // - Otherwise (unpaused, playing), enter the 1.6 s ending immediately.
+        if (timeline.paused || timeline.stage.kind === "tide") {
+          return {
+            state: {
+              round: nextRound,
+              timeline: {
+                ...timeline,
+                drag: null,
+                pendingOver: true,
+              },
+            },
+            events,
+          };
+        }
+
         const result = reef3DResult(nextRound)!;
-        events.push({ kind: "ending-start", at, reason: "over", durationMs: 0, result });
-        events.push({ kind: "result-ready", at, reason: "over", result });
+        events.push({
+          kind: "ending-start",
+          at,
+          reason: "over",
+          durationMs: REEF_3D_OVER_LOCK_MS,
+          result,
+        });
         return {
           state: {
             round: nextRound,
             timeline: {
               ...timeline,
               drag: null,
-              stage: { kind: "ended", reason: "over" },
+              pendingOver: false,
+              stage: {
+                kind: "ending",
+                reason: "over",
+                phase: "hold",
+                remainingMs: REEF_3D_OVER_HOLD_MS,
+                settleMs: REEF_3D_OVER_SETTLE_MS,
+                snapshot: {
+                  board: nextRound.board,
+                  appearance: nextRound.appearance,
+                  fish: nextRound.fish,
+                  pieces: nextRound.pieces,
+                  holdHearts: 0,
+                },
+              },
             },
           },
           events,

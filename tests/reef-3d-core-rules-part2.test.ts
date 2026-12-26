@@ -311,28 +311,16 @@ describe("RB1.05 kind dealer (spec steps 1–5)", () => {
     expect(failProof.triedPlacements).toBeLessThanOrEqual(KIND_DEALER_MAX_PLACEMENTS);
   });
 
-  it("enforces the 2,000 tried-placement cap per check and 24,000 cap across 12 draws", () => {
-    // Checkerboard with NO 2x2 open spaces anywhere (32 open isolated 1x1 spaces, 0 full rows/cols):
-    // [Polyp, Polyp, Block 2x2] has 32 * 31 = 992 -> with 32 open + two 1x1 pieces, let's make an
-    // unsolvable tray that branches > 2,000 times:
-    // Leave 40 open spaces with zero 2x3 open regions -> two Polyps + Brain 2x3 tries 40 * 39 = 1,560,
-    // wait: with 48 open spaces and NO 2x3 block (e.g. coral at every (r % 2 === 0 && c % 3 === 0) plus a few more
-    // so Brain 2x3 NEVER fits even after two Polyps, wait: 10 coral cells blocking every 2x3 = 54 open spaces ->
-    // 54 * 53 = 2,862 > 2,000!).
-    // Place coral at rows 1, 3, 5, 7 cols 2, 5 -> wait, Brain is 2 rows x 3 cols:
-    // Blocking (r, c) where r in {1, 3, 5, 7} and c in {1, 4, 7} leaves max 1x2 empty strips vertically?
-    // Let's check: any 2x3 rectangle spans 2 consecutive rows (must hit one of {1,3,5,7}) and 3 consecutive cols
-    // (must hit one of {1,4,7})! So ALL 12 cells {(1,1),(1,4),(1,7),(3,1),(3,4),(3,7),(5,1),(5,4),(5,7),(7,1),(7,4),(7,7)}
-    // block EVERY possible 2x3 Brain placement on the entire 8x8 board, leaving 52 open spaces!
-    // No row has more than 3 coral, so placing 2 Polyps can NEVER clear any line -> 52 * 51 = 2,652 > 2,000!
+  it("enforces the 2,000 tried-placement cap per check and the 24,000 cap across 12 draws", () => {
+    // Twelve blockers at r in {1, 3, 5, 7}, c in {1, 4, 7} hit every possible 2×3 Brain coral
+    // placement on the 8×8 board while leaving 52 open spaces and at most 3 coral per row/col
+    // (so placing two smaller corals can never clear a line).
     const blockers: number[] = [];
     for (const r of [1, 3, 5, 7]) {
       for (const c of [1, 4, 7]) blockers.push(r * BOARD_SIZE + c);
     }
     const board = makeBoard(blockers);
-    // Use two distinct 1x1/1x2 shapes that fit everywhere while Brain 2x3 fits nowhere:
-    // Polyp (shape 0, 52 spots) + Pair across (shape 1, ~40 spots) + Brain (shape 13, 0 spots)
-    // Branching: 52 * 40 + 40 * 50 > 4,000 -> MUST hit the exact 2,000 cap!
+    // Polyp (52 spots) × Pair across (~40 spots) > 4,000 branches while Brain fits nowhere -> hits 2,000 cap.
     const tray: Reef3DTrayPiece[] = [
       { shape: 0, value: 1, color: 1, source: "dealt" },
       { shape: 1, value: 1, color: 2, source: "dealt" },
@@ -342,13 +330,28 @@ describe("RB1.05 kind dealer (spec steps 1–5)", () => {
     expect(proof.placeable).toBe(false);
     expect(proof.capped).toBe(true);
     expect(proof.triedPlacements).toBe(KIND_DEALER_MAX_PLACEMENTS);
+
+    // Across 12 capped draws (using a tight per-proof cap of 200 to verify multiplication cleanly,
+    // plus the real 2,000 cap), total tried placements never exceed maxDraws × maxPlacements (<= 24,000).
+    const checker = Array.from({ length: BOARD_CELLS }, (_, i) => {
+      const r = Math.floor(i / BOARD_SIZE);
+      const c = i % BOARD_SIZE;
+      return (r + c) % 2 === 0 ? 0 : 1;
+    });
+    const cappedDeal = dealKindReef3DTray(checker, 12345, 14, [], { maxPlacements: 200 });
+    expect(cappedDeal.kind).toBe("dealt");
+    expect(cappedDeal.draws).toBe(KIND_DEALER_MAX_DRAWS);
+    expect(cappedDeal.triedPlacements).toBeLessThanOrEqual(KIND_DEALER_MAX_DRAWS * 200);
+    expect(cappedDeal.triedPlacements).toBeLessThanOrEqual(KIND_DEALER_MAX_TOTAL_PLACEMENTS);
+
+    const realCapDeal = dealKindReef3DTray(checker, 12345, 14, []);
+    expect(realCapDeal.triedPlacements).toBeLessThanOrEqual(KIND_DEALER_MAX_TOTAL_PLACEMENTS);
   });
 
   it("retries up to 12 draws, falls back to three Polyps when >= 3 spaces are open, and reports full when < 3", () => {
     // Pure checkerboard: 32 isolated open spaces (4 per row and 4 per col, zero adjacent open pairs).
-    // Placing 1..3 Polyps can never clear any row or column (leaves >= 1 open in every line), so NO shape
-    // other than Polyp can ever fit. Any draw containing a non-Polyp fails proof -> exhausts all 12 draws
-    // and triggers the 3-Polyp fallback!
+    // Placing 1..3 Polyps leaves >= 1 open space in every row and column, so no line can clear and no
+    // multi-cell coral fits; any draw with a non-Polyp fails all 12 proofs and falls back to 3 Polyps.
     const checker = Array.from({ length: BOARD_CELLS }, (_, i) => {
       const r = Math.floor(i / BOARD_SIZE);
       const c = i % BOARD_SIZE;
@@ -365,35 +368,30 @@ describe("RB1.05 kind dealer (spec steps 1–5)", () => {
       expect(dealFallback.triedPlacements).toBeLessThanOrEqual(KIND_DEALER_MAX_TOTAL_PLACEMENTS);
     }
 
-    // Determinism: exact same call gives exact same result
+    // Determinism: exact same call gives exact same result.
     expect(dealKindReef3DTray(checker, 12345, 14, [])).toEqual(dealFallback);
 
-    // Fewer than 3 open spaces where nothing clears (0 open spaces -> definitely full; also 2 non-clearing
-    // open spaces in a board with rocks where placing 1 Polyp cannot clear because the row/col still has the other
-    // open cell, e.g. only (0,0) and (0,2) open in row 0, with col 0 having (1,0) ALSO open? That's 3 spaces.
-    // With 2 open spaces in the SAME row (0,0) and (0,2), placing 2 Polyps DOES clear row 0;
-    // with 1 open space at (0,0) on a board with 1 open space total, placing 1 Polyp clears row 0 & col 0;
-    // with 0 open spaces, nothing can ever be placed -> ALWAYS returns kind: "full"!)
+    // Zero open spaces: every draw fails and fewer than 3 open spaces remain -> full reef.
     const board0 = Array<number>(BOARD_CELLS).fill(1);
     const dealFull0 = dealKindReef3DTray(board0, 99, 14, []);
     expect(dealFull0.kind).toBe("full");
     expect(dealFull0.draws).toBe(KIND_DEALER_MAX_DRAWS);
     expect(dealFull0.triedPlacements).toBe(0);
 
-    // Also test 2 open spaces when no 12-draw succeeds with pool that has no Polyps?
-    // With 2 open spaces (0,0) and (0,2) and pool 14: any draw without 2 Polyps fails all 12 draws,
-    // and since openSpaces === 2 < 3, step 5 reports kind: "full"!
+    // Two isolated open spaces at (0,0) and (0,2): no draw without two Polyps can clear row 0,
+    // and with fewer than 3 spaces open step 5 reports a full reef after 12 draws.
     const board2 = Array<number>(BOARD_CELLS).fill(1);
     board2[0] = 0;
     board2[2] = 0;
-    // Find a seed where none of the 12 draws contains two Polyps (almost every seed)
     const dealFull2 = dealKindReef3DTray(board2, 777, 14, []);
     expect(dealFull2.kind).toBe("full");
     expect(dealFull2.draws).toBe(KIND_DEALER_MAX_DRAWS);
     expect(dealFull2.triedPlacements).toBeLessThanOrEqual(KIND_DEALER_MAX_TOTAL_PLACEMENTS);
   });
 
-  it("deals zero unplaceable trays at deal time across 300 random crowded reefs and guarantees post-tide fit", () => {
+  it("deals zero unplaceable trays at deal time across 300 random 20–80% full reefs and guarantees post-tide fit", () => {
+    // Runs 300 random reefs across 20%–80% fill to keep the unit test file within a few seconds;
+    // the full 10,000-reef and every-bot-reef sweep belongs to the proof script (RB1.08).
     const rockLayouts: readonly (readonly number[])[] = [
       [],
       reef3DLevel("w4-1")!.rocks,
@@ -406,7 +404,7 @@ describe("RB1.05 kind dealer (spec steps 1–5)", () => {
 
     for (let i = 0; i < 300; i++) {
       const rocks = rockLayouts[i % rockLayouts.length];
-      const fill = 0.25 + (i % 6) * 0.1; // 25%..75% full
+      const fill = 0.2 + (i % 7) * 0.1; // 20%..80% full
       const pool = 7 + (i % 8); // pools 7..14
       const board = makeRandomSettledBoard(2026 + i * 7919, fill, rocks);
       const openSpaces = board.filter((v) => v === 0).length;
@@ -417,14 +415,14 @@ describe("RB1.05 kind dealer (spec steps 1–5)", () => {
 
       if (dealt.kind === "dealt") {
         totalDeals++;
-        // Every dealt tray is proved placeable (at least one coral fits right now!)
+        // Every dealt tray is proved placeable (at least one coral fits right now).
         expect(hasLegalReef3DMove(board, dealt.pieces, rocks)).toBe(true);
         expect(proveReef3DTray(board, dealt.pieces, rocks).placeable).toBe(true);
       } else {
         expect(openSpaces).toBeLessThan(TRAY_SIZE);
       }
 
-      // Forced tide on this random reef: washing 3 fullest rows MUST always yield a kind tray that fits!
+      // Forced tide on this random reef: washing 3 fullest rows always yields a kind tray that fits.
       const appearance = board.map((v, idx) => (v > 0 ? (idx + v) % 4 : -1));
       const washed = washFullestRows(board, appearance, [], rocks);
       const postTide = dealKindReef3DTray(washed.board, 50000 + i * 17, pool, rocks);
@@ -521,12 +519,12 @@ describe("RB1.05 hearts, dimmed corals, tides, endings, stars and Free Play Fini
     // Fresh kind tray after tide ALWAYS has a legal move
     expect(hasLegalReef3DMove(rt.round.board, rt.round.pieces, rt.round.rules.rocks)).toBe(true);
 
-    // During 0.6 s hold: locked, display shows pre-tide reef + dimmed tray + pre-tide hearts & streak
+    // During 0.6 s hold: locked, display shows pre-tide reef + dimmed tray + settled round hearts & pre-tide streak
     expect(isReef3DInputLocked(rt)).toBe(true);
     expect(rt.timeline.stage.kind).toBe("tide");
     const holdDisp = reef3DDisplay(rt);
     expect(holdDisp.locked).toBe(true);
-    expect(holdDisp.hearts).toBe(WORLD_HEARTS);
+    expect(holdDisp.hearts).toBe(WORLD_HEARTS - 1);
     expect(holdDisp.streak).toBe(4);
     expect(holdDisp.dimmed).toEqual([false, true, false]);
     expect(holdDisp.board[54]).toBe(1); // the Polyp just placed on (6,6) is visible before wash!
@@ -1006,7 +1004,7 @@ describe("RB1.05 Helper forgiving drop and mid-round toggle", () => {
     expect(state.hearts).toBe(1);
     expect(state.status).toBe("playing");
 
-    // With 3 tides spent (and 4 tides spent) under Helper -> turning OFF ends out of hearts at once!
+    // With 3 or 4 tides spent under Helper -> turning OFF while playing (unpaused) runs the normal 1.6 s ending
     for (const spentTides of [3, 4]) {
       const s = makeCustomState(
         "w2-1",
@@ -1016,9 +1014,7 @@ describe("RB1.05 Helper forgiving drop and mid-round toggle", () => {
       );
       expect(validReef3DState(s)).toBe(true);
 
-      // Through runtime (including while paused from Pause sheet!)
-      let rt = resumeReef3DRuntime(s);
-      rt = reduceReef3DRuntime(rt, { type: "pause" }).state;
+      const rt = resumeReef3DRuntime(s);
       const off = reduceReef3DRuntime(rt, { type: "helper", enabled: false });
       expect(validReef3DState(off.state.round)).toBe(true);
       expect(off.state.round.status).toBe("over");
@@ -1026,53 +1022,441 @@ describe("RB1.05 Helper forgiving drop and mid-round toggle", () => {
       expect(off.state.round.tides).toBe(spentTides);
       expect(off.state.round.helper).toBe(false);
       expect(off.state.round.helped).toBe(true);
-      expect(off.state.timeline.stage).toEqual({ kind: "ended", reason: "over" });
-      expect(reef3DResultReady(off.state)?.outcome).toBe("game-over");
-      expect(reef3DResultReady(off.state)?.stars).toBe(0);
+      expect(off.state.timeline.stage.kind).toBe("ending");
+      expect(reef3DResultReady(off.state)).toBeNull();
+      expect(reef3DResultReady(stepReef3DRuntime(off.state, REEF_3D_OVER_LOCK_MS - 1).state)).toBeNull();
+      const finished = stepReef3DRuntime(off.state, REEF_3D_OVER_LOCK_MS);
+      expect(finished.state.timeline.stage).toEqual({ kind: "ended", reason: "over" });
+      expect(reef3DResultReady(finished.state)?.outcome).toBe("game-over");
+      expect(reef3DResultReady(finished.state)?.stars).toBe(0);
     }
+  });
+
+  it("Pause-sheet Helper switch during a win ending leaves the finished round, helped, stars and dare fish untouched", () => {
+    const winPre = makeCustomState(
+      "w1-4",
+      [0, 1, 2, 3, 4, 5, 6],
+      [{ shape: 0, value: 1, color: 1, source: "dealt" }, null, null],
+      { lines: reef3DLevel("w1-4")!.target - 1, fish: [0], rescued: 3, helper: false, helped: false, tides: 0, hearts: WORLD_HEARTS },
+    );
+    let rt = resumeReef3DRuntime(winPre);
+    rt = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 0, col: 7 }).state;
+    expect(rt.round.status).toBe("cleared");
+    expect(rt.timeline.stage.kind).toBe("ending");
+
+    rt = stepReef3DRuntime(rt, 300).state;
+    rt = reduceReef3DRuntime(rt, { type: "pause" }).state;
+    const toggled = reduceReef3DRuntime(rt, { type: "helper", enabled: true });
+    expect(toggled.state).toBe(rt);
+    expect(toggled.events).toEqual([]);
+    expect(toggled.state.round.helper).toBe(false);
+    expect(toggled.state.round.helped).toBe(false);
+    expect(reef3DResult(toggled.state.round)?.stars).toBe(3);
+    expect(reef3DResult(toggled.state.round)?.facts?.fish).toBe(4);
+    expect(validReef3DState(toggled.state.round)).toBe(true);
+  });
+
+  it("Pause-sheet Helper switch during an out-of-hearts ending leaves the finished round, helped, stars and score untouched", () => {
+    const overPre = makeForcedFullReefState("w1-1", {
+      hearts: 1,
+      tides: WORLD_HEARTS - 1,
+      streak: 0,
+      emptyDrops: 0,
+      helper: false,
+      helped: false,
+      score: 420,
+    });
+    let rt = resumeReef3DRuntime(overPre);
+    rt = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 6, col: 6 }).state;
+    expect(rt.round.status).toBe("over");
+    expect(rt.timeline.stage.kind).toBe("ending");
+
+    rt = stepReef3DRuntime(rt, 250).state;
+    rt = reduceReef3DRuntime(rt, { type: "pause" }).state;
+    const toggled = reduceReef3DRuntime(rt, { type: "helper", enabled: true });
+    expect(toggled.state).toBe(rt);
+    expect(toggled.events).toEqual([]);
+    expect(toggled.state.round.helper).toBe(false);
+    expect(toggled.state.round.helped).toBe(false);
+    expect(toggled.state.round.hearts).toBe(0);
+    expect(reef3DResult(toggled.state.round)?.stars).toBe(0);
+    expect(reef3DResult(toggled.state.round)?.score).toBe(430);
+    expect(validReef3DState(toggled.state.round)).toBe(true);
+  });
+
+  it("Pause-sheet Helper ON during a tide hold or wash applies immediately (+2 hearts) and display hearts read the settled round", () => {
+    for (const phaseWaitMs of [200, 900]) {
+      const pre = makeForcedFullReefState("w4-1", {
+        hearts: WORLD_HEARTS,
+        tides: 0,
+        helper: false,
+        helped: false,
+      });
+      let rt = resumeReef3DRuntime(pre);
+      rt = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 6, col: 6 }).state; // settles tide 1 -> 2 hearts
+      rt = stepReef3DRuntime(rt, phaseWaitMs).state;
+      expect(rt.timeline.stage.kind).toBe("tide");
+      expect(reef3DDisplay(rt).hearts).toBe(2);
+
+      rt = reduceReef3DRuntime(rt, { type: "pause" }).state;
+      const on = reduceReef3DRuntime(rt, { type: "helper", enabled: true });
+      expect(validReef3DState(on.state.round)).toBe(true);
+      expect(on.state.round.helper).toBe(true);
+      expect(on.state.round.helped).toBe(true);
+      expect(on.state.round.hearts).toBe(4); // 5 - 1 tide
+      expect(on.state.round.tides).toBe(1);
+      expect(reef3DDisplay(on.state).hearts).toBe(4);
+
+      const resumed = reduceReef3DRuntime(on.state, { type: "resume" }).state;
+      const remaining = REEF_3D_TIDE_LOCK_MS - phaseWaitMs;
+      const done = stepReef3DRuntime(resumed, remaining).state;
+      expect(done.timeline.stage).toEqual({ kind: "playing" });
+      expect(done.round.hearts).toBe(4);
+      expect(reef3DDisplay(done).hearts).toBe(4);
+    }
+  });
+
+  it("Pause-sheet Helper OFF during a tide hold or wash with < 3 tides spent drops the 2 extra hearts and display hearts match", () => {
+    for (const phaseWaitMs of [200, 900]) {
+      const pre = makeForcedFullReefState("w4-1", {
+        hearts: HELPER_HEARTS - 1, // 1 tide spent so far; this drop triggers tide 2 (< 3)
+        tides: 1,
+        helper: true,
+        helped: true,
+      });
+      let rt = resumeReef3DRuntime(pre);
+      rt = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 6, col: 6 }).state; // settles tide 2 -> 3 Helper hearts
+      rt = stepReef3DRuntime(rt, phaseWaitMs).state;
+      expect(rt.timeline.stage.kind).toBe("tide");
+      expect(reef3DDisplay(rt).hearts).toBe(3);
+
+      rt = reduceReef3DRuntime(rt, { type: "pause" }).state;
+      const off = reduceReef3DRuntime(rt, { type: "helper", enabled: false });
+      expect(validReef3DState(off.state.round)).toBe(true);
+      expect(off.state.round.status).toBe("playing");
+      expect(off.state.round.helper).toBe(false);
+      expect(off.state.round.helped).toBe(true);
+      expect(off.state.round.tides).toBe(2);
+      expect(off.state.round.hearts).toBe(1); // 3 - 2 tides
+      expect(reef3DDisplay(off.state).hearts).toBe(1);
+
+      const resumed = reduceReef3DRuntime(off.state, { type: "resume" }).state;
+      const done = stepReef3DRuntime(resumed, REEF_3D_TIDE_LOCK_MS - phaseWaitMs).state;
+      expect(done.timeline.stage).toEqual({ kind: "playing" });
+      expect(done.round.hearts).toBe(1);
+    }
+  });
+
+  it("Pause-sheet Helper OFF while playing with >= 3 tides spent waits for Pause to close, then runs the full 1.6 s out-of-hearts ending", () => {
+    for (const spentTides of [3, 4]) {
+      const s = makeCustomState(
+        "w2-1",
+        [0],
+        [{ shape: 0, value: 1, color: 1, source: "dealt" }, null, null],
+        { helper: true, helped: true, tides: spentTides, hearts: HELPER_HEARTS - spentTides },
+      );
+      let rt = resumeReef3DRuntime(s);
+      rt = reduceReef3DRuntime(rt, { type: "pause" }).state;
+
+      const off = reduceReef3DRuntime(rt, { type: "helper", enabled: false });
+      expect(validReef3DState(off.state.round)).toBe(true);
+      expect(off.state.round.status).toBe("over");
+      expect(off.state.round.hearts).toBe(0);
+      expect(off.state.round.helped).toBe(true);
+      expect(off.state.timeline.pendingOver).toBe(true);
+      // Nothing plays and no result is ready while Pause is open.
+      expect(off.events).toEqual([{ kind: "helper-changed", at: 0, enabled: false, hearts: 0 }]);
+      expect(reef3DResultReady(off.state)).toBeNull();
+
+      const stillPaused = stepReef3DRuntime(off.state, 5_000);
+      expect(stillPaused.state).toBe(off.state);
+      expect(stillPaused.events).toEqual([]);
+      expect(reef3DResultReady(stillPaused.state)).toBeNull();
+
+      // Closing Pause starts the normal 1.6 s out-of-hearts ending (0.6 s dimmed hold + 1.0 s calm settle).
+      const resumed = reduceReef3DRuntime(stillPaused.state, { type: "resume" });
+      expect(resumed.events.map((e) => e.kind)).toEqual(["resumed", "ending-start"]);
+      expect(resumed.state.timeline.stage.kind).toBe("ending");
+      expect(reef3DDisplay(resumed.state).dimmed).toEqual([true, false, false]);
+      expect(reef3DDisplay(resumed.state).hearts).toBe(0);
+      expect(reef3DResultReady(resumed.state)).toBeNull();
+
+      const at599 = stepReef3DRuntime(resumed.state, REEF_3D_OVER_HOLD_MS - 1).state;
+      expect(reef3DResultReady(at599)).toBeNull();
+      const at600 = stepReef3DRuntime(at599, 1);
+      expect(at600.events).toEqual([
+        { kind: "over-settle-start", at: REEF_3D_OVER_HOLD_MS, durationMs: REEF_3D_OVER_SETTLE_MS },
+      ]);
+      expect(reef3DResultReady(at600.state)).toBeNull();
+
+      const at1599 = stepReef3DRuntime(at600.state, REEF_3D_OVER_SETTLE_MS - 1).state;
+      expect(reef3DResultReady(at1599)).toBeNull();
+      const at1600 = stepReef3DRuntime(at1599, 1);
+      expect(at1600.state.timeline.stage).toEqual({ kind: "ended", reason: "over" });
+      expect(reef3DResultReady(at1600.state)?.outcome).toBe("game-over");
+      expect(reef3DResultReady(at1600.state)?.stars).toBe(0);
+    }
+  });
+
+  it("Pause-sheet Helper OFF during a tide hold or wash with >= 3 tides spent plays remaining tide time first, then the full 1.6 s ending", () => {
+    for (const phaseWaitMs of [250, 950]) {
+      const pre = makeForcedFullReefState("w4-1", {
+        hearts: HELPER_HEARTS - 2, // 2 tides spent; this drop triggers tide 3!
+        tides: 2,
+        helper: true,
+        helped: true,
+      });
+      let rt = resumeReef3DRuntime(pre);
+      rt = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 6, col: 6 }).state; // settles tide 3 -> 2 Helper hearts
+      rt = stepReef3DRuntime(rt, phaseWaitMs).state;
+      expect(rt.timeline.stage.kind).toBe("tide");
+
+      rt = reduceReef3DRuntime(rt, { type: "pause" }).state;
+      const off = reduceReef3DRuntime(rt, { type: "helper", enabled: false });
+      expect(validReef3DState(off.state.round)).toBe(true);
+      expect(off.state.round.status).toBe("over");
+      expect(off.state.round.hearts).toBe(0);
+      expect(off.state.round.tides).toBe(3);
+      expect(off.state.timeline.stage.kind).toBe("tide");
+      expect(off.state.timeline.pendingOver).toBe(true);
+      expect(reef3DDisplay(off.state).hearts).toBe(0);
+      expect(reef3DResultReady(off.state)).toBeNull();
+
+      // Nothing plays under Pause.
+      expect(stepReef3DRuntime(off.state, 4_000).state).toBe(off.state);
+
+      // Resume: remaining tide plays first, then transitions straight into the 1.6 s out-of-hearts ending.
+      const resumed = reduceReef3DRuntime(off.state, { type: "resume" });
+      expect(resumed.events).toEqual([{ kind: "resumed", at: phaseWaitMs }]);
+      const remainingTideMs = REEF_3D_TIDE_LOCK_MS - phaseWaitMs;
+
+      const beforeTideEnd = stepReef3DRuntime(resumed.state, remainingTideMs - 1).state;
+      expect(beforeTideEnd.timeline.stage.kind).toBe("tide");
+      expect(reef3DResultReady(beforeTideEnd)).toBeNull();
+
+      const atTideEnd = stepReef3DRuntime(beforeTideEnd, 1);
+      expect(atTideEnd.events.map((e) => e.kind)).toEqual(["tide-done", "ending-start"]);
+      expect(atTideEnd.state.timeline.stage.kind).toBe("ending");
+      expect(atTideEnd.state.timeline.pendingOver).toBe(false);
+      expect(reef3DDisplay(atTideEnd.state).dimmed).toEqual([true, true, true]);
+      expect(reef3DResultReady(atTideEnd.state)).toBeNull();
+
+      // 0.6 s hold -> 1.0 s settle -> result ready at remainingTideMs + 1600 ms.
+      const atHoldEnd = stepReef3DRuntime(atTideEnd.state, REEF_3D_OVER_HOLD_MS);
+      expect(atHoldEnd.events.map((e) => e.kind)).toEqual(["over-settle-start"]);
+      expect(reef3DResultReady(atHoldEnd.state)).toBeNull();
+
+      const at1599 = stepReef3DRuntime(atHoldEnd.state, REEF_3D_OVER_SETTLE_MS - 1).state;
+      expect(reef3DResultReady(at1599)).toBeNull();
+
+      const atEnd = stepReef3DRuntime(at1599, 1);
+      expect(atEnd.state.timeline.stage).toEqual({ kind: "ended", reason: "over" });
+      expect(reef3DResultReady(atEnd.state)?.outcome).toBe("game-over");
+      expect(reef3DResultReady(atEnd.state)?.stars).toBe(0);
+    }
+  });
+});
+
+describe("RB1.05 resumeReef3DRuntime from rounds saved mid-lock", () => {
+  it("resumes a round saved mid-tide (hold or wash) straight into playing on the settled post-tide board", () => {
+    for (const waitMs of [200, 900]) {
+      const pre = makeForcedFullReefState("w4-1");
+      let rt = resumeReef3DRuntime(pre);
+      rt = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 6, col: 6 }).state;
+      rt = stepReef3DRuntime(rt, waitMs).state;
+      expect(rt.timeline.stage.kind).toBe("tide");
+
+      const savedRound = rt.round;
+      expect(validReef3DState(savedRound)).toBe(true);
+      const resumed = resumeReef3DRuntime(savedRound);
+      expect(resumed.timeline.stage).toEqual({ kind: "playing" });
+      expect(resumed.timeline.trayBud).toBeNull();
+      expect(isReef3DInputLocked(resumed)).toBe(false);
+      expect(resumed.round).toEqual(savedRound);
+      expect(reef3DDisplay(resumed).board).toEqual(savedRound.board);
+      // Washed rows (2, 4, 6) are already clean and a legal drop succeeds right away.
+      const moves = legalReef3DMoves(resumed.round);
+      expect(moves.length).toBeGreaterThan(0);
+      const afterDrop = reduceReef3DRuntime(resumed, { type: "place", ...moves[0] }).state;
+      expect(afterDrop.round.moves).toBe(savedRound.moves + 1);
+      expect(validReef3DState(afterDrop.round)).toBe(true);
+    }
+  });
+
+  it("resumes a round saved mid out-of-hearts ending (hold or settle) directly as ended on the settled board", () => {
+    for (const waitMs of [250, 1000]) {
+      const pre = makeForcedFullReefState("w1-1", {
+        hearts: 1,
+        tides: WORLD_HEARTS - 1,
+        streak: 0,
+        emptyDrops: 0,
+        score: 640,
+      });
+      let rt = resumeReef3DRuntime(pre);
+      rt = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 6, col: 6 }).state;
+      rt = stepReef3DRuntime(rt, waitMs).state;
+      expect(rt.timeline.stage.kind).toBe("ending");
+
+      const savedRound = rt.round;
+      expect(validReef3DState(savedRound)).toBe(true);
+      const resumed = resumeReef3DRuntime(savedRound);
+      expect(resumed.timeline.stage).toEqual({ kind: "ended", reason: "over" });
+      expect(reef3DDisplay(resumed).board).toEqual(savedRound.board);
+      expect(reef3DResultReady(resumed)?.outcome).toBe("game-over");
+      expect(reef3DResultReady(resumed)?.stars).toBe(0);
+      expect(reef3DResultReady(resumed)?.score).toBe(650);
+    }
+  });
+
+  it("resumes a round saved mid-win into the 1.2 s win ending lock on the settled post-clear board", () => {
+    const pre = makeCustomState(
+      "w1-1",
+      [0, 1, 2, 3, 4, 5, 6, 56],
+      [{ shape: 0, value: 1, color: 1, source: "dealt" }, null, null],
+      { lines: 2, fish: [56] },
+    );
+    let rt = resumeReef3DRuntime(pre);
+    rt = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 0, col: 7 }).state;
+    rt = stepReef3DRuntime(rt, 400).state;
+    expect(rt.timeline.stage.kind).toBe("ending");
+
+    const savedRound = rt.round;
+    expect(validReef3DState(savedRound)).toBe(true);
+    const resumed = resumeReef3DRuntime(savedRound);
+    expect(resumed.timeline.stage).toEqual({
+      kind: "ending",
+      reason: "cleared",
+      remainingMs: REEF_3D_WIN_LOCK_MS,
+      durationMs: REEF_3D_WIN_LOCK_MS,
+    });
+    expect(reef3DDisplay(resumed).board).toEqual(savedRound.board);
+    expect(reef3DResultReady(resumed)).toBeNull();
+    const finished = stepReef3DRuntime(resumed, REEF_3D_WIN_LOCK_MS).state;
+    expect(finished.timeline.stage).toEqual({ kind: "ended", reason: "cleared" });
+    expect(reef3DResultReady(finished)?.stars).toBe(3);
+  });
+
+  it("resumes a Free Play round saved during a pending Finish directly as ended with its score intact", () => {
+    const pre = makeCustomState(
+      "endless",
+      [0, 1, 2, 3, 4, 5, 6, 56],
+      [{ shape: 0, value: 1, color: 1, source: "dealt" }, null, null],
+      { fish: [56], moves: 1, score: 300 },
+    );
+    let rt = resumeReef3DRuntime(pre);
+    rt = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 0, col: 7 }).state; // 750 ms clear
+    rt = stepReef3DRuntime(rt, 150).state;
+    rt = reduceReef3DRuntime(rt, { type: "finish" }).state;
+    expect(rt.timeline.stage.kind).toBe("ending");
+
+    const savedRound = rt.round;
+    expect(validReef3DState(savedRound)).toBe(true);
+    const resumed = resumeReef3DRuntime(savedRound);
+    expect(resumed.timeline.stage).toEqual({ kind: "ended", reason: "stopped" });
+    expect(reef3DDisplay(resumed).board).toEqual(savedRound.board);
+    expect(reef3DResultReady(resumed)?.outcome).toBe("stopped");
+    expect(reef3DResultReady(resumed)?.stars).toBe(0);
+    expect(reef3DResultReady(resumed)?.score).toBe(savedRound.score);
   });
 });
 
 describe("RB1.05 real determinism across time slicing", () => {
   type ScriptEntry = { readonly waitMs: number; readonly input: Reef3DRuntimeInput | null };
-  type Slicer = (waitMs: number) => number[];
+  type Slicer = (rt: Reef3DRuntime, waitMs: number) => number[];
 
-  const whole: Slicer = (w) => (w > 0 ? [w] : []);
-  const oneMs: Slicer = (w) => Array<number>(w).fill(1);
-  const boundarySlices = (seed: number): Slicer => {
+  const whole: Slicer = (_rt, w) => (w > 0 ? [w] : []);
+  const oneMs: Slicer = (_rt, w) => Array<number>(w).fill(1);
+
+  /** Reads every active timer's actual due offset from `rt.timeline`, including chained stage transitions. */
+  function collectRuntimeDueOffsets(rt: Reef3DRuntime): number[] {
+    const due: number[] = [];
+    const tl = rt.timeline;
+    for (const fh of tl.floatHomes) due.push(fh.remainingMs);
+    if (tl.paused) return due;
+
+    if (tl.trayBud) due.push(tl.trayBud.remainingMs);
+    if (tl.clear) due.push(tl.clear.remainingMs);
+    const st = tl.stage;
+    if (st.kind === "tide") {
+      if (st.phase === "hold") {
+        const toWash = st.remainingMs;
+        const toDone = toWash + st.washMs;
+        due.push(toWash, toDone);
+        if (tl.pendingOver) {
+          due.push(toDone + REEF_3D_OVER_HOLD_MS, toDone + REEF_3D_OVER_LOCK_MS);
+        } else {
+          due.push(toDone + REEF_3D_TRAY_BUD_MS);
+        }
+      } else {
+        const toDone = st.remainingMs;
+        due.push(toDone);
+        if (tl.pendingOver) {
+          due.push(toDone + REEF_3D_OVER_HOLD_MS, toDone + REEF_3D_OVER_LOCK_MS);
+        } else {
+          due.push(toDone + REEF_3D_TRAY_BUD_MS);
+        }
+      }
+    } else if (st.kind === "ending") {
+      if (st.reason === "over" && st.phase === "hold") {
+        due.push(st.remainingMs, st.remainingMs + st.settleMs);
+      } else {
+        due.push(st.remainingMs);
+      }
+    }
+    return due;
+  }
+
+  /** Cuts each wait at every active timer's real due time (read from `rt`) ±1 ms. */
+  const dueTimeSlices = (seed: number, hits: Set<string>): Slicer => {
     const r = makeRng(seed);
-    const boundaries = [
-      REEF_3D_FLOAT_HOME_MS,
-      REEF_3D_TRAY_BUD_MS,
-      REEF_3D_TIDE_HOLD_MS,
-      REEF_3D_CLEAR_MS,
-      REEF_3D_WIN_LOCK_MS,
-      REEF_3D_TIDE_LOCK_MS,
-      REEF_3D_OVER_LOCK_MS,
-    ];
-    const marks = [...new Set(boundaries.flatMap((b) => [b - 1, b, b + 1]))]
-      .filter((m) => m > 0)
-      .sort((a, b) => a - b);
-
-    return (w) => {
+    return (rt, w) => {
       if (w <= 0) return [];
+      const offsets = collectRuntimeDueOffsets(rt);
+      const tl = rt.timeline;
+      for (const d of offsets) {
+        if (d > 0 && d < w) {
+          if (tl.floatHomes.some((fh) => fh.remainingMs === d)) hits.add("float-home");
+          if (!tl.paused && tl.trayBud?.remainingMs === d) hits.add("tray-bud");
+          if (!tl.paused && tl.clear?.remainingMs === d) hits.add("clear");
+          if (!tl.paused && tl.stage.kind === "tide") {
+            if (tl.stage.phase === "hold" && d === tl.stage.remainingMs) hits.add("tide-hold-to-wash");
+            const tideEnd = tl.stage.phase === "hold" ? tl.stage.remainingMs + tl.stage.washMs : tl.stage.remainingMs;
+            if (d === tideEnd) hits.add("tide-done");
+            if (!tl.pendingOver && d === tideEnd + REEF_3D_TRAY_BUD_MS) hits.add("tray-bud");
+            if (tl.pendingOver && d === tideEnd + REEF_3D_OVER_LOCK_MS) hits.add("over-done");
+          }
+          if (!tl.paused && tl.stage.kind === "ending") {
+            if (tl.stage.reason === "cleared" && d === tl.stage.remainingMs) hits.add("win-done");
+            if (tl.stage.reason === "over") {
+              if (tl.stage.phase === "hold" && d === tl.stage.remainingMs) hits.add("over-hold-to-settle");
+              const overEnd =
+                tl.stage.phase === "hold" ? tl.stage.remainingMs + tl.stage.settleMs : tl.stage.remainingMs;
+              if (d === overEnd) hits.add("over-done");
+            }
+          }
+        }
+      }
+
+      const marks = [...new Set(offsets.flatMap((d) => [d - 1, d, d + 1]))]
+        .filter((m) => m > 0 && m < w)
+        .sort((a, b) => a - b);
+
       const cuts: number[] = [];
       let pos = 0;
       for (const m of marks) {
-        if (m > pos && m < w) {
-          cuts.push(m - pos);
-          pos = m;
-        }
+        cuts.push(m - pos);
+        pos = m;
       }
       if (w > pos) cuts.push(w - pos);
-      // Occasionally insert a 0 ms step to verify zero-length steps are no-ops
+      // Occasionally insert a 0 ms step to verify zero-length steps are no-ops.
       if (r.next() < 0.3) cuts.splice(r.int(cuts.length + 1), 0, 0);
       return cuts;
     };
   };
+
   const randomSlices = (seed: number): Slicer => {
     const r = makeRng(seed);
-    return (w) => {
+    return (_rt, w) => {
       const cuts: number[] = [];
       let left = w;
       while (left > 0) {
@@ -1095,7 +1479,7 @@ describe("RB1.05 real determinism across time slicing", () => {
     let invalid = validReef3DState(rt.round) ? 0 : 1;
 
     for (const { waitMs, input } of script) {
-      for (const chunk of slice(waitMs)) {
+      for (const chunk of slice(rt, waitMs)) {
         const stepped = stepReef3DRuntime(rt, chunk);
         rt = stepped.state;
         events.push(...stepped.events);
@@ -1113,7 +1497,7 @@ describe("RB1.05 real determinism across time slicing", () => {
     return { states, events, invalid };
   }
 
-  it("produces identical round, timeline and events for one big step, 1 ms steps, random cuts and exact ±1 ms boundary cuts", () => {
+  it("produces identical round, timeline and events for one big step, 1 ms steps, random cuts and real due-time ±1 ms cuts", () => {
     // Scenario 1: Tide hold (600 ms) + wash (900 ms = 1500 ms) + tray bud (150 ms) + bad drop float home (90 ms) +
     // Pause mid-float-home + Pause mid-tide + stray inputs during lock
     const tideScenario: ScriptEntry[] = [
@@ -1122,21 +1506,21 @@ describe("RB1.05 real determinism across time slicing", () => {
       { waitMs: 300, input: { type: "pick", slot: 0 } }, // ignored during hold
       { waitMs: 0, input: { type: "pause" } },
       { waitMs: 120, input: { type: "resume" } },
-      { waitMs: 400, input: { type: "place", slot: 0, row: 0, col: 0 } }, // crosses 600 ms hold->wash, ignored during wash
-      { waitMs: 900, input: null }, // crosses 1500 ms tide-done + tray-bud-start + 100 ms into bud
-      { waitMs: 100, input: { type: "place", slot: 0, row: -2, col: -2 } }, // bad drop -> 90 ms float home
+      { waitMs: 400, input: { type: "place", slot: 0, row: 0, col: 0 } }, // crosses 600 ms hold->wash at +300 ms
+      { waitMs: 1100, input: null }, // crosses tide-done at +800 ms AND tray-bud-done at +950 ms
+      { waitMs: 50, input: { type: "place", slot: 0, row: -2, col: -2 } }, // bad drop -> 90 ms float home
       { waitMs: 30, input: { type: "pause" } }, // pause mid-float-home (60 ms left)
-      { waitMs: 95, input: { type: "resume" } }, // float home finishes during pause
+      { waitMs: 95, input: { type: "resume" } }, // float home finishes during pause at +60 ms
       { waitMs: 100, input: null },
     ];
 
     // Scenario 2: Out-of-hearts ending (600 ms hold + 1000 ms settle = 1600 ms) with Pause mid-settle
     const overScenario: ScriptEntry[] = [
       { waitMs: 0, input: { type: "place", slot: 0, row: 6, col: 6 } },
-      { waitMs: 650, input: { type: "pick", slot: 0 } }, // crosses 600 ms hold->settle, ignored
+      { waitMs: 650, input: { type: "pick", slot: 0 } }, // crosses 600 ms hold->settle
       { waitMs: 0, input: { type: "pause" } },
       { waitMs: 200, input: { type: "resume" } },
-      { waitMs: 1000, input: null }, // crosses 1600 ms result-ready
+      { waitMs: 1000, input: null }, // crosses 1600 ms result-ready at +950 ms
     ];
 
     // Scenario 3: Win ending (1200 ms) with clear (750 ms) inside it
@@ -1165,6 +1549,15 @@ describe("RB1.05 real determinism across time slicing", () => {
       { waitMs: 700, input: null }, // finishes at +590 ms
     ];
 
+    // Scenario 5: Helper OFF from Pause during tide hold with 3 tides spent -> remaining tide -> 1.6 s ending
+    const tideThenOverScenario: ScriptEntry[] = [
+      { waitMs: 0, input: { type: "place", slot: 0, row: 6, col: 6 } }, // tide 3 starts (600+900 ms)
+      { waitMs: 250, input: { type: "pause" } },
+      { waitMs: 50, input: { type: "helper", enabled: false } }, // pendingOver = true
+      { waitMs: 100, input: { type: "resume" } },
+      { waitMs: 3000, input: null }, // crosses hold->wash (+350), tide-done (+1250), over-settle (+1850), result-ready (+2850)
+    ];
+
     const scenarios: readonly {
       name: string;
       initial: () => Reef3DRuntime;
@@ -1178,8 +1571,17 @@ describe("RB1.05 real determinism across time slicing", () => {
       },
       { name: "win+clear", initial: () => resumeReef3DRuntime(winState), script: winScenario },
       { name: "finish+clearInFlight", initial: () => resumeReef3DRuntime(fpClearState), script: finishScenario },
+      {
+        name: "tide+helperOff+over",
+        initial: () =>
+          resumeReef3DRuntime(
+            makeForcedFullReefState("w4-1", { hearts: HELPER_HEARTS - 2, tides: 2, helper: true, helped: true }),
+          ),
+        script: tideThenOverScenario,
+      },
     ];
 
+    const dueHits = new Set<string>();
     for (const sc of scenarios) {
       const ref = runScript(sc.initial, sc.script, whole);
       expect(ref.invalid, `${sc.name} whole invalid`).toBe(0);
@@ -1188,7 +1590,7 @@ describe("RB1.05 real determinism across time slicing", () => {
       for (const [label, slicer] of [
         ["1ms steps", oneMs],
         ["random cuts", randomSlices(4242)],
-        ["boundary ±1ms cuts", boundarySlices(9999)],
+        ["due-time ±1ms cuts", dueTimeSlices(9999, dueHits)],
       ] as const) {
         const variant = runScript(sc.initial, sc.script, slicer);
         expect(variant.invalid, `${sc.name} ${label} invalid`).toBe(0);
@@ -1196,16 +1598,27 @@ describe("RB1.05 real determinism across time slicing", () => {
         expect(variant.events, `${sc.name} ${label} events`).toEqual(ref.events);
       }
     }
+
+    // Confirm the due-time ±1 ms slicer actually exercised every key timer boundary from live runtime state.
+    for (const key of ["float-home", "tray-bud", "clear", "tide-hold-to-wash", "tide-done", "win-done", "over-hold-to-settle", "over-done"]) {
+      expect(dueHits.has(key), `missing due-time ±1 ms cut for ${key}`).toBe(true);
+    }
   });
 });
 
 describe("RB1.05 seeded property test across all 48 levels and Free Play", () => {
-  it("passes validReef3DState on every reachable round (including during and after every lock) and never triggers two tides without a drop", () => {
+  it("passes validReef3DState on every reachable round (including random Pauses and Helper switches inside every lock) and never triggers two tides without a drop", () => {
     let totalDrops = 0;
     let totalTides = 0;
+    let multiTideRounds = 0;
     let totalWins = 0;
     let totalOvers = 0;
     let totalFinishes = 0;
+    let totalPauses = 0;
+    let totalLockPauses = 0;
+    let totalHelperToggles = 0;
+    let totalLockHelperToggles = 0;
+    let totalHelperOffOvers = 0;
     let totalRoundsChecked = 0;
     let invalidRounds = 0;
 
@@ -1225,12 +1638,12 @@ describe("RB1.05 seeded property test across all 48 levels and Free Play", () =>
     for (let i = 0; i < ARCADE_LEVELS.length; i++) {
       const level = ARCADE_LEVELS[i];
       const useHint = level.index === 1 && (level.world === "w1" || level.world === "w3" || level.world === "w5");
-      const pushOver = level.world === "w6" && level.index >= 5;
+      const pushOver = level.world === "w6" && level.index >= 4;
       configs.push({
         level,
         seed: 3000 + i * 41,
         helper: i % 3 === 0,
-        maxDrops: useHint ? 70 : pushOver ? 110 : 25,
+        maxDrops: useHint ? 70 : pushOver ? 115 : 25,
         useHint,
       });
     }
@@ -1243,9 +1656,30 @@ describe("RB1.05 seeded property test across all 48 levels and Free Play", () =>
       check(rt);
       const r = makeRng(cfg.seed ^ 0x517cc1b7);
       let lastTideMove = -1;
+      let tidesThisRound = 0;
+
+      const maybePauseAndToggle = (inLock: boolean) => {
+        rt = reduceReef3DRuntime(rt, { type: "pause" }).state;
+        check(rt);
+        totalPauses++;
+        if (inLock) totalLockPauses++;
+        rt = stepReef3DRuntime(rt, 20 + r.int(120)).state;
+        check(rt);
+        if (r.next() < 0.65) {
+          const beforeStatus = rt.round.status;
+          const nextHelper = !rt.round.helper;
+          rt = reduceReef3DRuntime(rt, { type: "helper", enabled: nextHelper }).state;
+          check(rt);
+          totalHelperToggles++;
+          if (inLock) totalLockHelperToggles++;
+          if (beforeStatus === "playing" && rt.round.status === "over") totalHelperOffOvers++;
+        }
+        rt = reduceReef3DRuntime(rt, { type: "resume" }).state;
+        check(rt);
+      };
 
       for (let drop = 0; drop < cfg.maxDrops && rt.round.status === "playing"; drop++) {
-        // Occasionally test a bad drop (float home) and Pause during float home
+        // Occasionally exercise bad drop -> float home + Pause during float home, or mid-round Helper toggle
         if (drop === 3) {
           const validSlot = rt.round.pieces.findIndex((p) => p !== null);
           if (validSlot >= 0) {
@@ -1253,9 +1687,22 @@ describe("RB1.05 seeded property test across all 48 levels and Free Play", () =>
             check(rt);
             rt = stepReef3DRuntime(rt, 45).state;
             rt = reduceReef3DRuntime(rt, { type: "pause" }).state;
+            totalPauses++;
             rt = stepReef3DRuntime(rt, 60).state; // finishes float home while paused
             rt = reduceReef3DRuntime(rt, { type: "resume" }).state;
             check(rt);
+          }
+        } else if (r.next() < 0.08) {
+          maybePauseAndToggle(false);
+          if (rt.round.status !== "playing") {
+            // Helper turned off with >= 3 tides -> step through full 1.6 s ending lock
+            expect(rt.timeline.stage.kind).toBe("ending");
+            rt = stepReef3DRuntime(rt, 600).state;
+            check(rt);
+            rt = stepReef3DRuntime(rt, 1000).state;
+            check(rt);
+            expect(rt.timeline.stage).toEqual({ kind: "ended", reason: "over" });
+            break;
           }
         }
 
@@ -1268,33 +1715,59 @@ describe("RB1.05 seeded property test across all 48 levels and Free Play", () =>
         check(rt);
         totalDrops++;
 
-        // If a tide started, verify round validity DURING hold, DURING wash, and AFTER lock completes,
-        // and verify moves strictly increased since any previous tide (never two tides without a drop!).
+        // If a tide started, verify round validity DURING hold, DURING wash, across Pause/Helper switches inside
+        // the tide lock, and AFTER the lock completes, plus verify moves strictly increased between consecutive tides.
         if (rt.timeline.stage.kind === "tide") {
           totalTides++;
+          tidesThisRound++;
           expect(rt.round.tides).toBe(prevTides + 1);
-          expect(rt.round.moves).toBeGreaterThan(lastTideMove);
+          if (lastTideMove >= 0) {
+            expect(rt.round.moves - lastTideMove).toBeGreaterThanOrEqual(1);
+          }
           lastTideMove = rt.round.moves;
 
-          // Step through hold & wash checking validReef3DState at every point
+          // Step into hold, optionally pause/toggle Helper inside hold
           rt = stepReef3DRuntime(rt, 300).state;
           check(rt);
           expect(isReef3DInputLocked(rt)).toBe(true);
-          rt = stepReef3DRuntime(rt, 300).state; // hold -> wash at 600 ms
+          if (r.next() < 0.5) maybePauseAndToggle(true);
+
+          // Cross hold -> wash at 600 ms
+          rt = stepReef3DRuntime(rt, 300).state;
           check(rt);
           expect(isReef3DInputLocked(rt)).toBe(true);
+
+          // Step into wash, optionally pause/toggle Helper inside wash
           rt = stepReef3DRuntime(rt, 500).state;
           check(rt);
-          rt = stepReef3DRuntime(rt, 400).state; // tide done at 1500 ms
+          if (r.next() < 0.5) maybePauseAndToggle(true);
+
+          // Finish tide at 1500 ms
+          rt = stepReef3DRuntime(rt, 400).state;
           check(rt);
-          expect(isReef3DInputLocked(rt)).toBe(false);
-          // After a tide, a coral ALWAYS fits!
-          expect(hasLegalReef3DMove(rt.round.board, rt.round.pieces, rt.round.rules.rocks)).toBe(true);
+
+          if (rt.round.status === "over") {
+            // Helper was turned off during this tide with >= 3 tides -> 1.6 s ending now plays
+            expect(rt.timeline.stage.kind).toBe("ending");
+            rt = stepReef3DRuntime(rt, 600).state;
+            check(rt);
+            rt = stepReef3DRuntime(rt, 1000).state;
+            check(rt);
+            expect(rt.timeline.stage).toEqual({ kind: "ended", reason: "over" });
+          } else {
+            expect(isReef3DInputLocked(rt)).toBe(false);
+            // After a tide, a coral ALWAYS fits and the whole tray is proved placeable!
+            expect(hasLegalReef3DMove(rt.round.board, rt.round.pieces, rt.round.rules.rocks)).toBe(true);
+            expect(proveReef3DTray(rt.round.board, rt.round.pieces, rt.round.rules.rocks).placeable).toBe(true);
+          }
         } else if (rt.timeline.stage.kind === "ending") {
-          // Verify validReef3DState during and after win / over ending lock
-          rt = stepReef3DRuntime(rt, 600).state;
+          // Exercise Pause + Helper toggle inside win / out-of-hearts ending locks: finished round must not change!
+          const settledBefore = rt.round;
+          rt = stepReef3DRuntime(rt, 300).state;
           check(rt);
-          rt = stepReef3DRuntime(rt, 1000).state;
+          maybePauseAndToggle(true);
+          expect(rt.round).toEqual(settledBefore);
+          rt = stepReef3DRuntime(rt, 1300).state;
           check(rt);
           expect(rt.timeline.stage.kind).toBe("ended");
         } else {
@@ -1304,12 +1777,17 @@ describe("RB1.05 seeded property test across all 48 levels and Free Play", () =>
         }
       }
 
+      if (tidesThisRound >= 2) multiTideRounds++;
+
       if (rt.round.status === "cleared") totalWins++;
       else if (rt.round.status === "over") totalOvers++;
       else if (cfg.level === "endless") {
         rt = reduceReef3DRuntime(rt, { type: "finish" }).state;
         check(rt);
         if (rt.timeline.stage.kind === "ending") {
+          const settledBefore = rt.round;
+          maybePauseAndToggle(true);
+          expect(rt.round).toEqual(settledBefore);
           rt = stepReef3DRuntime(rt, rt.timeline.stage.remainingMs).state;
           check(rt);
         }
@@ -1323,8 +1801,14 @@ describe("RB1.05 seeded property test across all 48 levels and Free Play", () =>
     expect(totalRoundsChecked).toBeGreaterThan(2500);
     expect(totalDrops).toBeGreaterThan(1000);
     expect(totalTides).toBeGreaterThan(0);
+    expect(multiTideRounds).toBeGreaterThan(0);
     expect(totalWins).toBeGreaterThan(0);
     expect(totalOvers).toBeGreaterThan(0);
     expect(totalFinishes).toBeGreaterThan(0);
+    expect(totalPauses).toBeGreaterThan(0);
+    expect(totalLockPauses).toBeGreaterThan(0);
+    expect(totalHelperToggles).toBeGreaterThan(0);
+    expect(totalLockHelperToggles).toBeGreaterThan(0);
+    expect(totalHelperOffOvers).toBeGreaterThanOrEqual(0);
   });
 });

@@ -595,7 +595,7 @@ describe("RB1.04 simultaneous line clears, rock-line rule, fish and target-win p
     // Non-adjacent fullest rows (rows 2, 4, 6 have 6 coral each; rows 0, 1, 3, 5, 7 have 4 coral each
     // in alternating columns, with zero full rows or columns, so no 2x2 Block fits anywhere before or
     // even after washing rows 2, 4, 6).
-    // Note: tests spec-matching tide outcomes without locking in the stand-in post-tide tray or timing.
+    // Note: verifies spec tide outcomes through the stateless reducer without pinning a specific kind-dealer draw.
     const coralCells: number[] = [];
     for (const r of [0, 3, 7]) {
       for (const c of [0, 2, 4, 6]) coralCells.push(r * BOARD_SIZE + c);
@@ -928,7 +928,7 @@ describe("RB1.04 Free Play pool growth and Finish", () => {
     }
 
     // Play 2 long Free Play rounds (~400 drops each) with the interim hint bot and verify
-    // actual pool-step crossings through reduceReef3D without locking in any specific plain draw.
+    // actual pool-step crossings through reduceReef3D without pinning specific kind-dealer draws.
     let maxLinesReached = 0;
     let maxPoolReached = 7;
     const poolsObserved = new Set<number>();

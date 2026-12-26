@@ -152,6 +152,9 @@ export function proveReef3DTray(
         for (let col = 0; col <= maxCol; col++) {
           let fits: boolean;
           if (targetSum === undefined) {
+            // Fast path equivalent to `canPlaceCoralAt` without per-probe array allocation:
+            // `row`/`col` are already clamped to `[0, BOARD_SIZE - coral.rows/cols]` and rocks hold
+            // `ROCK_VALUE` (9 !== 0), so empty-space checks match `canPlaceCoralAt` identically.
             fits = true;
             for (let k = 0; k < coral.cells.length; k++) {
               const [dr, dc] = coral.cells[k];
