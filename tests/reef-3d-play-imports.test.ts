@@ -4,8 +4,8 @@
  * Ensures `play/layout.ts` and `play/gesture.ts` stay strictly pure, import only their allowed
  * dependencies (`roundHeaderFit.ts` for layout advances, `engine3d.ts` for `resolveDropSpot`),
  * never touch screen, store, renderer, choose, entry, shell-song or the 2D game, never read a
- * clock or `Math.random`, and are not imported by any app file yet (including siblings in
- * `play/`, parsed regardless of relative import path).
+ * clock or `Math.random`, and are not imported by any app file yet, from any folder, by any
+ * relative path, static or dynamic.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -59,13 +59,15 @@ describe("RB1.07 Reef 3D layout and gesture purity and unwired guard", () => {
     expect(gestureSrc).toMatch(/\bresolveDropSpot\(/);
   });
 
-  it("no app file imports layout.ts or gesture.ts yet (all siblings in play/ are parsed regardless of path)", () => {
+  it("no app file imports layout.ts or gesture.ts yet, from any folder, static or dynamic", () => {
     const allApp = appFiles(".");
     const layoutUsers = allApp.filter(
       (f) =>
         f !== LAYOUT &&
         f !== GESTURE &&
-        (f.startsWith(`${DIR}/`) || /reef-builder\/play\/layout|['"]\.\/layout['"]/.test(readFileSync(f, "utf8"))) &&
+        // Any import of layout.ts, from any folder, static or dynamic, names "layout" in its
+        // path, so this text filter only skips files that cannot import it.
+        /layout/.test(readFileSync(f, "utf8")) &&
         edgesOf(".", f).some((e) => e.to === LAYOUT),
     );
     expect(layoutUsers).toEqual([]);
@@ -80,7 +82,7 @@ describe("RB1.07 Reef 3D layout and gesture purity and unwired guard", () => {
     const gestureUsers = allApp.filter(
       (f) =>
         f !== GESTURE &&
-        (f.startsWith(`${DIR}/`) || /reef-builder\/play\/gesture|['"]\.\/gesture['"]/.test(readFileSync(f, "utf8"))) &&
+        /gesture/.test(readFileSync(f, "utf8")) &&
         edgesOf(".", f).some((e) => e.to === GESTURE),
     );
     expect(gestureUsers).toEqual([]);

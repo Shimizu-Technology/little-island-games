@@ -550,6 +550,7 @@ export function reduceReef3DGesture(
           slot: d.slot,
           row: pose.fractionalRow,
           col: pose.fractionalCol,
+          mode: "drag",
         },
         outcome: "placed",
       };
@@ -612,6 +613,8 @@ export function reduceReef3DGesture(
             slot,
             row: target.row,
             col: target.col,
+            // Make Ten's confirm-twice on past-ten spaces applies to taps, not drags (R9).
+            mode: "tap",
           },
           outcome: "placed",
         };

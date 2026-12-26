@@ -327,6 +327,7 @@ describe("Single-finger ownership and strict 8 pt threshold with no time limit",
     expect(steps[1].state.drag?.dragActivated).toBe(true);
     expect(steps[1].state.drag?.landing).not.toBeNull();
     expect(steps[2].outcome).toBe("placed");
+    expect(steps[2].engineInput).toMatchObject({ type: "place", slot: 0, mode: "drag" });
     expect(gesture.selectedSlot).toBeNull();
     expect(runtime.round.moves).toBe(1);
     expect(runtime.round.pieces[0]).toBeNull();
@@ -497,7 +498,7 @@ describe("Two-tap placement end-to-end with the real engine", () => {
     expect(steps[5].outcome).toBe("tap-preview");
     expect(steps[5].state.tapTarget).toMatchObject({ slot: 0, row: 4, col: 2 });
     expect(steps[7].outcome).toBe("placed");
-    expect(steps[7].engineInput).toEqual({ type: "place", slot: 0, row: 4, col: 2 });
+    expect(steps[7].engineInput).toEqual({ type: "place", slot: 0, row: 4, col: 2, mode: "tap" });
 
     expect(gesture.selectedSlot).toBeNull();
     expect(gesture.tapTarget).toBeNull();
@@ -537,6 +538,7 @@ describe("Two-tap placement end-to-end with the real engine", () => {
     expect(steps[4].state.tapTarget).toBeNull();
     expect(steps[6].outcome).toBe("tap-preview");
     expect(steps[8].outcome).toBe("placed");
+    expect(steps[8].engineInput).toMatchObject({ type: "place", mode: "tap" });
     expect(runtime.round.moves).toBe(1);
     expect(runtime.round.board[3 * BOARD_SIZE + 5]).toBe(1);
   });
