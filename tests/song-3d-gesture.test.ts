@@ -46,7 +46,8 @@ describe.each(SONG3D_WINDOWS.map(w => [w.name, w] as const))('%s', (_, w) => {
         for (let y = tops[0]; y < fieldBottom; y += 3) {
           const rowHits = hits.filter(h => h.y <= y && y < h.y + h.height);
           const lo = Math.min(...rowHits.map(h => h.x)), hi = Math.max(...rowHits.map(h => h.x + h.width));
-          for (let x = lo; x < hi; x += 1) expect(song3DShellAt(hits, x, y), `${shells} shells at ${x}, ${y}`).not.toBeNull();
+          // Fail on the first miss only: one expect per point made this grid take over a minute.
+          for (let x = lo; x < hi; x += 1) if (song3DShellAt(hits, x, y) === null) expect.fail(`${shells} shells: a dead point at ${x}, ${y}`);
         }
       }
       // Outside every shell: the margins, the scene, the bar, the controls band and past the field's edges.

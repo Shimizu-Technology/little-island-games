@@ -23,8 +23,8 @@ describe('the 3D Shell Song layout and touch math', () => {
     expect(closure('.', file).filter(f => f !== file)).toEqual([]);
   });
 
-  it('no app file imports either yet', () => {
-    const users = appFiles('.').filter(f => !MINE.includes(f) && /play\/(layout|gesture)/.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
+  it('no app file imports either yet (siblings in play/ are parsed whatever their import path looks like)', () => {
+    const users = appFiles('.').filter(f => !MINE.includes(f) && (f.startsWith(`${DIR}/`) || /play\/(layout|gesture)/.test(readFileSync(f, 'utf8'))) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
     expect(users).toEqual([]);
   });
 });

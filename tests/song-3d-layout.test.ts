@@ -338,6 +338,17 @@ describe('the shell-rectangle fixture (tests/fixtures/song-3d-layout-shells.json
 });
 
 describe('the layout\'s own limits', () => {
+  it('on a tie in D the pick takes the larger T, then two rows (spec: "the larger D, then the larger T, then two rows")', () => {
+    // No table window ties, so these are made up: 2400 pt wide caps both candidates' D at 180, and the height
+    // decides T. Below 720 pt the two-row T is under 225 (one row's is 225), so one row; from 720 both are 225, so two.
+    const none = { top: 0, bottom: 0, left: 0, right: 0 };
+    const at = (height: number) => song3DLayout(2400, height, none, 1, 6, 'world');
+    for (const [height, rows, touch] of [[670, 1, 225], [719, 1, 225], [720, 2, 225], [1200, 2, 225]] as const) {
+      const l = at(height);
+      expect({ height, rows: l.rows, d: l.size, t: l.touch }).toEqual({ height, rows, d: 180, t: touch });
+    }
+  });
+
   it('throws on a shell count outside 3–6', () => {
     const w = SONG3D_WINDOWS[0];
     for (const n of [2, 7, 4.5]) expect(() => lay(w, 1, n, 'world')).toThrow(RangeError);
