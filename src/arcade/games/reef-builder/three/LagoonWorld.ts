@@ -28,9 +28,10 @@ import { disposeLagoon } from './dispose';
 import type { ReefCoralPiece, ReefSceneFrame, ReefTraySlot } from './frame';
 import { PARTICLE, REEF_ACTORS, resolveReefLook, type ResolvedReefLook } from './look';
 import {
-  CORAL_INK,
+  CORAL_PARTS,
   CORAL_Z,
   clusterLayout,
+  coralInkFor,
   contactShadowGeometry,
   coralBridgeGeometry,
   coralCellGeometry,
@@ -39,7 +40,9 @@ import {
   digitGeometry,
   DIGIT_Z,
   FISH_Z,
+  FRAME_OVERHANG,
   frameGeometry,
+  HALO_SIZE,
   HALO_Z,
   hash01,
   isletGeometry,
@@ -54,6 +57,7 @@ import {
   SAND_DEPTH,
   SAND_SIZE,
   sandGeometry,
+  SHADOW_OFFSET,
   schoolFishGeometry,
   screenFenceGeometry,
   skyGeometry,
@@ -64,6 +68,7 @@ import {
   weatherParticleGeometry,
   wildCoralGeometry,
   wildStoneGeometry,
+  type CoralPart,
   type Outlined,
 } from './pieces';
 import { buildPip, type PipModel } from './pip';
@@ -108,22 +113,32 @@ export const LAGOON_POOLS = {
  */
 export const POLE_RADIUS_PT = 6.5;
 export const SLIM_POLE_RADIUS_PT = 4;
-/** Clear space (pt) between the frame's ink and the sand faces it surrounds. */
+/** Clear space (pt) between the frame's ink and what the reef draws inside it. */
 export const RIM_GAP_PT = 0.5;
 /** The frame's and screen's cartoon outline, in points (the poles are sized in points too). */
 export const FRAME_INK_PT = 1.8;
 export const poleRadiusPt = (f: ReefStageLayout) => (f.band.height >= 90 ? POLE_RADIUS_PT : SLIM_POLE_RADIUS_PT);
 /**
- * How far (pt) the frame's pole centres sit outside the reef's edge. The rails are seated against the
- * sand: each sand face is SAND_SIZE of its space, so the reef's rect has a margin round the faces, and
- * the 10° camera shows a sliver of each face's top edge. The rail's ink stops RIM_GAP_PT short of both.
+ * How far (pt) anything drawn on an edge space reaches from its centre toward the frame: its sand face
+ * (SAND_SIZE of the space, plus the sliver of the face's top edge the 10° camera shows), a coral's outline
+ * (capped in points) and the preview halo. Stones, contact shadows, the landing light and Make Ten tops
+ * sit inside these.
  */
-export const railOffsetPt = (f: ReefStageLayout) =>
-  poleRadiusPt(f) + FRAME_INK_PT + RIM_GAP_PT + SAND_DEPTH * SIN_PITCH * f.cell - ((1 - SAND_SIZE) / 2) * f.cell;
+export const reefReachPt = (f: ReefStageLayout) =>
+  f.cell * Math.max(SAND_SIZE / 2 + SAND_DEPTH * SIN_PITCH, CORAL_PARTS.cell.rx + coralInkFor(f.cell), HALO_SIZE / 2);
+/**
+ * How far (pt) the frame's pole centres sit outside the reef's edge: the rails are seated against what the
+ * reef draws, their ink RIM_GAP_PT clear of it. On a large screen the sand sets this (so the band keeps
+ * its room); on a phone an edge coral's outline does.
+ */
+export const railOffsetPt = (f: ReefStageLayout) => poleRadiusPt(f) + FRAME_INK_PT + RIM_GAP_PT + reefReachPt(f) - f.cell / 2;
 /** The top of the far rail on screen (pt): only the Islander's head, shoulders and hands rise above it upright. */
 export const railTopY = (f: ReefStageLayout) => f.board.y - railOffsetPt(f) - poleRadiusPt(f);
-/** The very top of the frame on screen (pt): the rail, its corner lashings and their ink. */
-export const frameTopY = (f: ReefStageLayout) => f.board.y - railOffsetPt(f) - 1.5 * poleRadiusPt(f) - FRAME_INK_PT;
+/**
+ * The very top of the frame on screen (pt): the side poles run FRAME_OVERHANG of a pole's radius up past
+ * the rail (higher than the corner lashings reach), and their ink.
+ */
+export const frameTopY = (f: ReefStageLayout) => f.board.y - railOffsetPt(f) - FRAME_OVERHANG * poleRadiusPt(f) - FRAME_INK_PT;
 /** The horizon's islets: their height, their half-width (their sand ring is 4.7 times their height) and edge margin, in pt. */
 export const ISLET_RISE_PT = 13;
 export const ISLET_HALF_WIDTH_PT = ISLET_RISE_PT * 4.2 * 1.12;
@@ -246,6 +261,8 @@ export class LagoonWorld {
   private readonly weather: Batch;
   private readonly islanderHolder = new Group();
   private readonly pipHolder = new Group();
+  /** The coral ink width (spaces) the outlines are built for: capped in points, so it follows the screen. */
+  private coralInk = 0;
 
   constructor(look: IslanderLook, options: LagoonWorldOptions = {}) {
     const m = this.materials;
@@ -286,9 +303,11 @@ export class LagoonWorld {
     const hubs = Array.from({ length: COLOURS }, (_, c) => coralHubGeometry(c));
     const small = { cells: Array.from({ length: COLOURS }, (_, c) => coralCellGeometry(c, 'small')), bridges: Array.from({ length: COLOURS }, (_, c) => coralBridgeGeometry(c, 'small')), hubs: Array.from({ length: COLOURS }, (_, c) => coralHubGeometry(c, 'small')) };
     for (const g of [...cells, ...bridges, ...hubs, ...small.cells, ...small.bridges, ...small.hubs]) own(g);
-    // Outlines: one smooth ink oval per part, shared by every colour; the tray's is as wide on screen as the reef's.
-    const trayInk = CORAL_INK / TRAY_SCALE;
-    const inks = { board: { cell: own(coralInkGeometry('cell', CORAL_INK)), bridge: own(coralInkGeometry('bridge', CORAL_INK)), hub: own(coralInkGeometry('hub', CORAL_INK)) }, tray: { cell: own(coralInkGeometry('cell', trayInk)), bridge: own(coralInkGeometry('bridge', trayInk)), hub: own(coralInkGeometry('hub', trayInk)) } };
+    // Outlines: one smooth ink oval per part, shared by every colour; the tray's is as wide on screen as the
+    // reef's. They are rebuilt when a screen's space size changes them (`layoutCoralInk`).
+    const inkOf = (ink: number) => ({ cell: own(coralInkGeometry('cell', ink)), bridge: own(coralInkGeometry('bridge', ink)), hub: own(coralInkGeometry('hub', ink)) });
+    this.coralInk = coralInkFor(this.layoutNow.cell);
+    const inks = { board: inkOf(this.coralInk), tray: inkOf(this.coralInk / TRAY_SCALE) };
     const full = { cells, bridges, hubs };
     const cluster = (c: number, models: typeof full, ink: typeof inks.board, litMat: Material, inkMat: Material, cap: { cells: number; bridges: number; hubs: number }, name: string): ClusterBatches => ({
       cell: makeInkedBatch(`${name}.cell.${CORAL_COLORS[c]}`, this.scene, models.cells[c], ink.cell, litMat, inkMat, cap.cells),
@@ -419,6 +438,7 @@ export class LagoonWorld {
   private applyLayout(f: ReefStageLayout): void {
     this.layoutNow = f;
     applyReefCamera(this.camera, f);
+    this.layoutCoralInk(f);
     this.layoutFrame(f);
     this.placeCharacters(f);
     this.layoutBackdrop(f);
@@ -452,6 +472,26 @@ export class LagoonWorld {
     this.sky.scale.set(p.right - p.left + 8, p.top - p.bottom + 8, 1);
     const ux = (p.top + p.bottom) / 2;
     this.sky.position.set(cx, ux * COS_PITCH - d * SIN_PITCH, -ux * SIN_PITCH - d * COS_PITCH);
+  }
+
+  /**
+   * The coral outlines for this screen's space size: 0.06 of a space, at most CORAL_INK_MAX_PT, so an edge
+   * coral's outline never reaches the frame's rails on a large screen. The reef and the coral in hand share
+   * one set of ink ovals, the tray (and its dimmed corals) another, as wide on screen.
+   */
+  private layoutCoralInk(f: ReefStageLayout): void {
+    const ink = coralInkFor(f.cell);
+    if (ink === this.coralInk) return;
+    this.coralInk = ink;
+    const parts = ['cell', 'bridge', 'hub'] as const;
+    const reef = (part: CoralPart) => [...(part === 'cell' ? this.board : []), ...this.held.map(c => c[part])];
+    const tray = (part: CoralPart) => [...this.tray, ...this.trayDim].map(c => c[part]);
+    for (const part of parts) {
+      for (const [width, pools] of [[ink, reef(part)], [ink / TRAY_SCALE, tray(part)]] as const) {
+        const g = coralInkGeometry(part, width);
+        for (const pool of pools) this.swap(pool.ink.mesh, g);
+      }
+    }
   }
 
   /** The nursery frame for this screen: poles a fixed size in points, so the band keeps its room on an iPad too. */
@@ -632,7 +672,7 @@ export class LagoonWorld {
 
   private pushShadow(row: number, col: number): void {
     const [x, y] = cellToWorld(row, col, 0.004);
-    push(this.shadows, x + 0.05, y - 0.06, 0.004, 0, 0, 0, 1, ROW_STRETCH, 1);
+    push(this.shadows, x + SHADOW_OFFSET[0], y + SHADOW_OFFSET[1], 0.004, 0, 0, 0, 1, ROW_STRETCH, 1);
   }
 
   /** A Make Ten top and its numeral, centred on a mound at (x, y, z) of scale `s`. */

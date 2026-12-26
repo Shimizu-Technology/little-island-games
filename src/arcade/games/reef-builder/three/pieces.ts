@@ -18,6 +18,14 @@ export const SAND_DEPTH = 0.06;
 export const CORAL_Z = 0.21;
 /** Cartoon ink width around coral at full size (spaces): 2.6 pt on a 393 pt-wide phone. */
 export const CORAL_INK = 0.06;
+/**
+ * The coral ink never grows past this many points: every phone keeps its 0.06-space outline, and a large
+ * space (an iPad's 114 pt) keeps a phone's outline instead of a 7 pt one, so an edge coral stays clear of
+ * the frame's rails.
+ */
+export const CORAL_INK_MAX_PT = 2.7;
+/** The coral ink in spaces for a space `cell` pt wide. */
+export const coralInkFor = (cell: number) => Math.min(CORAL_INK, CORAL_INK_MAX_PT / Math.max(1, cell));
 /** Ink around reef stones, trapped fish, the wild reef and Pip. */
 export const PROP_INK = 0.045;
 /** The Make Ten top's disc sits in front of the polyps; its numeral just in front of the disc. */
@@ -80,10 +88,15 @@ export function waterLinesGeometry(width: number, height: number): BufferGeometr
   return box(width, height, 0.05, [0, 0, -SAND_DEPTH - 0.03], REEF_ACTORS.waterLine);
 }
 
-/** A soft round contact shadow on the sand under a coral or stone (faces the camera). */
+/** A soft round contact shadow on the sand under a coral or stone (faces the camera), and how far it is set down and right. */
+export const SHADOW_RADIUS = 0.4;
+export const SHADOW_OFFSET: readonly [number, number] = [0.04, -0.05];
 export function contactShadowGeometry(): BufferGeometry {
-  return new CircleGeometry(0.42, 20).scale(1, 0.92, 1);
+  return new CircleGeometry(SHADOW_RADIUS, 20).scale(1, 0.92, 1);
 }
+
+/** How far (× the pole's radius) the side poles run up past the top rail's centre, and the rails past the side poles. */
+export const FRAME_OVERHANG = 1.6;
 
 export type FrameSpec = {
   /** Half the frame's inside width and height (world), its poles' radius and depth, and how far its legs reach down. */
@@ -96,7 +109,7 @@ export type FrameSpec = {
  * every outline smooth.
  */
 export function frameGeometry(s: FrameSpec): Outlined {
-  const a = REEF_ACTORS, r = s.radius, z = s.z, over = r * 1.6;
+  const a = REEF_ACTORS, r = s.radius, z = s.z, over = r * FRAME_OVERHANG;
   const across = 2 * (s.halfW + over), sideTop = s.halfH + over;
   const shape: BufferGeometry[] = [], detail: BufferGeometry[] = [];
   for (const y of [s.halfH, -s.halfH]) shape.push(capsule(r, Math.max(0.01, across - 2 * r), [0, y, z], a.bamboo, [0, 0, Math.PI / 2], 10));
@@ -235,6 +248,9 @@ export function clusterLayout(cells: readonly (readonly [number, number])[]): Cl
 // Reef stones, trapped fish and Make Ten tops.
 // ---------------------------------------------------------------------------------------------
 
+/** A reef stone is drawn a little inside its space, its outline within an edge coral's. */
+const STONE_SCALE = 0.96;
+
 /** A weathered grey reef stone filling one space: lumpy, pitted and barnacled. */
 export function reefStoneGeometry(): Outlined {
   const a = REEF_ACTORS;
@@ -255,7 +271,8 @@ export function reefStoneGeometry(): Outlined {
   const silhouette = merge(lumps);
   silhouette.computeBoundingBox();
   const b = silhouette.boundingBox!, dx = -(b.min.x + b.max.x) / 2, dy = -(b.min.y + b.max.y) / 2;
-  return { geometry: merge([...lumps.map(g => g.clone()), ...detail]).translate(dx, dy, 0), silhouette: silhouette.translate(dx, dy, 0) };
+  const k = STONE_SCALE;
+  return { geometry: merge([...lumps.map(g => g.clone()), ...detail]).translate(dx, dy, 0).scale(k, k, k), silhouette: silhouette.translate(dx, dy, 0).scale(k, k, k) };
 }
 
 /** A small striped reef fish facing +x, tucked into a coral (blue and white, never Pip's gold). About 0.5 long. */
@@ -366,9 +383,12 @@ export function landingGlowGeometry(): BufferGeometry {
   ]);
 }
 
+/** The preview halo is a little wider than a sand face, so it rims the space without reaching the frame's rails. */
+export const HALO_SIZE = 0.92;
+
 /** The gold halo behind a coral in a line that would clear. */
 export function previewHaloGeometry(): BufferGeometry {
-  return paint(new ShapeGeometry(roundedSquare(0.98, 0.2), 4), REEF_ACTORS.preview);
+  return paint(new ShapeGeometry(roundedSquare(HALO_SIZE, 0.18), 4), REEF_ACTORS.preview);
 }
 
 /** A six-petal open polyp. */

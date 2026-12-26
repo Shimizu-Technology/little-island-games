@@ -26,7 +26,9 @@ import {
   ANKLE_DEPTH,
   CAMERA_PITCH_DEG,
   CORAL_INK,
+  CORAL_INK_MAX_PT,
   CORAL_TONES,
+  coralInkFor,
   COS_PITCH,
   DIM_OPACITY,
   gpuResourcesOf,
@@ -206,6 +208,80 @@ function coverage(world: LagoonWorld, meshes: (Mesh | InstancedMesh)[], res: num
   return { mask, W, H };
 }
 
+/** Screen triangles (x0, y0, x1, y1, x2, y2 in pt, one after another) of instance `i` of a mesh, or of a whole mesh, through the real camera. */
+function screenTriangles(world: LagoonWorld, mesh: Mesh | InstancedMesh, i = -1): Float64Array {
+  const m = new Matrix4(), v = new Vector3();
+  mesh.updateWorldMatrix(true, true);
+  if (i >= 0) (mesh as InstancedMesh).getMatrixAt(i, m); else m.identity();
+  m.premultiply(mesh.matrixWorld);
+  const pos = mesh.geometry.getAttribute('position'), idx = mesh.geometry.getIndex(), n = idx ? idx.count : pos.count;
+  const out = new Float64Array(n * 2);
+  for (let q = 0; q < n; q++) {
+    const s = toScreen(world, v.fromBufferAttribute(pos, idx ? idx.getX(q) : q).applyMatrix4(m));
+    out[q * 2] = s.x; out[q * 2 + 1] = s.y;
+  }
+  return out;
+}
+
+type Raster = { mask: Uint8Array; W: number; H: number; x0: number; y0: number; res: number };
+function raster(box: { minX: number; minY: number; maxX: number; maxY: number }, res: number): Raster {
+  const W = Math.ceil((box.maxX - box.minX) * res) + 2, H = Math.ceil((box.maxY - box.minY) * res) + 2;
+  return { mask: new Uint8Array(W * H), W, H, x0: box.minX, y0: box.minY, res };
+}
+
+/**
+ * Calls `hit(index, px, py)` for every raster pixel whose centre a triangle covers; stops when it returns true.
+ * `wanted(x0, y0, x1, y1)` may skip a triangle by its pixel box.
+ */
+function eachCovered(r: Raster, tris: Float64Array, hit: (i: number, px: number, py: number) => boolean | void, wanted?: (x0: number, y0: number, x1: number, y1: number) => boolean): boolean {
+  for (let t = 0; t + 5 < tris.length; t += 6) {
+    const ax = (tris[t] - r.x0) * r.res, ay = (tris[t + 1] - r.y0) * r.res, bx = (tris[t + 2] - r.x0) * r.res, by = (tris[t + 3] - r.y0) * r.res, cx = (tris[t + 4] - r.x0) * r.res, cy = (tris[t + 5] - r.y0) * r.res;
+    const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+    if (Math.abs(area) < 1e-9) continue;
+    const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))), y1 = Math.min(r.H - 1, Math.ceil(Math.max(ay, by, cy)));
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), x1 = Math.min(r.W - 1, Math.ceil(Math.max(ax, bx, cx)));
+    if (x0 > x1 || y0 > y1 || (wanted && !wanted(x0, y0, x1, y1))) continue;
+    for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
+      const X = px + 0.5, Y = py + 0.5;
+      const w0 = ((bx - X) * (cy - Y) - (cx - X) * (by - Y)) / area, w1 = ((cx - X) * (ay - Y) - (ax - X) * (cy - Y)) / area;
+      if (w0 >= 0 && w1 >= 0 && 1 - w0 - w1 >= 0 && hit(py * r.W + px, px, py)) return true;
+    }
+  }
+  return false;
+}
+
+const fillTriangles = (r: Raster, tris: Float64Array) => { eachCovered(r, tris, i => { r.mask[i] = 1; }); };
+
+const TILE = 16;
+type Widened = Raster & { tiles: Uint8Array; TW: number };
+/** The raster grown by one pixel all round (its 3 × 3 neighbourhood), with a map of the 16-pixel tiles it reaches. */
+function widen(r: Raster): Widened {
+  const mask = new Uint8Array(r.mask.length), TW = Math.ceil(r.W / TILE), tiles = new Uint8Array(TW * Math.ceil(r.H / TILE));
+  for (let y = 0; y < r.H; y++) for (let x = 0; x < r.W; x++) {
+    if (!r.mask[y * r.W + x]) continue;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const X = x + dx, Y = y + dy;
+      if (X >= 0 && Y >= 0 && X < r.W && Y < r.H) { mask[Y * r.W + X] = 1; tiles[Math.floor(Y / TILE) * TW + Math.floor(X / TILE)] = 1; }
+    }
+  }
+  return { ...r, mask, tiles, TW };
+}
+
+/** The first screen point (pt) where the triangles cover the raster, or null. */
+function touches(r: Widened, tris: Float64Array): { x: number; y: number } | null {
+  let at: { x: number; y: number } | null = null;
+  const wanted = (x0: number, y0: number, x1: number, y1: number) => {
+    for (let ty = Math.floor(y0 / TILE); ty <= Math.floor(y1 / TILE); ty++) for (let tx = Math.floor(x0 / TILE); tx <= Math.floor(x1 / TILE); tx++) if (r.tiles[ty * r.TW + tx]) return true;
+    return false;
+  };
+  eachCovered(r, tris, (i, px, py) => {
+    if (!r.mask[i]) return false;
+    at = { x: r.x0 + (px + 0.5) / r.res, y: r.y0 + (py + 0.5) / r.res };
+    return true;
+  }, wanted);
+  return at;
+}
+
 /**
  * The outline rings the coral without a break: every pixel outside the coral within `widthPt` of its edge is
  * ink. Returns the share of such pixels that are ink (1 means unbroken all round, concave corners included).
@@ -329,7 +405,7 @@ describe('Reef Builder 3D: the Little Lagoon scene', () => {
     for (const d of DEVICES) {
       world.update(frame(d));
       const f = world.layout, board = f.board;
-      // The frame's poles stand around the reef, never over a space, and its legs run down into the lagoon.
+      // The frame's poles stand around the reef (clear of it: see the next test), and its legs run down into the lagoon.
       const fb = drawnBox(world, w.frameLit);
       expect(fb.minX).toBeLessThan(board.x);
       expect(fb.maxX).toBeGreaterThan(board.x + board.width);
@@ -366,6 +442,54 @@ describe('Reef Builder 3D: the Little Lagoon scene', () => {
     const line = rgb(REEF_ACTORS.waterLine);
     expect(luminance(line)).toBeGreaterThan(0.2);
     expect(line[1]).toBeGreaterThan(line[0]);
+    world.dispose();
+  });
+
+  it('keeps everything in the reef clear of the frame on every screen: coral and its outline, halos, the landing light, stones, Make Ten tops', () => {
+    const world = new LagoonWorld(defaultLook);
+    const w = inside(world);
+    const all = Array.from({ length: 64 }, (_, s) => s);
+    const edge = all.filter(s => [0, 7].includes(Math.floor(s / 8)) || [0, 7].includes(s % 8));
+    // Everything drawn on a space, each layer by its pool name.
+    const reefMeshes = (): InstancedMesh[] => [
+      ...w.board.flatMap(p => [p.lit.mesh, p.ink.mesh]), w.shadows.mesh, w.halo.mesh, w.landing.mesh, w.openPolyps.mesh,
+      w.stones.lit.mesh, w.stones.ink.mesh, w.fish.lit.mesh, w.fish.ink.mesh, w.tops.mesh, ...w.digits.map(d => d.mesh),
+    ];
+    // Four pixels a point: a reef pixel on or beside a rail's pixel (a gap under about a quarter point) touches it.
+    const RES = 4;
+    const faults: string[] = [];
+    for (const d of DEVICES) {
+      world.update(frame(d));
+      const f = world.layout;
+      // The frame as drawn (bamboo, lashings and their ink), widened by one pixel all round: touching is a fault too.
+      const box = { minX: f.board.x - 40, minY: f.board.y - 40, maxX: f.board.x + f.board.width + 40, maxY: f.board.y + f.board.height + 40 };
+      const rails = raster(box, RES);
+      for (const mesh of [w.frameLit, w.frameInk]) fillTriangles(rails, screenTriangles(world, mesh));
+      const near = widen(rails);
+      // The coral ink follows the space size: 0.06 of a space on a phone, never past CORAL_INK_MAX_PT.
+      w.board[0].ink.mesh.geometry.computeBoundingBox();
+      const inkBox = w.board[0].ink.mesh.geometry.boundingBox!;
+      expect((inkBox.max.x - inkBox.min.x) / 2, d.label).toBeCloseTo(0.43 + coralInkFor(f.cell), 3);
+      expect(coralInkFor(f.cell) * f.cell, d.label).toBeLessThanOrEqual(CORAL_INK_MAX_PT + 1e-9);
+      if (f.cell * CORAL_INK <= CORAL_INK_MAX_PT) expect(coralInkFor(f.cell), d.label).toBe(CORAL_INK);
+      const scenes: [string, Partial<ReefSceneFrame>][] = [
+        ['Make Ten reef, halo on every space', { board: all.map(s => 1 + (s % 9)), appearance: all.map(s => s % 4), makeTen: true, preview: { spaces: all, glow: 1 }, fish: edge }],
+        ['reef in every colour, halo on every space', { board: all.map(() => 1), appearance: all.map(s => (s * 7 + Math.floor(s / 8)) % 4), preview: { spaces: all, glow: 1 } }],
+        ['stones, halo on every space', { board: all.map(() => 9), appearance: all.map(() => -1), rocks: all, preview: { spaces: all, glow: 1 } }],
+        // The landing light lights at most one coral's six spaces at a time.
+        ...Array.from({ length: Math.ceil(edge.length / 6) }, (_, i): [string, Partial<ReefSceneFrame>] => ['landing light', { landing: edge.slice(i * 6, i * 6 + 6) }]),
+      ];
+      for (const [name, extra] of scenes) {
+        world.update(frame(d, extra));
+        for (const mesh of reefMeshes()) for (let i = 0; i < mesh.count; i++) {
+          const b = drawnBox(world, mesh, i), g = screenToGrid(f, b.cx, b.cy), row = Math.round(g.row), col = Math.round(g.col);
+          if (!edge.includes(row * 8 + col)) continue;
+          const hit = touches(near, screenTriangles(world, mesh, i));
+          if (hit) faults.push(`${d.label}, ${name}: ${mesh.name} on row ${row} col ${col} reaches the frame at (${hit.x.toFixed(1)}, ${hit.y.toFixed(1)})`);
+        }
+      }
+    }
+    expect(faults.slice(0, 12), `${faults.length} faults`).toEqual([]);
     world.dispose();
   });
 
@@ -503,6 +627,18 @@ describe('Reef Builder 3D: coral on the grid, batched by colour', () => {
     // On the reef, every placed space has its own ring.
     world.update(frame(IPHONE, fullReef()));
     for (const pool of w.board) expect(outlineRing(world, [pool.lit.mesh], [pool.ink.mesh], 2).share).toBe(1);
+    // On an iPad the ink is capped in points, and still rings coral unbroken, at least 2 pt wide: on the
+    // reef, in hand, and in the tray (dimmed too), the L's concave corner included.
+    const IPAD = DEVICES[1], L = CORALS.findIndex(c => c.size === 3 && c.rows === 2 && c.cols === 2);
+    expect(L).toBeGreaterThanOrEqual(0);
+    world.update(frame(IPAD, fullReef()));
+    expect(coralInkFor(world.layout.cell) * world.layout.cell).toBe(CORAL_INK_MAX_PT);
+    expect(outlineRing(world, [w.board[0].lit.mesh], [w.board[0].ink.mesh], 2, 2).share, 'iPad reef').toBe(1);
+    world.update(frame(IPAD, { held: { shape: L, color: 0, left: 200, top: 400 }, tray: [{ shape: L, color: 0 }, { shape: L, color: 0, dim: true }, null] }));
+    for (const [name, c] of [['in hand', w.held[0]], ['in the tray', w.tray[0]], ['dimmed in the tray', w.trayDim[0]]] as const) {
+      const m = meshesOf(c);
+      expect(outlineRing(world, m.lit, m.ink, 2, 2).share, `iPad ${name}`).toBe(1);
+    }
     // A dimmed coral keeps its outline, at the same 0.45 opacity as its body and numbers.
     expect(w.dimLit.opacity).toBe(DIM_OPACITY);
     expect(w.dimInk.opacity).toBe(DIM_OPACITY);
