@@ -1,0 +1,52 @@
+/**
+ * The pure 3D Shell Song engine stays pure and stays off (SS1.03): `timing.ts` and `engine.ts` load
+ * only the SS1.02 foundation, no screen, store, renderer, audio or reading-provenance module and
+ * nothing from the 2D game, and no app file imports either of them yet.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { appFiles, closure, edgesOf } from './helpers/import-graph';
+
+const DIR = 'src/arcade/games/shell-song/song';
+/** Each module and the only modules it may load at run time, with the names it takes from each. */
+const ALLOWED: Record<string, Record<string, string[]>> = {
+  [`${DIR}/timing.ts`]: {},
+  [`${DIR}/engine.ts`]: {
+    [`${DIR}/generator.ts`]: ['song3DSong'],
+    [`${DIR}/state.ts`]: ['SONG3D_COUNT_MAX', 'createSong3DState'],
+    [`${DIR}/timing.ts`]: [
+      'SONG3D_DOUBLE_CONTACT_MS', 'SONG3D_FADE_MS', 'SONG3D_GLOW_TAIL_MS', 'SONG3D_HOLD_FALLBACK_MS', 'SONG3D_IDLE_MS', 'SONG3D_MIN_NOTE_MS',
+      'SONG3D_OPENING_MS', 'SONG3D_PARTS_FROM', 'SONG3D_PART_NOTES', 'SONG3D_REPLAY_MS', 'SONG3D_REST_MS', 'SONG3D_SUSTAIN_MS', 'song3DPace',
+    ],
+  },
+};
+
+/** Modules a file may name for types alone. */
+const TYPES: Record<string, string[]> = { [`${DIR}/timing.ts`]: [`${DIR}/generator.ts`] };
+
+describe('the pure 3D Shell Song engine', () => {
+  it.each(Object.keys(ALLOWED))('%s loads only what it may', file => {
+    const loads: Record<string, string[]> = {};
+    for (const e of edgesOf('.', file)) if (!e.typeOnly) (loads[e.to ?? e.spec] ??= []).push(...e.bindings.map(b => b.imported));
+    for (const names of Object.values(loads)) names.sort();
+    expect(loads).toEqual(Object.fromEntries(Object.entries(ALLOWED[file]).map(([to, names]) => [to, [...names].sort()])));
+  });
+
+  it.each(Object.keys(ALLOWED))('%s names no other module, even for types', file => {
+    const named = [...new Set(edgesOf('.', file).map(e => e.to ?? e.spec))].sort();
+    expect(named).toEqual([...Object.keys(ALLOWED[file]), ...(TYPES[file] ?? [])].sort());
+    for (const e of edgesOf('.', file)) expect(e.to, `${file} -> ${e.spec}`).toBeDefined();
+  });
+
+  it('everything the engine loads reaches the 2D game only through levels3d.ts\'s songWords, and the engine never loads levels3d.ts', () => {
+    const loaded = closure('.', `${DIR}/engine.ts`);
+    expect(loaded).not.toContain(`${DIR}/levels3d.ts`);
+    expect(loaded.filter(f => !f.startsWith(`${DIR}/`))).toEqual(['src/arcade/lives.ts', 'src/arcade/types.ts']);
+  });
+
+  it('no app file imports it yet', () => {
+    const mine = Object.keys(ALLOWED);
+    const users = appFiles('.').filter(f => !f.startsWith(`${DIR}/`) && /song\//.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && mine.includes(e.to)));
+    expect(users).toEqual([]);
+  });
+});
