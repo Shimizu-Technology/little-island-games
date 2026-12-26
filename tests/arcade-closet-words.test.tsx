@@ -319,7 +319,7 @@ describe("today's nine closets, as they ship", () => {
    * closet, recorded when it shipped step 2. Reef Builder's is Pip's own closet, recorded with RB1.15 (#589).
    */
   const SHIPPED: Record<PlayableArcadeId, string> = {
-    "reef-builder": "04920c9762149df4411590269a4daf4ce33f1f7eb127bacc623230fea1812c22",
+    "reef-builder": "8f6a9f6b2ac7a6c0f38f75d30f424250918f66283917520df1afceac8ac2850b",
     "shell-song": "74f7bd6f743c5e25f921d538a6cee5796e516243a0fb1367d2bc9ccf4abfb25a",
     "rail-parade": "0408f3219cc3b7bbf39c4affa555abed215b6c4b4a677f90152ce54d578891f5",
     "crab-crossing": "652112ace8a71af85650f9a471c3ecb2854059830f1d763ffddeefd23b95d31f",

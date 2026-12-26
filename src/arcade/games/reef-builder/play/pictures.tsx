@@ -65,20 +65,20 @@ function Wear({ outfit, overEye }: { outfit: OutfitId; overEye: boolean }) {
   if (outfit === 'starlight' && !overEye) {
     // A gold crown band with three stars standing on it.
     return <G>
-      <Path d={STAR} transform="translate(31 32) scale(.46)" fill={o.star} stroke={o.starEdge} strokeWidth={3.6} strokeLinejoin="round" />
-      <Path d={STAR} transform="translate(41.5 27) scale(.6)" fill={o.star} stroke={o.starEdge} strokeWidth={3} strokeLinejoin="round" />
-      <Path d={STAR} transform="translate(51.5 28) scale(.42)" fill={o.star} stroke={o.starEdge} strokeWidth={3.8} strokeLinejoin="round" />
+      <Path d={STAR} transform="translate(30 31) scale(.54)" fill={o.star} stroke={o.starEdge} strokeWidth={3.2} strokeLinejoin="round" />
+      <Path d={STAR} transform="translate(41.5 25) scale(.7)" fill={o.star} stroke={o.starEdge} strokeWidth={2.6} strokeLinejoin="round" />
+      <Path d={STAR} transform="translate(53 27) scale(.5)" fill={o.star} stroke={o.starEdge} strokeWidth={3.4} strokeLinejoin="round" />
       <Path d="M29 39.5Q38 30.5 52 31.5L52.5 35.5Q39 34.5 30.5 42.5Z" fill={o.crown} stroke={INK} strokeWidth={1.8} strokeLinejoin="round" />
     </G>;
   }
   if (outfit === 'explorer' && overEye) {
     // A snorkel mask over the eye, its strap round the head, and an orange snorkel up the side of the head.
     return <G>
-      <Path d="M44 47Q49 46 51 50" fill="none" stroke={o.maskRim} strokeWidth={2.6} strokeLinecap="round" />
-      <Path d="M45 52V24Q45 19 50 19" fill="none" stroke={INK} strokeWidth={7} strokeLinecap="round" />
-      <Path d="M45 52V24Q45 19 50 19" fill="none" stroke={o.snorkel} strokeWidth={4} strokeLinecap="round" />
-      <Ellipse cx={31.5} cy={49} rx={12.5} ry={10} fill={o.lens} fillOpacity={0.5} stroke={o.maskRim} strokeWidth={3.2} />
-      <Path d="M24.5 45.5Q26.5 42.5 30 42" fill="none" stroke={PIP_PAINT.shine} strokeWidth={1.8} strokeLinecap="round" />
+      <Path d="M42 45Q48 44 52 48" fill="none" stroke={o.maskRim} strokeWidth={2.8} strokeLinecap="round" />
+      <Path d="M45 50V29Q45 25 49 25" fill="none" stroke={INK} strokeWidth={7} strokeLinecap="round" />
+      <Path d="M45 50V29Q45 25 49 25" fill="none" stroke={o.snorkel} strokeWidth={4} strokeLinecap="round" />
+      <Ellipse cx={32.5} cy={49} rx={10.5} ry={8.8} fill={o.lens} fillOpacity={0.5} stroke={o.maskRim} strokeWidth={3} />
+      <Path d="M26.5 45.5Q28.5 43 31.5 42.6" fill="none" stroke={PIP_PAINT.shine} strokeWidth={1.8} strokeLinecap="round" />
     </G>;
   }
   return null;
@@ -105,7 +105,8 @@ export function PipArt({ size = 100, outfit = 'island', cheer = false }: { size?
         <Path d="M70.5 38.6Q67.5 54 70.5 69.4Q74.2 67.6 75.8 64.6Q73.2 54 75.8 43.4Q74 40.2 70.5 38.6Z" fill={c.band} />
         <Ellipse cx={50} cy={54} rx={30} ry={21.5} fill="none" stroke={INK} strokeWidth={2.4} />
         {/* The side fin on the flank. */}
-        <Path d="M46 58Q54 54 60 60Q54 66 46 62Z" fill={c.fin} stroke={INK} strokeWidth={1.6} strokeLinejoin="round" />
+        <Path d="M45 59L58 52.5Q61.5 59 58 65.5Z" fill={c.fin} stroke={INK} strokeWidth={1.6} strokeLinejoin="round" />
+        <Path d="M46.5 59L58.5 56M46.5 59L58.5 62" fill="none" stroke={INK} strokeWidth={1.1} strokeLinecap="round" opacity={0.55} />
         <Wear outfit={outfit} overEye={false} />
         {cheer
           ? <Path d="M26 50Q31.5 43.5 37 50" fill="none" stroke={c.pupil} strokeWidth={2.6} strokeLinecap="round" />
@@ -115,7 +116,7 @@ export function PipArt({ size = 100, outfit = 'island', cheer = false }: { size?
             <Circle cx={29} cy={47.8} r={1.5} fill={c.shine} />
           </G>}
         <Ellipse cx={34.5} cy={61} rx={4.4} ry={2.6} fill={c.cheek} />
-        <Path d="M21 57.5Q24 61.5 28 59" fill="none" stroke={c.mouth} strokeWidth={2.2} strokeLinecap="round" />
+        <Path d="M23.5 56.5Q26.5 60 30 58" fill="none" stroke={c.mouth} strokeWidth={2.2} strokeLinecap="round" />
         <Wear outfit={outfit} overEye />
       </G>
     </Svg>
@@ -161,6 +162,6 @@ export function ReefCompanionArt({ size, outfit, happy, alone }: { size: number;
     <View style={{ position: 'absolute', left: size * 0.02, top: size * 0.04 }}>
       <Islander view="front" pose={happy ? 'cheer' : 'idle'} look={look} size={size * 0.86} />
     </View>
-    <View style={{ position: 'absolute', left: size * 0.46, top: size * 0.4 }}><PipSwimming size={size * 0.52} outfit={outfit} cheer={happy} /></View>
+    <View style={{ position: 'absolute', left: size * 0.43, top: size * 0.37 }}><PipSwimming size={size * 0.56} outfit={outfit} cheer={happy} /></View>
   </View>;
 }
