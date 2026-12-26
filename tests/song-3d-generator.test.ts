@@ -83,13 +83,11 @@ describe('3D song generator', () => {
     expect(bad).toEqual([]);
   });
 
-  it('a level\'s longest song uses min(length, shells) different shells; so do Helper\'s where that song fits the shells', () => {
+  it('a level\'s longest song uses min(length, shells) different shells, Helper off and on', () => {
     const bad: string[] = [];
     for (const level of SCORED)
       for (const short of [false, true]) {
-        // Helper's songs are prefixes. Where the longest song is longer than the shells (W1-5..8: 4
-        // notes on 3), a song like 0,1,0,2 is allowed, and Helper's 3-note prefix 0,1,0 then repeats one.
-        if (short && Math.max(...level.units) > level.shells) continue;
+        // With Helper on, the round's longest song is Helper's, so it keeps the rule too.
         const units = short ? level.helperUnits : level.units, longest = Math.max(...units);
         for (const seed of SEEDS)
           for (const [k, song] of songsOf(level, seed, short).entries())
@@ -129,16 +127,25 @@ describe('3D song generator', () => {
   });
 
   it('draws songs that repeat a shell after a gap where the rules allow it', () => {
-    // World 1's longest song is 4 notes on 3 shells: 0,1,0,2 and 0,1,2,0 shapes both occur.
-    const shapes = new Set<string>();
-    for (const id of ['w1-5', 'w1-8'])
+    // World 1-5..8: the longest song is 4 notes on 3 shells, and Helper's is its first 3. Helper's
+    // must use all 3 shells, so full songs go 0,1,2,x, with x drawn evenly between the two shells
+    // that may follow the third (it can't repeat it): 0,1,2,0 and 0,1,2,1.
+    const levels = SCORED.filter(l => l.world === 'w1' && l.shells === 3 && Math.max(...l.units) === 4);
+    expect(levels.map(l => l.id)).toEqual(['w1-5', 'w1-6', 'w1-7', 'w1-8']);
+    const shapes = new Map<string, number>(), bad: string[] = [];
+    for (const level of levels)
       for (const seed of SEEDS) {
-        const song = songsOf(song3DLevels.find(l => l.id === id)!, seed, false)[2], first = new Map<number, number>();
-        shapes.add(song.map(n => first.get(n) ?? first.set(n, first.size).get(n)!).join(','));
+        const songs = songsOf(level, seed, false), song = songs[songs.length - 1], first = new Map<number, number>();
+        const shape = song.map(n => first.get(n) ?? first.set(n, first.size).get(n)!).join(',');
+        shapes.set(shape, (shapes.get(shape) ?? 0) + 1);
+        const helper = songsOf(level, seed, true);
+        if (new Set(helper[helper.length - 1]).size !== 3) bad.push(`${level.id} seed ${seed}: Helper ${helper[helper.length - 1]}`);
       }
-    expect(shapes).toContain('0,1,0,2');
-    expect(shapes).toContain('0,1,2,0');
-    expect(shapes).toContain('0,1,2,1');
+    expect(bad).toEqual([]);
+    expect([...shapes.keys()].sort()).toEqual(['0,1,2,0', '0,1,2,1']);
+    const share = shapes.get('0,1,2,0')! / (levels.length * SEEDS.length);
+    expect(share).toBeGreaterThan(0.42);
+    expect(share).toBeLessThan(0.58);
     // World 4's shorter songs may return to a shell: a 3-note new song like 0,1,0.
     let returns = 0;
     for (const level of SCORED.filter(l => l.kind === 'response'))

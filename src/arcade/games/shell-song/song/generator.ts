@@ -11,6 +11,7 @@
  * - no shell twice in a row in a scored level; Free Play allows one immediate repeat, never three;
  * - no shell more than `ceil(taps / shells) + 1` times in any song;
  * - a level's longest song uses `min(length, shells)` different shells, the seed choosing which sit out;
+ *   with Helper on, Helper's longest song is the round's longest, so it keeps that rule too;
  * - World 4: a song never opens with the last song's first two notes;
  * - World 5: a tune's last note is never its first, at every tune length the round plays.
  *
@@ -93,8 +94,8 @@ type Plan = {
   readonly avoid: readonly [number, number] | null;
 };
 
-/** The plan for a run whose songs are its prefixes of these lengths; `longest`, if set, keeps its shells apart. */
-function planOf(rules: LevelRules, lengths: readonly number[], longest: number | null): Plan {
+/** The plan for a run whose songs are its prefixes of these lengths; each length in `longest` keeps its shells apart. */
+function planOf(rules: LevelRules, lengths: readonly number[], longest: readonly number[]): Plan {
   const length = Math.max(...lengths), cap = Array<number>(length + 1).fill(Infinity), distinct = Array<number>(length + 1).fill(0), notFirst = Array<boolean>(length + 1).fill(false);
   for (const n of lengths) {
     // A tune played twice sounds each of its notes twice, so twice its count stays within the song's cap.
@@ -102,7 +103,7 @@ function planOf(rules: LevelRules, lengths: readonly number[], longest: number |
     cap[n] = Math.min(cap[n], rules.kind === "twins" ? Math.floor(songCap / 2) : songCap);
     if (rules.kind === "twins") notFirst[n] = true;
   }
-  if (longest !== null) distinct[longest] = Math.min(longest, rules.shells);
+  for (const n of longest) distinct[n] = Math.min(n, rules.shells);
   // Counts only grow, so the cap of a song `n` long already binds every note before it.
   for (let n = length - 1; n >= 1; n--) cap[n] = Math.min(cap[n], cap[n + 1]);
   return { length, shells: rules.shells, cap, distinct, notFirst, avoid: null };
@@ -165,9 +166,10 @@ function draw(plan: Plan, seed: number): number[] {
 
 /** The plans a level's songs are drawn under: one run for a growing song or a tune, one run a song in World 4. */
 function plans(rules: LevelRules): Plan[] {
-  const helper = rules.units.map(song3DHelperUnits), longest = Math.max(...rules.units);
-  if (rules.kind !== "response") return [planOf(rules, [...rules.units, ...helper], longest)];
-  return rules.units.map((u, k) => planOf(rules, [u, helper[k]], u === longest ? u : null));
+  // A round's longest song, Helper off and on: Helper's is a prefix of the same run.
+  const helper = rules.units.map(song3DHelperUnits), longest = Math.max(...rules.units), both = [longest, song3DHelperUnits(longest)];
+  if (rules.kind !== "response") return [planOf(rules, [...rules.units, ...helper], both)];
+  return rules.units.map((u, k) => planOf(rules, [u, helper[k]], u === longest ? both : []));
 }
 
 /**
