@@ -12,8 +12,8 @@ import type { IslanderRig } from '../../../kit3d/islander';
 
 /** The Islander faces the camera (the rig itself faces -z). */
 export const FACE_CAMERA_YAW = Math.PI;
-/** Where the rim crosses the Islander's body, in rig metres (just under the shoulders). */
-export const RIM_ON_BODY = 1.13;
+/** Where the rim crosses the Islander's body, in rig metres (just under the shoulders, which sit at about 1.24). */
+export const RIM_ON_BODY = 1.21;
 
 export type ReefIslanderPose = {
   /** The landing light's column, screen left (-1) to right (+1): the eyes and lean follow it. */
@@ -45,8 +45,8 @@ export function poseReefIslander(rig: IslanderRig, input: ReefIslanderPose): voi
   rig.head.rotation.set(0.12, 0.3 * look, 0.04 * lean);
   // Arms: upper arms down and a little forward, forearms bent up so both hands rest just above the rim.
   rig.armL.rotation.set(0.45 + breathe, 0, -0.32);
-  rig.foreL.rotation.set(2.05, 0, 0.12);
+  rig.foreL.rotation.set(2.32, 0, 0.12);
   rig.armR.rotation.set(0.45 + breathe, 0, 0.32);
-  rig.foreR.rotation.set(2.05, 0, -0.12);
+  rig.foreR.rotation.set(2.32, 0, -0.12);
   for (const leg of [rig.thighL, rig.shinL, rig.thighR, rig.shinR]) leg.rotation.set(0, 0, 0);
 }

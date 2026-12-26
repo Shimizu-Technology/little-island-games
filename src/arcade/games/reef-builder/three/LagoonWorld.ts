@@ -51,6 +51,8 @@ import {
   previewHaloGeometry,
   PROP_INK,
   reefStoneGeometry,
+  SAND_DEPTH,
+  SAND_SIZE,
   sandGeometry,
   schoolFishGeometry,
   screenFenceGeometry,
@@ -105,11 +107,34 @@ export const LAGOON_POOLS = {
  * of the band's 48 pt below the score line.
  */
 export const POLE_RADIUS_PT = 6.5;
-export const SLIM_POLE_RADIUS_PT = 4.5;
-export const RIM_GAP_PT = 2;
+export const SLIM_POLE_RADIUS_PT = 4;
+/** Clear space (pt) between the frame's ink and the sand faces it surrounds. */
+export const RIM_GAP_PT = 0.5;
 /** The frame's and screen's cartoon outline, in points (the poles are sized in points too). */
 export const FRAME_INK_PT = 1.8;
 export const poleRadiusPt = (f: ReefStageLayout) => (f.band.height >= 90 ? POLE_RADIUS_PT : SLIM_POLE_RADIUS_PT);
+/**
+ * How far (pt) the frame's pole centres sit outside the reef's edge. The rails are seated against the
+ * sand: each sand face is SAND_SIZE of its space, so the reef's rect has a margin round the faces, and
+ * the 10° camera shows a sliver of each face's top edge. The rail's ink stops RIM_GAP_PT short of both.
+ */
+export const railOffsetPt = (f: ReefStageLayout) =>
+  poleRadiusPt(f) + FRAME_INK_PT + RIM_GAP_PT + SAND_DEPTH * SIN_PITCH * f.cell - ((1 - SAND_SIZE) / 2) * f.cell;
+/** The top of the far rail on screen (pt): only the Islander's head, shoulders and hands rise above it upright. */
+export const railTopY = (f: ReefStageLayout) => f.board.y - railOffsetPt(f) - poleRadiusPt(f);
+/** The very top of the frame on screen (pt): the rail, its corner lashings and their ink. */
+export const frameTopY = (f: ReefStageLayout) => f.board.y - railOffsetPt(f) - 1.5 * poleRadiusPt(f) - FRAME_INK_PT;
+/** The horizon's islets: their height, their half-width (their sand ring is 4.7 times their height) and edge margin, in pt. */
+export const ISLET_RISE_PT = 13;
+export const ISLET_HALF_WIDTH_PT = ISLET_RISE_PT * 4.2 * 1.12;
+export const ISLET_MARGIN_PT = 6;
+/** How far an islet's sand ring reaches below the horizon on screen (pt): its depth scales with its height. */
+export const ISLET_BELOW_PT = ISLET_RISE_PT * 0.45;
+/**
+ * The horizon (pt): under the band's top, and above the frame by the islets' sand ring and a margin, so the
+ * rail never stands in open sky and never touches an islet.
+ */
+export const reefHorizonY = (f: ReefStageLayout) => Math.max(4, Math.min(f.band.y + 12, frameTopY(f) - ISLET_BELOW_PT - 3));
 /** The lagoon's surface, below the reef's bottom row (world y). */
 export const WATER_Y = -(REEF_ROWS / 2) * ROW_STRETCH - 0.8;
 /** The Islander's soles sit this far (rig metres) under the lagoon's surface: ankle-deep. */
@@ -142,6 +167,8 @@ type Stand = {
 const layoutKey = (f: ReefStageLayout) => [f.width, f.height, f.cell, f.board.x, f.board.y, f.band.x, f.band.y, f.band.width, f.band.height, f.tray.x, f.tray.y, f.tray.width, f.tray.height, f.islanderX, f.pipFrom, f.pipTo, f.orientation].join('|');
 const lookKey = (a: Atmosphere) => `${a.timeOfDay}|${a.weather}`;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+/** A reef stone: listed in `rocks`, or (outside Make Ten, with no list) the board's rock value. */
+const isRock = (frame: ReefSceneFrame, rocks: ReadonlySet<number>, s: number) => rocks.has(s) || (!frame.makeTen && frame.board[s] === ROCK_VALUE && !rocks.size);
 
 export type LagoonWorldOptions = {
   readonly outfit?: OutfitId;
@@ -219,7 +246,6 @@ export class LagoonWorld {
   private readonly weather: Batch;
   private readonly islanderHolder = new Group();
   private readonly pipHolder = new Group();
-  private readonly hidden = new Set<object>();
 
   constructor(look: IslanderLook, options: LagoonWorldOptions = {}) {
     const m = this.materials;
@@ -339,8 +365,7 @@ export class LagoonWorld {
 
   /** Hide what the rim hides, pose at rest and measure the rig above its rim line. */
   private prepareRig(): void {
-    this.hidden.clear();
-    for (const o of hiddenBelowRim(this.rig)) { o.visible = false; this.hidden.add(o); }
+    for (const o of hiddenBelowRim(this.rig)) o.visible = false;
     poseReefIslander(this.rig, { clock: 0, reducedMotion: true });
     this.rig.root.updateMatrixWorld(true);
     const inv = this.rig.root.matrixWorld.clone().invert(), box = new Box3(), part = new Box3();
@@ -400,8 +425,11 @@ export class LagoonWorld {
     this.layoutWildReef(f);
   }
 
-  /** The horizon sits just under the top of the band, behind the score line. */
-  private horizonY(f: ReefStageLayout): number { return f.band.y + 12; }
+  /**
+   * The horizon sits just under the top of the band, behind the score line, and always above the frame's
+   * top rail (sideways the band starts level with the reef, so the rail sets it there).
+   */
+  private horizonY(f: ReefStageLayout): number { return reefHorizonY(f); }
 
   /** Sky, lagoon and islets: everything that depends on the sky and on the screen. */
   private layoutBackdrop(f: ReefStageLayout): void {
@@ -411,11 +439,12 @@ export class LagoonWorld {
     const near = Math.max(60, (WATER_Y * COS_PITCH - p.bottom + 4) / SIN_PITCH);
     this.swap(this.lagoon, lagoonGeometry(look, near, this.horizonZ - 1, span));
     this.lagoon.position.set(cx, WATER_Y, 0);
-    const rise = 13 / (f.cell * COS_PITCH);
-    const [lx] = screenToWorld(f, f.width * 0.07, this.horizonY(f), this.horizonZ);
-    const [rx] = screenToWorld(f, f.width * 0.93, this.horizonY(f), this.horizonZ);
+    // Islets: whole on screen, one at each edge, never cut off by the viewport.
+    const rise = ISLET_RISE_PT / (f.cell * COS_PITCH), inset = ISLET_HALF_WIDTH_PT + ISLET_MARGIN_PT;
+    const [lx] = screenToWorld(f, inset, this.horizonY(f), this.horizonZ);
+    const [rx] = screenToWorld(f, f.width - inset, this.horizonY(f), this.horizonZ);
     this.swap(this.islets, isletGeometry(look, lx, rx, rise));
-    this.islets.position.set(0, WATER_Y, this.horizonZ + 0.6);
+    this.islets.position.set(0, WATER_Y, this.horizonZ);
     // Sky: a camera-facing sheet behind the islets covering the whole view.
     const d = -this.horizonZ * COS_PITCH + 40;
     this.swap(this.sky, skyGeometry(look));
@@ -427,8 +456,8 @@ export class LagoonWorld {
 
   /** The nursery frame for this screen: poles a fixed size in points, so the band keeps its room on an iPad too. */
   private layoutFrame(f: ReefStageLayout): void {
-    const pole = poleRadiusPt(f), r = pole / f.cell, z = r + 0.02, up = REEF_ROWS / 2 + (RIM_GAP_PT + pole) / f.cell;
-    const frame = frameGeometry({ halfW: REEF_COLS / 2 + (RIM_GAP_PT + pole) / f.cell, halfH: up / COS_PITCH, radius: r, z: 0, legBottom: (WATER_Y - 1.2 - (z * SIN_PITCH) / COS_PITCH) });
+    const pole = poleRadiusPt(f), r = pole / f.cell, z = r + 0.02, out = railOffsetPt(f) / f.cell, up = REEF_ROWS / 2 + out;
+    const frame = frameGeometry({ halfW: REEF_COLS / 2 + out, halfH: up / COS_PITCH, radius: r, z: 0, legBottom: (WATER_Y - 1.2 - (z * SIN_PITCH) / COS_PITCH) });
     this.swap(this.frameLit, frame.geometry);
     this.swap(this.frameInk, inflate(frame.silhouette, FRAME_INK_PT / f.cell));
     frame.silhouette.dispose();
@@ -441,7 +470,7 @@ export class LagoonWorld {
     const upright = f.orientation === 'upright';
     const standTop = f.band.y + SCORE_LINE_PT + 1, pole = poleRadiusPt(f);
     const bandBottom = f.band.y + f.band.height;
-    const rimY = upright ? f.board.y - RIM_GAP_PT - 2 * pole : bandBottom - 2 * pole - 2;
+    const rimY = upright ? railTopY(f) : bandBottom - 2 * pole - 2;
     // Fit the head, shoulders and hands between the score line and the rim, and inside the Islander's spot.
     const ptPerM = Math.max(1, Math.min((rimY - standTop - 2) / (this.rigTop - RIM_ON_BODY), 72 / this.rigWidth));
     const s = ptPerM / (f.cell * COS_PITCH);
@@ -501,7 +530,7 @@ export class LagoonWorld {
   private layoutWildReef(f: ReefStageLayout): void {
     for (const b of this.wild) resetOutlined(b);
     // Clear of the frame's poles and legs around the reef (and of everything in the band and tray).
-    const pad = RIM_GAP_PT + 2 * poleRadiusPt(f) + 6, top = this.horizonY(f) + 18;
+    const pad = railOffsetPt(f) + poleRadiusPt(f) + FRAME_INK_PT + 6, top = this.horizonY(f) + 18;
     const keepOut: Rect[] = [f.band, f.tray];
     if (this.stand.fence) keepOut.push(this.stand.fence.rect);
     const step = Math.max(34, Math.min(f.width, f.height) / 9);
@@ -578,7 +607,7 @@ export class LagoonWorld {
       const row = spaceRow(s), col = spaceCol(s), [x, y] = cellToWorld(row, col);
       push(hash01(s * 3 + 7) < 0.5 ? this.sand : this.sandAlt, x, y, 0, 0, 0, 0, 1, ROW_STRETCH, 1);
       const v = frame.board[s] ?? 0;
-      if (rocks.has(s) || (!frame.makeTen && v === ROCK_VALUE && !rocks.size)) {
+      if (isRock(frame, rocks, s)) {
         const [rx, ry, rz] = cellToWorld(row, col, CORAL_Z - 0.03);
         pushOutlined(this.stones, rx, ry, rz, 0, 0, 0, 1, ROW_STRETCH, 1);
         this.pushShadow(row, col);
@@ -684,10 +713,13 @@ export class LagoonWorld {
       const glow = clamp(preview.glow, 0, 1);
       this.haloMat.opacity = 0.8 * glow;
       this.openMat.opacity = glow;
+      const rocks = new Set(frame.rocks ?? []);
       for (const s of preview.spaces) {
         if (s < 0 || s >= SPACES) continue;
         const [hx, hy, hz] = cellToWorld(spaceRow(s), spaceCol(s), HALO_Z);
         push(this.halo, hx, hy, hz, 0, 0, 0, 1, ROW_STRETCH, 1);
+        // Polyps open only on coral: never on empty sand (the landing light shows there) or on a stone.
+        if (!((frame.board[s] ?? 0) > 0) || isRock(frame, rocks, s)) continue;
         const [ox, oy, oz] = cellToWorld(spaceRow(s), spaceCol(s), CORAL_Z + OPEN_Z);
         push(this.openPolyps, ox, oy, oz, 0, 0, 0, 1, ROW_STRETCH, 1);
       }

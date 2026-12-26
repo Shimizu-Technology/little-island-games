@@ -120,7 +120,8 @@ export function frameGeometry(s: FrameSpec): Outlined {
 
 /**
  * Sideways, the band is beside the reef, so the Islander stands behind a short woven bamboo screen of the
- * same nursery: a rail on top and slats down into the lagoon. `width` and `height` in world units, its top at y = 0.
+ * same nursery: a rail on top, slats down into the lagoon, and a closed woven mat behind the slats, so
+ * nothing behind the screen shows between them. `width` and `height` in world units, its top at y = 0.
  */
 export function screenFenceGeometry(width: number, height: number, radius: number): Outlined {
   const a = REEF_ACTORS, shape: BufferGeometry[] = [], detail: BufferGeometry[] = [];
@@ -129,6 +130,11 @@ export function screenFenceGeometry(width: number, height: number, radius: numbe
   for (let i = 0; i < slats; i++) {
     const x = -width / 2 + radius + (i + 0.5) * ((width - 2 * radius) / slats);
     shape.push(capsule(radius * 0.8, Math.max(0.01, height - 2 * radius), [x, -height / 2 - radius, -radius * 0.9], i % 2 ? a.bambooLight : a.bamboo, undefined, 6));
+  }
+  // The woven mat: bands of two weave tones, edge to edge, from the rail down past the slats' feet.
+  const bands = Math.max(3, Math.round(height / (radius * 2.4))), band = height / bands, matW = Math.max(0.01, width - radius);
+  for (let i = 0; i < bands; i++) {
+    shape.push(box(matW, band * 1.02, radius * 0.2, [0, -radius - band * (i + 0.5), -radius * 1.85], i % 2 ? a.weaveDark : a.weave));
   }
   for (const x of [-width / 2 + radius * 2, width / 2 - radius * 2]) detail.push(ball(radius * 0.6, [x, -radius, radius * 0.9], a.rope, 8));
   const silhouette = merge(shape.map(g => g.clone()));
@@ -141,8 +147,8 @@ export function screenFenceGeometry(width: number, height: number, radius: numbe
 
 /**
  * The camera-facing part of an ellipsoid (radii rx, ry, rz) centred at `at`: everything a 10° camera can
- * see, from its crown out to `reach` past its rim. Its hidden back costs no triangles; its ink hull is
- * built from the closed ellipsoid, so the outline stays a full ring.
+ * see, from its crown out to `reach` past its rim. Its hidden back costs no triangles; a coral's outline
+ * is a flat ink oval in the part's widest ring (`coralInkGeometry`), not a hull of this dome.
  */
 function dome(rx: number, ry: number, rz: number, at: [number, number, number], colour: string, seg: number, rings: number, reach = 0.3): BufferGeometry {
   const g = new SphereGeometry(1, seg, rings, 0, Math.PI * 2, 0, Math.PI / 2 + reach).rotateX(Math.PI / 2);
@@ -434,13 +440,14 @@ export function isletGeometry(look: ResolvedReefLook, left: number, right: numbe
   const s = look.sky, parts: BufferGeometry[] = [];
   for (const [x, dir] of [[left, 1], [right, -1]] as const) {
     const w = rise * 4.2;
-    parts.push(ball(1, [x, -rise * 0.05, 0.4], s.isletSand, 12, [w * 1.12, rise * 0.22, 0.6]));
-    parts.push(ball(1, [x, 0, 0], s.islet, 14, [w, rise, 0.5]));
-    parts.push(ball(1, [x + dir * w * 0.45, 0, -0.1], s.isletDark, 12, [w * 0.55, rise * 0.72, 0.4]));
+    // Depths scale with the islet's height (sized in points), so its sand ring stays a set height on screen.
+    parts.push(ball(1, [x, -rise * 0.05, rise * 0.3], s.isletSand, 12, [w * 1.12, rise * 0.22, rise * 0.5]));
+    parts.push(ball(1, [x, 0, 0], s.islet, 14, [w, rise, rise * 0.45]));
+    parts.push(ball(1, [x + dir * w * 0.45, 0, -rise * 0.1], s.isletDark, 12, [w * 0.55, rise * 0.72, rise * 0.35]));
     // One palm leaning out over the water.
     const px = x + dir * w * 0.55, h = rise * 1.25;
-    parts.push(cyl(rise * 0.05, rise * 0.07, h, [px, rise * 0.55 + h / 2 - rise * 0.2, 0.3], '#7A5636', 6, [0, 0, -dir * 0.2]));
-    parts.push(cone(rise * 0.5, rise * 0.3, [px + dir * h * 0.2, rise * 0.4 + h, 0.3], s.islet, 7, [Math.PI, 0, 0]));
+    parts.push(cyl(rise * 0.05, rise * 0.07, h, [px, rise * 0.55 + h / 2 - rise * 0.2, rise * 0.2], '#7A5636', 6, [0, 0, -dir * 0.2]));
+    parts.push(cone(rise * 0.5, rise * 0.3, [px + dir * h * 0.2, rise * 0.4 + h, rise * 0.2], s.islet, 7, [Math.PI, 0, 0]));
   }
   return merge(parts);
 }

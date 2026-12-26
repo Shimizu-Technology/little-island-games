@@ -15,11 +15,11 @@ import { CORAL_COLORS } from '../play/corals';
  */
 
 /** The four coral colours, by tray slot (RB1.02's `CORAL_COLORS`), with a lighter polyp and a deeper mouth for each. */
-export const CORAL_TONES: readonly { readonly body: string; readonly polyp: string; readonly mouth: string; readonly open: string }[] = [
-  { body: CORAL_COLORS[0], polyp: '#FFB3A8', mouth: '#C64B53', open: '#FFE7C2' },
-  { body: CORAL_COLORS[1], polyp: '#FFE39A', mouth: '#CA811A', open: '#FFF4C8' },
-  { body: CORAL_COLORS[2], polyp: '#9BEBD6', mouth: '#1E8872', open: '#E9FFF4' },
-  { body: CORAL_COLORS[3], polyp: '#D3B8F5', mouth: '#7247AD', open: '#F6ECFF' },
+export const CORAL_TONES: readonly { readonly body: string; readonly polyp: string; readonly mouth: string }[] = [
+  { body: CORAL_COLORS[0], polyp: '#FFB3A8', mouth: '#C64B53' },
+  { body: CORAL_COLORS[1], polyp: '#FFE39A', mouth: '#CA811A' },
+  { body: CORAL_COLORS[2], polyp: '#9BEBD6', mouth: '#1E8872' },
+  { body: CORAL_COLORS[3], polyp: '#D3B8F5', mouth: '#7247AD' },
 ];
 
 export const REEF_ACTORS = {
@@ -33,6 +33,8 @@ export const REEF_ACTORS = {
   bambooLight: '#E1D07A',
   bambooNode: '#9C8A38',
   rope: '#E4C98C',
+  weave: '#B5A04E',
+  weaveDark: '#97843C',
   ropeDark: '#B99A5E',
   /** Weathered grey reef stones, their light tops, dark pits and pale barnacles. */
   rock: '#8C9396',
@@ -62,7 +64,6 @@ export const REEF_ACTORS = {
   /** The wild reef outside the frame: dusty, softer colours than the four play corals. */
   wildRose: '#C98E84',
   wildOlive: '#98AD6A',
-  wildBlue: '#7E9FC2',
   wildStone: '#8F938D',
   wildStoneDark: '#6D716B',
 } as const;

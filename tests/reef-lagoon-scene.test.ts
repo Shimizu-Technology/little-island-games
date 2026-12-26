@@ -18,7 +18,10 @@ import {
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { accessories, bottoms, brows, builds, cheeks, defaultLook, freckles, hairStyles, hats, lashes, outfits, shoes, tops, type IslanderLook } from '../src/islander/look';
 import { outfitIds, type OutfitId } from '../src/arcade/progress';
-import { CORALS, CORAL_COLORS } from '../src/arcade/games/reef-builder/play/corals';
+import { createMaterials } from '../src/arcade/kit3d/paint';
+import { buildIslander } from '../src/arcade/kit3d/islander';
+import { hiddenBelowRim } from '../src/arcade/games/reef-builder/three/stance';
+import { CORALS, CORAL_COLORS, POLYP_INDEX } from '../src/arcade/games/reef-builder/play/corals';
 import {
   ANKLE_DEPTH,
   CAMERA_PITCH_DEG,
@@ -111,13 +114,13 @@ function drawnBox(world: LagoonWorld, mesh: Mesh | InstancedMesh, i = -1) {
   return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, minX, maxX, minY, maxY };
 }
 
-/** Every visible vertex under an object: its screen point and world depth. */
-function visibleVertices(world: LagoonWorld, root: Object3D): { x: number; y: number; z: number }[] {
+/** Every visible vertex under an object: its screen point, world depth and world height. */
+function visibleVertices(world: LagoonWorld, root: Object3D): { x: number; y: number; z: number; wy: number }[] {
   root.updateWorldMatrix(true, true);
   world.camera.updateMatrixWorld();
   // One matrix from world to clip space (orthographic, so no divide), applied after each mesh's own.
   const f = world.layout, viewProj = new Matrix4().multiplyMatrices(world.camera.projectionMatrix, world.camera.matrixWorldInverse).elements;
-  const v = new Vector3(), out: { x: number; y: number; z: number }[] = [];
+  const v = new Vector3(), out: { x: number; y: number; z: number; wy: number }[] = [];
   root.traverseVisible(o => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
@@ -126,7 +129,7 @@ function visibleVertices(world: LagoonWorld, root: Object3D): { x: number; y: nu
       v.fromBufferAttribute(p, k).applyMatrix4(mesh.matrixWorld);
       const cx = viewProj[0] * v.x + viewProj[4] * v.y + viewProj[8] * v.z + viewProj[12];
       const cy = viewProj[1] * v.x + viewProj[5] * v.y + viewProj[9] * v.z + viewProj[13];
-      out.push({ x: ((cx + 1) / 2) * f.width, y: ((1 - cy) / 2) * f.height, z: v.z });
+      out.push({ x: ((cx + 1) / 2) * f.width, y: ((1 - cy) / 2) * f.height, z: v.z, wy: v.y });
     }
   });
   return out;
@@ -145,10 +148,10 @@ function triangles(g: BufferGeometry): number {
   return (g.index ? g.index.count : g.getAttribute('position').count) / 3;
 }
 
-/** Tones of a geometry by triangle area facing the camera, largest first. */
-function facingTones(g: BufferGeometry): { hex: string; rgb: Rgb; share: number }[] {
+/** Tones of a geometry by triangle area facing `toward` (the camera by default), largest first. */
+function facingTones(g: BufferGeometry, toward: [number, number, number] = [0, SIN_PITCH, COS_PITCH]): { hex: string; rgb: Rgb; share: number }[] {
   const p = g.getAttribute('position'), c = g.getAttribute('color'), idx = g.getIndex();
-  const eye = new Vector3(0, SIN_PITCH, COS_PITCH), a = new Vector3(), b = new Vector3(), d = new Vector3(), n = new Vector3();
+  const eye = new Vector3(...toward), a = new Vector3(), b = new Vector3(), d = new Vector3(), n = new Vector3();
   const tones = new Map<string, { rgb: Rgb; area: number }>();
   let total = 0;
   for (let t = 0; t < (idx ? idx.count : p.count); t += 3) {
@@ -166,17 +169,19 @@ function facingTones(g: BufferGeometry): { hex: string; rgb: Rgb; share: number 
 }
 
 /**
- * Raster masks (`res` pixels a point) of where instanced meshes cover the screen: every triangle of every
- * instance through the real camera. Used for outlines: the ink mask must ring the lit mask.
+ * Raster masks (`res` pixels a point) of where meshes cover the screen: every triangle of every instance
+ * (or of a plain mesh) through the real camera. Used for outlines (the ink mask must ring the lit mask)
+ * and for the sideways screen (it must hide what stands behind it).
  */
-function coverage(world: LagoonWorld, meshes: InstancedMesh[], res: number, box: { minX: number; minY: number; maxX: number; maxY: number }) {
+function coverage(world: LagoonWorld, meshes: (Mesh | InstancedMesh)[], res: number, box: { minX: number; minY: number; maxX: number; maxY: number }) {
   const W = Math.ceil((box.maxX - box.minX) * res) + 2, H = Math.ceil((box.maxY - box.minY) * res) + 2;
   const mask = new Uint8Array(W * H), m = new Matrix4(), v = new Vector3();
   for (const mesh of meshes) {
     mesh.updateWorldMatrix(true, true);
     const pos = mesh.geometry.getAttribute('position'), idx = mesh.geometry.getIndex();
-    for (let inst = 0; inst < mesh.count; inst++) {
-      mesh.getMatrixAt(inst, m);
+    const instanced = (mesh as InstancedMesh).isInstancedMesh;
+    for (let inst = 0; inst < (instanced ? (mesh as InstancedMesh).count : 1); inst++) {
+      if (instanced) (mesh as InstancedMesh).getMatrixAt(inst, m); else m.identity();
       m.premultiply(mesh.matrixWorld);
       const pts: [number, number][] = [];
       for (let k = 0; k < pos.count; k++) {
@@ -234,11 +239,14 @@ const meshesOf = (c: Cluster) => ({ lit: [c.cell.lit.mesh, c.bridge.lit.mesh, c.
 
 /** The heaviest Islander a child can choose, one category at a time. */
 function heaviestLook(): IslanderLook {
+  const materials = createMaterials({ curved: false });
   const count = (look: IslanderLook) => {
-    const world = new LagoonWorld(look);
+    // The rig as the lagoon draws it: what stands below the rim is hidden.
+    const rig = buildIslander(look, { face: true, materials });
+    for (const o of hiddenBelowRim(rig)) o.visible = false;
     let t = 0;
-    world.rig.root.traverseVisible(o => { const m = o as Mesh; if (m.isMesh) t += triangles(m.geometry); });
-    world.dispose();
+    rig.root.traverseVisible(o => { const m = o as Mesh; if (m.isMesh) t += triangles(m.geometry); });
+    rig.root.traverse(o => { const m = o as Mesh; if (m.isMesh) m.geometry.dispose(); });
     return t;
   };
   let look: IslanderLook = { ...defaultLook };
@@ -259,6 +267,7 @@ function heaviestLook(): IslanderLook {
   pick('lashes', lashes);
   pick('freckles', freckles);
   pick('cheeks', cheeks);
+  materials.dispose();
   return look;
 }
 
@@ -360,6 +369,31 @@ describe('Reef Builder 3D: the Little Lagoon scene', () => {
     world.dispose();
   });
 
+  it('keeps the horizon above the frame\'s top rail and both islets whole on screen, clear of the frame, on every screen', () => {
+    const world = new LagoonWorld(defaultLook);
+    const w = inside(world);
+    for (const d of DEVICES) {
+      world.update(frame(d));
+      const f = world.layout, fb = drawnBox(world, w.frameLit);
+      const horizon = toScreen(world, new Vector3(0, WATER_Y, world.depths.horizon));
+      expect(horizon.y, `${d.label} horizon above the rim`).toBeLessThan(fb.minY);
+      expect(horizon.y, d.label).toBeGreaterThan(0);
+      // What stands above the lagoon's surface (their lower halves are under the water, hidden by it).
+      const pts = visibleVertices(world, w.islets).filter(p => p.wy >= WATER_Y - 1e-6);
+      const isle = boxOf(pts);
+      expect(isle.minX, `${d.label} left islet`).toBeGreaterThanOrEqual(2);
+      expect(isle.maxX, `${d.label} right islet`).toBeLessThanOrEqual(f.width - 2);
+      expect(isle.minY, d.label).toBeGreaterThanOrEqual(0);
+      // The islets, sand rings included, never reach the frame (its lashings and ink) or the reef.
+      const ink = drawnBox(world, w.frameInk);
+      expect(isle.maxY, `${d.label} islets touch the frame`).toBeLessThan(Math.min(fb.minY, ink.minY) - 1);
+      expect(overlaps(isle, f.board), d.label).toBe(false);
+      // Two islets, one near each edge of the screen.
+      expect(pts.some(p => p.x < f.width / 3) && pts.some(p => p.x > (2 * f.width) / 3), d.label).toBe(true);
+    }
+    world.dispose();
+  });
+
   it('builds only our own corals: 14 rounded polyp clusters, at most 4 long and 6 cells, never a 5-long bar or a 3x3 square', () => {
     expect(CORALS).toHaveLength(14);
     expect(Math.max(...CORALS.map(c => c.cols))).toBe(4);
@@ -432,21 +466,37 @@ describe('Reef Builder 3D: coral on the grid, batched by colour', () => {
     const f = world.layout;
     // The ink is wide enough at every scale it is drawn (393 pt-wide phone: 43.7 pt spaces).
     expect(CORAL_INK * f.cell).toBeGreaterThanOrEqual(2.5);
-    const report: Record<string, number> = {};
+    // Every colour draws the same coral and ink shapes: only the paint differs.
+    const positions = (m: InstancedMesh) => m.geometry.getAttribute('position').array;
+    for (const pools of [w.held, w.tray, w.trayDim]) for (let color = 1; color < 4; color++) {
+      for (const part of ['cell', 'bridge', 'hub'] as const) {
+        expect(positions(pools[color][part].lit.mesh)).toEqual(positions(pools[0][part].lit.mesh));
+        expect(positions(pools[color][part].ink.mesh)).toEqual(positions(pools[0][part].ink.mesh));
+      }
+    }
+    // So each shape's ring is rasterized once, in the first colour, and the others must place the very same parts.
+    const placed = (c: Cluster) => (['cell', 'bridge', 'hub'] as const).map(part => {
+      const mesh = c[part].lit.mesh, m = new Matrix4();
+      return Array.from({ length: mesh.count }, (_, i) => { mesh.getMatrixAt(i, m); return m.elements.map(v => v.toFixed(5)).join(); }).join('|');
+    });
     for (const shape of CORALS) {
-      for (let color = 0; color < 4; color++) {
-        // In hand, full size.
+      // In hand, full size.
+      world.update(frame(IPHONE, { held: { shape: shape.index, color: 0, left: 60, top: 300 } }));
+      const held = meshesOf(w.held[0]), heldAt = placed(w.held[0]);
+      expect(outlineRing(world, held.lit, held.ink, 2).share, `${shape.id} in hand`).toBe(1);
+      for (let color = 1; color < 4; color++) {
         world.update(frame(IPHONE, { held: { shape: shape.index, color, left: 60, top: 300 } }));
-        const held = meshesOf(w.held[color]);
-        const h = outlineRing(world, held.lit, held.ink, 2);
-        report[`${shape.id} held ${color}`] = h.share;
-        expect(h.share, `${shape.id} in hand, colour ${color}`).toBe(1);
-        // In the tray at 0.45, and dimmed.
-        for (const dim of [false, true]) {
+        expect(placed(w.held[color]), `${shape.id} in hand, colour ${color}`).toEqual(heldAt);
+      }
+      // In the tray at 0.45, and dimmed.
+      for (const dim of [false, true]) {
+        const pools = dim ? w.trayDim : w.tray;
+        world.update(frame(IPHONE, { tray: [null, { shape: shape.index, color: 0, dim }, null] }));
+        const t = meshesOf(pools[0]), trayAt = placed(pools[0]);
+        expect(outlineRing(world, t.lit, t.ink, 2).share, `${shape.id} in the tray${dim ? ', dimmed' : ''}`).toBe(1);
+        for (let color = 1; color < 4; color++) {
           world.update(frame(IPHONE, { tray: [null, { shape: shape.index, color, dim }, null] }));
-          const t = meshesOf((dim ? w.trayDim : w.tray)[color]);
-          const r = outlineRing(world, t.lit, t.ink, 2);
-          expect(r.share, `${shape.id} in the tray${dim ? ', dimmed' : ''}, colour ${color}`).toBe(1);
+          expect(placed(pools[color]), `${shape.id} in the tray${dim ? ', dimmed' : ''}, colour ${color}`).toEqual(trayAt);
         }
       }
     }
@@ -470,6 +520,11 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
     const topTones = facingTones(w.tops.mesh.geometry), digitTone = facingTones(w.digits[7].mesh.geometry)[0].rgb;
     const disc = topTones.find(t => t.hex === REEF_ACTORS.top.toLowerCase())!;
     expect(disc).toBeDefined();
+    // The tones the meshes really carry: the sand squares' faces (seen from straight above) and each coral's body.
+    const sandTones = [w.sand, w.sandAlt].map(b => facingTones(b.mesh.geometry, [0, 0, 1])[0].hex);
+    expect(sandTones).toEqual([REEF_ACTORS.sand.toLowerCase(), REEF_ACTORS.sandAlt.toLowerCase()]);
+    const coralTones = w.board.map(pool => facingTones(pool.lit.mesh.geometry)[0].hex);
+    expect(coralTones).toEqual(CORAL_TONES.map(t => t.body.toLowerCase()));
     const report: Record<string, number> = {};
     const note = (key: string, c: number) => { report[key] = Math.min(report[key] ?? Infinity, Math.round(c * 100) / 100); };
     const skies = new Set<string>();
@@ -480,17 +535,18 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
         expect(world.currentLook).toEqual(resolveReefLook(atmosphere));
         expect(w.weather.mesh.visible, `${timeOfDay} ${weather}`).toBe(weather !== 'clear');
         skies.add(world.currentLook.skyTop);
-        // Colours as the scene's own lights show them on a face turned to the camera.
-        const light = lightOn(world.scene, [0, SIN_PITCH, COS_PITCH]);
-        for (const sand of [REEF_ACTORS.sand, REEF_ACTORS.sandAlt]) {
-          const c = contrast(ink(), lit(sand, light));
+        // Colours as the scene's own lights show them: the sand's flat face at its own normal (straight
+        // up out of the reef's plane), the coral on the faces turned to the camera.
+        const onSand = lightOn(world.scene, [0, 0, 1]), onCoral = lightOn(world.scene, [0, SIN_PITCH, COS_PITCH]);
+        for (const sand of sandTones) {
+          const c = contrast(ink(), lit(sand, onSand));
           note(`${timeOfDay}/${weather} outline on sand`, c);
           expect(c, `outline on ${sand} at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
         }
-        CORAL_TONES.forEach((tone, i) => {
-          const c = contrast(lit(tone.body, light), ink());
+        coralTones.forEach((tone, i) => {
+          const c = contrast(lit(tone, onCoral), ink());
           note(`${timeOfDay}/${weather} ${CORAL_COLORS[i]} on outline`, c);
-          expect(c, `${tone.body} on its outline at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
+          expect(c, `${tone} on its outline at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
         });
         // The tops and numerals are self-lit, so the sky never dims them.
         const n = contrast(digitTone, disc.rgb);
@@ -578,6 +634,24 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
     const tones = facingTones(w.landing.mesh.geometry).map(t => t.hex);
     expect(tones).toEqual(expect.arrayContaining([REEF_ACTORS.landing.toLowerCase(), REEF_ACTORS.landingCore.toLowerCase()]));
     expect(w.landingMat.transparent).toBe(true);
+    // Polyps open only on coral: a line that would clear lights its empty spaces and stones, but opens nothing there.
+    const rocky = fullReef(WORLD_ROCKS_FOR_TESTS.w4);
+    rocky.board[20] = 0; rocky.appearance[20] = -1;
+    const line = [16, 17, 18, 19, 20, 21, 22, 23, 5, 13, 29, 37, 45, 53, 61];
+    const coral = line.filter(s => rocky.board[s] === 1);
+    expect(coral.length).toBe(line.length - 3);
+    for (const makeTen of [false, true]) {
+      const reef = makeTen ? { board: rocky.board.map((v, s) => (v === 1 ? 1 + (s % 9) : 0)), appearance: rocky.appearance, rocks: [], makeTen } : rocky;
+      world.update(frame(IPHONE, { ...reef, preview: { spaces: line, glow: 1 } }));
+      const f = world.layout;
+      expect(w.halo.mesh.count).toBe(line.length);
+      expect(w.openPolyps.mesh.count, makeTen ? 'Make Ten' : 'reef').toBe(coral.length);
+      const opened = Array.from({ length: w.openPolyps.mesh.count }, (_, i) => {
+        const b = drawnBox(world, w.openPolyps.mesh, i), g = screenToGrid(f, b.cx, b.cy);
+        return Math.round(g.row) * 8 + Math.round(g.col);
+      });
+      expect(opened.sort((a, b) => a - b)).toEqual([...coral].sort((a, b) => a - b));
+    }
     world.update(frame(IPHONE));
     expect(w.landing.mesh.visible || w.halo.mesh.visible || w.openPolyps.mesh.visible).toBe(false);
     world.dispose();
@@ -635,14 +709,29 @@ function waterDepthAtScreenBottom(world: LagoonWorld) {
 }
 
 describe('Reef Builder 3D: the child\'s Islander and Pip in the band', () => {
+  /**
+   * Where the sideways woven screen really covers the screen: its own triangles rasterized through the camera
+   * (rail, slats and mat), so a gap between slats is a hole in the mask.
+   */
+  function screenMask(world: LagoonWorld) {
+    const fence = inside(world).fenceLit, res = 2, box = drawnBox(world, fence);
+    const { mask, W, H } = coverage(world, [fence], res, box);
+    const at = (x: number, y: number) => {
+      const px = Math.floor((x - box.minX) * res), py = Math.floor((y - box.minY) * res);
+      return px >= 0 && py >= 0 && px < W && py < H && mask[py * W + px] === 1;
+    };
+    // Covered within half a point (the raster samples pixel centres), never across a gap.
+    return (x: number, y: number) => at(x, y) || at(x - 0.5, y) || at(x + 0.5, y) || at(x, y - 0.5) || at(x, y + 0.5);
+  }
+
   /** Every vertex the camera can see is inside the band's room, or hidden behind the frame or the woven screen. */
   function checkIslander(world: LagoonWorld, label: string) {
     const f = world.layout, st = world.standing, pts = visibleVertices(world, world.rig.root);
     const bandRight = f.band.x + f.band.width, bottom = f.orientation === 'upright' ? f.board.y : f.band.y + f.band.height;
+    const covered = f.orientation === 'upright' ? null : screenMask(world);
     const hidden = (p: { x: number; y: number; z: number }) => {
-      if (f.orientation === 'upright') return p.y >= st.rimY && p.x > f.board.x && p.x < f.board.x + f.board.width && p.z < 0;
-      const fence = st.fence!;
-      return p.y >= st.rimY && p.x > fence.rect.x && p.x < fence.rect.x + fence.rect.width && p.z < fence.z;
+      if (!covered) return p.y >= st.rimY && p.x > f.board.x && p.x < f.board.x + f.board.width && p.z < 0;
+      return p.z < st.fence!.z && covered(p.x, p.y);
     };
     const floor = Math.min(bottom, st.rimY), ceiling = f.band.y + SCORE_LINE_PT;
     const outside = pts.filter(p => !hidden(p) && (p.x < f.band.x || p.x > bandRight || p.y < ceiling || p.y > floor));
@@ -689,6 +778,39 @@ describe('Reef Builder 3D: the child\'s Islander and Pip in the band', () => {
         checkIslander(world, `${name} ${d.label}`);
       }
     }
+    world.dispose();
+  });
+
+  it('closes the sideways woven screen: no gap between its slats, from its rail down into the lagoon', () => {
+    const world = new LagoonWorld(defaultLook);
+    for (const d of DEVICES.filter(x => x.w > x.h)) {
+      world.update(frame(d));
+      const st = world.standing, rect = st.fence!.rect, covered = screenMask(world);
+      // Across the Islander's spot and the band, every point of the screen face is bamboo.
+      const holes: string[] = [];
+      for (let y = rect.y + 1; y < rect.y + rect.height - 4; y += 0.5) for (let x = rect.x + 6; x < rect.x + rect.width - 6; x += 0.5) {
+        if (!covered(x, y)) holes.push(`${x},${y}`);
+      }
+      expect(holes.slice(0, 5), `${d.label} holes in the screen`).toEqual([]);
+      expect(world.layout.islanderX).toBeGreaterThan(rect.x + 6);
+      expect(world.layout.islanderX).toBeLessThan(rect.x + rect.width - 6);
+    }
+    world.dispose();
+  });
+
+  it('stands the Islander about 30% bigger on the iPad than before, and no smaller on a phone', () => {
+    const world = new LagoonWorld(defaultLook);
+    // The head's height on screen, chin to crown (before this round: 21.2 pt on the iPad, 36.1 pt on phones).
+    const head = (d: Device) => {
+      world.update(frame(d));
+      world.rig.root.updateWorldMatrix(true, true);
+      const m = world.rig.head.matrixWorld;
+      return toScreen(world, new Vector3(0, -0.04, 0).applyMatrix4(m)).y - toScreen(world, new Vector3(0, 0.36, 0).applyMatrix4(m)).y;
+    };
+    expect(head(DEVICES[1]) / 21.16).toBeGreaterThan(1.25);
+    expect(head(DEVICES[1]) / 21.16).toBeLessThan(1.4);
+    for (const d of [DEVICES[0], DEVICES[3], DEVICES[4], DEVICES[5]]) expect(head(d), d.label).toBeGreaterThanOrEqual(36.1);
+    expect(head(DEVICES[2])).toBeGreaterThanOrEqual(21.16);
     world.dispose();
   });
 
@@ -776,21 +898,32 @@ describe('Reef Builder 3D: budget and disposal', () => {
     const look = heaviestLook();
     type Peak = { value: number; at: string };
     const most = { drawCalls: { value: 0, at: '' } as Peak, triangles: { value: 0, at: '' } as Peak };
-    const makeTen = { board: Array(64).fill(8), appearance: Array.from({ length: 64 }, (_, s) => s % 4), makeTen: true };
+    // Make Ten at its heaviest: every numeral 1 to 9 on the reef, so all nine digit batches draw.
+    const makeTen = { board: Array.from({ length: 64 }, (_, s) => 1 + (s % 9)), appearance: Array.from({ length: 64 }, (_, s) => s % 4), makeTen: true };
     const reefs = [['full reef', fullReef()], ['W6 rocks', fullReef(WORLD_ROCKS_FOR_TESTS.w6)], ['Make Ten', makeTen]] as const;
+    // The largest clear preview: two rows and three columns at once (34 spaces).
+    const cross = [...new Set([...Array.from({ length: 16 }, (_, i) => 16 + i), ...Array.from({ length: 24 }, (_, i) => Math.floor(i / 3) * 8 + 2 + (i % 3))])];
+    expect(cross).toHaveLength(34);
     for (const atmosphere of [{ timeOfDay: 'night', weather: 'fireflies' }, { timeOfDay: 'day', weather: 'rain' }, { timeOfDay: 'sunset', weather: 'leaves' }] as Atmosphere[]) {
       for (const outfit of outfitIds) {
         const world = new LagoonWorld(look, { outfit, atmosphere });
         for (const d of DEVICES) {
           for (const [label, reef] of reefs) {
-            const value = 'makeTen' in reef ? 8 : undefined;
+            // Make Ten deals only the Polyp, each with its number (the dimmed one draws the dim digit batch).
+            const tray: ReefTraySlot[] = 'makeTen' in reef
+              ? [{ shape: POLYP_INDEX, color: 0, value: 7 }, { shape: POLYP_INDEX, color: 1, dim: true, value: 3 }, { shape: POLYP_INDEX, color: 2, value: 9 }]
+              : [{ shape: 13, color: 0 }, { shape: 13, color: 1, dim: true }, { shape: 12, color: 2 }];
+            const held = 'makeTen' in reef ? { shape: POLYP_INDEX, color: 3, left: 40, top: 300, value: 5 } : { shape: 13, color: 3, left: 40, top: 300 };
             world.update(frame(d, {
               ...reef, atmosphere, outfit, clock: 6, reducedMotion: false,
               fish: [0, 9, 18, 27, 36, 44, 53, 62],
-              landing: [1, 2, 3, 10, 11, 12], preview: { spaces: Array.from({ length: 16 }, (_, i) => i), glow: 1 },
-              tray: [{ shape: 13, color: 0, value }, { shape: 13, color: 1, dim: true, value }, { shape: 12, color: 2, value }],
-              held: { shape: 13, color: 3, left: 40, top: 300, value }, school: 0.5, islander: { look: 0.6 },
+              landing: [1, 2, 3, 10, 11, 12], preview: { spaces: cross, glow: 1 },
+              tray, held, school: 0.5, islander: { look: 0.6 },
             }));
+            if ('makeTen' in reef) {
+              expect(inside(world).digits.every(b => b.mesh.count > 0), 'all nine numerals').toBe(true);
+              expect(inside(world).digitsDim.some(b => b.mesh.count > 0), 'a dimmed numeral').toBe(true);
+            }
             const st = world.measureFrameStats();
             const at = `${d.label} ${label} ${atmosphere.weather} ${outfit}`;
             if (st.drawCalls > most.drawCalls.value) most.drawCalls = { value: st.drawCalls, at };
