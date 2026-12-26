@@ -46,7 +46,7 @@ describe('the 3D Shell Song foundation', () => {
     const users = appFiles('.').filter(f => !UNWIRED(f) && /song\//.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to?.startsWith(`${DIR}/`)));
     // SS1.08: the difficulty table reads a switched-on level's rows from the 3D level table and its step from the 3D clock.
     expect(users).toEqual(['src/arcade/boundaries.ts']);
-    const reads = edgesOf('.', 'src/arcade/boundaries.ts').filter(e => e.to?.startsWith(`${DIR}/`)).map(e => [e.to, e.bindings.map(b => b.imported).sort()]);
+    const reads = edgesOf('.', 'src/arcade/boundaries.ts').filter(e => e.to?.startsWith(`${DIR}/`)).map(e => [e.to!, e.bindings.map(b => b.imported).sort()] as const).sort(([a], [b]) => a.localeCompare(b));
     expect(reads).toEqual([[`${DIR}/levels3d.ts`, ['song3DLevel', 'song3DRules']], [`${DIR}/timing.ts`, ['song3DPace']]]);
   });
 });

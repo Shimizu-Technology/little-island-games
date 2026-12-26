@@ -13,7 +13,7 @@
  * AR-02 at every stage: song counts never fall at a world entry except where Shell Song's own `phrases` rest beat
  * names the fall (only W5-1, in 3D), the note length never slows, and W5-8 has at least W4-8's songs.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type { EasingNote, GameTable, LevelRow } from "../src/arcade/boundaries";
 import { songLevel } from "../src/arcade/games/shell-song/engine";
 import { createSong3DEngine, type Song3DEngine } from "../src/arcade/games/shell-song/song/engine";
@@ -22,7 +22,7 @@ import { allLevelIds, levelNumber, worldOf, type LevelId, type WorldId } from ".
 import { playSong, run, step, toTurn, untilNext, up } from "./helpers/song-3d-drive";
 
 const CHOOSE = "../src/arcade/games/shell-song/play/choose";
-afterEach(() => {
+afterAll(() => {
   vi.doUnmock(CHOOSE);
   vi.resetModules();
 });
@@ -33,16 +33,27 @@ const ALL: On = ["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"];
 const STAGES: [string, On][] = [["empty", []], ["checkpoint", CHECKPOINT], ["all worlds", ALL]];
 
 /** The difficulty table and the notes as they build when exactly these Shell Song worlds play 3D. */
-async function stage(on: On) {
+async function build(on: On) {
   vi.resetModules();
   vi.doMock(CHOOSE, () => ({ SONG_3D: new Set(on) as ReadonlySet<WorldId | "endless"> }));
   const boundaries = await import("../src/arcade/boundaries");
   const { restBeats } = await import("../src/arcade/restBeats");
+  vi.doUnmock(CHOOSE);
   const tables = boundaries.buildBoundaryTables();
   const shell = tables.find(t => t.game === "shell-song")!;
   return { boundaries, restBeats, tables, shell, notes: restBeats.filter(n => n.game === "shell-song") };
 }
-type Stage = Awaited<ReturnType<typeof stage>>;
+type Stage = Awaited<ReturnType<typeof build>>;
+/**
+ * Each stage's tables are built once and shared by every test in this file: building every game's table is the slow
+ * part. No test changes what it is given; the probes below edit copies.
+ */
+const built = new Map<string, Promise<Stage>>();
+const stage = (on: On) => {
+  const key = on.join(" ");
+  if (!built.has(key)) built.set(key, build(on));
+  return built.get(key)!;
+};
 const at = (m: Stage, id: LevelId) => m.shell.rows.find(r => r.level === id)!.values;
 const noteKeys = (notes: readonly EasingNote[]) => notes.map(n => `${n.level} ${n.metric}`);
 const shellEasings = (m: Stage, tables: readonly GameTable[] = m.tables) => m.boundaries.easings(tables).filter(e => e.game === "shell-song").map(e => `${e.level} ${e.metric}`);
@@ -168,8 +179,9 @@ describe("Shell Song's difficulty table at the three stages", () => {
       const songs = played3D(id, false), helped = played3D(id, true), longest = songs.reduce((a, b) => (b.taps > a.taps ? b : a));
       const l = song3DLevel(id), units = l.kind === "twins" ? longest.taps / 2 : longest.taps;
       expect({ phrases: songs.length, units, noteMs: longest.step }, id).toEqual({ phrases: fresh(id).phrases, units: fresh(id).units, noteMs: fresh(id).noteMs });
-      // Helper's songs are a note shorter, so its deciding song may step faster than +120 ms; never slower.
-      expect(Math.max(...helped.map(s => s.step)), id).toBeGreaterThanOrEqual(fresh(id).noteMs);
+      // Helper plays every song at least 120 ms a step slower than the level's deciding step (a larger step is slower).
+      // Its songs are a note shorter, so a song can also fall below 6 taps and play slower still (W6: 720 ms).
+      for (const [i, s] of helped.entries()) expect(s.step, `${id} Helper song ${i + 1}`).toBeGreaterThanOrEqual(fresh(id).noteMs + 120);
     }
   });
 });
@@ -182,6 +194,11 @@ describe("AR-02 fails when it is broken, at the all-worlds stage", () => {
     // A phrases note that isn't the reviewed one doesn't count either: a different bound, or no units beat beside it.
     const wider = m.restBeats.map(n => n.game === "shell-song" && n.metric === "phrases" ? { ...n, upTo: 30 } : n);
     expect(ar02(m.shell.rows, wider)).toEqual(["Songs fall without their rest beat: w4-8 → w5-1"]);
+    const alone = m.restBeats.map(n => n.game === "shell-song" && n.metric === "phrases" && "restBeat" in n ? { ...n, restBeat: { teaches: n.restBeat.teaches, reason: n.restBeat.reason } } : n);
+    expect(alone.find(n => n.game === "shell-song" && n.metric === "phrases")).not.toHaveProperty("restBeat.with");
+    expect(ar02(m.shell.rows, alone)).toEqual(["Songs fall without their rest beat: w4-8 → w5-1"]);
+    // The shared validator refuses it too: two rest beats at one step, and neither says it sits beside the other.
+    expect(m.boundaries.boundaryIssues(alone, m.tables)).toContain("More than one rest beat at shell-song w5-1");
   });
 
   it("fails a song fall at any other row, world entry or not", async () => {
