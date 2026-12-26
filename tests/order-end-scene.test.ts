@@ -8,6 +8,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Box3, Color, Matrix4, Mesh, SRGBColorSpace, Vector3, type InstancedMesh, type Material, type MeshBasicMaterial } from 'three';
+import { weatherKinds } from '../src/home/atmosphere';
 import { defaultLook, type IslanderLook } from '../src/islander/look';
 import { MOST_FALLING, SAND_KEPT, type OrderFruit } from '../src/arcade/games/tall-order/order/engine';
 import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
@@ -264,6 +265,37 @@ describe('the dip and the drawing budget', () => {
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
     // Planted fault: a true cross-fade (the scene drawn twice while it fades) doubles the draws: the one-draw check fails.
+  });
+
+  it('the zoomed-out end view of a 79-fruit tower, every fruit drawn as its own piece, stays within 120 draw calls and 120,000 triangles, a tower of every kind and a mixed one, in every weather, on every view', () => {
+    // order p1.17 review: just under 4 H, the tallest tower whose whole end view is drawn fruit by fruit (no merged
+    // column), with the heaviest look, the most falling fruit and the fullest sand. Every kind is tried alone in every
+    // place (the tower, the air and the sand), so whichever fruit is heaviest is held to the budget, in every weather.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const n = 79, look = heaviestLook(), world = new StandWorld(look), peak = { drawCalls: 0, triangles: 0, at: '' };
+    const ribbons = Array.from({ length: 26 }, (_, i) => (i + 1) * 3);
+    const towers: [string, readonly FruitKind[]][] = [...FRUIT_KINDS.map(k => [`all ${k}`, [k]] as [string, FruitKind[]]), ['mixed', FRUIT_KINDS]];
+    for (const [name, kinds] of towers) for (const weather of weatherKinds) {
+      const kind = (i: number) => kinds[i % kinds.length], atmosphere = { timeOfDay: 'day', weather } as const;
+      for (const v of ORDER_VIEWS) for (const helper of [false, true]) for (const rm of [false, true]) {
+        const f = framingOf(v, true), base = roundAt(0.1, Array.from({ length: n }, (_, i) => kind(i)), helper, { ribbons });
+        const fruit = Array.from({ length: MOST_FALLING }, (_, i) => falling(i, kind(i), -0.12 + i * 0.03, 29 + i * 0.1, base.tick));
+        const sand = Array.from({ length: SAND_KEPT }, (_, i) => ({ kind: kind(i), x: -0.12 + i * 0.02 }));
+        for (let t = 0; t <= shownAt(n, rm) + PICNIC_SECONDS; t += 0.1) {
+          world.update({ state: { ...base, fruit, sand }, framing: f, reducedMotion: rm, dt: 1 / 60, end: endAt(n, t, rm), atmosphere });
+          const st = world.measureFrameStats();
+          if (st.triangles > peak.triangles) Object.assign(peak, st, { at: `${name}, ${weather}, ${v.label}${helper ? ', helper' : ''} t ${t.toFixed(1)}` });
+          expect(st.drawCalls, `${name}, ${weather}, ${v.label} t ${t}`).toBeLessThanOrEqual(MOST_DRAWS);
+          expect(st.triangles, `${name}, ${weather}, ${v.label} t ${t}`).toBeLessThanOrEqual(MOST_TRIANGLES);
+        }
+      }
+    }
+    console.log('peak in a 79-fruit end view', peak);
+    world.dispose();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    // Planted faults: the mango's body back on 16 segments, the lime's on 12, or the banana built from a run of capsules
+    // per finger, each breaks 120,000 triangles in its own kind's tower.
   });
 
   it('dips to the mid-sky tint, never white or black, over the cloud sky it fades from: a gentle change in brightness', () => {

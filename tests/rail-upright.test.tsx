@@ -213,8 +213,9 @@ describe('where Rail Parade never locks', () => {
     expect(orient.calls).toEqual([]);
   });
 
-  it('makes no lock or unlock for any other game, and no other game asks for one', async () => {
-    for (const game of arcadeGames.filter((g) => g.id !== 'rail-parade')) {
+  it('makes no lock or unlock for any other game, and no other game but Tall Order asks for one', async () => {
+    // Tall Order holds the phone upright too, with its own lock (tests/order-upright.test.ts).
+    for (const game of arcadeGames.filter((g) => g.id !== 'rail-parade' && g.id !== 'tall-order')) {
       expect(arcadePlays[game.id].lockUpright, game.id).toBeUndefined();
       await open(game);
       await leave();

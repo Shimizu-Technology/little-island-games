@@ -30,7 +30,7 @@ import {
 } from 'three';
 import type { Atmosphere } from '../../../../home/atmosphere';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
-import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
+import { createMaterials, type SceneMaterials } from '../../../kit3d/paint';
 import { addLights } from '../../../kit3d/scene';
 import type { IslanderLook } from '../../../../islander/look';
 import { cameraBottom } from '../order/camera';
@@ -41,13 +41,14 @@ import { KEPT_PIECES, pieceOffsets, settleBounce } from '../order/tower';
 import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import {
   cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, INK, PICNIC_AT, picnicGeometry, ribbonGeometry, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
-  shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry,
+  ribbonSpan, SHADOW_Z, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry,
 } from './pieces';
 import { bounceHop, towerWobble } from './feel';
 import { SKY_LOOKS, WEATHER_LOOKS, WEATHER_PIECES, weatherPieces, type SkyId, type SkyLook, type WeatherId } from './sky';
 import { PICNIC_WALK, type EndScene } from './endView';
-import { BEACH_SKY, cameraPose, CLOUDS_FROM, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
-import { fruitWindow } from './window';
+import { BEACH_SKY, cameraPose, CLOUDS_FROM, depthScale, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
+import { inkShell } from './ink';
+import { fruitWindow, softenWindow } from './window';
 import { trayDesignFor, type TrayDesign, type TrayDesignId } from './trayLook';
 
 /** Every fruit a kind may need at once: the kept tower, the most ever falling and the missed ones in the sand. */
@@ -164,8 +165,9 @@ export class StandWorld {
   constructor(look: IslanderLook, design: TrayDesignId | TrayDesign = 'island') {
     this.design = typeof design === 'string' ? trayDesignFor(design) : design;
     const m = this.materials;
-    this.fruitLit = m.lit.clone();
-    this.fruitInk = m.ink.clone();
+    // Their window has a soft edge (three/window.ts, `softenWindow`): a fruit fades in as it comes through it.
+    this.fruitLit = softenWindow(m.lit.clone());
+    this.fruitInk = softenWindow(m.ink.clone());
     this.fruitLit.clippingPlanes = [this.window];
     this.fruitInk.clippingPlanes = [this.window];
     this.extraMaterials.push(this.fruitLit, this.fruitInk);
@@ -186,10 +188,10 @@ export class StandWorld {
     this.sand.renderOrder = -2;
     this.scene.add(this.sand);
     const standGeo = own(standGeometry());
-    this.stand.add(new Mesh(standGeo, this.sceneryLit), new Mesh(own(inflate(standGeo, INK)), m.ink));
+    this.stand.add(new Mesh(standGeo, this.sceneryLit), new Mesh(own(inkShell(standGeo, INK)), m.ink));
     this.scene.add(this.stand);
     const crowns = own(crownsGeometry());
-    this.palms.add(new Mesh(crowns, this.sceneryLit), new Mesh(own(inflate(crowns, INK)), m.ink));
+    this.palms.add(new Mesh(crowns, this.sceneryLit), new Mesh(own(inkShell(crowns, INK)), m.ink));
     this.scene.add(this.palms);
     this.clouds = new InstancedMesh(own(cloudGeometry()), this.cloudGlow, CLOUD_SLOTS);
     this.clouds.count = 0;
@@ -198,7 +200,7 @@ export class StandWorld {
 
     // The fruit: one instanced pair a kind, holding the tower's kept fruit, the falling fruit and the missed ones.
     const pair = (geo: BufferGeometry, slots: number): Pair => {
-      const lit = new InstancedMesh(geo, this.fruitLit, slots), ink = new InstancedMesh(own(inflate(geo, INK)), this.fruitInk, slots);
+      const lit = new InstancedMesh(geo, this.fruitLit, slots), ink = new InstancedMesh(own(inkShell(geo, INK)), this.fruitInk, slots);
       for (const i of [lit, ink]) { i.count = 0; i.frustumCulled = false; this.scene.add(i); }
       return { lit, ink };
     };
@@ -214,18 +216,19 @@ export class StandWorld {
     // The tray, at both widths, and its shadow for once the camera climbs. The tray is lit as the scenery is, tinted for
     // the sky (white by day and at sunset), so at night its pale weave stays dark enough behind the fruit's light ink.
     for (const width of [TRAY_WIDTH, HELPER_TRAY_WIDTH]) {
-      const geo = own(trayGeometry(width, this.design)), lit = new Mesh(geo, this.sceneryLit), ink = new Mesh(own(inflate(geo, INK)), m.ink);
+      const geo = own(trayGeometry(width, this.design)), lit = new Mesh(geo, this.sceneryLit), ink = new Mesh(own(inkShell(geo, INK)), m.ink);
       this.tray.add(lit, ink);
       this.trayPieces.push({ width, lit, ink });
     }
     this.scene.add(this.tray);
-    // Drawn in the fruit plane, where the playfield's bottom is the engine's line (spec: the bottom safe inset plus 0.06 H
-    // above the screen's bottom edge), and over the tower's fruit there, so it needs no depth in front of them.
-    const shadowMat = new MeshBasicMaterial({ color: '#24414A', transparent: true, opacity: 0.32, depthWrite: false, depthTest: false });
+    // A soft oval behind the tower's fruit and the Islander (pieces.ts, SHADOW_Z), drawn where the playfield's bottom is
+    // the engine's line (spec: the bottom safe inset plus 0.06 H above the screen's bottom edge). It tests depth and
+    // writes none, and draws before the fruit, so the fruit, the tower and the Islander's face always draw over it.
+    const shadowMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false, depthTest: true });
     this.extraMaterials.push(shadowMat);
     this.shadow = new Mesh(own(shadowGeometry()), shadowMat);
     this.shadow.visible = false;
-    this.shadow.renderOrder = 2;
+    this.shadow.renderOrder = -1;
     this.scene.add(this.shadow);
 
     // The child's own Islander, with the front face, turned to face the beach, holding the tray out to the side.
@@ -234,12 +237,12 @@ export class StandWorld {
 
     // The end view's own pieces: Rio on a rock beside the stand, the picnic's cloth, and the dip's veil.
     const rock = own(rockGeometry()), bird = own(rioGeometry()), cloth = own(picnicGeometry());
-    this.rioBird.add(new Mesh(bird, m.lit), new Mesh(own(inflate(bird, INK)), m.ink));
+    this.rioBird.add(new Mesh(bird, m.lit), new Mesh(own(inkShell(bird, INK)), m.ink));
     this.rioBird.position.y = RIO_ROCK_TOP;
-    this.rio.add(new Mesh(rock, m.lit), new Mesh(own(inflate(rock, INK)), m.ink), this.rioBird);
+    this.rio.add(new Mesh(rock, m.lit), new Mesh(own(inkShell(rock, INK)), m.ink), this.rioBird);
     this.rio.visible = false;
     this.scene.add(this.rio);
-    this.picnic.add(new Mesh(cloth, m.lit), new Mesh(own(inflate(cloth, INK)), m.ink));
+    this.picnic.add(new Mesh(cloth, m.lit), new Mesh(own(inkShell(cloth, INK)), m.ink));
     this.picnic.visible = false;
     this.scene.add(this.picnic);
     const veilMat = new MeshBasicMaterial({ color: MID_SKY, transparent: true, opacity: 0, depthWrite: false, depthTest: false });
@@ -330,7 +333,7 @@ export class StandWorld {
     // The trunks reach down to this screen's sand.
     if (this.trunks && this.trunksInk) { this.palms.remove(this.trunks, this.trunksInk); this.trunkGeometry?.dispose(); this.trunkInkGeometry?.dispose(); }
     this.trunkGeometry = trunksGeometry(this.ground);
-    this.trunkInkGeometry = inflate(this.trunkGeometry, INK);
+    this.trunkInkGeometry = inkShell(this.trunkGeometry, INK);
     this.trunks = new Mesh(this.trunkGeometry, this.sceneryLit);
     this.trunksInk = new Mesh(this.trunkInkGeometry, this.materials.ink);
     this.palms.add(this.trunks, this.trunksInk);
@@ -373,8 +376,10 @@ export class StandWorld {
 
     // Once the camera climbs in play, the tray's shadow at the playfield's bottom shows where the tray is.
     this.shadow.visible = cam > 0 && !end;
-    this.shadow.position.set(tray, cam + SHADOW_LIFT + SHADOW_HALF, 0);
-    this.shadow.scale.set(width, 1, 1);
+    // Behind the fruit plane, placed and sized so it is drawn exactly where it would be in the fruit plane.
+    const k = depthScale(SHADOW_Z);
+    this.shadow.position.set(pose.x + (tray - pose.x) / k, pose.y + (cam + SHADOW_LIFT + SHADOW_HALF - pose.y) / k, SHADOW_Z);
+    this.shadow.scale.set(width / k, 1 / k, 1);
 
     this.placeEnd(pose, end, rm);
     this.placeFruit(s, rm, pose, f, walk, end !== undefined);
@@ -476,12 +481,14 @@ export class StandWorld {
       p.lit.count = p.ink.count = counts[kind];
       p.lit.instanceMatrix.needsUpdate = p.ink.instanceMatrix.needsUpdate = true;
     }
-    // Each order's leaf ribbon, tied round the kept fruit at its height.
+    // Each order's leaf ribbon, tied round the kept fruit at its height: the fruit whose middle is there (the one above the
+    // order's last fruit), or that last fruit at the tower's top. It is drawn just wider than that fruit (ribbonSpan).
     let n = 0;
     for (const h of s.ribbons) {
       const k = h - 1 - straight;
       if (k < 0 || k >= kept || n >= KEPT_PIECES || !seen(h * STEP_HEIGHT)) continue;
-      this.m.compose(this.v.set(trayX + bent[k], h * STEP_HEIGHT, 0), this.q.identity(), this.s.set(1, 1, 1));
+      const round = h < s.height && k + 1 < kept ? h : h - 1, kind = s.tower[round - base];
+      this.m.compose(this.v.set(trayX + bent[round - straight], h * STEP_HEIGHT, 0), this.q.identity(), this.s.set(kind ? ribbonSpan(kind) : 1, 1, 1));
       this.ribbons.lit.setMatrixAt(n, this.m);
       this.ribbons.ink.setMatrixAt(n, this.m);
       n++;

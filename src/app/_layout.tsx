@@ -6,6 +6,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { TextLayoutProvider } from "../components/Text";
 import { useReducedMotion } from "../components/motion";
 import { ensureWebModalCover } from "../components/webModalCover";
+import { ensureWebScreenFocus } from "../components/webScreenFocus";
 import { ensureWebPopStateInterceptor } from "../home/webPopState";
 import { StoreProvider } from "../state/Store";
 import { ActiveLookProvider } from "../islander/ActiveLookProvider";
@@ -31,6 +32,7 @@ export default function Layout() {
   useLayoutEffect(() => {
     ensureWebPopStateInterceptor();
     ensureWebModalCover();
+    ensureWebScreenFocus();
   }, []);
   // The platform push shows where a screen came from; Reduce Motion swaps it for a short fade.
   const reduced = useReducedMotion();

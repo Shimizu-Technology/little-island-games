@@ -30,10 +30,11 @@ import { apart, contrast, lightOn, lit, luminance, rgb, type Rgb } from './helpe
 import { devices, viewOf } from './helpers/splash-devices';
 import { frameOn, toScreen } from './helpers/splash-3d';
 
-// Fruit Splash switched on, as its trial will: deleted from the off list. Tall Order stays off.
+// Fruit Splash switched on, as its trial will: deleted from the off list.
 vi.mock('../src/arcade/types', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/types')>();
-  const off = ['tall-order'];
+  // Every other game as this build ships it (Tall Order on since its switch-on).
+  const off = actual.arcadeOffIds.filter(id => id !== 'fruit-splash') as string[];
   const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
   return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId: (id: unknown) => actual.keptArcadeId(id) && !playableArcade(id) };
 });
@@ -50,20 +51,31 @@ const hex = (c: Color) => `#${c.getHexString().toUpperCase()}`;
 /** Outline figures to two places and CIEDE2000 to one, as #559 and #562 reported them. */
 const two = (v: number) => Math.round(v * 100) / 100, one = (v: number) => Math.round(v * 10) / 10;
 
-/** #559's least outline contrast behind the band, by sky. */
-const BACKDROP = { day: 3.48, sunset: 3.26, night: 3.35 } as const;
+/**
+ * #559's least outline contrast behind the band, by sky. Sunset's moved from 3.26 to 3.49 with splash p1.20's lighter
+ * sunset tint on Flip (#622, `#FFF0E6` → `#FFFAF5`): his eye and smile (`#5A7E99`) were the weakest face at sunset, and
+ * under the lighter tint stand further from the dark ink. Day's moved from 3.48 to 3.46 and sunset's from 3.49 to 3.34
+ * with Flip's slate outline (World 2's look review, `FLIP_COLOURS.outline` `#4F7C98`), now his weakest face under both
+ * skies, and still over 3:1.
+ */
+const BACKDROP = { day: 3.46, sunset: 3.34, night: 3.35 } as const;
 /**
  * The nearest weather colours to a fruit or the puffer fish, in CIEDE2000. #559 reported day leaves 15.2, day rain 15.2
  * and night fireflies 16.3; day rain measures 32.4 on program/4.0 before this ticket, with the switch off
  * (tests/splash-lagoon-sky), and the same with it on, so the 32.4 is written here and the move is #559's report, not the
  * switch. splash p2.01 redraws the puffer fish (a deep blue back, pale blue spikes, teal fins and a cream face): day rain
- * and night fireflies were nearest the old grey-blue puffer fish, and move out to 35.1 and 18.1. Day leaves, nearest a
+ * and night fireflies were nearest the old grey-blue puffer fish, and move out to 35.1 and 18.1; its smoother face with
+ * no spike on it (World 2's look review) takes day rain to 35.0, still nearest the puffer fish. Day leaves, nearest a
  * fruit, stays at 15.2.
  */
-const WEATHER_NEAREST = { 'day leaves': 15.2, 'day rain': 35.1, 'night fireflies': 18.1 } as const;
+const WEATHER_NEAREST = { 'day leaves': 15.2, 'day rain': 35.0, 'night fireflies': 18.1 } as const;
 /**
  * #562's figures across the four basket designs, by sky and facing: outline contrast band (x:1) and least CIEDE2000
- * from a fruit or the puffer fish. The side faces are #562's "weakest" column.
+ * from a fruit or the puffer fish. The side faces are #562's "weakest" column. Night top's moved from 18.9 to 18.8
+ * with splash p1.20's follow-up (#622): the star apple's larger pale calyx, which marks it in grey, lightens its colour
+ * as seen a little toward the starlight basket's lilac top; still far over the bar of 15. Night front's moved from
+ * 19.4 to 19.3 with the second review (#622): the calyx raised on the skin and the shine set on the body's grid move
+ * the star apple's colour as seen the same small way.
  */
 const BASKET_BANDS: Record<string, { outline: readonly [number, number]; apart: number }> = {
   'day front': { outline: [4.38, 4.83], apart: 17.4 },
@@ -71,8 +83,8 @@ const BASKET_BANDS: Record<string, { outline: readonly [number, number]; apart: 
   'sunset front': { outline: [4.03, 4.29], apart: 17.7 },
   'sunset top': { outline: [7.38, 8.18], apart: 22.7 },
   'sunset side': { outline: [3.73, 3.92], apart: 15.9 },
-  'night front': { outline: [10.53, 10.84], apart: 19.4 },
-  'night top': { outline: [9.52, 9.84], apart: 18.9 },
+  'night front': { outline: [10.53, 10.84], apart: 19.3 },
+  'night top': { outline: [9.52, 9.84], apart: 18.8 },
 };
 
 /** Flip in each pose he takes: resting, through a toss's leap, a big splash's cheer, and the round's end. */

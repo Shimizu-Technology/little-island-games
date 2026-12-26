@@ -15,8 +15,9 @@
  *   `scene.background` stays null (a background colour would clear the picture on every pass), and every light is on
  *   every whole-object layer.
  * - **The waterline.** Every whole-object material (body and ink) carries one clipping plane through the waterline and
- *   the camera's eye, so no pixel of a whole object is drawn below the screen's waterline in any pass. The water, sky
- *   and shore are drawn first and write no depth: they never hide what stands in front of them.
+ *   the camera's eye, so no pixel of a whole object is drawn below the screen's waterline in any pass. The water and sky
+ *   are drawn first and write no depth; the shore lies under the Islander's soles, its shadow on its flat top. None of
+ *   them hides what stands in front of it.
  * - **Splits.** Each half shows the fruit's inside, at DEPTH.halves behind every whole object, drawn where `halfAt`
  *   puts it, and glides behind the basket's front rim into it.
  * - **The Islander** is built from the child's saved look, facing the lagoon's camera, fitted inside the view's
@@ -54,7 +55,7 @@ import type { SplashWorld } from '../play/world';
 import { atDepth, CAMERA_DISTANCE, FAR, NEAR, onLaunchPlane, splashCamera, waterlinePlane } from './camera';
 import {
   BASKET_HANDLE, basketGeometry, dolphinGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonColour, horizonGeometry, INK, INSIDE_COLOURS, juiceGeometry, puffedGeometry, puffedInkGeometry,
-  pufferGeometry, pufferInkGeometry, PUFF_ROLL, PUFFER_ROCK, repaint, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
+  pufferGeometry, pufferInkGeometry, PUFF_ROLL, PUFFER_ROCK, repaint, SHORE_TOP, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
 } from './pieces';
 import { basketDesignFor, type BasketDesign } from './basketLook';
 import { LAGOON_SKIES, WEATHER_LOOKS, WEATHER_PIECES, type SkyId, type WeatherId } from './sky';
@@ -69,6 +70,11 @@ export const TRAIL_LAYER = 31;
 export const ISLANDER_FIT = 0.985;
 /** In front of the launch plane: the sandbar and the Islander, and the basket in their hand, nearer still. */
 const ISLANDER_Z = DEPTH.shore + 0.04, BASKET_Z = DEPTH.shore + 0.1;
+/**
+ * The Islander's contact shadow (kit3d/islander.ts): its radius in rig metres, how far it lies above the soles (and the
+ * sand's top below them), so it never fights the sand for depth, and how far the sand's top reaches past it.
+ */
+export const SHADOW_R = 0.42, SHADOW_LIFT = 0.006, SHORE_MARGIN = 1.15;
 /** The view's sideways Islander place is 0.30 H tall: the basket is drawn at its size there and scaled with the place. */
 const SIDE_PLACE = 0.3;
 /** The trail: the most points drawn per trail. */
@@ -142,6 +148,8 @@ export class LagoonWorld implements SplashWorld {
   private placeKey = '';
   /** The rig's own height and half-width in its metres, in its rest pose (shadow left out). */
   private rigSize = { height: 1, half: 0.3 };
+  /** The rig's soles, in its metres from its origin (zero or below), where its shadow lies and the sand's top meets them. */
+  private rigSoles = 0;
   private readonly m = new Matrix4();
   private readonly q = new Quaternion();
   private readonly v = new Vector3();
@@ -332,6 +340,9 @@ export class LagoonWorld implements SplashWorld {
     rig.root.updateMatrixWorld(true);
     rig.root.traverse(o => { const mesh = o as Mesh; if (mesh.isMesh && mesh !== rig.shadow) box.union(part.setFromObject(mesh, true)); });
     this.rigSize = { height: box.max.y - Math.min(0, box.min.y), half: Math.max(box.max.x, -box.min.x) };
+    // The shadow lies at the soles (shoes reach below the rig's origin), a hair above the sand.
+    this.rigSoles = Math.min(0, box.min.y);
+    rig.shadow.position.y = this.rigSoles + SHADOW_LIFT;
     this.islanderRoot.add(rig.root);
     this.placeKey = '';
     return rig;
@@ -448,10 +459,6 @@ export class LagoonWorld implements SplashWorld {
     const key = `${p.x}|${p.y}|${p.width}|${p.height}|${b.x}|${b.y}`;
     if (key === this.placeKey) return;
     this.placeKey = key;
-    // The sandbar under the feet, as wide as the place.
-    const sand = atDepth(p.x, p.y, ISLANDER_Z - 0.02);
-    this.shore.position.set(sand.x, sand.y, sand.z);
-    this.shore.scale.setScalar(p.width * ISLANDER_FIT * sand.scale);
     // The basket, at the place's own scale, its mouth at the basket point.
     const size = p.height / SIDE_PLACE, mouth = atDepth(b.x, b.y, BASKET_Z);
     this.basket.position.set(mouth.x, mouth.y, mouth.z);
@@ -477,6 +484,13 @@ export class LagoonWorld implements SplashWorld {
     root.position.set(place.x, place.y, place.z);
     root.scale.setScalar(fit * at.scale);
     this.holdBasket(f, foot, fit, size);
+    // The sandbar under the soles (splash p1.20): its flat top just under the shadow, which lies at the soles, so the
+    // Islander stands on the sand and the shadow is on it, never above it. As wide as the place, and front to back
+    // past the shadow, whatever the sky, weather or device.
+    const metre = fit * at.scale, soles = place.y + metre * this.rigSoles, shadow = SHADOW_R * metre * SHORE_MARGIN * 2;
+    const wide = Math.max(p.width * ISLANDER_FIT * at.scale, shadow / SHORE_TOP);
+    this.shore.position.set(place.x, soles - SHADOW_LIFT * metre, place.z);
+    this.shore.scale.set(wide, wide, Math.max(0.35 * wide, shadow / SHORE_TOP));
   }
 
   /** The posed rig as drawn, its contact shadow left out, in lagoon units: every mesh's box corners seen through the camera. */
