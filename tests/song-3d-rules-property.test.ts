@@ -74,24 +74,28 @@ function playRound(c: Case, how: Disturbance, salt: number): Round {
     seen.add(e.round);
     if (!validSong3DState(e.round)) invalid.push(`${c.name} (${how}) at ${e.now} ms after ${input.type}: ${JSON.stringify(e.round)}`);
   };
+  const ended = () => e.stage.kind === 'ended';
   /** Lets `ms` pass, interrupting it now and then. */
   const wait = (ms: number) => {
     let left = ms;
     while (left > 0) {
       const song = e.round.song, turned = rotations.get(song) ?? 0;
       const chance = how === 'pause' ? 0.25 : how === 'rotate' ? (turned === 0 ? 0.6 : turned < 3 ? 0.15 : 0) : 0;
-      if (e.stage.kind === 'ended' || r.next() >= chance) {
+      if (ended() || r.next() >= chance) {
         apply({ type: 'step', ms: left });
         return;
       }
       const cut = r.int(left + 1);
       apply({ type: 'step', ms: cut });
       left -= cut;
-      if (e.stage.kind === 'ended') return;
+      if (ended()) return;
       if (how === 'pause') {
         paused[e.stage.kind] = (paused[e.stage.kind] ?? 0) + 1;
         apply(PAUSE);
-        apply({ type: 'step', ms: r.int(5000) });
+        // While Pause is open the clock stands still: time passing changes nothing at all.
+        const frozen = e, still = song3DReduce(e, { type: 'step', ms: 1 + r.int(5000) });
+        if (still.engine !== frozen || still.events.length) invalid.push(`${c.name}: time ran while paused at ${e.now}`);
+        if (e.note || e.touches.length) invalid.push(`${c.name}: a note or a finger survived Pause at ${e.now}`);
         apply(RESUME);
       } else {
         if (e.stage.kind !== 'ending') rotatedSongs.add(e.round.song);
@@ -382,13 +386,13 @@ describe('the score: Replay, slips, "In parts" and screen turns add nothing', ()
 
   it('W5-8 (with "In parts") and W6-8 end with the score of the same songs played straight through', () => {
     for (const id of ['w5-8', 'w6-8'] as const) {
-      const rules = song3DRules(song3DLevel(id)), straight = scored(rules, false, rules.mode === 'level' ? rules.units.length : 0), busy = scored(rules, true, rules.mode === 'level' ? rules.units.length : 0);
+      const level = song3DLevel(id), rules = song3DRules(level), straight = scored(rules, false, level.units.length), busy = scored(rules, true, level.units.length);
       expect(straight.round.phase, id).toBe('cleared');
       expect(busy.round.phase, id).toBe('cleared');
       expect(busy.round.replays, id).toBeGreaterThan(0);
       expect(busy.round.slips, id).toBeGreaterThan(0);
       expect(busy.round.score, id).toBe(straight.round.score);
-      expect(busy.round.score, id).toBe(10 * rules.units.reduce((n, u) => n + (rules.kind === 'twins' ? 2 * u : u), 0));
+      expect(busy.round.score, id).toBe(10 * level.taps.reduce((n, t) => n + t, 0));
     }
   });
 

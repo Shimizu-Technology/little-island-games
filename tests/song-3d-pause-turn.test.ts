@@ -199,6 +199,8 @@ describe('Pause', () => {
     expect(r.events).toEqual([{ kind: 'stop', at: held.now, shell: a }]);
     expect(r.engine.now).toBe(held.now);
     expect(r.engine.note).toBeNull();
+    // The fingers are forgotten: the sheet covers the shells.
+    expect(run(held, [PAUSE]).engine.touches).toEqual([]);
     expect(r.engine.round).toBe(held.round);
     for (const input of [{ type: 'replay' }, { type: 'parts-open' }, { type: 'finish' }, down([3, 0])] as Song3DInput[]) expect(song3DReduce(r.engine, input).engine).toBe(r.engine);
   });
