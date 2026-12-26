@@ -12,11 +12,14 @@ const DIR = 'src/arcade/games/shell-song/song';
 const ALLOWED: Record<string, Record<string, string[]>> = {
   [`${DIR}/timing.ts`]: {},
   [`${DIR}/engine.ts`]: {
+    // The shared hearts contract, for Helper switched mid-round in Free Play (SS1.04).
+    'src/arcade/lives.ts': ['configureLives'],
     [`${DIR}/generator.ts`]: ['song3DSong'],
     [`${DIR}/state.ts`]: ['SONG3D_COUNT_MAX', 'createSong3DState'],
     [`${DIR}/timing.ts`]: [
-      'SONG3D_DOUBLE_CONTACT_MS', 'SONG3D_FADE_MS', 'SONG3D_GLOW_TAIL_MS', 'SONG3D_HOLD_FALLBACK_MS', 'SONG3D_IDLE_MS', 'SONG3D_MIN_NOTE_MS',
-      'SONG3D_OPENING_MS', 'SONG3D_PARTS_FROM', 'SONG3D_PART_NOTES', 'SONG3D_REPLAY_MS', 'SONG3D_REST_MS', 'SONG3D_SUSTAIN_MS', 'song3DPace',
+      'SONG3D_DOUBLE_CONTACT_MS', 'SONG3D_ENDING_MS', 'SONG3D_FADE_MS', 'SONG3D_GLOW_TAIL_MS', 'SONG3D_HMM_AT_MS', 'SONG3D_HMM_MS', 'SONG3D_HOLD_FALLBACK_MS',
+      'SONG3D_IDLE_MS', 'SONG3D_MIN_NOTE_MS', 'SONG3D_OPENING_MS', 'SONG3D_PARTS_FROM', 'SONG3D_PART_NOTES', 'SONG3D_REPLAY_MS', 'SONG3D_REST_MS',
+      'SONG3D_SHOW_AT_MS', 'SONG3D_SLIP_QUIET_MS', 'SONG3D_SLIP_RELEASE_MS', 'SONG3D_SLOWER_MS', 'SONG3D_SUSTAIN_MS', 'song3DPace', 'song3DShowMs',
     ],
   },
 };
