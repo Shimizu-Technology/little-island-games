@@ -148,6 +148,8 @@ const types = await import('../src/arcade/types');
 const profiles = await import('../src/state/profiles');
 const validation = await import('../src/state/validation');
 const saveAction = await import('../src/arcade/saveAction');
+/** RB1.01's bundle of the arcade save rules at 87da8bdd, the build before any of this. */
+const previous = await import('./fixtures/reef-saves/previous-rules.mjs');
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/reef-saves/${name}`, import.meta.url), 'utf8');
 const SAVES = ['family-3.0.0-28.json', 'program-4.0-87da8bdd.json', 'program-4.0-964880e4.json'] as const;
@@ -410,6 +412,10 @@ describe('saves from before the 3D reef', () => {
       if (name !== 'program-4.0-87da8bdd.json') expect(learners.some(l => l.game.outfit === 'sunhat' && l.stickers.length > 0), name).toBe(true);
       expect(learners.filter(l => l.session).length, name).toBe(2);
       expect(before[name].scores.length, name).toBeGreaterThan(0);
+      // As this build opens it, each is a save the build before any of this reads as it is.
+      const opened = validation.parseSave(fixture(name)).arcade!;
+      expect(previous.validArcade(opened), name).toBe(true);
+      expect(previous.migrateArcade(opened), name).toBe(opened);
     }
     // The newest save: a half-built W1-3 reef, and a W5-4 reef with "Free 8 fish" and a rocky line filled around its rock.
     const now = before['program-4.0-964880e4.json'].reef;
@@ -715,6 +721,10 @@ describe('the saved-progress conditions', () => {
     await waitFor(() => !store().saving && recordOnDisk(FAMILY) === undefined, 1_000);
     expect(actionsOf('finish').filter(a => (a as { round: string }).round === 'reef-family-w54')).toHaveLength(1);
     expect(actionsOf('finish').find(a => (a as { round: string }).round === 'reef-family-w54')).toMatchObject({ dare: 4001, level: 'w5-4' });
+    // The family save after both 3D finishes is one the build before any of this still reads, as it is.
+    expect(previous.validArcade(onDisk().arcade)).toBe(true);
+    const arcadeAfter = onDisk().arcade!;
+    expect(previous.migrateArcade(arcadeAfter)).toBe(arcadeAfter);
     // Everything earned is the same or higher than the base read.
     const read = (JSON.parse(fixture(RECORD)) as Record<string, { reef: Record<string, { game: GameProgress; stickers: string[] }>; scores: { name: string; score: number }[] }>)['program-4.0-964880e4.json'];
     const after = onDisk();
