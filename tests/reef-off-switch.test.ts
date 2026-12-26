@@ -5,6 +5,10 @@
  *
  * RB1.03 (issue #577) adds the entry wrapper, `withReef3D`: with the switch empty it changes no field of today's entry
  * and adds only `savedRound`, whose `plays3D` is false everywhere; with a world on, each swapped field decides by level.
+ *
+ * RB1.15 (issue #589) adds `heroWithIslander` to the swapped fields: with the switch empty the wrapper gives none, so
+ * the level card, map, Pause and result pictures stay as today; with a world on it is true for that world only. The
+ * one change the switch empty accepts is the "Dress Pip" closet, which now pictures Pip alone in each outfit (R15).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -15,7 +19,9 @@ import { withReef3D } from '../src/arcade/games/reef-builder/play/entry';
 import type { ArcadeBoardProps, ArcadePlay } from '../src/arcade/plays';
 import { createReef, legalReefMoves, reefLevel, reefLevels, reefResult, reefTransition, validReef, type ReefState } from '../src/arcade/games/reef-builder/engine';
 import * as frozen from '../src/arcade/games/reef-builder/legacy/v2';
-import { arcadeTransition, emptyArcade, validReefSession, type ReefSession } from '../src/arcade/progress';
+import { arcadeTransition, emptyArcade, outfitIds, outfitStars, validReefSession, type ReefSession } from '../src/arcade/progress';
+import { closetCopy, closetWords } from '../src/arcade/presentation';
+import { arcadeGames } from '../src/arcade/registry';
 
 const walk = (dir: string): string[] => readdirSync(dir).flatMap(f => { const p = join(dir, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
 /** A whole 2D round on one level: the engine's own legal moves, picked by a fixed rule, to its end or 60 drops. */
@@ -59,10 +65,21 @@ describe('the Reef Builder off switch, empty', () => {
     expect(Object.keys(wrapped).sort()).toEqual([...Object.keys(entry), 'savedRound'].sort());
     for (const k of Object.keys(entry) as (keyof typeof entry)[]) expect(wrapped[k], k).toBe(entry[k]);
     for (const level of [...reefLevels, 'endless' as const]) expect(wrapped.savedRound!.plays3D(level), level === 'endless' ? level : level.id).toBe(false);
-    // A switch with worlds on but no 3D board to play them plays nothing in 3D, and keeps the 2D board.
+    // No `heroWithIslander`, so every picture stays as today.
+    expect(wrapped.heroWithIslander).toBeUndefined();
+    // A switch with worlds on but no 3D board to play them plays nothing in 3D, and keeps the 2D board and pictures.
     const noBoard = withReef3D(entry, { on: new Set(['w1', 'endless']) });
     expect(noBoard.Board).toBe(Board);
     expect([...reefLevels, 'endless' as const].some(l => noBoard.savedRound!.plays3D(l))).toBe(false);
+    expect(noBoard.heroWithIslander).toBeUndefined();
+    // A 3D board with the switch empty changes nothing either.
+    const emptyOn = withReef3D(entry, { on: new Set(), Board3D: () => null as never });
+    expect(emptyOn.Board).toBe(Board);
+    expect(emptyOn.heroWithIslander).toBeUndefined();
+    // plays.tsx's own Reef entry gives no `heroWithIslander` of its own: only the wrapper adds one.
+    const plays = readFileSync('src/arcade/plays.tsx', 'utf8');
+    const at = plays.indexOf('"reef-builder": withReef3D({');
+    expect(plays.slice(at, plays.indexOf('"shell-song"', at))).not.toContain('heroWithIslander');
   });
   it('withReef3D with one world on and one off decides Board and plays3D by level (mixed switch)', () => {
     const calls: string[] = [];
@@ -74,6 +91,24 @@ describe('the Reef Builder off switch, empty', () => {
     expect(mixed.savedRound!.plays3D('endless')).toBe(false);
     for (const level of [reefLevel('w1-3'), reefLevel('w2-1'), 'endless' as const]) mixed.Board({ level } as ArcadeBoardProps);
     expect(calls).toEqual(['3d:w1-3', '2d:w2-1', '2d:endless']);
+    // The pictures follow the same switch: the Islander with Pip only where the level plays 3D.
+    for (const world of [...new Set(reefLevels.map(l => l.world)), 'endless' as const]) expect(mixed.heroWithIslander!(world), world).toBe(world === 'w1');
+    const withFree = withReef3D(entry, { on: new Set(['w2', 'endless']), Board3D });
+    for (const level of [...reefLevels, 'endless' as const]) {
+      const world = level === 'endless' ? level : level.world;
+      expect(withFree.heroWithIslander!(world), world).toBe(withFree.savedRound!.plays3D(level));
+    }
+  });
+  it('changes the "Dress Pip" closet only: Pip alone in each outfit, with today\'s words and outfit ids', () => {
+    const reef = arcadeGames.find(g => g.id === 'reef-builder')!;
+    expect(reef.hero).toBe('Pip the reef fish');
+    expect(closetWords['reef-builder']).toBeDefined();
+    expect(closetCopy(reef)).toMatchObject({ title: 'Dress Pip', verb: 'wear', intro: 'Outfits open with your stars.', choose: 'Wear it', chosen: 'Wearing', chooseLabel: 'choose outfit', chosenLabel: 'wearing', picture: 'alone' });
+    // The saved outfit ids and their star counts are today's.
+    expect(outfitIds).toEqual(['island', 'sunhat', 'explorer', 'starlight']);
+    expect(outfitIds.map(id => outfitStars[id])).toEqual([0, 12, 30, 60]);
+    // "alone" draws Pip's own picture, never Kiko: Reef Builder is in `companionArt`.
+    expect(readFileSync('src/arcade/Art.tsx', 'utf8')).toMatch(/const companionArt[^\n]*"reef-builder": ReefCompanionArt/);
   });
   it('the wrapper runs nothing when it loads', () => {
     // Only imports, types and declarations at the top level of play/entry.tsx: nothing it could run as it loads.
