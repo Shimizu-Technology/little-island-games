@@ -334,7 +334,8 @@ function due(e: Song3DEngine): Due | null {
     case "play":
       offerPlayback(stage.play, offer, (x, play) => ({ ...x, stage: { kind: "play", play } }), (x, out, at) => {
         out.push({ kind: "turn", at });
-        return { ...x, round: { ...x.round, phase: "repeat" }, stage: { kind: "turn", quiet: at, idle: false } };
+        // A finger left down from an earlier turn (past the 3 s fallback, or across a Replay) is not carried into this one.
+        return { ...x, round: { ...x.round, phase: "repeat" }, touches: [], stage: { kind: "turn", quiet: at, idle: false } };
       });
       break;
     case "parts":

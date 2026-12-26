@@ -155,6 +155,20 @@ describe('touches outside the child\'s turn are ignored completely', () => {
     expect(of(run(held, [step(200), up(1001)]).events, 'rest')).toEqual([{ kind: 'rest', at: at + 200, ms: 1000 }]);
   });
 
+  it('a turn finger still down into the next song isn\'t carried into its turn', () => {
+    // Free Play, so a third song always follows.
+    const held = playSong(toTurn(createSong3DEngine(FREE, SEED))), stale = held.touches;
+    expect(stale.length).toBeGreaterThan(0);
+    const next = toTurn(run(held, [step(3000)]).engine), shell = stale[0].shell;
+    expect(next.touches).toEqual([]);
+    // Another finger on that shell counts, and the old finger's lift changes nothing.
+    expect(of(song3DReduce(next, down([77, shell])).events, 'onset')).toMatchObject([{ kind: 'onset', at: next.now, shell, by: 'child' }]);
+    expect(song3DReduce(next, up(...stale.map(t => t.id))).engine).toBe(next);
+    // And the next song's rest isn't stretched to the 3 s fallback by it.
+    const again = playSong(next), at = again.now;
+    expect(of(run(again, [step(200), up(...again.touches.map(t => t.id))]).events, 'rest')).toEqual([{ kind: 'rest', at: at + 200, ms: 1000 }]);
+  });
+
   it('a stray tap during the hold after a song doesn\'t delay the rest', () => {
     const held = playSong(toTurn(createSong3DEngine(W1, SEED))), at = held.now;
     const r = run(held, [step(100), down([9, 2]), step(100), up(1001)]);
@@ -547,6 +561,28 @@ describe('the score: +10 a tap, once, when a song finishes', () => {
     const stopped = song3DReduce(resting, { type: 'finish' }).engine.round;
     expect(stopped).toMatchObject({ phase: 'stopped', score: score + 40, cursor: 0 });
     expect(validSong3DState(stopped)).toBe(true);
+  });
+
+  it('Free Play\'s Finish from every stage gives a valid stopped round, Helper off and on, however time is cut', () => {
+    for (const helper of [false, true]) {
+      const e = createSong3DEngine(FREE, SEED, { helper }), turn = toTurn(e), a = turn.round.pattern[0];
+      const stages: [string, Song3DEngine][] = [
+        ['opening', run(e, [step(100)]).engine],
+        ['play', run(e, [step(2500)]).engine],
+        ['turn', turn],
+        ['hold', playSong(turn)],
+        ['slip', run(turn, [down([1, other(turn, a)])]).engine],
+      ];
+      for (const [name, x] of stages) {
+        const r = song3DReduce(x, { type: 'finish' });
+        expect(r.engine.round.phase, `${name} Helper ${helper}`).toBe('stopped');
+        expect(validSong3DState(r.engine.round), `${name} Helper ${helper}`).toBe(true);
+      }
+      // A Finish mid-playback reaches the same round whether the time before it came as one step or many.
+      const whole = run(e, [step(2500), { type: 'finish' }, step(3000)]).engine;
+      const cut = run(e, [step(1), step(1249), step(1250), { type: 'finish' }, step(1500), step(1500)]).engine;
+      expect(cut).toEqual(whole);
+    }
   });
 
   it('Finish is Free Play\'s alone, and does nothing once the round has ended', () => {
