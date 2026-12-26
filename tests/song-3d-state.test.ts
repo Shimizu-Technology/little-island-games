@@ -210,7 +210,7 @@ describe('validSong3DState rejects', () => {
     ['Free Play with a heart back after a slip', tamper(free, { lives: { hearts: 3, maxHearts: 3, invulnerable: 0, hit: 1 } })],
     ['Free Play out of hearts but still playing', tamper(free, { slips: 3, lives: { hearts: 0, maxHearts: 3, invulnerable: 0, hit: 3 } })],
     ['Free Play over with hearts left', tamper(free, { phase: 'over' })],
-    ['Free Play over with fewer than 3 slips', tamper(reach(FREE, 77, { song: 6, phase: 'over', slips: 3 }), { slips: 2 })],
+    ['Free Play over with fewer than 3 slips', tamper(reach(FREE, 77, { song: 6, phase: 'over', slips: 3 }), { slips: 2, lives: { hearts: 0, maxHearts: 3, invulnerable: 0, hit: 2 } })],
     ['Free Play stopped on a finished song', tamper(free, { phase: 'stopped', cursor: free.pattern.length, score: free.score + 10 * (free.pattern.length - 0) })],
     ['Free Play over on a finished song', tamper(reach(FREE, 77, { song: 6, phase: 'over', slips: 3 }), { cursor: free.pattern.length, score: reach(FREE, 77, { song: 7 }).score })],
     ['Free Play hits that do not match the slips', tamper(free, { lives: { ...free.lives!, hit: 2 } })],

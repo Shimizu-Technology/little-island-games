@@ -83,6 +83,19 @@ describe('3D song generator', () => {
     expect(bad).toEqual([]);
   });
 
+  it.each([3, 4, 5, 6])('Free Play on %i shells draws the same notes past the kept stream as before it', shells => {
+    // Song 4094 ends on note 4096, the last one kept; song 4095 is walked again with only the notes the rules look back on.
+    const rules: Song3DRules = { mode: 'free', shells, kind: 'growing' };
+    for (const seed of SEEDS.slice(0, 2)) {
+      const kept = song3DSong(rules, seed, 4094, false), walked = song3DSong(rules, seed, 4095, false);
+      expect(kept).toHaveLength(24);
+      expect(walked).toHaveLength(24);
+      expect(walked.slice(0, 23)).toEqual(kept.slice(1));
+      expect(runs(walked)).toBeLessThanOrEqual(2);
+      expect(mostOfOne(walked)).toBeLessThanOrEqual(Math.ceil(walked.length / shells) + 1);
+    }
+  });
+
   it('a level\'s longest song uses min(length, shells) different shells, Helper off and on', () => {
     const bad: string[] = [];
     for (const level of SCORED)
