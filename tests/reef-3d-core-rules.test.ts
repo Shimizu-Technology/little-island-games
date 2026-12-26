@@ -569,6 +569,19 @@ describe("RB1.04 simultaneous line clears, rock-line rule, fish and target-win p
     expect(washed.fish).toEqual([0]);
   });
 
+  it("the hint bot wins a level in the rocky worlds through the reducer, every state valid", () => {
+    for (const level of ["w4-1", "w5-1"] as const) {
+      let state = createReef3D(level, 42, false);
+      for (let drop = 0; drop < 200 && state.status === "playing"; drop++) {
+        const chosen = hintReef3DMove(state);
+        expect(chosen, level).not.toBeNull();
+        state = reduceReef3D(state, { type: "place", slot: chosen!.slot, row: chosen!.row, col: chosen!.col });
+        expect(validReef3DState(state), level).toBe(true);
+      }
+      expect(state.status, level).toBe("cleared");
+    }
+  });
+
   it("applies spec-matching tide and out-of-hearts outcomes through reduceReef3D on a forced full reef", () => {
     // Non-adjacent fullest rows (rows 2, 4, 6 have 6 coral each; rows 0, 1, 3, 5, 7 have 4 coral each
     // in alternating columns, with zero full rows or columns, so no 2x2 Block fits anywhere before or
@@ -595,7 +608,9 @@ describe("RB1.04 simultaneous line clears, rock-line rule, fish and target-win p
         null,
       ],
       {
-        seed: 498,
+        // Seed 515 deals a post-tide tray that the stand-in's plain draw can't fit here, so this round also runs the
+        // three-Polyp fallback (spec "Why three rows"). Only the spec's outcomes are asserted, never the tray itself.
+        seed: 515,
         hearts: WORLD_HEARTS,
         tides: 0,
         streak: 3,
@@ -914,7 +929,8 @@ describe("RB1.04 Free Play pool growth and Finish", () => {
     for (const seed of [101, 202]) {
       let state = createReef3D("endless", seed, true);
       expect(validReef3DState(state)).toBe(true);
-      for (let drop = 0; drop < 400 && state.status === "playing"; drop++) {
+      // Stops once the pool reaches its largest, 14 corals at 70 lines.
+      for (let drop = 0; drop < 400 && state.status === "playing" && maxPoolReached < 14; drop++) {
         const chosen = hintReef3DMove(state);
         expect(chosen).not.toBeNull();
         const next = reduceReef3D(state, { type: "place", slot: chosen!.slot, row: chosen!.row, col: chosen!.col });
@@ -937,9 +953,10 @@ describe("RB1.04 Free Play pool growth and Finish", () => {
     }
 
     // Must cross multiple 10-line pool thresholds through live reducer clears and deal unlocked shapes
-    expect(maxLinesReached).toBeGreaterThanOrEqual(20);
-    expect(maxPoolReached).toBeGreaterThanOrEqual(9);
-    expect(poolsObserved.size).toBeGreaterThanOrEqual(3);
+    // Every pool from 7 to 14 is dealt, so all seven pool steps happen through the reducer.
+    expect(maxLinesReached).toBeGreaterThanOrEqual(70);
+    expect(maxPoolReached).toBe(14);
+    expect([...poolsObserved].sort((a, b) => a - b)).toEqual([7, 8, 9, 10, 11, 12, 13, 14]);
     expect(unlockedHighShapes.size).toBeGreaterThan(0);
   });
 
