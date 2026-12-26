@@ -33,7 +33,7 @@ export const CARD_TEXT = '#24414A';
 
 /** Each kind's colour, as the 3D fruit's (three/pieces.ts `FRUIT_COLOURS`; tests keep them the same). */
 export const CARD_FRUIT_COLOURS: Record<FruitKind, string> = {
-  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#BBD655', breadfruit: '#6FA94C', lime: '#3B7B52',
+  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#C29A0E', breadfruit: '#7F8C38', lime: '#6FCF45',
 };
 /** The leaf and the stem, as the 3D fruit's. */
 export const CARD_LEAF = '#2F7A3A', CARD_STEM = '#6B4A2B';
