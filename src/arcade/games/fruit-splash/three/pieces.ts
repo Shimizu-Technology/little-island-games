@@ -109,6 +109,12 @@ export const PUFFER_CORE = 0.74;
 export const PUFFER_YAW = 0.35;
 /** The most it rocks either way as it flies (radians): it never tumbles, so its face never turns away. */
 export const PUFFER_ROCK = 0.2;
+/**
+ * The most a sliced, puffed puffer fish rolls either way as it sinks back into the sea (radians), about 40°: with the slight
+ * lean its turn toward the viewer gives its face, its grumpy face stays upright to within 45°, so a child still reads "I cut
+ * the fish, he's cross".
+ */
+export const PUFF_ROLL = 0.7;
 /** Where the puffer fish's spikes point: spread evenly round it, leaving its face and its tail clear. */
 const SPIKE_COUNT = 34;
 /** Whether a point on the body (before the turn) is its cream face or belly: an oval round its face, and its underside. */

@@ -9,7 +9,8 @@
  *   within radius 1 (the engine's circle; the cut accuracy is tests/splash-3d-view.test.ts).
  * - **Its face, toward the child.** A big sleeping face (closed eyes each at least 0.28 of its radius across) on its front,
  *   turned toward the viewer; in flight it only rocks on the screen's own axis, no more than PUFFER_ROCK either way, so
- *   its face never turns away. Fruit still tumble.
+ *   its face never turns away. Fruit still tumble. Sliced, the puffed fish rolls back into the sea no more than PUFF_ROLL
+ *   either way, its grumpy face upright to within 45° (none under Reduce Motion), on the same sinking path.
  * - **Its colours, under every sky as its lights fall on it:** its dark face at least 3:1 against its cream face; its
  *   spikes at least 15 CIEDE2000 from its back; and for the water, Flip and every fruit's skin, its back or its cream at
  *   least 15 from each (at night every blue is near the night water and Flip, so its cream and its light outline,
@@ -17,15 +18,16 @@
  *   Basket and weather distances are tests/splash-trial-colours.test.ts's.
  *
  * Planted faults (each fails here): the p1.14 puffer fish, a grey-blue ball with short spikes, fails the outline; a back
- * in the day's deepest water colour fails the colours; a tumbling puffer fish turns its face away.
+ * in the day's deepest water colour fails the colours; a tumbling puffer fish turns its face away; the p1.15 roll of a turn and a half turns the grumpy face upside down.
  */
 import { BufferGeometry, ConeGeometry, Euler, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultLook } from '../src/islander/look';
 import { timesOfDay } from '../src/home/atmosphere';
-import { LagoonWorld } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
+import { LagoonWorld, PUFF_ROLL_FROM } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
+import { PUFF_SECONDS } from '../src/arcade/games/fruit-splash/play/frame';
 import { merge } from '../src/arcade/kit3d/paint';
-import { facets, FLIP_COLOURS, PUFFER_COLOURS, PUFFER_CORE, PUFFER_ROCK, PUFFER_YAW, puffedGeometry, pufferGeometry, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
+import { facets, FLIP_COLOURS, PUFFER_COLOURS, PUFFER_CORE, PUFF_ROLL, PUFFER_ROCK, PUFFER_YAW, puffedGeometry, pufferGeometry, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, type SkyId } from '../src/arcade/games/fruit-splash/three/sky';
 import { apart, contrast, hexOf, lightOn, lit, rgb, type Rgb } from './helpers/crossing-colour';
 import { devices, viewOf } from './helpers/splash-devices';
@@ -185,6 +187,37 @@ describe('the sleepy puffer fish reads as a fish', () => {
     const g = pufferGeometry(), face = painted(g, PUFFER_COLOURS.face), toward = face.reduce((s, p) => s.add(p), new Vector3()).normalize();
     const away = spins.some(spin => toward.clone().applyEuler(new Euler(0.3, spin * 0.6, spin)).z < 0.3);
     expect(away).toBe(true);
+    g.dispose();
+    world.dispose();
+  });
+
+  it('sliced, it rolls back into the sea no more than PUFF_ROLL either way, its grumpy face upright to within 45°; under Reduce Motion it does not roll', () => {
+    const world = new LagoonWorld(defaultLook), v = viewOf(devices[2]);
+    // The puffed face's own up: from its frown to its open eyes.
+    const g = puffedGeometry(), centre = (ps: Vector3[]) => ps.reduce((s, p) => s.add(p), new Vector3()).divideScalar(ps.length);
+    const up = centre(painted(g, '#F4F8FA')).sub(centre(painted(g, PUFFER_COLOURS.face).filter(p => p.y < 0)));
+    const tilt = (turn: number) => Math.abs(Math.atan2(up.clone().applyEuler(new Euler(0, 0, turn)).x, up.clone().applyEuler(new Euler(0, 0, turn)).y));
+    // Its turn toward the viewer leans the drawn face a little even unrolled.
+    expect(tilt(0)).toBeLessThan(0.1);
+    const ages = Array.from({ length: 17 }, (_, k) => (k / 16) * (PUFF_SECONDS - 1e-3));
+    let most = 0;
+    for (const x of [-0.3, 0.3]) for (const age of ages) {
+      const puffs = [{ x, y: 0.5, age }];
+      world.update({ ...frameOn(v), puffs });
+      const slot = world.puffs[0], at = slot.lit.position.clone(), turn = slot.lit.rotation.z;
+      expect([slot.lit.rotation.x, slot.lit.rotation.y]).toEqual([0, 0]);
+      expect(slot.ink.rotation.z).toBe(turn);
+      expect(Math.abs(turn)).toBeLessThanOrEqual(PUFF_ROLL + 1e-9);
+      expect(tilt(turn)).toBeLessThanOrEqual(Math.PI / 4 + 1e-6);
+      most = Math.max(most, Math.abs(turn));
+      // Under Reduce Motion: the same sink, no roll.
+      world.update({ ...frameOn(v), puffs, reduced: true });
+      expect(world.puffs[0].lit.rotation.z).toBe(0);
+      expect(world.puffs[0].lit.position.distanceTo(at)).toBeLessThan(1e-9);
+    }
+    expect(most).toBeGreaterThan(PUFF_ROLL * 0.9);
+    // Planted fault: the p1.15 roll, a turn and a half, turns its grumpy face upside down.
+    expect(ages.some(age => tilt(Math.PI * 1.5 * Math.max(0, Math.min(1, (age - PUFF_ROLL_FROM) / (PUFF_SECONDS - PUFF_ROLL_FROM)))) > Math.PI / 4)).toBe(true);
     g.dispose();
     world.dispose();
   });

@@ -54,7 +54,7 @@ import type { SplashWorld } from '../play/world';
 import { atDepth, CAMERA_DISTANCE, FAR, NEAR, onLaunchPlane, splashCamera, waterlinePlane } from './camera';
 import {
   BASKET_HANDLE, basketGeometry, dolphinGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonColour, horizonGeometry, INK, INSIDE_COLOURS, juiceGeometry, puffedGeometry,
-  pufferGeometry, PUFFER_ROCK, repaint, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
+  pufferGeometry, PUFF_ROLL, PUFFER_ROCK, repaint, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
 } from './pieces';
 import { basketDesignFor, type BasketDesign } from './basketLook';
 import { LAGOON_SKIES, WEATHER_LOOKS, WEATHER_PIECES, type SkyId, type WeatherId } from './sky';
@@ -368,8 +368,9 @@ export class LagoonWorld implements SplashWorld {
 
   /**
    * Each sliced puffer fish where it was cut: it puffs up, then rolls back into the sea, away from the band's middle,
-   * sinking below the water's surface by the time its −3 goes. Its nearest point stays on the halves' plane, behind every
-   * whole object. Under Reduce Motion it sinks without rolling.
+   * sinking below the water's surface by the time its −3 goes. It rolls no more than PUFF_ROLL either way, so its grumpy
+   * face stays upright. Its nearest point stays on the halves' plane, behind every whole object. Under Reduce Motion it
+   * sinks without rolling.
    */
   private placePuffs(f: SplashFrame) {
     // Its nearest point, ink outline included, on the halves' plane at its fullest. It is drawn `at.scale` (k = (D − z)/D)
@@ -385,7 +386,7 @@ export class LagoonWorld implements SplashWorld {
       for (const mesh of [slot.lit, slot.ink]) {
         mesh.position.set(at.x, at.y, at.z);
         mesh.scale.setScalar((PUFFER_SIZE / 2) * grow * at.scale);
-        mesh.rotation.set(0, 0, f.reduced ? 0 : -side * u * Math.PI * 1.5);
+        mesh.rotation.set(0, 0, f.reduced ? 0 : -side * u * PUFF_ROLL);
       }
     });
   }
