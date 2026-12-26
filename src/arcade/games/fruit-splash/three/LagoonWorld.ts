@@ -54,8 +54,8 @@ import { PUFFER_SIZE, TICKS_PER_SECOND } from '../splash/tuning';
 import type { SplashWorld } from '../play/world';
 import { atDepth, CAMERA_DISTANCE, FAR, NEAR, onLaunchPlane, splashCamera, waterlinePlane } from './camera';
 import {
-  BASKET_HANDLE, basketGeometry, dolphinGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonColour, horizonGeometry, INK, INSIDE_COLOURS, juiceGeometry, puffedGeometry,
-  pufferGeometry, repaint, SHORE_TOP, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
+  BASKET_HANDLE, basketGeometry, dolphinGeometry, FRUIT_LOOKS, fruitGeometry, halfGeometry, horizonColour, horizonGeometry, INK, INSIDE_COLOURS, juiceGeometry, puffedGeometry, puffedInkGeometry,
+  pufferGeometry, pufferInkGeometry, PUFF_ROLL, PUFFER_ROCK, repaint, SHORE_TOP, shoreGeometry, skyColour, skyGeometry, sprayGeometry, waterColour, waterGeometry, weatherGeometry,
 } from './pieces';
 import { basketDesignFor, type BasketDesign } from './basketLook';
 import { LAGOON_SKIES, WEATHER_LOOKS, WEATHER_PIECES, type SkyId, type WeatherId } from './sky';
@@ -144,6 +144,7 @@ export class LagoonWorld implements SplashWorld {
   private readonly extraMaterials: Material[] = [];
   private readonly fruitGeos: { lit: BufferGeometry; ink: BufferGeometry }[] = [];
   private readonly pufferGeo: { lit: BufferGeometry; ink: BufferGeometry };
+  private readonly puffedGeo: BufferGeometry;
   private cameraKey = '';
   private placeKey = '';
   /** The rig's own height and half-width in its metres, in its rest pose (shadow left out). */
@@ -194,7 +195,7 @@ export class LagoonWorld implements SplashWorld {
     // Whole fruit and puffer fish: a pool of slots, each with its lit body and ink outline on the clipped materials.
     for (let k = 0; k < FRUIT_LOOKS; k++) { const lit = own(fruitGeometry(k)); this.fruitGeos.push({ lit, ink: own(inflate(lit, INK)) }); }
     const puffer = own(pufferGeometry());
-    this.pufferGeo = { lit: puffer, ink: own(inflate(puffer, INK)) };
+    this.pufferGeo = { lit: puffer, ink: own(pufferInkGeometry()) };
     for (let i = 0; i < WHOLE_SLOTS; i++) {
       const lit = new Mesh(this.fruitGeos[0].lit, this.wholeLit), ink = new Mesh(this.fruitGeos[0].ink, this.wholeInk);
       for (const mesh of [lit, ink]) { mesh.visible = false; mesh.frustumCulled = false; this.scene.add(mesh); }
@@ -226,7 +227,8 @@ export class LagoonWorld implements SplashWorld {
     this.seaLit.clippingPlanes = [this.seaSurface];
     this.seaInk.clippingPlanes = [this.seaSurface];
     this.extraMaterials.push(this.seaLit, this.seaInk);
-    const puffed = own(puffedGeometry()), puffedInk = own(inflate(puffed, INK));
+    const puffed = own(puffedGeometry()), puffedInk = own(puffedInkGeometry());
+    this.puffedGeo = puffed;
     for (let i = 0; i < PUFF_SLOTS; i++) {
       const lit = new Mesh(puffed, this.seaLit), ink = new Mesh(puffedInk, this.seaInk);
       for (const mesh of [lit, ink]) { mesh.visible = false; mesh.frustumCulled = false; this.scene.add(mesh); }
@@ -379,8 +381,9 @@ export class LagoonWorld implements SplashWorld {
 
   /**
    * Each sliced puffer fish where it was cut: it puffs up, then rolls back into the sea, away from the band's middle,
-   * sinking below the water's surface by the time its −3 goes. Its nearest point stays on the halves' plane, behind every
-   * whole object. Under Reduce Motion it sinks without rolling.
+   * sinking below the water's surface by the time its −3 goes. It rolls no more than PUFF_ROLL either way, so its grumpy
+   * face stays upright. Its nearest point stays on the halves' plane, behind every whole object. Under Reduce Motion it
+   * sinks without rolling.
    */
   private placePuffs(f: SplashFrame) {
     // Its nearest point, ink outline included, on the halves' plane at its fullest. It is drawn `at.scale` (k = (D − z)/D)
@@ -396,7 +399,7 @@ export class LagoonWorld implements SplashWorld {
       for (const mesh of [slot.lit, slot.ink]) {
         mesh.position.set(at.x, at.y, at.z);
         mesh.scale.setScalar((PUFFER_SIZE / 2) * grow * at.scale);
-        mesh.rotation.set(0, 0, f.reduced ? 0 : -side * u * Math.PI * 1.5);
+        mesh.rotation.set(0, 0, f.reduced ? 0 : -side * u * PUFF_ROLL);
       }
     });
   }
@@ -553,8 +556,10 @@ export class LagoonWorld implements SplashWorld {
         mesh.geometry = g;
         mesh.position.set(o.x, o.y, DEPTH.whole);
         mesh.scale.setScalar(o.r);
-        // A slow tumble: the body stays a ball of the engine's radius whichever way it turns.
-        mesh.rotation.set(0.3, o.spin * 0.6, o.spin);
+        // A fruit's slow tumble: the body stays a ball of the engine's radius whichever way it turns. A puffer fish only
+        // rocks gently on the screen's own axis, so its face and tail stay toward the child all the way.
+        if (o.kind === 'puffer') mesh.rotation.set(0, 0, PUFFER_ROCK * Math.sin(o.spin));
+        else mesh.rotation.set(0.3, o.spin * 0.6, o.spin);
         mesh.layers.set(group);
       }
     });
@@ -669,6 +674,15 @@ export class LagoonWorld implements SplashWorld {
   }
 
   /** Frees every geometry, instance buffer and material, each exactly once. The Islander frees only its own geometry. */
+  /**
+   * The whole-object looks, each built once with the scene and shared by every slot and every toss: one geometry per
+   * fruit look, the sleepy puffer fish and the puffed one. They belong to the world, so a caller reads them and never
+   * frees them; `dispose` frees them with the scene.
+   */
+  looks(): { fruit: readonly BufferGeometry[]; puffer: BufferGeometry; puffed: BufferGeometry } {
+    return { fruit: this.fruitGeos.map(f => f.lit), puffer: this.pufferGeo.lit, puffed: this.puffedGeo };
+  }
+
   dispose(): void {
     const rigOwn = new Set<BufferGeometry>();
     this.islander.root.traverse(o => { const mesh = o as Mesh; if (mesh.isMesh) rigOwn.add(mesh.geometry); });
