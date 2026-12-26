@@ -76,6 +76,8 @@ export const SONG3D_PART_NOTES = 3;
 
 /** Sound a Word's step: each sound is lit 1,900 ms, long enough for the longest phoneme clip. */
 export const SONG3D_WORD_PACE: Song3DPace = { step: 3200, lit: 1900, dark: 1300 };
+/** Sound a Word with a screen reader on: Replay and Pause/turn/Helper rests leave 1.8 s for "Listen, 3 sounds". */
+export const SONG3D_READER_REST_MS = 1800;
 
 /** The dark gap of a step: `max(80 ms, 15% of the step)`, to the whole millisecond. */
 export const song3DDark = (step: number) => Math.max(SONG3D_MIN_DARK_MS, Math.round((step * 15) / 100));

@@ -53,10 +53,14 @@
  *   replay keeps a slip's or the guide's slower step. It counts nothing and never clears the guide. A
  *   turn while Pause is open only notes itself: nothing happens under the sheet, and on resume the
  *   turn's rule applies once, in place of the resume rules (Free Play's last-heart ending starts then).
- * Sound a Word has its own rules (SS1.05) and is refused here.
+ * Sound a Word builds on this engine through `soundWord.ts` (`createSong3DWordEngine`); `createSong3DEngine`
+ * still refuses `mode === "word"` because Sound a Word requires `picturePool`.
  */
 import { configureLives } from "../../../lives";
 import { song3DSong, type Song3DRules } from "./generator";
+import {
+  song3DWordRestMs, wordEnterPicture, wordHearWord, wordOutOfOrder, wordPickPicture, wordPromptBeat, wordShow, type Song3DWordState,
+} from "./soundWord";
 import { SONG3D_COUNT_MAX, createSong3DState, type Song3DState } from "./state";
 import {
   SONG3D_DOUBLE_CONTACT_MS, SONG3D_ENDING_MS, SONG3D_FADE_MS, SONG3D_GLOW_TAIL_MS, SONG3D_HMM_AT_MS, SONG3D_HMM_MS, SONG3D_HOLD_FALLBACK_MS, SONG3D_IDLE_MS,
@@ -94,7 +98,15 @@ export type Song3DInput =
   /** Helper switched on the Pause sheet; refused unless Pause is open. */
   | { readonly type: "helper"; readonly on: boolean }
   /** The phone or the iPad turned, and the layout redrew: every shell is somewhere new. */
-  | { readonly type: "rotate" };
+  | { readonly type: "rotate" }
+  /** Sound a Word: the child picks one of the three pictures on the picture screen. */
+  | { readonly type: "picture"; readonly word: string }
+  /** Sound a Word: "Hear the blended word" on the picture screen; plays the whole word and sets `helped`. */
+  | { readonly type: "hear-word" }
+  /** Sound a Word: "Help · show the picture" on the picture screen; highlights the right picture and shows "Blend it: <word>.". */
+  | { readonly type: "show" }
+  /** Screen reader toggled on or off; rest lengths read this only when a new rest begins. */
+  | { readonly type: "screen-reader"; readonly on: boolean };
 
 /** Every event carries `at`, the engine's clock in ms since the level card closed (Pause stops it). */
 export type Song3DEvent =
@@ -131,7 +143,19 @@ export type Song3DEvent =
    */
   | { readonly kind: "ending"; readonly at: number; readonly phase: "cleared" | "over"; readonly ms: number }
   /** The round is over and the result card may open: after an ending, or at once for Free Play's Finish (`stopped`). */
-  | { readonly kind: "end"; readonly at: number; readonly phase: "cleared" | "over" | "stopped" };
+  | { readonly kind: "end"; readonly at: number; readonly phase: "cleared" | "over" | "stopped" }
+  /** Sound a Word: cut the narration player with no fade (a fallback shell tone still gets its 80 ms `fade`). */
+  | { readonly kind: "narration-cut"; readonly at: number; readonly shell: number }
+  /** Sound a Word: the "Next: <letter>" cue, only after the lit shell's 1,900 ms ends and the turn resumes. */
+  | { readonly kind: "cue"; readonly at: number; readonly text: string; readonly shell: number }
+  /** Sound a Word: the three sounds are tapped and the picture screen opens. */
+  | { readonly kind: "picture"; readonly at: number }
+  /** Sound a Word: a wrong picture fades so the child chooses from the pictures left. */
+  | { readonly kind: "picture-fade"; readonly at: number; readonly word: string }
+  /** Sound a Word: "Hear the blended word" plays the whole word. */
+  | { readonly kind: "hear-word"; readonly at: number; readonly word: string }
+  /** Sound a Word: "Help · show the picture" highlights the right picture and shows "Blend it: <word>.". */
+  | { readonly kind: "show"; readonly at: number; readonly word: string };
 
 /** A run of notes Mina plays: the whole song, or one part of it. */
 export type Song3DPlayback = {
@@ -165,6 +189,13 @@ export type Song3DStage =
    * the right shell's show, then what comes `after` (the slower replay, or Free Play's ending).
    */
   | { readonly kind: "slip"; readonly at: number; readonly shell: number; readonly expected: number; readonly next: "hmm" | "show" | "after"; readonly until: number }
+  /**
+   * Sound a Word's out-of-order tap timeline, from touch-down at `at`. Costs nothing, is never a slip,
+   * and never restarts the song: "hmm" at 230 ms, right shell lit 1,900 ms at 480 ms, then turn resumes.
+   */
+  | { readonly kind: "prompt"; readonly at: number; readonly shell: number; readonly expected: number; readonly next: "hmm" | "show" | "resume"; readonly until: number }
+  /** Sound a Word's picture screen, after the three sounds are tapped in order. */
+  | { readonly kind: "picture" }
   /** The calm 1.2 s ending, until `end`. `until` is null while it waits for Pause to close. */
   | { readonly kind: "ending"; readonly phase: "cleared" | "over"; readonly until: number | null }
   | { readonly kind: "ended" };
@@ -180,6 +211,8 @@ export type Song3DNote = {
   readonly tail: number;
   readonly faded: boolean;
   readonly dark: boolean;
+  /** Sound a Word: cut narration with no fade when this note releases (a fallback shell tone still fades over 80 ms). */
+  readonly cutNarration?: boolean;
 };
 
 export type Song3DEngine = {
@@ -203,9 +236,13 @@ export type Song3DEngine = {
   readonly songSlips: number;
   /** The guide is on for the current song (two slips on it, in a world). It ends with the song. */
   readonly guide: boolean;
+  /** Screen reader state, read strictly when a rest begins so a running rest never changes. */
+  readonly screenReader: boolean;
+  /** Sound a Word's live picture and credit state; null in worlds and Free Play. */
+  readonly word: Song3DWordState | null;
 };
 
-export type Song3DOptions = { readonly helper?: boolean; readonly listenOnly?: boolean };
+export type Song3DOptions = { readonly helper?: boolean; readonly listenOnly?: boolean; readonly screenReader?: boolean };
 
 /** A round's result, once its phase is final (from the start of its ending). The shared screen titles `game-over` "So close!" and `stopped` "A lovely place to stop". */
 export type Song3DResult = {
@@ -224,6 +261,7 @@ export function createSong3DEngine(rules: Song3DRules, seed: number, options: So
   return {
     round: createSong3DState(rules, seed, !!options.helper), now: 0, stage: { kind: "rest", until: SONG3D_OPENING_MS, why: "opening", slower: 0 },
     note: null, touches: [], last: null, listenOnly: !!options.listenOnly, paused: false, turned: false, songSlips: 0, guide: false,
+    screenReader: !!options.screenReader, word: null,
   };
 }
 
@@ -240,9 +278,9 @@ export function song3DParts(round: Pick<Song3DState, "rules" | "pattern">): numb
 /** Points for a finished song of `taps` taps: 10 a tap, and the score stops at 99,999,999. */
 export const song3DAddScore = (score: number, taps: number) => Math.min(SONG3D_COUNT_MAX, score + 10 * taps);
 
-/** A world's stars: 3 with no slips, 2 with one, 1 for finishing with any more. Never 0 for a cleared level; Free Play earns none. */
+/** Stars: Sound a Word always awards 3 on clearing; a world awards 3 with no slips, 2 with one, 1 for finishing; Free Play earns none. */
 export const song3DStars = (round: Pick<Song3DState, "rules" | "phase" | "slips">): 0 | 1 | 2 | 3 =>
-  round.rules.mode === "level" && round.phase === "cleared" ? (round.slips === 0 ? 3 : round.slips === 1 ? 2 : 1) : 0;
+  round.phase !== "cleared" ? 0 : round.rules.mode === "word" ? 3 : round.rules.mode === "level" ? (round.slips === 0 ? 3 : round.slips === 1 ? 2 : 1) : 0;
 
 /** The round's result, or null while it runs. It is fixed once the phase is final, so leaving during an ending reads the same result. */
 export function song3DResult(e: Song3DEngine): Song3DResult | null {
@@ -286,6 +324,10 @@ export function song3DReduce(e: Song3DEngine, input: Song3DInput): { engine: Son
     case "resume": next = resume(e, out); break;
     case "helper": next = helper(e, input.on); break;
     case "rotate": next = rotate(e, out); break;
+    case "picture": next = wordPickPicture(e, input.word, out, beginEnding); break;
+    case "hear-word": next = wordHearWord(e, out); break;
+    case "show": next = wordShow(e, out); break;
+    case "screen-reader": next = typeof input.on === "boolean" && input.on !== e.screenReader ? { ...e, screenReader: input.on } : e; break;
     // A slide keeps every touch on the shell it came down on.
     default: return { engine: e, events: out };
   }
@@ -299,15 +341,19 @@ export const song3DStep = (e: Song3DEngine, ms: number) => song3DReduce(e, { typ
 
 const settled = (round: Song3DState) => round.phase !== "watch" && round.phase !== "repeat";
 
-/** Replay, or closing "In parts": the song again from note 1 after 0.5 s at its own pace, counted as one Replay. */
+const restMs = (e: Song3DEngine, why: "opening" | "rest" | "replay" | "again") =>
+  e.round.rules.mode === "word" ? song3DWordRestMs(why, e.screenReader) : why === "opening" ? SONG3D_OPENING_MS : why === "replay" ? SONG3D_REPLAY_MS : SONG3D_REST_MS;
+
+/** Replay, or closing "In parts": the song again from note 1 after 0.5 s (1.8 s in Sound a Word with screen reader on), counted as one Replay. */
 function restart(e: Song3DEngine): Song3DEngine {
-  return { ...e, round: { ...e.round, phase: "watch", cursor: 0, replays: Math.min(SONG3D_COUNT_MAX, e.round.replays + 1) }, stage: { kind: "rest", until: e.now + SONG3D_REPLAY_MS, why: "replay", slower: 0 } };
+  return { ...e, round: { ...e.round, phase: "watch", cursor: 0, replays: Math.min(SONG3D_COUNT_MAX, e.round.replays + 1) }, stage: { kind: "rest", until: e.now + restMs(e, "replay"), why: "replay", slower: 0 } };
 }
 
-/** The same song again from note 1 after the 1.0 s rest, after Pause or a turn: never a Replay, never a slip. */
+/** The same song again from note 1 after the 1.0 s rest (1.8 s in Sound a Word with screen reader on), after Pause or a turn: never a Replay, never a slip. */
 function again(e: Song3DEngine, slower: number, out: Out): Song3DEngine {
-  out.push({ kind: "rest", at: e.now, ms: SONG3D_REST_MS });
-  return { ...e, round: { ...e.round, phase: "watch", cursor: 0 }, stage: { kind: "rest", until: e.now + SONG3D_REST_MS, why: "again", slower } };
+  const ms = restMs(e, "again");
+  out.push({ kind: "rest", at: e.now, ms });
+  return { ...e, round: { ...e.round, phase: "watch", cursor: 0 }, stage: { kind: "rest", until: e.now + ms, why: "again", slower } };
 }
 
 /** "In parts" plays its open part again after the 1.0 s rest, staying open. */
@@ -341,7 +387,7 @@ function resume(e: Song3DEngine, out: Out): Song3DEngine {
   if (!e.paused) return e;
   const x: Song3DEngine = { ...e, paused: false, turned: false }, s = x.stage;
   // A turn while Pause was open: its rule applies now, once, in place of the resume rules below.
-  if (e.turned && s.kind !== "ending" && s.kind !== "ended") return rotate(x, out);
+  if (e.turned && s.kind !== "picture" && s.kind !== "ending" && s.kind !== "ended") return rotate(x, out);
   switch (s.kind) {
     // Mid-playback the song starts again after the 1.0 s rest, at the step Helper now gives it, and as slow as the playback was.
     case "play": return again(x, s.play.slower, out);
@@ -350,9 +396,11 @@ function resume(e: Song3DEngine, out: Out): Song3DEngine {
     case "hold": return beginRest(x, x.now, out);
     // The right shell's show was stopped: it plays again in full, then the slip goes on.
     case "slip": return s.next === "after" && x.now < s.until - SONG3D_SLIP_QUIET_MS ? { ...x, stage: { ...s, next: "show", until: x.now } } : x;
+    // Sound a Word's right-shell show was stopped: it plays again in full, then the turn resumes.
+    case "prompt": return s.next === "resume" ? { ...x, stage: { ...s, next: "show", until: x.now } } : x;
     // Free Play's ending after Helper was switched off waited for Pause to close.
     case "ending": return s.until === null ? beginEnding(x, x.now, s.phase, out) : x;
-    // A rest goes on; the child's turn keeps its place and its guide.
+    // A rest goes on; the child's turn keeps its place and its guide; the picture screen stays in place.
     default: return x;
   }
 }
@@ -366,7 +414,8 @@ function helper(e: Song3DEngine, on: unknown): Song3DEngine {
   if (!e.paused || typeof on !== "boolean" || on === r.helper || settled(r)) return e;
   let { shortFrom, pattern, lives, phase } = r, stage = e.stage;
   // Turning Helper on shortens the next song: the one waiting, if it hasn't played, or else the one after it.
-  if (on && shortFrom === null) {
+  // Sound a Word never shortens its three sounds, so `shortFrom` stays null.
+  if (on && shortFrom === null && r.rules.mode !== "word") {
     shortFrom = unheard(stage) ? r.song : r.song + 1;
     if (shortFrom === r.song) pattern = song3DSong(r.rules, r.seed, r.song, true);
   }
@@ -381,10 +430,10 @@ function helper(e: Song3DEngine, on: unknown): Song3DEngine {
   return { ...e, round: { ...r, helper: on, shortFrom, pattern, lives, phase, helped: true }, stage };
 }
 
-/** A screen turn: what sounds stops now, the fingers are forgotten, and Mina plays again after the 1.0 s rest. It costs nothing. */
+/** A screen turn: what sounds stops now, the fingers are forgotten, and Mina plays again after the rest. Picture screen redraws in place and replays nothing. */
 function rotate(e: Song3DEngine, out: Out): Song3DEngine {
   const s = e.stage;
-  if (s.kind === "ending" || s.kind === "ended") return e;
+  if (s.kind === "picture" || s.kind === "ending" || s.kind === "ended") return e;
   // Under the Pause sheet nothing plays, rests or ends: the turn is only noted, and resume applies it.
   if (e.paused) return e.turned ? e : { ...e, turned: true };
   const x: Song3DEngine = { ...advance(letGo(e), e.now, out), touches: [] };
@@ -393,7 +442,8 @@ function rotate(e: Song3DEngine, out: Out): Song3DEngine {
   switch (s.kind) {
     case "rest": {
       // The rest plays the song it was leading into. The opening keeps its 2.4 s, so the start line is never talked over.
-      const until = s.why === "opening" ? Math.max(s.until, x.now + SONG3D_REST_MS) : x.now + SONG3D_REST_MS;
+      const ms = restMs(x, "again");
+      const until = s.why === "opening" ? Math.max(s.until, x.now + ms) : x.now + ms;
       const step = slower(s.slower);
       // A turn the very moment a rest began changes no timing, so it sends no second rest; mid-guide it still
       // takes the slower step.
@@ -410,6 +460,7 @@ function rotate(e: Song3DEngine, out: Out): Song3DEngine {
     case "parts": return partAgain(x, s.part, out);
     // Free Play's last heart: the show stops, and the ending follows at once.
     case "slip": return x.round.phase === "over" ? beginEnding(x, x.now, "over", out) : again(x, slower(0), out);
+    case "prompt": return again(x, 0, out);
   }
 }
 
@@ -417,7 +468,7 @@ function rotate(e: Song3DEngine, out: Out): Song3DEngine {
 function letGo(e: Song3DEngine): Song3DEngine {
   const n = e.note;
   if (!n || (n.faded && n.dark)) return e;
-  if (!n.faded) return { ...e, note: { ...n, release: e.now, tail: 0 } };
+  if (!n.faded) return { ...e, note: { ...n, release: e.now, tail: 0, ...(e.round.rules.mode === "word" ? { cutNarration: true } : {}) } };
   return { ...e, note: { ...n, tail: e.now - (n.release as number) } };
 }
 
@@ -459,14 +510,16 @@ function down(e: Song3DEngine, touches: readonly Song3DTouch[], out: Out): Song3
 function tap(e: Song3DEngine, shell: number, out: Out): Song3DEngine {
   const round = e.round, at = e.now, expected = round.pattern[round.cursor], right = shell === expected;
   // A wrong note lets go at 150 ms even with the finger down, and its glow goes out as it fades.
+  // In Sound a Word, narration cuts with no fade at 150 ms while any fallback tone fades over 80 ms.
   const note: Song3DNote = right
     ? { shell, by: "child", onset: at, release: null, tail: SONG3D_GLOW_TAIL_MS, faded: false, dark: false }
-    : { shell, by: "child", onset: at, release: at + SONG3D_SLIP_RELEASE_MS, tail: 0, faded: false, dark: false };
+    : { shell, by: "child", onset: at, release: at + SONG3D_SLIP_RELEASE_MS, tail: 0, faded: false, dark: false, ...(round.rules.mode === "word" ? { cutNarration: true } : {}) };
   const answered = { ...start(e, note, right ? round.cursor : null, out), last: { at, shell } };
-  if (!right) return slip(answered, shell, expected, out);
+  if (!right) return round.rules.mode === "word" ? wordOutOfOrder(answered, shell, expected) : slip(answered, shell, expected, out);
   const cursor = round.cursor + 1;
   if (cursor < round.pattern.length) return { ...answered, round: { ...round, phase: "repeat", cursor }, stage: { kind: "turn", quiet: at, idle: false } };
   const score = song3DAddScore(round.score, round.pattern.length);
+  if (round.rules.mode === "word") return wordEnterPicture({ ...answered, round: { ...round, phase: "picture", cursor, score } }, at, out);
   // The last song of a level: the win sweep of the calm ending replaces the wave, so the two never play on top of each other.
   if (round.rules.mode === "level" && round.song === round.rules.units.length - 1)
     return beginEnding({ ...answered, round: { ...round, phase: "cleared", cursor, score } }, at, "cleared", out);
@@ -554,7 +607,11 @@ function due(e: Song3DEngine): Due | null {
     if (note.release === null) offer(note.onset + SONG3D_SUSTAIN_MS, x => ({ ...x, note: { ...note, release: note.onset + SONG3D_SUSTAIN_MS } }));
     else {
       const release = note.release;
-      if (!note.faded) offer(release, (x, out) => (out.push({ kind: "fade", at: release, shell: note.shell }), { ...x, note: { ...note, faded: true } }));
+      if (!note.faded) offer(release, (x, out) => {
+        if (note.cutNarration) out.push({ kind: "narration-cut", at: release, shell: note.shell });
+        out.push({ kind: "fade", at: release, shell: note.shell });
+        return { ...x, note: { ...note, faded: true } };
+      });
       else if (!note.dark) offer(release + note.tail, (x, out) => (out.push({ kind: "dark", at: release + note.tail, shell: note.shell }), { ...x, note: { ...note, dark: true } }));
       else offer(release + Math.max(SONG3D_FADE_MS, note.tail), x => ({ ...x, note: null }));
     }
@@ -586,6 +643,9 @@ function due(e: Song3DEngine): Due | null {
       break;
     case "slip":
       offer(stage.until, (x, out) => slipBeat(x, stage, out));
+      break;
+    case "prompt":
+      offer(stage.until, (x, out) => wordPromptBeat(x, stage, out, start));
       break;
     case "ending": {
       const until = stage.until;

@@ -15,6 +15,8 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
     // The shared hearts contract, for Helper switched mid-round in Free Play (SS1.04).
     'src/arcade/lives.ts': ['configureLives'],
     [`${DIR}/generator.ts`]: ['song3DSong'],
+    // Pure Sound a Word rules built on this engine (SS1.05).
+    [`${DIR}/soundWord.ts`]: ['song3DWordRestMs', 'wordEnterPicture', 'wordHearWord', 'wordOutOfOrder', 'wordPickPicture', 'wordPromptBeat', 'wordShow'],
     [`${DIR}/state.ts`]: ['SONG3D_COUNT_MAX', 'createSong3DState'],
     [`${DIR}/timing.ts`]: [
       'SONG3D_DOUBLE_CONTACT_MS', 'SONG3D_ENDING_MS', 'SONG3D_FADE_MS', 'SONG3D_GLOW_TAIL_MS', 'SONG3D_HMM_AT_MS', 'SONG3D_HMM_MS', 'SONG3D_HOLD_FALLBACK_MS',
