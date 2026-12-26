@@ -104,7 +104,7 @@ async function script(stage: 'beach' | 'stand-in') {
 describe('the 3D beach on the board', () => {
   it('draws the 3D beach by default, behind the game\'s own switch, with the card over it', async () => {
     const { ORDER_3D } = await import('../src/arcade/games/tall-order/play/switch');
-    expect([...ORDER_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless']);
+    expect([...ORDER_3D]).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']);
     await mount(undefined);
     await run(0.5);
     expect(runtime.gl).not.toBeNull();

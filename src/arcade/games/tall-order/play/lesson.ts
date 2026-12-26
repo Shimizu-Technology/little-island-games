@@ -14,6 +14,10 @@
  * ahead in the same round to the first fruit the card doesn't want (Free Play drops those from 20 s on), and a fourth
  * drag puts the tray under it, so it bounces off the tower top.
  *
+ * Number Stand's lesson (order p2.07), on Number Stand 3: Rio's card asks for 5. A drag catches a fruit carrying 2, and
+ * the total beside the target shows 2; a second drag catches a fruit carrying 3 on the other side, the total meets the
+ * target, and the tower gets its ribbon: making a number.
+ *
  * Nothing here touches a save, the stars or the chosen tray: a lesson is only an engine state the sheet draws.
  */
 import type { LevelId } from '../../../types';
@@ -27,7 +31,7 @@ export type LessonInput = readonly [tick: number, input: OrderInput];
 export type LessonDrag = { readonly down: number; readonly x0: number; readonly to: number; readonly x1: number; readonly up: number };
 
 export type OrderLessonScript = {
-  readonly name: 'world-1' | 'free-play';
+  readonly name: 'world-1' | 'free-play' | 'number-stand';
   /** The lesson plays this real level (or Free Play) with this seed, Helper off. */
   readonly level: LevelId | 'endless';
   readonly seed: number;
@@ -88,8 +92,26 @@ export const FREE_PLAY_LESSON: OrderLessonScript = {
   still: ticksOf(25.9),
 };
 
-/** A level's lesson: Free Play's for Free Play, World 1's for every level (and with no level, as on the level map). */
-export const lessonFor = (level: { world: string } | 'endless' | undefined): OrderLessonScript => (level === 'endless' ? FREE_PLAY_LESSON : WORLD_1_LESSON);
+/**
+ * Number Stand's lesson, on Number Stand 3 with seed 39. The card asks for 5, in papaya: a 2 falls right of the middle
+ * (x 0.056) from 1.5 s and lands at 5.35 s, then a 3 at the left (x −0.116) from 3.5 s, landing at 7.15 s on the 2.
+ */
+export const NUMBER_STAND_LESSON: OrderLessonScript = {
+  name: 'number-stand', level: 'learn-3', seed: 39,
+  drags: [
+    { down: ticksOf(2.0), x0: 0, to: ticksOf(2.6), x1: 0.056, up: ticksOf(4.4) },
+    { down: ticksOf(5.6), x0: 0.056, to: ticksOf(6.5), x1: -0.116, up: ticksOf(7.6) },
+  ],
+  clips: [[0, ticksOf(8.4)]],
+  still: ticksOf(7.6),
+};
+
+/**
+ * A level's lesson: Free Play's for Free Play, Number Stand's for its levels, World 1's for every other level (and with
+ * no level, as on the level map).
+ */
+export const lessonFor = (level: { world: string } | 'endless' | undefined): OrderLessonScript =>
+  (level === 'endless' ? FREE_PLAY_LESSON : level?.world === 'learn' ? NUMBER_STAND_LESSON : WORLD_1_LESSON);
 
 /** The lesson's whole length in ticks: what it shows of each clip. */
 export const lessonLength = (script: OrderLessonScript) => script.clips.reduce((sum, [from, to]) => sum + to - from, 0);

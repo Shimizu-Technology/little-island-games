@@ -30,6 +30,7 @@ import { bounceShown } from '../order/free';
 import { cardParts, type CardPart } from '../order/orders';
 import { createOrder, orderReduce, orderResult, type OrderInput, type OrderState } from '../order/engine';
 import type { FruitKind, OrderLevel } from '../order/levels';
+import { numberLevel, type NumberLevel } from '../order/number';
 import { bottomAt } from '../order/plan';
 import { pieceOffsets, settleBounce } from '../order/tower';
 import { ENVELOPE_WIDTH } from '../three/view';
@@ -37,6 +38,7 @@ import { FRUIT_COLOURS } from '../three/pieces';
 import { COUNT_TICKS, FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import { CARD, CARD_NUMBER, cardScoreSize, cardSlots, controls, FINISH_TEXT_MAX, fruitShown, inside, orderFraming, type Box, type Insets, type OrderFraming } from './framing';
 import { CardFruit } from './CardFruit';
+import { FallingNumbers, NumberCard } from './NumberMarks';
 import { CARD_BACKGROUND, CARD_TEXT } from './cardLook';
 import { useReducedMotion } from '../../../../components/motion';
 import type { Feel } from '../../../../components/feel';
@@ -81,7 +83,8 @@ export const BOUNCE_TEXT = '−2';
 const CHIP = { fontSize: 22, fontWeight: '900' as const, backgroundColor: '#FFF8E4', borderRadius: 10, paddingHorizontal: 6, overflow: 'hidden' as const };
 
 export type OrderBoardProps = {
-  level: OrderLevel | 'endless';
+  /** A World 1 level, a Number Stand level (order p2.07), or Free Play. */
+  level: OrderLevel | NumberLevel | 'endless';
   seed: number;
   helper: boolean;
   active: boolean;
@@ -119,7 +122,9 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const { snapshot: s, dispatch, state } = useArcadeLoop<OrderState, OrderInput>({ initial, step: cues.step, reduce: orderReduce, input: TICK, active, onFrame: cues.onFrame, measureBudget: false });
   const { fontScale } = useWindowDimensions();
   const { top = 0, bottom = 0, left = 0, right = 0 } = overlayInsets ?? {};
-  const frame = useMemo(() => orderFraming(width, height, { top, bottom, left, right }, fontScale ?? 1, level === 'endless', overlayTop), [width, height, top, bottom, left, right, fontScale, level, overlayTop]);
+  // Number Stand's card holds two marks, the target and the total (NumberMarks.tsx).
+  const numbered = level === 'endless' ? undefined : numberLevel(level.id);
+  const frame = useMemo(() => orderFraming(width, height, { top, bottom, left, right }, fontScale ?? 1, level === 'endless', overlayTop, numbered ? 2 : undefined), [width, height, top, bottom, left, right, fontScale, level, overlayTop, numbered]);
   const field: OrderField = { h: frame.H, middle: frame.middle };
   const reported = useRef(false);
   // Where the board sits on the page: a touch's page point less this is its point on the board, whatever view it started on.
@@ -273,7 +278,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
 
   const cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
   const reduced = useReducedMotion();
-  const fruit = frame.fruit, parts = cardParts(s.card), bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick), hop = bounceHop(bounced, s.tick), trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s), sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
+  const fruit = frame.fruit, parts = cardParts(s.card), bounced = s.free?.bounce ?? s.number?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick), hop = bounceHop(bounced, s.tick), trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s), sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
   // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit bounces as
   // it settles, never under Reduce Motion.
   const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = reduced ? 0 : settleBounce(s.bend, s.tick);
@@ -312,9 +317,10 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
           {hop && bounced && !ended ? <Fruit testID="order-hop" kind={bounced.kind} size={fruit} x={px(hop.x)} y={py(hop.y) - frame.fieldTop}/> : null}
         </View>
         </> : null}
-        <OrderCard frame={frame} parts={parts} score={s.score} rio={rio}/>
+        <FallingNumbers state={s} frame={frame} cam={cam}/>
+        {s.number ? <NumberCard frame={frame} card={s.card} score={s.score} rio={rio}/> : <OrderCard frame={frame} parts={parts} score={s.score} rio={rio}/>}
         {/* "+1" and "−2" sit on a light chip, so they read on every sky. */}
-        {plus ? <View testID="order-plus" style={{ position: 'absolute', left: px(plus.x) - 30, width: 60, top: py(plus.y) - 16, alignItems: 'center', opacity: plus.opacity, transform: [{ scale: plus.scale }] }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#24414A' }}>{PLUS_TEXT}</Text></View> : null}
+        {plus ? <View testID="order-plus" style={{ position: 'absolute', left: px(plus.x) - 30, width: 60, top: py(plus.y) - 16, alignItems: 'center', opacity: plus.opacity, transform: [{ scale: plus.scale }] }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#24414A' }}>{s.number ? `+${s.number.added}` : PLUS_TEXT}</Text></View> : null}
         {bounceShown(bounced, s.tick) && !ended ? <View testID="order-bounce" style={{ position: 'absolute', left: px(bounced!.x) - 30, width: 60, top: py(catchLine(s.height) + FRUIT_SIZE) - 16, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#B23A2A' }}>{BOUNCE_TEXT}</Text></View> : null}
         {/* The tap and the 3, 2, 1 count stand in the playfield. The count is a live region beside the hidden card, so a
             screen reader hears each number. */}
