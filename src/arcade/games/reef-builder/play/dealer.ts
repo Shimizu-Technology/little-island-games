@@ -1,7 +1,7 @@
 /**
- * Deterministic kind dealer for Reef Builder 3D (RB1.05, issue #579).
+ * Deterministic kind dealer for Reef Builder 3D (RB1.05 #579 + Make Ten number dealer RB1.06 #580).
  *
- * Implements spec steps 1–5 ("The tray and the kind dealer"):
+ * Worlds 1–6 and Free Play ("The tray and the kind dealer", spec steps 1–5):
  * 1. Draw three corals from the active pool using `nextRandom`.
  * 2. Prove via depth-first search (with canonical `clearReefLines` applied after each placement)
  *    that some ordering places all three corals. Stop at the first valid sequence found, or after
@@ -10,12 +10,21 @@
  * 4. If none of the 12 draws is proved and at least 3 spaces are open, deal three Polyps.
  * 5. Otherwise report `{ kind: "full" }` so the engine triggers a tide or out-of-hearts ending.
  *
+ * Make Ten Reef ("The number dealer", spec lines 604–608):
+ * - Whenever >= 3 spaces are open, proves every fresh 3-number tray placeable in some order
+ *   using the same 2,000-placement / 12-draw DFS with `targetSum`.
+ * - Guarantees at least one tray number can finish a 10-line whenever some number 1..9 could.
+ * - After 12 failed draws (including with 1–2 open spaces when no draw clears enough room),
+ *   falls back to three 1s, which fit any open space; returns `{ kind: "full" }` only when 0
+ *   spaces are open (64 numbers).
+ *
  * Pure deterministic module: zero screen, store, renderer, choose or 2D-game imports; never reads
  * a clock or uses unseeded randomness.
  */
 import { nextRandom } from "../../../types";
 import { clearReefLines } from "./clear";
 import { BOARD_CELLS, BOARD_SIZE, CORALS, POLYP_INDEX, TRAY_SIZE } from "./corals";
+import { MAKE_TEN_SUM } from "./levels3d";
 import { canPlaceCoralAt, type Reef3DTrayPiece } from "./state";
 
 /** Maximum number of seeded 3-coral draws attempted before falling back. */
@@ -26,6 +35,11 @@ export const KIND_DEALER_MAX_PLACEMENTS = 2_000 as const;
 
 /** Hard upper bound on tried placements across a single kind-dealer call (12 × 2,000). */
 export const KIND_DEALER_MAX_TOTAL_PLACEMENTS = KIND_DEALER_MAX_DRAWS * KIND_DEALER_MAX_PLACEMENTS;
+
+/** Number range dealt on Make Ten Polyps (1..9). */
+export const MAKE_TEN_MIN_VALUE = 1 as const;
+export const MAKE_TEN_MAX_VALUE = 9 as const;
+const MAKE_TEN_VALUE_COUNT = MAKE_TEN_MAX_VALUE - MAKE_TEN_MIN_VALUE + 1;
 
 export type Reef3DTrayProofOptions = {
   /** Override max tried placements per proof (defaults to 2,000). */
@@ -259,5 +273,195 @@ export function dealKindReef3DTray(
     seed: currentSeed,
     draws: maxDraws,
     triedPlacements: totalTried,
+  };
+}
+
+export type MakeTenDealOptions = Reef3DTrayProofOptions & {
+  /** Override max draws before falling back to three 1s (defaults to 12). */
+  readonly maxDraws?: number;
+  /** Optional fixed value for slot 0 (used for Make Ten's opening 6). */
+  readonly pinFirstValue?: number;
+};
+
+/** Fallback Make Ten tray after 12 failed draws: three Polyp 1s (each fits any open space). */
+export function createMakeTenFallbackTray(): Reef3DTrayPiece[] {
+  return createPolypFallbackTray();
+}
+
+/**
+ * Returns the sorted unique Make Ten numbers (`1..9`) that can legally be placed on at least
+ * one open space on `board` to complete a row or column summing to `targetSum` with `>= 2`
+ * numbers, while keeping both the touched row and column sums `<= targetSum`.
+ */
+export function makeTenFinishingValues(
+  board: readonly number[],
+  rocks: readonly number[] = [],
+  targetSum: number = MAKE_TEN_SUM,
+): number[] {
+  if (board.length !== BOARD_CELLS) return [];
+  const rockSet = rocks.length > 0 ? new Set<number>(rocks) : null;
+
+  const rowSum = new Array<number>(BOARD_SIZE).fill(0);
+  const rowCount = new Array<number>(BOARD_SIZE).fill(0);
+  const colSum = new Array<number>(BOARD_SIZE).fill(0);
+  const colCount = new Array<number>(BOARD_SIZE).fill(0);
+
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      const idx = r * BOARD_SIZE + c;
+      if (rockSet?.has(idx)) continue;
+      const val = board[idx];
+      if (val > 0) {
+        rowSum[r] += val;
+        rowCount[r]++;
+        colSum[c] += val;
+        colCount[c]++;
+      }
+    }
+  }
+
+  const found = new Set<number>();
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      const idx = r * BOARD_SIZE + c;
+      if (board[idx] !== 0 || rockSet?.has(idx)) continue;
+
+      const vRow = targetSum - rowSum[r];
+      if (
+        rowCount[r] >= 1 &&
+        vRow >= MAKE_TEN_MIN_VALUE &&
+        vRow <= MAKE_TEN_MAX_VALUE &&
+        colSum[c] + vRow <= targetSum
+      ) {
+        found.add(vRow);
+      }
+
+      const vCol = targetSum - colSum[c];
+      if (
+        colCount[c] >= 1 &&
+        vCol >= MAKE_TEN_MIN_VALUE &&
+        vCol <= MAKE_TEN_MAX_VALUE &&
+        rowSum[r] + vCol <= targetSum
+      ) {
+        found.add(vCol);
+      }
+    }
+  }
+
+  return [...found].sort((a, b) => a - b);
+}
+
+function drawMakeTenTray(
+  seed: number,
+  finishers: readonly number[],
+  pinFirstValue?: number,
+): { readonly seed: number; readonly pieces: Reef3DTrayPiece[] } {
+  let nextSeed = seed >>> 0;
+  const values: number[] = [0, 0, 0];
+
+  const drawOneToNine = (): number => {
+    let roll: number;
+    [nextSeed, roll] = nextRandom(nextSeed);
+    return MAKE_TEN_MIN_VALUE + Math.floor(roll * MAKE_TEN_VALUE_COUNT);
+  };
+
+  if (pinFirstValue !== undefined) {
+    values[0] = pinFirstValue;
+    if (finishers.length > 0 && !finishers.includes(pinFirstValue)) {
+      let slotRoll: number;
+      let valRoll: number;
+      [nextSeed, slotRoll] = nextRandom(nextSeed);
+      [nextSeed, valRoll] = nextRandom(nextSeed);
+      const finisherSlot = 1 + Math.floor(slotRoll * (TRAY_SIZE - 1));
+      values[finisherSlot] = finishers[Math.floor(valRoll * finishers.length)];
+      for (let slot = 1; slot < TRAY_SIZE; slot++) {
+        if (slot !== finisherSlot) values[slot] = drawOneToNine();
+      }
+    } else {
+      for (let slot = 1; slot < TRAY_SIZE; slot++) {
+        values[slot] = drawOneToNine();
+      }
+    }
+  } else if (finishers.length > 0) {
+    let slotRoll: number;
+    let valRoll: number;
+    [nextSeed, slotRoll] = nextRandom(nextSeed);
+    [nextSeed, valRoll] = nextRandom(nextSeed);
+    const finisherSlot = Math.floor(slotRoll * TRAY_SIZE);
+    values[finisherSlot] = finishers[Math.floor(valRoll * finishers.length)];
+    for (let slot = 0; slot < TRAY_SIZE; slot++) {
+      if (slot !== finisherSlot) values[slot] = drawOneToNine();
+    }
+  } else {
+    for (let slot = 0; slot < TRAY_SIZE; slot++) {
+      values[slot] = drawOneToNine();
+    }
+  }
+
+  const pieces: Reef3DTrayPiece[] = values.map((value, slot) => ({
+    shape: POLYP_INDEX,
+    value,
+    color: slot + 1,
+    source: "dealt",
+  }));
+
+  return { seed: nextSeed, pieces };
+}
+
+/**
+ * Deterministic Make Ten number dealer (RB1.06, spec lines 604–608):
+ * - Returns `{ kind: "full" }` only when 0 open spaces remain (64 numbers on the board).
+ * - Draws up to 12 seeded 3-number trays (`1..9`), guaranteeing at least one number can finish
+ *   a 10-line whenever `makeTenFinishingValues` is non-empty, and proves each tray placeable in
+ *   some order via `proveReef3DTray` (default 2,000 tried placements per proof).
+ * - If none of the 12 draws is proved (including when 1–2 spaces are open and no draw clears
+ *   a line to open enough room), falls back to three 1s (`createMakeTenFallbackTray`), which
+ *   always fit any open space.
+ */
+export function dealMakeTenReef3DTray(
+  board: readonly number[],
+  seed: number,
+  rocks: readonly number[] = [],
+  options: MakeTenDealOptions = {},
+): KindDealResult {
+  let currentSeed = seed >>> 0;
+  if (board.length !== BOARD_CELLS || countOpenSpaces(board) === 0) {
+    return { kind: "full", seed: currentSeed, draws: 0, triedPlacements: 0 };
+  }
+
+  const targetSum = options.targetSum ?? MAKE_TEN_SUM;
+  const maxDraws = Math.max(1, Math.floor(options.maxDraws ?? KIND_DEALER_MAX_DRAWS));
+  const finishers = makeTenFinishingValues(board, rocks, targetSum);
+  let totalTried = 0;
+
+  for (let draw = 1; draw <= maxDraws; draw++) {
+    const candidate = drawMakeTenTray(currentSeed, finishers, options.pinFirstValue);
+    currentSeed = candidate.seed;
+
+    const proof = proveReef3DTray(board, candidate.pieces, rocks, {
+      maxPlacements: options.maxPlacements,
+      targetSum,
+    });
+    totalTried += proof.triedPlacements;
+
+    if (proof.placeable) {
+      return {
+        kind: "dealt",
+        seed: currentSeed,
+        pieces: candidate.pieces,
+        draws: draw,
+        triedPlacements: totalTried,
+        fallback: false,
+      };
+    }
+  }
+
+  return {
+    kind: "dealt",
+    seed: currentSeed,
+    pieces: createMakeTenFallbackTray(),
+    draws: maxDraws,
+    triedPlacements: totalTried,
+    fallback: true,
   };
 }
