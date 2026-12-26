@@ -19,7 +19,7 @@
  * - **The tower leans.** Each kept piece is turned to the slope of the bend through it (the engine's leans), so the bend
  *   reads as a lean, not a shear. Reduce Motion keeps it: it is the engine's bend, drawn.
  */
-import type { OrderFruit, OrderState } from '../order/engine';
+import { SAND_KEPT, type OrderFruit, type OrderState } from '../order/engine';
 import type { FruitKind } from '../order/levels';
 import { bottomAt } from '../order/plan';
 import { SETTLE_TICKS, type TowerSettle } from '../order/tower';
@@ -148,6 +148,8 @@ export class MissTracker {
       // The engine keeps the last twelve: the ones it let go of sink into the sand.
       const out = Math.max(0, this.sand.length + fresh - s.sand.length);
       for (const k of this.sand.slice(0, Math.min(out, this.sand.length))) this.leaving.push({ kind: k.kind, x: k.x, clock });
+      // At most SAND_KEPT sink at once (the oldest goes first), so the beach's fruit slots always hold them.
+      if (this.leaving.length > SAND_KEPT) this.leaving.splice(0, this.leaving.length - SAND_KEPT);
     }
     const first = s.missed - s.sand.length;
     for (let i = this.flights.length - 1; i >= 0; i--) if (this.flights[i].miss < first) this.flights.splice(i, 1);

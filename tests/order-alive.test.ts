@@ -6,11 +6,16 @@
  *    settle, with a sink of at most 0.01 H and back; Reduce Motion eases it without the sink.
  * 2. A miss lands in the sand: it falls on from where the engine let go of it, never left in mid-air, and lies in the
  *    sand in view; after the climb it falls out of the bottom of the view.
- * 3. The three greens are at least 3:1 apart in lightness from each other, on the tower and on the card.
- * 4. At every phone width (375 to 430) each palm and the stand is drawn whole or not at all in play.
- * 5. The end's words stand clear of the tower at every height and width.
+ *    Every fruit has a slot: the pool holds the tower, a hop, the most falling, the sand and as many sinking.
+ * 3. The three greens are told apart: each pair at least 15 apart (CIEDE2000) painted and in day light, the lime's L* at
+ *    least 50, and the card's colours the tower's.
+ * 4. At every phone width (375 to 430) each palm (crown and trunk, with their outlines) and the stand is drawn whole or
+ *    not at all in play.
+ * 5. The end's words stand clear of the tower at every height and width, 320 × 800 included; on the stand-in board they
+ *    take the wider side and keep their size.
  * 6. Falling fruit sway and are upright at the catch line; each tower piece leans with the bend.
  * 7. A ribbon stays under the fruit caught above it.
+ * 8. A fruit comes in whole through the top edge: every fruit drawn is wholly inside it, or not drawn.
  *
  * Each block names the fault planted to prove it fails.
  */
@@ -18,18 +23,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Mesh } from 'three';
 import { defaultLook } from '../src/islander/look';
 import { catchLine } from '../src/arcade/games/tall-order/order/camera';
-import type { OrderFruit, OrderState } from '../src/arcade/games/tall-order/order/engine';
+import { MOST_FALLING, SAND_KEPT, type OrderFruit, type OrderState } from '../src/arcade/games/tall-order/order/engine';
 import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { bottomAt } from '../src/arcade/games/tall-order/order/plan';
-import { LEAN_CAP, LINK_CAP, SETTLE_TICKS } from '../src/arcade/games/tall-order/order/tower';
+import { KEPT_PIECES, LEAN_CAP, LINK_CAP, SETTLE_TICKS } from '../src/arcade/games/tall-order/order/tower';
 import { FALL_SPEED, FRUIT_SIZE, STEP_HEIGHT, TICKS_PER_SECOND } from '../src/arcade/games/tall-order/order/tuning';
 import { orderFraming, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { CARD_FRUIT_COLOURS } from '../src/arcade/games/tall-order/play/cardLook';
-import { END_WORDS, endWordsPlace } from '../src/arcade/games/tall-order/play/endWords';
-import { entryScale, fallTurn, pieceTilts, SAND_DEPTH, SETTLE_DROP, SETTLE_SINK, settleLift } from '../src/arcade/games/tall-order/three/alive';
+import { END_WORDS, TOWER_HALF, endWordsPlace } from '../src/arcade/games/tall-order/play/endWords';
+import { entryScale, fallTurn, MissTracker, pieceTilts, SAND_DEPTH, SETTLE_DROP, SETTLE_SINK, settleLift } from '../src/arcade/games/tall-order/three/alive';
 import { endZoom } from '../src/arcade/games/tall-order/three/endView';
-import { crownsGeometry, FRUIT_COLOURS } from '../src/arcade/games/tall-order/three/pieces';
-import { StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
+import { crownsGeometry, FRUIT_COLOURS, INK, trunksGeometry } from '../src/arcade/games/tall-order/three/pieces';
+import { inkShell } from '../src/arcade/games/tall-order/three/ink';
+import { FRUIT_SLOTS, StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
 import { apart, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
 import { framingOf, ORDER_VIEWS, roundAt, toScreen, towerOf, viewNamed, type OrderView } from './helpers/order-3d';
 import { play } from './helpers/order-driver';
@@ -196,6 +202,30 @@ describe('2. a miss lands in the sand', () => {
     expect(count()).toBe(2 + 12);
     world.dispose();
   });
+
+  it('no fruit ever lacks a slot: a whole sand of one kind pushed out at once, with the tower, a hop and the most falling', () => {
+    // The tracker keeps at most SAND_KEPT sinking, however many the engine lets go of at once.
+    const t = new MissTracker(), one = (n: number) => Array.from({ length: SAND_KEPT }, (_, i) => ({ kind: 'mango' as FruitKind, x: -0.2 + i * 0.03 + n * 1e-4 }));
+    t.update({ tick: 0, missed: SAND_KEPT, sand: one(0), fruit: [] }, 0);
+    for (let n = 1; n <= 4; n++) {
+      t.update({ tick: n, missed: SAND_KEPT * (n + 1), sand: one(n), fruit: [] }, 0);
+      expect(t.leaving.length).toBeLessThanOrEqual(SAND_KEPT);
+    }
+    expect(t.leaving.length).toBe(SAND_KEPT);
+    expect(FRUIT_SLOTS).toBeGreaterThanOrEqual(KEPT_PIECES + 1 + MOST_FALLING + 2 * SAND_KEPT);
+    // On the beach: twelve mango in the sand all pushed out by twelve new mango misses, the falling ones mango too.
+    const world = new StandWorld(defaultLook), f = framingOf(viewNamed('web 390')), base = roundAt(0, towerOf(2));
+    const fall = Array.from({ length: MOST_FALLING }, (_, i) => falling(100 + i, 'mango', -0.2 + i * 0.1, 0.5 + i * 0.05, base.tick));
+    const s0: OrderState = { ...base, missed: SAND_KEPT, sand: one(0), fruit: fall };
+    world.update({ state: s0, framing: f, reducedMotion: false, dt: 1 / 60 });
+    const before = world.fruit.mango.lit.count;
+    world.update({ state: { ...s0, tick: s0.tick + 1, missed: SAND_KEPT * 2, sand: one(1) }, framing: f, reducedMotion: false, dt: 1 / 60 });
+    // Every one is drawn: the twelve new in the sand, the twelve old sinking, the falling and the tower's.
+    expect(world.fruit.mango.lit.count).toBe(before + SAND_KEPT);
+    expect(world.fruit.mango.lit.count).toBeLessThanOrEqual(FRUIT_SLOTS);
+    world.dispose();
+    // Planted fault: the old FRUIT_SLOTS (no room for the sinking ones or the hop) fails the budget check (140 < 153).
+  });
 });
 
 describe('3. the three greens are told apart', () => {
@@ -250,10 +280,15 @@ describe('4. the palms and the stand at the screen\'s edges', () => {
           const span = across(world, f, m.geometry, m.matrixWorld);
           expect(wholeOrOut(span, f.width), `${v.label}, ${n} fruit: the stand at ${span.map(x => x.toFixed(1))}`).toBe(true);
         }
+        // Each palm's crown and trunk, with their outlines.
         world.palmsAt.forEach((p, i) => {
-          const crown = crownsGeometry([p]), span = across(world, f, crown, world.palms.matrixWorld);
-          crown.dispose();
-          expect(wholeOrOut(span, f.width), `${v.label}, ${n} fruit: palm ${i} at ${span.map(x => x.toFixed(1))}`).toBe(true);
+          const crown = crownsGeometry([p]), trunk = trunksGeometry(world.sand.position.y, [p]);
+          const parts = { crown, crownInk: inkShell(crown, INK), trunk, trunkInk: inkShell(trunk, INK) };
+          for (const [part, g] of Object.entries(parts)) {
+            const span = across(world, f, g, world.palms.matrixWorld);
+            expect(wholeOrOut(span, f.width), `${v.label}, ${n} fruit: palm ${i} ${part} at ${span.map(x => x.toFixed(1))}`).toBe(true);
+          }
+          Object.values(parts).forEach(g => g.dispose());
         });
       }
       report.push(`${v.label}: stand x ${world.standX.toFixed(3)}, palms ${world.palmsAt.map(p => p.x.toFixed(2)).join(' ')}`);
@@ -280,7 +315,8 @@ describe('5. the end\'s words stand clear of the tower', () => {
   it('beside the tower at every height, width, text size and tray place, in the end view\'s last frame', () => {
     const world = new StandWorld(defaultLook);
     let least = Infinity, at = '';
-    for (const v of [...PHONES, viewNamed('iPad mini upright'), viewNamed('iPad mini sideways')]) for (const fontScale of [1, 1.3, 3.12]) {
+    let least320 = Infinity;
+    for (const v of [...PHONES, viewNamed('320 × 800 web view'), viewNamed('iPad mini upright'), viewNamed('iPad mini sideways')]) for (const fontScale of [1, 1.3, 3.12]) {
       const f = orderFraming(v.w, v.h, { top: v.top, bottom: v.bottom, left: v.left ?? 0, right: v.right ?? 0 }, fontScale, true);
       for (const n of [0, 9, 43, 90, 600]) for (const tray of [-0.12, 0, 0.12]) for (const lean of [-1, 1]) {
         // The tower at its widest: its top leaning LEAN_CAP toward the words or away.
@@ -300,13 +336,36 @@ describe('5. the end\'s words stand clear of the tower', () => {
           const widest = Math.max(...line.split(' ').map(w => w.length)) * END_WORDS.em * size;
           expect(widest, `${tag}: ${line}`).toBeLessThanOrEqual(words.x1 - words.x0 + 1e-9);
         }
-        if (words.tall < least) { least = words.tall; at = tag; }
+        if (v.w === 320) least320 = Math.min(least320, words.tall);
+        else if (words.tall < least) { least = words.tall; at = tag; }
       }
     }
     expect(least).toBeGreaterThanOrEqual(18);
-    console.log('end words: smallest "fruit tall" size', least.toFixed(1), 'pt at', at);
+    expect(least320).toBeGreaterThanOrEqual(16);
+    console.log('end words: smallest "fruit tall" size', least.toFixed(1), 'pt at', at, '; at 320 × 800', least320.toFixed(1), 'pt');
     world.dispose();
     // Planted fault: the old centred words (x0 0, x1 the screen's width) cross the tower and fail the x1 check.
+  });
+
+  it('on the stand-in board (no walk, zoom 1) they take the wider side and keep their size, down to 320 × 800', () => {
+    let least = Infinity, at = '';
+    for (const v of [...PHONES, viewNamed('320 × 800 web view')]) for (const fontScale of [1, 1.3, 3.12]) {
+      const f = orderFraming(v.w, v.h, { top: v.top, bottom: v.bottom, left: v.left ?? 0, right: v.right ?? 0 }, fontScale, false);
+      for (const n of [0, 9, 43]) for (const tray of [-0.12, 0, 0.12]) {
+        const line = `${n} fruit tall!`, words = endWordsPlace(f, tray, 1, { tall: line, picnic: 'Picnic time!' }, fontScale, 1.3, v.left ?? 0, v.right ?? 0, 'wider');
+        const lo = f.middle + (tray - TOWER_HALF) * f.H, hi = f.middle + (tray + TOWER_HALF) * f.H, tag = `${v.label}, text ${fontScale}, ${n} fruit, tray ${tray}`;
+        expect(words.x0, tag).toBeGreaterThanOrEqual(0);
+        expect(words.x1, tag).toBeLessThanOrEqual(f.width);
+        expect(words.x1 <= lo - 4 || words.x0 >= hi + 4, `${tag}: column ${words.x0.toFixed(1)}–${words.x1.toFixed(1)}, tower ${lo.toFixed(1)}–${hi.toFixed(1)}`).toBe(true);
+        for (const [text, size] of [[line, words.tall], ['Picnic time!', words.picnic]] as const) {
+          expect(Math.max(...text.split(' ').map(w => w.length)) * END_WORDS.em * size, `${tag}: ${text}`).toBeLessThanOrEqual(words.x1 - words.x0 + 1e-9);
+        }
+        if (words.tall < least) { least = words.tall; at = tag; }
+      }
+    }
+    expect(least).toBeGreaterThanOrEqual(16);
+    console.log('stand-in end words: smallest "fruit tall" size', least.toFixed(1), 'pt at', at);
+    // Planted fault: side 'left' (the words always left of the tower) gives 0 pt at 320 × 800 with the tray at -0.12.
   });
 });
 

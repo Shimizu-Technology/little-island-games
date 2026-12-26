@@ -59,8 +59,11 @@ import { inkShell } from './ink';
 import { fruitWindow } from './window';
 import { trayDesignFor, type TrayDesign, type TrayDesignId } from './trayLook';
 
-/** Every fruit a kind may need at once: the kept tower, the most ever falling and the missed ones in the sand. */
-export const FRUIT_SLOTS = KEPT_PIECES + MOST_FALLING + SAND_KEPT;
+/**
+ * Every fruit a kind may need at once: the kept tower, the one hopping off its top, the most ever falling, the missed
+ * ones in the sand and as many again sinking away (MissTracker keeps at most SAND_KEPT sinking).
+ */
+export const FRUIT_SLOTS = KEPT_PIECES + 1 + MOST_FALLING + SAND_KEPT * 2;
 /** The most clouds in view at once. */
 export const CLOUD_SLOTS = 40;
 /** Clouds sit in rows this far apart, from CLOUDS_FROM up, three to a row, this far behind the fruit plane. */
@@ -548,7 +551,7 @@ export class StandWorld {
       const kind = s.tower[round - base], turn = tilts[k], y = ribbonHeight(h) + RIBBON_BELOW + (round === s.height - 1 ? lift : 0);
       if (!seen(y)) continue;
       this.q.setFromAxisAngle(this.v.set(0, 0, 1), turn);
-      this.m.compose(this.v.set(trayX + bent[k] + RIBBON_BELOW * Math.sin(turn), y - RIBBON_BELOW * Math.cos(turn), 0), this.q, this.s.set(kind ? ribbonSpan(kind) : 1, 1, 1));
+      this.m.compose(this.v.set(trayX + bent[k] + (round === s.height - 1 ? wobble : 0) + RIBBON_BELOW * Math.sin(turn), y - RIBBON_BELOW * Math.cos(turn), 0), this.q, this.s.set(kind ? ribbonSpan(kind) : 1, 1, 1));
       this.ribbons.lit.setMatrixAt(n, this.m);
       this.ribbons.ink.setMatrixAt(n, this.m);
       n++;

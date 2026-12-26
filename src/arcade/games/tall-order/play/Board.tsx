@@ -293,7 +293,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const words = (stage === 'beach' ? SKY_LOOKS[atmosphere?.timeOfDay ?? 'day'] : SKY_LOOKS.day).words;
   // The end's words, beside the tower as the end view's last frame shows it (endWords.ts): on the beach from the picnic's beat.
   const endWords = ended && (stage === 'stand-in' || beat !== null)
-    ? endWordsPlace(frame, s.tray.x, stage === 'beach' ? endZoom(s.height * STEP_HEIGHT) : 1, { tall: fruitTall(s.height), picnic: PICNIC_TIME }, fontScale ?? 1, END_TEXT_MAX, left)
+    ? endWordsPlace(frame, s.tray.x, stage === 'beach' ? endZoom(s.height * STEP_HEIGHT) : 1, { tall: fruitTall(s.height), picnic: PICNIC_TIME }, fontScale ?? 1, END_TEXT_MAX, left, right, stage === 'beach' ? 'left' : 'wider')
     : null;
   return (
     <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>

@@ -17,7 +17,6 @@
  * - **The ribbon is tied round the tower,** never reaching past its sides, and round the narrower upright lime just
  *   outside its width.
  * - **The shadow is soft and underneath:** a feathered oval behind the fruit and the Islander, in every look, testing depth.
- * - **Fruit enter cleanly:** the fruit's window materials fade in below the window plane, in the real three shaders.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { Box3, Matrix4, Vector3, type BufferGeometry, type Material, type Mesh } from 'three';
