@@ -48,6 +48,8 @@ const within = (after: readonly unknown[], before: readonly unknown[], what: str
  * schedule, which a helped round moves back as it always has: it is not a record of anything earned).
  */
 export function expectOnlyRises(before: SongView, after: SongView, label: string) {
+  // An empty "before" would compare nothing and always pass.
+  expect(Object.keys(before.people).length, `${label}: learners to compare`).toBeGreaterThan(0);
   for (const [id, b] of Object.entries(before.people)) {
     const a = after.people[id], at = `${label}: ${b.name ?? id}`;
     expect(a, at).toBeDefined();

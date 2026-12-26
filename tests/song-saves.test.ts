@@ -446,6 +446,7 @@ describe('later rounds', () => {
     // In 3D two lit positions count as practice. In 2D a wrong tap in Sound a Word does, as today.
     const { sent, credits } = await round(pearl, 'learn-3', board === '3d' ? { lit: [0, 1] } : { lit: [0] });
     expect(boards.mounted.at(-1)?.board, stage).toBe(board);
+    if (board === '3d') expect(boards.played.at(-1)!.events.filter(e => e.kind === 'cue')).toHaveLength(2);
     expect(sent).toHaveLength(1);
     // Sound a Word finishes with 3 stars in 3D, whatever was used; the 2D game gives 2 for its one wrong tap, as today.
     expect(sent[0]).toMatchObject({ level: 'learn-3', stars: board === '3d' ? 3 : 2 });
@@ -493,21 +494,25 @@ describe('what the new build writes', () => {
     expect(play3D(engine3D('endless', 91, false), { slips: { 0: 3 } }).result).toMatchObject({ outcome: 'game-over', stars: 0 });
   });
 
-  it('every round the screen saves leaves each learner\'s best where it was or higher', async () => {
+  it.each(STAGES)('with %s: every round the screen saves leaves each learner\'s best where it was or higher', async (stage, on) => {
     const before = BEFORE()[NOW], pearl = learnerId(validation.parseSave(fixture(NOW)), 'Pearl');
-    await launch(STAGES[2][1]);
+    // Pearl holds both stickers, Starlight and reading records, so a Free Play round that dropped any of them fails here.
+    expect(before.view.people[pearl].stickers.length).toBeGreaterThan(0);
+    await launch(on);
     // Pearl has the board's top score; a short Free Play round and a world round both score below her best.
     const { sent } = await round(pearl, 'endless', { songs: 2 });
+    expect(boards.mounted.at(-1)?.board, stage).toBe(boardFor(on, 'endless'));
     expect(sent[0].score).toBeLessThan(before.view.people[pearl].song.best);
-    let after = songView(written('free'));
+    let after = songView(written(`${stage} free`));
     expect(after.people[pearl].song.best).toBe(before.view.people[pearl].song.best);
+    expectOnlyRises(before.view, after, `${stage} free`);
     await act(async () => { root!.root.findAll(n => typeof n.props.onPress === 'function' && /^Map$/.test(textOf(n)))[0]?.props.onPress(); });
     await settle();
     await round(pearl, 'w1-1', { slips: { 0: 1 } });
-    after = songView(written('w1-1'));
+    after = songView(written(`${stage} w1-1`));
     expect(after.people[pearl].song.best).toBe(before.view.people[pearl].song.best);
     expect(after.people[pearl].song.stars['w1-1']).toBe(before.view.people[pearl].song.stars['w1-1']);
-    expectOnlyRises(before.view, after, 'rounds below best');
+    expectOnlyRises(before.view, after, `${stage} rounds below best`);
   });
 });
 
