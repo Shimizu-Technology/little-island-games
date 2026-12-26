@@ -1,39 +1,59 @@
 /**
- * Reef Builder 3D pure core rules engine (part 1: RB1.04, issue #578).
+ * Reef Builder 3D pure core rules engine (RB1.04 #578 + RB1.05 #579).
  *
  * Pure deterministic rules for Worlds 1–6 (`w1-1`..`w6-8`) and Free Play (`"endless"`):
  * - deterministic board state creation on top of RB1.02's 14 corals, 3D level table and validator;
  * - 8×8 coral placement with symmetric half-space edge forgiveness (`Math.round` on fractional
  *   top-left in spaces; up to and including 0.5 space off any edge lands, past 0.5 does not);
+ * - Helper's forgiving drop (searches only the 8 adjacent spots around a blocked on-board rounded
+ *   spot, nearest legal spot by Euclidean distance to fractional top-left, ties to larger row then
+ *   smaller column, never reaching > 0.5 space off the board);
  * - simultaneous line clearing at 0 ms via RB1.02's `applyReefClear` / `clearReefLines`
  *   (zero second copy of clear logic);
  * - trapped fish freeing (once per fish, origin kept) and next-fish arrival;
- * - streak tracking (up on clearing drop, holds through 2 non-clearing drops, ends on 3rd,
- *   displays from 2, capped at 999);
+ * - streak tracking (up on clearing drop, holds through 2 non-clearing drops, ends on 3rd or on
+ *   a tide, displays from 2, capped at 999);
  * - scoring with multi-line, streak and Clean Reef bonuses capped at 99,999,999;
- * - Free Play pool growth (7 at 0 lines, +1 every 10 lines up to 14 at 70 lines).
+ * - Free Play pool growth (7 at 0 lines, +1 every 10 lines up to 14 at 70 lines);
+ * - the deterministic kind dealer (spec steps 1–5: 3 seeded draws, DFS proof with clears up to
+ *   2,000 tried placements, up to 12 draws, 3-Polyp fallback when >= 3 open spaces, else full reef);
+ * - hearts and gentle tides (3 hearts, 5 with Helper; dimmed unplaceable tray corals while another
+ *   fits; 3 fullest rows washed excluding rocks with ties to larger row; post-tide kind tray
+ *   guaranteed placeable; stars: 1 finish, 2 <= 1 tide, 3 0 tides, 0 out-of-hearts / Free Play);
+ * - mid-round Helper toggle (keeps spent tides, +2 hearts on, out-of-hearts at once if turned off
+ *   with >= 3 tides spent, latches `helped = true`);
+ * - timeline beside the settled round (`Reef3DRuntime`): 0.6 s hold + 0.9 s tide (1.5 s lock),
+ *   1.2 s win lock, 0.6 s hold + 1.0 s calm settle (1.6 s out-of-hearts lock), Free Play Finish
+ *   after any clear in flight, zero input lockout during clears / 150 ms tray bud / 90 ms float
+ *   home, Pause freeze (letting an active 90 ms float home finish going home), and exact integer-ms
+ *   time-slicing determinism while keeping `validReef3DState(runtime.round)` true at every moment.
  *
  * Zero screen, store, renderer, `choose.ts` or 2D-game imports. Never uses unseeded randomness or
- * reads a clock: randomness uses `nextRandom` and elapsed time is passed in through `stepReef3D`.
- *
- * Part-1 stand-ins owned by RB1.05 (#579): `dealReef3DTray` (plain uniform draw), `resolveFullReef`
- * (zero-time full-reef resolution so RB1.02's `validReef3DState` holds on every reachable state),
- * `reef3DResult`'s stars calculation, and immediate `finish`. RB1.05 replaces these with the kind
- * dealer, timed hold/tide/ending locks, Pause freeze and Helper forgiving drop / mid-round toggle.
+ * reads a clock: randomness uses `nextRandom` and elapsed time arrives only as explicit steps.
  * Make Ten Reef (`learn-1`..`learn-8`) lands in RB1.06; the planning bot for "Show a fit" lands
  * in RB1.08.
  */
-import { nextRandom, type ArcadeEngine, type ArcadeResult } from "../../../types";
+import { type ArcadeEngine, type ArcadeResult } from "../../../types";
 import { applyReefClear, type ReefClearResult } from "./clear";
 import {
   BOARD_CELLS,
   BOARD_SIZE,
   CORALS,
-  POLYP_INDEX,
   ROCK_VALUE,
   TRAY_SIZE,
   W1_OPENING_CORALS,
 } from "./corals";
+import {
+  createPolypFallbackTray,
+  dealKindReef3DTray,
+  KIND_DEALER_MAX_DRAWS,
+  KIND_DEALER_MAX_PLACEMENTS,
+  KIND_DEALER_MAX_TOTAL_PLACEMENTS,
+  proveReef3DTray,
+  type KindDealResult,
+  type Reef3DTrayProof,
+  type Reef3DTrayProofOptions,
+} from "./dealer";
 import { reef3DLevel, type Reef3DLevel } from "./levels3d";
 import {
   canPlaceCoralAt,
@@ -48,6 +68,18 @@ import {
   type Reef3DState,
   type Reef3DTrayPiece,
 } from "./state";
+
+export {
+  createPolypFallbackTray,
+  dealKindReef3DTray,
+  KIND_DEALER_MAX_DRAWS,
+  KIND_DEALER_MAX_PLACEMENTS,
+  KIND_DEALER_MAX_TOTAL_PLACEMENTS,
+  proveReef3DTray,
+  type KindDealResult,
+  type Reef3DTrayProof,
+  type Reef3DTrayProofOptions,
+};
 
 /** Opening coral cells for Worlds 1–6: row 7, columns 0–2 (spaces 56–58). */
 export const OPENING_CORAL_CELLS = [56, 57, 58] as const;
@@ -64,8 +96,24 @@ export const STREAK_DISPLAY_MIN = 2 as const;
 /** Number of consecutive non-clearing drops that hold an active streak before the next ends it. */
 export const STREAK_HOLD_DROPS = 2 as const;
 
+/** Timeline durations in exact integer milliseconds. */
+export const REEF_3D_FLOAT_HOME_MS = 90 as const;
+export const REEF_3D_TRAY_BUD_MS = 150 as const;
+export const REEF_3D_TIDE_HOLD_MS = 600 as const;
+export const REEF_3D_TIDE_WASH_MS = 900 as const;
+export const REEF_3D_TIDE_LOCK_MS = 1500 as const;
+export const REEF_3D_WIN_LOCK_MS = 1200 as const;
+export const REEF_3D_OVER_HOLD_MS = 600 as const;
+export const REEF_3D_OVER_SETTLE_MS = 1000 as const;
+export const REEF_3D_OVER_LOCK_MS = 1600 as const;
+export const REEF_3D_CLEAR_MS = 750 as const;
+export const REEF_3D_CLEAN_REEF_MS = 1200 as const;
+
+const FORGIVING_DIST_EPS = 1e-12;
+
 export type Reef3DInput =
   | { readonly type: "place"; readonly slot: number; readonly row: number; readonly col: number }
+  | { readonly type: "helper"; readonly enabled: boolean }
   | { readonly type: "finish" }
   | { readonly type: "tick" };
 
@@ -75,11 +123,22 @@ export type Reef3DMove = {
   readonly col: number;
 };
 
-export type Reef3DPlacementPreview = {
-  /** Snapped integer top-left row on the 8×8 board (0..7). */
+export type Reef3DResolvedDrop = {
+  /** Final legal integer top-left row (0..7). */
   readonly row: number;
-  /** Snapped integer top-left column on the 8×8 board (0..7). */
+  /** Final legal integer top-left column (0..7). */
   readonly col: number;
+  /** True when Helper's forgiving drop redirected from a blocked on-board rounded spot. */
+  readonly forgiven: boolean;
+};
+
+export type Reef3DPlacementPreview = {
+  /** Resolved integer top-left row on the 8×8 board (0..7). */
+  readonly row: number;
+  /** Resolved integer top-left column on the 8×8 board (0..7). */
+  readonly col: number;
+  /** True when Helper's forgiving drop redirected from a blocked rounded spot. */
+  readonly forgiven: boolean;
   /** Board indices occupied by the newly placed coral (space = 8r + c). */
   readonly cells: number[];
   /** Simultaneous line-clear result from RB1.02's `applyReefClear`. */
@@ -104,6 +163,199 @@ export type Reef3DScoreInput = {
   /** Streak value after this drop (0..999). */
   readonly streak: number;
   readonly cleanReef: boolean;
+};
+
+/** Pre-tide visual snapshot held beside the settled round during the 0.6 s hold and 0.9 s wash. */
+export type Reef3DTideSnapshot = {
+  readonly preBoard: readonly number[];
+  readonly preAppearance: readonly number[];
+  readonly preFish: readonly number[];
+  readonly prePieces: readonly (Reef3DTrayPiece | null)[];
+  readonly preStreak: number;
+  readonly washedRows: readonly number[];
+  readonly washedCells: readonly number[];
+  readonly washedFish: readonly number[];
+};
+
+/** Pre-ending visual snapshot held beside the settled round during the 1.6 s out-of-hearts lock. */
+export type Reef3DOverSnapshot = {
+  readonly board: readonly number[];
+  readonly appearance: readonly number[];
+  readonly fish: readonly number[];
+  readonly pieces: readonly (Reef3DTrayPiece | null)[];
+};
+
+export type Reef3DClearAnim = {
+  readonly remainingMs: number;
+  readonly durationMs: number;
+  readonly rows: readonly number[];
+  readonly cols: readonly number[];
+  readonly cells: readonly number[];
+  readonly freedFish: readonly number[];
+  readonly cleanReef: boolean;
+};
+
+export type Reef3DTrayBudAnim = {
+  readonly remainingMs: number;
+  readonly durationMs: number;
+};
+
+export type Reef3DFloatHomeAnim = {
+  readonly slot: number;
+  readonly remainingMs: number;
+  readonly durationMs: number;
+};
+
+export type Reef3DDrag = {
+  readonly slot: number;
+  /** Helper flag captured when the drag started (spec: Helper changes take effect on the next drag). */
+  readonly helper: boolean;
+};
+
+export type Reef3DStage =
+  | { readonly kind: "playing" }
+  | {
+      readonly kind: "tide";
+      readonly phase: "hold";
+      readonly remainingMs: number;
+      readonly washMs: number;
+      readonly snapshot: Reef3DTideSnapshot;
+    }
+  | {
+      readonly kind: "tide";
+      readonly phase: "wash";
+      readonly remainingMs: number;
+      readonly snapshot: Reef3DTideSnapshot;
+    }
+  | {
+      readonly kind: "ending";
+      readonly reason: "cleared";
+      readonly remainingMs: number;
+      readonly durationMs: number;
+    }
+  | {
+      readonly kind: "ending";
+      readonly reason: "over";
+      readonly phase: "hold";
+      readonly remainingMs: number;
+      readonly settleMs: number;
+      readonly snapshot: Reef3DOverSnapshot;
+    }
+  | {
+      readonly kind: "ending";
+      readonly reason: "over";
+      readonly phase: "settle";
+      readonly remainingMs: number;
+      readonly snapshot: Reef3DOverSnapshot;
+    }
+  | {
+      readonly kind: "ending";
+      readonly reason: "stopped";
+      readonly remainingMs: number;
+      readonly durationMs: number;
+    }
+  | { readonly kind: "ended"; readonly reason: "cleared" | "over" | "stopped" };
+
+export type Reef3DTimeline = {
+  /** Active unpaused milliseconds elapsed since creation (frozen while paused). */
+  readonly playTimeMs: number;
+  readonly stage: Reef3DStage;
+  readonly paused: boolean;
+  readonly drag: Reef3DDrag | null;
+  /** Non-blocking clear-in-flight animation (zero input lockout). */
+  readonly clear: Reef3DClearAnim | null;
+  /** Non-blocking 150 ms tray bud animation (zero input lockout). */
+  readonly trayBud: Reef3DTrayBudAnim | null;
+  /** Non-blocking 90 ms float-home animations (continue to completion even if Pause opens). */
+  readonly floatHomes: readonly Reef3DFloatHomeAnim[];
+};
+
+export type Reef3DRuntime = {
+  /** Settled round record that always satisfies `validReef3DState`. */
+  readonly round: Reef3DState;
+  /** Engine-only timeline beside the round (never stored in the saved record). */
+  readonly timeline: Reef3DTimeline;
+};
+
+export type Reef3DRuntimeInput =
+  | { readonly type: "step"; readonly ms: number }
+  | { readonly type: "pick"; readonly slot: number }
+  | { readonly type: "place"; readonly slot: number; readonly row: number; readonly col: number }
+  | { readonly type: "cancel-drag" }
+  | { readonly type: "pause" }
+  | { readonly type: "resume" }
+  | { readonly type: "helper"; readonly enabled: boolean }
+  | { readonly type: "finish" };
+
+export type Reef3DEvent =
+  | { readonly kind: "pick"; readonly at: number; readonly slot: number }
+  | {
+      readonly kind: "place";
+      readonly at: number;
+      readonly slot: number;
+      readonly row: number;
+      readonly col: number;
+      readonly cells: readonly number[];
+      readonly forgiven: boolean;
+      readonly points: number;
+      readonly streak: number;
+      readonly cleanReef: boolean;
+    }
+  | { readonly kind: "drag-cancelled"; readonly at: number; readonly slot: number }
+  | { readonly kind: "float-home-start"; readonly at: number; readonly slot: number; readonly durationMs: number }
+  | { readonly kind: "float-home-done"; readonly at: number; readonly slot: number }
+  | {
+      readonly kind: "clear-start";
+      readonly at: number;
+      readonly rows: readonly number[];
+      readonly cols: readonly number[];
+      readonly cells: readonly number[];
+      readonly freedFish: readonly number[];
+      readonly cleanReef: boolean;
+      readonly durationMs: number;
+    }
+  | { readonly kind: "clear-done"; readonly at: number }
+  | { readonly kind: "tray-bud-start"; readonly at: number; readonly durationMs: number }
+  | { readonly kind: "tray-bud-done"; readonly at: number }
+  | { readonly kind: "tide-hold-start"; readonly at: number; readonly durationMs: number; readonly totalLockMs: number }
+  | {
+      readonly kind: "tide-wash-start";
+      readonly at: number;
+      readonly durationMs: number;
+      readonly washedRows: readonly number[];
+      readonly hearts: number;
+      readonly tides: number;
+    }
+  | { readonly kind: "tide-done"; readonly at: number }
+  | { readonly kind: "over-settle-start"; readonly at: number; readonly durationMs: number }
+  | {
+      readonly kind: "ending-start";
+      readonly at: number;
+      readonly reason: "cleared" | "over" | "stopped";
+      readonly durationMs: number;
+      readonly result: ArcadeResult;
+    }
+  | {
+      readonly kind: "result-ready";
+      readonly at: number;
+      readonly reason: "cleared" | "over" | "stopped";
+      readonly result: ArcadeResult;
+    }
+  | { readonly kind: "helper-changed"; readonly at: number; readonly enabled: boolean; readonly hearts: number }
+  | { readonly kind: "paused"; readonly at: number }
+  | { readonly kind: "resumed"; readonly at: number };
+
+export type Reef3DDisplay = {
+  readonly board: readonly number[];
+  readonly appearance: readonly number[];
+  readonly fish: readonly number[];
+  readonly pieces: readonly (Reef3DTrayPiece | null)[];
+  readonly dimmed: readonly [boolean, boolean, boolean];
+  readonly hearts: number;
+  readonly streak: number;
+  readonly washingRows: readonly number[];
+  readonly locked: boolean;
+  readonly paused: boolean;
 };
 
 /**
@@ -133,6 +385,101 @@ export function snapDropSpot(
     row: snapDropAxis(row, BOARD_SIZE - coral.rows),
     col: snapDropAxis(col, BOARD_SIZE - coral.cols),
   };
+}
+
+/**
+ * Resolves a fractional top-left drop position `(row, col)` for `piece` on `state`:
+ * - Enforces symmetric 0.5-space edge forgiveness (`snapDropSpot`). Any spot whose rounded
+ *   coral lies off the board returns `null`, with or without Helper.
+ * - If the rounded on-board spot is legal, returns it (`forgiven: false`).
+ * - If the rounded on-board spot is blocked by coral or a rock and Helper is active, searches
+ *   only the 8 adjacent on-board spots around the rounded spot and picks the legal spot nearest
+ *   to the fractional top-left `(row, col)` by Euclidean distance, breaking ties by larger row `r`
+ *   then smaller column `c` (`forgiven: true`).
+ */
+export function resolveDropSpot(
+  state: Pick<Reef3DState, "board" | "rules" | "helper">,
+  piece: Pick<Reef3DTrayPiece, "shape" | "value">,
+  row: number,
+  col: number,
+  helperOverride?: boolean,
+): Reef3DResolvedDrop | null {
+  const coral = CORALS[piece.shape];
+  if (!coral) return null;
+  const snapped = snapDropSpot(piece, row, col);
+  if (!snapped) return null;
+
+  const maxRow = BOARD_SIZE - coral.rows;
+  const maxCol = BOARD_SIZE - coral.cols;
+  if (snapped.row < 0 || snapped.row > maxRow || snapped.col < 0 || snapped.col > maxCol) {
+    return null;
+  }
+
+  if (canPlaceCoralAt(state.board, piece, snapped.row, snapped.col, state.rules.rocks, state.rules.targetSum)) {
+    return { row: snapped.row, col: snapped.col, forgiven: false };
+  }
+
+  const helper = helperOverride ?? state.helper;
+  if (!helper) return null;
+
+  // In Make Ten, Helper only redirects from an occupied space, never from a past-ten sum refusal.
+  if (state.rules.targetSum !== undefined) {
+    let blockedByOccupancy = false;
+    for (const [dr, dc] of coral.cells) {
+      if (state.board[(snapped.row + dr) * BOARD_SIZE + (snapped.col + dc)] !== 0) {
+        blockedByOccupancy = true;
+        break;
+      }
+    }
+    if (!blockedByOccupancy) return null;
+  }
+
+  let bestRow = -1;
+  let bestCol = -1;
+  let bestDistSq = Number.POSITIVE_INFINITY;
+
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      const nr = snapped.row + dr;
+      const nc = snapped.col + dc;
+      if (nr < 0 || nr > maxRow || nc < 0 || nc > maxCol) continue;
+      if (!canPlaceCoralAt(state.board, piece, nr, nc, state.rules.rocks, state.rules.targetSum)) continue;
+
+      const dRow = nr - row;
+      const dCol = nc - col;
+      const distSq = dRow * dRow + dCol * dCol;
+
+      const strictlyCloser = distSq < bestDistSq - FORGIVING_DIST_EPS;
+      const tied = Math.abs(distSq - bestDistSq) <= FORGIVING_DIST_EPS;
+      const winsTie = tied && (nr > bestRow || (nr === bestRow && nc < bestCol));
+
+      if (bestRow === -1 || strictlyCloser || winsTie) {
+        bestRow = nr;
+        bestCol = nc;
+        bestDistSq = distSq;
+      }
+    }
+  }
+
+  if (bestRow === -1) return null;
+  return { row: bestRow, col: bestCol, forgiven: true };
+}
+
+/**
+ * Flags each tray slot that holds a coral with zero legal placements on `state.board` right now.
+ * Empty (`null`) slots are `false`.
+ */
+export function dimmedTraySlots(
+  state: Pick<Reef3DState, "board" | "pieces" | "rules">,
+): [boolean, boolean, boolean] {
+  const dimmed: [boolean, boolean, boolean] = [false, false, false];
+  for (let i = 0; i < TRAY_SIZE; i++) {
+    const piece = state.pieces[i];
+    if (!piece) continue;
+    dimmed[i] = !hasLegalReef3DMove(state.board, [piece], state.rules.rocks, state.rules.targetSum);
+  }
+  return dimmed;
 }
 
 /**
@@ -192,40 +539,6 @@ export function nextFishWithArrival(
 }
 
 /**
- * Part-1 stand-in owned by RB1.05 (#579): plain uniform 3-coral draw from `0..poolSize - 1`
- * using `nextRandom`, with colour following tray slot (`1, 2, 3`). Replaced by the kind dealer
- * in RB1.05.
- */
-export function dealReef3DTray(
-  seed: number,
-  poolSize: number,
-): { readonly seed: number; readonly pieces: Reef3DTrayPiece[] } {
-  let nextSeed = seed >>> 0;
-  const pieces: Reef3DTrayPiece[] = [];
-  for (let slot = 0; slot < TRAY_SIZE; slot++) {
-    let roll: number;
-    [nextSeed, roll] = nextRandom(nextSeed);
-    const shape = Math.floor(roll * poolSize);
-    pieces.push({
-      shape,
-      value: 1,
-      color: slot + 1,
-      source: "dealt",
-    });
-  }
-  return { seed: nextSeed, pieces };
-}
-
-function polypFallbackTray(): Reef3DTrayPiece[] {
-  return Array.from({ length: TRAY_SIZE }, (_, slot) => ({
-    shape: POLYP_INDEX,
-    value: 1,
-    color: slot + 1,
-    source: "dealt" as const,
-  }));
-}
-
-/**
  * Washes all coral from the `rowCount` fullest rows (excluding rocks from fullness counts;
  * ties break to the larger row index). Rocks stay untouched; trapped fish in washed rows
  * swim off uncounted.
@@ -241,6 +554,8 @@ export function washFullestRows(
   readonly appearance: number[];
   readonly fish: number[];
   readonly washedRows: number[];
+  readonly washedCells: number[];
+  readonly washedFish: number[];
 } {
   const rockSet = new Set<number>(rocks);
   const counts = Array.from({ length: BOARD_SIZE }, (_, row) => {
@@ -258,18 +573,25 @@ export function washFullestRows(
 
   const nextBoard = [...board];
   const nextAppearance = [...appearance];
+  const washedCells: number[] = [];
   for (const row of washedRows) {
     for (let col = 0; col < BOARD_SIZE; col++) {
       const idx = row * BOARD_SIZE + col;
       if (!rockSet.has(idx) && nextBoard[idx] > 0) {
         nextBoard[idx] = 0;
         nextAppearance[idx] = -1;
+        washedCells.push(idx);
       }
     }
   }
 
-  const nextFish = fish.filter((idx) => !washedSet.has(Math.floor(idx / BOARD_SIZE)));
-  return { board: nextBoard, appearance: nextAppearance, fish: nextFish, washedRows };
+  const nextFish: number[] = [];
+  const washedFish: number[] = [];
+  for (const idx of fish) {
+    if (washedSet.has(Math.floor(idx / BOARD_SIZE))) washedFish.push(idx);
+    else nextFish.push(idx);
+  }
+  return { board: nextBoard, appearance: nextAppearance, fish: nextFish, washedRows, washedCells, washedFish };
 }
 
 function resolveLevel(level: Reef3DLevel | Reef3DLevelId): Reef3DLevel | "endless" {
@@ -285,7 +607,8 @@ function resolveLevel(level: Reef3DLevel | Reef3DLevelId): Reef3DLevel | "endles
 /**
  * Creates a deterministic initial `Reef3DState` for Worlds 1–6 or Free Play (`"endless"`).
  * - Worlds 1–6: rocks placed at `ROCK_VALUE`, opening coral at row 7 cols 0–2 (spaces 56–58),
- *   trapped fish at space 57; World 1 deals its fixed opening tray (Trio across, Block 2×2, Nook └).
+ *   trapped fish at space 57; World 1 deals its fixed opening tray (Trio across, Block 2×2, Nook └);
+ *   Worlds 2–6 and Free Play deal through the kind dealer (`dealKindReef3DTray`).
  * - Free Play: empty 8×8 board, no rocks, no starting coral or fish, pool starting at 7.
  */
 export function createReef3D(
@@ -322,9 +645,11 @@ export function createReef3D(
       source: "dealt" as const,
     }));
   } else {
-    const dealt = dealReef3DTray(initialSeed, rules.pool);
+    const dealt = dealKindReef3DTray(board, initialSeed, rules.pool, rules.rocks, {
+      targetSum: rules.targetSum,
+    });
     nextSeed = dealt.seed;
-    pieces = dealt.pieces;
+    pieces = dealt.kind === "dealt" ? dealt.pieces : createPolypFallbackTray();
   }
 
   return {
@@ -355,22 +680,20 @@ export function createReef3D(
 }
 
 /**
- * Shared placement, clear and scoring preview used by both rules and hints.
- * Accepts fractional or integer top-left coordinates and applies symmetric 0.5-space edge
- * forgiveness before checking bounds, existing coral and rocks via `canPlaceCoralAt`, and
- * simultaneous clearing via RB1.02's `applyReefClear`. Returns `null` when illegal.
+ * Shared placement, clear and scoring preview used by rules, landing light and hints.
+ * Accepts fractional or integer top-left coordinates, applies symmetric 0.5-space edge
+ * forgiveness and Helper's forgiving drop via `resolveDropSpot`, and evaluates simultaneous
+ * clearing via RB1.02's `applyReefClear`. Returns `null` when illegal.
  */
 export function previewReef3DPlacement(
   state: Reef3DState,
   piece: Pick<Reef3DTrayPiece, "shape" | "value" | "color">,
   row: number,
   col: number,
+  helperOverride?: boolean,
 ): Reef3DPlacementPreview | null {
-  const snapped = snapDropSpot(piece, row, col);
-  if (!snapped) return null;
-  if (!canPlaceCoralAt(state.board, piece, snapped.row, snapped.col, state.rules.rocks, state.rules.targetSum)) {
-    return null;
-  }
+  const resolved = resolveDropSpot(state, piece, row, col, helperOverride);
+  if (!resolved) return null;
 
   const coral = CORALS[piece.shape];
   const placedBoard = [...state.board];
@@ -378,7 +701,7 @@ export function previewReef3DPlacement(
   const cells: number[] = [];
 
   for (const [dr, dc] of coral.cells) {
-    const idx = (snapped.row + dr) * BOARD_SIZE + (snapped.col + dc);
+    const idx = (resolved.row + dr) * BOARD_SIZE + (resolved.col + dc);
     placedBoard[idx] = piece.value;
     placedAppearance[idx] = piece.color;
     cells.push(idx);
@@ -404,8 +727,9 @@ export function previewReef3DPlacement(
   });
 
   return {
-    row: snapped.row,
-    col: snapped.col,
+    row: resolved.row,
+    col: resolved.col,
+    forgiven: resolved.forgiven,
     cells,
     clear: settled.clear,
     cleanReef: settled.cleanReef,
@@ -436,9 +760,9 @@ export function legalReef3DMoves(state: Reef3DState, slot?: number): Reef3DMove[
 }
 
 /**
- * Interim one-step hint helper for part 1, built directly on `legalReef3DMoves` and
- * `previewReef3DPlacement` so hints and rules share the exact same placement, clear and scoring
- * engine. "Show a fit" uses the planning bot (RB1.08), which replaces this interim ranking.
+ * Interim one-step hint helper, built directly on `legalReef3DMoves` and `previewReef3DPlacement`
+ * so hints and rules share the exact same placement, clear and scoring engine. "Show a fit" uses
+ * the planning bot (RB1.08), which replaces this interim ranking.
  */
 export function hintReef3DMove(
   state: Reef3DState,
@@ -448,7 +772,7 @@ export function hintReef3DMove(
   for (const move of legalReef3DMoves(state)) {
     const piece = state.pieces[move.slot];
     if (!piece) continue;
-    const preview = previewReef3DPlacement(state, piece, move.row, move.col);
+    const preview = previewReef3DPlacement(state, piece, move.row, move.col, false);
     if (!preview) continue;
     if (
       !best ||
@@ -466,65 +790,78 @@ export function hintReef3DMove(
 }
 
 /**
- * Part-1 stand-in owned by RB1.05 (#579): resolves a full reef immediately (zero-time) using the
- * spec's tide/heart outcomes so every reachable state satisfies RB1.02's `validReef3DState`.
- * RB1.05 replaces the plain draw with the kind dealer and times the 0.6 s hold / 0.9 s tide /
- * 1.0 s settle phases.
+ * Applies a mid-round Helper toggle to a playing `Reef3DState`:
+ * - spent tides are kept;
+ * - turning Helper on adds `helperHearts - hearts` (2) hearts and latches `helped = true`;
+ * - turning Helper off with `tides >= rules.hearts` (3 or more) ends the round out of hearts at once;
+ * - otherwise subtracts 2 hearts while keeping `helped = true`.
  */
-function resolveFullReef(state: Reef3DState): Reef3DState {
-  if (state.hearts <= 1) {
+export function applyReef3DHelper(state: Reef3DState, enabled: boolean): Reef3DState {
+  if (state.status !== "playing" || state.helper === enabled) return state;
+
+  if (enabled) {
+    const hearts = state.rules.hearts === 0 ? 0 : state.rules.helperHearts - state.tides;
     return {
       ...state,
+      helper: true,
+      helped: true,
+      hearts,
+    };
+  }
+
+  if (state.rules.hearts > 0 && state.tides >= state.rules.hearts) {
+    return {
+      ...state,
+      helper: false,
+      helped: true,
       hearts: 0,
       status: "over",
     };
   }
 
-  const washed = washFullestRows(state.board, state.appearance, state.fish, state.rules.rocks);
-  const activePool = effectiveReef3DPool(state.level, state.rules, state.lines);
-  const dealt = dealReef3DTray(state.seed, activePool);
-  const pieces = hasLegalReef3DMove(washed.board, dealt.pieces, state.rules.rocks, state.rules.targetSum)
-    ? dealt.pieces
-    : polypFallbackTray();
-
+  const hearts = state.rules.hearts === 0 ? 0 : state.rules.hearts - state.tides;
   return {
     ...state,
-    board: washed.board,
-    appearance: washed.appearance,
-    fish: washed.fish,
-    pieces,
-    seed: dealt.seed,
-    hearts: state.hearts - 1,
-    tides: state.tides + 1,
-    streak: 0,
-    emptyDrops: 0,
+    helper: false,
+    helped: true,
+    hearts,
   };
 }
 
+type SettledDropResult = {
+  readonly nextState: Reef3DState;
+  readonly preview: Reef3DPlacementPreview;
+  readonly refilled: boolean;
+  readonly outcome: "playing" | "cleared" | "tide" | "over";
+  readonly tideSnapshot?: Reef3DTideSnapshot;
+  readonly overSnapshot?: Reef3DOverSnapshot;
+};
+
 /**
- * Pure deterministic reducer for Reef Builder 3D core rules.
- * Never mutates `state`; every reachable output state satisfies `validReef3DState`.
+ * Single canonical drop-settlement step shared by `reduceReef3D` and `reduceReef3DRuntime`.
+ * Settles placement, clears, score, kind-dealer refill, win priority, gentle tide and out-of-hearts
+ * so the resulting `Reef3DState` is always valid under `validReef3DState`.
  */
-export function reduceReef3D(state: Reef3DState, input: Reef3DInput): Reef3DState {
-  if (!input || typeof input !== "object" || state.status !== "playing") return state;
-  if (input.type === "tick") return state;
-  // Part-1 stand-in owned by RB1.05 (#579): immediate Free Play Finish (RB1.05 sequences it after any clear in flight).
-  if (input.type === "finish") {
-    return state.level === "endless" ? { ...state, status: "stopped" } : state;
-  }
-  if (input.type !== "place" || !Number.isInteger(input.slot)) return state;
-  if (input.slot < 0 || input.slot >= state.pieces.length) return state;
+function settleReef3DDrop(
+  state: Reef3DState,
+  slot: number,
+  row: number,
+  col: number,
+  helperOverride?: boolean,
+): SettledDropResult | null {
+  if (state.status !== "playing" || !Number.isInteger(slot)) return null;
+  if (slot < 0 || slot >= state.pieces.length) return null;
 
-  const piece = state.pieces[input.slot];
-  if (!piece) return state;
+  const piece = state.pieces[slot];
+  if (!piece) return null;
 
-  const preview = previewReef3DPlacement(state, piece, input.row, input.col);
-  if (!preview) return state;
+  const preview = previewReef3DPlacement(state, piece, row, col, helperOverride);
+  if (!preview) return null;
 
   const nextLines = state.lines + preview.clear.count;
   const nextRescued = state.rescued + preview.clear.freedFish.length;
   const nextScore = Math.min(REEF_3D_SCORE_CAP, state.score + preview.points);
-  const remainingPieces = state.pieces.map((p, i) => (i === input.slot ? null : p));
+  const remainingPieces = state.pieces.map((p, i) => (i === slot ? null : p));
 
   let next: Reef3DState = {
     ...state,
@@ -545,29 +882,137 @@ export function reduceReef3D(state: Reef3DState, input: Reef3DInput): Reef3DStat
 
   // A drop reaching the level's target always wins, even if no remaining tray coral fits.
   if (next.rules.target !== null && next.lines >= next.rules.target) {
-    return { ...next, status: "cleared" };
+    return {
+      nextState: { ...next, status: "cleared" },
+      preview,
+      refilled: false,
+      outcome: "cleared",
+    };
   }
 
-  // Refill tray only when all 3 slots are empty, reading Free Play's active pool at `nextLines`.
+  let refilled = false;
+  let dealerFull = false;
+
+  // Refill tray only when all 3 slots are empty, using the kind dealer at `nextLines`.
   if (next.pieces.every((p) => p === null)) {
     const activePool = effectiveReef3DPool(next.level, next.rules, next.lines);
-    const dealt = dealReef3DTray(next.seed, activePool);
-    next = { ...next, seed: dealt.seed, pieces: dealt.pieces };
+    const dealt = dealKindReef3DTray(next.board, next.seed, activePool, next.rules.rocks, {
+      targetSum: next.rules.targetSum,
+    });
+    if (dealt.kind === "dealt") {
+      next = { ...next, seed: dealt.seed, pieces: dealt.pieces };
+      refilled = true;
+    } else {
+      next = { ...next, seed: dealt.seed, pieces: [null, null, null] };
+      dealerFull = true;
+    }
   }
 
-  // If no remaining tray coral fits anywhere, resolve the full reef via the spec's tide/heart rule
-  // so every reachable state strictly passes `validReef3DState`.
-  if (!hasLegalReef3DMove(next.board, next.pieces, next.rules.rocks, next.rules.targetSum)) {
-    next = resolveFullReef(next);
+  // Full reef check: either the kind dealer could not fit even 3 Polyps, or no remaining piece fits.
+  if (dealerFull || !hasLegalReef3DMove(next.board, next.pieces, next.rules.rocks, next.rules.targetSum)) {
+    if (next.hearts <= 1) {
+      const overSnapshot: Reef3DOverSnapshot = {
+        board: next.board,
+        appearance: next.appearance,
+        fish: next.fish,
+        pieces: next.pieces,
+      };
+      return {
+        nextState: { ...next, hearts: 0, status: "over" },
+        preview,
+        refilled: false,
+        outcome: "over",
+        overSnapshot,
+      };
+    }
+
+    const preTidePieces = next.pieces;
+    const washed = washFullestRows(next.board, next.appearance, next.fish, next.rules.rocks);
+    const activePool = effectiveReef3DPool(next.level, next.rules, next.lines);
+    const postDeal = dealKindReef3DTray(washed.board, next.seed, activePool, next.rules.rocks, {
+      targetSum: next.rules.targetSum,
+    });
+
+    if (postDeal.kind === "full") {
+      // Defensive guard for non-standard synthetic boards with > 61 rocks: never emit an invalid state.
+      const overSnapshot: Reef3DOverSnapshot = {
+        board: next.board,
+        appearance: next.appearance,
+        fish: next.fish,
+        pieces: preTidePieces,
+      };
+      return {
+        nextState: { ...next, hearts: 0, status: "over" },
+        preview,
+        refilled: false,
+        outcome: "over",
+        overSnapshot,
+      };
+    }
+
+    const tideSnapshot: Reef3DTideSnapshot = {
+      preBoard: next.board,
+      preAppearance: next.appearance,
+      preFish: next.fish,
+      prePieces: preTidePieces,
+      preStreak: next.streak,
+      washedRows: washed.washedRows,
+      washedCells: washed.washedCells,
+      washedFish: washed.washedFish,
+    };
+
+    const postTideState: Reef3DState = {
+      ...next,
+      board: washed.board,
+      appearance: washed.appearance,
+      fish: washed.fish,
+      pieces: postDeal.pieces,
+      seed: postDeal.seed,
+      hearts: next.hearts - 1,
+      tides: next.tides + 1,
+      streak: 0,
+      emptyDrops: 0,
+    };
+
+    return {
+      nextState: postTideState,
+      preview,
+      refilled: false,
+      outcome: "tide",
+      tideSnapshot,
+    };
   }
 
-  return next;
+  return {
+    nextState: next,
+    preview,
+    refilled,
+    outcome: "playing",
+  };
 }
 
 /**
- * Time-stepped entry point for deterministic simulation.
- * Part 1 has no timers, so `stepReef3D` ignores elapsed time `dt` and time-slicing invariance
- * holds by construction (RB1.05 introduces timed hold/tide/ending phases and tests slicing over them).
+ * Pure deterministic reducer on the saved round record (`Reef3DState`).
+ * Never mutates `state`; every reachable output state satisfies `validReef3DState`.
+ * For full timed holds, tides, endings, locks, tray bud, float home and Pause freeze,
+ * drive `reduceReef3DRuntime` / `stepReef3DRuntime`.
+ */
+export function reduceReef3D(state: Reef3DState, input: Reef3DInput): Reef3DState {
+  if (!input || typeof input !== "object" || state.status !== "playing") return state;
+  if (input.type === "tick") return state;
+  if (input.type === "helper") return applyReef3DHelper(state, input.enabled);
+  if (input.type === "finish") {
+    return state.level === "endless" ? { ...state, status: "stopped" } : state;
+  }
+  if (input.type !== "place") return state;
+
+  const settled = settleReef3DDrop(state, input.slot, input.row, input.col);
+  return settled ? settled.nextState : state;
+}
+
+/**
+ * Stateless `ArcadeEngine.step` entry point on `Reef3DState`.
+ * For timed phases and time-slicing simulation, use `stepReef3DRuntime` on `Reef3DRuntime`.
  */
 export function stepReef3D(state: Reef3DState, input: Reef3DInput, dt: number): Reef3DState {
   void dt;
@@ -575,8 +1020,10 @@ export function stepReef3D(state: Reef3DState, input: Reef3DInput, dt: number): 
 }
 
 /**
- * Computes the terminal `ArcadeResult` once the round has ended, or `null` while playing.
- * Star rules here are a part-1 stand-in owned by RB1.05 (#579) alongside tide and ending locks.
+ * Computes the terminal `ArcadeResult` once the round has settled to a terminal status, or `null`
+ * while playing.
+ * Stars (Worlds 1–6): 3 for 0 tides, 2 for <= 1 tide, 1 for finish with >= 2 tides, 0 when out of hearts.
+ * Free Play always awards 0 level stars and keeps its score.
  */
 export function reef3DResult(state: Reef3DState): ArcadeResult | null {
   if (state.status === "playing") return null;
@@ -615,3 +1062,707 @@ export const reef3DEngine: ArcadeEngine<Reef3DState, Reef3DInput, Reef3DLevel> =
   result: reef3DResult,
   validate: validReef3DState,
 };
+
+// ---------------------------------------------------------------------------
+// Engine-level timeline beside the settled round (RB1.05, #579)
+// ---------------------------------------------------------------------------
+
+/** Returns true when gameplay input is locked (1.5 s tide, 1.2 s win, 1.6 s out-of-hearts, pending Finish, or ended). */
+export function isReef3DInputLocked(runtime: Reef3DRuntime): boolean {
+  return runtime.timeline.stage.kind !== "playing";
+}
+
+/**
+ * Returns the `ArcadeResult` once the ending lock has completed (`stage.kind === "ended"`),
+ * or `null` while playing or while an ending lock is still running.
+ * Use `reef3DResult(runtime.round)` for the fixed result captured at ending start (`onEnd`).
+ */
+export function reef3DResultReady(runtime: Reef3DRuntime): ArcadeResult | null {
+  if (runtime.timeline.stage.kind !== "ended") return null;
+  return reef3DResult(runtime.round);
+}
+
+/**
+ * Computes what the board should render right now, combining the settled `round` with the active
+ * timeline stage (pre-tide board + dimmed tray during the 0.6 s hold, washed rows during the 0.9 s
+ * wash, dimmed unplaceable tray slots during play, and lock/pause flags).
+ */
+export function reef3DDisplay(runtime: Reef3DRuntime): Reef3DDisplay {
+  const { round, timeline } = runtime;
+  const { stage, paused } = timeline;
+
+  if (stage.kind === "tide") {
+    const snap = stage.snapshot;
+    const allDimmed: [boolean, boolean, boolean] = [
+      snap.prePieces[0] !== null,
+      snap.prePieces[1] !== null,
+      snap.prePieces[2] !== null,
+    ];
+    if (stage.phase === "hold") {
+      return {
+        board: snap.preBoard,
+        appearance: snap.preAppearance,
+        fish: snap.preFish,
+        pieces: snap.prePieces,
+        dimmed: allDimmed,
+        hearts: round.hearts + 1,
+        streak: snap.preStreak,
+        washingRows: [],
+        locked: true,
+        paused,
+      };
+    }
+    return {
+      board: round.board,
+      appearance: round.appearance,
+      fish: round.fish,
+      pieces: snap.prePieces,
+      dimmed: allDimmed,
+      hearts: round.hearts,
+      streak: 0,
+      washingRows: snap.washedRows,
+      locked: true,
+      paused,
+    };
+  }
+
+  if (stage.kind === "ending" && stage.reason === "over") {
+    const snap = stage.snapshot;
+    const allDimmed: [boolean, boolean, boolean] = [
+      snap.pieces[0] !== null,
+      snap.pieces[1] !== null,
+      snap.pieces[2] !== null,
+    ];
+    return {
+      board: snap.board,
+      appearance: snap.appearance,
+      fish: snap.fish,
+      pieces: snap.pieces,
+      dimmed: allDimmed,
+      hearts: stage.phase === "hold" ? 1 : 0,
+      streak: round.streak,
+      washingRows: [],
+      locked: true,
+      paused,
+    };
+  }
+
+  return {
+    board: round.board,
+    appearance: round.appearance,
+    fish: round.fish,
+    pieces: round.pieces,
+    dimmed: dimmedTraySlots(round),
+    hearts: round.hearts,
+    streak: round.streak,
+    washingRows: [],
+    locked: stage.kind !== "playing",
+    paused,
+  };
+}
+
+/** Creates a fresh Reef 3D runtime (settled round + timeline beside it, opening tray budding 150 ms). */
+export function createReef3DRuntime(
+  level: Reef3DLevel | Reef3DLevelId,
+  seed: number,
+  helper = false,
+): Reef3DRuntime {
+  const round = createReef3D(level, seed, helper);
+  return {
+    round,
+    timeline: {
+      playTimeMs: 0,
+      stage: { kind: "playing" },
+      paused: false,
+      drag: null,
+      clear: null,
+      trayBud: { remainingMs: REEF_3D_TRAY_BUD_MS, durationMs: REEF_3D_TRAY_BUD_MS },
+      floatHomes: [],
+    },
+  };
+}
+
+/**
+ * Resumes a validated `Reef3DState` (such as a device record or converted v2 round from `fromSavedReef`).
+ * If a welcome-back clear already reached the target (`status === "cleared"`), opens straight into
+ * the 1.2 s win ending lock.
+ */
+export function resumeReef3DRuntime(savedRound: Reef3DState): Reef3DRuntime {
+  if (!validReef3DState(savedRound)) {
+    throw new Error("Cannot resume an invalid Reef3DState.");
+  }
+  let stage: Reef3DStage;
+  if (savedRound.status === "cleared") {
+    stage = {
+      kind: "ending",
+      reason: "cleared",
+      remainingMs: REEF_3D_WIN_LOCK_MS,
+      durationMs: REEF_3D_WIN_LOCK_MS,
+    };
+  } else if (savedRound.status === "over") {
+    stage = { kind: "ended", reason: "over" };
+  } else if (savedRound.status === "stopped") {
+    stage = { kind: "ended", reason: "stopped" };
+  } else {
+    stage = { kind: "playing" };
+  }
+
+  return {
+    round: savedRound,
+    timeline: {
+      playTimeMs: 0,
+      stage,
+      paused: false,
+      drag: null,
+      clear: null,
+      trayBud: null,
+      floatHomes: [],
+    },
+  };
+}
+
+function upsertFloatHome(
+  list: readonly Reef3DFloatHomeAnim[],
+  slot: number,
+): readonly Reef3DFloatHomeAnim[] {
+  const filtered = list.filter((entry) => entry.slot !== slot);
+  filtered.push({
+    slot,
+    remainingMs: REEF_3D_FLOAT_HOME_MS,
+    durationMs: REEF_3D_FLOAT_HOME_MS,
+  });
+  filtered.sort((a, b) => a.slot - b.slot);
+  return filtered;
+}
+
+function removeFloatHome(
+  list: readonly Reef3DFloatHomeAnim[],
+  slot: number,
+): readonly Reef3DFloatHomeAnim[] {
+  if (!list.some((entry) => entry.slot === slot)) return list;
+  return list.filter((entry) => entry.slot !== slot);
+}
+
+function nextDueMs(timeline: Reef3DTimeline): number | null {
+  let min: number | null = null;
+  const offer = (ms: number) => {
+    if (ms > 0 && (min === null || ms < min)) min = ms;
+  };
+
+  for (const fh of timeline.floatHomes) offer(fh.remainingMs);
+  if (timeline.paused) return min;
+
+  if (timeline.trayBud) offer(timeline.trayBud.remainingMs);
+  if (timeline.clear) offer(timeline.clear.remainingMs);
+  if (timeline.stage.kind === "tide" || timeline.stage.kind === "ending") {
+    offer(timeline.stage.remainingMs);
+  }
+  return min;
+}
+
+function advanceTimeline(
+  runtime: Reef3DRuntime,
+  ms: number,
+  events: Reef3DEvent[],
+): Reef3DRuntime {
+  if (ms === 0) return runtime;
+  let round = runtime.round;
+  let timeline = runtime.timeline;
+  let remaining = ms;
+
+  while (remaining > 0) {
+    const due = nextDueMs(timeline);
+    if (due === null) {
+      if (!timeline.paused) {
+        timeline = { ...timeline, playTimeMs: timeline.playTimeMs + remaining };
+      }
+      break;
+    }
+
+    const delta = Math.min(remaining, due);
+    remaining -= delta;
+
+    const nextPlayTime = timeline.paused ? timeline.playTimeMs : timeline.playTimeMs + delta;
+
+    // 1. Float-home timers always tick (even while Pause is open, so the coral finishes going home).
+    let nextFloatHomes: Reef3DFloatHomeAnim[] = [];
+    const doneFloatSlots: number[] = [];
+    for (const fh of timeline.floatHomes) {
+      const left = fh.remainingMs - delta;
+      if (left <= 0) doneFloatSlots.push(fh.slot);
+      else nextFloatHomes.push({ ...fh, remainingMs: left });
+    }
+    for (const slot of doneFloatSlots) {
+      events.push({ kind: "float-home-done", at: nextPlayTime, slot });
+    }
+
+    if (timeline.paused) {
+      timeline = {
+        ...timeline,
+        floatHomes: nextFloatHomes,
+      };
+      continue;
+    }
+
+    // 2. Non-blocking tray bud timer.
+    let nextTrayBud = timeline.trayBud;
+    if (nextTrayBud) {
+      const left = nextTrayBud.remainingMs - delta;
+      if (left <= 0) {
+        nextTrayBud = null;
+        events.push({ kind: "tray-bud-done", at: nextPlayTime });
+      } else {
+        nextTrayBud = { ...nextTrayBud, remainingMs: left };
+      }
+    }
+
+    // 3. Non-blocking clear-in-flight timer.
+    let nextClear = timeline.clear;
+    if (nextClear) {
+      const left = nextClear.remainingMs - delta;
+      if (left <= 0) {
+        nextClear = null;
+        events.push({ kind: "clear-done", at: nextPlayTime });
+      } else {
+        nextClear = { ...nextClear, remainingMs: left };
+      }
+    }
+
+    // 4. Locking stage timer (tide hold/wash, win/over/finish endings).
+    let nextStage = timeline.stage;
+    if (nextStage.kind === "tide") {
+      const left = nextStage.remainingMs - delta;
+      if (left <= 0) {
+        if (nextStage.phase === "hold") {
+          events.push({
+            kind: "tide-wash-start",
+            at: nextPlayTime,
+            durationMs: nextStage.washMs,
+            washedRows: nextStage.snapshot.washedRows,
+            hearts: round.hearts,
+            tides: round.tides,
+          });
+          nextStage = {
+            kind: "tide",
+            phase: "wash",
+            remainingMs: nextStage.washMs,
+            snapshot: nextStage.snapshot,
+          };
+        } else {
+          nextStage = { kind: "playing" };
+          nextTrayBud = { remainingMs: REEF_3D_TRAY_BUD_MS, durationMs: REEF_3D_TRAY_BUD_MS };
+          events.push({ kind: "tide-done", at: nextPlayTime });
+          events.push({ kind: "tray-bud-start", at: nextPlayTime, durationMs: REEF_3D_TRAY_BUD_MS });
+        }
+      } else {
+        nextStage = { ...nextStage, remainingMs: left };
+      }
+    } else if (nextStage.kind === "ending") {
+      const left = nextStage.remainingMs - delta;
+      if (left <= 0) {
+        if (nextStage.reason === "over" && nextStage.phase === "hold") {
+          events.push({
+            kind: "over-settle-start",
+            at: nextPlayTime,
+            durationMs: nextStage.settleMs,
+          });
+          nextStage = {
+            kind: "ending",
+            reason: "over",
+            phase: "settle",
+            remainingMs: nextStage.settleMs,
+            snapshot: nextStage.snapshot,
+          };
+        } else {
+          const reason = nextStage.reason;
+          nextStage = { kind: "ended", reason };
+          events.push({
+            kind: "result-ready",
+            at: nextPlayTime,
+            reason,
+            result: reef3DResult(round)!,
+          });
+        }
+      } else {
+        nextStage = { ...nextStage, remainingMs: left };
+      }
+    }
+
+    timeline = {
+      ...timeline,
+      playTimeMs: nextPlayTime,
+      stage: nextStage,
+      clear: nextClear,
+      trayBud: nextTrayBud,
+      floatHomes: nextFloatHomes,
+    };
+  }
+
+  return timeline === runtime.timeline && round === runtime.round ? runtime : { round, timeline };
+}
+
+/**
+ * Pure deterministic reducer for the full Reef 3D runtime (saved round + timeline beside it).
+ * Returns the next runtime state and an ordered list of events. When an input has no effect,
+ * returns the exact same `runtime` object and an empty event list.
+ */
+export function reduceReef3DRuntime(
+  runtime: Reef3DRuntime,
+  input: Reef3DRuntimeInput,
+): { readonly state: Reef3DRuntime; readonly events: Reef3DEvent[] } {
+  const events: Reef3DEvent[] = [];
+  if (!input || typeof input !== "object") return { state: runtime, events };
+
+  const { round, timeline } = runtime;
+  const at = timeline.playTimeMs;
+
+  switch (input.type) {
+    case "step": {
+      if (
+        typeof input.ms !== "number" ||
+        !Number.isInteger(input.ms) ||
+        input.ms < 0 ||
+        timeline.playTimeMs + input.ms > Number.MAX_SAFE_INTEGER
+      ) {
+        return { state: runtime, events };
+      }
+      return { state: advanceTimeline(runtime, input.ms, events), events };
+    }
+
+    case "pause": {
+      if (timeline.paused) return { state: runtime, events };
+      let floatHomes = timeline.floatHomes;
+      if (timeline.drag !== null) {
+        const slot = timeline.drag.slot;
+        floatHomes = upsertFloatHome(floatHomes, slot);
+        events.push({ kind: "drag-cancelled", at, slot });
+        events.push({ kind: "float-home-start", at, slot, durationMs: REEF_3D_FLOAT_HOME_MS });
+      }
+      events.push({ kind: "paused", at });
+      return {
+        state: {
+          round,
+          timeline: {
+            ...timeline,
+            paused: true,
+            drag: null,
+            floatHomes,
+          },
+        },
+        events,
+      };
+    }
+
+    case "resume": {
+      if (!timeline.paused) return { state: runtime, events };
+      events.push({ kind: "resumed", at });
+      return {
+        state: {
+          round,
+          timeline: {
+            ...timeline,
+            paused: false,
+          },
+        },
+        events,
+      };
+    }
+
+    case "helper": {
+      if (round.status !== "playing") return { state: runtime, events };
+      // Helper can be toggled during play or from the Pause sheet (including while paused during a tide lock).
+      // Outside Pause, input is ignored during locks.
+      if (!timeline.paused && timeline.stage.kind !== "playing") return { state: runtime, events };
+      const nextRound = applyReef3DHelper(round, input.enabled);
+      if (nextRound === round) return { state: runtime, events };
+
+      events.push({
+        kind: "helper-changed",
+        at,
+        enabled: nextRound.helper,
+        hearts: nextRound.hearts,
+      });
+
+      if (nextRound.status === "over") {
+        const result = reef3DResult(nextRound)!;
+        events.push({ kind: "ending-start", at, reason: "over", durationMs: 0, result });
+        events.push({ kind: "result-ready", at, reason: "over", result });
+        return {
+          state: {
+            round: nextRound,
+            timeline: {
+              ...timeline,
+              drag: null,
+              stage: { kind: "ended", reason: "over" },
+            },
+          },
+          events,
+        };
+      }
+
+      return { state: { round: nextRound, timeline }, events };
+    }
+
+    case "pick": {
+      if (timeline.paused || timeline.stage.kind !== "playing") return { state: runtime, events };
+      if (timeline.drag !== null) return { state: runtime, events };
+      if (!Number.isInteger(input.slot) || input.slot < 0 || input.slot >= round.pieces.length) {
+        return { state: runtime, events };
+      }
+      if (!round.pieces[input.slot]) return { state: runtime, events };
+
+      events.push({ kind: "pick", at, slot: input.slot });
+      return {
+        state: {
+          round,
+          timeline: {
+            ...timeline,
+            drag: { slot: input.slot, helper: round.helper },
+            floatHomes: removeFloatHome(timeline.floatHomes, input.slot),
+          },
+        },
+        events,
+      };
+    }
+
+    case "cancel-drag": {
+      if (timeline.paused || timeline.stage.kind !== "playing" || timeline.drag === null) {
+        return { state: runtime, events };
+      }
+      const slot = timeline.drag.slot;
+      events.push({ kind: "drag-cancelled", at, slot });
+      events.push({ kind: "float-home-start", at, slot, durationMs: REEF_3D_FLOAT_HOME_MS });
+      return {
+        state: {
+          round,
+          timeline: {
+            ...timeline,
+            drag: null,
+            floatHomes: upsertFloatHome(timeline.floatHomes, slot),
+          },
+        },
+        events,
+      };
+    }
+
+    case "finish": {
+      if (timeline.paused || timeline.stage.kind !== "playing") return { state: runtime, events };
+      if (round.status !== "playing" || round.level !== "endless") return { state: runtime, events };
+
+      const nextRound: Reef3DState = { ...round, status: "stopped" };
+      const result = reef3DResult(nextRound)!;
+
+      let floatHomes = timeline.floatHomes;
+      if (timeline.drag !== null) {
+        const slot = timeline.drag.slot;
+        floatHomes = upsertFloatHome(floatHomes, slot);
+        events.push({ kind: "drag-cancelled", at, slot });
+        events.push({ kind: "float-home-start", at, slot, durationMs: REEF_3D_FLOAT_HOME_MS });
+      }
+
+      const clearInFlightMs = timeline.clear ? timeline.clear.remainingMs : 0;
+      if (clearInFlightMs > 0) {
+        events.push({
+          kind: "ending-start",
+          at,
+          reason: "stopped",
+          durationMs: clearInFlightMs,
+          result,
+        });
+        return {
+          state: {
+            round: nextRound,
+            timeline: {
+              ...timeline,
+              drag: null,
+              floatHomes,
+              stage: {
+                kind: "ending",
+                reason: "stopped",
+                remainingMs: clearInFlightMs,
+                durationMs: clearInFlightMs,
+              },
+            },
+          },
+          events,
+        };
+      }
+
+      events.push({ kind: "ending-start", at, reason: "stopped", durationMs: 0, result });
+      events.push({ kind: "result-ready", at, reason: "stopped", result });
+      return {
+        state: {
+          round: nextRound,
+          timeline: {
+            ...timeline,
+            drag: null,
+            floatHomes,
+            stage: { kind: "ended", reason: "stopped" },
+          },
+        },
+        events,
+      };
+    }
+
+    case "place": {
+      if (timeline.paused || timeline.stage.kind !== "playing") return { state: runtime, events };
+      if (!Number.isInteger(input.slot) || input.slot < 0 || input.slot >= round.pieces.length) {
+        return { state: runtime, events };
+      }
+      if (!round.pieces[input.slot]) return { state: runtime, events };
+      if (timeline.drag !== null && timeline.drag.slot !== input.slot) {
+        return { state: runtime, events };
+      }
+
+      const helperForDrop = timeline.drag !== null ? timeline.drag.helper : round.helper;
+      const settled = settleReef3DDrop(round, input.slot, input.row, input.col, helperForDrop);
+
+      if (!settled) {
+        // Invalid drop: silent 90 ms float home with zero input lockout and unchanged round.
+        events.push({
+          kind: "float-home-start",
+          at,
+          slot: input.slot,
+          durationMs: REEF_3D_FLOAT_HOME_MS,
+        });
+        return {
+          state: {
+            round,
+            timeline: {
+              ...timeline,
+              drag: null,
+              floatHomes: upsertFloatHome(timeline.floatHomes, input.slot),
+            },
+          },
+          events,
+        };
+      }
+
+      const { nextState, preview, refilled, outcome, tideSnapshot, overSnapshot } = settled;
+      events.push({
+        kind: "place",
+        at,
+        slot: input.slot,
+        row: preview.row,
+        col: preview.col,
+        cells: preview.cells,
+        forgiven: preview.forgiven,
+        points: preview.points,
+        streak: preview.nextStreak,
+        cleanReef: preview.cleanReef,
+      });
+
+      let nextClear = timeline.clear;
+      if (preview.clear.count > 0) {
+        const durationMs = preview.cleanReef ? REEF_3D_CLEAN_REEF_MS : REEF_3D_CLEAR_MS;
+        const remainingMs = nextClear ? Math.max(nextClear.remainingMs, durationMs) : durationMs;
+        nextClear = {
+          remainingMs,
+          durationMs,
+          rows: preview.clear.rows,
+          cols: preview.clear.cols,
+          cells: preview.clear.cells,
+          freedFish: preview.clear.freedFish,
+          cleanReef: preview.cleanReef,
+        };
+        events.push({
+          kind: "clear-start",
+          at,
+          rows: preview.clear.rows,
+          cols: preview.clear.cols,
+          cells: preview.clear.cells,
+          freedFish: preview.clear.freedFish,
+          cleanReef: preview.cleanReef,
+          durationMs,
+        });
+      }
+
+      let nextTrayBud = timeline.trayBud;
+      let nextStage: Reef3DStage = timeline.stage;
+
+      if (outcome === "cleared") {
+        const result = reef3DResult(nextState)!;
+        nextStage = {
+          kind: "ending",
+          reason: "cleared",
+          remainingMs: REEF_3D_WIN_LOCK_MS,
+          durationMs: REEF_3D_WIN_LOCK_MS,
+        };
+        events.push({
+          kind: "ending-start",
+          at,
+          reason: "cleared",
+          durationMs: REEF_3D_WIN_LOCK_MS,
+          result,
+        });
+      } else if (outcome === "tide" && tideSnapshot) {
+        nextStage = {
+          kind: "tide",
+          phase: "hold",
+          remainingMs: REEF_3D_TIDE_HOLD_MS,
+          washMs: REEF_3D_TIDE_WASH_MS,
+          snapshot: tideSnapshot,
+        };
+        events.push({
+          kind: "tide-hold-start",
+          at,
+          durationMs: REEF_3D_TIDE_HOLD_MS,
+          totalLockMs: REEF_3D_TIDE_LOCK_MS,
+        });
+      } else if (outcome === "over" && overSnapshot) {
+        const result = reef3DResult(nextState)!;
+        nextStage = {
+          kind: "ending",
+          reason: "over",
+          phase: "hold",
+          remainingMs: REEF_3D_OVER_HOLD_MS,
+          settleMs: REEF_3D_OVER_SETTLE_MS,
+          snapshot: overSnapshot,
+        };
+        events.push({
+          kind: "ending-start",
+          at,
+          reason: "over",
+          durationMs: REEF_3D_OVER_LOCK_MS,
+          result,
+        });
+      } else if (refilled) {
+        nextTrayBud = {
+          remainingMs: REEF_3D_TRAY_BUD_MS,
+          durationMs: REEF_3D_TRAY_BUD_MS,
+        };
+        events.push({
+          kind: "tray-bud-start",
+          at,
+          durationMs: REEF_3D_TRAY_BUD_MS,
+        });
+      }
+
+      return {
+        state: {
+          round: nextState,
+          timeline: {
+            ...timeline,
+            stage: nextStage,
+            drag: null,
+            clear: nextClear,
+            trayBud: nextTrayBud,
+            floatHomes: removeFloatHome(timeline.floatHomes, input.slot),
+          },
+        },
+        events,
+      };
+    }
+
+    default:
+      return { state: runtime, events };
+  }
+}
+
+/** Advances the runtime engine by `ms` whole milliseconds. */
+export function stepReef3DRuntime(
+  runtime: Reef3DRuntime,
+  ms: number,
+): { readonly state: Reef3DRuntime; readonly events: Reef3DEvent[] } {
+  return reduceReef3DRuntime(runtime, { type: "step", ms });
+}

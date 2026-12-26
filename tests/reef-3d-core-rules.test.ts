@@ -50,6 +50,7 @@ import {
 const ROOT = path.resolve(__dirname, "..");
 const PLAY_DIR = path.join(ROOT, "src/arcade/games/reef-builder/play");
 const ENGINE_FILE = path.join(PLAY_DIR, "engine3d.ts");
+const DEALER_FILE = path.join(PLAY_DIR, "dealer.ts");
 const ARCADE_LEVELS = reef3DLevels.filter((level) => level.world !== "learn");
 
 function walkTsFiles(dir: string): string[] {
@@ -93,7 +94,8 @@ function makeCustomBoardState(
 
 describe("RB1.04 import isolation, purity and unwired guard", () => {
   it("has zero screen, store, renderer, choose or 2D-game imports and zero clock/Math.random usage", () => {
-    const src = readFileSync(ENGINE_FILE, "utf8");
+    const engineSrc = readFileSync(ENGINE_FILE, "utf8");
+    const dealerSrc = readFileSync(DEALER_FILE, "utf8");
     const forbidden = [
       /from\s+["'][^"']*\/engine["']/,
       /from\s+["'][^"']*\/View["']/,
@@ -114,20 +116,27 @@ describe("RB1.04 import isolation, purity and unwired guard", () => {
       /\bsetTimeout\b/,
       /\bsetInterval\b/,
     ];
-    for (const pattern of forbidden) {
-      expect(src, `engine3d.ts matched forbidden pattern ${pattern}`).not.toMatch(pattern);
+    for (const [label, src] of [
+      ["engine3d.ts", engineSrc],
+      ["dealer.ts", dealerSrc],
+    ] as const) {
+      for (const pattern of forbidden) {
+        expect(src, `${label} matched forbidden pattern ${pattern}`).not.toMatch(pattern);
+      }
     }
 
-    // Calls RB1.02's canonical clear module directly rather than duplicating clear logic.
-    expect(src).toMatch(/import\s*\{[^}]*\bapplyReefClear\b[^}]*\}\s*from\s*["']\.\/clear["']/);
-    expect(src).toMatch(/import\s*\{[^}]*\bnextRandom\b[^}]*\}\s*from\s*["']\.\.\/\.\.\/\.\.\/types["']/);
+    // Calls RB1.02's canonical clear module directly rather than duplicating clear logic,
+    // and draws all randomness via `nextRandom`.
+    expect(engineSrc).toMatch(/import\s*\{[^}]*\bapplyReefClear\b[^}]*\}\s*from\s*["']\.\/clear["']/);
+    expect(dealerSrc).toMatch(/import\s*\{[^}]*\bclearReefLines\b[^}]*\}\s*from\s*["']\.\/clear["']/);
+    expect(dealerSrc).toMatch(/import\s*\{[^}]*\bnextRandom\b[^}]*\}\s*from\s*["']\.\.\/\.\.\/\.\.\/types["']/);
   });
 
   it("is not imported by any app file outside play/ yet", () => {
     const srcFiles = walkTsFiles(path.join(ROOT, "src")).filter(
       (f) => !f.startsWith(PLAY_DIR + path.sep),
     );
-    const engineImport = /reef-builder\/play\/engine3d\b/;
+    const engineImport = /reef-builder\/play\/(?:engine3d|dealer)\b/;
     for (const file of srcFiles) {
       const src = readFileSync(file, "utf8");
       expect(src, path.relative(ROOT, file)).not.toMatch(engineImport);
@@ -608,8 +617,7 @@ describe("RB1.04 simultaneous line clears, rock-line rule, fish and target-win p
         null,
       ],
       {
-        // Seed 515 deals a post-tide tray that the stand-in's plain draw can't fit here, so this round also runs the
-        // three-Polyp fallback (spec "Why three rows"). Only the spec's outcomes are asserted, never the tray itself.
+        // Seed 515 drives a forced tide on this crowded board; post-tide tray comes from the kind dealer.
         seed: 515,
         hearts: WORLD_HEARTS,
         tides: 0,
@@ -981,9 +989,7 @@ describe("RB1.04 Free Play pool growth and Finish", () => {
 });
 
 describe("RB1.04 determinism across time slicing and seed replay", () => {
-  it("ignores elapsed time by construction in part 1 (no timers yet) and replays identically for the same seed and actions", () => {
-    // Part 1 has no timers, so `stepReef3D` ignores `dt` and time-slicing invariance holds by construction.
-    // RB1.05 introduces timed hold/tide/ending phases and exercises real timer slicing across them.
+  it("stateless stepReef3D replays identically for the same seed and actions (full timed slicing is proved in reef-3d-core-rules-part2.test.ts)", () => {
     const actions: Reef3DInput[] = [];
     let probe = createReef3D("w4-1", 20261226, false);
     for (let stepIdx = 0; stepIdx < 18 && probe.status === "playing"; stepIdx++) {
