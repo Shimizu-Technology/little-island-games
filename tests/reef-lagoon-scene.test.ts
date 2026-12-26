@@ -37,6 +37,7 @@ import {
   PIP_COLOURS,
   PIP_OUTFIT_COLOURS,
   REEF_ACTORS,
+  RIM_GAP_PT,
   reefStageLayout,
   resolveReefLook,
   SAND_SIZE,
@@ -221,6 +222,22 @@ function screenTriangles(world: LagoonWorld, mesh: Mesh | InstancedMesh, i = -1)
     out[q * 2] = s.x; out[q * 2 + 1] = s.y;
   }
   return out;
+}
+
+/** The shortest screen distance (pt) from a point to any of the triangles (0 inside one). */
+function distanceToTriangles(p: { x: number; y: number }, tris: Float64Array): number {
+  const seg = (ax: number, ay: number, bx: number, by: number) => {
+    const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / l)) : 0;
+    return Math.hypot(p.x - ax - t * dx, p.y - ay - t * dy);
+  };
+  let best = Infinity;
+  for (let k = 0; k + 5 < tris.length; k += 6) {
+    const [ax, ay, bx, by, cx, cy] = [tris[k], tris[k + 1], tris[k + 2], tris[k + 3], tris[k + 4], tris[k + 5]];
+    const s1 = (bx - ax) * (p.y - ay) - (by - ay) * (p.x - ax), s2 = (cx - bx) * (p.y - by) - (cy - by) * (p.x - bx), s3 = (ax - cx) * (p.y - cy) - (ay - cy) * (p.x - cx);
+    if ((s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0)) return 0;
+    best = Math.min(best, seg(ax, ay, bx, by), seg(bx, by, cx, cy), seg(cx, cy, ax, ay));
+  }
+  return best;
 }
 
 type Raster = { mask: Uint8Array; W: number; H: number; x0: number; y0: number; res: number };
@@ -445,14 +462,14 @@ describe('Reef Builder 3D: the Little Lagoon scene', () => {
     world.dispose();
   });
 
-  it('keeps everything in the reef clear of the frame on every screen: coral and its outline, halos, the landing light, stones, Make Ten tops', () => {
+  it('keeps everything in the reef clear of the frame on every screen: the sand, coral and its outline, halos, the landing light, stones, Make Ten tops', () => {
     const world = new LagoonWorld(defaultLook);
     const w = inside(world);
     const all = Array.from({ length: 64 }, (_, s) => s);
     const edge = all.filter(s => [0, 7].includes(Math.floor(s / 8)) || [0, 7].includes(s % 8));
     // Everything drawn on a space, each layer by its pool name.
     const reefMeshes = (): InstancedMesh[] => [
-      ...w.board.flatMap(p => [p.lit.mesh, p.ink.mesh]), w.shadows.mesh, w.halo.mesh, w.landing.mesh, w.openPolyps.mesh,
+      w.sand.mesh, w.sandAlt.mesh, ...w.board.flatMap(p => [p.lit.mesh, p.ink.mesh]), w.shadows.mesh, w.halo.mesh, w.landing.mesh, w.openPolyps.mesh,
       w.stones.lit.mesh, w.stones.ink.mesh, w.fish.lit.mesh, w.fish.ink.mesh, w.tops.mesh, ...w.digits.map(d => d.mesh),
     ];
     // Four pixels a point: a reef pixel on or beside a rail's pixel (a gap under about a quarter point) touches it.
@@ -466,6 +483,16 @@ describe('Reef Builder 3D: the Little Lagoon scene', () => {
       const rails = raster(box, RES);
       for (const mesh of [w.frameLit, w.frameInk]) fillTriangles(rails, screenTriangles(world, mesh));
       const near = widen(rails);
+      // The corner lashings keep the same gap as the rails: each corner sand square's outer corner is at
+      // least RIM_GAP_PT from the frame as drawn (bamboo, rope and ink).
+      const frameTris = [screenTriangles(world, w.frameLit), screenTriangles(world, w.frameInk)];
+      for (const mesh of [w.sand.mesh, w.sandAlt.mesh]) for (let i = 0; i < mesh.count; i++) {
+        const b = drawnBox(world, mesh, i), g = screenToGrid(f, b.cx, b.cy), row = Math.round(g.row), col = Math.round(g.col);
+        if (!((row === 0 || row === 7) && (col === 0 || col === 7))) continue;
+        const corner = { x: col === 0 ? b.minX : b.maxX, y: row === 0 ? b.minY : b.maxY };
+        const gap = Math.min(...frameTris.map(t => distanceToTriangles(corner, t)));
+        expect(gap, `${d.label} sand corner, row ${row} col ${col}, to the frame`).toBeGreaterThanOrEqual(RIM_GAP_PT - 0.02);
+      }
       // The coral ink follows the space size: 0.06 of a space on a phone, never past CORAL_INK_MAX_PT.
       w.board[0].ink.mesh.geometry.computeBoundingBox();
       const inkBox = w.board[0].ink.mesh.geometry.boundingBox!;

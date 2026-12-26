@@ -497,7 +497,7 @@ export class LagoonWorld {
   /** The nursery frame for this screen: poles a fixed size in points, so the band keeps its room on an iPad too. */
   private layoutFrame(f: ReefStageLayout): void {
     const pole = poleRadiusPt(f), r = pole / f.cell, z = r + 0.02, out = railOffsetPt(f) / f.cell, up = REEF_ROWS / 2 + out;
-    const frame = frameGeometry({ halfW: REEF_COLS / 2 + out, halfH: up / COS_PITCH, radius: r, z: 0, legBottom: (WATER_Y - 1.2 - (z * SIN_PITCH) / COS_PITCH) });
+    const frame = frameGeometry({ halfW: REEF_COLS / 2 + out, halfH: up / COS_PITCH, radius: r, z: 0, legBottom: (WATER_Y - 1.2 - (z * SIN_PITCH) / COS_PITCH), ink: FRAME_INK_PT / f.cell, gap: RIM_GAP_PT / f.cell });
     this.swap(this.frameLit, frame.geometry);
     this.swap(this.frameInk, inflate(frame.silhouette, FRAME_INK_PT / f.cell));
     frame.silhouette.dispose();

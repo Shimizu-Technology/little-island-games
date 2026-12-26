@@ -1,6 +1,7 @@
 import { BufferGeometry, CircleGeometry, Float32BufferAttribute, PlaneGeometry, Shape, ShapeGeometry, SphereGeometry } from 'three';
 import { ball, box, capsule, cone, cyl, merge, paint } from '../../../kit3d/paint';
 import { CORAL_TONES, REEF_ACTORS, type ResolvedReefLook } from './look';
+import { COS_PITCH, SIN_PITCH } from './view';
 
 /**
  * Reef Builder's own models, built from kit3d's vertex-coloured parts. Every model is our own: rounded
@@ -101,7 +102,36 @@ export const FRAME_OVERHANG = 1.6;
 export type FrameSpec = {
   /** Half the frame's inside width and height (world), its poles' radius and depth, and how far its legs reach down. */
   readonly halfW: number; readonly halfH: number; readonly radius: number; readonly z: number; readonly legBottom: number;
+  /**
+   * The frame's ink width and the clear gap (world) the reef keeps from its rails. The corner lashings are
+   * kept that clear of the reef's corner too (`lashingReach`). Left out, they keep their full length.
+   */
+  readonly ink?: number; readonly gap?: number;
 };
+
+/** A corner lashing: two crossed rope wraps, each this thick (× the pole's radius) and at most this far from the corner to its tip's centre. */
+export const LASHING_RADIUS = 0.42;
+export const LASHING_REACH = 1.3;
+/** The wraps sit this far (× the pole's radius) in front of the poles, which the 10° camera draws a little lower. */
+export const LASHING_LIFT = 0.8;
+
+/**
+ * How far (world, corner to tip's centre) each lashing wrap may run along its diagonal. The reef's corner
+ * space starts `r + ink + gap` inside both rails' centre lines, so each wrap's inked tip stays `gap` clear of
+ * that corner on screen, even at the top corners, where being in front draws the wrap a little lower,
+ * toward the reef. At most LASHING_REACH; never so short that the wrap stops covering both poles.
+ */
+export function lashingReach(r: number, ink: number, gap: number): number {
+  const D = r + ink + gap, tip = r * LASHING_RADIUS + ink + gap, down = r * LASHING_LIFT * SIN_PITCH;
+  const clear = (h: number) => {
+    const dx = D - (h * Math.SQRT1_2), dy = D - (h * Math.SQRT1_2 * COS_PITCH + down);
+    return dx <= 0 || dy <= 0 ? -1 : Math.hypot(dx, dy) - tip;
+  };
+  let lo = r * 0.5, hi = r * LASHING_REACH;
+  if (clear(hi) >= 0) return hi;
+  for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (clear(mid) >= 0) lo = mid; else hi = mid; }
+  return lo;
+}
 
 /**
  * The lashed bamboo coral nursery frame: four poles around the reef whose side poles run on down into the
@@ -117,9 +147,10 @@ export function frameGeometry(s: FrameSpec): Outlined {
     const len = sideTop - s.legBottom;
     shape.push(capsule(r, Math.max(0.01, len - 2 * r), [x, (sideTop + s.legBottom) / 2, z], a.bamboo, undefined, 10));
   }
-  // Lashings: two crossed rope wraps on each corner, in front of both poles.
+  // Lashings: two crossed rope wraps on each corner, in front of both poles, their tips clear of the reef.
+  const reach = s.ink === undefined || s.gap === undefined ? r * LASHING_REACH : lashingReach(r, s.ink, s.gap);
   for (const x of [-s.halfW, s.halfW]) for (const y of [-s.halfH, s.halfH]) {
-    for (const turn of [Math.PI / 4, -Math.PI / 4]) shape.push(capsule(r * 0.42, r * 2.6, [x, y, z + r * 0.8], a.rope, [0, 0, turn], 8));
+    for (const turn of [Math.PI / 4, -Math.PI / 4]) shape.push(capsule(r * LASHING_RADIUS, 2 * reach, [x, y, z + r * LASHING_LIFT], a.rope, [0, 0, turn], 8));
     detail.push(ball(r * 0.34, [x, y, z + r * 1.15], a.ropeDark, 8));
   }
   // Nodes: slim darker rings, inside the poles' ink.
