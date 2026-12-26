@@ -18,6 +18,13 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
 
 /** Modules a file may name for types alone. */
 const TYPES: Record<string, string[]> = {};
+/**
+ * The unwired Shell 3D set, which may import one another until the board is wired: every `song/*`
+ * module, `play/layout.ts` and `play/gesture.ts` (the lead's decision on PR #636). Every other app
+ * file is still forbidden.
+ */
+const UNWIRED = (f: string) => f.startsWith(`${DIR}/`) || f === 'src/arcade/games/shell-song/play/layout.ts' || f === 'src/arcade/games/shell-song/play/gesture.ts';
+
 
 describe('the 3D Shell Song foundation', () => {
   it.each(Object.keys(ALLOWED))('%s loads only what it may', file => {
@@ -34,9 +41,9 @@ describe('the 3D Shell Song foundation', () => {
     for (const e of edgesOf('.', file)) expect(e.to, `${file} -> ${e.spec}`).toBeDefined();
   });
 
-  it('no app file imports it yet', () => {
+  it('no app file outside the unwired Shell 3D set imports it yet', () => {
     // Only a file that names a `song/` path can import one; the rest are read but not parsed.
-    const users = appFiles('.').filter(f => !f.startsWith(`${DIR}/`) && /song\//.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to?.startsWith(`${DIR}/`)));
+    const users = appFiles('.').filter(f => !UNWIRED(f) && /song\//.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to?.startsWith(`${DIR}/`)));
     expect(users).toEqual([]);
   });
 });
