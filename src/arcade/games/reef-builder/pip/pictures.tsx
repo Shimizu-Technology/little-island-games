@@ -48,6 +48,9 @@ const BUBBLE = '#83BDB4';
 /** A plump rounded five-point star centred on (0, 0), about 24 across. */
 const STAR = 'M0-12C1.5-12 2.7-7 4-5.6C5.4-4.3 11-4.4 11.6-3C12.2-1.6 7.5 1.4 7.1 3.3C6.7 5.1 8.8 10.2 7.5 11.2C6.2 12.1 1.8 8.9 0 8.9C-1.8 8.9-6.2 12.1-7.5 11.2C-8.8 10.2-6.7 5.1-7.1 3.3C-7.5 1.4-12.2-1.6-11.6-3C-11-4.4-5.4-4.3-4-5.6C-2.7-7-1.5-12 0-12Z';
 
+/** The sun hat's crown, open at the brim. */
+const HAT_CROWN = 'M27 32.5Q27 17 38 17Q49 17 49 32.5Z';
+
 /**
  * What Pip wears, on the head, which is at the left of the body. The sun hat and the starlight crown sit on top of
  * the head, in front of the back fin; the explorer's mask goes over the eye, so it is drawn last (`overEye`).
@@ -58,8 +61,10 @@ function Wear({ outfit, overEye }: { outfit: OutfitId; overEye: boolean }) {
     // A wide straw sun hat with a coral ribbon, tipped forward a little.
     return <G transform="rotate(-8 38 32)">
       <Ellipse cx={38} cy={33} rx={21} ry={4.6} fill={o.brim} stroke={INK} strokeWidth={2} />
-      <Path d="M27 32.5Q27 17 38 17Q49 17 49 32.5Z" fill={o.straw} stroke={INK} strokeWidth={2} strokeLinejoin="round" />
-      <Path d="M27.4 28.6H48.6" stroke={o.ribbon} strokeWidth={3.8} />
+      <Path d={HAT_CROWN} fill={o.straw} />
+      {/* The ribbon fills the crown from side to side, and the crown's outline is drawn again over its ends. */}
+      <Path d="M27.05 30.5L27.48 26.7H48.52L48.95 30.5Z" fill={o.ribbon} />
+      <Path d={HAT_CROWN} fill="none" stroke={INK} strokeWidth={2} strokeLinejoin="round" />
     </G>;
   }
   if (outfit === 'starlight' && !overEye) {
@@ -72,9 +77,10 @@ function Wear({ outfit, overEye }: { outfit: OutfitId; overEye: boolean }) {
     </G>;
   }
   if (outfit === 'explorer' && overEye) {
-    // A snorkel mask over the eye, its strap round the head, and an orange snorkel up the side of the head.
+    // A snorkel mask over the eye, its strap running back over the top of the head (it ends at the outline, where it
+    // passes out of sight), and an orange snorkel up the side of the head.
     return <G>
-      <Path d="M42 45Q48 44 52 48" fill="none" stroke={o.maskRim} strokeWidth={2.8} strokeLinecap="round" />
+      <Path d="M42.5 46Q48 40 54 34" fill="none" stroke={o.maskRim} strokeWidth={2.8} strokeLinecap="butt" />
       <Path d="M45 50V29Q45 25 49 25" fill="none" stroke={INK} strokeWidth={7} strokeLinecap="round" />
       <Path d="M45 50V29Q45 25 49 25" fill="none" stroke={o.snorkel} strokeWidth={4} strokeLinecap="round" />
       <Ellipse cx={32.5} cy={49} rx={10.5} ry={8.8} fill={o.lens} fillOpacity={0.5} stroke={o.maskRim} strokeWidth={3} />
@@ -95,8 +101,8 @@ export function PipArt({ size = 100, outfit = 'island', cheer = false }: { size?
     <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}>
       <G transform={cheer ? 'rotate(10 52 54)' : undefined}>
         {/* The tail and the fins sit behind the body. */}
-        <Path d="M76 54Q84 44 94 34Q99 37 97 46Q95 54 97 62Q99 71 94 74Q84 64 76 54Z" fill={c.tail} stroke={INK} strokeWidth={2.2} strokeLinejoin="round" />
-        <Path d="M90 42Q88 54 90 66" fill="none" stroke={c.band} strokeWidth={1.8} strokeLinecap="round" opacity={0.7} />
+        <Path d="M74 54Q82 44 92 34Q97 37 95 46Q93 54 95 62Q97 71 92 74Q82 64 74 54Z" fill={c.tail} stroke={INK} strokeWidth={2.2} strokeLinejoin="round" />
+        <Path d="M88 42Q86 54 88 66" fill="none" stroke={c.band} strokeWidth={1.8} strokeLinecap="round" opacity={0.7} />
         <Path d="M38 38Q46 24 64 30Q62 36 60 40Z" fill={c.fin} stroke={INK} strokeWidth={2} strokeLinejoin="round" />
         <Path d="M46 72Q54 84 64 78Q60 74 58 70Z" fill={c.fin} stroke={INK} strokeWidth={2} strokeLinejoin="round" />
         <Ellipse cx={50} cy={54} rx={30} ry={21.5} fill={c.body} stroke={INK} strokeWidth={2.4} />

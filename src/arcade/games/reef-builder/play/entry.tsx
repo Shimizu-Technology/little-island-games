@@ -9,7 +9,7 @@
  *   plays the 3D board, one switched off plays the 2D board.
  * - `heroWithIslander` (RB1.15, issue #589) is given only when some world plays 3D, and is true only for those worlds:
  *   there the level card, map and Pause show the child's Islander with Pip, and the result Pip alone beside the
- *   shared Islander (`play/pictures.tsx`). A 2D level keeps today's pictures.
+ *   shared Islander (`pip/pictures.tsx`). A 2D level keeps today's pictures.
  * - Nothing runs when this module loads.
  * - A level plays 3D only where its world is switched on and there is a 3D board to play it. Later tickets (RB1.13,
  *   RB1.15) pass the real board; until then only tests pass one.

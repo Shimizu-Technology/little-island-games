@@ -13,7 +13,7 @@ import { CargoCompanionArt } from "./games/canoe-cargo/play/pictures";
 import { BeachCompanionArt } from "./games/beach-ball/play/pictures";
 import { OrderCompanionArt } from "./games/tall-order/play/pictures";
 import { SplashCompanionArt } from "./games/fruit-splash/play/pictures";
-import { ReefCompanionArt } from "./games/reef-builder/play/pictures";
+import { ReefCompanionArt } from "./games/reef-builder/pip/pictures";
 
 export const shellColors = ["#F08E97", "#6DBEE7", "#F4C365", "#B19CE4", "#6BCEB0", "#E995C1"];
 const shellLitColors = ["#FFB0B8", "#99D9F5", "#FFDA87", "#CCB9F7", "#93E7C8", "#F6B5DB"];

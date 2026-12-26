@@ -26,7 +26,7 @@ import { arcadePlays } from "../src/arcade/plays";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, openedWorlds, outfitIds, outfitNames, outfitStars, type GameProgress, type OutfitId } from "../src/arcade/progress";
 import { reefLevels } from "../src/arcade/games/reef-builder/engine";
-import { PIP_PAINT, PIP_WEAR, PipArt } from "../src/arcade/games/reef-builder/play/pictures";
+import { PIP_PAINT, PIP_WEAR, PipArt } from "../src/arcade/games/reef-builder/pip/pictures";
 import { GameIcon } from "../src/components/GameIcon";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook, type IslanderLook } from "../src/islander/look";
