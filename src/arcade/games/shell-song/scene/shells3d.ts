@@ -153,6 +153,7 @@ export const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export const norm = (a: V3): V3 => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const frac = (x: number) => x - Math.floor(x);
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 /** A repeatable number in 0..1 from an integer. */
 export const hash01 = (k: number) => frac(Math.sin(k * 127.1 + 311.7) * 43758.5453);
@@ -229,33 +230,61 @@ function sundialShell(): BufferGeometry[] {
   return [disc];
 }
 
-/** Slot 3, helmet conch: wide and heavy, a broad body with a row of shoulder knobs and a flat flared lip in front. */
+/**
+ * Slot 3, helmet conch: the big heavy shell, a whorled body tapering to a stepped spiral spire at one end
+ * and a short canal at the other, a crown of knobs on its shoulder, and its opening turned to the viewer:
+ * a long dark aperture inside a pale rolled lip.
+ */
 function helmetConch(): BufferGeometry[] {
-  const a = 0.31, c = 0.26, H = 0.31;
-  // An egg-shaped footprint, broad at the right end where the body swells, narrow at the spire.
-  const egg = (ang: number) => 1 + 0.42 * Math.cos(ang);
-  const zigzag = (u: number, v: number) => grey(v > 0.12 && frac(v * 5 + 0.07 * Math.sin(u * 2 * Math.PI * 9)) < 0.36 ? 0.72 : 0.95);
-  const profile = (v: number): [number, number] => {
-    if (v <= 0.86) { const phi = (v / 0.86) * (Math.PI / 2); return [Math.pow(Math.sin(phi), 0.75), H * Math.pow(Math.cos(phi), 0.8) + 0.02 * Math.sin(phi)]; }
-    const t = (v - 0.86) / 0.14;
-    return [1 - t, 0.02 * (1 - t)];
+  const L = 0.72, R = 0.29, whorls = 3.5, DEEP = 1.3;
+  // The shell's radius along its axis: the spire (v up to 0.38), the body whorl, then the canal.
+  const radius = (v: number) => {
+    if (v <= 0.38) { const t = v / 0.38; return R * 0.8 * Math.pow(t, 0.9); }
+    if (v <= 0.8) { const t = (v - 0.38) / 0.42; return R * (0.8 + 0.2 * Math.sin(Math.PI * Math.min(1, t * 1.4)) - 0.28 * smooth((t - 0.45) / 0.55)); }
+    const t = (v - 0.8) / 0.2;
+    return R * 0.45 * (1 - t) * (1 - 0.3 * t) + 0.012 * (1 - t);
   };
-  const body = surface(AROUND, RINGS, (u, v) => {
-    const [r, y] = profile(v), ang = 2 * Math.PI * u, e = egg(ang);
-    return [r * e * a * Math.cos(ang), y, r * e * c * Math.sin(ang)];
-  }, zigzag);
+  // Each whorl of the spire steps in at a spiral seam.
+  const seam = (u: number, v: number) => (v <= 0.38 ? frac((v / 0.38) * whorls + u) : 1);
+  // The aperture: a long opening on the front of the body whorl, from its shoulder to the canal. `inside` is
+  // 1 down its middle and 0 at its edge; `rim` is the rolled lip just outside its edge, broad on the outer
+  // (lower) side and a thin pale band on the inner side.
+  const OPEN = { from: 0.42, to: 0.97, lo: -0.55, hi: 0.95 };
+  const aperture = (u: number, v: number) => {
+    if (v < OPEN.from - 0.04 || v > OPEN.to) return { inside: 0, rim: 0 };
+    const ang = Math.atan2(Math.sin(2 * Math.PI * u), Math.cos(2 * Math.PI * u));
+    const along = Math.sin(Math.PI * clamp01((v - OPEN.from + 0.04) / (OPEN.to - OPEN.from + 0.04)));
+    const mid = (OPEN.lo + OPEN.hi) / 2, half = ((OPEN.hi - OPEN.lo) / 2) * Math.pow(along, 0.6), off = ang - mid;
+    const edge = Math.abs(off) - half, width = off < 0 ? 0.42 : 0.2;
+    return { inside: half > 1e-6 ? clamp01(-edge / half) : 0, rim: edge > -0.05 ? Math.exp(-Math.pow(edge / width, 2)) * Math.pow(along, 0.5) * (off < 0 ? 1 : 0.35) : 0 };
+  };
+  const axis = (v: number): V3 => [-L / 2 + L * v, R * 0.92 + 0.05 * (1 - smooth(v / 0.45)), 0];
+  const at = (u: number, v: number): V3 => {
+    const c = axis(v), ang = 2 * Math.PI * u, step = 1 - 0.28 * Math.pow(seam(u, v), 3), { inside, rim } = aperture(u, v);
+    const r = (v <= 0 || v >= 1 ? 0 : radius(v)) * step * (1 - 0.05 * smooth(inside * 1.6) + 0.08 * rim);
+    return [c[0], c[1] + r * Math.sin(ang), c[2] + DEEP * r * Math.cos(ang)];
+  };
+  const AROUND_C = 54, RINGS_C = 40;
+  const body = surface(AROUND_C, RINGS_C, at, (u, v) => {
+    // The opening takes one colour per grid cell (both its triangles), so its edge steps cell by cell, never in slivers.
+    const { inside, rim } = aperture((Math.floor(u * AROUND_C) + 0.5) / AROUND_C, (Math.floor(v * RINGS_C) + 0.5) / RINGS_C);
+    // A pale glossy lip all round the opening (its rolled rim and the band just inside), shading dark deeper in.
+    if (inside > 0.55) return grey(0.3);
+    if (inside > 0.3) return grey(0.55);
+    if (inside > 0 || rim > 0.2) return grey(1);
+    if (v <= 0.38) return grey(seam(u, v) > 0.8 ? 0.6 : 0.94);
+    return grey(frac(v * 9 + 0.06 * Math.sin(u * 2 * Math.PI * 11)) < 0.34 ? 0.74 : 0.94);
+  });
   const parts = [body];
-  // A row of knobs along the shoulder at the back, each sitting half out of the body's surface.
+  // A crown of blunt knobs along the shoulder, on top of the body whorl, each sunk into it at its base.
   for (let k = 0; k < 5; k++) {
-    const th = Math.PI * (1.12 + 0.19 * k), rho = 0.56;
-    const sin = Math.pow(rho, 1 / 0.75), y = H * Math.pow(Math.cos(Math.asin(Math.min(1, sin))), 0.8) + 0.02 * sin;
-    parts.push(lathe(14, 10, v => { const phi = v * Math.PI; return [0.05 * Math.sin(phi), 0.05 * Math.cos(phi)]; }, () => grey(0.86)).translate(rho * egg(th) * a * Math.cos(th), y - 0.012, rho * egg(th) * c * Math.sin(th)));
+    const v = 0.44 + 0.075 * k, c = axis(v), ang = Math.PI / 2 + 0.3, r = radius(v);
+    const knob = lathe(12, 8, w => [0.05 * Math.pow(w, 0.6) * (w > 0.85 ? (1 - w) / 0.15 : 1), 0.065 * (1 - w)], () => grey(0.9));
+    knob.rotateX(Math.PI / 2 - ang).translate(c[0], c[1] + r * 0.82 * Math.sin(ang), c[2] + DEEP * r * 0.82 * Math.cos(ang));
+    parts.push(knob);
   }
-  // The flared lip: a flat rounded plate reaching out in front of the body, its back half inside it.
-  parts.push(lathe(AROUND, 14, v => { const phi = v * Math.PI; return [Math.sin(phi), 0.04 * Math.cos(phi)]; }, () => grey(1), [0.28, 0.13]).translate(0.02, 0.045, 0.19));
-  // A short spire at the narrow left end, leaning left, its foot inside the body.
-  parts.push(lathe(18, 12, v => [0.06 * Math.pow(v, 0.8) * (v > 0.9 ? (1 - v) * 10 : 1), 0.1 * (1 - v)], () => grey(0.8)).rotateZ(0.6).translate(-0.12, 0.15, 0));
-  return parts;
+  // Lying with its spire raised and its opening turned up toward the viewer.
+  return parts.map(p => turn(p, 0, 0.12, 0.1));
 }
 
 /** Slot 4, gold top shell: a tall cone standing on its flat base, with slanted flame stripes. */
@@ -411,14 +440,19 @@ export const SHADOW = { x: 0.03, z: 0.03, grow: 1.08 } as const;
 
 /** The ellipse a model's footprint fills on the sand: its middle, its long axis' angle (x toward z) and its half-lengths. */
 export function shadowOf(g: BufferGeometry) {
-  const p = g.getAttribute('position'), n = p.count;
+  // Only the shell's lowest sixth lies on the sand: a shell widest halfway up (the conch) casts its contact
+  // shadow from where it rests, not from the whole of its plan.
+  const p = g.getAttribute('position');
+  let y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < p.count; i++) { y0 = Math.min(y0, p.getY(i)); y1 = Math.max(y1, p.getY(i)); }
+  const low = Array.from({ length: p.count }, (_, i) => i).filter(i => p.getY(i) <= y0 + 0.15 * (y1 - y0)), n = low.length;
   let mx = 0, mz = 0;
-  for (let i = 0; i < n; i++) { mx += p.getX(i) / n; mz += p.getZ(i) / n; }
+  for (const i of low) { mx += p.getX(i) / n; mz += p.getZ(i) / n; }
   let xx = 0, zz = 0, xz = 0;
-  for (let i = 0; i < n; i++) { const dx = p.getX(i) - mx, dz = p.getZ(i) - mz; xx += dx * dx; zz += dz * dz; xz += dx * dz; }
+  for (const i of low) { const dx = p.getX(i) - mx, dz = p.getZ(i) - mz; xx += dx * dx; zz += dz * dz; xz += dx * dz; }
   const angle = 0.5 * Math.atan2(2 * xz, xx - zz), ca = Math.cos(angle), sa = Math.sin(angle);
   let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
-  for (let i = 0; i < n; i++) {
+  for (const i of low) {
     const dx = p.getX(i) - mx, dz = p.getZ(i) - mz, u = dx * ca + dz * sa, w = -dx * sa + dz * ca;
     a0 = Math.min(a0, u); a1 = Math.max(a1, u); b0 = Math.min(b0, w); b1 = Math.max(b1, w);
   }

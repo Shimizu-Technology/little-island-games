@@ -31,7 +31,6 @@ import {
   guideRingStrength,
   hash01,
   hexRgb,
-  inkedModel,
   lathe,
   litRingGrowth,
   projectOffset,
@@ -303,7 +302,9 @@ function rows(left: number, right: number, bands: readonly [number, string, numb
   g.setAttribute('color', new Float32BufferAttribute(col, alpha ? 4 : 3));
   g.setAttribute('normal', new Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
   g.setIndex(idx);
-  return g.toNonIndexed();
+  const flat = g.toNonIndexed();
+  g.dispose();
+  return flat;
 }
 
 /** A flat blob lying on a plane at height y: a soft irregular disc, `rx` × `rz` points on screen. */
@@ -313,7 +314,8 @@ function blob(cx: number, sy: number, rx: number, ry: number, y: number, hex: st
   for (let i = 0; i < n; i++) {
     const a0 = (i / n) * 2 * Math.PI, a1 = ((i + 1) / n) * 2 * Math.PI;
     const k0 = 0.75 + 0.35 * hash01(seed * 31 + i), k1 = 0.75 + 0.35 * hash01(seed * 31 + ((i + 1) % n));
-    pos.push(cx, y, z0, cx + rx * k1 * Math.cos(a1), y, z0 - (ry * k1 * Math.sin(a1)) / SIN_PITCH, cx + rx * k0 * Math.cos(a0), y, z0 - (ry * k0 * Math.sin(a0)) / SIN_PITCH);
+    // Centre, then the rim counter-clockwise seen from above, so each face turns up (+Y) toward the camera.
+    pos.push(cx, y, z0, cx + rx * k0 * Math.cos(a0), y, z0 - (ry * k0 * Math.sin(a0)) / SIN_PITCH, cx + rx * k1 * Math.cos(a1), y, z0 - (ry * k1 * Math.sin(a1)) / SIN_PITCH);
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
@@ -329,9 +331,12 @@ function skyGeometry(f: ShoreFraming, look: ResolvedShoreLook): BufferGeometry {
   return rows(a.x - 20, a.x + a.width + 20, [[a.y - 20, look.skyTop], [a.y + (f.horizon - a.y) * 0.55, mid], [f.horizon + 30, look.skyHorizon]], (sx, sy) => worldAt(sx, sy, d));
 }
 
+/** The sea's plane, just under the sand's, and how far above it the reef patches lie: well clear of a 16-bit depth step (20000 / 65536 ≈ 0.3), so they never fight the sea. */
+export const SEA_Y = -0.3, REEF_PATCH_RISE = 1.2;
+
 /** The sea from the horizon to the water's edge: open sea, the reef's breaking line, the reef flat and the shallows. */
 function seaGeometry(f: ShoreFraming, look: ResolvedShoreLook): BufferGeometry {
-  const a = f.arena, s = look.sky, L = a.x - 20, R = a.x + a.width + 20, y = -0.3;
+  const a = f.arena, s = look.sky, L = a.x - 20, R = a.x + a.width + 20, y = SEA_Y;
   const onSea = (sx: number, sy: number): V3 => [sx, y, (sy + y * COS_PITCH) / SIN_PITCH];
   const reefTop = f.reefEdge + 1.5;
   const parts = [rows(L, R, [
@@ -344,16 +349,34 @@ function seaGeometry(f: ShoreFraming, look: ResolvedShoreLook): BufferGeometry {
   for (let i = 0; i < count; i++) {
     const cx = a.x + ((i + 0.3 + 0.4 * hash01(i * 7 + 3)) / count) * a.width;
     const ry = clamp(band * 0.12, 1.2, 12), sy = reefTop + band * (0.25 + 0.4 * hash01(i * 7 + 5));
-    parts.push(blob(cx, sy, ry * (2.2 + 1.4 * hash01(i * 7 + 1)), ry, -0.2, s.reefPatch, i + 1));
+    parts.push(blob(cx, sy, ry * (2.2 + 1.4 * hash01(i * 7 + 1)), ry, SEA_Y + REEF_PATCH_RISE, s.reefPatch, i + 1));
   }
-  return merge(parts);
+  const sea = merge(parts);
+  for (const g of parts) g.dispose();
+  return sea;
 }
 
 /** Wet sand from the water's edge to below the arena, with a glossy band by the water. */
-function sandGeometry(f: ShoreFraming): BufferGeometry {
+/** The sand's colour bands down the screen: the glossy edge by the water, the wet sand, the drier sand near the camera. */
+function sandBands(f: ShoreFraming): [number, string][] {
   const a = f.arena, A = SHORE_ACTORS, bottom = a.y + a.height + 20;
   const edge = Math.min(f.shore + clamp((f.sceneBottom - f.shore) * 0.3, 5, 22), f.sceneBottom);
-  return rows(a.x - 20, a.x + a.width + 20, [[f.shore - 1, A.sandEdge], [edge, A.sandWet], [bottom, A.sandNear]], (sx, sy) => [sx, 0, sandZ(sy)]);
+  return [[f.shore - 1, A.sandEdge], [edge, A.sandWet], [bottom, A.sandNear]];
+}
+function sandGeometry(f: ShoreFraming): BufferGeometry {
+  const a = f.arena;
+  return rows(a.x - 20, a.x + a.width + 20, sandBands(f), (sx, sy) => [sx, 0, sandZ(sy)]);
+}
+/** The sand's colour drawn at window y (its bands blend straight down the screen). */
+function sandAt(f: ShoreFraming, sy: number): V3 {
+  const bands = sandBands(f);
+  for (let i = 1; i < bands.length; i++) {
+    if (sy <= bands[i][0] || i === bands.length - 1) {
+      const [y0, h0] = bands[i - 1], [y1, h1] = bands[i], t = clamp((sy - y0) / Math.max(1e-6, y1 - y0), 0, 1), a = hexRgb(h0), b = hexRgb(h1);
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    }
+  }
+  return hexRgb(bands[0][1]);
 }
 
 /** Gentle surf: foam along the water's edge and a broken white line where the reef breaks the swell. */
@@ -388,18 +411,50 @@ function foamGeometry(f: ShoreFraming, look: ResolvedShoreLook): BufferGeometry 
 }
 
 /** Scale and place a model's parts so its drawn box fits `box` (whole), its base on the box's bottom; `anchor` pins a side. */
-function fitParts(parts: BufferGeometry[], whole: Song3DRect, anchor: -1 | 0 | 1, inset = SHORE_INK_PT): void {
-  // The ink hull reaches `inset` beyond the parts: keep it inside the box too.
+type Fit = { readonly k: number; readonly x: number; readonly z: number };
+/** The uniform scale and move that fit a drawn box (and its ink, `inset` beyond it) into `whole`, anchored left, centre or right, on its foot. */
+function fitOf(b: ReturnType<typeof drawnBoxOf>, whole: Song3DRect, anchor: -1 | 0 | 1, inset = SHORE_INK_PT): Fit {
   const box = { x: whole.x + inset, y: whole.y + inset, width: whole.width - 2 * inset, height: whole.height - 2 * inset };
-  const b = drawnBoxOf(parts);
   const k = Math.min(box.height / b.height, box.width / b.width);
-  const sx = anchor < 0 ? box.x - k * b.minX : anchor > 0 ? box.x + box.width - k * b.maxX : box.x + box.width / 2 - k * b.cx;
-  const sy = box.y + box.height - k * b.maxY;
-  for (const p of parts) p.scale(k, k, k).translate(sx, 0, sandZ(sy));
+  const x = anchor < 0 ? box.x - k * b.minX : anchor > 0 ? box.x + box.width - k * b.maxX : box.x + box.width / 2 - k * b.cx;
+  return { k, x, z: sandZ(box.y + box.height - k * b.maxY) };
+}
+/** A fitted copy of a model: positions scaled and moved in one pass; a uniform scale leaves normals and colours as they are. */
+function fitted(g: BufferGeometry, f: Fit): BufferGeometry {
+  const src = g.getAttribute('position').array as Float32Array, pos = new Float32Array(src.length);
+  for (let i = 0; i < src.length; i += 3) { pos[i] = src[i] * f.k + f.x; pos[i + 1] = src[i + 1] * f.k; pos[i + 2] = src[i + 2] * f.k + f.z; }
+  const out = new BufferGeometry();
+  out.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  for (const name of ['normal', 'color'] as const) { const at = g.getAttribute(name); if (at) out.setAttribute(name, at.clone()); }
+  return out;
 }
 
+/** A model built once, in its own units, and fitted to each window: the inked body, a bare part with no outline, and their drawn box. */
+type Prop = { readonly body: BufferGeometry; readonly bare: BufferGeometry | null; readonly box: ReturnType<typeof drawnBoxOf> };
+function propOf(inked: BufferGeometry[], bare: BufferGeometry[]): Prop {
+  const box = drawnBoxOf([...inked, ...bare]);
+  const out = { body: merge(inked), bare: bare.length ? merge(bare) : null, box };
+  for (const g of [...inked, ...bare]) g.dispose();
+  return out;
+}
+
+const smoothstep = (e0: number, e1: number, x: number) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+
+/** The palm's mound, fitted: loose sand at the trunk, fading at its rim into the beach colour it stands on (`rim`). */
+function tintMound(src: BufferGeometry, out: BufferGeometry, rim: V3): BufferGeometry {
+  const p = src.getAttribute("position"), c = out.getAttribute("color"), loose = hexRgb(SHORE_ACTORS.sandMound);
+  for (let i = 0; i < p.count; i++) {
+    // How far out from the trunk the vertex lies (the mound is built round the origin, MOUND wide and deep).
+    const t = smoothstep(0.35, 0.95, Math.hypot(p.getX(i) / MOUND[0], p.getZ(i) / MOUND[1]));
+    c.setXYZ(i, loose[0] + (rim[0] - loose[0]) * t, loose[1] + (rim[1] - loose[1]) * t, loose[2] + (rim[2] - loose[2]) * t);
+  }
+  c.needsUpdate = true;
+  return out;
+}
+const MOUND: [number, number] = [14, 8];
+
 /** A palm, base at the origin, leaning toward `side`: a ringed curved trunk, a crown of drooping fronds and three coconuts. */
-function palmParts(side: -1 | 1, seed: number): BufferGeometry[] {
+function palmProp(side: -1 | 1, seed: number): Prop {
   const A = SHORE_ACTORS, trunkR = 6;
   const crown: V3 = [side * 20, 100, -4];
   const bez = (v: number): V3 => {
@@ -410,9 +465,16 @@ function palmParts(side: -1 | 1, seed: number): BufferGeometry[] {
   const trunk = sweep(12, 30, v => (v <= 0.02 ? bez(0) : v >= 0.98 ? bez(1) : bez((v - 0.02) / 0.96)), () => [0, 0, 1],
     v => trunkR * (1 - 0.42 * v) * Math.min(1, v * 25, (1 - v) * 25), v => trunkR * (1 - 0.42 * v) * Math.min(1, v * 25, (1 - v) * 25),
     (_u, v) => tone(((v * 13) % 1) < 0.22 ? A.trunkRing : A.trunk));
-  // The trunk stands in a low mound of loose sand, so it reads as rooted in the beach.
-  const mound = lathe(24, 8, v => [Math.sin((Math.PI / 2) * v), 2.6 * Math.cos((Math.PI / 2) * v)], () => tone(A.sandMound), [14, 8]);
-  const parts = [mound, trunk];
+  // The trunk stands in a low mound of loose sand, so it reads as rooted in the beach. The mound has no ink
+  // outline and no edge: it swells from the trunk and meets the beach flat, and each window tints its rim to
+  // the beach colour where it stands (`tintMound`), so it never reads as a saucer under the trunk. (Its rim
+  // stands just clear of the sand, so the two never fight.)
+  // Twenty rings: the dome takes the first nineteen, its rim falling exactly on ring 19 (v = 0.95), and the flat base the last.
+  const mound = lathe(16, 20, v => (v <= 0.95 ? [v / 0.95, 0.6 + 2.6 * Math.pow(1 - (v / 0.95) ** 2, 2)] : [0, 0.6]), () => tone(A.sandMound), MOUND);
+  // Its rim shares vertices with the hidden base, which would turn their smoothed normals sideways and shade a
+  // dark line round it: the rim faces straight up, as the sand does.
+  { const p = mound.getAttribute('position'), n = mound.getAttribute('normal'); for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.61) n.setXYZ(i, 0, 1, 0); }
+  const parts = [trunk];
   const fronds = 8;
   for (let i = 0; i < fronds; i++) {
     const ang = (i / fronds) * 2 * Math.PI + 0.3 * hash01(seed * 17 + i);
@@ -428,11 +490,11 @@ function palmParts(side: -1 | 1, seed: number): BufferGeometry[] {
     const a = (i / 3) * 2 * Math.PI + 0.6;
     parts.push(lathe(12, 8, v => [3.6 * Math.sin(Math.PI * v), 3.6 * Math.cos(Math.PI * v)], () => tone(A.coconut)).translate(crown[0] + 4 * Math.cos(a), crown[1] - 4.5, crown[2] + 4 * Math.sin(a)));
   }
-  return parts;
+  return propOf(parts, [mound]);
 }
 
 /** The headland: a limestone mass with a green top, standing out of the sea, base at the origin, its foot below the waterline. */
-function headlandParts(): BufferGeometry[] {
+function headlandProp(): Prop {
   const A = SHORE_ACTORS;
   // A limestone block: a low green cap, then a steep cliff face falling straight into the sea, streaked downward.
   const mass = (w: number, d: number, h: number, lean: number, seed: number) => lathe(40, 18, v => {
@@ -444,7 +506,7 @@ function headlandParts(): BufferGeometry[] {
     if (v <= 0.33) return hexRgb(hash01(Math.floor(u * 13) + seed) < 0.5 ? A.cliffGreen : A.cliffGreenDark);
     return hexRgb(hash01(Math.floor(u * 26) + seed * 7) < 0.45 ? A.rockDark : A.rock);
   }, [w, d]).applyMatrix4(new Matrix4().makeShear(0, 0, lean, 0, 0, 0));
-  return [mass(34, 10, 34, 0.18, 3), mass(22, 8, 20, -0.12, 11).translate(30, 0, 4)];
+  return propOf([mass(34, 10, 34, 0.18, 3), mass(22, 8, 20, -0.12, 11).translate(30, 0, 4)], []);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -452,7 +514,17 @@ function headlandParts(): BufferGeometry[] {
 // ---------------------------------------------------------------------------------------------
 
 /** The sand picture's foot above its touch area's bottom, its least gap below the shell's ink, and its ridge's growth (shares of `D`). */
-export const SYMBOL_FOOT = 0.035, SYMBOL_GAP = 0.03, SYMBOL_RIDGE = 1.22;
+export const SYMBOL_FOOT = 0.035, SYMBOL_GAP = 0.012, SYMBOL_RIDGE = 1.22;
+/** The picture's two layers: the pale ridge of sand and the groove inside it, each a height above the sand (pt) and a growth. */
+const SAND_LAYERS = [{ y: 0.5, hex: SAND_MARK.ridge, grow: SYMBOL_RIDGE }, { y: 0.8, hex: SAND_MARK.groove, grow: 1 }] as const;
+/** How far each slot's picture reaches above its middle on screen, per unit of size (its ridge's top). */
+const SYMBOL_TOP = Array.from({ length: 6 }, (_, slot) => {
+  const g = symbolGeometry(shellOf(slot).symbol, 1, 0, SAND_MARK.ridge, SYMBOL_RIDGE);
+  g.computeBoundingBox();
+  const top = -g.boundingBox!.min.z * SIN_PITCH;
+  g.dispose();
+  return top;
+});
 
 export const SHORE_POOLS = { weather: 56 } as const;
 
@@ -512,7 +584,12 @@ export class ShoreWorld {
   private shellInk = 0;
   private readonly bodies: ReturnType<typeof shellModel>[];
   /** Each shell's drawn height, a share of `D`. */
-  private readonly drawnHeight: number[];
+  /** How far below its drawn middle each shell's ink outline reaches, in units of D, at the current ink thickness. */
+  private inkFoot: number[] = [];
+  /** Each shell's footprint on the sand, for its shadow (the models never change). */
+  private readonly footprints: ReturnType<typeof shadowOf>[];
+  /** The palms and the headland in their own units, built on the first layout. */
+  private props: { readonly palms: Prop[]; readonly head: Prop } | null = null;
 
   constructor(atmosphere: Atmosphere = defaultAtmosphere) {
     const m = this.materials;
@@ -542,7 +619,7 @@ export class ShoreWorld {
     this.scene.add(this.weather);
 
     this.bodies = Array.from({ length: 6 }, (_, slot) => shellModel(slot, 0.02));
-    this.drawnHeight = this.bodies.map(b => drawnBoxOf([b.lit]).height);
+    this.footprints = this.bodies.map(b => shadowOf(b.lit));
     this.shellInk = 0.02;
     this.shells = this.bodies.map((model, slot) => {
       const material = new MeshLambertMaterial({ vertexColors: true, color: shellColour(slot, 'unlit') });
@@ -563,6 +640,7 @@ export class ShoreWorld {
       for (const o of [body, ink, litRing, guideRing]) o.frustumCulled = false;
       return { group, body, ink, material, litRing, guideRing, litRingMat, guideRingMat, offset: model.offset, base: { x: 0, z: 0, size: 1 } };
     });
+    this.inkFoot = this.shells.map(s => drawnBoxOf([s.ink.geometry]).maxY - s.offset[1]);
     this.applyLook(resolveShoreLook(atmosphere));
     this.lookAt = lookKey(atmosphere);
   }
@@ -609,15 +687,31 @@ export class ShoreWorld {
   }
 
   private layoutScenery(f: ShoreFraming): void {
-    const palms = f.palms.flatMap((p, i) => { const parts = palmParts(p.side, i + 1); fitParts(parts, p.box, p.side); return parts; });
-    const palm = inkedModel(palms, SHORE_INK_PT);
-    this.swap(this.palmsLit, palm.lit); this.swap(this.palmsInk, palm.ink);
-    const head = headlandParts();
+    // The palms and the headland are built once, in their own units, and only fitted to each window.
+    const props = this.props ??= {
+      palms: f.palms.map((p, i) => this.ownProp(palmProp(p.side, i + 1))),
+      head: this.ownProp(headlandProp()),
+    };
+    const lit: BufferGeometry[] = [], ink: BufferGeometry[] = [];
+    f.palms.forEach((p, i) => {
+      const prop = props.palms[i], fit = fitOf(prop.box, p.box, p.side);
+      const body = fitted(prop.body, fit);
+      ink.push(inflate(body, SHORE_INK_PT));
+      lit.push(body);
+      if (prop.bare) lit.push(tintMound(prop.bare, fitted(prop.bare, fit), sandAt(f, p.box.y + p.box.height)));
+    });
+    this.swap(this.palmsLit, merge(lit)); this.swap(this.palmsInk, merge(ink));
+    for (const g of [...lit, ...ink]) g.dispose();
     const h = f.headland;
-    fitParts(head, { x: h.left, y: h.waterline - h.rise, width: h.right - h.left, height: h.rise }, 0);
     // Its foot runs below the waterline, hidden by the sea in front of it; its back stays in front of the horizon.
-    const hl = inkedModel(head, SHORE_INK_PT * 0.8);
-    this.swap(this.headLit, hl.lit); this.swap(this.headInk, hl.ink);
+    const head = fitted(props.head.body, fitOf(props.head.box, { x: h.left, y: h.waterline - h.rise, width: h.right - h.left, height: h.rise }, 0, 0));
+    this.swap(this.headLit, head); this.swap(this.headInk, inflate(head, SHORE_INK_PT * 0.8));
+  }
+
+  private ownProp(p: Prop): Prop {
+    this.own(p.body);
+    if (p.bare) this.own(p.bare);
+    return p;
   }
 
   /** Put each shell's drawn middle on its touch area's centre, and draw its picture and shadow. */
@@ -626,8 +720,18 @@ export class ShoreWorld {
     if (Math.abs(ink - this.shellInk) > 1e-9) {
       this.shellInk = ink;
       this.shells.forEach((s, slot) => this.swap(s.ink, inflate(this.bodies[slot].lit, ink)));
+      this.inkFoot = this.shells.map(s => drawnBoxOf([s.ink.geometry]).maxY - s.offset[1]);
     }
     const shadows: BufferGeometry[] = [], marks: BufferGeometry[] = [];
+    // The pictures in the sand, in front of each shell at the foot of its touch area. A short area (T near D)
+    // leaves less sand below the shell, so the pictures shrink to fit there and never run into a shell; they
+    // all share the size the tightest shell leaves, so no picture reads as bigger or more important.
+    const footOf = (slot: number) => f.shells[slot].area.y + f.shells[slot].area.height - SYMBOL_FOOT * D;
+    const symbolSize = Math.min(SYMBOL_SIZE * D, ...f.shells.map((spot, slot) => {
+      // The picture's middle sits half its size above the foot, and its ridge stands 0.5 pt up, nearer the shell on screen.
+      const shellFoot = spot.centre[1] + this.inkFoot[slot] * D;
+      return (footOf(slot) - shellFoot - SYMBOL_GAP * D - SAND_LAYERS[0].y * COS_PITCH) / (0.5 + SYMBOL_TOP[slot]);
+    }));
     this.shells.forEach((s, slot) => {
       const spot = f.shells[slot];
       if (!spot) { s.base = { x: 0, z: 0, size: D }; return; }
@@ -640,18 +744,13 @@ export class ShoreWorld {
       s.litRing.position.set(cx, 0.34, s.base.z);
       s.guideRing.position.set(cx, 0.4, s.base.z);
       // A soft contact shadow under the footprint, nudged toward the front right.
-      const fp = shadowOf(this.bodies[slot].lit);
+      const fp = this.footprints[slot];
       const sh = new CircleGeometry(1, 28).rotateX(-Math.PI / 2);
       sh.scale(fp.rx * SHADOW.grow * D, 1, fp.rz * SHADOW.grow * D).rotateY(-fp.angle).translate(bx + (fp.x + SHADOW.x) * D, 0.2, s.base.z + (fp.z + SHADOW.z) * D);
       shadows.push(sh.toNonIndexed()); sh.dispose();
-      // The picture in the sand, in front of the shell at the foot of its touch area. A short area (T near D)
-      // leaves less sand below the shell, so the picture shrinks to fit there and never runs into the shell.
-      const foot = spot.area.y + spot.area.height - SYMBOL_FOOT * D;
-      const shellFoot = cy + (this.drawnHeight[slot] / 2) * D + SHORE_INK_PT;
-      const size = Math.min(SYMBOL_SIZE * D, (foot - shellFoot - SYMBOL_GAP * D) / (1 + (SYMBOL_RIDGE - 1) / 2));
-      const symbolY = foot - size / 2;
+      const size = symbolSize, symbolY = footOf(slot) - size / 2;
       const sym = shellOf(slot).symbol;
-      for (const [y, hex, grow] of [[0.5, SAND_MARK.ridge, SYMBOL_RIDGE], [0.8, SAND_MARK.groove, 1]] as const) {
+      for (const { y, hex, grow } of SAND_LAYERS) {
         const g = symbolGeometry(sym, size, y, hex, grow);
         g.translate(cx, 0, sandZ(symbolY));
         marks.push(g);
