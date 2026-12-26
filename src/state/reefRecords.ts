@@ -185,6 +185,8 @@ export class ReefRecords {
       if (result.kind === 'unreadable' && !seen.keys?.includes(reefPreservedKey(owner, result.raw))) keep.push([owner, result.raw]);
     }
     for (const id of learners) if (!reads.has(id)) { this.unsure.add(id); this.unread.add(id); } else this.unread.delete(id);
+    // Like memory, `unread` names only this save's learners: a gone learner has no Start or 2D save to remove a key.
+    for (const id of [...this.unread]) if (!learners.includes(id)) this.unread.delete(id);
     // A record already in memory is checked against this save as well.
     for (const [id, record] of Object.entries(memory)) if (!reefRecordFits(save, reefRecordKey(id), record)) delete memory[id];
     this.publish(memory);
@@ -234,12 +236,14 @@ export class ReefRecords {
   /**
    * A finish was accepted for `round`: its record leaves memory at once. The device removal waits for `familyWrite`,
    * that finish's family-save write, and goes only if it landed. It is scoped to the round, and does nothing if any
-   * newer record write or removal for that learner was issued since.
+   * newer record write or removal for that learner was issued since. The finish also decides that learner's unread key
+   * (Z4): its round-scoped removal is the only one it gets, so no later Start or 2D save removes it before that write lands.
    */
   finished(learner: string, round: string, familyWrite: Promise<boolean>) {
     if (!learnerKey(learner)) return;
-    const n = this.issue(learner);
+    const n = this.issue(learner), wasUnread = this.unread.delete(learner);
     if (this.memory[learner]?.round === round) this.publish(this.without(learner));
+    else if (wasUnread) this.changed(this.view());
     const current = () => this.issued.get(learner) === n;
     void familyWrite.then(landed => {
       if (!landed || !current()) return;

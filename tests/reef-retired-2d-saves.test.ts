@@ -136,7 +136,7 @@ const { arcadePlays } = await import('../src/arcade/plays');
 const { withReef3D } = await import('../src/arcade/games/reef-builder/play/entry');
 const { REEF_3D } = await import('../src/arcade/games/reef-builder/play/choose');
 const { StoreProvider, useStore, reef3DRecordState } = await import('../src/state/Store');
-const { reefPreservedKey, reefRecordKey, reefRecordShape, reefSeal } = await import('../src/state/reefRecords');
+const { ReefRecords, reefPreservedKey, reefRecordFits, reefRecordKey, reefRecordShape, reefSeal } = await import('../src/state/reefRecords');
 const { fromSavedReef } = await import('../src/arcade/games/reef-builder/play/fromSavedReef');
 const { rulesForReef3DLevel, validReef3DState, canPlaceCoralAt } = await import('../src/arcade/games/reef-builder/play/state');
 const { reef3DLevel } = await import('../src/arcade/games/reef-builder/play/levels3d');
@@ -208,7 +208,8 @@ function opening(p: ArcadeBoardProps): Reef3DState {
   return fresh(levelId(p.level), p.seed, p.helper);
 }
 type Live = { props: ArcadeBoardProps; state: Reef3DState; drop: () => void; pastTen: () => void; end: (how?: { cleared?: boolean; stars?: 1 | 2 | 3; score?: number; stopped?: boolean }) => void; result: () => void };
-const board3D = { live: null as Live | null, opened: [] as { level: string; saved?: unknown; helper: boolean }[] };
+/** `skipOpening` makes the board leave out its opening `onSaveReef`, as a board that broke its contract would. */
+const board3D = { live: null as Live | null, opened: [] as { level: string; saved?: unknown; helper: boolean }[], skipOpening: false };
 function TestBoard3D(p: ArcadeBoardProps) {
   const [state, setState] = React.useState(() => opening(p));
   const nowRef = React.useRef(state), sentRef = React.useRef<{ result: { cleared: boolean; outcome: 'cleared' | 'game-over' | 'stopped'; stars: 0 | 1 | 2 | 3; score: number; detail: string; facts: { fish: number } }; helped: boolean } | null>(null);
@@ -229,7 +230,7 @@ function TestBoard3D(p: ArcadeBoardProps) {
   });
   // The board sends its opening state as the 2D board does, so a record exists from the first frame.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  React.useEffect(() => { board3D.opened.push({ level: levelId(p.level), saved: p.savedReef, helper: p.helper }); p.onSaveReef?.(nowRef.current); }, []);
+  React.useEffect(() => { board3D.opened.push({ level: levelId(p.level), saved: p.savedReef, helper: p.helper }); if (!board3D.skipOpening) p.onSaveReef?.(nowRef.current); }, []);
   // A real switch during play changes the round's Helper, as the engine will, and the board sends that state at once,
   // on or off, as plays.tsx asks of every 3D board. Only a change of `helper` sends; the props are read as they are then.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -356,7 +357,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('__DEV__', false);
   Object.assign(app, { refuse: false, web: false, actions: [], credits: [] });
-  board3D.live = null; board3D.opened = [];
+  board3D.live = null; board3D.opened = []; board3D.skipOpening = false;
   double.reset(); family.reset(SAVE);
   double.data.set(COVE, COVE_ROW);
 });
@@ -485,20 +486,26 @@ describe('the savedRound seam', () => {
 describe('the saved-progress conditions', () => {
   it('condition 1: stars, levels, bests, closet, outfits, stickers and the learning record stay byte-identical across every Reef record case', async () => {
     const save = validation.parseSave(SAVE);
-    const cases: [string, readonly (WorldId | 'endless')[] | undefined, () => void][] = [
+    // Wave with an empty Reef progress: what "Show me" or an outfit makes for a learner with no Reef progress.
+    const emptyWave = (() => { const v = JSON.parse(SAVE); v.arcade.people[WAVE].games['reef-builder'] = { stars: {}, openWorlds: ['w1', 'learn'], best: 0, outfit: 'island', unlockedOutfits: ['island'], coached: true }; return JSON.stringify(v); })();
+    const cases: [string, readonly (WorldId | 'endless')[] | undefined, () => void, string?][] = [
       ['a valid 3D round', ['w1', 'endless'], () => { put(record(STAR, played('w1-3', 3), {}, save)); }],
       ['an invalid record', ['w1', 'endless'], () => { put(record(STAR, { ...played('w1-3', 3), hearts: 2 }, {}, save)); }],
       ['a corrupt record', ['w1', 'endless'], () => { double.data.set(reefRecordKey(STAR), '{"version":1,"learner":"lear'); }],
       ['an old-version record', ['w1', 'endless'], () => { double.data.set(reefRecordKey(STAR), JSON.stringify({ ...record(STAR, played('w1-3', 3), {}, save), version: 0 })); }],
       ['a retired-2D round', ['w1', 'endless'], () => {}],
       ['no record', undefined, () => {}],
+      // (c) Moving between no Reef progress and an empty one never touches the main save.
+      ['no Reef progress, with a "none"-sealed record', ['w1', 'endless'], () => { const r = record(WAVE, played('w1-2', 2), {}, save); expect(r.seal).toBe('none'); put(r); }],
+      ['empty Reef progress, with a "none"-sealed record', ['w1', 'endless'], () => { const r = record(WAVE, played('w1-2', 2), { seal: 'none' }, validation.parseSave(emptyWave)); expect(reefSeal(validation.parseSave(emptyWave), WAVE)).toBe('none'); put(r); }, emptyWave],
     ];
-    for (const [name, on, place] of cases) {
-      double.reset(); family.reset(SAVE); double.data.set(COVE, COVE_ROW); place();
+    for (const [name, on, place, raw = SAVE] of cases) {
+      const save = validation.parseSave(raw);
+      double.reset(); family.reset(raw); double.data.set(COVE, COVE_ROW); place();
       const device = double.snapshot();
       // Loading: the whole family save and Puzzles' row are byte for byte as stored, and nothing was written.
       await loadOnly();
-      expect(family.raw, name).toBe(SAVE);
+      expect(family.raw, name).toBe(raw);
       expect(family.writes, name).toEqual([]);
       expect(double.data.get(COVE), name).toBe(COVE_ROW);
       expect(lessRevision(profiles.encodeSave(store().save)), name).toBe(lessRevision(profiles.encodeSave(save)));
@@ -506,6 +513,8 @@ describe('the saved-progress conditions', () => {
       // Then the arcade itself, with its map.
       await launch(on);
       expect(encodeEarned(store().save), name).toBe(encodeEarned(save));
+      // A "none" seal fits no progress and empty progress alike, so that record is held and offered.
+      if (name.includes('"none"-sealed')) expect(store().reefRecords[WAVE]?.seal, name).toBe('none');
       // Opening the map, and each learner's: still nothing earned changes.
       for (const id of [STAR, WAVE, FAMILY]) { await selectLearner(id); expect(encodeEarned(store().save), `${name} ${id}`).toBe(encodeEarned(save)); }
       await waitFor(() => !store().saving, 1_000);
@@ -676,6 +685,10 @@ describe('the saved-progress conditions', () => {
     expect(screenText()).not.toContain('This round will start fresh next time.');
     await press(/^Leave round · back to map$/);
     expect(continueOffered()).toBe(true);
+    const held = store().reefRecords[WAVE]!.state as Reef3DState;
+    await press(/Continue saved Reef Builder round/);
+    expect(board3D.opened.at(-1)!.saved).toEqual(held);
+    expect(board3D.live!.state.moves).toBe(1);
   });
 
   it('condition 4: every record Continue offers passes validReef3DState and resumes', async () => {
@@ -1148,6 +1161,128 @@ describe('loaded before ready, failed reads and slow writes (Z3, Z4, Z7)', () =>
     await onBoard(b => b.end({ stars: 3 })); await onBoard(b => b.result());
     expect(actionsOf('finish').at(-1)).toMatchObject({ round: 'reef-star-w14', dare: 4000, helped: true });
     await waitFor(() => store().reefUnsure.includes(STAR), 3_000);
+  });
+});
+
+describe('the seal with no Reef progress (R10)', () => {
+  it('seal (a): a learner with no Reef progress keeps their round\'s record when "Show me" coaches them, and Continue after a relaunch resumes it', async () => {
+    await launch(['w1', 'endless']);
+    await selectLearner(WAVE);
+    expect(store().save.arcade!.people[WAVE].games['reef-builder']).toBeUndefined();
+    await pickLevel('w1-2'); await startRound();
+    // "Show me" made an empty Reef progress; the round's seal, taken at Start, is still "none", and it still fits.
+    expect(store().save.arcade!.people[WAVE].games['reef-builder']).toMatchObject({ stars: {}, best: 0, coached: true });
+    await onBoard(b => b.drop()); await onBoard(b => b.drop());
+    const state = board3D.live!.state;
+    await waitFor(() => !!recordOnDisk(WAVE) && JSON.parse(recordOnDisk(WAVE)!).state.moves === 2, 1_000);
+    const written = JSON.parse(recordOnDisk(WAVE)!) as ReefRecord;
+    expect(written).toMatchObject({ learner: WAVE, level: 'w1-2', seal: 'none' });
+    expect(written.state).toEqual(state);
+    await press(/^Pause$/); await press(/^Back to level map$/);
+    await waitFor(() => !store().saving, 1_000);
+    // Relaunched: the record still fits the family save as it now is, and Continue resumes the round as it was.
+    await close();
+    await launch(['w1', 'endless']);
+    expect(onDisk().arcade!.people[WAVE].games['reef-builder']).toMatchObject({ stars: {}, best: 0, coached: true });
+    expect(store().reefRecords[WAVE]?.round).toBe(written.round);
+    await selectLearner(WAVE);
+    await press(/Continue saved Reef Builder round/);
+    expect(board3D.opened.at(-1)!.saved).toEqual(state);
+    expect(board3D.live!.state).toEqual(state);
+  });
+  it('seal (a): an outfit chosen by a learner with no Reef progress makes an empty progress, and the round\'s record still resumes after a relaunch', async () => {
+    const state = played('w1-2', 2), r = record(WAVE, state);
+    expect(r.seal).toBe('none');
+    put(r);
+    await launch(['w1', 'endless']);
+    await selectLearner(WAVE);
+    expect(store().save.arcade!.people[WAVE].games['reef-builder']).toBeUndefined();
+    await act(async () => { expect(store().arcade({ type: 'outfit', game: 'reef-builder', outfit: 'island' }, me())).toBe(true); });
+    expect(store().save.arcade!.people[WAVE].games['reef-builder']).toMatchObject({ stars: {}, best: 0, outfit: 'island' });
+    await waitFor(() => !store().saving, 1_000);
+    await close();
+    await launch(['w1', 'endless']);
+    expect(store().reefRecords[WAVE]?.round).toBe(r.round);
+    expect(recordOnDisk(WAVE)).toBe(JSON.stringify(r));
+    await selectLearner(WAVE);
+    await press(/Continue saved Reef Builder round/);
+    expect(board3D.live!.state).toEqual(state);
+  });
+  it('seal (b): the seal still binds: a "none"-sealed record is dropped, never kept aside, when the learner\'s Reef stars or best really change, or a restore brings other stars', async () => {
+    const base = validation.parseSave(SAVE), r = record(WAVE, played('w1-2', 2), {}, base);
+    expect(r.seal).toBe('none');
+    const changed = (action: ArcadeAction) => { const v = JSON.parse(SAVE); v.arcade = progress.arcadeTransition(base.arcade, WAVE, action); return JSON.stringify(v); };
+    const cases: [string, string, object][] = [
+      ['a star', changed({ type: 'finish', game: 'reef-builder', level: 'w1-1', stars: 1, score: 0, round: 'reef-wave-star', name: 'Wave' }), { stars: { 'w1-1': 1 }, best: 0 }],
+      ['a best only', changed({ type: 'finish', game: 'reef-builder', level: 'endless', stars: 0, score: 100, round: 'reef-wave-best', name: 'Wave' }), { stars: {}, best: 100 }],
+    ];
+    for (const [name, raw, seal] of cases) {
+      double.reset(); double.data.set(COVE, COVE_ROW); family.reset(raw);
+      const text = put(r), save = validation.parseSave(raw);
+      expect(reefSeal(save, WAVE), name).toEqual(seal);
+      expect(reefRecordFits(save, reefRecordKey(WAVE), r), name).toBe(false);
+      await launch(['w1', 'endless']);
+      expect(store().reefRecords[WAVE], name).toBeUndefined();
+      // The drop rules: the key goes; an unreadable record would be kept aside, but this one is only no longer offered.
+      await waitFor(() => recordOnDisk(WAVE) === undefined, 1_000);
+      expect([...double.data.keys()].filter(k => k.startsWith(`reef-3d-preserved-${WAVE}`)), name).toEqual([]);
+      expect(removals().map(c => c.key), name).toEqual([reefRecordKey(WAVE)]);
+      expect(text).toBe(JSON.stringify(r));
+      await selectLearner(WAVE);
+      expect(continueOffered(), name).toBe(false);
+      await close();
+    }
+    // A restore bringing other Reef stars: the held record goes (R17) and is not kept aside, and nothing offers it.
+    double.reset(); double.data.set(COVE, COVE_ROW); family.reset(SAVE);
+    put(r);
+    await launch(['w1', 'endless']);
+    expect(store().reefRecords[WAVE]?.seal).toBe('none');
+    await act(async () => { await store().restore(cases[0][1]); });
+    expect(store().reefRecords[WAVE]).toBeUndefined();
+    await waitFor(() => recordOnDisk(WAVE) === undefined, 1_000);
+    expect([...double.data.keys()].filter(k => k.startsWith(`reef-3d-preserved-${WAVE}`))).toEqual([]);
+    expect(reefSeal(store().save, WAVE)).toEqual({ stars: { 'w1-1': 1 }, best: 0 });
+    await selectLearner(WAVE);
+    expect(continueOffered()).toBe(false);
+  });
+  it('a finish decides an unread key (Z4): with a board that skips its opening write, a 2D Start while the finish\'s family write is held removes nothing', async () => {
+    const text = put(record(STAR, played('w1-3', 1)));
+    double.nextOn(reefRecordKey(STAR), 'get', 'fail', 'fail');
+    board3D.skipOpening = true;
+    await launch(['w1', 'endless']);
+    await selectLearner(STAR);
+    expect(store().reefUnread).toEqual([STAR]);
+    // The fallback v2 round, converted, ends with no drop: the board never wrote, so the key is still unread.
+    await press(/Continue saved Reef Builder round/);
+    expect(double.calls.filter(c => c.method === 'set')).toEqual([]);
+    expect(store().reefUnread).toEqual([STAR]);
+    family.holdNext = true;
+    await onBoard(b => b.end({ stars: 1 })); await onBoard(b => b.result());
+    expect(person(STAR).rounds).toContain('reef-star-w13');
+    expect(store().reefUnread).toEqual([]);
+    await press(/^Map$/);
+    await pickLevel('w2-1'); await startRound();
+    expect(board2D()).toHaveLength(1);
+    await sleep(60); await settle();
+    expect(removals()).toEqual([]);
+    family.held[0].fail();
+    await sleep(100); await settle();
+    expect(recordOnDisk(STAR)).toBe(text);
+    expect(removals()).toEqual([]);
+  });
+  it('a load names in unread only the learners its save has', async () => {
+    const bound = async <T,>(work: Promise<T>) => ({ ok: true as const, value: await work });
+    const records = new ReefRecords(double.storage, bound, () => true, () => {});
+    const save = validation.parseSave(SAVE), check = () => true;
+    double.nextOn(reefRecordKey(WAVE), 'get', 'fail', 'fail');
+    await records.load(save, check, () => true);
+    expect(records.view().unread).toEqual([WAVE]);
+    // Wave is gone from the next save loaded (a restore): no Start or 2D save of Wave's is left to remove a key.
+    const gone = structuredClone(save);
+    gone.learning!.people = gone.learning!.people.filter(p => p.id !== WAVE);
+    delete gone.arcade!.people[WAVE];
+    await records.load(gone, check, () => true);
+    expect(records.view().unread).toEqual([]);
   });
 });
 
