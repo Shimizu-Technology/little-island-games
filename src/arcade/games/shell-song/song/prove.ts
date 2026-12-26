@@ -15,7 +15,7 @@
  */
 import type { LevelId } from "../../../types";
 import {
-  createSong3DEngine, song3DReduce, song3DResult,
+  createSong3DEngine, song3DGuided, song3DReduce, song3DResult,
   type Song3DEngine, type Song3DEvent, type Song3DInput, type Song3DResult,
 } from "./engine";
 import {
@@ -125,8 +125,9 @@ type NumericSpan = 2 | 3 | 4 | 5;
 const c = (slips: number, stars: 1 | 2 | 3, guided = 0): SpecRecallCell => ({ slips, stars, guided });
 
 /**
- * The spec's recall-model table written out independently of `levels3d.ts` (spec lines 783-798), so
- * a level change that makes any level harder than its spec row fails the proof loudly.
+ * The spec's recall-model table written out independently of `levels3d.ts`
+ * (spec: "The recall model (Q3 and Q4)"), so a level change that makes any level
+ * harder than its spec row fails the proof loudly.
  */
 export const SPEC_RECALL_TABLE: Readonly<
   Record<RecallRowId, { readonly off: Readonly<Record<NumericSpan, SpecRecallCell>>; readonly on: Readonly<Record<NumericSpan, SpecRecallCell>> }>
@@ -193,6 +194,7 @@ export type Song3DProofEngine = {
   readonly createWord: typeof createSong3DWordEngine;
   readonly reduce: typeof song3DReduce;
   readonly result: typeof song3DResult;
+  readonly guided: typeof song3DGuided;
   readonly choicesOf: typeof song3DWordChoicesOf;
 };
 
@@ -201,6 +203,7 @@ export const realSongEngine: Song3DProofEngine = {
   createWord: createSong3DWordEngine,
   reduce: song3DReduce,
   result: song3DResult,
+  guided: song3DGuided,
   choicesOf: song3DWordChoicesOf,
 };
 
@@ -431,12 +434,17 @@ function unitsOfHeard(kind: Song3DKind, taps: number): number {
 }
 
 /**
- * Decides the taps a recall model makes on one turn, using ONLY `heard` (from playback events),
- * `shells` (from the level card), `kind`, `span`, `attempt` (slips so far on this song), and
- * `guided` (from the `{ kind: "guide" }` event).
+ * Decides the taps a recall model makes on an UNGUIDED turn, using ONLY `heard` (from playback
+ * events), `shells` (from the level card), `kind`, `span`, and `attempt` (slips so far on this
+ * song).
  *
- * Returns `{ taps, expectSlip }`: either the full song `heard` when remembered or guided, or the
- * remembered prefix followed by one deliberate wrong shell `(heard[slipAt] + 1) % shells`.
+ * - `span === "unlimited"` or `units <= span`: remembers the song cleanly (`expectSlip: false`).
+ * - `units === span + 1`: slips once at index `span` on attempt 0, then the slower replay teaches
+ *   the extra unit so attempt 1 finishes cleanly (`expectSlip: false`).
+ * - `units >= span + 2`: slips at index `span` on attempt 0 and index `span + 1` on attempt 1.
+ *   Past two slips (`attempt >= 2`), a child of span `s` CANNOT finish a song `>= s + 2` units from
+ *   memory — only the guide (`{ kind: "guide" }` + each shell lit by `eng.guided`) carries it
+ *   through. Without the guide, the model keeps slipping at `span + 1` and gets stuck.
  */
 export function planTurnTaps(
   heard: readonly number[],
@@ -448,9 +456,11 @@ export function planTurnTaps(
 ): { readonly taps: readonly number[]; readonly expectSlip: boolean } {
   if (guided || span === "unlimited") return { taps: [...heard], expectSlip: false };
   const units = unitsOfHeard(kind, heard.length);
-  const neededSlips = Math.min(2, Math.max(0, units - span));
-  if (attempt >= neededSlips) return { taps: [...heard], expectSlip: false };
-  const slipAt = Math.min(span + attempt, heard.length - 1);
+  const excess = units - span;
+  if (excess <= 0) return { taps: [...heard], expectSlip: false };
+  if (excess === 1 && attempt >= 1) return { taps: [...heard], expectSlip: false };
+  // On attempt 0, slips at `span`; on attempt 1 (and any later unguided attempt), slips at `span + 1`.
+  const slipAt = Math.min(span + Math.min(attempt, 1), heard.length - 1);
   const wrongShell = (heard[slipAt] + 1) % shells;
   return { taps: [...heard.slice(0, slipAt), wrongShell], expectSlip: true };
 }
@@ -794,7 +804,13 @@ export function playWorldRound(
       break;
     }
     if (listener.turnsOnSong > MAX_TURNS_PER_SONG) {
-      problems.push(`guide never ended on ${level.id} song ${listener.songIndex + 1} (${listener.turnsOnSong} turns)`);
+      if (!listener.guidedTurn && listener.slipsOnSong >= 2) {
+        problems.push(
+          `no guide after two slips on ${level.id} song ${listener.songIndex + 1} (stuck after ${listener.turnsOnSong} turns, ${listener.slipsOnSong} slips)`,
+        );
+      } else {
+        problems.push(`guide never ended on ${level.id} song ${listener.songIndex + 1} (${listener.turnsOnSong} turns)`);
+      }
       aborted = true;
       break;
     }
@@ -824,57 +840,98 @@ export function playWorldRound(
 
     const wasGuided = listener.guidedTurn;
     const songBefore = listener.songIndex;
-    const { taps, expectSlip } = planTurnTaps(
-      listener.heard,
-      level.shells,
-      level.kind,
-      span,
-      listener.slipsOnSong,
-      wasGuided,
-    );
 
     listener.slipped = false;
     listener.waveSeen = false;
     listener.restSeen = false;
 
-    for (let i = 0; i < taps.length; i++) {
-      const id = driver.nextTouchId();
-      driver.send({ type: "down", touches: [{ id, shell: taps[i] }] });
+    if (wasGuided) {
+      // Past two slips, the model taps ONLY what the guide shows on the sand (`eng.guided`), one
+      // shell at a time, never tapping from memory.
+      const totalNotes = listener.heard.length;
+      for (let i = 0; i < totalNotes; i++) {
+        const guidedShell = eng.guided(driver.state);
+        if (guidedShell === null) {
+          problems.push(`guide light missing on ${level.id} song ${songBefore + 1} at tap ${i}`);
+          aborted = true;
+          break;
+        }
+        const id = driver.nextTouchId();
+        driver.send({ type: "down", touches: [{ id, shell: guidedShell }] });
 
-      // Pause mid-hold: right after the song's final tap emitted `wave`, before lifting the finger.
-      if (!pausedOnce && pauseAt === "hold" && listener.waveSeen && !listener.ended) {
-        driver.pauseCycle();
-        pausedOnce = true;
-      }
-
-      driver.send({ type: "step", ms: TAP_HOLD_MS });
-      driver.send({ type: "up", ids: [id] });
-
-      // Pause mid-turn (unguided or guided) right after the first tap of a song.
-      if (!pausedOnce && i === 0 && i + 1 < taps.length && !listener.slipped && !listener.waveSeen && !listener.endingSeen) {
-        if ((pauseAt === "turn" && !wasGuided) || (pauseAt === "guide-turn" && wasGuided)) {
+        // Pause mid-hold: right after the song's final tap emitted `wave`, before lifting the finger.
+        if (!pausedOnce && pauseAt === "hold" && listener.waveSeen && !listener.ended) {
           driver.pauseCycle();
           pausedOnce = true;
         }
+
+        driver.send({ type: "step", ms: TAP_HOLD_MS });
+        driver.send({ type: "up", ids: [id] });
+
+        // Pause mid-guide-turn right after the first guided tap of a song.
+        if (!pausedOnce && pauseAt === "guide-turn" && i === 0 && i + 1 < totalNotes && !listener.slipped && !listener.waveSeen && !listener.endingSeen) {
+          driver.pauseCycle();
+          pausedOnce = true;
+        }
+
+        if (listener.slipped || listener.waveSeen || listener.endingSeen || listener.ended) {
+          break;
+        }
+        driver.send({ type: "step", ms: TAP_GAP_MS });
       }
 
-      if (listener.slipped || listener.waveSeen || listener.endingSeen || listener.ended) {
+      if (aborted) break;
+      if (listener.slipped) {
+        problems.push(`unexpected slip on ${level.id} song ${songBefore + 1} (guided=true)`);
         break;
       }
-      driver.send({ type: "step", ms: TAP_GAP_MS });
-    }
+      if (!listener.waveSeen && !listener.endingSeen && !listener.ended) {
+        problems.push(`guide never ended on ${level.id} song ${songBefore + 1} after tapping all ${totalNotes} guided shells`);
+        break;
+      }
+    } else {
+      const { taps, expectSlip } = planTurnTaps(
+        listener.heard,
+        level.shells,
+        level.kind,
+        span,
+        listener.slipsOnSong,
+        false,
+      );
 
-    if (expectSlip && !listener.slipped) {
-      problems.push(`expected slip on ${level.id} song ${songBefore + 1} but engine did not slip`);
-      break;
-    }
-    if (!expectSlip && listener.slipped) {
-      problems.push(`unexpected slip on ${level.id} song ${songBefore + 1} (guided=${wasGuided})`);
-      break;
-    }
-    if (wasGuided && !listener.waveSeen && !listener.endingSeen && !listener.ended) {
-      problems.push(`guide never ended on ${level.id} song ${songBefore + 1} after tapping all ${taps.length} notes`);
-      break;
+      for (let i = 0; i < taps.length; i++) {
+        const id = driver.nextTouchId();
+        driver.send({ type: "down", touches: [{ id, shell: taps[i] }] });
+
+        // Pause mid-hold: right after the song's final tap emitted `wave`, before lifting the finger.
+        if (!pausedOnce && pauseAt === "hold" && listener.waveSeen && !listener.ended) {
+          driver.pauseCycle();
+          pausedOnce = true;
+        }
+
+        driver.send({ type: "step", ms: TAP_HOLD_MS });
+        driver.send({ type: "up", ids: [id] });
+
+        // Pause mid-turn right after the first tap of a song.
+        if (!pausedOnce && pauseAt === "turn" && i === 0 && i + 1 < taps.length && !listener.slipped && !listener.waveSeen && !listener.endingSeen) {
+          driver.pauseCycle();
+          pausedOnce = true;
+        }
+
+        if (listener.slipped || listener.waveSeen || listener.endingSeen || listener.ended) {
+          break;
+        }
+        driver.send({ type: "step", ms: TAP_GAP_MS });
+      }
+
+      if (expectSlip && !listener.slipped) {
+        problems.push(`expected slip on ${level.id} song ${songBefore + 1} but engine did not slip`);
+        break;
+      }
+      if (!expectSlip && listener.slipped) {
+        problems.push(`unexpected slip on ${level.id} song ${songBefore + 1} (guided=false)`);
+        break;
+      }
     }
     if (listener.endingSeen && !listener.ended) {
       waitUntil(() => listener.ended, `ending never finished on ${level.id}`);
@@ -1224,6 +1281,9 @@ export function proveWorldRecall(
   const expected = specRecallCell(level, span, helper);
   const problems = [...run.problems, ...levelSongsProblems(level, helper, run.playedSongs)];
   const r = run.result;
+  if (run.guidedSongs !== expected.guided) {
+    problems.push(`${level.id} span=${span} (helper=${helper}): ${run.guidedSongs} guided songs, expected ${expected.guided}`);
+  }
   if (!r || !r.cleared) {
     problems.push(`${level.id} span=${span} (helper=${helper}): did not clear`);
   } else {
@@ -1233,9 +1293,6 @@ export function proveWorldRecall(
     }
     if (r.stars < expected.stars) {
       problems.push(`${level.id} span=${span} (helper=${helper}): ${r.stars} stars harder than spec ${expected.stars}`);
-    }
-    if (run.guidedSongs > expected.guided) {
-      problems.push(`${level.id} span=${span} (helper=${helper}): ${run.guidedSongs} guided songs exceeds spec ${expected.guided}`);
     }
     if (run.guidedSongs > 0 && !r.helped) {
       problems.push(`${level.id} span=${span} (helper=${helper}): guided round reported helped=false`);
@@ -1396,41 +1453,64 @@ export function proveHelperInvariance(
 }
 
 /**
- * Verifies a single candidate seed for a scored level across Flow, all recall models (for worlds),
- * never-stuck span 2, dares (for `w1-6` and `w3-6`), or Sound a Word credit rules (for `learn-*`).
+ * Verifies a single candidate seed for a scored level, separating song-rule breaks (the ONLY
+ * reason a candidate seed may be skipped, per spec "Fairness and proved seeds" -> "Rules") from
+ * proof failures (Flow, recall table, never-stuck, Q5 credit, dares), which must stop the script
+ * loudly rather than hiding a harder level behind seed selection.
  */
 export function proveCandidateSeed(
   level: Song3DLevel,
   seed: number,
   picturePool: readonly string[],
   engine: Song3DProofEngine = realSongEngine,
-): { readonly ok: boolean; readonly problems: readonly string[] } {
-  const problems: string[] = [];
+): { readonly ok: boolean; readonly songRuleProblems: readonly string[]; readonly proofProblems: readonly string[] } {
   if (level.kind === "word") {
+    const songRuleProblems: string[] = [];
+    const proofProblems: string[] = [];
+    const word = level.word!;
     for (const helper of SONG_HELPERS) {
-      problems.push(...proveWordSeed(level, picturePool, seed, helper, engine).problems);
+      const clean = playWordRound(level, picturePool, seed, { helper, creditCase: "clean", engine });
+      if (clean.playedSongs.length !== 1 || clean.playedSongs[0].join(",") !== "0,1,2") {
+        songRuleProblems.push(`${level.id} (helper=${helper}): played [${clean.playedSongs.map((s) => s.join(",")).join(";")}] instead of [0,1,2]`);
+      }
+      if (clean.choices.length !== 3 || new Set(clean.choices).size !== 3 || !clean.choices.includes(word)) {
+        songRuleProblems.push(`${level.id} (helper=${helper}): invalid picture choices`);
+      }
+      if (songRuleProblems.length === 0) {
+        proofProblems.push(...proveWordSeed(level, picturePool, seed, helper, engine).problems);
+      }
     }
-    return { ok: problems.length === 0, problems };
+    return { ok: songRuleProblems.length === 0 && proofProblems.length === 0, songRuleProblems, proofProblems };
   }
 
   const flowOff = proveWorldFlow(level, seed, false, engine);
   const flowOn = proveWorldFlow(level, seed, true, engine);
-  problems.push(...flowOff.problems, ...flowOn.problems);
-  problems.push(...helperPrefixProblems(level, flowOff.run.playedSongs, flowOn.run.playedSongs));
+  const songRuleProblems = [
+    ...levelSongsProblems(level, false, flowOff.run.playedSongs),
+    ...levelSongsProblems(level, true, flowOn.run.playedSongs),
+    ...helperPrefixProblems(level, flowOff.run.playedSongs, flowOn.run.playedSongs),
+  ];
+  if (songRuleProblems.length > 0) {
+    return { ok: false, songRuleProblems, proofProblems: [] };
+  }
 
+  const proofProblems = [...flowOff.problems, ...flowOn.problems];
   const isDare = (SONG_DARE_LEVELS as readonly string[]).includes(level.id);
   for (const span of [2, 3, 4, 5] as const) {
     for (const helper of SONG_HELPERS) {
       const listenOnly = isDare && (span === 3 || span === 4);
-      problems.push(...proveWorldRecall(level, seed, span, helper, { listenOnly, engine }).problems);
+      proofProblems.push(...proveWorldRecall(level, seed, span, helper, { listenOnly, engine }).problems);
     }
   }
-  return { ok: problems.length === 0, problems };
+  return { ok: proofProblems.length === 0, songRuleProblems: [], proofProblems };
 }
 
 /**
  * Deterministically finds `count` distinct passing seeds for `level` from `songCandidates(start)`.
- * Throws loudly if `count` passing seeds are not found within `maxTries` candidates.
+ * Skips a candidate ONLY when it breaks a song rule; any other proof failure (Flow, recall table,
+ * never-stuck, Q5 credit, dares) throws loudly with the level, seed and model so a harder level or
+ * broken engine can never be hidden by choosing easier seeds. Also throws loudly if `count` passing
+ * seeds are not found within `maxTries` candidates.
  */
 export function findLevelSeeds(
   level: Song3DLevel,
@@ -1451,9 +1531,12 @@ export function findLevelSeeds(
     }
     if (seeds.includes(seed)) continue;
     const check = proveCandidateSeed(level, seed, picturePool, eng);
-    if (!check.ok) {
+    if (check.songRuleProblems.length > 0) {
       skipped++;
       continue;
+    }
+    if (check.proofProblems.length > 0) {
+      throw new Error(`${level.id} seed ${seed}: proof failed (not a song-rule break): ${check.proofProblems.slice(0, 3).join("; ")}`);
     }
     seeds.push(seed);
   }
@@ -1461,11 +1544,20 @@ export function findLevelSeeds(
 }
 
 /** Summarized recall-model measurements across all served seeds for reporting against the spec table. */
+export type RecallCellRange = {
+  readonly minSlips: number;
+  readonly maxSlips: number;
+  readonly minStars: number;
+  readonly maxStars: number;
+  readonly minGuided: number;
+  readonly maxGuided: number;
+};
+
 export type RecallRowSummary = {
   readonly row: RecallRowId;
   readonly levels: number;
-  readonly off: Readonly<Record<NumericSpan, { readonly maxSlips: number; readonly minStars: number; readonly maxGuided: number }>>;
-  readonly on: Readonly<Record<NumericSpan, { readonly maxSlips: number; readonly minStars: number; readonly maxGuided: number }>>;
+  readonly off: Readonly<Record<NumericSpan, RecallCellRange>>;
+  readonly on: Readonly<Record<NumericSpan, RecallCellRange>>;
 };
 
 export type FullProofCounts = {
@@ -1498,8 +1590,8 @@ export function runFullPoolProof(
   const problems: string[] = [];
   let flow = 0, recallTable = 0, neverStuck = 0, wordCreditSeeds = 0, wordCreditRounds = 0, dares = 0, freePlay = 0;
 
-  type Acc = { maxSlips: number; minStars: number; maxGuided: number };
-  const initAcc = (): Acc => ({ maxSlips: -1, minStars: 4, maxGuided: -1 });
+  type Acc = { minSlips: number; maxSlips: number; minStars: number; maxStars: number; minGuided: number; maxGuided: number };
+  const initAcc = (): Acc => ({ minSlips: Infinity, maxSlips: -1, minStars: 4, maxStars: -1, minGuided: Infinity, maxGuided: -1 });
   const rows = new Map<RecallRowId, { levels: Set<LevelId>; off: Record<NumericSpan, Acc>; on: Record<NumericSpan, Acc> }>();
   for (const row of SPEC_RECALL_ROW_ORDER) {
     rows.set(row, {
@@ -1512,8 +1604,11 @@ export function runFullPoolProof(
     const entry = rows.get(recallRowOf(level))!;
     entry.levels.add(level.id);
     const acc = (helper ? entry.on : entry.off)[span];
+    if (slips < acc.minSlips) acc.minSlips = slips;
     if (slips > acc.maxSlips) acc.maxSlips = slips;
     if (stars < acc.minStars) acc.minStars = stars;
+    if (stars > acc.maxStars) acc.maxStars = stars;
+    if (guided < acc.minGuided) acc.minGuided = guided;
     if (guided > acc.maxGuided) acc.maxGuided = guided;
   };
 

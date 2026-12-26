@@ -7,7 +7,9 @@
  * reads `pictureWords("easy")` from `src/learn/reading/provenance`.
  */
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { arcadeDareBank, arcadeDares, dareMeaning, dareMet, dareRef } from "../src/arcade/dares";
 import { song3DLevel } from "../src/arcade/games/shell-song/song/levels3d";
@@ -116,19 +118,25 @@ describe("recall-model proof across the full served pool (~4,050 rounds)", () =>
     // Must stay well within the 2 CPU-minute CI rule (120 s).
     expect(cpuSeconds).toBeLessThan(60);
 
-    // Every measured recall-table row matches the spec's model table exactly (spans 2, 3, 4, 5, Helper off and on).
+    // Every measured recall-table row matches the spec's model table exactly (both min and max across every level and seed).
     expect(res.table.map((r) => r.row)).toEqual([...SPEC_RECALL_ROW_ORDER]);
     for (const row of res.table) {
       const spec = SPEC_RECALL_TABLE[row.row];
       for (const span of [2, 3, 4, 5] as const) {
         expect(row.off[span], `${row.row} span ${span} off`).toEqual({
+          minSlips: spec.off[span].slips,
           maxSlips: spec.off[span].slips,
           minStars: spec.off[span].stars,
+          maxStars: spec.off[span].stars,
+          minGuided: spec.off[span].guided,
           maxGuided: spec.off[span].guided,
         });
         expect(row.on[span], `${row.row} span ${span} on`).toEqual({
+          minSlips: spec.on[span].slips,
           maxSlips: spec.on[span].slips,
           minStars: spec.on[span].stars,
+          maxStars: spec.on[span].stars,
+          minGuided: spec.on[span].guided,
           maxGuided: spec.on[span].guided,
         });
       }
@@ -420,7 +428,96 @@ describe("deliberately broken engines fail the proof loudly", () => {
     ).toBe(true);
   });
 
-  it("fails loudly when Pause mutates outcome, Helper off jumps a song by two, Free Play mis-scores, Sound a Word credit is wrong, or 8 seeds cannot be found", () => {
+  it("fails loudly when a broken engine drops the guide on one served seed (w6-1 first seed) or on every seed", () => {
+    const makeNoGuideEngine = (onlySeed?: number): Song3DProofEngine => ({
+      ...realSongEngine,
+      reduce: (e, input) => {
+        const r = realSongEngine.reduce(e, input);
+        if (onlySeed !== undefined && r.engine.round.seed !== onlySeed) return r;
+        const events = r.events.filter((ev) => ev.kind !== "guide");
+        const droppedGuideHelp = !e.round.helped && r.engine.round.helped && r.engine.guide;
+        const round = droppedGuideHelp ? { ...r.engine.round, helped: false } : r.engine.round;
+        return { engine: { ...r.engine, guide: false, round }, events };
+      },
+      guided: (e) => (onlySeed === undefined || e.round.seed === onlySeed ? null : realSongEngine.guided(e)),
+    });
+
+    const w61 = song3DLevel("w6-1");
+    const w61FirstSeed = provedSong.levels["w6-1"][0];
+
+    // Form 1: no guide on one served seed only (w6-1 first seed).
+    const noGuideOneSeed = makeNoGuideEngine(w61FirstSeed);
+    const oneSeedRecall = proveWorldRecall(w61, w61FirstSeed, 2, false, { engine: noGuideOneSeed });
+    expect(oneSeedRecall.problems.some((p) => p.includes("no guide after two slips"))).toBe(true);
+    expect(oneSeedRecall.problems.some((p) => p.includes("0 guided songs, expected 3"))).toBe(true);
+    // The other 7 seeds of w6-1 cannot hide the one broken seed in the full pool proof.
+    const fullWithOneBroken = runFullPoolProof(provedSong, SYNTHETIC_POOL, { engine: noGuideOneSeed });
+    expect(fullWithOneBroken.problems.some((p) => p.includes("no guide after two slips") && p.includes("w6-1"))).toBe(true);
+    expect(fullWithOneBroken.problems.some((p) => p.includes("w6-1") && p.includes("guided songs, expected"))).toBe(true);
+
+    // Form 2: no guide anywhere.
+    const noGuideEverywhere = makeNoGuideEngine();
+    for (const [id, span] of [["w1-5", 2], ["w3-6", 3], ["w6-1", 2]] as const) {
+      const res = proveWorldRecall(song3DLevel(id), provedSong.levels[id][0], span, false, { engine: noGuideEverywhere });
+      expect(res.problems.some((p) => p.includes("no guide after two slips")), `${id} span=${span}`).toBe(true);
+    }
+    const sampleBroken = runFullPoolProof(provedSong, SYNTHETIC_POOL, { samplePerLevel: 1, engine: noGuideEverywhere });
+    expect(sampleBroken.problems.some((p) => p.includes("no guide after two slips"))).toBe(true);
+    // Seed finder must stop loudly on a no-guide engine instead of skipping candidates.
+    expect(() => findLevelSeeds(w61, 40, SYNTHETIC_POOL, { engine: noGuideEverywhere })).toThrow(
+      /w6-1 seed \d+: proof failed \(not a song-rule break\)/,
+    );
+
+    // Form 3: emits the guide event but never lights the guided shell on the sand (`guided` returns null).
+    const darkGuideEngine: Song3DProofEngine = { ...realSongEngine, guided: () => null };
+    const darkGuide = proveWorldRecall(song3DLevel("w1-5"), provedSong.levels["w1-5"][0], 2, false, { engine: darkGuideEngine });
+    expect(darkGuide.problems.some((p) => p.includes("guide light missing"))).toBe(true);
+  });
+
+  it("skips a candidate seed only for song-rule breaks and stops loudly on any other proof failure", () => {
+    const w15 = song3DLevel("w1-5");
+    // Broken generator that repeats a shell on even seeds: skipped as song-rule breaks, still finds 8 passing seeds.
+    const repeatOnEven: Song3DProofEngine = {
+      ...realSongEngine,
+      create: (rules, s, opts) => {
+        const e = realSongEngine.create(rules, s, opts);
+        if ((s >>> 0) % 2 !== 0) return e;
+        const repeated = [e.round.pattern[0], e.round.pattern[0], ...e.round.pattern.slice(2)];
+        return { ...e, round: { ...e.round, pattern: repeated } };
+      },
+    };
+    const found = findLevelSeeds(w15, 4, SYNTHETIC_POOL, { count: 8, maxTries: 100, engine: repeatOnEven });
+    expect(found.seeds).toHaveLength(8);
+    expect(found.skipped).toBeGreaterThan(0);
+    expect(found.seeds.every((s) => (s >>> 0) % 2 !== 0)).toBe(true);
+
+    // Broken generator that repeats a shell on EVERY seed: fails loudly after maxTries.
+    const repeatEverySeed: Song3DProofEngine = {
+      ...realSongEngine,
+      create: (rules, s, opts) => {
+        const e = realSongEngine.create(rules, s, opts);
+        const repeated = [e.round.pattern[0], e.round.pattern[0], ...e.round.pattern.slice(2)];
+        return { ...e, round: { ...e.round, pattern: repeated } };
+      },
+    };
+    expect(() => findLevelSeeds(w15, 4, SYNTHETIC_POOL, { count: 8, maxTries: 10, engine: repeatEverySeed })).toThrow(
+      /only found 0 of 8 passing seeds in 10 candidates/,
+    );
+
+    // Non-song-rule failure (harder than spec row): stops loudly on the very first candidate, never skipping.
+    const harshStars: Song3DProofEngine = {
+      ...realSongEngine,
+      result: (e) => {
+        const r = realSongEngine.result(e);
+        return r ? { ...r, stars: Math.max(1, r.stars - 1) as 1 | 2 | 3 } : null;
+      },
+    };
+    expect(() => findLevelSeeds(w15, 4, SYNTHETIC_POOL, { count: 8, maxTries: 10, engine: harshStars })).toThrow(
+      /w1-5 seed \d+: proof failed \(not a song-rule break\)/,
+    );
+  });
+
+  it("fails loudly when Pause mutates outcome, Helper off jumps a song by two, Free Play mis-scores, or Sound a Word credit is wrong", () => {
     const w15 = song3DLevel("w1-5");
     const s15 = provedSong.levels["w1-5"][0];
     const pauseMutates: Song3DProofEngine = {
@@ -472,15 +569,6 @@ describe("deliberately broken engines fail the proof loudly", () => {
       proveWordSeed(song3DLevel("learn-1"), SYNTHETIC_POOL, provedSong.levels["learn-1"][0], false, badWordCredit)
         .problems.some((p) => p.includes("helped=")),
     ).toBe(true);
-
-    // Failing loudly when 8 passing seeds cannot be found.
-    const alwaysFail: Song3DProofEngine = {
-      ...realSongEngine,
-      result: () => null,
-    };
-    expect(() => findLevelSeeds(w15, 4, SYNTHETIC_POOL, { count: 8, maxTries: 10, engine: alwaysFail })).toThrow(
-      /only found 0 of 8 passing seeds/,
-    );
   });
 });
 
@@ -488,8 +576,12 @@ describe("proof module isolation and import boundaries", () => {
   const DIR = "src/arcade/games/shell-song/song";
   const PROVE = `${DIR}/prove.ts`;
   const PROVED = `${DIR}/proved.ts`;
-  const UNWIRED = (f: string) =>
-    f.startsWith(`${DIR}/`) || f === "src/arcade/games/shell-song/play/layout.ts" || f === "src/arcade/games/shell-song/play/gesture.ts";
+
+  /** Parses every app file (`src`, `content`, `modules`, including `song/`), static or dynamic, through `edgesOf`. */
+  const findProofImporters = (root: string): string[] =>
+    appFiles(root).filter(
+      (f) => f !== PROVE && f !== PROVED && edgesOf(root, f).some((e) => e.to === PROVE || e.to === PROVED),
+    );
 
   it("prove.ts never imports provenance or the 2D game directly, and proved.ts has zero imports", () => {
     const proveEdges = edgesOf(".", PROVE);
@@ -503,11 +595,25 @@ describe("proof module isolation and import boundaries", () => {
     expect(loaded.filter((f) => f.includes("ArcadeScreen") || f.includes("Store") || f.includes("/scene/") || f.includes("/play/"))).toEqual([]);
   });
 
-  it("no app file outside the unwired Shell 3D set imports prove.ts or proved.ts yet", () => {
-    const users = appFiles(".").filter(
-      (f) => !UNWIRED(f) && /song\/proved?/.test(readFileSync(f, "utf8")) && edgesOf(".", f).some((e) => e.to === PROVE || e.to === PROVED),
-    );
-    expect(users).toEqual([]);
+  it("no app file anywhere in the repo (including song/) imports prove.ts or proved.ts, and probes in song/ and another folder are caught", () => {
+    expect(findProofImporters(".")).toEqual([]);
+
+    // Verify the guard catches both a dynamic import placed inside song/ and a static import in another folder.
+    const tmp = mkdtempSync(join(tmpdir(), "song-proof-import-probe-"));
+    try {
+      mkdirSync(join(tmp, DIR), { recursive: true });
+      mkdirSync(join(tmp, "src/arcade/games/shell-song/play"), { recursive: true });
+      writeFileSync(join(tmp, PROVE), "export const p = 1;\n");
+      writeFileSync(join(tmp, PROVED), "export const s = 2;\n");
+      writeFileSync(join(tmp, `${DIR}/probe.ts`), 'export const load = () => import("./prove");\n');
+      writeFileSync(join(tmp, "src/arcade/games/shell-song/play/probe.ts"), 'import { s } from "../song/proved";\nexport const x = s;\n');
+      expect(findProofImporters(tmp)).toEqual([
+        "src/arcade/games/shell-song/play/probe.ts",
+        `${DIR}/probe.ts`,
+      ]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("only scripts/arcade/prove-song.ts reads pictureWords from provenance, and prove.ts never reads engine internals to choose taps", () => {

@@ -142,8 +142,9 @@ export function runProveSong(log: (line: string) => void = console.log): {
   log("Recall table (measured vs spec):");
   for (const r of full.table) {
     const spec = SPEC_RECALL_TABLE[r.row];
-    const fmt = (s: { maxSlips: number; minStars: number; maxGuided: number }) =>
-      `${s.maxSlips}->${s.minStars}*${s.maxGuided ? `(${s.maxGuided}g)` : ""}`;
+    const fmt = (s: { minSlips: number; maxSlips: number; minStars: number; maxStars: number; minGuided: number; maxGuided: number }) =>
+      `${s.minSlips === s.maxSlips ? s.maxSlips : `${s.minSlips}..${s.maxSlips}`}->${s.minStars === s.maxStars ? s.minStars : `${s.minStars}..${s.maxStars}`}*` +
+      `${s.maxGuided || s.minGuided ? `(${s.minGuided === s.maxGuided ? s.maxGuided : `${s.minGuided}..${s.maxGuided}`}g)` : ""}`;
     const fmtSpec = (s: { slips: number; stars: number; guided: number }) =>
       `${s.slips}->${s.stars}*${s.guided ? `(${s.guided}g)` : ""}`;
     log(
