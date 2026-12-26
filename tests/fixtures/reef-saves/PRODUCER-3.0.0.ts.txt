@@ -1,0 +1,100 @@
+// Writes `family-3.0.0-28.json` once, in an unmodified `git archive` of the 3.0.0 (28) family build (0f428c2f) with
+// node_modules linked. Put it there as tests/reef-producer.test.tsx and run:
+//   REEF_OUT=<folder> npx vitest run tests/reef-producer.test.tsx
+// Never regenerate the committed file; add a new one instead.
+import { writeFileSync } from 'node:fs';
+import React from 'react';
+import { act, create } from 'react-test-renderer';
+import { expect, it, vi } from 'vitest';
+
+const db = vi.hoisted(() => ({ raw: null as string | null }));
+vi.mock('../src/state/storage', () => ({ storage: {
+  get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {},
+  listRecovery: async () => [], readRecovery: async () => null,
+} }));
+vi.mock('react-native', () => ({ AppState: { addEventListener: () => ({ remove() {} }) } }));
+vi.mock('../src/components/Audio', async () => ({ AudioPreferences: (await import('react')).createContext({}) }));
+
+const { StoreProvider, useStore } = await import('../src/state/Store');
+const { createReef, legalReefMoves, reefLevel, reefTransition, validReef } = await import('../src/arcade/games/reef-builder/engine');
+type Engine = typeof import('../src/arcade/games/reef-builder/engine');
+type State = ReturnType<Engine['createReef']>;
+
+/** A half-built 2D reef: `moves` drops of the real engine, picked by a fixed rule, never one that ends the round. */
+function halfBuilt(level: Parameters<Engine['createReef']>[0], seed: number, moves: number): State {
+  let s = createReef(level, seed);
+  for (let i = 0; i < moves; i++) {
+    const options = legalReefMoves(s);
+    const next = options.map((_, k) => reefTransition(s, { type: 'place', ...options[(k + i * 7) % options.length] })).find(n => n.status === 'playing' && n.moves === s.moves + 1);
+    if (!next) break;
+    s = next;
+  }
+  expect(validReef(s) && s.status === 'playing').toBe(true);
+  return s;
+}
+const line = (k: number) => k < 8 ? Array.from({ length: 8 }, (_, c) => k * 8 + c) : Array.from({ length: 8 }, (_, r) => r * 8 + (k - 8));
+/** A half-built W5-4 reef in which one line through a rock, with a fish in it, holds coral in every other space, so it can never clear in 2D. */
+function rockyLine(seed: number): { state: State; line: number[] } {
+  const level = reefLevel('w5-4');
+  for (let attempt = 0; attempt < 400; attempt++) {
+    let s = createReef(level, seed + attempt);
+    // The first line through a rock that the engine's moves fill around it.
+    for (let i = 0; i < 40 && s.status === 'playing'; i++) {
+      const full = [...Array(16).keys()].map(line).find(cells => cells.some(c => level.rocks.includes(c)) && cells.every(c => s.board[c] > 0) && cells.some(c => s.fish.includes(c)));
+      if (full && i >= 4 && full.some(c => s.fish.includes(c))) return { state: s, line: full };
+      const options = legalReefMoves(s);
+      if (!options.length) break;
+      // Each drop fills the most spaces of rocky lines, rotating fairly between equal choices.
+      const score = (n: State) => Math.max(...[...Array(16).keys()].map(line).filter(cells => cells.some(c => level.rocks.includes(c))).map(cells => cells.filter(c => n.board[c] > 0).length));
+      const nexts = options.map(o => reefTransition(s, { type: 'place', ...o })).filter(n => n.status === 'playing' && n.moves === s.moves + 1);
+      if (!nexts.length) break;
+      const best = Math.max(...nexts.map(score));
+      const top = nexts.filter(n => score(n) === best);
+      s = top[(i * 5 + attempt) % top.length];
+    }
+  }
+  throw new Error('No rocky line found.');
+}
+
+it('writes the fixture', async () => {
+  const out = process.env.REEF_OUT!;
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  let store!: ReturnType<typeof useStore>;
+  function Probe() { const s = useStore(); React.useLayoutEffect(() => { store = s; }, [s]); return null; }
+  let root!: ReturnType<typeof create>;
+  await act(async () => { root = create(<StoreProvider><Probe /></StoreProvider>); });
+  await act(async () => { await new Promise(r => setTimeout(r, 100)); });
+  const step = async (f: () => unknown) => { await act(async () => { expect(f()).not.toBe(false); }); };
+  const me = () => ({ epoch: store.epoch, learner: store.save.learning?.active ?? 'family' });
+  const finish = (level: string, stars: number, score: number, round: string, name: string) => step(() => store.arcade({ type: 'finish', game: 'reef-builder', level: level as never, stars: stars as never, score, round, name }, me()));
+  // The family profile: sixteen stars, so Pip's sun hat is open and worn, a sticker from the one chest opened,
+  // a Free Play best on the board, and a half-built W5-4 reef.
+  // In this build Free Play opens once every World 1 level has a star.
+  for (const [n, id] of ['w1-1', 'w1-2', 'w1-3', 'w1-4', 'w1-5', 'w1-6', 'w1-7', 'w1-8'].entries()) await finish(id, n < 4 ? 3 : 1, 600 + n * 10, `reef-family-${n + 1}`, 'Family');
+  await step(() => store.arcade({ type: 'claim-chest', round: store.save.arcade!.people.family.chest!.round, result: { skill: 'num.make-ten', helped: false } as never, config: { enabled: true, subject: 'math', limit: 10, operation: 'mixed' } }, me()));
+  await step(() => store.arcade({ type: 'outfit', game: 'reef-builder', outfit: 'sunhat' }, me()));
+  await step(() => store.arcade({ type: 'coached', game: 'reef-builder' }, me()));
+  for (const [n, [name, score]] of ([['Family', 1820], ['Coral', 1500], ['Shelly', 1210]] as const).entries()) await finish('endless', 0, score, `reef-board-${n + 1}`, name);
+  await step(() => store.arcade({ type: 'save-round', session: { version: 1, game: 'reef-builder', round: 'reef-family-w54', state: halfBuilt(reefLevel('w5-4'), 77, 6) } }, me()));
+  // Two learners with made-up names. Star has a star on every World 1 level, a Free Play best and a half-built W1-3 reef.
+  await step(() => store.addLearner('Star'));
+  for (const [n, id] of ['w1-1', 'w1-2', 'w1-3', 'w1-4', 'w1-5', 'w1-6', 'w1-7', 'w1-8'].entries()) await finish(id, 2, 300 + n * 10, `reef-star-${n + 1}`, 'Star');
+  await finish('endless', 0, 990, 'reef-star-10', 'Star');
+  await step(() => store.arcade({ type: 'save-round', session: { version: 1, game: 'reef-builder', round: 'reef-star-w13', state: halfBuilt(reefLevel('w1-3'), 31, 5) } }, me()));
+  // Wave has played another game only, and has no Reef progress at all.
+  await step(() => store.addLearner('Wave'));
+  await step(() => store.arcade({ type: 'finish', game: 'canoe-cargo', level: 'w1-1', stars: 2, score: 300, round: 'cargo-wave-1', name: 'Wave' }, me()));
+  await step(() => store.selectLearner('family'));
+  await act(async () => { await store.libraryFlush(); });
+  // Opened once more, as the next launch does, so the file is a save at rest.
+  await act(async () => { root.unmount(); });
+  await act(async () => { root = create(<StoreProvider><Probe /></StoreProvider>); });
+  await act(async () => { await new Promise(r => setTimeout(r, 200)); });
+  expect(store.ready && !store.recovery).toBe(true);
+  const settled = db.raw;
+  await act(async () => { root.unmount(); });
+  await act(async () => { root = create(<StoreProvider><Probe /></StoreProvider>); });
+  await act(async () => { await new Promise(r => setTimeout(r, 200)); });
+  expect(db.raw).toBe(settled);
+  writeFileSync(`${out}/family-3.0.0-28.json`, db.raw!);
+});

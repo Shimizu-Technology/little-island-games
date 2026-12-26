@@ -13,7 +13,10 @@
  * - **Each toss:** as a toss leaves the water he leaps up behind it, nose up to nose down, spinning once along his body.
  * - **A big splash:** he leaps high and spins twice, for the `bigSplash` event's first second (frame.ts, CHEER_SECONDS).
  * - **The round's end:** he leaps again and again.
- * - **Between tosses** he rests in the waves, his fin above the water, bobbing gently.
+ * - **Between tosses** he rests in the waves, his back, eye and fin above the water, bobbing gently, so even the first
+ *   frame of a round or a "Show me" lesson pictures him (splash p1.20).
+ * - **Seen at each toss:** his leap clears the water fast (`rise`), so his back and fin show from the toss's first
+ *   moments, readable on a 390 pt screen (tests/splash-trial-polish.test.ts).
  * - **Reduce Motion:** he stays still in the waves between tosses (no bob, no rock), and at the round's end he holds one
  *   cheerful pose instead of leaping. His leap with each toss and his cheer still show, since they are what he does.
  * - He never looks upset: one smiling face, whatever happens. A sliced puffer fish changes nothing about him.
@@ -28,8 +31,8 @@ export const FLIP_Z = -1.2;
 export const FLIP_LENGTH = 0.38;
 /** His leap with each toss, his cheer and his end-of-round leaps: how long each lasts (s) and how high it rises (H above the water). */
 export const LEAP_SECONDS = 1.1, LEAP_HEIGHT = 0.32, CHEER_LEAP_SECONDS = 1, CHEER_HEIGHT = 0.5, END_SECONDS = 1.6;
-/** Where he rests between tosses: his middle this far below the water's surface, so his fin and back show. */
-export const REST_Y = -0.03;
+/** Where he rests between tosses: his middle this high above the water's surface, so his back, eye and fin show. */
+export const REST_Y = 0.008;
 
 export type DolphinPose = 'rest' | 'flip' | 'cheer' | 'end';
 /**
@@ -50,9 +53,15 @@ function latestToss(s: SplashState): { x: number; launch: number } | null {
   return { x: x / s.toss.length, launch };
 }
 
+/**
+ * How high a leap is at `u` (0 to 1), as a share of its height: up to the top at the middle and back, rising faster
+ * than a plain arch at the start and falling faster at the end, so he is out of the water almost as the toss leaves.
+ */
+export const rise = (u: number) => Math.sin(Math.PI * Math.min(1, Math.max(0, u))) ** 0.6;
+
 /** A leap that rises `height` and comes back, `u` from 0 to 1, nose up to nose down, spinning `spins` times. */
 const leap = (x: number, u: number, height: number, spins: number, pose: DolphinPose): Dolphin => ({
-  x, y: REST_Y + height * Math.sin(Math.PI * u), z: FLIP_Z, pitch: 1.1 * (1 - 2 * u), roll: TAU * spins * u, pose,
+  x, y: REST_Y + height * rise(u), z: FLIP_Z, pitch: 1.1 * (1 - 2 * u), roll: TAU * spins * u, pose,
 });
 
 /**
