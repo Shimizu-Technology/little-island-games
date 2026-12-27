@@ -71,10 +71,15 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
       if (w <= 0 || h <= 0) { last = now; return; }
       if (w !== width || h !== height) { width = w; height = h; canvas.width = w; canvas.height = h; canvas.clientWidth = w; canvas.clientHeight = h; renderer.setSize(w, h, false); stills = RESIZE_STILLS; }
       // Paused or in the background: draw one still frame (a few after a resize), then stop drawing until play resumes.
-      // Stills always draw, and a resting or sizeless stage never reads the count. In play, a GL thread too far
-      // behind skips this tick and keeps `last`, so the next frame's dt covers the wait, clamped as ever: a held
-      // board slows down and never jumps.
-      if (!live.current) { if (stills <= 0) { last = now; return; } stills--; } else { if (backlog.behind(now)) return; stills = Math.max(1, stills - 1); }
+      // A resting or sizeless stage never reads the count. A GL thread too far behind skips this tick and keeps
+      // `last`, so in play the next frame's dt covers the wait, clamped as ever: a held board slows down and never
+      // jumps. Stills wait the same way and are counted only when sent. The native buffer is resized by a job on
+      // the same GL queue, asked for at the turn: stills sent all at once could all queue ahead of it and draw into
+      // the old buffer, leaving the paused picture squeezed until play resumed. Held to two queued, the rest draw
+      // after it. The valve still lets one through every half second, so a paused picture always comes.
+      if (!live.current && stills <= 0) { last = now; return; }
+      if (backlog.behind(now)) return;
+      stills = live.current ? Math.max(1, stills - 1) : stills - 1;
       last = now;
       frame.current(renderer, width, height, live.current ? dt : 0, shown);
       gl.endFrameEXP();
