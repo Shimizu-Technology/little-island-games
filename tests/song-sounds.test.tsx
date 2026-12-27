@@ -143,9 +143,9 @@ function parseWav(wav: Buffer): ParsedWav {
 /**
  * Period-based fundamental pitch detector using YIN cumulative mean normalized difference (CMND).
  * Searches lags covering [minHz, maxHz] (150–900 Hz by default, low enough to catch any octave drop)
- * and takes the first local CMND minimum under `threshold` (0.15), with parabolic lag interpolation.
+ * and takes the first local CMND minimum under `threshold` (0.10), with parabolic lag interpolation.
  */
-function yinPitch(samples: Float32Array, rate: number, startSec: number, winSec = 0.06, minHz = 150, maxHz = 900, threshold = 0.15): { hz: number; cmnd: number } {
+function yinPitch(samples: Float32Array, rate: number, startSec: number, winSec = 0.06, minHz = 150, maxHz = 900, threshold = 0.10): { hz: number; cmnd: number } {
   const start = Math.round(startSec * rate);
   const width = Math.round(winSec * rate);
   const minLag = Math.floor(rate / maxHz);
@@ -204,59 +204,101 @@ type SustainTimbre = {
   h2: number;
   h3: number;
   h4: number;
+  h5: number;
   inharmonic: number;
   flatness: number;
   centroidRatio: number;
+  shapeDb: readonly number[];
   vector: readonly number[];
 };
 
-/** Compute Hann-windowed averaged FFT spectral features over the sustain window [startSec, endSec]. */
+/** Single-frame Hann-windowed radix-2 FFT power spectrum starting at sample `start`. */
+function hannFftPower(samples: Float32Array, start: number, frameLen = 4096): Float64Array {
+  const re = new Float64Array(frameLen);
+  const im = new Float64Array(frameLen);
+  for (let i = 0; i < frameLen; i++) {
+    re[i] = samples[start + i] * 0.5 * (1 - Math.cos((2 * Math.PI * i) / (frameLen - 1)));
+  }
+  for (let i = 1, j = 0; i < frameLen; i++) {
+    let bit = frameLen >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tmp = re[i];
+      re[i] = re[j];
+      re[j] = tmp;
+    }
+  }
+  for (let len = 2; len <= frameLen; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    const wRe = Math.cos(ang);
+    const wIm = Math.sin(ang);
+    for (let i = 0; i < frameLen; i += len) {
+      let curRe = 1;
+      let curIm = 0;
+      for (let j = 0; j < len / 2; j++) {
+        const uRe = re[i + j];
+        const uIm = im[i + j];
+        const vRe = re[i + j + len / 2] * curRe - im[i + j + len / 2] * curIm;
+        const vIm = re[i + j + len / 2] * curIm + im[i + j + len / 2] * curRe;
+        re[i + j] = uRe + vRe;
+        im[i + j] = uIm + vIm;
+        re[i + j + len / 2] = uRe - vRe;
+        im[i + j + len / 2] = uIm - vIm;
+        const nextRe = curRe * wRe - curIm * wIm;
+        curIm = curRe * wIm + curIm * wRe;
+        curRe = nextRe;
+      }
+    }
+  }
+  const power = new Float64Array(frameLen / 2);
+  for (let k = 0; k < frameLen / 2; k++) power[k] = re[k] * re[k] + im[k] * im[k];
+  return power;
+}
+
+/**
+ * Direct sub-octave level ratio at `startSec`: linear RMS ratio (`sqrt(power(f0/2) / power(f0))`) in ±2% bands
+ * around `f0/2` and `f0`. A limit of 0.05 (~ -26 dB) catches any sub-octave above 5% of `f0`.
+ */
+function subOctaveRatio(samples: Float32Array, rate: number, f0: number, startSec: number, frameLen = 4096): number {
+  const power = hannFftPower(samples, Math.round(startSec * rate), frameLen);
+  const df = rate / frameLen;
+  const bandSum = (centerHz: number) => {
+    let sum = 0;
+    const lo = Math.max(1, Math.floor((centerHz * 0.98) / df));
+    const hi = Math.min(frameLen / 2 - 1, Math.ceil((centerHz * 1.02) / df));
+    for (let k = lo; k <= hi; k++) sum += power[k];
+    return sum;
+  };
+  const sub = bandSum(f0 / 2);
+  const fund = bandSum(f0);
+  return fund > 0 ? Math.sqrt(sub / fund) : 0;
+}
+
+/** RMS dB distance between two pitch-normalised spectral shapes. */
+function spectralShapeDistanceDb(a: readonly number[], b: readonly number[]): number {
+  let sq = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = a[i] - b[i];
+    sq += d * d;
+  }
+  return Math.sqrt(sq / a.length);
+}
+
+/** Compute Hann-windowed averaged FFT spectral features and pitch-normalised dB shape over [startSec, endSec]. */
 function sustainTimbre(samples: Float32Array, rate: number, f0: number, startSec = 0.3, endSec = 1.5): SustainTimbre {
   const start = Math.round(startSec * rate);
   const end = Math.round(endSec * rate);
   const frameLen = 4096;
   const hop = 2048;
   const power = new Float64Array(frameLen / 2);
+  let frames = 0;
   for (let pos = start; pos + frameLen <= end; pos += hop) {
-    const re = new Float64Array(frameLen);
-    const im = new Float64Array(frameLen);
-    for (let i = 0; i < frameLen; i++) {
-      re[i] = samples[pos + i] * 0.5 * (1 - Math.cos((2 * Math.PI * i) / (frameLen - 1)));
-    }
-    for (let i = 1, j = 0; i < frameLen; i++) {
-      let bit = frameLen >> 1;
-      for (; j & bit; bit >>= 1) j ^= bit;
-      j ^= bit;
-      if (i < j) {
-        const tmp = re[i];
-        re[i] = re[j];
-        re[j] = tmp;
-      }
-    }
-    for (let len = 2; len <= frameLen; len <<= 1) {
-      const ang = (-2 * Math.PI) / len;
-      const wRe = Math.cos(ang);
-      const wIm = Math.sin(ang);
-      for (let i = 0; i < frameLen; i += len) {
-        let curRe = 1;
-        let curIm = 0;
-        for (let j = 0; j < len / 2; j++) {
-          const uRe = re[i + j];
-          const uIm = im[i + j];
-          const vRe = re[i + j + len / 2] * curRe - im[i + j + len / 2] * curIm;
-          const vIm = re[i + j + len / 2] * curIm + im[i + j + len / 2] * curRe;
-          re[i + j] = uRe + vRe;
-          im[i + j] = uIm + vIm;
-          re[i + j + len / 2] = uRe - vRe;
-          im[i + j + len / 2] = uIm - vIm;
-          const nextRe = curRe * wRe - curIm * wIm;
-          curIm = curRe * wIm + curIm * wRe;
-          curRe = nextRe;
-        }
-      }
-    }
-    for (let k = 0; k < frameLen / 2; k++) power[k] += re[k] * re[k] + im[k] * im[k];
+    const frame = hannFftPower(samples, pos, frameLen);
+    for (let k = 0; k < frameLen / 2; k++) power[k] += frame[k];
+    frames++;
   }
+  if (frames > 0) for (let k = 0; k < frameLen / 2; k++) power[k] /= frames;
   const df = rate / frameLen;
   let total = 0;
   let weightedHz = 0;
@@ -271,16 +313,31 @@ function sustainTimbre(samples: Float32Array, rate: number, f0: number, startSec
     for (let k = lo; k <= hi; k++) sum += power[k];
     return total > 0 ? sum / total : 0;
   };
+  const ratioBandPower = (loRatio: number, hiRatio: number) => {
+    let sum = 0;
+    const lo = Math.max(1, Math.floor((f0 * loRatio) / df));
+    const hi = Math.min(frameLen / 2 - 1, Math.ceil((f0 * hiRatio) / df));
+    for (let k = lo; k <= hi; k++) sum += power[k];
+    return sum;
+  };
   const h1 = band(f0, 0.10);
   const h2 = band(f0 * 2, 0.04);
   const h3 = band(f0 * 3, 0.04);
   const h4 = band(f0 * 4, 0.03);
+  const h5 = band(f0 * 5, 0.03);
   const inharmonic =
     band(f0 * 2.38, 0.03) +
     band(f0 * 2.756, 0.03) +
     band(f0 * 3.86, 0.025) +
     band(f0 * 5.404, 0.03) +
     band(f0 * 6.12, 0.03);
+  // Pitch-normalised spectral shape in dB across 23 uniform 0.25x ratio bands from 1.25x to 7.0x (floored at -45 dB).
+  const fundRef = ratioBandPower(0.85, 1.15);
+  const shapeDb: number[] = [];
+  for (let r = 1.25; r < 7.0; r += 0.25) {
+    const bandP = ratioBandPower(r, r + 0.25);
+    shapeDb.push(Math.max(-45, 10 * Math.log10((bandP + 1e-18) / (fundRef + 1e-18))));
+  }
   let logSum = 0;
   let linSum = 0;
   let count = 0;
@@ -297,10 +354,12 @@ function sustainTimbre(samples: Float32Array, rate: number, f0: number, startSec
     h2,
     h3,
     h4,
+    h5,
     inharmonic,
     flatness,
     centroidRatio,
-    vector: [h2 * 10, h3 * 10, h4 * 10, inharmonic * 10, flatness * 15, (centroidRatio - 1) * 3],
+    shapeDb,
+    vector: [h2 * 10, h3 * 10, h4 * 10, h5 * 10, inharmonic * 10, flatness * 15, (centroidRatio - 1) * 3],
   };
 }
 
@@ -410,13 +469,15 @@ describe('Shell Song 3D WAV clips on disk', () => {
       // Still clearly sounding during [1.2 s, 1.5 s], right up to the 1.5 s hold limit.
       const sustain = windowRms(parsed.samples, parsed.rate, 1.2, 1.5);
       expect(sustain, `voice-${i} sustain RMS`).toBeGreaterThanOrEqual(0.035);
-      // Period-based YIN pitch at 0.2 s and 0.8 s catches any octave drop (such as a loud sub-octave).
+      // Period-based YIN pitch (threshold 0.10) + direct f0/2 sub-octave check (<= 0.05 of f0) at 0.2 s and 0.8 s.
       const early = yinPitch(parsed.samples, parsed.rate, 0.2);
       const late = yinPitch(parsed.samples, parsed.rate, 0.8);
-      expect(early.cmnd, `voice-${i} early CMND`).toBeLessThan(0.15);
-      expect(late.cmnd, `voice-${i} late CMND`).toBeLessThan(0.15);
+      expect(early.cmnd, `voice-${i} early CMND`).toBeLessThan(0.10);
+      expect(late.cmnd, `voice-${i} late CMND`).toBeLessThan(0.10);
       expect(Math.abs(early.hz - SONG_VOICE_PITCHES[i]), `voice-${i} early YIN ${early.hz.toFixed(1)} vs ${SONG_VOICE_PITCHES[i]}`).toBeLessThanOrEqual(3);
       expect(Math.abs(late.hz - SONG_VOICE_PITCHES[i]), `voice-${i} late YIN ${late.hz.toFixed(1)} vs ${SONG_VOICE_PITCHES[i]}`).toBeLessThanOrEqual(3);
+      expect(subOctaveRatio(parsed.samples, parsed.rate, SONG_VOICE_PITCHES[i], 0.2), `voice-${i} f0/2 sub-octave at 0.2 s`).toBeLessThanOrEqual(0.05);
+      expect(subOctaveRatio(parsed.samples, parsed.rate, SONG_VOICE_PITCHES[i], 0.8), `voice-${i} f0/2 sub-octave at 0.8 s`).toBeLessThanOrEqual(0.05);
       measuredEarly.push(early.hz);
       measuredLate.push(late.hz);
     }
@@ -464,20 +525,33 @@ describe('Shell Song 3D WAV clips on disk', () => {
     expect(timbres[3].h2, 'voice-3 hum 2nd harmonic').toBeGreaterThanOrEqual(0.08);
     expect(timbres[3].inharmonic, 'voice-3 hum clean of inharmonics').toBeLessThan(0.005);
     expect(timbres[3].centroidRatio, 'voice-3 hum dark centroid').toBeLessThanOrEqual(1.15);
-    // 4: water-drop pluck (clean harmonic 2nd + 3rd shimmer, zero inharmonic or breath noise)
-    expect(timbres[4].h2, 'voice-4 pluck 2nd harmonic').toBeGreaterThanOrEqual(0.04);
-    expect(timbres[4].h3, 'voice-4 pluck 3rd harmonic').toBeGreaterThanOrEqual(0.025);
-    expect(timbres[4].inharmonic, 'voice-4 pluck clean harmonic').toBeLessThan(0.005);
+    // 4: hollow, glassy water-drop pluck (odd partials only: 3x and 5x, no 2x, zero inharmonic or breath noise)
+    expect(timbres[4].h2, 'voice-4 hollow drop omits 2nd harmonic').toBeLessThan(0.005);
+    expect(timbres[4].h3, 'voice-4 glassy drop 3rd partial').toBeGreaterThanOrEqual(0.04);
+    expect(timbres[4].h5, 'voice-4 glassy drop 5th partial').toBeGreaterThanOrEqual(0.015);
+    expect(timbres[4].inharmonic, 'voice-4 pluck clean odd harmonics').toBeLessThan(0.005);
     // 5: round marimba (strong tuned 4th bar partial with suppressed 2nd and 3rd harmonics)
     expect(timbres[5].h4, 'voice-5 marimba 4th partial').toBeGreaterThanOrEqual(0.08);
     expect(timbres[5].h2, 'voice-5 marimba suppressed 2nd').toBeLessThan(0.01);
     expect(timbres[5].h3, 'voice-5 marimba suppressed 3rd').toBeLessThan(0.01);
 
-    // Every pair of voices stays well separated in sustained timbre space.
+    // Every pair of voices stays well separated in sustained timbre feature space.
     for (let i = 0; i < 6; i++) {
       for (let j = i + 1; j < 6; j++) {
         const distance = Math.hypot(...timbres[i].vector.map((v, k) => v - timbres[j].vector[k]));
         expect(distance, `sustain timbre distance voice-${i} vs voice-${j}`).toBeGreaterThanOrEqual(0.35);
+      }
+    }
+  });
+
+  it('separates every pair of voices by at least 8 dB in pitch-normalised spectral shape across 0.3–1.5 s', () => {
+    const shapes = [0, 1, 2, 3, 4, 5].map(i =>
+      sustainTimbre(parseWav(readFileSync(join(DIR, `voice-${i}.wav`))).samples, SAMPLE_RATE, SONG_VOICE_PITCHES[i], 0.3, 1.5).shapeDb,
+    );
+    for (let i = 0; i < 6; i++) {
+      for (let j = i + 1; j < 6; j++) {
+        const shapeDbDist = spectralShapeDistanceDb(shapes[i], shapes[j]);
+        expect(shapeDbDist, `pitch-normalised spectral-shape distance voice-${i} vs voice-${j} (dB)`).toBeGreaterThanOrEqual(8.0);
       }
     }
   });

@@ -115,7 +115,7 @@
     "arcade/song-sfx/voice-1.wav": "68b8930afccb54c5acbacfe103ac3d6976f55fe23d1a532f59de2c4b0e51e5a7",
     "arcade/song-sfx/voice-2.wav": "1a8b7543d23fc52a0570fd65d61e7c1019414dadcb82eb0628ce4db0a9d1ffa4",
     "arcade/song-sfx/voice-3.wav": "fba3ecee48a2e469eb3ec1d16064e3fb2de51152031c736fe4f9efdb2f6339cd",
-    "arcade/song-sfx/voice-4.wav": "716b122447c5810f9506db1e71ef89562f87b4953455edfa76327fae46c6b46f",
+    "arcade/song-sfx/voice-4.wav": "afe5f75bb719126aeffb0044c688dc7536712b075f3bdbef958079860b475671",
     "arcade/song-sfx/voice-5.wav": "ee57979172769d188a0f72dd3f549f0f4987902b3f138b9c9d47f9e8d54e880e",
     "arcade/song-sfx/wave.wav": "b4efc55ade128facf70ef786a2210f639439049bea21e73db811fe555776f4b0",
     "arcade/splash-sfx/big.wav": "d64ed15ae1ed64c8f99991d30a268aecf867588c95a6c4761877bf23ae716b1a",
@@ -7386,14 +7386,19 @@
         "sampleRate": 22050,
         "seconds": 1.6,
         "targetRms": 0.068,
-        "timbre": "water-drop-pluck",
+        "timbre": "hollow-glassy-drop",
         "fundamentalHz": 493.88,
         "scoopStartRatio": 0.78,
         "scoopSeconds": 0.028,
-        "harmonicWeights": [
+        "oddPartials": [
+          1,
+          3,
+          5
+        ],
+        "oddPartialWeights": [
           0.74,
-          0.3,
-          0.24
+          0.26,
+          0.18
         ],
         "rippleHz": 9.5,
         "sustainFloor": 0.36,

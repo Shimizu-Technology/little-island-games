@@ -263,27 +263,29 @@ export const SONG_CLIP_SPECS = [
       sampleRate: SAMPLE_RATE,
       seconds: 1.6,
       targetRms: 0.068,
-      timbre: 'water-drop-pluck',
+      timbre: 'hollow-glassy-drop',
       fundamentalHz: SONG_VOICE_PITCHES[4],
       scoopStartRatio: 0.78,
       scoopSeconds: 0.028,
-      harmonicWeights: [0.74, 0.30, 0.24],
+      oddPartials: [1, 3, 5],
+      oddPartialWeights: [0.74, 0.26, 0.18],
       rippleHz: 9.5,
       sustainFloor: 0.36,
       releaseStartSeconds: 1.5,
     },
     make() {
+      // Hollow, glassy water-drop pluck: 28 ms upward scoop attack, odd partials only (3x and 5x, no 2x) in the hold.
       const hz = SONG_VOICE_PITCHES[4];
       const drop = phaseVoice(0.25);
-      const over2 = phaseVoice(0.25);
       const over3 = phaseVoice(0.25);
+      const over5 = phaseVoice(0.25);
       return t => {
         const k = Math.min(1, t / 0.028);
         const pitch = hz * (0.78 + 0.22 * (1 - (1 - k) ** 2));
         const body = sustainEnv(t, 1.6, 0.002, 1.25, 0.36, 1.5);
-        const ripple = 0.62 + 0.38 * sine(9.5 * t);
+        const ripple = 0.65 + 0.35 * sine(9.5 * t);
         const overEnv = sustainEnv(t, 1.6, 0.0018, 1.35, 0.36, 1.5) * ripple;
-        return 0.74 * drop(pitch) * body + (0.30 * over2(pitch * 2) + 0.24 * over3(pitch * 3)) * overEnv;
+        return 0.74 * drop(pitch) * body + (0.26 * over3(pitch * 3) + 0.18 * over5(pitch * 5)) * overEnv;
       };
     },
   },
