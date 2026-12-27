@@ -26,19 +26,21 @@ async function untilCleared() {
   const audio = await fakeAudio({ sound: true, feel: () => {} });
   const run: Run = new Song3DRun(W11, 4071303787, {}, audio.tone, {}, fakeClock);
   run.setActive(true);
+  // Read live each time: apply() moves the round on, which TypeScript's narrowing cannot see.
+  const phase = () => run.engine.round.phase as string;
   let finger = 1;
-  for (let guard = 0; guard < 400 && run.engine.round.phase !== 'cleared'; guard++) {
+  for (let guard = 0; guard < 400 && phase() !== 'cleared'; guard++) {
     while (run.engine.stage.kind !== 'turn') await wait(25);
     for (const shell of [...run.engine.round.pattern]) {
       const id = finger++;
       run.apply({ type: 'down', touches: [{ id, shell }] });
-      if (run.engine.round.phase === 'cleared') break;
+      if (phase() === 'cleared') break;
       await wait(200);
       run.apply({ type: 'up', ids: [id] });
       await wait(120);
     }
   }
-  expect(run.engine.round.phase).toBe('cleared');
+  expect(phase()).toBe('cleared');
   const at = Date.now();
   const sweeps = () => audio.calls.filter(c => c.key === 'song3d-sweep');
   return { run, at, sweeps };
