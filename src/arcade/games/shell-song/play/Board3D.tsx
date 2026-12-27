@@ -120,7 +120,8 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   }, [run, width, height]);
 
   // A screen reader switched on or off: a held note ends as a lift, and the surface and the buttons swap at once.
-  const readerWas = useRef(reader);
+  // The run starts with no reader, so one already on when the board mounts is told to it at once (review 1, NIT-1).
+  const readerWas = useRef(false);
   useEffect(() => {
     if (readerWas.current === reader) return;
     readerWas.current = reader;

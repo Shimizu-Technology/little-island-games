@@ -117,6 +117,8 @@ export class Song3DRun {
   private started = false;
   private running = false;
   private timer: unknown = null;
+  /** The win sweep's own timer, when it starts after the ending (`SONG3D_SWEEP_START_OFFSET_MS` > 0). */
+  private sweepTimer: unknown = null;
   /** The note sounding (or fading) and its handle. */
   private note: { shell: number; handle: Song3DNoteHandle | undefined } | null = null;
   private dotLit: number | null = null;
@@ -162,6 +164,7 @@ export class Song3DRun {
       this.apply({ type: "pause" });
       this.running = false;
       this.cancelTimer();
+      this.cancelSweep();
     }
   }
 
@@ -182,6 +185,7 @@ export class Song3DRun {
 
   dispose() {
     this.cancelTimer();
+    this.cancelSweep();
     this.running = false;
   }
 
@@ -249,7 +253,10 @@ export class Song3DRun {
           this.cheerAt = ev.at;
           this.waveAt = ev.at;
           if (SONG3D_SWEEP_START_OFFSET_MS <= 0) this.tone("song3d-sweep", false);
-          else this.clock.later(() => this.tone("song3d-sweep", false), SONG3D_SWEEP_START_OFFSET_MS);
+          else {
+            this.cancelSweep();
+            this.sweepTimer = this.clock.later(() => { this.sweepTimer = null; this.tone("song3d-sweep", false); }, SONG3D_SWEEP_START_OFFSET_MS);
+          }
         }
         this.fix();
         break;
@@ -293,6 +300,12 @@ export class Song3DRun {
   private cancelTimer() {
     if (this.timer !== null) this.clock.cancel(this.timer);
     this.timer = null;
+  }
+
+  /** A sweep still waiting for its offset never plays after the board is left or paused (review 1, NIT-2). */
+  private cancelSweep() {
+    if (this.sweepTimer !== null) this.clock.cancel(this.sweepTimer);
+    this.sweepTimer = null;
   }
 
   /**

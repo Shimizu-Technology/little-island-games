@@ -121,6 +121,29 @@ describe('the touch layer: one surface over the shells, and nothing a reader cou
 });
 
 describe('with a screen reader on, the shells are buttons and the surface is gone (r11)', () => {
+  it('tells the round a reader already on when the board mounts, and nothing when none is on', async () => {
+    const { Song3DRun } = await import('../src/arcade/games/shell-song/play/run');
+    const seen = new Map<InstanceType<typeof Song3DRun>, unknown[]>();
+    const apply = Song3DRun.prototype.apply;
+    const spy = vi.spyOn(Song3DRun.prototype, 'apply').mockImplementation(function (this: InstanceType<typeof Song3DRun>, input) {
+      seen.set(this, [...(seen.get(this) ?? []), input]);
+      return apply.call(this, input);
+    });
+    try {
+      for (const on of [true, false]) {
+        runtime.reader = on;
+        seen.clear();
+        const m = await mount();
+        const [[run, inputs]] = [...seen];
+        expect(run.engine.screenReader, `reader ${on ? 'on' : 'off'} at mount`).toBe(on);
+        expect(inputs.filter(i => (i as { type: string }).type === 'screen-reader')).toEqual(on ? [{ type: 'screen-reader', on: true }] : []);
+        m.unmount(); board = null;
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('unmounts the surface, draws each shell as a labelled button at its rectangle, and plays a shell once per activation', async () => {
     runtime.reader = true;
     await mount();
@@ -169,17 +192,29 @@ describe('with a screen reader on, the shells are buttons and the surface is gon
 });
 
 describe('the idle prompt (SS1.03)', () => {
-  it('glows Replay softly after 10 s of the child\'s turn with no tap, and stops when the child taps', async () => {
-    await mount();
-    const song = await watchSong();
-    await act(async () => { await wait(9_990); });
-    expect(has('song3d-replay-glow')).toBe(false);
-    await act(async () => { await wait(20); });
-    expect(has('song3d-replay-glow')).toBe(true);
-    // Still under Reduce Motion: the glow is one fixed view, with nothing that moves.
-    expect(hostsById(tree(), 'song3d-replay-glow')).toHaveLength(1);
-    await tapShell(song[0]);
-    expect(has('song3d-replay-glow')).toBe(false);
+  it('glows Replay softly after 10 s of the child\'s turn with no tap, and stops when the child taps, the same still glow with Reduce Motion on or off', async () => {
+    // The glow as drawn: its own style and everything inside it.
+    const drawn = (n: ReturnType<typeof one>): unknown => ({ type: n.type, style: n.props.style, kids: n.children.map(c => (typeof c === 'string' ? c : drawn(c))) });
+    const glows: string[] = [];
+    for (const reduced of [false, true]) {
+      runtime.reduced = reduced;
+      await mount();
+      const song = await watchSong();
+      await act(async () => { await wait(9_990); });
+      expect(has('song3d-replay-glow')).toBe(false);
+      await act(async () => { await wait(20); });
+      expect(hostsById(tree(), 'song3d-replay-glow')).toHaveLength(1);
+      // One fixed view: over a second and a half it draws exactly the same, so nothing in it moves.
+      const looks: string[] = [];
+      for (let k = 0; k < 4; k++) { looks.push(JSON.stringify(drawn(one('song3d-replay-glow')))); await pass(500); }
+      expect(new Set(looks).size, `glow still with Reduce Motion ${reduced ? 'on' : 'off'}`).toBe(1);
+      glows.push(looks[0]);
+      await tapShell(song[0]);
+      expect(has('song3d-replay-glow')).toBe(false);
+      board!.unmount(); board = null;
+    }
+    // Reduce Motion changes nothing about it: the glow is the same still view either way.
+    expect(glows[1]).toEqual(glows[0]);
   });
 
   it('never glows while the guide is on, nor with a listen-only dare chosen', async () => {
