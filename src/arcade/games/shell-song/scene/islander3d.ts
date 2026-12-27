@@ -1,4 +1,4 @@
-import { Matrix4, type Mesh } from 'three';
+import { Euler, Matrix4, Quaternion, Vector3, type Mesh } from 'three';
 import { defaultLook, type IslanderLook } from '../../../../islander/look';
 import { buildIslander, type IslanderMaterials, type IslanderRig } from '../../../kit3d/islander';
 import { COS_PITCH, SIN_PITCH } from './shells3d';
@@ -9,13 +9,17 @@ import { COS_PITCH, SIN_PITCH } from './shells3d';
  * never costumed by star unlocks.
  *
  * Sitting cross-legged on the wet sand behind the shells:
- * - Faces +z (toward the fixed 45° camera) with their head pitched gently upward so their full
- *   face is always in view, even under wide hats.
- * - During the 1.0 s rest and song playback (`still: true`), holds completely still: no idle sway,
- *   no blink, no nod, no reach.
- * - On the child's turn (`still: false`, `!reducedMotion`), reaches the nearer hand toward the
- *   tapped shell without ever covering it or crossing the lower edge of the scene strip. Under
- *   Reduce Motion the reach is dropped.
+ * - Thighs splay wide and low (knees at or below hip height, far wider than the hips), shins fold
+ *   across the front within 30° of horizontal with shoes angled downward and toes outward/tucked.
+ * - For looks with a dress or skirt, Shell Song reshapes only its own scene instance of `rig.hips`'s
+ *   direct mesh children into a shorter, wider lap draped forward on the sand (`kit3d/` stays
+ *   byte-for-byte unchanged).
+ * - At rest, hands sit calmly on the thighs/lap. During the 1.0 s rest and song playback
+ *   (`still: true`), the Islander holds completely still: no idle sway, no blink, no nod, no reach.
+ * - On the child's turn (`still: false`, `!reducedMotion`), the Islander leans forward and extends
+ *   the nearer arm straight along the real screen direction `(aimX, aimY)` toward the tapped shell
+ *   (including its row), staying behind the shell in camera depth. Under Reduce Motion the reach is
+ *   dropped.
  */
 
 /** Faces +z toward the fixed 45° shore camera (kit3d/islander.ts builds facing -z). */
@@ -25,7 +29,10 @@ export type SeatedIslander = {
   readonly rig: IslanderRig;
   /** Vertical lift on `rig.body` so the cross-legged base rests cleanly on the wet sand (y = 0). */
   readonly seatY: number;
-  /** Projected screen bounds (in rig metres) across rest and peak left/right reach poses. */
+  /** Initial shoulder offsets from `kit3d/islander.ts` (vary by build), restored cleanly at rest. */
+  readonly armLRest: readonly [number, number, number];
+  readonly armRRest: readonly [number, number, number];
+  /** Projected screen bounds (in rig metres) across rest and peak reaches in all directions. */
   readonly bounds: IslanderLocalBounds;
   dispose(): void;
 };
@@ -38,14 +45,19 @@ export type IslanderLocalBounds = {
   readonly width: number;
   readonly height: number;
   readonly cx: number;
+  readonly cy: number;
 };
 
 export type SongIslanderPose = {
   /** Hold completely still (1.0 s rest, song playback, or slip). */
   readonly still: boolean;
-  /** Direction toward the tapped shell in [-1, 1] (-1 viewer-left, +1 viewer-right), or null when not reaching. */
-  readonly reachDir: number | null;
-  /** Reach strength in [0, 1] (ignored when `still`, `reducedMotion`, or `reachDir === null`). */
+  /**
+   * Normalized screen-space direction `(aimX, aimY)` from the Islander toward the tapped shell
+   * (`aimX < 0` viewer-left, `aimX > 0` viewer-right, `aimY > 0` downward toward the shell field),
+   * or null when not reaching.
+   */
+  readonly reachAim: readonly [number, number] | null;
+  /** Reach strength in [0, 1] (ignored when `still`, `reducedMotion`, or `reachAim === null`). */
   readonly reachStrength: number;
   /** Shore clock in seconds (used only for gentle calm breathing on the child's turn when `!still && !reducedMotion`). */
   readonly clock: number;
@@ -54,22 +66,96 @@ export type SongIslanderPose = {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** Apply the cross-legged seated leg posture to the shared rig's exposed leg joints. */
+const REST_ARM_X = -0.44;
+const REST_ARM_Z = 0.44;
+const REST_FORE_X = 1.48;
+const REST_FORE_Z = 0.56;
+
+/**
+ * Reshape this scene's own instance of `rig.hips`'s direct mesh children (lit + ink) when the
+ * saved look wears a dress or skirt, flattening the hanging cylinder into a wider seated lap draped
+ * over the crossed legs on the wet sand. Does not touch `kit3d/` or any other game.
+ */
+function reshapeDressLap(rig: IslanderRig): void {
+  const hipMeshes = rig.hips.children.filter((c): c is Mesh => (c as Mesh).isMesh);
+  if (hipMeshes.length === 0) return;
+  let minY = Infinity;
+  for (const mesh of hipMeshes) {
+    const pos = mesh.geometry.getAttribute('position');
+    if (!pos) continue;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      if (y < minY) minY = y;
+    }
+  }
+  // Plain shorts/trousers end around y = -0.13; dresses and skirts extend below -0.18.
+  if (minY > -0.18) return;
+
+  const waistY = -0.02;
+  const maxDrop = Math.max(0.1, waistY - minY);
+  for (const mesh of hipMeshes) {
+    const pos = mesh.geometry.getAttribute('position');
+    if (!pos) continue;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (y < waistY) {
+        const drop = (waistY - y) / maxDrop;
+        // Compress vertically to hip-seat height so it never hangs like a stool column, flare wide
+        // horizontally across the splayed thighs, and keep forward z compact so it reads as a lap.
+        const ny = waistY - drop * 0.1;
+        const nx = x * (1 + 0.68 * drop);
+        const nz = z * (0.9 + 0.08 * drop) - 0.05 * drop;
+        pos.setXYZ(i, nx, ny, nz);
+      }
+    }
+    pos.needsUpdate = true;
+    mesh.geometry.computeBoundingBox();
+    mesh.geometry.computeBoundingSphere();
+  }
+}
+
+/** Apply a real cross-legged seated leg posture to the shared rig's exposed leg joints. */
 function setCrossLegged(rig: IslanderRig): void {
   rig.root.rotation.set(0, SONG3D_ISLANDER_YAW, 0);
   rig.body.rotation.set(0, 0, 0);
   rig.hips.rotation.set(0, 0, 0);
-  // Knees lift slightly and splay outward like a child sitting comfortably on the sand;
-  // shins tuck inward toward the front while keeping sneaker soles flat on the wet sand and toes
-  // pointed cleanly outward (never an upright pale V).
+  // Thighs splay wide and low (knees at or below hip height, ~4× wider apart than the hips).
   rig.thighL.rotation.order = 'YXZ';
   rig.thighR.rotation.order = 'YXZ';
-  rig.thighL.rotation.set(2.1, 0.78, 0);
-  rig.thighR.rotation.set(2.1, -0.78, 0);
+  rig.thighL.rotation.set(1.46, 1.08, 0);
+  rig.thighR.rotation.set(1.42, -1.08, 0);
+  // Shins fold across the front within ~21° of horizontal, sloping gently downward so soles angle
+  // down onto the wet sand and toes point low and forward-outward (never an upright pale "V").
   rig.shinL.rotation.order = 'XYZ';
   rig.shinR.rotation.order = 'XYZ';
-  rig.shinL.rotation.set(-2.22, 0.09, 0.46);
-  rig.shinR.rotation.set(-2.22, -0.09, -0.46);
+  rig.shinL.rotation.set(-1.63, -0.597, 1.119);
+  rig.shinR.rotation.set(-1.656, 0.788, -1.028);
+}
+
+/**
+ * Compute the local rotation on `arm` (child of `spine`) that points the extended arm (`-Y` local)
+ * along `targetWorldDir` in world space.
+ */
+const _yAxis = new Vector3();
+const _xAxis = new Vector3();
+const _zAxis = new Vector3();
+const _zHint = new Vector3(0, -SIN_PITCH, -COS_PITCH);
+const _mW = new Matrix4();
+const _mParentInv = new Matrix4();
+const _qRest = new Quaternion();
+const _qTgt = new Quaternion();
+const _eTmp = new Euler(0, 0, 0, 'XYZ');
+
+function aimArmQuaternion(spine: IslanderRig['spine'], targetWorldDir: Vector3, out: Quaternion): Quaternion {
+  _yAxis.copy(targetWorldDir).negate().normalize();
+  _xAxis.crossVectors(_yAxis, _zHint);
+  if (_xAxis.lengthSq() < 1e-4) _xAxis.set(1, 0, 0);
+  _xAxis.normalize();
+  _zAxis.crossVectors(_xAxis, _yAxis).normalize();
+  _mW.makeBasis(_xAxis, _yAxis, _zAxis);
+  _mParentInv.extractRotation(spine.matrixWorld).invert();
+  _mParentInv.multiply(_mW);
+  return out.setFromRotationMatrix(_mParentInv);
 }
 
 /**
@@ -79,12 +165,14 @@ function setCrossLegged(rig: IslanderRig): void {
 function computeSeatOffset(rig: IslanderRig): number {
   setCrossLegged(rig);
   rig.body.position.set(0, 0, 0);
-  rig.spine.rotation.set(0.04, 0, 0);
-  rig.head.rotation.set(0.3, 0, 0);
-  rig.armL.rotation.set(0.42, 0, -0.22);
-  rig.foreL.rotation.set(0.65, 0, 0.28);
-  rig.armR.rotation.set(0.42, 0, 0.22);
-  rig.foreR.rotation.set(0.65, 0, -0.28);
+  rig.spine.rotation.set(0.06, 0, 0);
+  rig.head.rotation.set(0.28, 0, 0);
+  rig.armR.rotation.order = 'YXZ';
+  rig.armL.rotation.order = 'YXZ';
+  rig.armR.rotation.set(REST_ARM_X, 0, REST_ARM_Z);
+  rig.foreR.rotation.set(REST_FORE_X, 0, -REST_FORE_Z);
+  rig.armL.rotation.set(REST_ARM_X, 0, -REST_ARM_Z);
+  rig.foreL.rotation.set(REST_FORE_X, 0, REST_FORE_Z);
   rig.root.updateMatrixWorld(true);
   let low = Infinity;
   rig.body.traverse(o => {
@@ -98,77 +186,102 @@ function computeSeatOffset(rig: IslanderRig): number {
       if (y < low) low = y;
     }
   });
-  return Number.isFinite(low) ? -low : -0.6;
+  return Number.isFinite(low) ? -low : -0.5;
 }
+
+const _targetDir = new Vector3();
+const _protract = new Vector3();
 
 /** Pose the seated Islander for this frame. Root position and scale are ShoreWorld's job. */
 export function poseSeatedIslander(seated: SeatedIslander, input: SongIslanderPose): void {
   const rig = seated.rig;
   setCrossLegged(rig);
   rig.body.position.set(0, seated.seatY, 0);
+  rig.armL.position.set(seated.armLRest[0], seated.armLRest[1], seated.armLRest[2]);
+  rig.armR.position.set(seated.armRRest[0], seated.armRRest[1], seated.armRRest[2]);
 
   const frozen = input.still || input.reducedMotion;
-  const reach = !frozen && input.reachDir !== null ? clamp(input.reachStrength, 0, 1) : 0;
-  const dir = reach > 0 && input.reachDir !== null ? clamp(input.reachDir, -1, 1) : 0;
+  const reach = !frozen && input.reachAim !== null ? clamp(input.reachStrength, 0, 1) : 0;
+  let aimX = 0, aimY = 1;
+  if (reach > 0 && input.reachAim !== null) {
+    const len = Math.hypot(input.reachAim[0], input.reachAim[1]) || 1;
+    aimX = input.reachAim[0] / len;
+    aimY = Math.max(0.15, input.reachAim[1] / len);
+    const nLen = Math.hypot(aimX, aimY) || 1;
+    aimX /= nLen;
+    aimY /= nLen;
+  }
+
   // Zero idle sway during rest, playback, slip, or Reduce Motion.
   const breathe = frozen ? 0 : Math.sin(input.clock * 1.8) * 0.012;
 
-  // Spine leans gently forward (-rotX tilts torso toward local -z / world +z) and turns slightly
-  // toward the tapped shell while reaching.
-  rig.spine.rotation.set(-0.04 + breathe - 0.14 * reach, 0.1 * dir * reach, 0);
-  // Head pitches gently up (+rotX lifts the face at local -z) and compensates for the reach lean so
-  // the eyes, cheeks and smile stay cleanly in view from the 45° camera even under wide hats.
-  // Positive head.rotation.y turns the face toward viewer-right (+x world) after Math.PI root yaw.
-  rig.head.rotation.set(0.32 + 0.12 * reach, 0.22 * dir * reach, 0);
+  // On a reach, lean torso eagerly forward (-rotX tilts torso toward local -z / world +z) and turn
+  // gently toward the shell while hips and crossed legs stay planted on the sand.
+  rig.spine.rotation.set(0.06 + breathe - 0.58 * reach, 0.24 * aimX * reach, 0);
+  // Head pitches up (+rotX lifts the face at local -z) and compensates for the forward lean so
+  // eyes, cheeks and smile stay cleanly visible from the 45° camera even under wide hats.
+  rig.head.rotation.set(0.28 + 0.5 * reach, 0.22 * aimX * reach, 0);
 
-  // Resting arms: hands relaxed near the splayed knees; reaching arm yaws toward the tapped shell
-  // and extends forward-and-downward toward the sand (YXZ order so yawing outward never lifts the arm up).
-  // Remember after Math.PI root yaw: armR (+x local) is viewer-LEFT (-x world), armL (-x local) is viewer-RIGHT (+x world).
-  const leftReach = reach > 0 && dir < 0 ? reach : 0;
-  const rightReach = reach > 0 && dir >= 0 ? reach : 0;
-  const spread = Math.abs(dir);
-
+  // Resting arms: hands sit calmly on the thighs/lap, elbows neatly tucked back.
+  // After Math.PI root yaw: armR (+x local) is viewer-LEFT (-x world), armL (-x local) is viewer-RIGHT (+x world).
   rig.armR.rotation.order = 'YXZ';
   rig.armL.rotation.order = 'YXZ';
+  rig.armR.rotation.set(REST_ARM_X + breathe, 0, REST_ARM_Z);
+  rig.foreR.rotation.set(REST_FORE_X, 0, -REST_FORE_Z);
+  rig.armL.rotation.set(REST_ARM_X + breathe, 0, -REST_ARM_Z);
+  rig.foreL.rotation.set(REST_FORE_X, 0, REST_FORE_Z);
 
-  // Viewer-left arm (`armR`, +x local): rests gently onto the knee, or reaches forward-left toward a left shell.
-  rig.armR.rotation.set(
-    0.24 + breathe + 0.48 * leftReach,
-    -(0.1 + 0.42 * spread) * leftReach,
-    0.22 * (1 - 0.82 * leftReach),
-  );
-  rig.foreR.rotation.set(
-    0.76 - 0.68 * leftReach,
-    0,
-    -0.36 * (1 - leftReach),
-  );
+  if (reach > 0) {
+    // Update spine world matrix so we can aim the nearer arm directly along the 45° screen line to the shell:
+    // world vector `(aimX, -aimY * SIN_PITCH, aimY * COS_PITCH)` projects onto screen as `(aimX, aimY)`
+    // while staying parallel to the camera plane (never poking forward in depth in front of the shell).
+    rig.root.updateMatrixWorld(true);
+    const useViewerLeft = aimX < 0;
+    const arm = useViewerLeft ? rig.armR : rig.armL;
+    const fore = useViewerLeft ? rig.foreR : rig.foreL;
 
-  // Viewer-right arm (`armL`, -x local): rests gently onto the knee, or reaches forward-right toward a right shell.
-  rig.armL.rotation.set(
-    0.24 + breathe + 0.48 * rightReach,
-    (0.1 + 0.42 * spread) * rightReach,
-    -0.22 * (1 - 0.82 * rightReach),
-  );
-  rig.foreL.rotation.set(
-    0.76 - 0.68 * rightReach,
-    0,
-    0.36 * (1 - rightReach),
-  );
+    _targetDir.set(aimX, -aimY * SIN_PITCH, aimY * COS_PITCH).normalize();
+    // Natural forward shoulder protraction (~8 cm) in spine local space along the exact reach direction.
+    _mParentInv.extractRotation(rig.spine.matrixWorld).invert();
+    _protract.copy(_targetDir).applyMatrix4(_mParentInv).multiplyScalar(0.08 * reach);
+    arm.position.add(_protract);
+
+    _qRest.setFromEuler(_eTmp.set(arm.rotation.x, arm.rotation.y, arm.rotation.z, 'YXZ'));
+    aimArmQuaternion(rig.spine, _targetDir, _qTgt);
+    arm.quaternion.copy(_qRest).slerp(_qTgt, reach);
+    // Straighten the elbow cleanly on full reach so the hand clearly leaves the knee line toward the shell.
+    fore.rotation.set(REST_FORE_X * (1 - reach), 0, (useViewerLeft ? -REST_FORE_Z : REST_FORE_Z) * (1 - reach));
+  }
 }
 
 /**
  * Project every vertex of the seated Islander (in rig metres, through the 45° orthographic camera)
- * across the calm seated pose and full left/centre/right reaches, so ShoreWorld can fit them inside
- * the scene strip with mathematical certainty that no hairstyle, hat, accessory or reaching hand
- * ever covers a shell, touch area, or bar/dots.
+ * across the calm seated pose and full reaches across left/centre/right/wide directions, so
+ * ShoreWorld can fit them inside the scene strip with mathematical certainty that no hairstyle,
+ * hat, accessory or reaching hand ever covers a shell, palm, touch area, or bar/dots.
  */
-function measureSeatedBounds(rig: IslanderRig, seatY: number): IslanderLocalBounds {
-  const probe: SeatedIslander = { rig, seatY, bounds: { minX: 0, maxX: 0, minY: 0, maxY: 0, width: 0, height: 0, cx: 0 }, dispose: () => rig.dispose() };
+function measureSeatedBounds(
+  rig: IslanderRig,
+  seatY: number,
+  armLRest: readonly [number, number, number],
+  armRRest: readonly [number, number, number],
+): IslanderLocalBounds {
+  const probe: SeatedIslander = {
+    rig,
+    seatY,
+    armLRest,
+    armRRest,
+    bounds: { minX: 0, maxX: 0, minY: 0, maxY: 0, width: 0, height: 0, cx: 0, cy: 0 },
+    dispose: () => rig.dispose(),
+  };
   const samples: readonly SongIslanderPose[] = [
-    { still: true, reachDir: null, reachStrength: 0, clock: 0, reducedMotion: true },
-    { still: false, reachDir: -1, reachStrength: 1, clock: 0, reducedMotion: false },
-    { still: false, reachDir: 0, reachStrength: 1, clock: 0, reducedMotion: false },
-    { still: false, reachDir: 1, reachStrength: 1, clock: 0, reducedMotion: false },
+    { still: true, reachAim: null, reachStrength: 0, clock: 0, reducedMotion: true },
+    { still: false, reachAim: [-0.96, 0.28], reachStrength: 1, clock: 0, reducedMotion: false },
+    { still: false, reachAim: [-0.45, 0.89], reachStrength: 1, clock: 0, reducedMotion: false },
+    { still: false, reachAim: [-0.01, 1], reachStrength: 1, clock: 0, reducedMotion: false },
+    { still: false, reachAim: [0.01, 1], reachStrength: 1, clock: 0, reducedMotion: false },
+    { still: false, reachAim: [0.45, 0.89], reachStrength: 1, clock: 0, reducedMotion: false },
+    { still: false, reachAim: [0.96, 0.28], reachStrength: 1, clock: 0, reducedMotion: false },
   ];
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   const savedPos = rig.root.position.clone(), savedScale = rig.root.scale.clone();
@@ -202,7 +315,16 @@ function measureSeatedBounds(rig: IslanderRig, seatY: number): IslanderLocalBoun
   rig.root.position.copy(savedPos);
   rig.root.scale.copy(savedScale);
   poseSeatedIslander(probe, samples[0]);
-  return { minX, maxX, minY, maxY, width: maxX - minX, height: maxY - minY, cx: (minX + maxX) / 2 };
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY,
+    width: maxX - minX,
+    height: maxY - minY,
+    cx: (minX + maxX) / 2,
+    cy: (minY + maxY) / 2,
+  };
 }
 
 /** Build the child's saved 3D Islander (`face: true`), seated cross-legged on the wet sand. */
@@ -210,15 +332,18 @@ export function buildSeatedIslander(look: IslanderLook = defaultLook, materials:
   const rig = buildIslander(look, { face: true, materials });
   rig.root.name = 'islander';
   rig.shadow.name = 'islander.shadow';
-  // Widen the contact shadow slightly to sit cleanly under the cross-legged base on the sand.
-  rig.shadow.position.set(0, 0.002, -0.06);
-  rig.shadow.scale.set(1.22, 1, 1.05);
+  reshapeDressLap(rig);
+  // Widen the contact shadow to sit cleanly under the wide cross-legged seat on the wet sand.
+  rig.shadow.position.set(0, 0.002, -0.04);
+  rig.shadow.scale.set(1.36, 1, 1.05);
   rig.shadow.renderOrder = 1;
   rig.root.traverse(o => { if ((o as Mesh).isMesh) o.frustumCulled = false; });
 
+  const armLRest: readonly [number, number, number] = [rig.armL.position.x, rig.armL.position.y, rig.armL.position.z];
+  const armRRest: readonly [number, number, number] = [rig.armR.position.x, rig.armR.position.y, rig.armR.position.z];
   const seatY = computeSeatOffset(rig);
-  const bounds = measureSeatedBounds(rig, seatY);
-  const seated: SeatedIslander = { rig, seatY, bounds, dispose: () => rig.dispose() };
-  poseSeatedIslander(seated, { still: true, reachDir: null, reachStrength: 0, clock: 0, reducedMotion: true });
+  const bounds = measureSeatedBounds(rig, seatY, armLRest, armRRest);
+  const seated: SeatedIslander = { rig, seatY, armLRest, armRRest, bounds, dispose: () => rig.dispose() };
+  poseSeatedIslander(seated, { still: true, reachAim: null, reachStrength: 0, clock: 0, reducedMotion: true });
   return seated;
 }

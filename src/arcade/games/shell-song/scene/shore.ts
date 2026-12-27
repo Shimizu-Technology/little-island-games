@@ -291,13 +291,13 @@ export function shoreFraming(layout: Song3DLayout): ShoreFraming {
   const headland = { left: right - width, right, waterline: horizon + 3, rise };
   const palmBase = sceneBottom - 4, palmTop = barBottom + BAR_CLEAR_PT;
   const palmH = Math.min(palmBase - palmTop, 300);
-  // On upright screens, tuck the palms closer to the arena sides so the seated Islander and Mina
-  // have comfortable room between them without shrinking to half the strip height.
-  const palmShare = W < arena.height ? 0.17 : 0.3;
+  // On upright screens, use taller slender palms tucked near the arena sides so they stand taller
+  // than the seated child while leaving generous open sand between them for Islander and Mina.
+  const palmShare = W < arena.height ? 0.14 : 0.3;
   const palmW = Math.min(palmShare * W, 0.95 * palmH);
   const palms = [
     { side: -1 as const, box: { x: arena.x + EDGE_PT, y: palmBase - palmH, width: palmW, height: palmH } },
-    { side: 1 as const, box: { x: arena.x + W - EDGE_PT - palmW * 0.88, y: palmBase - palmH * 0.86, width: palmW * 0.88, height: palmH * 0.86 } },
+    { side: 1 as const, box: { x: arena.x + W - EDGE_PT - palmW * 0.88, y: palmBase - palmH * 0.88, width: palmW * 0.88, height: palmH * 0.88 } },
   ];
   return {
     arena, barBottom, sceneTop, sceneBottom, horizon, reefEdge, shore, headland, palms,
@@ -499,41 +499,43 @@ function tintMound(src: BufferGeometry, out: BufferGeometry, rim: V3): BufferGeo
 const MOUND: [number, number] = [14, 8];
 
 /** A palm, base at the origin, leaning toward `side`: a ringed curved trunk, a crown of drooping fronds and three coconuts. */
-function palmProp(side: -1 | 1, seed: number): Prop {
-  const A = SHORE_ACTORS, trunkR = 6;
-  const crown: V3 = [side * 20, 100, -4];
+function palmProp(side: -1 | 1, seed: number, slim = false): Prop {
+  const A = SHORE_ACTORS;
+  const trunkR = slim ? 4.5 : 6;
+  const trunkH = slim ? 225 : 100;
+  const leanX = slim ? 8 : 20;
+  const crown: V3 = [side * leanX, trunkH, -4];
   const bez = (v: number): V3 => {
-    const c: V3 = [side * 3, 55, 0], u = 1 - v;
+    const c: V3 = [side * (slim ? 1.5 : 3), trunkH * 0.55, 0], u = 1 - v;
     return [2 * u * v * c[0] + v * v * crown[0], 2 * u * v * c[1] + v * v * crown[1], 2 * u * v * c[2] + v * v * crown[2]];
   };
   const tone = (hex: string): V3 => hexRgb(hex);
-  const trunk = sweep(12, 30, v => (v <= 0.02 ? bez(0) : v >= 0.98 ? bez(1) : bez((v - 0.02) / 0.96)), () => [0, 0, 1],
+  const trunk = sweep(10, 26, v => (v <= 0.02 ? bez(0) : v >= 0.98 ? bez(1) : bez((v - 0.02) / 0.96)), () => [0, 0, 1],
     v => trunkR * (1 - 0.42 * v) * Math.min(1, v * 25, (1 - v) * 25), v => trunkR * (1 - 0.42 * v) * Math.min(1, v * 25, (1 - v) * 25),
-    (_u, v) => tone(((v * 13) % 1) < 0.22 ? A.trunkRing : A.trunk));
+    (_u, v) => tone(((v * (slim ? 22 : 13)) % 1) < 0.22 ? A.trunkRing : A.trunk));
   // The trunk stands in a low mound of loose sand, so it reads as rooted in the beach. The mound has no ink
   // outline and no edge: it swells from the trunk and meets the beach flat, and each window tints its rim to
   // the beach colour where it stands (`tintMound`), so it never reads as a saucer under the trunk. (Its rim
   // stands just clear of the sand, so the two never fight.)
-  // Twenty rings: the dome takes the first nineteen, its rim falling exactly on ring 19 (v = 0.95), and the flat base the last.
-  const mound = lathe(16, 20, v => (v <= 0.95 ? [v / 0.95, 0.6 + 2.6 * Math.pow(1 - (v / 0.95) ** 2, 2)] : [0, 0.6]), () => tone(A.sandMound), MOUND);
-  // Its rim shares vertices with the hidden base, which would turn their smoothed normals sideways and shade a
-  // dark line round it: the rim faces straight up, as the sand does.
+  const mound = lathe(18, 16, v => (v <= 0.95 ? [v / 0.95, 0.6 + 2.6 * Math.pow(1 - (v / 0.95) ** 2, 2)] : [0, 0.6]), () => tone(A.sandMound), MOUND);
   { const p = mound.getAttribute('position'), n = mound.getAttribute('normal'); for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.61) n.setXYZ(i, 0, 1, 0); }
   const parts = [trunk];
   const fronds = 8;
   for (let i = 0; i < fronds; i++) {
     const ang = (i / fronds) * 2 * Math.PI + 0.3 * hash01(seed * 17 + i);
     const dir: V3 = [Math.cos(ang), 0, Math.sin(ang) * 0.75];
-    const len = 44 + 10 * hash01(seed * 17 + i + 40), droop = 24 + 8 * hash01(seed * 17 + i + 80);
+    const len = (slim ? 25 : 44) + (slim ? 6 : 10) * hash01(seed * 17 + i + 40);
+    const droop = (slim ? 22 : 24) + (slim ? 5 : 8) * hash01(seed * 17 + i + 80);
     const along = (v: number): V3 => [crown[0] + dir[0] * len * v, crown[1] + 9 * Math.sin(Math.PI * v * 0.7) - droop * v * v, crown[2] + dir[2] * len * v];
     const sideOf = (): V3 => [-dir[2], 0, dir[0]];
     const dark = i % 2 === 0;
-    parts.push(sweep(8, 16, along, sideOf, v => 7.5 * Math.pow(Math.sin(Math.PI * Math.min(1, v * 1.1)), 0.7), v => 1.4 * Math.pow(Math.sin(Math.PI * v), 0.5),
+    parts.push(sweep(7, 11, along, sideOf, v => (slim ? 5.8 : 7.5) * Math.pow(Math.sin(Math.PI * Math.min(1, v * 1.1)), 0.7), v => 1.3 * Math.pow(Math.sin(Math.PI * v), 0.5),
       (u, v) => tone(dark !== (Math.floor(v * 9) % 2 === 0) || Math.abs(Math.cos(2 * Math.PI * u)) < 0.3 ? A.frond : A.frondDark)));
   }
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * 2 * Math.PI + 0.6;
-    parts.push(lathe(12, 8, v => [3.6 * Math.sin(Math.PI * v), 3.6 * Math.cos(Math.PI * v)], () => tone(A.coconut)).translate(crown[0] + 4 * Math.cos(a), crown[1] - 4.5, crown[2] + 4 * Math.sin(a)));
+    const cr = slim ? 3.1 : 3.6;
+    parts.push(lathe(10, 7, v => [cr * Math.sin(Math.PI * v), cr * Math.cos(Math.PI * v)], () => tone(A.coconut)).translate(crown[0] + 3.8 * Math.cos(a), crown[1] - 4.2, crown[2] + 3.8 * Math.sin(a)));
   }
   return propOf(parts, [mound]);
 }
@@ -642,6 +644,7 @@ export class ShoreWorld {
   private outfitNow: OutfitId;
   private minaBounds: MinaLocalBounds;
   private islanderCenterX = 0;
+  private islanderCenterY = 0;
   private freezeStartClock: number | null = null;
   private pausedOffset = 0;
   private readonly islanderHolder = new Group();
@@ -674,8 +677,8 @@ export class ShoreWorld {
   private inkFoot: number[] = [];
   /** Each shell's footprint on the sand, for its shadow (the models never change). */
   private readonly footprints: ReturnType<typeof shadowOf>[];
-  /** The palms and the headland in their own units, built on the first layout. */
-  private props: { readonly palms: Prop[]; readonly head: Prop } | null = null;
+  /** The palms (wide & tall-slender upright variants) and the headland in their own units, built lazily. */
+  private props: { readonly palmsWide: Prop[]; readonly palmsSlim: Prop[]; readonly head: Prop } | null = null;
 
   constructor(init: Atmosphere | ShoreWorldOptions = defaultAtmosphere) {
     const opts: ShoreWorldOptions = 'timeOfDay' in init ? { atmosphere: init } : init;
@@ -800,17 +803,17 @@ export class ShoreWorld {
     const topY = f.sceneTop + 2;
     const bottomY = f.sceneBottom - 2;
     const availH = Math.max(16, bottomY - topY);
-    const openLeft = f.palms[0].box.x + f.palms[0].box.width + 2;
-    const openRight = f.palms[1].box.x - 2;
+    const openLeft = f.palms[0].box.x + f.palms[0].box.width + 4;
+    const openRight = f.palms[1].box.x - 4;
     const openW = Math.max(24, openRight - openLeft);
 
     const isl = this.islander.bounds;
     const mina = this.minaBounds;
-    // Tall upright strips target ~65% height for the Islander's pose box (~140 pt drawn on 393×852)
+    // Tall upright strips target ~77% height for the Islander's pose box (~140 pt drawn on 393×852)
     // and ~0.65× that drawn height for Mina (~91 pt), while compact strips use up to 92% of the strip height.
-    const share = availH <= 140 ? 0.92 : availH >= 200 ? 0.65 : 0.92 - ((availH - 140) / 60) * 0.27;
+    const share = availH <= 140 ? 0.92 : availH >= 200 ? 0.77 : 0.92 - ((availH - 140) / 60) * 0.15;
     const islTargetH = Math.min(availH, availH * share);
-    const minaTargetH = Math.min(availH * 0.72, islTargetH * 0.73);
+    const minaTargetH = Math.min(availH * 0.74, islTargetH * 0.76);
 
     // Fit cleanly inside target height while keeping normal looks consistent and wide hats/tall hair inside the strip.
     let islScale = islTargetH / Math.max(1.24, isl.height);
@@ -832,6 +835,7 @@ export class ShoreWorld {
     this.islanderHolder.position.set(islX, 0, islZ);
     this.islanderHolder.scale.setScalar(islScale);
     this.islanderCenterX = islX + islScale * isl.cx;
+    this.islanderCenterY = bottomY - islScale * (isl.maxY - isl.cy);
 
     const minaX = pairLeft + islScale * isl.width + gap - minaScale * mina.minX;
     const minaZ = sandZ(bottomY - minaScale * mina.maxY);
@@ -866,12 +870,14 @@ export class ShoreWorld {
   private layoutScenery(f: ShoreFraming): void {
     // The palms and the headland are built once, in their own units, and only fitted to each window.
     const props = this.props ??= {
-      palms: f.palms.map((p, i) => this.ownProp(palmProp(p.side, i + 1))),
+      palmsWide: f.palms.map((p, i) => this.ownProp(palmProp(p.side, i + 1, false))),
+      palmsSlim: f.palms.map((p, i) => this.ownProp(palmProp(p.side, i + 1, true))),
       head: this.ownProp(headlandProp()),
     };
+    const palmSet = f.arena.width < f.arena.height ? props.palmsSlim : props.palmsWide;
     const lit: BufferGeometry[] = [], ink: BufferGeometry[] = [];
     f.palms.forEach((p, i) => {
-      const prop = props.palms[i], fit = fitOf(prop.box, p.box, p.side);
+      const prop = palmSet[i], fit = fitOf(prop.box, p.box, p.side);
       const body = fitted(prop.body, fit);
       ink.push(inflate(body, SHORE_INK_PT));
       lit.push(body);
@@ -992,20 +998,23 @@ export class ShoreWorld {
     const rm = frame.reducedMotion;
     const still = phase === 'rest' || phase === 'playback' || phase === 'slip';
 
-    // Islander reach: only on the child's turn when motion is not reduced, aimed toward the tapped shell's x.
-    let reachDir: number | null = null;
+    // Islander reach: only on the child's turn when motion is not reduced, aimed from the Islander's
+    // real screen position toward the tapped shell's real position (including its row).
+    let reachAim: readonly [number, number] | null = null;
     let reachStrength = 0;
     if (phase === 'turn' && !rm && frame.reach && f.shells.length > 0) {
       const spot = f.shells[frame.reach.slot];
       if (spot) {
-        const halfSpan = Math.max(f.arena.width * 0.38, 1);
-        reachDir = clamp((spot.centre[0] - this.islanderCenterX) / halfSpan, -1, 1);
+        const dx = spot.centre[0] - this.islanderCenterX;
+        const dy = Math.max(16, spot.centre[1] - this.islanderCenterY);
+        const dist = Math.hypot(dx, dy) || 1;
+        reachAim = [dx / dist, dy / dist];
         reachStrength = clamp(frame.reach.strength ?? 1, 0, 1);
       }
     }
     poseSeatedIslander(this.islander, {
       still,
-      reachDir,
+      reachAim,
       reachStrength,
       clock: envClock,
       reducedMotion: rm,

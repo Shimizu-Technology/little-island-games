@@ -503,10 +503,45 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           const [palmL, palmR] = palmBoxes(world);
           if (overlapsBox(islBox, palmL) || overlapsBox(islBox, palmR)) faults.push(`${label} ${row.name}: Islander overlaps palm`);
 
-          // Seated cross-legged on the wet sand: root base sits on sand (between shore and sceneBottom), thighs lifted forward.
+          // Seated cross-legged on the wet sand: root base sits on sand (between shore and sceneBottom),
+          // knees out wide and no higher than hips, shins within 30° of horizontal, soles angled down, toes low.
           const seatScreenY = world.islander.rig.root.parent!.position.z * Math.SQRT1_2;
           if (!(seatScreenY > f.shore && seatScreenY <= f.sceneBottom)) faults.push(`${label} ${row.name}: Islander seat ${seatScreenY.toFixed(1)} not on wet sand (${f.shore}..${f.sceneBottom})`);
-          if (!(world.islander.rig.thighL.rotation.x > 1.1 && world.islander.rig.thighR.rotation.x > 1.1)) faults.push(`${label}: Islander not cross-legged`);
+          world.islander.rig.root.updateMatrixWorld(true);
+          const hipL = new Vector3().setFromMatrixPosition(world.islander.rig.thighL.matrixWorld);
+          const hipR = new Vector3().setFromMatrixPosition(world.islander.rig.thighR.matrixWorld);
+          const kneeL = new Vector3().setFromMatrixPosition(world.islander.rig.shinL.matrixWorld);
+          const kneeR = new Vector3().setFromMatrixPosition(world.islander.rig.shinR.matrixWorld);
+          const shinDirL = new Vector3(0, -1, 0).transformDirection(world.islander.rig.shinL.matrixWorld);
+          const shinDirR = new Vector3(0, -1, 0).transformDirection(world.islander.rig.shinR.matrixWorld);
+          const toeDirL = new Vector3(0, 0, -1).transformDirection(world.islander.rig.shinL.matrixWorld);
+          const toeDirR = new Vector3(0, 0, -1).transformDirection(world.islander.rig.shinR.matrixWorld);
+          if (!(kneeL.y <= hipL.y + 1e-3 && kneeR.y <= hipR.y + 1e-3)) {
+            faults.push(`${label}: knees (${kneeL.y.toFixed(2)}, ${kneeR.y.toFixed(2)}) above hips (${hipL.y.toFixed(2)}, ${hipR.y.toFixed(2)})`);
+          }
+          if (!(Math.abs(kneeL.x - kneeR.x) > 2 * Math.abs(hipL.x - hipR.x))) {
+            faults.push(`${label}: knees not splayed wider than hips (${Math.abs(kneeL.x - kneeR.x).toFixed(2)} vs ${Math.abs(hipL.x - hipR.x).toFixed(2)})`);
+          }
+          if (!(Math.abs(shinDirL.y) <= 0.5 && Math.abs(shinDirR.y) <= 0.5)) {
+            faults.push(`${label}: shins steeper than 30° from horizontal (y=${shinDirL.y.toFixed(2)}, ${shinDirR.y.toFixed(2)})`);
+          }
+          if (!(shinDirL.y < -0.2 && shinDirR.y < -0.2 && toeDirL.y <= 0.1 && toeDirR.y <= 0.1)) {
+            faults.push(`${label}: shoe soles not facing down or toes upright (soleY=${shinDirL.y.toFixed(2)},${shinDirR.y.toFixed(2)} toeY=${toeDirL.y.toFixed(2)},${toeDirR.y.toFixed(2)})`);
+          }
+          if (label === 'outfit:sundress' || label === 'outfit:star-dress' || label === 'outfit:comet-gown') {
+            const hipMeshes = world.islander.rig.hips.children.filter((c): c is Mesh => (c as Mesh).isMesh);
+            let hipMinY = Infinity, hipMaxY = -Infinity;
+            for (const hm of hipMeshes) {
+              const hb = projectedExtents(world, hm);
+              if (hb.minY < hipMinY) hipMinY = hb.minY;
+              if (hb.maxY > hipMaxY) hipMaxY = hb.maxY;
+            }
+            const islH = islBox.maxY - islBox.minY;
+            const hipH = hipMaxY - hipMinY;
+            if (!(hipH <= 0.34 * islH)) {
+              faults.push(`${label} ${row.name}: dress hip mesh reads as a tall column (${hipH.toFixed(1)} pt > 34% of ${islH.toFixed(1)} pt)`);
+            }
+          }
 
           // Face turned toward the camera and inside the strip.
           world.islander.rig.head.updateWorldMatrix(true, false);
@@ -555,8 +590,17 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
       for (const count of [3, 6] as const) {
         const layout = layoutOf(row, count, 'world');
         world.update(frameOf(layout, { phase: 'turn', reducedMotion: false, reach: null }));
-        const restL = projectedExtents(world, world.islander.rig.foreL);
-        const restR = projectedExtents(world, world.islander.rig.foreR);
+        const restIsl = projectedExtents(world, world.islander.rig.root);
+        const restIslH = restIsl.maxY - restIsl.minY;
+        const { X: rx0, Y: ry0 } = windowRows(world);
+        const handTipOf = (fore: Object3D): [number, number] => {
+          fore.updateWorldMatrix(true, false);
+          const p = new Vector3(0, -0.28, 0).applyMatrix4(fore.matrixWorld);
+          return [rowDot(rx0, p.x, p.y, p.z), rowDot(ry0, p.x, p.y, p.z)];
+        };
+        const restTipL = handTipOf(world.islander.rig.foreL);
+        const restTipR = handTipOf(world.islander.rig.foreR);
+        const slotTips: [number, number][] = [];
 
         for (let slot = 0; slot < count; slot++) {
           world.update(frameOf(layout, { phase: 'turn', reducedMotion: false, reach: { slot, strength: 1 } }));
@@ -565,34 +609,42 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           const islBox = projectedExtents(world, world.islander.rig.root);
           const handL = projectedExtents(world, world.islander.rig.foreL);
           const handR = projectedExtents(world, world.islander.rig.foreR);
+          const tipL = handTipOf(world.islander.rig.foreL);
+          const tipR = handTipOf(world.islander.rig.foreR);
           const shellBox = projectedExtents(world, world.shells[slot].group);
           const spot = layout.shells[slot];
 
-          // At least one hand visibly moved to reach toward the tapped shell.
-          const movedL = Math.hypot(handL.cx - restL.cx, handL.cy - restL.cy);
-          const movedR = Math.hypot(handR.cx - restR.cx, handR.cy - restR.cy);
-          if (!(Math.max(movedL, movedR) > 1)) faults.push(`${row.name} ${count} slot ${slot}: hand did not reach`);
-
-          // Reach direction: for any shell off the Islander's centre line, the nearer hand must be the one that
-          // reaches, its projected x must move TOWARD the tapped shell (not away), and it must end closer to it.
+          // Measure visible on-screen travel of the reaching hand tip (>= 25% of Islander's drawn height,
+          // moving within 45° of the screen line from the resting hand toward the tapped shell).
+          const movedL = Math.hypot(tipL[0] - restTipL[0], tipL[1] - restTipL[1]);
+          const movedR = Math.hypot(tipR[0] - restTipR[0], tipR[1] - restTipR[1]);
           const shellCx = spot.area.x + spot.area.width / 2;
           const shellCy = spot.area.y + spot.area.height / 2;
-          const dxShell = shellCx - islBox.cx;
+          const dxShell = shellCx - restIsl.cx;
+          const wantLeft = dxShell < 0; // armR/foreR is viewer-left (-x), armL/foreL is viewer-right (+x)
+          const activeTip = wantLeft ? tipR : tipL;
+          const activeRest = wantLeft ? restTipR : restTipL;
+          const activeMoved = wantLeft ? movedR : movedL;
+          const otherMoved = wantLeft ? movedL : movedR;
+          slotTips.push(activeTip);
+
+          if (!(activeMoved >= 0.25 * restIslH)) {
+            faults.push(`${row.name} ${count} slot ${slot}: reaching hand travelled only ${activeMoved.toFixed(1)} pt (< 25% of ${restIslH.toFixed(1)} pt)`);
+          }
+          const mvX = activeTip[0] - activeRest[0], mvY = activeTip[1] - activeRest[1];
+          const toX = shellCx - activeRest[0], toY = shellCy - activeRest[1];
+          const toLen = Math.hypot(toX, toY) || 1;
+          const cosAng = (mvX * toX + mvY * toY) / ((activeMoved || 1) * toLen);
+          const angDeg = (Math.acos(Math.min(1, Math.max(-1, cosAng))) * 180) / Math.PI;
+          if (!(angDeg < 45)) {
+            faults.push(`${row.name} ${count} slot ${slot}: reach angle ${angDeg.toFixed(1)}° >= 45° toward shell`);
+          }
           if (Math.abs(dxShell) > 12) {
-            const wantLeft = dxShell < 0; // armR/foreR is viewer-left (-x), armL/foreL is viewer-right (+x)
-            const active = wantLeft ? handR : handL;
-            const activeRest = wantLeft ? restR : restL;
-            const otherMoved = wantLeft ? movedL : movedR;
-            const activeMoved = wantLeft ? movedR : movedL;
-            if (!(activeMoved > otherMoved + 0.5)) {
+            if (!(activeMoved > otherMoved + 2)) {
               faults.push(`${row.name} ${count} slot ${slot}: wrong hand reached (dxShell=${dxShell.toFixed(1)}, movedR=${movedR.toFixed(1)}, movedL=${movedL.toFixed(1)})`);
             }
-            const handDx = active.cx - activeRest.cx;
-            if (!(handDx * dxShell > 0)) {
-              faults.push(`${row.name} ${count} slot ${slot}: reaching hand moved away from shell (handDx=${handDx.toFixed(2)}, dxShell=${dxShell.toFixed(1)})`);
-            }
-            const distBefore = Math.hypot(activeRest.cx - shellCx, activeRest.cy - shellCy);
-            const distAfter = Math.hypot(active.cx - shellCx, active.cy - shellCy);
+            const distBefore = Math.hypot(activeRest[0] - shellCx, activeRest[1] - shellCy);
+            const distAfter = Math.hypot(activeTip[0] - shellCx, activeTip[1] - shellCy);
             if (!(distAfter < distBefore)) {
               faults.push(`${row.name} ${count} slot ${slot}: reaching hand ended farther from shell (${distAfter.toFixed(1)} >= ${distBefore.toFixed(1)})`);
             }
@@ -611,6 +663,12 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           if (overlapsBox(islBox, minaBox)) faults.push(`${row.name} ${count} slot ${slot}: reaching Islander overlaps Mina`);
           const [palmL, palmR] = palmBoxes(world);
           if (overlapsBox(islBox, palmL) || overlapsBox(islBox, palmR)) faults.push(`${row.name} ${count} slot ${slot}: reaching Islander overlaps palm`);
+        }
+
+        // On two-row 6-shell layouts, reaching for row 2 aims differently from row 1 directly above it.
+        if (count === 6 && layout.rows === 2) {
+          const dRow = Math.hypot(slotTips[2][0] - slotTips[5][0], slotTips[2][1] - slotTips[5][1]);
+          if (!(dRow > 0.5)) faults.push(`${row.name}: row-1 and row-2 reaches were identical`);
         }
 
         // Under Reduce Motion, reach is dropped completely.
