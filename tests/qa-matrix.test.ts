@@ -79,8 +79,16 @@ describe('QA-25 reproducible scope and execution ledger', () => {
     const on = discoverInventory(root);
     expect(on.arcade).toEqual(all);
     expect(() => validateMatrix(buildMatrix(root, scope, on), scope, on, index)).not.toThrow();
-    // A newly registered game with no scope row fails closed, so growing the scope stays each game's own integration step.
-    writeFileSync(types, source.replace(/export const arcadeIds = \[/, 'export const arcadeIds = ["made-up-game", ').replace(`export const arcadeOffIds = ${off}`, 'export const arcadeOffIds = []'));
+    // A registered game on the off list is planned nowhere: left out of arcade and games, and the matrix validates.
+    const madeUp = (offList: string) => source.replace(/export const arcadeIds = \[/, 'export const arcadeIds = ["made-up-game", ').replace(`export const arcadeOffIds = ${off}`, `export const arcadeOffIds = ${offList}`);
+    writeFileSync(types, madeUp('["made-up-game"]'));
+    const switchedOff = discoverInventory(root);
+    expect(switchedOff.arcade).not.toContain('made-up-game');
+    expect(switchedOff.games).not.toContain('made-up-game');
+    expect(switchedOff.arcade).toEqual(all);
+    expect(() => validateMatrix(buildMatrix(root, scope, switchedOff), scope, switchedOff, index)).not.toThrow();
+    // Taken off the off list, the same game has no scope row and fails closed, so growing the scope stays each game's own integration step.
+    writeFileSync(types, madeUp('[]'));
     const grown = discoverInventory(root);
     expect(grown.arcade).toContain('made-up-game');
     expect(() => buildMatrix(root, scope, grown)).not.toThrow();

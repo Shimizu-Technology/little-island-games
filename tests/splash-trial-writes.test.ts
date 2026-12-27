@@ -17,15 +17,16 @@
  *   part is the lead's.
  * - No data for an unknown game is deleted or rewritten.
  * - Saves the family builds before the switch-on wrote (build 38, Tall Order on, and build 37, both off) load in this
- *   build to the same bytes, every other game's stars, best and outfits unchanged.
+ *   build to the same bytes, with every other game's progress and Free Play rows unchanged, also after a Fruit Splash
+ *   finish and basket change on the loaded save.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import type { ArcadeId, LevelId } from '../src/arcade/types';
+import { arcadeIds, type ArcadeId, type LevelId } from '../src/arcade/types';
 import { createSplash, splashResult, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel, splashLevels } from '../src/arcade/games/fruit-splash/splash/levels';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
-import { KEPT, clone, keptEntries, keptPlaces } from './helpers/kept-saves';
+import { KEPT, keptEntries, keptPlaces, progress, type RawSave } from './helpers/kept-saves';
 import { fixed, play, sweepScript, type Cue } from './fixtures/splash';
 
 const ID = 'fruit-splash';
@@ -77,7 +78,7 @@ async function build(on: boolean | 'build-37') {
   const transitions = await import('../src/badges/transitions');
   /** The learner's arcade badges as the badge wall reads them: from the milestones, through `shownMilestones`. */
   const arcadeBadges = (save: ReturnType<typeof validation.parseSave>, owner: string) => badges.badgesFor(badges.shownMilestones(model.personFor(save, owner).milestones, save.arcade?.people[owner]?.games)).filter(b => b.startsWith('arcade-'));
-  return { playable: types.playableArcade(ID), parseSave: validation.parseSave, encodeSave: profiles.encodeSave, applyArcadeAction: saveAction.applyArcadeAction, daresFor: dares.daresFor, personFor: model.personFor, arcadeBadges, rewardTransitions: transitions.rewardTransitions };
+  return { playable: types.playableArcade(ID), order: types.playableArcade('tall-order'), parseSave: validation.parseSave, encodeSave: profiles.encodeSave, applyArcadeAction: saveAction.applyArcadeAction, daresFor: dares.daresFor, personFor: model.personFor, arcadeBadges, rewardTransitions: transitions.rewardTransitions };
 }
 
 /** A level's round on the real engine: every fruit swiped near its top, a puffer fish left alone, played to its end. */
@@ -229,40 +230,82 @@ describe('Fruit Splash switched on: the writes that can\'t happen', () => {
 });
 
 describe('saves the family builds before the switch-on wrote', () => {
+  /** Every playable game but Fruit Splash: the ten whose data a Fruit Splash write must never touch. */
+  const OTHERS = arcadeIds.filter(id => id !== ID);
+  const LEVELS = [...Array.from({ length: 8 }, (_, i) => `w1-${i + 1}`), ...Array.from({ length: 8 }, (_, i) => `w2-${i + 1}`)];
+  /** Game `i`'s progress for learner `k`: its own star total (12 to 31), best and an outfit its stars open, never the default. */
+  function seeded(i: number, k: number) {
+    let left = 12 + 2 * i + k;
+    const stars: Record<string, number> = {};
+    for (const level of LEVELS) { if (left <= 0) break; stars[level] = Math.min(3, left); left -= stars[level]; }
+    const g = progress(stars, { best: 1000 + 37 * i + 500 * k });
+    return { ...g, outfit: g.unlockedOutfits.includes('explorer') ? 'explorer' : 'sunhat', coached: (i + k) % 2 === 1 };
+  }
+  /** All ten other games for nova and pip, and two Free Play rows each, every value its own. */
+  function seedOthers(raw: RawSave): RawSave {
+    for (const [i, game] of OTHERS.entries()) {
+      raw.arcade.people.nova.games[game] = seeded(i, 0);
+      raw.arcade.people.pip.games[game] = seeded(i, 1);
+      raw.arcade.scores.push({ game, name: `Ana ${i}`, score: 200 + 13 * i }, { game, name: `Bo ${i}`, score: 50 + i });
+    }
+    return raw;
+  }
   /** This build's own save rules: the real switch, no fixture. */
   async function shipped() {
     vi.resetModules(); vi.doUnmock('../src/arcade/types');
     const types = await import('../src/arcade/types');
     const validation = await import('../src/state/validation');
     const profiles = await import('../src/state/profiles');
-    return { playable: types.playableArcade(ID), order: types.playableArcade('tall-order'), parseSave: validation.parseSave, encodeSave: profiles.encodeSave };
+    const saveAction = await import('../src/arcade/saveAction');
+    return { playable: types.playableArcade(ID), order: types.playableArcade('tall-order'), parseSave: validation.parseSave, encodeSave: profiles.encodeSave, applyArcadeAction: saveAction.applyArcadeAction };
   }
   /**
-   * Written under build 38's switch: Fruit Splash in all six places, kept there as an unknown game's data is (a save
-   * that went back to build 38 from a build with it on), and a Tall Order round finished on top.
+   * Written under build 38's switch: the ten other games seeded, Fruit Splash in all six places, kept there as an
+   * unknown game's data is (a save that went back to build 38 from a build with it on), with twelve stars so a basket
+   * is open, and a Tall Order round finished on top.
    */
   async function build38() {
     const off = await build(false);
     expect(off.playable).toBe(false);
-    const read = off.parseSave(JSON.stringify(keptPlaces(ID)));
+    expect(off.order).toBe(true);
+    const raw = seedOthers(keptPlaces(ID));
+    raw.arcade.people.nova.games[ID] = progress({ 'w1-1': 3, 'w1-2': 3, 'w1-3': 3, 'w1-4': 3 }, { best: 120 });
+    const read = off.parseSave(JSON.stringify(raw));
     const played = off.applyArcadeAction(read, { type: 'finish', game: 'tall-order', level: 'w1-1', stars: 2, score: 40, round: 'order-38', name: 'Nova' }, { epoch: 0, learner: ISSUE.owner }, 0);
     expect(played, 'the Tall Order finish was refused').not.toBe(read);
     return { bytes: off.encodeSave(played), entries: keptEntries(off.encodeSave(played), ID) };
   }
-  /** Written under build 37's switch: Fruit Splash and Tall Order both kept, and a Reef Builder round finished on top. */
+  /** Written under build 37's switch: the ten other games seeded, Fruit Splash and Tall Order both kept, and a Reef Builder round finished on top. */
   async function build37() {
     const off = await build('build-37');
     expect(off.playable).toBe(false);
-    const raw = keptPlaces(ID);
-    raw.arcade.people.pip.games['tall-order'] = clone(raw.arcade.people.pip.games[ID]);
+    // Tall Order is off inside build 37's switch, so its seeded data is kept, not played.
+    expect(off.order).toBe(false);
+    const raw = seedOthers(keptPlaces(ID));
     const read = off.parseSave(JSON.stringify(raw));
     const played = off.applyArcadeAction(read, { type: 'finish', game: 'reef-builder', level: 'w1-1', stars: 3, score: 25, round: 'reef-37', name: 'Nova' }, { epoch: 0, learner: ISSUE.owner }, 0);
     expect(played, 'the Reef Builder finish was refused').not.toBe(read);
     return off.encodeSave(played);
   }
-  /** Every learner's stars, best and outfits, for each game but Fruit Splash, as the save holds them. */
-  const others = (bytes: string) => Object.fromEntries(Object.entries(JSON.parse(bytes).arcade.people as Record<string, { games: Record<string, { stars: unknown; best: unknown; outfit: unknown; unlockedOutfits: unknown }> }>).map(([who, p]) =>
-    [who, Object.fromEntries(Object.entries(p.games).filter(([game]) => game !== ID).map(([game, g]) => [game, { stars: g.stars, best: g.best, outfit: g.outfit, unlockedOutfits: g.unlockedOutfits }]))]));
+  /** Every learner's whole progress in each game but Fruit Splash, and every other game's Free Play rows, as the save holds them. */
+  const others = (bytes: string) => {
+    const s = JSON.parse(bytes);
+    return {
+      games: Object.fromEntries(Object.entries(s.arcade.people as Record<string, { games: Record<string, unknown> }>).map(([who, p]) => [who, Object.fromEntries(Object.entries(p.games).filter(([game]) => game !== ID))])),
+      scores: (s.arcade.scores as { game: string }[]).filter(r => r.game !== ID),
+    };
+  };
+  /** The seed really is in the save: all ten other games for nova and pip, with their seeded values and Free Play rows. */
+  const holdsSeed = (bytes: string, except: readonly string[] = []) => {
+    const o = others(bytes);
+    for (const [i, game] of OTHERS.entries()) {
+      if (except.includes(game)) continue;
+      expect(o.games.nova[game], `nova ${game}`).toEqual(seeded(i, 0));
+      expect(o.games.pip[game], `pip ${game}`).toEqual(seeded(i, 1));
+      expect(o.scores, game).toEqual(expect.arrayContaining([{ game, name: `Ana ${i}`, score: 200 + 13 * i }, { game, name: `Bo ${i}`, score: 50 + i }]));
+    }
+    expect(OTHERS).toHaveLength(10);
+  };
 
   it('loads unchanged in this build: the same bytes back, Tall Order\'s round kept, and Fruit Splash read as a game it plays', async () => {
     const { bytes, entries } = await build38();
@@ -275,23 +318,46 @@ describe('saves the family builds before the switch-on wrote', () => {
     const save = now.parseSave(bytes);
     expect(now.encodeSave(save)).toBe(bytes);
     expect(keptEntries(now.encodeSave(save), ID)).toEqual(entries);
-    expect(save.arcade!.people[ISSUE.owner].games['tall-order']!.stars['w1-1']).toBe(2);
+    expect(save.arcade!.people[ISSUE.owner].games['tall-order']!.stars['w1-1']).toBe(3);
   });
 
-  it('leaves every other game\'s stars, best and outfits exactly as build 38 read them', async () => {
+  it('leaves all ten other games\' progress and Free Play rows exactly as build 38 read them', async () => {
     const { bytes } = await build38();
+    // Tall Order's round on top raised nothing the seed holds, so every seeded value is still there.
+    holdsSeed(bytes);
     const off = await build(false), then = off.encodeSave(off.parseSave(bytes));
     const now = await shipped(), read = now.encodeSave(now.parseSave(bytes));
-    expect(Object.keys(others(then).nova).length).toBeGreaterThan(1);
-    expect(others(read)).toEqual(others(then));
+    expect(JSON.stringify(others(read))).toBe(JSON.stringify(others(then)));
+  });
+
+  it('plays a Fruit Splash finish and a basket change on the loaded build 38 save, and every other game\'s data stays byte for byte', async () => {
+    const { bytes } = await build38();
+    const now = await shipped();
+    const expected = { epoch: 0, learner: ISSUE.owner };
+    const loaded = now.parseSave(bytes);
+    const r = splashResult(levelRound('w1-5', 1))!;
+    expect(r.cleared).toBe(true);
+    const finished = now.applyArcadeAction(loaded, { type: 'finish', game: ID as ArcadeId, level: 'w1-5', stars: r.stars, score: r.score, round: 'splash-38', name: 'Nova' }, expected, 0);
+    expect(finished, 'the Fruit Splash finish was refused').not.toBe(loaded);
+    const changed = now.applyArcadeAction(finished, { type: 'outfit', game: ID as ArcadeId, outfit: 'sunhat' }, expected, 0);
+    expect(changed, 'the basket change was refused').not.toBe(finished);
+    const splash = changed.arcade!.people[ISSUE.owner].games[ID as never] as unknown as { stars: Record<string, number>; outfit: string };
+    expect(splash.stars['w1-5']).toBe(r.stars);
+    expect(splash.outfit).toBe('sunhat');
+    const after = now.encodeSave(changed);
+    expect(JSON.stringify(others(after))).toBe(JSON.stringify(others(bytes)));
+    holdsSeed(after);
   });
 
   it('a save build 37 wrote, with both new games off, loads unchanged too', async () => {
     const bytes = await build37();
+    // Reef Builder's round on top is the one change build 37 made to the seed.
+    holdsSeed(bytes, ['reef-builder']);
     const now = await shipped();
+    expect(now.order).toBe(true);
     const save = now.parseSave(bytes);
     expect(now.encodeSave(save)).toBe(bytes);
-    expect(others(now.encodeSave(save))).toEqual(others(bytes));
+    expect(JSON.stringify(others(now.encodeSave(save)))).toBe(JSON.stringify(others(bytes)));
     expect(keptEntries(now.encodeSave(save), ID)).toEqual(keptEntries(bytes, ID));
   });
 });

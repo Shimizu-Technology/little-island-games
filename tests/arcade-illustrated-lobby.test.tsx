@@ -192,7 +192,7 @@ it('matches the lobby canvas at the route safe area when no game is selected', a
   expect(StyleSheet.flatten(screen.root.findByType(SafeAreaView).props.style).backgroundColor).toBe('#FFF4DE');
 });
 
-it.each([false, true])('styles the lobby heading and all ten tile titles when Nunito loaded is %s', async (loaded) => {
+it.each([false, true])('styles the lobby heading and all eleven tile titles when Nunito loaded is %s', async (loaded) => {
   fixture.nunitoLoaded = loaded;
   await mount(<Arcade/>);
 
@@ -205,7 +205,7 @@ it.each([false, true])('styles the lobby heading and all ten tile titles when Nu
   }
 });
 
-it.each([[1, 'row'], [2, 'column']] as const)('keeps all ten cards and lobby actions at %s× text', async (fontScale, direction) => {
+it.each([[1, 'row'], [2, 'column']] as const)('keeps all eleven cards and lobby actions at %s× text', async (fontScale, direction) => {
   viewport.fontScale = fontScale;
   const learner = emptyArcadeLearner();
   learner.stickers = ['flying-fox'];

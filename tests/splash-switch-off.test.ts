@@ -3,7 +3,8 @@
  * its entry in the play table, for its own tests; the shelf, the games list and the routes left it out.
  *
  * splash p1.19 (issue #487): the switch-on deletes it from the off list, so this file is turned round on purpose: it is
- * in the full games list, the play table, the shelf, the games list and the playable ids. Tall Order stays off.
+ * in the full games list, the play table, the shelf, the games list and the playable ids. Tall Order is already on, so
+ * the off list is now empty.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { arcadeOffIds, playableArcade } from '../src/arcade/types';

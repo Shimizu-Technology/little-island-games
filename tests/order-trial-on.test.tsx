@@ -258,8 +258,7 @@ describe('Tall Order switched on: the QA matrix', () => {
 describe('the switch as this build ships it', () => {
   it('is untouched by this file\'s mock: the real module matches types.ts\'s source', async () => {
     const real = await vi.importActual<typeof import('../src/arcade/types')>('../src/arcade/types');
-    const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
-    const listed = JSON.parse(/export const arcadeOffIds = (\[[^\]]*\])/.exec(fs.readFileSync('src/arcade/types.ts', 'utf8'))![1]) as string[];
+    const listed = JSON.parse(/export const arcadeOffIds = (\[[^\]]*\])/.exec(readFileSync('src/arcade/types.ts', 'utf8'))![1]) as string[];
     expect([...real.arcadeOffIds]).toEqual(listed);
     expect(real.playableArcade(ID)).toBe(!listed.includes(ID));
     // And this file did switch it on.

@@ -100,7 +100,7 @@ describe('the Word Hunt and Anagrams word list', () => {
    * A finished entry under a switched-off game's id, with words the list has never had. Every game is on in this build,
    * so the switched-off case lists Tall Order's id off itself, as a fixture of a build with a game off.
    */
-  const fake: ArcadeGame<ArcadeId> = { id: 'tall-order', name: 'Quokka Zipline', tagline: 'Kumquats whoosh. Zesty quokkas zigzag!', color: '#000000', surface: '#FFFFFF', subject: 'math', twoPlayer: false, worlds: [{ id: 'w1', name: 'Zesty Quay', detail: 'Quokkas zigzag over kumquats.', stars: 0 }], hero: 'Zuzu the quokka' };
+  const fake: ArcadeGame<ArcadeId> = { id: 'fruit-splash', name: 'Quokka Zipline', tagline: 'Kumquats whoosh. Zesty quokkas zigzag!', color: '#000000', surface: '#FFFFFF', subject: 'math', twoPlayer: false, worlds: [{ id: 'w1', name: 'Zesty Quay', detail: 'Quokkas zigzag over kumquats.', stars: 0 }], hero: 'Zuzu the quokka' };
   const newWords = ['QUOKKA', 'QUOKKAS', 'ZIPLINE', 'KUMQUATS', 'WHOOSH', 'ZESTY', 'ZIGZAG', 'QUAY', 'ZUZU'];
   async function words(on: boolean) {
     vi.resetModules();
@@ -117,7 +117,7 @@ describe('the Word Hunt and Anagrams word list', () => {
       return { ...actual, arcadeOffIds: off, playableArcade: playable, playableArcadeIds: actual.arcadeIds.filter(playable) };
     });
     const registry = await import('../src/arcade/registry');
-    expect(registry.arcadeGames.some(g => (g.id as string) === 'tall-order' && g.name === fake.name), on ? 'on' : 'off').toBe(on);
+    expect(registry.arcadeGames.some(g => (g.id as string) === 'fruit-splash' && g.name === fake.name), on ? 'on' : 'off').toBe(on);
     return [...(await import('../src/wordgames/lexicon')).getWordLexicon()].sort();
   }
   it('reads the nine games 4.0.0 (21) had, by their place in the append-only id list, each with its entry', async () => {
@@ -160,7 +160,7 @@ function tableTyping(plays: typeof import('../src/arcade/plays').arcadePlays, so
   // @ts-expect-error a table missing a playable game's row fails the type check
   const lacking: Table = missing;
   // A switched-off game may have a row, or none.
-  const withOff: Table = { ...plays, 'tall-order': plays['reef-builder'] };
+  const withOff: Table = { ...plays, 'fruit-splash': plays['reef-builder'] };
   const withoutOff: Table = { ...missing, 'reef-builder': plays['reef-builder'] };
   // A game from the shelf list indexes it with no missing-row check.
   const fromShelf: ArcadePlay[] = arcadeGames.map(g => plays[g.id]);
