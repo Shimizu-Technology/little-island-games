@@ -159,8 +159,11 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
   it("keeps play/ engine files pure, unwired and REEF_3D empty, with skill num.make-ten preserved", () => {
     // RB1.12's board view files draw and take touches (React, the GL stage, gestures); tests/reef-3d-board-imports.test.ts
     // pins what they may import and that they read no clock or random. Its band.ts and run.ts stay pure and are checked here.
+    // RB1.13's screen-facing wiring (the 3D round, its store reads, the Pause part and the frame meter) is pinned by
+    // tests/reef-3d-core-rules-part2.test.ts and tests/reef-3d-wiring.test.ts; its other modules stay pure and are checked here.
     const board = ["Board3D.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
-    const wiring = new Set(["choose.ts", "entry.tsx", ...board]);
+    const screenWiring = ["Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts"];
+    const wiring = new Set(["choose.ts", "entry.tsx", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     const forbidden = [
       /from\s+["'][^"']*\/engine["']/,
