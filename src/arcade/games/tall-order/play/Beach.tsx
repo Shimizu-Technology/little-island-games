@@ -5,8 +5,11 @@
  * Island Dev, the frames it draws while the round plays count into the Pause sheet's frame meter; the Show me lesson's
  * beach (`measure` false) never counts.
  *
- * When the round ends it plays the end view (order p1.10; three/endView.ts) on its own clock, the frames it draws, so a
- * pause holds it where it is. It tells the board when the picnic's beat begins and when it is over.
+ * When the round ends it plays the end view (order p1.10; three/endView.ts) on its own clock, so a pause holds it where
+ * it is. That clock follows the wall clock between the frames it draws (each gap counted up to END_STEP_MOST), not the
+ * stage's clamped frame time, so a slow GL view (the Simulator, a busy device) plays the end at its true pace and keeps
+ * step with the board's words (order p1.19). It zooms out to `endZoom`, the board's fit for this screen. It tells the
+ * board when the picnic's beat begins and when it is over.
  *
  * It draws Home's sky and weather (order p1.11), so the arcade's shared 2D weather layer is off over it (play/entry.tsx).
  */
@@ -31,10 +34,12 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 
 /** The end's beats: the picnic's begins once the end view has shown the tower, and then the round moves on to its result. */
 export type EndBeat = 'picnic' | 'done';
-/** The end's own clock: seconds since the round ended, the tower's height in H, and where the camera stood then. */
-type EndClock = { t: number; h: number; from: number; beat: 0 | 1 | 2 };
+/** The end's own clock: seconds since the round ended, the tower's height in H, where the camera stood then, and the wall time of its last frame. */
+type EndClock = { t: number; h: number; from: number; beat: 0 | 1 | 2; wall: number };
+/** The most one gap between drawn frames moves the end's clock, in seconds: a long stall or a resume never jumps it far. */
+export const END_STEP_MOST = 0.5;
 
-export function OrderBeach({ state, framing, active, onBeat, atmosphere, design = 'island', measure = true }: { state: MutableRefObject<OrderState>; framing: ViewFrame; active: boolean; onBeat?: (beat: EndBeat) => void; atmosphere?: Atmosphere; design?: TrayDesignId; measure?: boolean }) {
+export function OrderBeach({ state, framing, active, onBeat, atmosphere, design = 'island', measure = true, endZoom }: { state: MutableRefObject<OrderState>; framing: ViewFrame; active: boolean; onBeat?: (beat: EndBeat) => void; atmosphere?: Atmosphere; design?: TrayDesignId; measure?: boolean; endZoom?: number }) {
   const reduced = useReducedMotion();
   const look = useActiveIslanderLook();
   // One beach per round: the board is keyed by round, and the Islander keeps the look and the tray the round started with.
@@ -51,9 +56,11 @@ export function OrderBeach({ state, framing, active, onBeat, atmosphere, design 
     let endFrame: OrderEndFrame | undefined;
     if (s.phase !== 'play') {
       let e = end.current;
-      if (!e) e = end.current = { t: 0, h: s.height * STEP_HEIGHT, from: cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), beat: 0 };
-      else e.t += dt;
-      const at = endSceneAt(e.h, e.t, reduced, e.from);
+      const wall = now();
+      if (!e) e = end.current = { t: 0, h: s.height * STEP_HEIGHT, from: cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), beat: 0, wall };
+      // Paused (dt 0), the clock stands still; playing, it moves by the wall time since the last frame drawn.
+      else { if (dt > 0) e.t += Math.min(END_STEP_MOST, Math.max(dt, (wall - e.wall) / 1000)); e.wall = wall; }
+      const at = endSceneAt(e.h, e.t, reduced, e.from, endZoom);
       endFrame = at.scene;
       if (e.beat < 1 && at.beat >= 1) { e.beat = 1; beat.current?.('picnic'); }
       if (e.beat < 2 && at.beat >= 2) { e.beat = 2; beat.current?.('done'); }

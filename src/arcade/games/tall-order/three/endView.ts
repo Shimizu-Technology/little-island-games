@@ -12,7 +12,8 @@
  *
  * Every pan speeds up over 0.2 s and slows over 0.2 s, so none is ever faster than 4 H a second, and the camera only
  * ever moves down, the jump included. Each path ends zoomed out on the tray's line, with the Islander, the stand and
- * Rio's rock in view. Under Reduce Motion there is no glide or pan: the start frame holds, dips to the mid-sky tint,
+ * Rio's rock in view. The board may ask for more zoom (order p1.19, play/endWords.ts `endFit`): enough that the whole
+ * tower, its walk to the picnic and the end's words all fit on its screen; `zoomEnd` carries it. Under Reduce Motion there is no glide or pan: the start frame holds, dips to the mid-sky tint,
  * cuts to the end frame and comes back from the dip.
  */
 import { cameraEase } from '../order/camera';
@@ -75,8 +76,8 @@ const dipShape = (u: number) => cameraEase(clamp01(u));
  * The end view's frame t seconds after the round ends, for a tower h H tall. `from` is where the camera's bottom edge
  * stood when the round ended (at most `endStart(h)`, lower if the last ease had not ended), so the view never jumps up.
  */
-export function endView(hH: number, t: number, reduceMotion = false, from = endStart(hH)): EndFrame {
-  const start = Math.min(from, endStart(hH)), zoomEnd = endZoom(hH);
+export function endView(hH: number, t: number, reduceMotion = false, from = endStart(hH), zoomEnd = endZoom(hH)): EndFrame {
+  const start = Math.min(from, endStart(hH));
   if (reduceMotion) {
     const out = t - STILL_SECONDS;
     if (out < DIP_OUT_SECONDS) return { bottomH: start, zoom: 1, dip: dipShape(out / DIP_OUT_SECONDS) };
@@ -103,8 +104,11 @@ export function endView(hH: number, t: number, reduceMotion = false, from = endS
 
 /** After the end view, the tower goes off to the picnic: the Islander carries it this far, over this long. */
 export const PICNIC_WALK = 0.45, PICNIC_WALK_SECONDS = 1;
-/** The picnic's beat, from the end of the end view to the result. A tap skips it, and the end view too. */
-export const PICNIC_SECONDS = 1.6;
+/**
+ * The picnic's beat, from the end of the end view to the result: the tower and "<n> fruit tall!" hold this long, so a
+ * child can read them before the card (order p1.19). A tap skips it, and the end view too.
+ */
+export const PICNIC_SECONDS = 4;
 /** How far along the walk to the picnic is, `after` seconds after the end view ends. None under Reduce Motion. */
 export const picnicWalk = (after: number, reduceMotion = false) => (reduceMotion ? 0 : cameraEase(clamp01(after / PICNIC_WALK_SECONDS)));
 /** The longest end, so a board can always move on to the result: the longest end view and the picnic's beat. */
@@ -116,8 +120,8 @@ export const END_MOST_SECONDS = PAN_SECONDS + PICNIC_SECONDS;
  * the beat reached (0: the end view, 1: the picnic, 2: over, on to the result).
  */
 export type EndScene = EndFrame & { readonly walk: number; readonly cheer: number };
-export function endSceneAt(hH: number, t: number, reduceMotion = false, from = endStart(hH)): { scene: EndScene; beat: 0 | 1 | 2 } {
+export function endSceneAt(hH: number, t: number, reduceMotion = false, from = endStart(hH), zoomEnd = endZoom(hH)): { scene: EndScene; beat: 0 | 1 | 2 } {
   const shown = endSeconds(hH, reduceMotion), after = t - shown;
-  const scene = { ...endView(hH, Math.min(t, shown), reduceMotion, from), walk: picnicWalk(after, reduceMotion), cheer: after };
+  const scene = { ...endView(hH, Math.min(t, shown), reduceMotion, from, zoomEnd), walk: picnicWalk(after, reduceMotion), cheer: after };
   return { scene, beat: after >= PICNIC_SECONDS ? 2 : after >= 0 ? 1 : 0 };
 }

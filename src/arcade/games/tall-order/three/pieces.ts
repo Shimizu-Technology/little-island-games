@@ -330,10 +330,18 @@ export function shadowGeometry(): BufferGeometry {
 
 /** The sand, from in front of the camera to the sea, wide enough to reach every screen's edges. */
 export const SAND_NEAR = 1, SAND_FAR = -3, SAND_WIDE = 40, SEA_FROM = -2.3;
+/**
+ * The ground is cut into tiles at most this wide and deep (order p1.19). As two triangles 40 H wide, the sand and sea
+ * reached about 88 times past the edges of a narrow iPhone view, and the iOS Simulator's GL drew them as a tilted wedge;
+ * tiles keep every triangle near the view's own size, so the horizon stays level on every screen and renderer.
+ */
+export const GROUND_TILE = 0.5;
+const tiles = (length: number) => Math.max(1, Math.ceil(length / GROUND_TILE - 1e-9));
+const groundPlane = (wide: number, deep: number) => new PlaneGeometry(wide, deep, tiles(wide), tiles(deep));
 export function sandGeometry(): BufferGeometry {
-  const sand = paint(new PlaneGeometry(SAND_WIDE, SAND_NEAR - SEA_FROM).rotateX(-Math.PI / 2).translate(0, 0, (SAND_NEAR + SEA_FROM) / 2), '#EBD7A3');
-  const sea = paint(new PlaneGeometry(SAND_WIDE, SEA_FROM - SAND_FAR).rotateX(-Math.PI / 2).translate(0, 0.001, (SEA_FROM + SAND_FAR) / 2), '#4FB3C9');
-  const foam = paint(new PlaneGeometry(SAND_WIDE, 0.05).rotateX(-Math.PI / 2).translate(0, 0.002, SEA_FROM), '#F4FBFB');
+  const sand = paint(groundPlane(SAND_WIDE, SAND_NEAR - SEA_FROM).rotateX(-Math.PI / 2).translate(0, 0, (SAND_NEAR + SEA_FROM) / 2), '#EBD7A3');
+  const sea = paint(groundPlane(SAND_WIDE, SEA_FROM - SAND_FAR).rotateX(-Math.PI / 2).translate(0, 0.001, (SEA_FROM + SAND_FAR) / 2), '#4FB3C9');
+  const foam = paint(groundPlane(SAND_WIDE, 0.05).rotateX(-Math.PI / 2).translate(0, 0.002, SEA_FROM), '#F4FBFB');
   return merge([sand, sea, foam]);
 }
 
