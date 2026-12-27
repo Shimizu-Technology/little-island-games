@@ -1,12 +1,12 @@
 /**
- * Pure deterministic proof engine for Reef Builder 3D (RB1.09, issue #583).
+ * Pure deterministic proof helpers for Reef Builder 3D (RB1.09, issue #583).
  *
  * Shared by `scripts/arcade/prove-reef.ts` (full 1,360-round seed search and proof) and
  * `tests/reef-proofs.test.ts` (CI-budgeted sample re-proof and broken-engine checks).
  *
- * Driven strictly through the real (or injected) `Reef3DBotEngine` seam from RB1.08's
- * planning bot (`bot.ts`). Zero unseeded randomness, zero clock reads, zero 2D-game imports,
- * and zero imports from other arcade games.
+ * Driven strictly through the real (or injected) `Reef3DProofEngine` seam built on RB1.08's
+ * planning bot (`bot.ts`) and `engine3d.ts`'s exported `applyReef3DTide`. Zero unseeded
+ * randomness, zero clock reads, zero 2D-game imports, and zero imports from other arcade games.
  */
 import { arcadeDares, dareMet, type ArcadeDare } from "../../src/arcade/dares";
 import type { LevelId } from "../../src/arcade/types";
@@ -15,7 +15,6 @@ import {
   checkReef3DEngineGuards,
   playReef3DBotRound,
   realReef3DEngine,
-  reef3DBoardMetrics,
   type Reef3DBotEngine,
   type Reef3DBotMove,
   type Reef3DBotRun,
@@ -23,12 +22,11 @@ import {
 } from "../../src/arcade/games/reef-builder/play/bot";
 import { BOARD_CELLS, BOARD_SIZE, POLYP_INDEX } from "../../src/arcade/games/reef-builder/play/corals";
 import {
-  isReef3DTargetReached,
+  applyReef3DTide,
   MAKE_TEN_TIDE_WASH_ROWS,
   reef3DSkillAssisted,
 } from "../../src/arcade/games/reef-builder/play/engine3d";
 import { reef3DLevels, type Reef3DLevel } from "../../src/arcade/games/reef-builder/play/levels3d";
-import { hasLegalReef3DPlacement } from "../../src/arcade/games/reef-builder/play/rulesFast";
 import { validReef3DState, type Reef3DState, type Reef3DTrayPiece } from "../../src/arcade/games/reef-builder/play/state";
 
 export const REEF_POOL_SIZE = 8 as const;
@@ -39,6 +37,17 @@ export const REEF_CI_FREE_PLAY_LINES = 30 as const;
 export const REEF_RECOVERY_DROP = 10 as const;
 export const REEF_CANDIDATE_BASE = 0x5ee3 as const;
 export const REEF_CANDIDATE_STRIDE = 977 as const;
+
+/** Proof engine seam extending `Reef3DBotEngine` with the engine's own pure tide step. */
+export type Reef3DProofEngine = Reef3DBotEngine & {
+  readonly tide: typeof applyReef3DTide;
+};
+
+/** The real pure Reef Builder 3D proof engine seam. */
+export const realReef3DProofEngine: Reef3DProofEngine = Object.freeze({
+  ...realReef3DEngine,
+  tide: applyReef3DTide,
+});
 
 /** All 56 scored Reef Builder 3D levels in canonical order (w1-1..w6-8, learn-1..learn-8). */
 export const REEF_SERVED_LEVELS: readonly Reef3DLevel[] = reef3DLevels;
@@ -92,7 +101,7 @@ export function proveReefLevelRun(
   level: Reef3DLevel,
   seed: number,
   helper: boolean,
-  engine: Reef3DBotEngine = realReef3DEngine,
+  engine: Reef3DBotEngine = realReef3DProofEngine,
 ): ReefLevelProofResult {
   const problems: string[] = [];
   const start = engine.create(level, seed, helper);
@@ -165,252 +174,29 @@ export function proveReefLevelRun(
   };
 }
 
-/**
- * Finds an open-cell transversal (up to 1 empty non-rock cell per row and per column)
- * via deterministic bipartite matching so jam-to-tide avoids accidentally completing lines.
- */
-function findOpenTransversal(board: readonly number[], excluded?: ReadonlySet<number>): Set<number> {
-  const colOwner = Array<number>(BOARD_SIZE).fill(-1);
-  function augment(r: number, seen: boolean[]): boolean {
-    for (let c = 0; c < BOARD_SIZE; c++) {
-      const idx = r * BOARD_SIZE + c;
-      if (board[idx] !== 0 || seen[c] || excluded?.has(idx)) continue;
-      seen[c] = true;
-      if (colOwner[c] === -1 || augment(colOwner[c], seen)) {
-        colOwner[c] = r;
-        return true;
-      }
-    }
-    return false;
-  }
-  for (let r = 0; r < BOARD_SIZE; r++) {
-    augment(r, Array<boolean>(BOARD_SIZE).fill(false));
-  }
-  const set = new Set<number>();
-  for (let c = 0; c < BOARD_SIZE; c++) {
-    if (colOwner[c] !== -1) set.add(colOwner[c] * BOARD_SIZE + c);
-  }
-  return set;
-}
-
-/**
- * Drives a Worlds 1–6 playing state through ONLY legal `engine.reduce` drops without reaching
- * the level's line target until the engine's own tide transition fires (`tides === 1`).
- */
-function jamToWorldTide(
-  start: Reef3DState,
-  engine: Reef3DBotEngine,
-): { readonly ok: boolean; readonly state: Reef3DState; readonly jamMoves: number; readonly reason?: string } {
-  let s = start;
-  const primaryGuard = findOpenTransversal(s.board);
-  const secondaryGuard = findOpenTransversal(s.board, primaryGuard);
-  let jamMoves = 0;
-
-  while (s.status === "playing" && s.tides === 0 && jamMoves < 250) {
-    const moves = engine.legalMoves(s);
-    if (moves.length === 0) {
-      return {
-        ok: false,
-        state: s,
-        jamMoves,
-        reason: `jam stopped with 0 legal moves while status="${s.status}" and tides=${s.tides} (tide did not fire)`,
-      };
-    }
-
-    let chosen: { readonly slot: number; readonly row: number; readonly col: number } | null = null;
-
-    // Pass 1: immediate 1-drop tide without reaching the level target.
-    for (const m of moves) {
-      const piece = s.pieces[m.slot];
-      if (!piece) continue;
-      const prev = engine.preview(s, piece, m.row, m.col, false);
-      if (!prev) continue;
-      if (isReef3DTargetReached(s.lines + prev.clear.count, s.rules.target)) continue;
-      const rem = s.pieces.map((p, i) => (i === m.slot ? null : p));
-      if (!rem.every((p) => p === null) && !hasLegalReef3DPlacement(prev.nextBoard, rem, s.rules.rocks, s.rules.targetSum)) {
-        chosen = m;
-        break;
-      }
-    }
-
-    // Pass 2: 2-drop tide inside a full 3-piece tray (place A, then B -> C unplaceable, neither wins).
-    if (!chosen && s.pieces.filter((p) => p !== null).length === 3) {
-      outer: for (const m1 of moves) {
-        const p1 = s.pieces[m1.slot];
-        if (!p1) continue;
-        const prev1 = engine.preview(s, p1, m1.row, m1.col, false);
-        if (!prev1) continue;
-        if (isReef3DTargetReached(s.lines + prev1.clear.count, s.rules.target)) continue;
-        const rem1 = s.pieces.map((p, i) => (i === m1.slot ? null : p));
-        const s1: Reef3DState = {
-          ...s,
-          board: prev1.nextBoard,
-          appearance: prev1.nextAppearance,
-          fish: prev1.nextFish,
-          pieces: rem1,
-          lines: s.lines + prev1.clear.count,
-        };
-        const moves2 = engine.legalMoves(s1);
-        for (const m2 of moves2) {
-          const p2 = s1.pieces[m2.slot];
-          if (!p2) continue;
-          const prev2 = engine.preview(s1, p2, m2.row, m2.col, false);
-          if (!prev2) continue;
-          if (isReef3DTargetReached(s1.lines + prev2.clear.count, s1.rules.target)) continue;
-          const rem2 = s1.pieces.map((p, i) => (i === m2.slot ? null : p));
-          if (!hasLegalReef3DPlacement(prev2.nextBoard, rem2, s1.rules.rocks, s1.rules.targetSum)) {
-            chosen = m1;
-            break outer;
-          }
-        }
-      }
-    }
-
-    // Pass 3: scatter pieces to shrink big-coral room while protecting the open transversals from accidental clears.
-    if (!chosen) {
-      let bestScore = Number.NEGATIVE_INFINITY;
-      for (const m of moves) {
-        const piece = s.pieces[m.slot];
-        if (!piece) continue;
-        const prev = engine.preview(s, piece, m.row, m.col, false);
-        if (!prev) continue;
-        if (isReef3DTargetReached(s.lines + prev.clear.count, s.rules.target)) continue;
-
-        let touchesPrimary = 0;
-        let touchesSecondary = 0;
-        let parity = 0;
-        for (const idx of prev.cells) {
-          if (primaryGuard.has(idx)) touchesPrimary++;
-          if (secondaryGuard.has(idx)) touchesSecondary++;
-          const r = Math.floor(idx / BOARD_SIZE);
-          const c = idx % BOARD_SIZE;
-          if ((r + c) % 2 === 0) parity++;
-        }
-
-        const metrics = reef3DBoardMetrics(prev.nextBoard);
-        const score =
-          -touchesPrimary * 600_000 -
-          touchesSecondary * 40_000 -
-          prev.clear.count * 120_000 -
-          metrics.bigCoralRoom * 25 +
-          metrics.holes * 15 +
-          parity * 30 -
-          prev.cells.length * 40;
-
-        if (score > bestScore) {
-          bestScore = score;
-          chosen = m;
-        }
-      }
-    }
-
-    if (!chosen) {
-      return { ok: false, state: s, jamMoves, reason: "only target-reaching moves remained before a tide fired" };
-    }
-
-    const before = s;
-    const after = engine.reduce(before, { type: "place", slot: chosen.slot, row: chosen.row, col: chosen.col });
-    jamMoves++;
-
-    if (after === before) {
-      return { ok: false, state: after, jamMoves, reason: "engine refused legal jam drop" };
-    }
-    if (!validReef3DState(after) || !engine.validate(after)) {
-      return { ok: false, state: after, jamMoves, reason: `state failed validation during jam move ${jamMoves}` };
-    }
-    s = after;
-  }
-
-  if (s.tides !== 1 || s.status !== "playing") {
-    return {
-      ok: false,
-      state: s,
-      jamMoves,
-      reason: `expected 1 tide and status="playing" after jam, got tides=${s.tides}, status="${s.status}"`,
-    };
-  }
-  return { ok: true, state: s, jamMoves };
-}
-
-/**
- * Forces Make Ten's own `openSpaces === 0` 2-row gentle tide transition through `engine.reduce`.
- *
- * Mathematical note: Make Ten only fires a tide when all 64 spaces hold numbers with every
- * row/column sum <= 9 (so every cell is 1 or 2; any cell >= 3 makes a full row sum >= 10,
- * which either clears or is refused as past-ten). Carrying the round's exact progress and
- * PRNG seed from drop `at` into a valid 63-ones + open `(7, 7)` trigger state and dropping `1`
- * at `(7, 7)` runs `engine.reduce`'s exact Make Ten tide transition (washing 2 rows and dealing
- * a fresh Make Ten tray from `seed`), leaving a hard 48-ones + 16-open-spaces board to recover.
- */
-function triggerMakeTenEngineTide(
-  stateAtDrop: Reef3DState,
-  engine: Reef3DBotEngine,
-): { readonly ok: boolean; readonly state: Reef3DState; readonly reason?: string } {
-  const board = Array<number>(BOARD_CELLS).fill(1);
-  const appearance = Array.from({ length: BOARD_CELLS }, (_, i) => (i + 1) % 4);
-  board[BOARD_CELLS - 1] = 0;
-  appearance[BOARD_CELLS - 1] = -1;
-  const fish = stateAtDrop.fish.filter((idx) => idx !== BOARD_CELLS - 1);
-  const makeOne = (color: number): Reef3DTrayPiece => ({
-    shape: POLYP_INDEX,
-    value: 1,
-    color,
-    source: "dealt",
-  });
-  const preTide: Reef3DState = {
-    ...stateAtDrop,
-    board,
-    appearance,
-    fish,
-    pieces: [makeOne(1), makeOne(2), makeOne(3)],
-  };
-
-  if (!validReef3DState(preTide) || !engine.validate(preTide)) {
-    return { ok: false, state: preTide, reason: "Make Ten pre-tide trigger state failed validation" };
-  }
-
-  const afterTide = engine.reduce(preTide, { type: "place", slot: 0, row: BOARD_SIZE - 1, col: BOARD_SIZE - 1 });
-  const openAfter = afterTide.board.filter((v) => v === 0).length;
-
-  if (afterTide.tides !== stateAtDrop.tides + 1) {
-    return {
-      ok: false,
-      state: afterTide,
-      reason: `Make Ten tide did not fire on 0-open-space drop (tides ${stateAtDrop.tides} -> ${afterTide.tides})`,
-    };
-  }
-  if (openAfter !== MAKE_TEN_TIDE_WASH_ROWS * BOARD_SIZE) {
-    return {
-      ok: false,
-      state: afterTide,
-      reason: `Make Ten tide opened ${openAfter} spaces instead of ${MAKE_TEN_TIDE_WASH_ROWS * BOARD_SIZE}`,
-    };
-  }
-  if (!validReef3DState(afterTide) || !engine.validate(afterTide)) {
-    return { ok: false, state: afterTide, reason: "Make Ten post-tide state failed validation" };
-  }
-  return { ok: true, state: afterTide };
-}
-
 export type ReefRecoveryProofResult = {
   readonly levelId: LevelId;
   readonly seed: number;
+  /** Exact drop count at which the forced tide was applied (`min(10, baselineMoves - 1)`). */
   readonly dropIndex: number;
+  /** Move count on the state immediately after the forced tide (equals `dropIndex`). */
+  readonly postTideMoves: number;
   readonly state: Reef3DState;
   readonly ok: boolean;
   readonly problems: readonly string[];
 };
 
 /**
- * Proves tide recovery on `level` + `seed` (Helper off):
- * plays the bot's own moves up to drop 10 (or the last drop before target, if sooner),
- * triggers a real tide through `engine.reduce`'s own tide transition, and proves the
- * planning bot finishes the round with 0 further tides (`tides === 1`).
+ * Proves tide recovery on `level` + `seed` (Helper off) for Worlds 1–6 and Make Ten alike:
+ * plays the bot's own moves up to drop 10 (or its last drop before the target, if sooner),
+ * applies the engine's own `engine.tide` step directly to the bot's actual state at that exact
+ * drop, and proves the planning bot finishes the level with 0 further tides (`tides === 1`)
+ * plus the level's own rule (Worlds finish with 2 stars; Make Ten 0 drops past ten and `helped: false`).
  */
 export function proveReefRecoveryRun(
   level: Reef3DLevel,
   seed: number,
-  engine: Reef3DBotEngine = realReef3DEngine,
+  engine: Reef3DProofEngine = realReef3DProofEngine,
   baselineMoves?: readonly Reef3DBotMove[],
 ): ReefRecoveryProofResult {
   const problems: string[] = [];
@@ -422,6 +208,7 @@ export function proveReefRecoveryRun(
         levelId: level.id,
         seed,
         dropIndex: 0,
+        postTideMoves: 0,
         state: base.state,
         ok: false,
         problems: [
@@ -442,6 +229,7 @@ export function proveReefRecoveryRun(
         levelId: level.id,
         seed,
         dropIndex,
+        postTideMoves: next.moves,
         state: next,
         ok: false,
         problems: [`${level.id} seed=${seed} recovery: failed replaying bot drop ${i + 1} of ${dropIndex}`],
@@ -455,26 +243,65 @@ export function proveReefRecoveryRun(
       levelId: level.id,
       seed,
       dropIndex,
+      postTideMoves: state.moves,
       state,
       ok: false,
       problems: [`${level.id} seed=${seed} recovery: round already ended ("${state.status}") at drop ${dropIndex}`],
     };
   }
 
-  const postTide =
-    level.targetSum !== undefined ? triggerMakeTenEngineTide(state, engine) : jamToWorldTide(state, engine);
-  if (!postTide.ok) {
+  const postTide = engine.tide(state);
+  const postTideMoves = postTide.moves;
+
+  if (postTide.tides !== state.tides + 1) {
     return {
       levelId: level.id,
       seed,
       dropIndex,
-      state: postTide.state,
+      postTideMoves,
+      state: postTide,
       ok: false,
-      problems: [`${level.id} seed=${seed} recovery: ${postTide.reason ?? "forced tide failed"}`],
+      problems: [
+        `${level.id} seed=${seed} recovery: forced tide did not fire at drop ${dropIndex} (tides ${state.tides} -> ${postTide.tides})`,
+      ],
+    };
+  }
+  if (postTide.moves !== dropIndex) {
+    problems.push(
+      `${level.id} seed=${seed} recovery: forced tide landed at move ${postTide.moves} instead of drop ${dropIndex}`,
+    );
+  }
+  if (postTide.status !== "playing") {
+    return {
+      levelId: level.id,
+      seed,
+      dropIndex,
+      postTideMoves,
+      state: postTide,
+      ok: false,
+      problems: [
+        `${level.id} seed=${seed} recovery: post-tide status is "${postTide.status}" instead of "playing"`,
+      ],
+    };
+  }
+  if (postTide.streak !== 0 || postTide.emptyDrops !== 0) {
+    problems.push(
+      `${level.id} seed=${seed} recovery: forced tide did not clear streak/emptyDrops (${postTide.streak}/${postTide.emptyDrops})`,
+    );
+  }
+  if (!validReef3DState(postTide) || !engine.validate(postTide)) {
+    return {
+      levelId: level.id,
+      seed,
+      dropIndex,
+      postTideMoves,
+      state: postTide,
+      ok: false,
+      problems: [`${level.id} seed=${seed} recovery: post-tide state failed validation at drop ${dropIndex}`],
     };
   }
 
-  const recovered = playReef3DBotRound(postTide.state, {}, engine);
+  const recovered = playReef3DBotRound(postTide, {}, engine);
   const end = recovered.state;
   const result = recovered.result;
 
@@ -495,6 +322,9 @@ export function proveReefRecoveryRun(
     if (end.hearts !== 0) {
       problems.push(`${level.id} seed=${seed} recovery: Make Ten expected 0 hearts, got ${end.hearts}`);
     }
+    if (reef3DSkillAssisted(end) !== false) {
+      problems.push(`${level.id} seed=${seed} recovery: Make Ten skill assisted should stay false`);
+    }
     if (!result || result.stars !== 3) {
       problems.push(`${level.id} seed=${seed} recovery: Make Ten expected 3 stars, got ${result?.stars}`);
     }
@@ -513,6 +343,7 @@ export function proveReefRecoveryRun(
     levelId: level.id,
     seed,
     dropIndex,
+    postTideMoves,
     state: end,
     ok: problems.length === 0,
     problems,
@@ -536,7 +367,7 @@ export function proveReefFreePlayRun(
   seed: number,
   helper: boolean,
   targetLines: number = REEF_FREE_PLAY_LINES,
-  engine: Reef3DBotEngine = realReef3DEngine,
+  engine: Reef3DBotEngine = realReef3DProofEngine,
 ): ReefFreePlayProofResult {
   const problems: string[] = [];
   const start = engine.create("endless", seed, helper);
@@ -594,12 +425,12 @@ export function findReefLevelSeeds(
   options: {
     readonly count?: number;
     readonly maxCandidates?: number;
-    readonly engine?: Reef3DBotEngine;
+    readonly engine?: Reef3DProofEngine;
   } = {},
 ): ReefLevelSearchResult {
   const count = options.count ?? REEF_POOL_SIZE;
   const maxCandidates = options.maxCandidates ?? REEF_MAX_CANDIDATES;
-  const engine = options.engine ?? realReef3DEngine;
+  const engine = options.engine ?? realReef3DProofEngine;
 
   const seeds: number[] = [];
   let tried = 0;
@@ -658,11 +489,11 @@ export function findReefLevelSeeds(
  * occupied space allowed, `helped` never set, Make Ten past-ten drop placed, pause shifts timer)
  * with RB1.09's proof-specific guards:
  * - trapped fish must be freed and counted when their line clears;
- * - a full Worlds reef with hearts left must fire a tide;
- * - a 0-open-space Make Ten reef must fire a 2-row tide.
+ * - a full Worlds reef with hearts left must fire a tide via `reduce` and `tide`;
+ * - a 0-open-space Make Ten reef must fire a 2-row tide via `reduce` and `tide`.
  */
 export function checkReef3DProofEngineGuards(
-  engine: Reef3DBotEngine = realReef3DEngine,
+  engine: Reef3DProofEngine = realReef3DProofEngine,
 ): Reef3DInvariantReport {
   const base = checkReef3DEngineGuards(engine);
   const problems: string[] = [...base.problems];
@@ -692,7 +523,7 @@ export function checkReef3DProofEngineGuards(
     }
   }
 
-  // 2. Worlds tide guard: placing Polyp on a checkerboard leaves Brain 2x3 unplaceable -> tide must fire.
+  // 2. Worlds tide guard: placing Polyp on a checkerboard leaves Brain 2x3 unplaceable -> tide must fire via reduce and tide.
   {
     const init = engine.create("w3-8", 404, false);
     const board = Array<number>(BOARD_CELLS).fill(0);
@@ -714,20 +545,55 @@ export function checkReef3DProofEngineGuards(
       fish: [0],
       pieces: [polyp, brain, null],
     };
-    const after = engine.reduce(setup, { type: "place", slot: 0, row: 0, col: 1 });
-    if (after.tides !== setup.tides + 1 || after.hearts !== setup.hearts - 1 || after.status !== "playing") {
+    const afterReduce = engine.reduce(setup, { type: "place", slot: 0, row: 0, col: 1 });
+    if (
+      afterReduce.tides !== setup.tides + 1 ||
+      afterReduce.hearts !== setup.hearts - 1 ||
+      afterReduce.status !== "playing"
+    ) {
       problems.push(
-        `Broken engine: Worlds full reef did not fire a tide (tides ${setup.tides} -> ${after.tides}, hearts ${setup.hearts} -> ${after.hearts}, status=${after.status}).`,
+        `Broken engine: Worlds full reef did not fire a tide (tides ${setup.tides} -> ${afterReduce.tides}, hearts ${setup.hearts} -> ${afterReduce.hearts}, status=${afterReduce.status}).`,
+      );
+    }
+    const afterTideStep = engine.tide(setup);
+    if (
+      afterTideStep.tides !== setup.tides + 1 ||
+      afterTideStep.hearts !== setup.hearts - 1 ||
+      afterTideStep.status !== "playing"
+    ) {
+      problems.push(
+        `Broken engine: Worlds tide step did not fire a tide (tides ${setup.tides} -> ${afterTideStep.tides}, hearts ${setup.hearts} -> ${afterTideStep.hearts}, status=${afterTideStep.status}).`,
       );
     }
   }
 
-  // 3. Make Ten tide guard: dropping 1 into the 64th open space must fire a 2-row tide.
+  // 3. Make Ten tide guard: dropping 1 into the 64th open space must fire a 2-row tide via reduce and tide.
   {
     const init = engine.create("learn-1", 101, false);
-    const mtTide = triggerMakeTenEngineTide(init, engine);
-    if (!mtTide.ok) {
-      problems.push(`Broken engine: ${mtTide.reason}`);
+    const board = Array<number>(BOARD_CELLS).fill(1);
+    const appearance = Array.from({ length: BOARD_CELLS }, (_, i) => (i + 1) % 4);
+    board[BOARD_CELLS - 1] = 0;
+    appearance[BOARD_CELLS - 1] = -1;
+    const one: Reef3DTrayPiece = { shape: POLYP_INDEX, value: 1, color: 1, source: "dealt" };
+    const setup: Reef3DState = {
+      ...init,
+      board,
+      appearance,
+      fish: [0],
+      pieces: [one, { ...one, color: 2 }, { ...one, color: 3 }],
+    };
+    const afterReduce = engine.reduce(setup, { type: "place", slot: 0, row: BOARD_SIZE - 1, col: BOARD_SIZE - 1 });
+    const openAfter = afterReduce.board.filter((v) => v === 0).length;
+    if (afterReduce.tides !== setup.tides + 1 || openAfter !== MAKE_TEN_TIDE_WASH_ROWS * BOARD_SIZE) {
+      problems.push(
+        `Broken engine: Make Ten tide did not fire on 0-open-space drop (tides ${setup.tides} -> ${afterReduce.tides}, open=${openAfter}).`,
+      );
+    }
+    const afterTideStep = engine.tide(init);
+    if (afterTideStep.tides !== init.tides + 1 || afterTideStep.hearts !== 0 || afterTideStep.status !== "playing") {
+      problems.push(
+        `Broken engine: Make Ten tide step did not fire a tide (tides ${init.tides} -> ${afterTideStep.tides}, hearts=${afterTideStep.hearts}).`,
+      );
     }
   }
 

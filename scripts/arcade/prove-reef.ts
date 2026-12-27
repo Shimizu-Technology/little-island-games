@@ -26,7 +26,7 @@ import {
   REEF_MAX_CANDIDATES,
   REEF_POOL_SIZE,
   REEF_SERVED_LEVELS,
-} from "./reef-prove";
+} from "./reef-proof-helpers";
 
 export const PROVED_REEF_PATH = "src/arcade/games/reef-builder/play/proved.ts";
 export const PROVE_REEF_COMMAND =
@@ -69,13 +69,17 @@ export function formatProvedReefFile(
     `export function reefScoredSeed(level: ReefScoredSeedLevel, entropy: number): number {\n` +
     `  const e = (Number.isFinite(entropy) ? Math.trunc(entropy) : 0) >>> 0;\n` +
     `  if (level === "endless") return e;\n` +
-    `  const seeds = level.seeds ?? ("id" in level ? provedReef.levels[level.id] : undefined);\n` +
-    `  if (!seeds || seeds.length === 0) {\n` +
+    `  const seeds =\n` +
+    `    level.seeds ??\n` +
+    `    ("id" in level && Object.hasOwn(provedReef.levels, level.id)\n` +
+    `      ? provedReef.levels[level.id]\n` +
+    `      : undefined);\n` +
+    `  if (!seeds || seeds.length !== 8) {\n` +
     `    throw new RangeError(\n` +
-    `      \`A 3D Reef Builder level needs a proved seed pool\${"id" in level ? \` (\${level.id})\` : ""}\`,\n` +
+    `      \`Unknown or invalid Reef Builder proved seed pool\${"id" in level ? \`: \${level.id}\` : ""}\`,\n` +
     `    );\n` +
     `  }\n` +
-    `  return seeds[e % seeds.length];\n` +
+    `  return seeds[e % 8];\n` +
     `}\n`;
   return { content, hash };
 }
