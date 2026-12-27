@@ -187,7 +187,7 @@ describe("(c) plays.tsx loads the 3D round light", () => {
     for (const lazy of ["RoundStore", "Board3D", "PauseExtra"]) expect(src).toMatch(new RegExp(`React\\.lazy\\(\\(\\) => import\\("\\./${lazy}"\\)`));
   });
 
-  it("the entry plays.tsx loads statically loads no store, UI kit, three, GL stage, board or Pause part", () => {
+  it("entry.tsx, which plays.tsx loads, statically loads no store, UI kit, three, GL stage, board or Pause part", () => {
     const loaded = [...loadedWith(`${PLAY}/entry.tsx`)].map((f) => path.normalize(f));
     expect(loaded).toContain(path.normalize(`${PLAY}/choose.ts`));
     for (const f of loaded) {
