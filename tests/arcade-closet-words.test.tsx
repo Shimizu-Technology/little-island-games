@@ -118,8 +118,9 @@ const PROGRAM_4_0: Record<PlayableArcadeId, string> = {
   "canoe-cargo": "fbad93723881c4b5b8689af5be5c12e433a45370097d01f884a96599638d52e7",
   // program/4.0 had no Tall Order. Its Trays closet, as the switch-on draws it, is its own expectation below.
   "tall-order": "38a30c3c972e3d5d267829a783dc73ebeee50bef5c2b2fe796821aa168bfac86",
-  // program/4.0 had no Fruit Splash. Its Baskets closet, as the switch-on draws it, is its own expectation below.
-  "fruit-splash": "fb11180af214506baa716af2e6f8832857799265d693ba4d1ec8bf5deb7e81ba",
+  // program/4.0 had no Fruit Splash. Its Baskets closet, as the switch-on draws it with splash p1.20's lighter Flip, is
+  // its own expectation below.
+  "fruit-splash": "d4178b83db70102f174ee798e278b8d623701c8e3fa12db09c152953f41bad5d",
 };
 
 /** A learner with every outfit open and Sun hat chosen, so the closet shows every kind of button. */
@@ -369,7 +370,7 @@ describe("today's nine closets, as they ship", () => {
     "lagoon-run": "6791036898209e5d71d178fd53ceabf3d1816aaaac6f081856b0797a88bec8a1",
     "canoe-cargo": "5e5cdad1ad5969908648f84e0ecd9fc00d978393824ba62920e565126964a74f",
     "tall-order": "38a30c3c972e3d5d267829a783dc73ebeee50bef5c2b2fe796821aa168bfac86",
-    "fruit-splash": "fb11180af214506baa716af2e6f8832857799265d693ba4d1ec8bf5deb7e81ba",
+    "fruit-splash": "d4178b83db70102f174ee798e278b8d623701c8e3fa12db09c152953f41bad5d",
   };
   /** How each game's closet says the child takes up an unlock, as it ships. Only Tall Order's trays and Fruit Splash's baskets carry. */
   const VERBS: Record<PlayableArcadeId, ClosetWords["verb"]> = {

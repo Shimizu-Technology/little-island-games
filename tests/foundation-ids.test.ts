@@ -96,8 +96,10 @@ describe('Continue and "Back to"', () => {
 
 describe('the Word Hunt and Anagrams word list', () => {
   const frozen = readFileSync('tests/fixtures/word-lexicon-4.0.0-21.txt', 'utf8').trim().split(/\s+/).sort();
-  /** A finished entry under a switched-off game's id, with words the list has never had. */
-  // Tall Order's id, the one game still switched off, so the entry is hidden until the test turns every game on.
+  /**
+   * A finished entry under a switched-off game's id, with words the list has never had. Every game is on in this build,
+   * so the switched-off case lists Tall Order's id off itself, as a fixture of a build with a game off.
+   */
   const fake: ArcadeGame<ArcadeId> = { id: 'tall-order', name: 'Quokka Zipline', tagline: 'Kumquats whoosh. Zesty quokkas zigzag!', color: '#000000', surface: '#FFFFFF', subject: 'math', twoPlayer: false, worlds: [{ id: 'w1', name: 'Zesty Quay', detail: 'Quokkas zigzag over kumquats.', stars: 0 }], hero: 'Zuzu the quokka' };
   const newWords = ['QUOKKA', 'QUOKKAS', 'ZIPLINE', 'KUMQUATS', 'WHOOSH', 'ZESTY', 'ZIGZAG', 'QUAY', 'ZUZU'];
   async function words(on: boolean) {
@@ -107,10 +109,12 @@ describe('the Word Hunt and Anagrams word list', () => {
       const all = [...actual.allArcadeGames, fake], types = await import('../src/arcade/types');
       return { ...actual, allArcadeGames: all, arcadeGames: all.filter(g => types.playableArcade(g.id)) };
     });
-    if (on) vi.doMock('../src/arcade/types', async () => {
+    vi.doMock('../src/arcade/types', async () => {
       const actual = await vi.importActual<typeof import('../src/arcade/types')>('../src/arcade/types');
-      // Both deleted from the off list: every known game is playable.
-      return { ...actual, arcadeOffIds: [], playableArcade: (id: unknown) => actual.arcadeIds.includes(id as ArcadeId), playableArcadeIds: [...actual.arcadeIds] };
+      // On: every known game is playable. Off: the entry's id listed off, every other game on.
+      const off: string[] = on ? [] : [fake.id];
+      const playable = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
+      return { ...actual, arcadeOffIds: off, playableArcade: playable, playableArcadeIds: actual.arcadeIds.filter(playable) };
     });
     const registry = await import('../src/arcade/registry');
     expect(registry.arcadeGames.some(g => (g.id as string) === 'tall-order' && g.name === fake.name), on ? 'on' : 'off').toBe(on);
@@ -135,7 +139,7 @@ describe('the Word Hunt and Anagrams word list', () => {
   it('has none of the fake entry\'s words', () => {
     for (const w of newWords) expect(frozen, w).not.toContain(w);
   });
-  it('is exactly 4.0.0 (21)\'s with Fruit Splash on and Tall Order switched off, even with an entry for it', async () => {
+  it('is exactly 4.0.0 (21)\'s with a game switched off, even with an entry for it', async () => {
     expect(await words(false)).toEqual(frozen);
   });
   it('is exactly 4.0.0 (21)\'s with both new games turned on, and that entry shown', async () => {
