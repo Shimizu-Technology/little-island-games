@@ -108,16 +108,16 @@
     "arcade/shell-4.wav": "021d76ea91070359c5eeb5a1602355615fdc127874a074b67db136fc2dfd0ee6",
     "arcade/shell-5.wav": "cb6b29e0400e9e35af252eb3f1376887d3649d0430233e903a7c96a2917fcc1f",
     "arcade/song-loop.wav": "1c88bfead4c171b1a38b2d0e281bef32c1ab8abf555e543e25b835f507351c12",
-    "arcade/song-sfx/hmm.wav": "00f6ef5386016097f4e0784d3562d9ac02bce76d5d1c78dcbdb53d41cc34bb67",
-    "arcade/song-sfx/hum.wav": "5cc7065316b7958fa34103de86ea0ac98c908dc1256b2ed059899e680886572b",
-    "arcade/song-sfx/sweep.wav": "bba862a251b6541ebff6b2cdde19706243dd6b0096600a35f49f0855a1375efc",
-    "arcade/song-sfx/voice-0.wav": "d6b13afb72e6c96595efc635512171cbdf152acf6fca2543d7f5cfae96ccb96b",
-    "arcade/song-sfx/voice-1.wav": "b1eddd4e72fc4360be9e58e81c1595fc226ad9edd7785847b625c5f7b5fb3749",
-    "arcade/song-sfx/voice-2.wav": "07a96ece0e1dc4cd234a77279907acee2998236ef81644d71b7697d5a0b82965",
-    "arcade/song-sfx/voice-3.wav": "8d5d15e315890f9a4caa9bce52d380a1da219152afb31d021b382e00564deb3b",
-    "arcade/song-sfx/voice-4.wav": "85995435035d71a72ba5370d84dbd99f49f738c46537d5e1f1e633e17a2d9260",
-    "arcade/song-sfx/voice-5.wav": "8f4708c9d281da96f9cf97c9df41443bb5bf03980c389d75a43b101d7f7d88fe",
-    "arcade/song-sfx/wave.wav": "8192532974cf0900179ade684bb0585dd3922ae881add46dfa3c2464b81fe142",
+    "arcade/song-sfx/hmm.wav": "ea469d000789320f497d514bf19ec48105f1465ed44a14895751dec2a6345265",
+    "arcade/song-sfx/hum.wav": "0b7e7db434f9adb87cadaf68e44651fad03ff322c18acbcd05a5954ea374d963",
+    "arcade/song-sfx/sweep.wav": "c75b2cd9873b9c56f940ba8f4113fe8fe4dd7d21a10d916dbea50acc2bf7ca4f",
+    "arcade/song-sfx/voice-0.wav": "2501e702656acb19b6e2cfdcef28c2f34afe9db297d95f8debc9f97b53a9b891",
+    "arcade/song-sfx/voice-1.wav": "68b8930afccb54c5acbacfe103ac3d6976f55fe23d1a532f59de2c4b0e51e5a7",
+    "arcade/song-sfx/voice-2.wav": "1a8b7543d23fc52a0570fd65d61e7c1019414dadcb82eb0628ce4db0a9d1ffa4",
+    "arcade/song-sfx/voice-3.wav": "fba3ecee48a2e469eb3ec1d16064e3fb2de51152031c736fe4f9efdb2f6339cd",
+    "arcade/song-sfx/voice-4.wav": "716b122447c5810f9506db1e71ef89562f87b4953455edfa76327fae46c6b46f",
+    "arcade/song-sfx/voice-5.wav": "ee57979172769d188a0f72dd3f549f0f4987902b3f138b9c9d47f9e8d54e880e",
+    "arcade/song-sfx/wave.wav": "b4efc55ade128facf70ef786a2210f639439049bea21e73db811fe555776f4b0",
     "arcade/splash-sfx/big.wav": "d64ed15ae1ed64c8f99991d30a268aecf867588c95a6c4761877bf23ae716b1a",
     "arcade/splash-sfx/cheer.wav": "6032aa6a77027cd32ed5f389b364c9fc3744b8707662eb8f8cb566326e90645d",
     "arcade/splash-sfx/puff.wav": "07fdd6979f60f9465a24373ae5d28d3b8310023ee090e64222747cbe7d8afd17",
@@ -7226,33 +7226,31 @@
     "arcade/song-sfx/hmm.wav": {
       "generator": "scripts/art/song-premium-sounds.mjs",
       "key": "song3d-hmm",
-      "seed": "0x50a201",
       "parameters": {
         "sampleRate": 22050,
         "seconds": 0.25,
-        "targetPeak": 0.38,
+        "targetRms": 0.044,
         "timbre": "soft-low-hmm",
         "startHz": 240,
         "endHz": 190,
         "harmonicWeights": [
-          1,
-          0.14
+          0.88,
+          0.12
         ]
       }
     },
     "arcade/song-sfx/hum.wav": {
       "generator": "scripts/art/song-premium-sounds.mjs",
       "key": "song3d-hum",
-      "seed": "0x50a204",
       "parameters": {
         "sampleRate": 22050,
         "seconds": 0.55,
-        "targetPeak": 0.45,
-        "timbre": "friendly-two-note-hum",
+        "targetRms": 0.055,
+        "timbre": "friendly-three-note-hum",
         "notesHz": [
-          311.13,
-          349.23,
-          392
+          293.66,
+          329.63,
+          369.99
         ],
         "vibratoHz": 4.8
       }
@@ -7260,19 +7258,21 @@
     "arcade/song-sfx/sweep.wav": {
       "generator": "scripts/art/song-premium-sounds.mjs",
       "key": "song3d-sweep",
-      "seed": "0x50a203",
+      "seeds": [
+        "0x50a203"
+      ],
       "parameters": {
         "sampleRate": 22050,
         "seconds": 1.05,
-        "targetPeak": 0.62,
+        "targetRms": 0.066,
         "timbre": "rising-shell-sweep",
         "scaleHz": [
-          311.13,
-          349.23,
-          392,
-          466.16,
-          523.25,
-          622.25
+          293.66,
+          329.63,
+          369.99,
+          440,
+          493.88,
+          587.33
         ],
         "stepSeconds": 0.088,
         "endsInsideMs": 1200
@@ -7281,122 +7281,158 @@
     "arcade/song-sfx/voice-0.wav": {
       "generator": "scripts/art/song-premium-sounds.mjs",
       "key": "song3d-voice-0",
-      "seed": "0x50a100",
       "parameters": {
         "sampleRate": 22050,
         "seconds": 1.6,
-        "targetPeak": 0.58,
+        "targetRms": 0.068,
         "timbre": "soft-bell",
-        "fundamentalHz": 311.13,
+        "fundamentalHz": 293.66,
         "partials": [
           1,
           2,
           2.756,
           5.404
         ],
-        "sustainFloor": 0.34,
+        "sustainedPartialWeights": [
+          0.76,
+          0.22,
+          0.18,
+          0.11
+        ],
+        "sustainFloor": 0.36,
         "releaseStartSeconds": 1.5
       }
     },
     "arcade/song-sfx/voice-1.wav": {
       "generator": "scripts/art/song-premium-sounds.mjs",
       "key": "song3d-voice-1",
-      "seed": "0x50a101",
+      "seeds": [
+        "0x50a101"
+      ],
       "parameters": {
         "sampleRate": 22050,
         "seconds": 1.6,
-        "targetPeak": 0.58,
+        "targetRms": 0.068,
         "timbre": "bamboo-flute",
-        "fundamentalHz": 349.23,
+        "fundamentalHz": 329.63,
         "harmonics": [
           1,
           2,
           3
         ],
+        "harmonicWeights": [
+          0.74,
+          0.2,
+          0.2
+        ],
+        "sustainedBreathWeight": 0.24,
         "vibratoHz": 5.2,
-        "sustainFloor": 0.52,
+        "sustainFloor": 0.5,
         "releaseStartSeconds": 1.5
       }
     },
     "arcade/song-sfx/voice-2.wav": {
       "generator": "scripts/art/song-premium-sounds.mjs",
       "key": "song3d-voice-2",
-      "seed": "0x50a102",
+      "seeds": [
+        "0x50a102"
+      ],
       "parameters": {
         "sampleRate": 22050,
         "seconds": 1.6,
-        "targetPeak": 0.58,
+        "targetRms": 0.068,
         "timbre": "shell-on-shell-clink",
-        "fundamentalHz": 392,
+        "fundamentalHz": 369.99,
         "clinkPartials": [
           2.38,
-          3.91,
+          3.86,
           6.12
         ],
-        "sustainFloor": 0.3,
+        "sustainedPartialWeights": [
+          0.74,
+          0.15,
+          0.2,
+          0.17
+        ],
+        "sustainFloor": 0.34,
         "releaseStartSeconds": 1.5
       }
     },
     "arcade/song-sfx/voice-3.wav": {
       "generator": "scripts/art/song-premium-sounds.mjs",
       "key": "song3d-voice-3",
-      "seed": "0x50a103",
       "parameters": {
         "sampleRate": 22050,
         "seconds": 1.6,
-        "targetPeak": 0.58,
-        "timbre": "low-hum",
-        "fundamentalHz": 466.16,
-        "subHarmonicRatio": 0.5,
-        "subHarmonicWeight": 0.22,
+        "targetRms": 0.068,
+        "timbre": "warm-conch-hum",
+        "fundamentalHz": 440,
+        "harmonicWeights": [
+          0.8,
+          0.28,
+          0.04
+        ],
+        "subHarmonicWeight": 0,
         "vibratoHz": 4.2,
-        "sustainFloor": 0.56,
+        "swellHz": 3.4,
+        "sustainFloor": 0.54,
         "releaseStartSeconds": 1.5
       }
     },
     "arcade/song-sfx/voice-4.wav": {
       "generator": "scripts/art/song-premium-sounds.mjs",
       "key": "song3d-voice-4",
-      "seed": "0x50a104",
       "parameters": {
         "sampleRate": 22050,
         "seconds": 1.6,
-        "targetPeak": 0.58,
+        "targetRms": 0.068,
         "timbre": "water-drop-pluck",
-        "fundamentalHz": 523.25,
+        "fundamentalHz": 493.88,
         "scoopStartRatio": 0.78,
         "scoopSeconds": 0.028,
-        "sustainFloor": 0.34,
+        "harmonicWeights": [
+          0.74,
+          0.3,
+          0.24
+        ],
+        "rippleHz": 9.5,
+        "sustainFloor": 0.36,
         "releaseStartSeconds": 1.5
       }
     },
     "arcade/song-sfx/voice-5.wav": {
       "generator": "scripts/art/song-premium-sounds.mjs",
       "key": "song3d-voice-5",
-      "seed": "0x50a105",
+      "seeds": [
+        "0x50a105"
+      ],
       "parameters": {
         "sampleRate": 22050,
         "seconds": 1.6,
-        "targetPeak": 0.58,
+        "targetRms": 0.068,
         "timbre": "round-marimba",
-        "fundamentalHz": 622.25,
+        "fundamentalHz": 587.33,
         "barPartials": [
           1,
-          3.98,
+          4,
           9.2
         ],
-        "sustainFloor": 0.32,
+        "sustainedBar4Weight": 0.3,
+        "sustainFloor": 0.35,
         "releaseStartSeconds": 1.5
       }
     },
     "arcade/song-sfx/wave.wav": {
       "generator": "scripts/art/song-premium-sounds.mjs",
       "key": "song3d-wave",
-      "seed": "0x50a202",
+      "seeds": [
+        "0x50a202",
+        "0x5367a3"
+      ],
       "parameters": {
         "sampleRate": 22050,
         "seconds": 0.65,
-        "targetPeak": 0.42,
+        "targetRms": 0.048,
         "timbre": "gentle-shore-wave",
         "foamFilterRange": [
           0.11,

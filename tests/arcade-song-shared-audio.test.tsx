@@ -121,7 +121,11 @@ describe('song3d-say-tap: a haptic with no clip', () => {
 
   it('is in no speech manifest, no recorded voice, UNRECORDED, the audio receipt or any clip table', () => {
     const key = 'song3d-say-tap';
-    const manifestTimeout = process.env.GITHUB_ACTIONS !== 'true' && loadavg()[0] > cpus().length * 4 ? 150_000 : 30_000;
+    const manifestTimeout = process.env.GITHUB_ACTIONS === 'true'
+      ? 30_000
+      : process.env.LITTLE_ISLAND_SLOW_HOST === '1'
+        ? 300_000
+        : loadavg()[0] > cpus().length * 4 ? 150_000 : 30_000;
     const manifest = JSON.parse(execFileSync('python3', ['scripts/generate-audio.py', '--manifest'], { encoding: 'utf8', timeout: manifestTimeout })) as Record<string, string>;
     expect(manifest).not.toHaveProperty(key);
     expect(arcadeSpeech).not.toHaveProperty(key);

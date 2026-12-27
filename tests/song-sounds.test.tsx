@@ -3,15 +3,19 @@
  *
  * Reads the real WAV files in `assets/arcade/song-sfx/` directly to verify:
  * - uncompressed 16-bit mono 22,050 Hz PCM format, exact lengths, zero leading silence (sample 0 non-zero + rapid
- *   early onset), clean zero tail, peak and RMS levels, and natural sustain through a 1.5 s hold on all six voices;
- * - rising left-to-right pitch order across `song3d-voice-0`..`song3d-voice-5` on our own six-step scale;
- * - `song3d-hmm` (250 ms, soft and low, never a buzz) and `song3d-sweep` finishing well inside the 1.2 s ending so it
- *   never overlaps the shared `"clear"` / `"shell-0"` result tone;
+ *   early onset), clean zero tail, RMS balanced within ~3 dB of the shared result tone (`assets/arcade/clear.wav`),
+ *   and natural sustain through a 1.5 s hold on all six voices;
+ * - period-based (YIN CMND) pitch order rising left to right across `song3d-voice-0`..`song3d-voice-5` on our own
+ *   six-step scale, staying at least 50 cents clear of the reference measurement's pitches;
+ * - sustained-window (0.3–1.5 s) spectral timbre distinctness across all six voices (bell, flute, clink, hum, pluck,
+ *   marimba), failing if any voice collapses to a plain sine;
+ * - `song3d-hmm` (250 ms, soft in both RMS and peak clearly below voice-0, low, never a buzz) and `song3d-sweep`
+ *   starting at the real engine's cleared `ending` event and finishing strictly inside the 1.2 s ending before `end`;
  * - gated registration in `src/arcade/gameSounds.ts` (`SONG_3D` empty leaves today's table and 29 voices untouched;
  *   non-empty `SONG_3D` registers `"shell-song"` with `song3d-voice-0`..`song3d-voice-5` in `fast` and never reuses
  *   any `shell-N` key);
- * - `scripts/export-public.mjs` additions, `scripts/public-audio-receipt.json` hashes and source provenance entries,
- *   and deterministic byte-identical output across repeated runs of `scripts/art/song-premium-sounds.mjs`.
+ * - `scripts/export-public.mjs` additions, exact `scripts/public-audio-receipt.json` hashes and source provenance
+ *   entries (exact seeds used, none unused), and deterministic byte-identical output across repeated generator runs.
  */
 import React from 'react';
 import { execFileSync } from 'node:child_process';
@@ -24,7 +28,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameSounds } from '../src/arcade/gameSounds';
 import type { ArcadeId } from '../src/arcade/types';
 import { SONG_3D } from '../src/arcade/games/shell-song/play/choose';
-import { SONG3D_CUE_TONES, SONG3D_TONES, SONG3D_VOICE_TONES, songGameSounds } from '../src/arcade/games/shell-song/play/tones';
+import {
+  SONG3D_CUE_TONES,
+  SONG3D_SWEEP_MS,
+  SONG3D_SWEEP_START_OFFSET_MS,
+  SONG3D_TONES,
+  SONG3D_VOICE_TONES,
+  songGameSounds,
+} from '../src/arcade/games/shell-song/play/tones';
+import { createSong3DEngine, song3DReduce, song3DStep, type Song3DEvent } from '../src/arcade/games/shell-song/song/engine';
+import { song3DLevel, song3DRules } from '../src/arcade/games/shell-song/song/levels3d';
 import { SONG3D_ENDING_MS, SONG3D_HMM_MS, SONG3D_SUSTAIN_MS } from '../src/arcade/games/shell-song/song/timing';
 import {
   GENERATOR_PATH,
@@ -70,7 +83,10 @@ vi.mock('expo-haptics', () => ({
 
 const DIR = 'assets/arcade/song-sfx';
 const RECEIPT = 'scripts/public-audio-receipt.json';
+const REFERENCE_MEASUREMENT_PITCHES_HZ = [209, 252, 310, 415] as const;
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const db = (ratio: number) => 20 * Math.log10(ratio);
+const centsApart = (aHz: number, bHz: number) => 1200 * Math.abs(Math.log2(aHz / bHz));
 
 type ParsedWav = {
   rate: number;
@@ -124,6 +140,52 @@ function parseWav(wav: Buffer): ParsedWav {
   };
 }
 
+/**
+ * Period-based fundamental pitch detector using YIN cumulative mean normalized difference (CMND).
+ * Searches lags covering [minHz, maxHz] (150–900 Hz by default, low enough to catch any octave drop)
+ * and takes the first local CMND minimum under `threshold` (0.15), with parabolic lag interpolation.
+ */
+function yinPitch(samples: Float32Array, rate: number, startSec: number, winSec = 0.06, minHz = 150, maxHz = 900, threshold = 0.15): { hz: number; cmnd: number } {
+  const start = Math.round(startSec * rate);
+  const width = Math.round(winSec * rate);
+  const minLag = Math.floor(rate / maxHz);
+  const maxLag = Math.ceil(rate / minHz);
+  const diff = new Float64Array(maxLag + 1);
+  for (let tau = 1; tau <= maxLag; tau++) {
+    let sum = 0;
+    for (let i = 0; i < width; i++) {
+      const delta = samples[start + i] - samples[start + i + tau];
+      sum += delta * delta;
+    }
+    diff[tau] = sum;
+  }
+  const cmnd = new Float64Array(maxLag + 1);
+  cmnd[0] = 1;
+  let running = 0;
+  for (let tau = 1; tau <= maxLag; tau++) {
+    running += diff[tau];
+    cmnd[tau] = running > 0 ? (diff[tau] * tau) / running : 1;
+  }
+  let chosen = -1;
+  for (let tau = minLag; tau < maxLag; tau++) {
+    if (cmnd[tau] < threshold && cmnd[tau] <= cmnd[tau - 1] && cmnd[tau] <= cmnd[tau + 1]) {
+      chosen = tau;
+      break;
+    }
+  }
+  if (chosen < 0) {
+    let best = minLag;
+    for (let tau = minLag + 1; tau <= maxLag; tau++) if (cmnd[tau] < cmnd[best]) best = tau;
+    return { hz: rate / best, cmnd: cmnd[best] };
+  }
+  const a = cmnd[chosen - 1];
+  const b = cmnd[chosen];
+  const c = cmnd[chosen + 1];
+  const denom = 2 * (a - 2 * b + c);
+  const refined = denom !== 0 ? chosen + (a - c) / denom : chosen;
+  return { hz: rate / refined, cmnd: b };
+}
+
 /** Single-bin DFT magnitude on a sample window. */
 function dftMagnitude(samples: Float32Array, rate: number, hz: number, start: number, length: number): number {
   let re = 0;
@@ -137,20 +199,109 @@ function dftMagnitude(samples: Float32Array, rate: number, hz: number, start: nu
   return Math.hypot(re, im) / length;
 }
 
-/** Measure dominant frequency of a voice clip over its steady pitch window. */
-function dominantFrequency(samples: Float32Array, rate: number, minHz = 200, maxHz = 800): number {
-  const start = Math.round(0.08 * rate);
-  const length = Math.round(0.2 * rate);
-  let bestHz = minHz;
-  let bestMag = -1;
-  for (let hz = minHz; hz <= maxHz; hz += 2) {
-    const mag = dftMagnitude(samples, rate, hz, start, length);
-    if (mag > bestMag) {
-      bestMag = mag;
-      bestHz = hz;
+type SustainTimbre = {
+  nonFundamental: number;
+  h2: number;
+  h3: number;
+  h4: number;
+  inharmonic: number;
+  flatness: number;
+  centroidRatio: number;
+  vector: readonly number[];
+};
+
+/** Compute Hann-windowed averaged FFT spectral features over the sustain window [startSec, endSec]. */
+function sustainTimbre(samples: Float32Array, rate: number, f0: number, startSec = 0.3, endSec = 1.5): SustainTimbre {
+  const start = Math.round(startSec * rate);
+  const end = Math.round(endSec * rate);
+  const frameLen = 4096;
+  const hop = 2048;
+  const power = new Float64Array(frameLen / 2);
+  for (let pos = start; pos + frameLen <= end; pos += hop) {
+    const re = new Float64Array(frameLen);
+    const im = new Float64Array(frameLen);
+    for (let i = 0; i < frameLen; i++) {
+      re[i] = samples[pos + i] * 0.5 * (1 - Math.cos((2 * Math.PI * i) / (frameLen - 1)));
     }
+    for (let i = 1, j = 0; i < frameLen; i++) {
+      let bit = frameLen >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        const tmp = re[i];
+        re[i] = re[j];
+        re[j] = tmp;
+      }
+    }
+    for (let len = 2; len <= frameLen; len <<= 1) {
+      const ang = (-2 * Math.PI) / len;
+      const wRe = Math.cos(ang);
+      const wIm = Math.sin(ang);
+      for (let i = 0; i < frameLen; i += len) {
+        let curRe = 1;
+        let curIm = 0;
+        for (let j = 0; j < len / 2; j++) {
+          const uRe = re[i + j];
+          const uIm = im[i + j];
+          const vRe = re[i + j + len / 2] * curRe - im[i + j + len / 2] * curIm;
+          const vIm = re[i + j + len / 2] * curIm + im[i + j + len / 2] * curRe;
+          re[i + j] = uRe + vRe;
+          im[i + j] = uIm + vIm;
+          re[i + j + len / 2] = uRe - vRe;
+          im[i + j + len / 2] = uIm - vIm;
+          const nextRe = curRe * wRe - curIm * wIm;
+          curIm = curRe * wIm + curIm * wRe;
+          curRe = nextRe;
+        }
+      }
+    }
+    for (let k = 0; k < frameLen / 2; k++) power[k] += re[k] * re[k] + im[k] * im[k];
   }
-  return bestHz;
+  const df = rate / frameLen;
+  let total = 0;
+  let weightedHz = 0;
+  for (let k = 1; k < frameLen / 2; k++) {
+    total += power[k];
+    weightedHz += power[k] * k * df;
+  }
+  const band = (centerHz: number, tolFrac: number) => {
+    let sum = 0;
+    const lo = Math.max(1, Math.floor((centerHz * (1 - tolFrac)) / df));
+    const hi = Math.min(frameLen / 2 - 1, Math.ceil((centerHz * (1 + tolFrac)) / df));
+    for (let k = lo; k <= hi; k++) sum += power[k];
+    return total > 0 ? sum / total : 0;
+  };
+  const h1 = band(f0, 0.10);
+  const h2 = band(f0 * 2, 0.04);
+  const h3 = band(f0 * 3, 0.04);
+  const h4 = band(f0 * 4, 0.03);
+  const inharmonic =
+    band(f0 * 2.38, 0.03) +
+    band(f0 * 2.756, 0.03) +
+    band(f0 * 3.86, 0.025) +
+    band(f0 * 5.404, 0.03) +
+    band(f0 * 6.12, 0.03);
+  let logSum = 0;
+  let linSum = 0;
+  let count = 0;
+  for (let k = Math.floor(500 / df); k <= Math.ceil(4500 / df); k++) {
+    const p = power[k] + 1e-18;
+    logSum += Math.log(p);
+    linSum += p;
+    count++;
+  }
+  const flatness = Math.exp(logSum / count) / (linSum / count);
+  const centroidRatio = total > 0 ? weightedHz / total / f0 : 0;
+  return {
+    nonFundamental: 1 - h1,
+    h2,
+    h3,
+    h4,
+    inharmonic,
+    flatness,
+    centroidRatio,
+    vector: [h2 * 10, h3 * 10, h4 * 10, inharmonic * 10, flatness * 15, (centroidRatio - 1) * 3],
+  };
 }
 
 /** RMS level over [startSec, endSec). */
@@ -171,6 +322,29 @@ function registrationIssues(table: Partial<Record<ArcadeId, GameSounds>>): strin
     for (const key of fast) if (paired.includes(key)) issues.push(`${game}: ${key} is both fast and paired`);
   }
   return issues;
+}
+
+/** Play a real w1-1 cleared round through the 3D engine and collect its emitted events. */
+function runClearedRound(): Song3DEvent[] {
+  let state = createSong3DEngine(song3DRules(song3DLevel('w1-1')), 1);
+  const events: Song3DEvent[] = [];
+  const apply = (res: { engine: typeof state; events: Song3DEvent[] }) => {
+    state = res.engine;
+    events.push(...res.events);
+  };
+  for (let step = 0; step < 500 && state.stage.kind !== 'ended'; step++) {
+    if (state.stage.kind === 'turn') {
+      const target = state.round.pattern[state.round.cursor];
+      apply(song3DReduce(state, { type: 'down', touches: [{ id: 1, shell: target }] }));
+      apply(song3DStep(state, 100));
+      apply(song3DReduce(state, { type: 'up', ids: [1] }));
+      apply(song3DStep(state, 100));
+    } else {
+      apply(song3DStep(state, 100));
+    }
+  }
+  expect(state.stage.kind).toBe('ended');
+  return events;
 }
 
 let tree: ReactTestRenderer | undefined;
@@ -203,76 +377,152 @@ describe('Shell Song 3D WAV clips on disk', () => {
     expect(hashes.size).toBe(SONG_CLIP_SPECS.length);
   });
 
-  it('starts every clip at sample 0 with no leading silence, reasonable peak and RMS, and a clean zero tail', () => {
+  it('starts every clip at sample 0 with no leading silence, balances RMS within 3 dB of the shared result tone, and ends at zero', () => {
+    const clear = parseWav(readFileSync('assets/arcade/clear.wav'));
+    const voiceRms: number[] = [];
     for (const spec of SONG_CLIP_SPECS) {
       const parsed = parseWav(readFileSync(join(DIR, `${spec.clip}.wav`)));
       // Sample 0 is strictly non-zero (zero leading silent samples) and early 5 ms onset is clearly audible.
       expect(Math.abs(parsed.sample0Int), `${spec.clip} sample 0`).toBeGreaterThan(0);
-      expect(parsed.early5msPeak, `${spec.clip} early 5ms peak`).toBeGreaterThanOrEqual(spec.kind === 'voice' ? 0.3 : 0.04);
+      expect(parsed.early5msPeak, `${spec.clip} early 5ms peak`).toBeGreaterThanOrEqual(spec.kind === 'voice' ? 0.08 : 0.015);
       // Clean tail fade to silence.
       expect(parsed.lastSampleInt, `${spec.clip} last sample`).toBe(0);
       // Exact duration matches spec.
       expect(parsed.seconds, `${spec.clip} duration`).toBeCloseTo(spec.seconds, 3);
-      // Peak and RMS stay within clean musical bounds matching the app's other premium clips.
-      expect(parsed.peak, `${spec.clip} peak`).toBeCloseTo(spec.targetPeak, 2);
-      expect(parsed.peak, `${spec.clip} peak bounds`).toBeGreaterThanOrEqual(0.30);
+      // Clean headroom and balanced RMS sitting within ~3 dB of `assets/arcade/clear.wav`.
       expect(parsed.peak, `${spec.clip} peak headroom`).toBeLessThan(0.70);
-      expect(parsed.rms, `${spec.clip} rms lower`).toBeGreaterThanOrEqual(0.08);
-      expect(parsed.rms, `${spec.clip} rms upper`).toBeLessThan(0.30);
+      expect(parsed.peak, `${spec.clip} audible peak`).toBeGreaterThanOrEqual(0.08);
+      expect(Math.abs(db(parsed.rms / clear.rms)), `${spec.clip} dB vs clear.wav`).toBeLessThanOrEqual(3.0);
+      expect(parsed.rms, `${spec.clip} target RMS`).toBeCloseTo(spec.targetRms, 3);
+      if (spec.kind === 'voice') voiceRms.push(parsed.rms);
     }
+    // All six shell voices sit at balanced loudness within 0.5 dB of each other.
+    expect(db(Math.max(...voiceRms) / Math.min(...voiceRms))).toBeLessThanOrEqual(0.5);
   });
 
-  it('gives all six shell voices 1.6 s natural sustain so a 1.5 s hold never runs out, rising left to right on our own six-step scale', () => {
+  it('gives all six shell voices 1.6 s natural sustain and period-based pitches rising left to right, clear of the reference measurement\'s pitches', () => {
     expect(SONG3D_SUSTAIN_MS).toBe(1500);
-    const measured: number[] = [];
+    const measuredEarly: number[] = [];
+    const measuredLate: number[] = [];
     for (let i = 0; i < 6; i++) {
       const parsed = parseWav(readFileSync(join(DIR, `voice-${i}.wav`)));
       expect(parsed.seconds, `voice-${i}`).toBeCloseTo(1.6, 3);
       // Still clearly sounding during [1.2 s, 1.5 s], right up to the 1.5 s hold limit.
       const sustain = windowRms(parsed.samples, parsed.rate, 1.2, 1.5);
-      expect(sustain, `voice-${i} sustain RMS`).toBeGreaterThanOrEqual(0.08);
-      const dom = dominantFrequency(parsed.samples, parsed.rate);
-      expect(Math.abs(dom - SONG_VOICE_PITCHES[i]), `voice-${i} pitch ${dom} vs ${SONG_VOICE_PITCHES[i]}`).toBeLessThanOrEqual(3);
-      // Each voice's own scale pitch dominates the other five scale pitches by > 3x.
-      const start = Math.round(0.08 * parsed.rate);
-      const len = Math.round(0.4 * parsed.rate);
-      const ownMag = dftMagnitude(parsed.samples, parsed.rate, SONG_VOICE_PITCHES[i], start, len);
-      for (let j = 0; j < 6; j++) {
-        if (j !== i) expect(ownMag, `voice-${i} over slot ${j}`).toBeGreaterThan(dftMagnitude(parsed.samples, parsed.rate, SONG_VOICE_PITCHES[j], start, len) * 3);
-      }
-      measured.push(dom);
+      expect(sustain, `voice-${i} sustain RMS`).toBeGreaterThanOrEqual(0.035);
+      // Period-based YIN pitch at 0.2 s and 0.8 s catches any octave drop (such as a loud sub-octave).
+      const early = yinPitch(parsed.samples, parsed.rate, 0.2);
+      const late = yinPitch(parsed.samples, parsed.rate, 0.8);
+      expect(early.cmnd, `voice-${i} early CMND`).toBeLessThan(0.15);
+      expect(late.cmnd, `voice-${i} late CMND`).toBeLessThan(0.15);
+      expect(Math.abs(early.hz - SONG_VOICE_PITCHES[i]), `voice-${i} early YIN ${early.hz.toFixed(1)} vs ${SONG_VOICE_PITCHES[i]}`).toBeLessThanOrEqual(3);
+      expect(Math.abs(late.hz - SONG_VOICE_PITCHES[i]), `voice-${i} late YIN ${late.hz.toFixed(1)} vs ${SONG_VOICE_PITCHES[i]}`).toBeLessThanOrEqual(3);
+      measuredEarly.push(early.hz);
+      measuredLate.push(late.hz);
     }
-    // Strictly rising left to right.
-    for (let i = 1; i < measured.length; i++) {
-      expect(measured[i], `voice-${i} (${measured[i]} Hz) > voice-${i - 1} (${measured[i - 1]} Hz)`).toBeGreaterThan(measured[i - 1]);
+    // Strictly rising left to right at both points in the sustain.
+    for (let i = 1; i < 6; i++) {
+      expect(measuredEarly[i], `early voice-${i} > voice-${i - 1}`).toBeGreaterThan(measuredEarly[i - 1]);
+      expect(measuredLate[i], `late voice-${i} > voice-${i - 1}`).toBeGreaterThan(measuredLate[i - 1]);
     }
-    // Our own scale, distinct from today's 2D shell-0..5 (C4 major pentatonic: 262..524 Hz).
-    const legacy2D = [0, 1, 2, 3, 4, 5].map(i => dominantFrequency(parseWav(readFileSync(`assets/arcade/shell-${i}.wav`)).samples, SAMPLE_RATE));
-    expect(measured).not.toEqual(legacy2D);
+    // Our own scale, distinct from today's 2D shell-0..5 (C4 major pentatonic).
+    const legacy2D = [0, 1, 2, 3, 4, 5].map(i => Math.round(yinPitch(parseWav(readFileSync(`assets/arcade/shell-${i}.wav`)).samples, SAMPLE_RATE, 0.1).hz));
+    expect(measuredEarly.map(Math.round)).not.toEqual(legacy2D);
   });
 
-  it('keeps song3d-hmm at 250 ms, soft and low with no harsh buzz, and finishes song3d-sweep inside the 1.2 s ending', () => {
+  it('stays at least 50 cents clear of the reference measurement\'s pitches', () => {
+    for (let i = 0; i < 6; i++) {
+      const parsed = parseWav(readFileSync(join(DIR, `voice-${i}.wav`)));
+      const early = yinPitch(parsed.samples, parsed.rate, 0.2);
+      const late = yinPitch(parsed.samples, parsed.rate, 0.8);
+      for (const refHz of REFERENCE_MEASUREMENT_PITCHES_HZ) {
+        expect(centsApart(early.hz, refHz), `voice-${i} (${early.hz.toFixed(1)} Hz) vs reference ${refHz} Hz`).toBeGreaterThanOrEqual(50);
+        expect(centsApart(late.hz, refHz), `voice-${i} (${late.hz.toFixed(1)} Hz) vs reference ${refHz} Hz`).toBeGreaterThanOrEqual(50);
+      }
+    }
+  });
+
+  it('keeps each voice\'s own timbre distinct across the 0.3–1.5 s sustain window and fails if any voice collapses to a plain sine', () => {
+    const timbres = [0, 1, 2, 3, 4, 5].map(i =>
+      sustainTimbre(parseWav(readFileSync(join(DIR, `voice-${i}.wav`))).samples, SAMPLE_RATE, SONG_VOICE_PITCHES[i], 0.3, 1.5),
+    );
+    // No voice collapses to a plain sine (a plain sine has < 0.5% non-fundamental energy).
+    for (let i = 0; i < 6; i++) {
+      expect(timbres[i].nonFundamental, `voice-${i} sustained non-fundamental energy`).toBeGreaterThanOrEqual(0.06);
+    }
+    // Signature sustained character per shell:
+    // 0: soft bell (sustained inharmonic bell partials + warm 2nd harmonic)
+    expect(timbres[0].inharmonic, 'voice-0 bell inharmonic').toBeGreaterThanOrEqual(0.025);
+    expect(timbres[0].h2, 'voice-0 bell 2nd harmonic').toBeGreaterThanOrEqual(0.03);
+    // 1: bamboo flute (sustained broadband breath air noise + 2nd & 3rd harmonics)
+    expect(timbres[1].flatness, 'voice-1 flute breath floor').toBeGreaterThanOrEqual(0.02);
+    for (const j of [0, 2, 3, 4, 5]) expect(timbres[1].flatness, `flute breath > voice-${j}`).toBeGreaterThan(timbres[j].flatness * 10);
+    // 2: shell-on-shell clink (bright sustained inharmonic ceramic partials, zero 2nd/3rd)
+    expect(timbres[2].inharmonic, 'voice-2 clink inharmonic').toBeGreaterThanOrEqual(0.08);
+    expect(timbres[2].inharmonic, 'clink more inharmonic than bell').toBeGreaterThan(timbres[0].inharmonic * 2);
+    // 3: warm conch hum (warm 2nd harmonic, dark upper spectrum, zero inharmonic)
+    expect(timbres[3].h2, 'voice-3 hum 2nd harmonic').toBeGreaterThanOrEqual(0.08);
+    expect(timbres[3].inharmonic, 'voice-3 hum clean of inharmonics').toBeLessThan(0.005);
+    expect(timbres[3].centroidRatio, 'voice-3 hum dark centroid').toBeLessThanOrEqual(1.15);
+    // 4: water-drop pluck (clean harmonic 2nd + 3rd shimmer, zero inharmonic or breath noise)
+    expect(timbres[4].h2, 'voice-4 pluck 2nd harmonic').toBeGreaterThanOrEqual(0.04);
+    expect(timbres[4].h3, 'voice-4 pluck 3rd harmonic').toBeGreaterThanOrEqual(0.025);
+    expect(timbres[4].inharmonic, 'voice-4 pluck clean harmonic').toBeLessThan(0.005);
+    // 5: round marimba (strong tuned 4th bar partial with suppressed 2nd and 3rd harmonics)
+    expect(timbres[5].h4, 'voice-5 marimba 4th partial').toBeGreaterThanOrEqual(0.08);
+    expect(timbres[5].h2, 'voice-5 marimba suppressed 2nd').toBeLessThan(0.01);
+    expect(timbres[5].h3, 'voice-5 marimba suppressed 3rd').toBeLessThan(0.01);
+
+    // Every pair of voices stays well separated in sustained timbre space.
+    for (let i = 0; i < 6; i++) {
+      for (let j = i + 1; j < 6; j++) {
+        const distance = Math.hypot(...timbres[i].vector.map((v, k) => v - timbres[j].vector[k]));
+        expect(distance, `sustain timbre distance voice-${i} vs voice-${j}`).toBeGreaterThanOrEqual(0.35);
+      }
+    }
+  });
+
+  it('keeps song3d-hmm at 250 ms, soft in RMS and peak below voice-0 with no buzz, and finishes song3d-sweep inside the 1.2 s ending from its real start', () => {
     expect(SONG3D_HMM_MS).toBe(250);
     expect(SONG3D_ENDING_MS).toBe(1200);
 
     const hmm = parseWav(readFileSync(join(DIR, 'hmm.wav')));
+    const voice0 = parseWav(readFileSync(join(DIR, 'voice-0.wav')));
     expect(Math.round(hmm.seconds * 1000)).toBe(SONG3D_HMM_MS);
-    // Softer than every shell voice.
-    for (let i = 0; i < 6; i++) {
-      const voice = parseWav(readFileSync(join(DIR, `voice-${i}.wav`)));
-      expect(hmm.peak, `hmm softer than voice-${i}`).toBeLessThan(voice.peak);
-    }
+    // Clearly softer than voice-0 in BOTH RMS (>= 3 dB lower) and peak.
+    expect(db(voice0.rms / hmm.rms), 'hmm dB below voice-0 RMS').toBeGreaterThanOrEqual(3.0);
+    expect(hmm.peak, 'hmm peak below voice-0').toBeLessThan(voice0.peak);
     // Warm and low, never a harsh buzz: low-band energy dominates high-frequency buzz band by > 20x.
     let lowEnergy = 0;
     let highEnergy = 0;
     for (let hz = 140; hz <= 380; hz += 10) lowEnergy += dftMagnitude(hmm.samples, hmm.rate, hz, 0, hmm.samples.length);
     for (let hz = 800; hz <= 4000; hz += 40) highEnergy += dftMagnitude(hmm.samples, hmm.rate, hz, 0, hmm.samples.length);
-    expect(lowEnergy).toBeGreaterThan(0.05);
+    expect(lowEnergy).toBeGreaterThan(0.01);
     expect(highEnergy / lowEnergy).toBeLessThan(0.05);
 
+    // Drive a real cleared round through the 3D engine to verify the sweep's real start + length against `end`.
+    const events = runClearedRound();
+    const ending = events.find((e): e is Extract<Song3DEvent, { kind: 'ending' }> => e.kind === 'ending');
+    const end = events.find((e): e is Extract<Song3DEvent, { kind: 'end' }> => e.kind === 'end');
+    expect(ending).toBeDefined();
+    expect(end).toBeDefined();
+    expect(ending!.phase).toBe('cleared');
+    expect(ending!.ms).toBe(SONG3D_ENDING_MS);
+    expect(end!.at - ending!.at).toBe(SONG3D_ENDING_MS);
+    // No wave event overlaps the cleared ending's sweep.
+    expect(events.filter(e => e.kind === 'wave' && e.at >= ending!.at)).toEqual([]);
+
     const sweep = parseWav(readFileSync(join(DIR, 'sweep.wav')));
-    expect(sweep.seconds).toBeLessThan(SONG3D_ENDING_MS / 1000);
-    expect(sweep.seconds).toBeLessThanOrEqual(1.1);
+    const sweepDurationMs = Math.round(sweep.seconds * 1000);
+    expect(sweepDurationMs).toBe(SONG3D_SWEEP_MS);
+    expect(SONG3D_SWEEP_START_OFFSET_MS).toBeGreaterThanOrEqual(0);
+    // Sweep audio starts immediately at sample 0 inside the clip and finishes strictly before `end.at`.
+    expect(Math.abs(sweep.sample0Int)).toBeGreaterThan(0);
+    expect(sweep.early5msPeak).toBeGreaterThanOrEqual(0.05);
+    const sweepStartAt = ending!.at + SONG3D_SWEEP_START_OFFSET_MS;
+    const sweepFinishAt = sweepStartAt + sweepDurationMs;
+    expect(sweepFinishAt).toBeLessThan(end!.at);
+    expect(end!.at - sweepFinishAt).toBeGreaterThanOrEqual(100);
     expect(sweep.lastSampleInt).toBe(0);
   });
 });
@@ -343,7 +593,7 @@ describe('gated gameSounds registration and shell-N isolation', () => {
 });
 
 describe('public export list, audio receipt, rights and deterministic generator', () => {
-  it('lists every new clip in scripts/export-public.mjs and records sha256 + synthesis source in scripts/public-audio-receipt.json', () => {
+  it('lists every new clip in scripts/export-public.mjs and records sha256 + exact synthesis seeds and parameters in scripts/public-audio-receipt.json', () => {
     const exporter = readFileSync('scripts/export-public.mjs', 'utf8');
     expect(exporter).toContain('arcade/song-sfx/voice-${i}.wav');
     expect(exporter).toContain('arcade/song-sfx/${n}.wav');
@@ -351,7 +601,7 @@ describe('public export list, audio receipt, rights and deterministic generator'
 
     const receipt = JSON.parse(readFileSync(RECEIPT, 'utf8')) as {
       sha256: Record<string, string>;
-      sources?: Record<string, { generator: string; key: string; seed: string; parameters: Record<string, unknown> }>;
+      sources?: Record<string, { generator: string; key: string; seeds?: string[]; parameters: Record<string, unknown> }>;
     };
     const oursSha = Object.entries(receipt.sha256).filter(([p]) => p.startsWith('arcade/song-sfx/'));
     expect(Object.fromEntries(oursSha)).toEqual(
@@ -362,11 +612,18 @@ describe('public export list, audio receipt, rights and deterministic generator'
     expect(Object.fromEntries(oursSources)).toEqual(
       Object.fromEntries(SONG_CLIP_SPECS.map(s => [`arcade/song-sfx/${s.clip}.wav`, sourceEntryOf(s)])),
     );
-    for (const [, entry] of oursSources) {
+    for (const spec of SONG_CLIP_SPECS) {
+      const entry = receipt.sources![`arcade/song-sfx/${spec.clip}.wav`];
       expect(entry.generator).toBe(GENERATOR_PATH);
-      expect(entry.seed).toMatch(/^0x[0-9a-f]+$/);
       expect(entry.parameters.sampleRate).toBe(SAMPLE_RATE);
+      if (spec.seeds.length === 0) {
+        expect(entry.seeds, `${spec.clip} omits unused seeds`).toBeUndefined();
+      } else {
+        expect(entry.seeds, `${spec.clip} seeds`).toEqual(spec.seeds.map(s => `0x${s.toString(16)}`));
+      }
     }
+    // Wave explicitly records both of its noise seeds.
+    expect(receipt.sources!['arcade/song-sfx/wave.wav'].seeds).toEqual(['0x50a202', '0x5367a3']);
   });
 
   it('uses only Node built-ins and synthesizes everything offline with zero outside samples or network calls', () => {

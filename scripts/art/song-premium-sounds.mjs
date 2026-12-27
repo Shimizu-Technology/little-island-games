@@ -1,14 +1,24 @@
-// Original Shell Song 3D sounds: six island shell voices on our own rising six-step scale (a soft bell,
-// a bamboo flute, a shell-on-shell clink, a low hum, a water-drop pluck and a round marimba note — each
-// 1.6 s with a natural sustain so a 1.5 s hold never runs out), plus the soft 250 ms "hmm" slip cue,
-// a gentle shore wave, a win sweep finishing inside the 1.2 s ending, and Mina's hum.
+// Original Shell Song 3D sounds: six island shell voices on our own rising D-major pentatonic six-step
+// scale (D4, E4, F#4, A4, B4, D5 — 293.66, 329.63, 369.99, 440.00, 493.88, 587.33 Hz), chosen so pitches
+// rise cleanly left to right, stay distinct from 2D Shell Song's C4 root, and stay well over 50 cents
+// clear of the reference measurement's pitches (209, 252, 310 and 415 Hz; closest is >93 cents).
 //
-// Every clip is synthesized offline here from pure sine/triangle oscillators and seeded noise. Nothing is
-// sampled or recorded from anywhere, including the app's other games, and no tune or tone is borrowed.
-// Every clip is uncompressed 16-bit mono PCM at 22,050 Hz and starts sounding at sample 0 with no leading silence.
+// Each voice keeps its own character across its full 1.6 s sustain (so a 1.5 s hold never runs out or
+// collapses to a plain sine): soft bell, bamboo flute, shell-on-shell clink, warm dark conch hum (no
+// sub-octave, so its period pitch stays at A4 = 440 Hz), water-drop pluck, and round marimba note.
+// The four feedback cues are the soft low 250 ms "hmm", gentle shore wave, rising win sweep (1.05 s,
+// finishing inside the 1.2 s ending), and Mina's warm three-note hum.
+//
+// Levels are RMS-balanced to sit within ~3 dB of the shared arcade result tone (`assets/arcade/clear.wav`,
+// -24.6 dBFS RMS), with `song3d-hmm` clearly softer than `song3d-voice-0` in both RMS and peak.
+//
+// Every clip is synthesized offline here from pure sine/cosine oscillators and seeded xorshift32 noise.
+// Nothing is sampled or recorded from anywhere, including the app's other games, and no tune or tone is
+// borrowed. Every clip is uncompressed 16-bit mono PCM at 22,050 Hz, starts sounding at sample 0 with no
+// leading silence, and fades cleanly to 0 at its final sample.
 //
 // Run `node scripts/art/song-premium-sounds.mjs` from anywhere. It writes the WAV files into
-// assets/arcade/song-sfx/ and writes their sha256 hashes and synthesis source entries into
+// assets/arcade/song-sfx/ and writes their sha256 hashes and exact synthesis source entries into
 // scripts/public-audio-receipt.json. Only the `arcade/song-sfx/` entries of the receipt are set, and any
 // stale `arcade/song-sfx/` entries are pruned; every other entry is read and written back unchanged.
 // Running it twice produces byte-identical WAV files and receipt.
@@ -23,22 +33,24 @@ import { fileURLToPath } from 'node:url';
 export const SAMPLE_RATE = 22_050;
 export const GENERATOR_PATH = 'scripts/art/song-premium-sounds.mjs';
 
-/** Our own six-step island scale (Eb4, F4, G4, Bb4, C5, Eb5), rising left to right. */
-export const SONG_VOICE_PITCHES = [311.13, 349.23, 392.0, 466.16, 523.25, 622.25];
+/** Our own rising six-step island scale (D4, E4, F#4, A4, B4, D5), >= 93 cents from the reference measurement's pitches. */
+export const SONG_VOICE_PITCHES = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33];
 
 const TAU = 2 * Math.PI;
 const sine = cycles => Math.sin(TAU * cycles);
 const cosine = cycles => Math.cos(TAU * cycles);
+
 /** Envelope starting immediately at t = 0 (floor at sample 0, fast rise over `attack`, then exponential decay). */
-const attackDecay = (t, attack, decay, floor = 0.06) => {
+const attackDecay = (t, attack, decay, floor = 0.08) => {
   if (t < 0) return 0;
   const rise = floor + (1 - floor) * Math.min(1, t / attack);
   return rise * Math.exp(-t * decay);
 };
-/** Natural sustain envelope for 1.6 s held shell voices: crisp start at sample 0, gentle fall, steady body past 1.5 s, smooth release to 1.6 s. */
+
+/** Natural sustain envelope for 1.6 s held shell voices: immediate onset at sample 0, steady body past 1.5 s, smooth release to 1.6 s. */
 const sustainEnv = (t, duration, attack, decay, floorLevel, releaseStart = 1.5) => {
   if (t < 0 || t > duration) return 0;
-  const rise = 0.06 + 0.94 * Math.min(1, t / attack);
+  const rise = 0.08 + 0.92 * Math.min(1, t / attack);
   const body = floorLevel + (1 - floorLevel) * Math.exp(-t * decay);
   const tail = t <= releaseStart ? 1 : Math.max(0, (duration - t) / (duration - releaseStart)) ** 1.6;
   return rise * body * tail;
@@ -74,15 +86,17 @@ function seededNoise(seed) {
 function sweepNote(t, hz, decay) {
   if (t < 0) return 0;
   return (
-    0.72 * cosine(hz * t) * attackDecay(t, 0.0025, decay, 0.08) +
-    0.18 * cosine(hz * 2.0 * t) * attackDecay(t, 0.002, decay * 1.9, 0.06) +
-    0.10 * cosine(hz * 3.98 * t) * attackDecay(t, 0.0015, decay * 3.2, 0.05)
+    0.72 * cosine(hz * t) * attackDecay(t, 0.0025, decay, 0.1) +
+    0.18 * cosine(hz * 2.0 * t) * attackDecay(t, 0.002, decay * 1.9, 0.08) +
+    0.10 * cosine(hz * 3.98 * t) * attackDecay(t, 0.0015, decay * 3.2, 0.06)
   );
 }
 
 /**
  * Full synthesis specification for every Shell Song 3D clip.
- * Each entry names its clip filename stem, arcade key, duration, target peak, seed and parameters.
+ * Every clip is RMS-normalized to `targetRms` so all ten clips sit within ~3 dB of the shared result tone
+ * (`clear.wav`, -24.6 dBFS RMS), with `song3d-hmm` clearly softer than `song3d-voice-0` in both RMS and peak.
+ * `seeds` records the exact xorshift32 seeds consumed by `make(seeds)` (empty when a clip uses no noise).
  */
 export const SONG_CLIP_SPECS = [
   {
@@ -92,29 +106,31 @@ export const SONG_CLIP_SPECS = [
     slot: 0,
     timbre: 'soft bell',
     seconds: 1.6,
-    targetPeak: 0.58,
-    seed: 0x50a100,
+    targetRms: 0.068,
+    seeds: [],
     parameters: {
       sampleRate: SAMPLE_RATE,
       seconds: 1.6,
-      targetPeak: 0.58,
+      targetRms: 0.068,
       timbre: 'soft-bell',
       fundamentalHz: SONG_VOICE_PITCHES[0],
       partials: [1, 2.0, 2.756, 5.404],
-      sustainFloor: 0.34,
+      sustainedPartialWeights: [0.76, 0.22, 0.18, 0.11],
+      sustainFloor: 0.36,
       releaseStartSeconds: 1.5,
     },
     make() {
       const hz = SONG_VOICE_PITCHES[0];
       return t => {
-        const body = sustainEnv(t, 1.6, 0.0025, 1.4, 0.34, 1.5);
-        const shimmer = attackDecay(t, 0.002, 4.2, 0.08);
-        const sparkle = attackDecay(t, 0.0012, 11.5, 0.08);
+        const body = sustainEnv(t, 1.6, 0.0025, 1.25, 0.36, 1.5);
+        const midPartial = sustainEnv(t, 1.6, 0.002, 1.45, 0.30, 1.5);
+        const bellBeat = 0.85 + 0.15 * cosine(1.8 * t);
+        const sparkle = sustainEnv(t, 1.6, 0.0012, 1.9, 0.24, 1.5);
         return (
-          0.74 * cosine(hz * t) * body +
-          0.16 * cosine(hz * 2.0 * t) * shimmer +
-          0.12 * cosine(hz * 2.756 * t) * shimmer +
-          0.05 * cosine(hz * 5.404 * t) * sparkle
+          0.76 * cosine(hz * t) * body +
+          0.22 * cosine(hz * 2.0 * t) * midPartial +
+          0.18 * cosine(hz * 2.756 * t) * midPartial * bellBeat +
+          0.11 * cosine(hz * 5.404 * t) * sparkle
         );
       };
     },
@@ -126,34 +142,36 @@ export const SONG_CLIP_SPECS = [
     slot: 1,
     timbre: 'bamboo flute',
     seconds: 1.6,
-    targetPeak: 0.58,
-    seed: 0x50a101,
+    targetRms: 0.068,
+    seeds: [0x50a101],
     parameters: {
       sampleRate: SAMPLE_RATE,
       seconds: 1.6,
-      targetPeak: 0.58,
+      targetRms: 0.068,
       timbre: 'bamboo-flute',
       fundamentalHz: SONG_VOICE_PITCHES[1],
       harmonics: [1, 2, 3],
+      harmonicWeights: [0.74, 0.20, 0.20],
+      sustainedBreathWeight: 0.24,
       vibratoHz: 5.2,
-      sustainFloor: 0.52,
+      sustainFloor: 0.50,
       releaseStartSeconds: 1.5,
     },
-    make() {
+    make([breathSeed]) {
       const hz = SONG_VOICE_PITCHES[1];
-      const breath = seededNoise(0x50a101);
+      const breath = seededNoise(breathSeed);
       const osc = phaseVoice(0.25);
       const osc2 = phaseVoice(0.25);
       const osc3 = phaseVoice(0.25);
       return t => {
         const vib = 1 + 0.0045 * sine(5.2 * t) * Math.min(1, t / 0.14);
-        const env = sustainEnv(t, 1.6, 0.005, 0.65, 0.52, 1.5);
-        const puff = attackDecay(t, 0.002, 24, 0.1);
-        const air = breath(0.45, 0.14);
+        const env = sustainEnv(t, 1.6, 0.005, 0.7, 0.50, 1.5);
+        const puff = attackDecay(t, 0.002, 20, 0.12);
+        const air = breath(0.55, 0.16);
         return (
-          (0.78 * osc(hz * vib) + 0.16 * osc2(hz * 2 * vib) + 0.06 * osc3(hz * 3 * vib)) * env +
-          0.16 * air * puff +
-          0.03 * air * env
+          (0.74 * osc(hz * vib) + 0.20 * osc2(hz * 2 * vib) + 0.20 * osc3(hz * 3 * vib)) * env +
+          0.22 * air * puff +
+          0.24 * air * env
         );
       };
     },
@@ -165,31 +183,33 @@ export const SONG_CLIP_SPECS = [
     slot: 2,
     timbre: 'shell-on-shell clink',
     seconds: 1.6,
-    targetPeak: 0.58,
-    seed: 0x50a102,
+    targetRms: 0.068,
+    seeds: [0x50a102],
     parameters: {
       sampleRate: SAMPLE_RATE,
       seconds: 1.6,
-      targetPeak: 0.58,
+      targetRms: 0.068,
       timbre: 'shell-on-shell-clink',
       fundamentalHz: SONG_VOICE_PITCHES[2],
-      clinkPartials: [2.38, 3.91, 6.12],
-      sustainFloor: 0.30,
+      clinkPartials: [2.38, 3.86, 6.12],
+      sustainedPartialWeights: [0.74, 0.15, 0.20, 0.17],
+      sustainFloor: 0.34,
       releaseStartSeconds: 1.5,
     },
-    make() {
+    make([tapSeed]) {
       const hz = SONG_VOICE_PITCHES[2];
-      const tap = seededNoise(0x50a102);
+      const tap = seededNoise(tapSeed);
       return t => {
-        const ring = sustainEnv(t, 1.6, 0.0018, 1.6, 0.30, 1.5);
-        const clink = attackDecay(t, 0.0008, 22, 0.12);
-        const click = attackDecay(t, 0.0005, 65, 0.12);
+        const ring = sustainEnv(t, 1.6, 0.0018, 1.35, 0.34, 1.5);
+        const upperRing = sustainEnv(t, 1.6, 0.001, 1.55, 0.30, 1.5);
+        const brightRing = sustainEnv(t, 1.6, 0.0008, 1.75, 0.28, 1.5);
+        const click = attackDecay(t, 0.0005, 58, 0.14);
         return (
           0.74 * cosine(hz * t) * ring +
-          0.14 * cosine(hz * 2.38 * t) * clink +
-          0.09 * cosine(hz * 3.91 * t) * clink +
-          0.06 * cosine(hz * 6.12 * t) * click +
-          0.14 * tap(0.82, 0.42) * click
+          0.15 * cosine(hz * 2.38 * t) * upperRing +
+          0.20 * cosine(hz * 3.86 * t) * upperRing +
+          0.17 * cosine(hz * 6.12 * t) * brightRing +
+          0.18 * tap(0.84, 0.44) * click
         );
       };
     },
@@ -201,29 +221,32 @@ export const SONG_CLIP_SPECS = [
     slot: 3,
     timbre: 'low hum',
     seconds: 1.6,
-    targetPeak: 0.58,
-    seed: 0x50a103,
+    targetRms: 0.068,
+    seeds: [],
     parameters: {
       sampleRate: SAMPLE_RATE,
       seconds: 1.6,
-      targetPeak: 0.58,
-      timbre: 'low-hum',
+      targetRms: 0.068,
+      timbre: 'warm-conch-hum',
       fundamentalHz: SONG_VOICE_PITCHES[3],
-      subHarmonicRatio: 0.5,
-      subHarmonicWeight: 0.22,
+      harmonicWeights: [0.80, 0.28, 0.04],
+      subHarmonicWeight: 0,
       vibratoHz: 4.2,
-      sustainFloor: 0.56,
+      swellHz: 3.4,
+      sustainFloor: 0.54,
       releaseStartSeconds: 1.5,
     },
     make() {
+      // Warm, dark conch hum with zero sub-octave so its period pitch stays locked at A4 (440 Hz).
       const hz = SONG_VOICE_PITCHES[3];
       const main = phaseVoice(0.25);
-      const sub = phaseVoice(0.25);
       const second = phaseVoice(0.25);
+      const third = phaseVoice(0.25);
       return t => {
-        const vib = 1 + 0.0038 * sine(4.2 * t) * Math.min(1, t / 0.18);
-        const env = sustainEnv(t, 1.6, 0.006, 0.55, 0.56, 1.5);
-        return (0.76 * main(hz * vib) + 0.22 * sub(hz * 0.5 * vib) + 0.08 * second(hz * 2 * vib)) * env;
+        const vib = 1 + 0.005 * sine(4.2 * t) * Math.min(1, t / 0.18);
+        const swell = 0.90 + 0.10 * sine(3.4 * t);
+        const env = sustainEnv(t, 1.6, 0.007, 0.6, 0.54, 1.5) * swell;
+        return (0.80 * main(hz * vib) + 0.28 * second(hz * 2 * vib) + 0.04 * third(hz * 3 * vib)) * env;
       };
     },
   },
@@ -234,29 +257,33 @@ export const SONG_CLIP_SPECS = [
     slot: 4,
     timbre: 'water-drop pluck',
     seconds: 1.6,
-    targetPeak: 0.58,
-    seed: 0x50a104,
+    targetRms: 0.068,
+    seeds: [],
     parameters: {
       sampleRate: SAMPLE_RATE,
       seconds: 1.6,
-      targetPeak: 0.58,
+      targetRms: 0.068,
       timbre: 'water-drop-pluck',
       fundamentalHz: SONG_VOICE_PITCHES[4],
       scoopStartRatio: 0.78,
       scoopSeconds: 0.028,
-      sustainFloor: 0.34,
+      harmonicWeights: [0.74, 0.30, 0.24],
+      rippleHz: 9.5,
+      sustainFloor: 0.36,
       releaseStartSeconds: 1.5,
     },
     make() {
       const hz = SONG_VOICE_PITCHES[4];
       const drop = phaseVoice(0.25);
-      const over = phaseVoice(0.25);
+      const over2 = phaseVoice(0.25);
+      const over3 = phaseVoice(0.25);
       return t => {
         const k = Math.min(1, t / 0.028);
         const pitch = hz * (0.78 + 0.22 * (1 - (1 - k) ** 2));
-        const body = sustainEnv(t, 1.6, 0.002, 1.45, 0.34, 1.5);
-        const sheen = attackDecay(t, 0.0018, 6.5, 0.1);
-        return 0.78 * drop(pitch) * body + 0.18 * over(pitch * 2) * sheen + 0.06 * cosine(hz * 3 * t) * attackDecay(t, 0.0015, 14, 0.08);
+        const body = sustainEnv(t, 1.6, 0.002, 1.25, 0.36, 1.5);
+        const ripple = 0.62 + 0.38 * sine(9.5 * t);
+        const overEnv = sustainEnv(t, 1.6, 0.0018, 1.35, 0.36, 1.5) * ripple;
+        return 0.74 * drop(pitch) * body + (0.30 * over2(pitch * 2) + 0.24 * over3(pitch * 3)) * overEnv;
       };
     },
   },
@@ -267,30 +294,32 @@ export const SONG_CLIP_SPECS = [
     slot: 5,
     timbre: 'round marimba note',
     seconds: 1.6,
-    targetPeak: 0.58,
-    seed: 0x50a105,
+    targetRms: 0.068,
+    seeds: [0x50a105],
     parameters: {
       sampleRate: SAMPLE_RATE,
       seconds: 1.6,
-      targetPeak: 0.58,
+      targetRms: 0.068,
       timbre: 'round-marimba',
       fundamentalHz: SONG_VOICE_PITCHES[5],
-      barPartials: [1, 3.98, 9.2],
-      sustainFloor: 0.32,
+      barPartials: [1, 4.0, 9.2],
+      sustainedBar4Weight: 0.30,
+      sustainFloor: 0.35,
       releaseStartSeconds: 1.5,
     },
-    make() {
+    make([malletSeed]) {
       const hz = SONG_VOICE_PITCHES[5];
-      const mallet = seededNoise(0x50a105);
+      const mallet = seededNoise(malletSeed);
       return t => {
-        const body = sustainEnv(t, 1.6, 0.002, 1.5, 0.32, 1.5);
-        const bar4 = attackDecay(t, 0.0015, 11.5, 0.1);
-        const bar9 = attackDecay(t, 0.0008, 38, 0.1);
+        const body = sustainEnv(t, 1.6, 0.002, 1.35, 0.35, 1.5);
+        // Classic tuned marimba bar: strong 4th partial with suppressed 2nd and 3rd harmonics.
+        const bar4 = sustainEnv(t, 1.6, 0.0015, 1.55, 0.32, 1.5);
+        const bar9 = attackDecay(t, 0.0008, 34, 0.12);
         return (
-          0.78 * cosine(hz * t) * body +
-          0.16 * cosine(hz * 3.98 * t) * bar4 +
-          0.06 * cosine(hz * 9.2 * t) * bar9 +
-          0.08 * mallet(0.45, 0.1) * attackDecay(t, 0.0006, 85, 0.1)
+          0.76 * cosine(hz * t) * body +
+          0.30 * cosine(hz * 4.0 * t) * bar4 +
+          0.07 * cosine(hz * 9.2 * t) * bar9 +
+          0.09 * mallet(0.45, 0.1) * attackDecay(t, 0.0006, 80, 0.12)
         );
       };
     },
@@ -301,16 +330,16 @@ export const SONG_CLIP_SPECS = [
     kind: 'cue',
     timbre: 'soft low hmm',
     seconds: 0.25,
-    targetPeak: 0.38,
-    seed: 0x50a201,
+    targetRms: 0.044,
+    seeds: [],
     parameters: {
       sampleRate: SAMPLE_RATE,
       seconds: 0.25,
-      targetPeak: 0.38,
+      targetRms: 0.044,
       timbre: 'soft-low-hmm',
       startHz: 240,
       endHz: 190,
-      harmonicWeights: [1, 0.14],
+      harmonicWeights: [0.88, 0.12],
     },
     make() {
       // Soft, low descending vocal hum (pure sine + gentle 2nd harmonic, no harsh upper partials, never a buzz).
@@ -332,19 +361,19 @@ export const SONG_CLIP_SPECS = [
     kind: 'cue',
     timbre: 'gentle shore wave',
     seconds: 0.65,
-    targetPeak: 0.42,
-    seed: 0x50a202,
+    targetRms: 0.048,
+    seeds: [0x50a202, 0x5367a3],
     parameters: {
       sampleRate: SAMPLE_RATE,
       seconds: 0.65,
-      targetPeak: 0.42,
+      targetRms: 0.048,
       timbre: 'gentle-shore-wave',
       foamFilterRange: [0.11, 0.28],
       undertoneHz: 155,
     },
-    make() {
-      const foam = seededNoise(0x50a202);
-      const surf = seededNoise(0x50a202 ^ 0x3c5a1);
+    make([foamSeed, surfSeed]) {
+      const foam = seededNoise(foamSeed);
+      const surf = seededNoise(surfSeed);
       const tide = phaseVoice(0.25);
       return t => {
         const p = Math.min(1, t / 0.65);
@@ -363,19 +392,19 @@ export const SONG_CLIP_SPECS = [
     kind: 'cue',
     timbre: 'rising shell win sweep',
     seconds: 1.05,
-    targetPeak: 0.62,
-    seed: 0x50a203,
+    targetRms: 0.066,
+    seeds: [0x50a203],
     parameters: {
       sampleRate: SAMPLE_RATE,
       seconds: 1.05,
-      targetPeak: 0.62,
+      targetRms: 0.066,
       timbre: 'rising-shell-sweep',
       scaleHz: SONG_VOICE_PITCHES,
       stepSeconds: 0.088,
       endsInsideMs: 1200,
     },
-    make() {
-      const sparkle = seededNoise(0x50a203);
+    make([sparkleSeed]) {
+      const sparkle = seededNoise(sparkleSeed);
       return t => {
         let sum = 0;
         for (let i = 0; i < SONG_VOICE_PITCHES.length; i++) {
@@ -395,13 +424,13 @@ export const SONG_CLIP_SPECS = [
     kind: 'cue',
     timbre: 'Mina warm hum',
     seconds: 0.55,
-    targetPeak: 0.45,
-    seed: 0x50a204,
+    targetRms: 0.055,
+    seeds: [],
     parameters: {
       sampleRate: SAMPLE_RATE,
       seconds: 0.55,
-      targetPeak: 0.45,
-      timbre: 'friendly-two-note-hum',
+      targetRms: 0.055,
+      timbre: 'friendly-three-note-hum',
       notesHz: [SONG_VOICE_PITCHES[0], SONG_VOICE_PITCHES[1], SONG_VOICE_PITCHES[2]],
       vibratoHz: 4.8,
     },
@@ -410,7 +439,7 @@ export const SONG_CLIP_SPECS = [
       const voice2 = phaseVoice(0.25);
       const voice3 = phaseVoice(0.25);
       return t => {
-        // Gentle rising-then-settling two-syllable island hum.
+        // Gentle rising three-note island hum across two soft syllables.
         const hz =
           t < 0.22
             ? SONG_VOICE_PITCHES[0] + (SONG_VOICE_PITCHES[1] - SONG_VOICE_PITCHES[0]) * Math.min(1, t / 0.16)
@@ -428,13 +457,13 @@ export const SONG_CLIP_SPECS = [
 
 export const SONG_CLIPS = SONG_CLIP_SPECS.map(spec => spec.clip);
 
-/** Render normalized floating-point samples in [-targetPeak, targetPeak], starting at sample 0 and ending at 0. */
+/** Render RMS-balanced floating-point samples, starting at sample 0 and ending strictly at 0. */
 export function renderClip(clipName) {
   const spec = SONG_CLIP_SPECS.find(item => item.clip === clipName);
   if (!spec) throw new RangeError(`Unknown Shell Song clip: ${clipName}`);
   const count = Math.round(spec.seconds * SAMPLE_RATE);
   const out = new Float32Array(count);
-  const sample = spec.make();
+  const sample = spec.make(spec.seeds);
   for (let i = 0; i < count; i++) {
     const v = sample(i / SAMPLE_RATE);
     if (!Number.isFinite(v)) throw new Error(`song3d-${clipName} produced non-finite sample at ${i}`);
@@ -446,11 +475,17 @@ export function renderClip(clipName) {
     out[count - 1 - i] *= (i / fadeSamples) ** 1.5;
   }
   out[count - 1] = 0;
+  let sq = 0;
+  for (let i = 0; i < count; i++) sq += out[i] * out[i];
+  const rms = Math.sqrt(sq / count);
+  if (rms <= 0) throw new Error(`song3d-${clipName} rendered silence`);
+  const gain = spec.targetRms / rms;
   let peak = 0;
-  for (let i = 0; i < count; i++) peak = Math.max(peak, Math.abs(out[i]));
-  if (peak <= 0) throw new Error(`song3d-${clipName} rendered silence`);
-  const gain = spec.targetPeak / peak;
-  for (let i = 0; i < count; i++) out[i] *= gain;
+  for (let i = 0; i < count; i++) {
+    out[i] *= gain;
+    peak = Math.max(peak, Math.abs(out[i]));
+  }
+  if (peak >= 0.7) throw new Error(`song3d-${clipName} peak ${peak.toFixed(3)} exceeds headroom`);
   return out;
 }
 
@@ -479,12 +514,12 @@ export function wavOf(clipName) {
   return wav;
 }
 
-/** Build the receipt source provenance entry for a clip. */
+/** Build the receipt source provenance entry for a clip (exact seeds used; omitted when none). */
 export function sourceEntryOf(spec) {
   return {
     generator: GENERATOR_PATH,
     key: spec.key,
-    seed: `0x${spec.seed.toString(16)}`,
+    ...(spec.seeds.length > 0 ? { seeds: spec.seeds.map(s => `0x${s.toString(16)}`) } : {}),
     parameters: spec.parameters,
   };
 }

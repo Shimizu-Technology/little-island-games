@@ -24,6 +24,10 @@ export const SONG3D_VOICE_TONES = [
 /** The four Shell Song 3D feedback and story cue keys. */
 export const SONG3D_CUE_TONES = ['song3d-hmm', 'song3d-wave', 'song3d-sweep', 'song3d-hum'] as const;
 
+/** When `song3d-sweep` starts inside the 1.2 s cleared ending (0 ms = on the `ending` event) and its clip length. */
+export const SONG3D_SWEEP_START_OFFSET_MS = 0;
+export const SONG3D_SWEEP_MS = 1050;
+
 /** Every audio clip key Shell Song 3D registers when switched on. */
 export const SONG3D_TONES = [...SONG3D_VOICE_TONES, ...SONG3D_CUE_TONES] as const;
 export type Song3DTone = typeof SONG3D_TONES[number];
