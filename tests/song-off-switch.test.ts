@@ -53,13 +53,13 @@ const board = (level: ArcadeLevel | 'endless', seed: number, helper: boolean) =>
 const FIELDS = ['Board', 'clearedTitle', 'goal', 'learningSkill', 'level', 'levels', 'speech'];
 
 describe('the Shell Song off switch, empty', () => {
-  it('switches nothing on, and only the wrapper and the difficulty table read it', () => {
+  it('switches nothing on, and only the wrapper, the difficulty table and the gated sound table read it', () => {
     expect(SONG_3D).toBeInstanceOf(Set);
     expect(SONG_3D.size).toBe(0);
     for (const id of [...new Set(songLevels.map(l => l.world)), 'endless' as const]) expect(SONG_3D.has(id), id).toBe(false);
     const song = join('src', 'arcade', 'games', 'shell-song');
     const readers = walk('src').filter(f => /\.(tsx?|mjs)$/.test(f) && (/shell-song\/play\/choose/.test(readFileSync(f, 'utf8')) || (f.startsWith(song) && /\.\/(play\/)?choose['"]/.test(readFileSync(f, 'utf8')))));
-    expect(readers.sort()).toEqual(['src/arcade/boundaries.ts', 'src/arcade/games/shell-song/play/entry.tsx', 'src/arcade/restBeats.ts'].map(f => join(...f.split('/'))).sort());
+    expect(readers.sort()).toEqual(['src/arcade/boundaries.ts', 'src/arcade/gameSounds.ts', 'src/arcade/games/shell-song/play/entry.tsx', 'src/arcade/restBeats.ts'].map(f => join(...f.split('/'))).sort());
     // The shared screen never reads the switch or any Shell Song module.
     expect(readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8')).not.toMatch(/games\/shell-song|SONG_3D|withSong3D/);
   });
@@ -204,6 +204,41 @@ describe('SS1.09: with SONG_3D empty, the 2D game reaches the save path unchange
       expect(play2D(initial, {}).result, level.id).toEqual(expect.objectContaining({ cleared: true, stars: 3, score: 10 * taps + (word ? 100 : 0), facts: { replays: 0 } }));
       // A slip on the first song, or a wrong tap in Sound a Word: 2 stars, as today.
       expect(play2D(initial, word ? { lit: [0] } : { slips: { 0: 1 } }).result.stars, level.id).toBe(2);
+    }
+  });
+});
+
+describe('SS1.14: Shell Song 3D sounds stay gated off while SONG_3D is empty', () => {
+  it('omits shell-song from gameSounds with SONG_3D empty, loads nothing on import, and leaves shell-0..5 untouched', async () => {
+    const { gameSounds } = await import('../src/arcade/gameSounds');
+    expect(SONG_3D.size).toBe(0);
+    expect(gameSounds['shell-song']).toBeUndefined();
+    expect(Object.keys(gameSounds).sort()).toEqual(['fruit-splash', 'tall-order']);
+
+    // play/tones.ts declares only imports, types and lazy loaders: nothing executes at module import.
+    const tonesSrc = readFileSync('src/arcade/games/shell-song/play/tones.ts', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const top = tonesSrc.split('\n').filter(l => l.length && !/^\s/.test(l) && !l.startsWith('}') && !l.startsWith(']'));
+    expect(top.length).toBeGreaterThan(0);
+    for (const line of top) expect(line).toMatch(/^(import type |export type |export const )/);
+    expect(tonesSrc).not.toMatch(/['"]shell-\d['"]/);
+  });
+
+  it('registers shell-song and its fast voices when a test supplies a non-empty SONG_3D', async () => {
+    vi.resetModules();
+    vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set(['w1']) }));
+    try {
+      const { gameSounds } = await import('../src/arcade/gameSounds');
+      const own = gameSounds['shell-song'];
+      expect(own).toBeDefined();
+      expect(own!.fast).toEqual(['song3d-voice-0', 'song3d-voice-1', 'song3d-voice-2', 'song3d-voice-3', 'song3d-voice-4', 'song3d-voice-5']);
+      expect(Object.keys(own!.tones).sort()).toEqual([
+        'song3d-hmm', 'song3d-hum', 'song3d-sweep',
+        'song3d-voice-0', 'song3d-voice-1', 'song3d-voice-2', 'song3d-voice-3', 'song3d-voice-4', 'song3d-voice-5',
+        'song3d-wave',
+      ]);
+    } finally {
+      vi.doUnmock('../src/arcade/games/shell-song/play/choose');
+      vi.resetModules();
     }
   });
 });
