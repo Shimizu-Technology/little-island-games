@@ -19,12 +19,14 @@ export function run(e: Song3DEngine, inputs: readonly Song3DInput[]): { engine: 
   return { engine, events };
 }
 
-/** Time left until the stage running now hands over, or null if it waits on the child. */
+/** Time left until the stage running now hands over (or a slip reaches its next beat), or null if it waits on the child or on Pause. */
 export function untilNext(e: Song3DEngine): number | null {
   const s = e.stage;
   if (s.kind === "rest") return s.until - e.now;
   if (s.kind === "play") return s.play.start + s.play.notes.length * s.play.pace.step - e.now;
   if (s.kind === "parts" && s.play) return s.play.start + s.play.notes.length * s.play.pace.step - e.now;
+  if (s.kind === "slip") return s.until - e.now;
+  if (s.kind === "ending" && s.until !== null) return s.until - e.now;
   return null;
 }
 
@@ -32,8 +34,8 @@ export function untilNext(e: Song3DEngine): number | null {
 export function toTurn(e: Song3DEngine, events: Song3DEvent[] = []): Song3DEngine {
   let engine = e;
   for (let guard = 0; engine.stage.kind !== "turn"; guard++) {
-    const ms = untilNext(engine);
-    if (ms === null || guard > 10) throw new Error(`No turn from stage ${engine.stage.kind}`);
+    const ms = engine.paused ? null : untilNext(engine);
+    if (ms === null || guard > 20) throw new Error(`No turn from stage ${engine.stage.kind}`);
     const r = run(engine, [step(ms)]);
     engine = r.engine;
     events.push(...r.events);

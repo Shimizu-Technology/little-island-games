@@ -1,5 +1,5 @@
 /**
- * The pure 3D Shell Song engine, part 1 (SS1.03): playback, the child's turn, holds, two fingers,
+ * The pure 3D Shell Song engine, part 1 (SS1.03; the few lines SS1.04 changed say so): playback, the child's turn, holds, two fingers,
  * Replay, "In parts", the idle glow and the score (spec: "Playback: pace, light and rest", "The
  * child's turn", "Replay and \"In parts\"", "Free Play", Testing Decisions 1, 2, 5 and 7). Every test
  * drives the engine as a player does, with touches, buttons and time, and reads its state and events.
@@ -90,8 +90,12 @@ describe('playback', () => {
     quiet(rest, 'the rest');
     let last = toTurn(rest);
     last = playSong(last);
-    expect(last.stage.kind).toBe('ended');
+    // The level's calm 1.2 s ending (SS1.04), then the end.
+    expect(last.stage.kind).toBe('ending');
     quiet(last, 'the ending');
+    const ended = run(last, [up(...last.touches.map(t => t.id)), step(1200)]).engine;
+    expect(ended.stage.kind).toBe('ended');
+    quiet(ended, 'after the ending');
   });
 
   it('a song\'s 1.0 s rest counts from the last finger lifting, and a tap during the rest changes nothing', () => {
@@ -365,7 +369,7 @@ describe('"In parts"', () => {
       x = run(x, [step(20_000)]).engine;
       expect(x.stage.kind).toBe('turn');
       x = rested(playSong(x, events));
-      expect(['rest', 'play', 'ended']).toContain(x.stage.kind);
+      expect(['rest', 'play', 'ending']).toContain(x.stage.kind);
     }
     expect(song3DReduce(createSong3DEngine(W5, SEED), { type: 'parts-open' }).engine.stage.kind).toBe('rest');
   });
@@ -503,11 +507,11 @@ describe('the score: +10 a tap, once, when a song finishes', () => {
   it('a cleared level holds every finished song\'s taps × 10', () => {
     let e = createSong3DEngine(W6, SEED);
     const taps: number[] = [];
-    while (e.stage.kind !== 'ended') {
+    while (e.round.phase !== 'cleared') {
       e = toTurn(e);
       taps.push(e.round.pattern.length);
       e = playSong(e);
-      if (e.stage.kind !== 'ended') e = rested(e);
+      if (e.round.phase !== 'cleared') e = rested(e);
     }
     expect(e.round.phase).toBe('cleared');
     expect(taps).toEqual([2, 3, 4, 5, 6]);
@@ -593,16 +597,16 @@ describe('the score: +10 a tap, once, when a song finishes', () => {
   });
 });
 
-describe('the seams left for the engine\'s second part', () => {
-  it('a wrong tap answers like any tap, publishes the slip, and counts nothing yet', () => {
+describe('the seams the engine\'s second part (SS1.04) fills', () => {
+  it('a wrong tap answers like any tap and publishes the slip, which starts its timeline (tests/song-3d-slip.test.ts)', () => {
     const turn = toTurn(createSong3DEngine(FREE, SEED)), wrong = other(turn, turn.round.pattern[0]);
     const r = song3DReduce(turn, down([1, wrong]));
     expect(r.events).toEqual([{ kind: 'onset', at: turn.now, shell: wrong, by: 'child', dot: null }, { kind: 'slip', at: turn.now, shell: wrong, expected: turn.round.pattern[0] }]);
-    expect(r.engine.stage).toEqual({ kind: 'slip', at: turn.now, shell: wrong });
-    expect(r.engine.round).toBe(turn.round);
+    expect(r.engine.stage).toMatchObject({ kind: 'slip', at: turn.now, shell: wrong, expected: turn.round.pattern[0] });
+    expect(r.engine.round).toMatchObject({ slips: 1, replays: 0, score: turn.round.score });
     expect(validSong3DState(r.engine.round)).toBe(true);
-    // The held wrong note keeps the ordinary hold rules until the slip's own timeline lands.
-    expect(kinds(run(r.engine, [step(300), up(1), step(200)]).events)).toEqual(['fade', 'dark']);
+    // The held wrong note lets go at 150 ms with the finger still down, and its glow goes out with it.
+    expect(run(r.engine, [step(300), up(1), step(200)]).events.slice(0, 2)).toEqual([{ kind: 'fade', at: turn.now + 150, shell: wrong }, { kind: 'dark', at: turn.now + 150, shell: wrong }]);
   });
 
   it('Sound a Word is refused: it plays by its own rules', () => {

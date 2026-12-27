@@ -82,14 +82,17 @@ describe('the end of a round on the 3D beach', () => {
     await mount({ onResult, onTone });
     await finish();
     await run(0.1);
-    // A Free Play round finished at once: a tower of 0 fruit, the short end view.
-    expect(texts()).toContain('0 fruit tall!');
+    // A Free Play round finished at once: a tower of 0 fruit, the short end view. The words wait for its last frame,
+    // and then stand beside the tower (order p1.18, play/endWords.ts).
+    expect(texts()).not.toContain('0 fruit tall!');
     expect(texts()).not.toContain('Picnic time!');
     const view = endSeconds(0);
     await run(view - 0.2);
+    expect(texts()).not.toContain('0 fruit tall!');
     expect(texts()).not.toContain('Picnic time!');
     expect(onTone).not.toHaveBeenCalled();
     await run(0.3);
+    expect(texts()).toContain('0 fruit tall!');
     expect(texts()).toContain('Picnic time!');
     expect(onTone).toHaveBeenCalledTimes(1);
     expect(onTone).toHaveBeenCalledWith('order-cheer', false);
@@ -219,10 +222,12 @@ describe('the end of a round on the 3D beach', () => {
     await mount({ onResult, onTone });
     await finish();
     await run(endSeconds(0) + 0.1);
-    for (const id of ['order-tall', 'order-picnic-time']) {
+    // The board sizes the words itself (play/endWords.ts): grown with the text size up to the cap, and no more.
+    for (const [id, size] of [['order-tall', 30], ['order-picnic-time', 24]] as const) {
       const t = root!.root.findByProps({ testID: id });
-      expect(t.props.maxFontSizeMultiplier, id).toBe(1.3);
-      expect(t.props.style).toMatchObject({ textAlign: 'center', paddingHorizontal: 12 });
+      expect(t.props.allowFontScaling, id).toBe(false);
+      expect(t.props.style.textAlign, id).toBe('center');
+      expect(t.props.style.fontSize, id).toBeLessThanOrEqual(size * 1.3 + 1e-9);
     }
     // Planted fault: either line without its cap grows to 3.12x at the largest text size: this fails.
   });

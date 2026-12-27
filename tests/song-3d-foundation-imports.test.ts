@@ -1,7 +1,7 @@
 /**
  * The pure 3D Shell Song foundation stays pure and stays off (SS1.02): its four modules import no
  * screen, store, renderer or reading-provenance module, `levels3d.ts` takes only `songWords` from the
- * 2D game, and no app file imports any of them yet.
+ * 2D game, and no app file imports any of them yet but the difficulty table (SS1.08).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -20,10 +20,11 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
 const TYPES: Record<string, string[]> = {};
 /**
  * The unwired Shell 3D set, which may import one another until the board is wired: every `song/*`
- * module, `play/layout.ts` and `play/gesture.ts` (the lead's decision on PR #636). Every other app
- * file is still forbidden.
+ * module, `play/layout.ts` and `play/gesture.ts` (the lead's decision on PR #636), and SS1.10's
+ * `scene/` stage, which draws SS1.02's shells and is itself imported by no app file yet
+ * (`tests/song-3d-scene.test.ts`). Every other app file is still forbidden.
  */
-const UNWIRED = (f: string) => f.startsWith(`${DIR}/`) || f === 'src/arcade/games/shell-song/play/layout.ts' || f === 'src/arcade/games/shell-song/play/gesture.ts';
+const UNWIRED = (f: string) => f.startsWith(`${DIR}/`) || f === 'src/arcade/games/shell-song/play/layout.ts' || f === 'src/arcade/games/shell-song/play/gesture.ts' || f.startsWith('src/arcade/games/shell-song/scene/');
 
 
 describe('the 3D Shell Song foundation', () => {
@@ -41,9 +42,12 @@ describe('the 3D Shell Song foundation', () => {
     for (const e of edgesOf('.', file)) expect(e.to, `${file} -> ${e.spec}`).toBeDefined();
   });
 
-  it('no app file outside the unwired Shell 3D set imports it yet', () => {
+  it('no app file outside the unwired Shell 3D set imports it yet, but the difficulty table', () => {
     // Only a file that names a `song/` path can import one; the rest are read but not parsed.
     const users = appFiles('.').filter(f => !UNWIRED(f) && /song\//.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to?.startsWith(`${DIR}/`)));
-    expect(users).toEqual([]);
+    // SS1.08: the difficulty table reads a switched-on level's rows from the 3D level table and its step from the 3D clock.
+    expect(users).toEqual(['src/arcade/boundaries.ts']);
+    const reads = edgesOf('.', 'src/arcade/boundaries.ts').filter(e => e.to?.startsWith(`${DIR}/`)).map(e => [e.to!, e.bindings.map(b => b.imported).sort()] as const).sort(([a], [b]) => a.localeCompare(b));
+    expect(reads).toEqual([[`${DIR}/levels3d.ts`, ['song3DLevel', 'song3DRules']], [`${DIR}/timing.ts`, ['song3DPace']]]);
   });
 });

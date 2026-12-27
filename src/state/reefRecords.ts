@@ -39,7 +39,11 @@ export type ReefStateCheck = (state: unknown, record: ReefRecord) => boolean;
 export const rejectReefState: ReefStateCheck = () => false;
 /** What a bound reports: the work's own result, or `ok: false` when its time ran out first. */
 export type Bound = <T>(work: Promise<T>) => Promise<{ ok: true; value: T } | { ok: false }>;
-export type ReefView = { records: Readonly<Record<string, ReefRecord>>; unsure: readonly string[] };
+/**
+ * `unsure` gates Start for the session: a failed read (Z5) or an operation past its 2 s bound (Z7). `unread` is only
+ * the learners whose key the load could not read (Z4), until a write or removal of this session decides that key.
+ */
+export type ReefView = { records: Readonly<Record<string, ReefRecord>>; unsure: readonly string[]; unread: readonly string[] };
 
 export const reefRecordKey = (learner: string) => `${REEF_RECORD_PREFIX}${learner}`;
 /** Named by the text it holds, so the same unreadable text is only ever kept once. */
@@ -49,7 +53,9 @@ export const reefLearners = (save: Save) => (save.learning ?? familyLearners()).
 export function reefSeal(save: Save, learner: string): ReefSeal {
   const people = save.arcade?.people, person = people && Object.hasOwn(people, learner) ? people[learner] : undefined;
   const progress = person && Object.hasOwn(person.games, 'reef-builder') ? person.games['reef-builder'] : undefined;
-  return progress ? { stars: { ...progress.stars }, best: progress.best } : 'none';
+  // No Reef stars and no best is "none" too: coaching or an outfit makes that empty progress mid-round, and changes
+  // neither stars nor best (R10), so a round begun with "none" keeps its records.
+  return progress && (progress.best > 0 || Object.keys(progress.stars).length > 0) ? { stars: { ...progress.stars }, best: progress.best } : 'none';
 }
 function sameSeal(a: ReefSeal, b: ReefSeal) {
   if (a === 'none' || b === 'none') return a === b;
@@ -107,10 +113,12 @@ async function drained() {
 export class ReefRecords {
   private memory: Readonly<Record<string, ReefRecord>> = {};
   private unsure = new Set<string>();
+  /** Learners whose key the last load could not read: it may hold a record this session knows nothing of (Z4). */
+  private unread = new Set<string>();
   /** How many record writes and removals each learner has issued, so a deferred removal can tell it is stale. */
   private issued = new Map<string, number>();
   constructor(private storage: ReefRecordStorage, private bound: Bound, private allowed: () => boolean, private changed: (view: ReefView) => void) {}
-  view(): ReefView { return { records: this.memory, unsure: [...this.unsure].sort() }; }
+  view(): ReefView { return { records: this.memory, unsure: [...this.unsure].sort(), unread: [...this.unread].sort() }; }
   private publish(memory: Readonly<Record<string, ReefRecord>>) { this.memory = memory; this.changed(this.view()); }
   private flag(learner: string) { if (!this.unsure.has(learner)) { this.unsure.add(learner); this.changed(this.view()); } }
   private issue(learner: string) { const n = (this.issued.get(learner) ?? 0) + 1; this.issued.set(learner, n); return n; }
@@ -130,7 +138,7 @@ export class ReefRecords {
   }
   /** The whole Reef phase failed: each learner counts as a failed read (Z5), and keeps what memory already had. */
   failedLoad(learners: readonly string[]) {
-    for (const id of learners) this.unsure.add(id);
+    for (const id of learners) { this.unsure.add(id); this.unread.add(id); }
     this.changed(this.view());
   }
   /**
@@ -176,7 +184,9 @@ export class ReefRecords {
       if (result.kind === 'drop') drops.push(owner);
       if (result.kind === 'unreadable' && !seen.keys?.includes(reefPreservedKey(owner, result.raw))) keep.push([owner, result.raw]);
     }
-    for (const id of learners) if (!reads.has(id)) this.unsure.add(id);
+    for (const id of learners) if (!reads.has(id)) { this.unsure.add(id); this.unread.add(id); } else this.unread.delete(id);
+    // Like memory, `unread` names only this save's learners: a gone learner has no Start or 2D save to remove a key.
+    for (const id of [...this.unread]) if (!learners.includes(id)) this.unread.delete(id);
     // A record already in memory is checked against this save as well.
     for (const [id, record] of Object.entries(memory)) if (!reefRecordFits(save, reefRecordKey(id), record)) delete memory[id];
     this.publish(memory);
@@ -196,7 +206,7 @@ export class ReefRecords {
     const read = readReefRecord(save, reefRecordKey(learner), raw, check);
     if (read.kind !== 'keep') return false;
     const key = reefRecordKey(learner);
-    this.issue(learner);
+    this.issue(learner); this.unread.delete(learner);
     this.publish({ ...this.memory, [learner]: read.record });
     this.enqueue(learner, () => this.storage.set(key, raw));
     return true;
@@ -204,7 +214,7 @@ export class ReefRecords {
   /** Removes one learner's record, in memory now and from the device in queue order. */
   remove(learner: string) {
     if (!learnerKey(learner)) return;
-    this.issue(learner);
+    this.issue(learner); this.unread.delete(learner);
     this.publish(this.without(learner));
     this.enqueue(learner, () => this.storage.remove(reefRecordKey(learner)));
   }
@@ -213,7 +223,7 @@ export class ReefRecords {
     const ids = [...new Set(learners)].filter(learnerKey);
     if (!ids.length) return;
     const memory: Record<string, ReefRecord> = { ...this.memory };
-    for (const learner of ids) delete memory[learner];
+    for (const learner of ids) { delete memory[learner]; this.unread.delete(learner); }
     this.publish(memory);
     for (const learner of ids) {
       this.issue(learner);
@@ -226,12 +236,14 @@ export class ReefRecords {
   /**
    * A finish was accepted for `round`: its record leaves memory at once. The device removal waits for `familyWrite`,
    * that finish's family-save write, and goes only if it landed. It is scoped to the round, and does nothing if any
-   * newer record write or removal for that learner was issued since.
+   * newer record write or removal for that learner was issued since. The finish also decides that learner's unread key
+   * (Z4): its round-scoped removal is the only one it gets, so no later Start or 2D save removes it before that write lands.
    */
   finished(learner: string, round: string, familyWrite: Promise<boolean>) {
     if (!learnerKey(learner)) return;
-    const n = this.issue(learner);
+    const n = this.issue(learner), wasUnread = this.unread.delete(learner);
     if (this.memory[learner]?.round === round) this.publish(this.without(learner));
+    else if (wasUnread) this.changed(this.view());
     const current = () => this.issued.get(learner) === n;
     void familyWrite.then(landed => {
       if (!landed || !current()) return;

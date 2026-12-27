@@ -208,7 +208,8 @@ describe('restore, start-fresh, removeLearner and backups', () => {
   });
   it('the default state check keeps an existing record on the device and copies it aside, never deleting it', async () => {
     double.data.set(reefRecordKey(STAR), recordText(STAR));
-    // No reefState prop: this is StoreProvider's own default, which rejects every 3D state until RB1.03.
+    // No reefState prop: this is StoreProvider's own default, `validReef3DState` since RB1.03, which this stub state fails.
+    // tests/reef-retired-2d-saves.test.ts shows the default offering a real 3D state.
     const store = await mount('default');
     await until(() => store.get().ready);
     expect(store.get().reefRecords).toEqual({});

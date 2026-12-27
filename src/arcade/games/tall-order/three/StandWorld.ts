@@ -21,8 +21,14 @@
  * - **Home's sky and weather** (order p1.11; three/sky.ts): the sky's tints, lights and the fruit's ink outline, and
  *   the weather falling straight down behind the fruit, the tower and the Islander, all in one more draw. Reduce Motion
  *   removes the rain, snow and leaves and holds the fireflies still.
- * - **The catch feel** (order p1.11; three/feel.ts): the top fruit's settle bounce (none under Reduce Motion), and an
- *   unneeded fruit hopping off the tower top through the fruit's own clipped materials as the top wobbles.
+ * - **The catch feel** (order p1.11; three/feel.ts): an unneeded fruit hopping off the tower top through the fruit's
+ *   own clipped materials as the top wobbles.
+ * - **The motion between the engine's facts** (order p1.18; three/alive.ts): a caught fruit sinks from where it was
+ *   tested into its nestled place and settles; a missed fruit falls on and lands in the sand behind the tray, or out of
+ *   the bottom of a climbed view; falling fruit sway; each tower piece leans with the bend; and each order's ribbon is
+ *   tied round its last fruit, under the next fruit caught above it.
+ * - **The side scenery** (three/edges.ts): on each screen each palm and the stand is drawn whole or moved just past
+ *   the screen's edge, never cut into a fragment in play.
  */
 import {
   BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Scene, Vector3,
@@ -33,34 +39,39 @@ import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, type SceneMaterials } from '../../../kit3d/paint';
 import { addLights } from '../../../kit3d/scene';
 import type { IslanderLook } from '../../../../islander/look';
-import { cameraBottom } from '../order/camera';
+import { catchLine, cameraBottom } from '../order/camera';
 import { MOST_FALLING, SAND_KEPT, type OrderState } from '../order/engine';
 import { FRUIT_KINDS, type FruitKind } from '../order/levels';
 import { bottomAt } from '../order/plan';
-import { KEPT_PIECES, pieceOffsets, settleBounce } from '../order/tower';
+import { KEPT_PIECES, pieceOffsets } from '../order/tower';
 import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import {
-  cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, INK, PICNIC_AT, picnicGeometry, ribbonGeometry, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
-  ribbonSpan, SHADOW_Z, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry,
+  cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, fruitWidth, INK, PALMS, PICNIC_AT, picnicGeometry, ribbonGeometry, ribbonHeight, RIBBON_BELOW, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
+  ribbonSpan, SHADOW_Z, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry, type Palm,
 } from './pieces';
+import { entryScale, fallTurn, missAt, MissTracker, pieceTilts, SAND_DEPTH, SINK_SECONDS, topLift } from './alive';
+import { edgeShift } from './edges';
 import { bounceHop, towerWobble } from './feel';
 import { SKY_LOOKS, WEATHER_LOOKS, WEATHER_PIECES, weatherPieces, type SkyId, type SkyLook, type WeatherId } from './sky';
 import { PICNIC_WALK, type EndScene } from './endView';
 import { BEACH_SKY, cameraPose, CLOUDS_FROM, depthScale, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
 import { inkShell } from './ink';
-import { fruitWindow, softenWindow } from './window';
+import { fruitWindow } from './window';
 import { trayDesignFor, type TrayDesign, type TrayDesignId } from './trayLook';
 
-/** Every fruit a kind may need at once: the kept tower, the most ever falling and the missed ones in the sand. */
-export const FRUIT_SLOTS = KEPT_PIECES + MOST_FALLING + SAND_KEPT;
+/**
+ * Every fruit a kind may need at once: the kept tower, the one hopping off its top, the most ever falling, the missed
+ * ones in the sand and as many again sinking away (MissTracker keeps at most SAND_KEPT sinking).
+ */
+export const FRUIT_SLOTS = KEPT_PIECES + 1 + MOST_FALLING + SAND_KEPT * 2;
 /** The most clouds in view at once. */
 export const CLOUD_SLOTS = 40;
 /** Clouds sit in rows this far apart, from CLOUDS_FROM up, three to a row, this far behind the fruit plane. */
 export const CLOUD_ROW = 0.45, CLOUD_DEPTH = -1.6;
 /** Rio's one hop as the picnic's cheer begins (none under Reduce Motion): how long it takes, and how high, in H. */
 export const RIO_HOP_SECONDS = 0.3, RIO_HOP_HEIGHT = 0.025;
-/** Missed fruit lie in the sand this far behind the fruit plane, between the tray and the stand. */
-export const SAND_FRUIT_DEPTH = -0.5;
+/** Missed fruit lie in the sand this far behind the fruit plane, behind the tray, where the sand is in view (three/alive.ts). */
+export const SAND_FRUIT_DEPTH = SAND_DEPTH;
 /** The tray's hand: where it holds the tray from under its inner side, in the rig's metres from the spine. */
 const HAND_REACH = 0.5, HAND_BELOW = 0.34;
 /** A step's length in H as the Islander follows the tray, for the legs' swing. */
@@ -109,6 +120,8 @@ export class StandWorld {
   readonly islanderRoot = new Group();
   readonly tray = new Group();
   readonly fruit: Record<FruitKind, Pair>;
+  /** Each kind's reach round its middle, outline included (H): how much room it needs below the window to be whole. */
+  private readonly reach: Record<FruitKind, number>;
   readonly ribbons: Pair;
   readonly column: Mesh;
   readonly shadow: Mesh;
@@ -137,6 +150,11 @@ export class StandWorld {
   pose: CameraPose = cameraPose({ width: 393, height: 852, H: 639, middle: 196.5, line: 780 }, 0);
   /** The camera's bottom edge last drawn, in H above the tray's line. */
   bottom = 0;
+  /** The palms and the stand's sideways place on this screen (three/edges.ts): where they stand, or just past an edge. */
+  palmsAt: readonly Palm[] = PALMS;
+  standX: number = STAND_AT[0];
+  /** The misses being drawn falling on into the sand, and the kept misses sinking away (three/alive.ts). */
+  readonly misses = new MissTracker();
 
   private readonly extraMaterials: Material[] = [];
   private readonly fixedGeometries: BufferGeometry[] = [];
@@ -155,6 +173,10 @@ export class StandWorld {
   private trunksInk: Mesh | null = null;
   private trunkGeometry: BufferGeometry | null = null;
   private trunkInkGeometry: BufferGeometry | null = null;
+  private readonly crowns: Mesh;
+  private readonly crownsInk: Mesh;
+  /** The stand's points (x, z) as it is built, its outline included, for placing it at the screen's edge. */
+  private readonly standPoints: (readonly [number, number])[];
   private readonly hemi: HemisphereLight;
   private readonly ambient: AmbientLight;
   private readonly sun: DirectionalLight;
@@ -165,9 +187,9 @@ export class StandWorld {
   constructor(look: IslanderLook, design: TrayDesignId | TrayDesign = 'island') {
     this.design = typeof design === 'string' ? trayDesignFor(design) : design;
     const m = this.materials;
-    // Their window has a soft edge (three/window.ts, `softenWindow`): a fruit fades in as it comes through it.
-    this.fruitLit = softenWindow(m.lit.clone());
-    this.fruitInk = softenWindow(m.ink.clone());
+    // A falling fruit grows in whole through their window's edge (three/alive.ts, `entryScale`), so the plane never cuts one.
+    this.fruitLit = m.lit.clone();
+    this.fruitInk = m.ink.clone();
     this.fruitLit.clippingPlanes = [this.window];
     this.fruitInk.clippingPlanes = [this.window];
     this.extraMaterials.push(this.fruitLit, this.fruitInk);
@@ -187,11 +209,15 @@ export class StandWorld {
     this.sand = new Mesh(own(sandGeometry()), this.sceneryLit);
     this.sand.renderOrder = -2;
     this.scene.add(this.sand);
-    const standGeo = own(standGeometry());
-    this.stand.add(new Mesh(standGeo, this.sceneryLit), new Mesh(own(inkShell(standGeo, INK)), m.ink));
+    const standGeo = own(standGeometry()), standInk = own(inkShell(standGeo, INK));
+    this.stand.add(new Mesh(standGeo, this.sceneryLit), new Mesh(standInk, m.ink));
     this.scene.add(this.stand);
-    const crowns = own(crownsGeometry());
-    this.palms.add(new Mesh(crowns, this.sceneryLit), new Mesh(own(inkShell(crowns, INK)), m.ink));
+    this.standPoints = pointsOf(standInk, STAND_AT[1]);
+    // The crowns are built for each screen (placeGround), so their geometry is held only as the meshes' own, as the
+    // trunks' is: never in fixedGeometries. The first is the crowns, as the backdrop's tests name it.
+    this.crowns = new Mesh(new BufferGeometry(), this.sceneryLit);
+    this.crownsInk = new Mesh(new BufferGeometry(), m.ink);
+    this.palms.add(this.crowns, this.crownsInk);
     this.scene.add(this.palms);
     this.clouds = new InstancedMesh(own(cloudGeometry()), this.cloudGlow, CLOUD_SLOTS);
     this.clouds.count = 0;
@@ -205,6 +231,7 @@ export class StandWorld {
       return { lit, ink };
     };
     this.fruit = Object.fromEntries(FRUIT_KINDS.map(kind => [kind, pair(own(fruitGeometry(kind)), FRUIT_SLOTS)])) as Record<FruitKind, Pair>;
+    this.reach = Object.fromEntries(FRUIT_KINDS.map(kind => [kind, fruitReach(kind, this.fruit[kind])])) as Record<FruitKind, number>;
     this.ribbons = pair(own(ribbonGeometry()), KEPT_PIECES);
     // The column's geometry is replaced as the tower grows (placeColumn), so it is held only as the mesh's own: never in
     // fixedGeometries, which would keep a freed geometry and free it twice.
@@ -327,12 +354,24 @@ export class StandWorld {
     const key = `${f.width}|${f.height}|${f.H}|${f.middle}|${f.line}`;
     if (key === this.groundKey) return;
     this.groundKey = key;
-    this.ground = islanderPlace(cameraPose(f, 0), 0).y;
+    const pose = cameraPose(f, 0);
+    this.ground = islanderPlace(pose, 0).y;
     this.sand.position.y = this.ground;
-    this.stand.position.set(STAND_AT[0], this.ground, STAND_AT[1]);
+    // Each palm and the stand, drawn whole on this screen or moved just past its edge: never a fragment (three/edges.ts).
+    const half = f.width / f.H / 2;
+    this.standX = STAND_AT[0] + edgeShift(this.standPoints.map(([x, z]) => [x + STAND_AT[0], z] as const), pose.x, half, -1);
+    this.stand.position.set(this.standX, this.ground, STAND_AT[1]);
+    const palmsAt = PALMS.map((p, i) => ({ ...p, x: p.x + edgeShift(palmPoints(i), pose.x, half, p.x < 0 ? -1 : 1) }));
+    if (!this.crowns.geometry.getAttribute('position') || palmsAt.some((p, i) => p.x !== this.palmsAt[i].x)) {
+      const crowns = crownsGeometry(palmsAt), oldCrowns = this.crowns.geometry, oldInk = this.crownsInk.geometry;
+      this.crowns.geometry = crowns;
+      this.crownsInk.geometry = inkShell(crowns, INK);
+      oldCrowns.dispose(); oldInk.dispose();
+    }
+    this.palmsAt = palmsAt;
     // The trunks reach down to this screen's sand.
     if (this.trunks && this.trunksInk) { this.palms.remove(this.trunks, this.trunksInk); this.trunkGeometry?.dispose(); this.trunkInkGeometry?.dispose(); }
-    this.trunkGeometry = trunksGeometry(this.ground);
+    this.trunkGeometry = trunksGeometry(this.ground, this.palmsAt);
     this.trunkInkGeometry = inkShell(this.trunkGeometry, INK);
     this.trunks = new Mesh(this.trunkGeometry, this.sceneryLit);
     this.trunksInk = new Mesh(this.trunkInkGeometry, this.materials.ink);
@@ -408,7 +447,7 @@ export class StandWorld {
   private placeEnd(pose: CameraPose, end: OrderEndFrame | undefined, rm: boolean) {
     const lift = end ? islanderPlace(pose, 0).y - this.ground : 0;
     this.sand.position.y = this.ground + lift;
-    this.stand.position.y = this.ground + lift;
+    this.stand.position.set(this.standX, this.ground + lift, STAND_AT[1]);
     this.palms.position.y = lift;
     this.rio.visible = this.picnic.visible = end !== undefined;
     this.rio.position.set(RIO_AT[0], this.ground + lift, RIO_AT[1]);
@@ -448,47 +487,71 @@ export class StandWorld {
     // Kept tower fruit and ribbons out of the camera's view are left out of the frame; everything in view is drawn.
     const half = f.height / f.H / 2 + FRUIT_SIZE * 2, seen = (y: number) => y >= pose.y - half && y <= pose.y + half;
     const counts = Object.fromEntries(FRUIT_KINDS.map(k => [k, 0])) as Record<FruitKind, number>;
-    const put = (kind: FruitKind, x: number, y: number, z: number, lying = false) => {
+    const put = (kind: FruitKind, x: number, y: number, z: number, turn = 0, scale = 1) => {
       const pair = this.fruit[kind], i = counts[kind];
       if (i >= FRUIT_SLOTS) return;
-      this.q.identity();
-      if (lying) this.q.setFromAxisAngle(this.v.set(0, 0, 1), Math.PI / 2 * (x >= 0 ? 1 : -1));
-      this.m.compose(this.v.set(x, y, z), this.q, this.s.set(1, 1, 1));
+      if (turn) this.q.setFromAxisAngle(this.v.set(0, 0, 1), turn); else this.q.identity();
+      this.m.compose(this.v.set(x, y, z), this.q, this.s.set(scale, scale, scale));
       pair.lit.setMatrixAt(i, this.m);
       pair.ink.setMatrixAt(i, this.m);
       counts[kind] = i + 1;
     };
     const r = FRUIT_SIZE / 2;
-    // The tower's kept fruit, each at its bent place; the top one bounces as it settles (drawing only; none under Reduce Motion).
+    // The tower's kept fruit, each at its bent place and turned to the bend's slope through it. The top one sinks from
+    // where it was caught into its nestled place as it settles (three/alive.ts; drawing only).
     const trayX = s.tray.x + walk;
     const bent = pieceOffsets(s.bend, s.tick, s.tray.x), kept = bent.length, straight = s.height - kept, base = s.height - s.tower.length;
-    const bounce = rm ? 0 : settleBounce(s.bend, s.tick), bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick);
+    const tilts = pieceTilts(s.bend.lean), lift = topLift(s.bend.settle, s.tick, rm);
+    const bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick);
     for (let k = 0; k < kept; k++) {
       const i = straight + k, kind = s.tower[i - base], top = i === s.height - 1;
-      const y = (i + 1) * STEP_HEIGHT - r + (top ? bounce : 0);
-      if (kind && seen(y)) put(kind, trayX + bent[k] + (top ? wobble : 0), y, 0);
+      const y = (i + 1) * STEP_HEIGHT - r + (top ? lift : 0);
+      if (kind && seen(y)) put(kind, trayX + bent[k] + (top ? wobble : 0), y, 0, tilts[k]);
     }
     // An unneeded fruit hops off the tower top and away, drawn with the fruit's own clipped materials (drawing only).
     const hop = ended ? null : bounceHop(bounced, s.tick);
     if (hop && bounced) put(bounced.kind, hop.x, hop.y, 0);
-    // The falling fruit, straight down at the engine's places. A Free Play round finished with fruit in the air leaves
-    // them out of its end view: only the tower goes to the picnic.
-    if (!ended) for (const f of s.fruit) put(f.kind, f.x, bottomAt(f.from, f.at, s.tick, f.fall) + r, 0);
-    // The missed fruit, lying in the sand where they fell.
-    for (const f of s.sand) put(f.kind, f.x, this.sand.position.y + r * 0.8, SAND_FRUIT_DEPTH, true);
+    // The falling fruit, straight down at the engine's places, swaying a little and upright by the catch line. Each
+    // grows in whole about its bottom as it comes through the window's edge, never cut by it. A Free Play round
+    // finished with fruit in the air leaves them out of its end view: only the tower goes to the picnic.
+    const line = catchLine(s.height), w = this.window;
+    if (!ended) for (const fr of s.fruit) {
+      const b = bottomAt(fr.from, fr.at, s.tick, fr.fall), grow = entryScale(w.normal.x * fr.x + w.normal.y * b + w.constant, w.normal.y, this.reach[fr.kind]);
+      if (grow > 0) put(fr.kind, fr.x, b + r * grow, 0, fallTurn(fr.n, s.tick, b - line, rm), grow);
+    }
+    // The missed fruit: each falls on from where the engine let go of it and lands in the sand behind the tray, then
+    // lies there; the oldest, pushed out of the engine's kept twelve, sinks into the sand.
+    this.misses.update(s, this.clock);
+    const sandY = this.sand.position.y, first = s.missed - s.sand.length;
+    const restY = (kind: FruitKind) => sandY + (rm ? FRUIT_SIZE : fruitWidth(kind)) / 2 * 0.85;
+    const lying = (x: number, lie: number) => (Math.PI / 2) * (x >= 0 ? 1 : -1) * lie;
+    s.sand.forEach((fr, j) => {
+      const flight = this.misses.flightOf(first + j);
+      const at = flight ? missAt(flight, this.clock - flight.clock, restY(fr.kind), rm) : null;
+      if (at && at.landed) this.misses.landed(first + j);
+      if (at && !at.landed) put(fr.kind, fr.x, at.y, at.z, lying(fr.x, at.lie));
+      else put(fr.kind, fr.x, restY(fr.kind), SAND_DEPTH, lying(fr.x, rm ? 0 : 1));
+    });
+    for (const l of this.misses.leaving) {
+      const u = Math.min(1, (this.clock - l.clock) / SINK_SECONDS);
+      put(l.kind, l.x, restY(l.kind) - u * r, SAND_DEPTH, lying(l.x, rm ? 0 : 1), 1 - u);
+    }
     for (const kind of FRUIT_KINDS) {
       const p = this.fruit[kind];
       p.lit.count = p.ink.count = counts[kind];
       p.lit.instanceMatrix.needsUpdate = p.ink.instanceMatrix.needsUpdate = true;
     }
-    // Each order's leaf ribbon, tied round the kept fruit at its height: the fruit whose middle is there (the one above the
-    // order's last fruit), or that last fruit at the tower's top. It is drawn just wider than that fruit (ribbonSpan).
+    // Each order's leaf ribbon, tied round the order's last fruit just under its middle (pieces.ts, ribbonHeight), so it
+    // stays under the next fruit caught above it, and turned with that fruit. It is drawn just wider than that fruit
+    // (ribbonSpan), and sinks with it as it settles.
     let n = 0;
     for (const h of s.ribbons) {
-      const k = h - 1 - straight;
-      if (k < 0 || k >= kept || n >= KEPT_PIECES || !seen(h * STEP_HEIGHT)) continue;
-      const round = h < s.height && k + 1 < kept ? h : h - 1, kind = s.tower[round - base];
-      this.m.compose(this.v.set(trayX + bent[round - straight], h * STEP_HEIGHT, 0), this.q.identity(), this.s.set(kind ? ribbonSpan(kind) : 1, 1, 1));
+      const round = h - 1, k = round - straight;
+      if (k < 0 || k >= kept || n >= KEPT_PIECES) continue;
+      const kind = s.tower[round - base], turn = tilts[k], y = ribbonHeight(h) + RIBBON_BELOW + (round === s.height - 1 ? lift : 0);
+      if (!seen(y)) continue;
+      this.q.setFromAxisAngle(this.v.set(0, 0, 1), turn);
+      this.m.compose(this.v.set(trayX + bent[k] + (round === s.height - 1 ? wobble : 0) + RIBBON_BELOW * Math.sin(turn), y - RIBBON_BELOW * Math.cos(turn), 0), this.q, this.s.set(kind ? ribbonSpan(kind) : 1, 1, 1));
       this.ribbons.lit.setMatrixAt(n, this.m);
       this.ribbons.ink.setMatrixAt(n, this.m);
       n++;
@@ -558,7 +621,7 @@ export class StandWorld {
   ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } {
     const m = this.materials;
     return {
-      geometries: [...this.fixedGeometries, this.column.geometry, this.weather.geometry, ...(this.trunkGeometry ? [this.trunkGeometry] : []), ...(this.trunkInkGeometry ? [this.trunkInkGeometry] : [])],
+      geometries: [...this.fixedGeometries, this.column.geometry, this.weather.geometry, this.crowns.geometry, this.crownsInk.geometry, ...(this.trunkGeometry ? [this.trunkGeometry] : []), ...(this.trunkInkGeometry ? [this.trunkInkGeometry] : [])],
       materials: [...this.extraMaterials, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
     };
   }
@@ -586,4 +649,43 @@ export class StandWorld {
     this.fixedGeometries.length = 0;
     this.trunkGeometry = this.trunkInkGeometry = null;
   }
+}
+
+/**
+ * A kind's reach: the radius round its middle that holds all of it, its outline included. The same on every beach,
+ * so worked out once (a new round's beach is built at once on Replay).
+ */
+const reachCache = new Map<FruitKind, number>();
+function fruitReach(kind: FruitKind, pair: Pair): number {
+  const known = reachCache.get(kind);
+  if (known !== undefined) return known;
+  let most = 0;
+  for (const g of [pair.lit.geometry, pair.ink.geometry]) {
+    const at = g.getAttribute('position');
+    for (let i = 0; i < at.count; i++) most = Math.max(most, Math.hypot(at.getX(i), at.getY(i), at.getZ(i)));
+  }
+  reachCache.set(kind, most);
+  return most;
+}
+
+/** A geometry's points as (x, z), moved `z` back: for placing a piece at the screen's edge (three/edges.ts). */
+function pointsOf(g: BufferGeometry, z: number): (readonly [number, number])[] {
+  const p = g.getAttribute('position'), out: (readonly [number, number])[] = [];
+  for (let i = 0; i < p.count; i++) out.push([p.getX(i), p.getZ(i) + z]);
+  return out;
+}
+
+/**
+ * Each palm's points as (x, z) where it stands, for placing it at the screen's edge: its crown's, widened by the outline,
+ * and its trunk's along its lean from the sand to the crown, as wide as its widest ring. The same on every screen, so
+ * worked out once.
+ */
+const palmCache: (readonly (readonly [number, number])[])[] = [];
+function palmPoints(i: number): readonly (readonly [number, number])[] {
+  if (palmCache[i]) return palmCache[i];
+  const p = PALMS[i], crown = crownsGeometry([p]), out: (readonly [number, number])[] = [], wide = 0.032 + INK;
+  for (const [x, z] of pointsOf(crown, 0)) out.push([x - INK, z], [x + INK, z]);
+  crown.dispose();
+  for (let k = 0; k <= 8; k++) { const u = k / 8, x = p.x + p.lean * u * u; out.push([x - wide, p.z - wide], [x + wide, p.z + wide]); }
+  return (palmCache[i] = out);
 }
