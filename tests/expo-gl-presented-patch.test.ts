@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 // to JS timing, which can read 0.0% slow while the picture stands still. Without its drawn count GLStage
 // quietly stops bounding the frames queued for the GL thread. Without its resize retry a turned iPad can keep a
 // colour buffer at the size before the turn, so every 3D board draws squeezed until the next real size change.
+// Without its single queued flush a slow GL thread (the Simulator) gets an ever longer queue of flushes, and the
+// buffer resize queued behind them never runs during play.
 const root = join(__dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 const TARGET = '57.0.5';
@@ -90,10 +92,25 @@ describe('expo-gl presented-frame and drawn-frame patch', () => {
     expect(view.match(/viewBuffersSize = /g)).toHaveLength(2);
     expect(view).toMatch(/private var settleSize: CGSize = \.zero\n\s*private var settleRetries: Int = 0/);
   });
+  it('keeps at most one flush queued on the GL queue, cleared as it starts, before it takes the backlog', () => {
+    const context = read(`${ios}/EXGLContext.mm`), flush = between(context, '- (void)flush\n', '\n}\n');
+    expect(flush).toMatch(/if \(_appIsBackgrounded\) \{\s*return;\s*\}\s*(\/\/[^\n]*\s*)*if \(_flushQueued\.exchange\(true\)\) \{\s*return;\s*\}\s*\[self runAsync:\^\{\s*(\/\/[^\n]*\s*)*self->_flushQueued\.store\(false\);\s*EXGLContextFlush\(self->_contextId\);/);
+    // Set in one place and cleared in one place, so nothing else can leave it set and stop every flush.
+    expect(context.match(/_flushQueued\.\w+\(/g)).toEqual(['_flushQueued.exchange(', '_flushQueued.store(']);
+    expect(context).not.toMatch(/_flushQueued\s*=/);
+    expect(context).toMatch(/@implementation EXGLContext\n\{\n(\s*\/\/[^\n]*\n)*\s*std::atomic<bool> _flushQueued;\n\}/);
+    // The GL queue is never nil once made, so a set flag always has a flush coming to clear it.
+    expect(context.match(/_glQueue = /g)).toEqual(['_glQueue = ']);
+    // No lock, wait or dispatch of its own: the flag is the only addition.
+    const added = read(PATCH).split(/^diff --git /m).find(f => f.startsWith(`a/${ios}/EXGLContext.mm`))!.split('\n').filter(l => l.startsWith('+') && !l.startsWith('+++') && !/^\+\s*\/\//.test(l)).join('\n');
+    expect(added).toMatch(/_flushQueued\.exchange\(true\)/);
+    expect(added).not.toMatch(/lock|wait|dispatch|sync|semaphore|EAGLContext|glFinish|glFlush|runAsync|sleep/i);
+  });
   it('only adds lines, in the files it names, with no GL context, fence, wait or queue of its own', () => {
     const patch = read(PATCH);
     expect([...patch.matchAll(/^diff --git a\/(\S+)/gm)].map(m => m[1])).toEqual([
       ...['EXGLContextManager.cpp', 'EXGLContextManager.h', 'EXGLNativeApi.cpp', 'EXGLNativeApi.h', 'EXGLNativeContext.h', 'EXWebGLMethodsDraw.cpp'].map(f => `${common}/${f}`),
+      `${ios}/EXGLContext.mm`,
       ...['ExpoGLModule', 'GLView', 'PresentationLog'].map(f => `${ios}/${f}.swift`),
     ]);
     expect(patch).not.toMatch(/^-(?!-- )/m);
