@@ -89,8 +89,10 @@ export const SONG3D_PICTURE_MAX = 196;
 export const SONG3D_WRAP_EXTRA = 27;
 /** A side-layout button's padding around its two lines. */
 export const SONG3D_SIDE_BUTTON_PADDING = 25;
-/** The widest line of the side layout's two-line labels ("Hear the / blended word", "Help · show / the picture"). */
+/** The widest line of the side layout's two-line labels ("Hear the / blended word", "Help · show / the picture"), by the model. */
 export const SONG3D_SIDE_WIDEST_LINE = "blended word";
+/** Every line of the side layout's two-line labels: the column is as wide as the widest, as measured. */
+export const SONG3D_SIDE_LINES = ["Hear the", "blended word", "Help · show", "the picture"] as const;
 
 /** The width model: 15 pt Nunito ExtraBold at 0.56 em a character, 12 pt of padding each side. */
 const CHAR_EM = 0.56;
@@ -116,6 +118,10 @@ export function song3DButtonWidth(button: Song3DButton, textScale: number): numb
 
 /** Measures a button at a text size, in points. The view passes real text measurement; the default is the model. */
 export type Song3DMeasure = (button: Song3DButton, textScale: number) => number;
+/** Measures one line of the board's 15 pt label text at a text size, in points, with no padding. The default is the model. */
+export type Song3DMeasureLine = (text: string, textScale: number) => number;
+/** The model's width of one line of the board's label text. */
+export const song3DLineWidth: Song3DMeasureLine = (text, textScale) => textWidth(text, song3DTextScale(textScale));
 
 /** A set of buttons in the band: one row when it fits `room`, otherwise two, the first half then the rest. */
 export function song3DButtonRows(buttons: readonly Song3DButton[], room: number, textScale: number, measure: Song3DMeasure = song3DButtonWidth): Song3DButton[][] {
@@ -190,7 +196,11 @@ export type Song3DLayout = {
   readonly picture: Song3DPictureLayout | null;
 };
 
-export type Song3DLayoutOptions = { readonly measure?: Song3DMeasure };
+/**
+ * Real text measurement from the view. `measure` sizes each button (and so the band and its reserve); `measureLine`
+ * sizes the side layout's two-line word-button column. Both default to the width model.
+ */
+export type Song3DLayoutOptions = { readonly measure?: Song3DMeasure; readonly measureLine?: Song3DMeasureLine };
 
 /** How many shells each row holds, back row first. */
 export function song3DRowsOf(shells: number, rows: 1 | 2): number[] {
@@ -268,7 +278,9 @@ export function song3DLayout(width: number, height: number, insets: Song3DInsets
     }
   });
 
-  const picture = screen === "picture" ? pictureLayout({ rows, room, arena, field: fieldRect, controls, touch, scale, buttons: SONG3D_SCREEN_BUTTONS.picture, buttonRows, measure }) : null;
+  const picture = screen === "picture"
+    ? pictureLayout({ rows, room, arena, field: fieldRect, controls, touch, scale, buttons: SONG3D_SCREEN_BUTTONS.picture, buttonRows, measure, measureLine: options.measureLine ?? song3DLineWidth })
+    : null;
 
   return {
     window: { width, height }, insets, arena,
@@ -282,7 +294,7 @@ export function song3DLayout(width: number, height: number, insets: Song3DInsets
 
 type PictureInput = {
   rows: 1 | 2; room: number; arena: Song3DRect; field: Song3DRect; controls: Song3DRect; touch: number; scale: number;
-  buttons: readonly Song3DButton[]; buttonRows: readonly (readonly Song3DButton[])[]; measure: Song3DMeasure;
+  buttons: readonly Song3DButton[]; buttonRows: readonly (readonly Song3DButton[])[]; measure: Song3DMeasure; measureLine: Song3DMeasureLine;
 };
 
 /** Three pictures in one row, `size` square and 8 pt apart, starting at `left`. */
@@ -305,10 +317,11 @@ function pictureLayout(p: PictureInput): Song3DPictureLayout {
       rows: p.buttonRows, wrapped,
     };
   }
-  const regionHeight = p.touch + SONG3D_GAP + SONG3D_BAND_ONE;
+  // The region is the field, the gap and the band this window reserves (the measured band, lead note on #611).
+  const regionHeight = p.touch + SONG3D_GAP + p.controls.height;
   const region = rect(p.arena.x, p.field.y, p.arena.width, regionHeight);
   const line = song3DLineHeight(p.scale);
-  const columnWidth = ceil(textWidth(SONG3D_SIDE_WIDEST_LINE, p.scale)) + PADDING;
+  const columnWidth = ceil(Math.max(...SONG3D_SIDE_LINES.map(l => p.measureLine(l, p.scale)))) + PADDING;
   const buttonHeight = 2 * line + SONG3D_SIDE_BUTTON_PADDING;
   const size = Math.min(Math.floor((p.room - SONG3D_GAP - columnWidth - 2 * SONG3D_GAP) / 3), regionHeight, SONG3D_PICTURE_MAX);
   const blockWidth = 3 * size + 2 * SONG3D_GAP + SONG3D_GAP + columnWidth;

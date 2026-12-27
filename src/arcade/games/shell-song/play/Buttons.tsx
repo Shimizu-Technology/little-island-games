@@ -1,0 +1,114 @@
+import React, { memo } from 'react';
+import { Platform, Pressable, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import { Text } from '../../../../components/Text';
+import { theme } from '../../../../ui/theme';
+import { SONG3D_SHELLS } from '../song/shells';
+import { SONG3D_BUTTON_LABELS, SONG3D_SIDE_LINES, SONG3D_TEXT_CAP, type Song3DButton, type Song3DRect } from './layout';
+import { SONG3D_LABEL_PADDING, SONG3D_REPLAY_ICON, SONG3D_REPLAY_ICON_GAP, type Song3DPlacedButton } from './band';
+
+const at = (r: Song3DRect): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
+/** Touch-down timing as the arcade's other board buttons have it: no press delay. */
+const TIMING = Platform.OS === 'web' ? { delayPressIn: 0 } : { unstable_pressDelay: 0 };
+/** The board's label text: 15 pt Nunito ExtraBold. */
+export const SONG3D_LABEL_FONT: TextStyle = { fontFamily: theme.fontFamily['800'], fontWeight: 'normal', fontSize: 15 };
+const INK = '#173D4A';
+/** The button's outline sits inside its 12 pt of padding, so the label keeps every measured point. */
+const BORDER = 2;
+
+export type Song3DButtonsProps = {
+  readonly buttons: readonly Song3DPlacedButton[];
+  /** Which buttons can be pressed now. */
+  readonly enabled: (button: Song3DButton) => boolean;
+  readonly press: (button: Song3DButton) => void;
+  /** Replay glows softly: the child's turn has been quiet 10 s (never during the guide, a listen-only dare or Sound a Word). */
+  readonly idle: boolean;
+};
+
+/**
+ * The controls band's own buttons (spec: "The controls band"; "A child who can't hear, or with the sound off"): plain
+ * `Pressable`s, as Canoe Cargo's are, so a press gives no haptic and no sound of its own. Never `PressControl` or
+ * `PlayButton`, which fire `select` ungated by Sound. The labels grow with the system text size up to 1.3×.
+ */
+export const Song3DButtons = memo(function Song3DButtons({ buttons, enabled, press, idle }: Song3DButtonsProps) {
+  return <>
+    {buttons.map(({ button, rect }) => {
+      const on = enabled(button), glow = idle && button === 'replay';
+      return <React.Fragment key={button}>
+        {/* A soft, still glow: the same under Reduce Motion. */}
+        {glow ? <View testID="song3d-replay-glow" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+          style={[at({ x: rect.x - 3, y: rect.y - 3, width: rect.width + 6, height: rect.height + 6 }), styles.glow]}/> : null}
+        <Pressable testID={`song3d-button-${button}`} accessibilityRole="button" accessibilityLabel={SONG3D_BUTTON_LABELS[button]}
+          accessibilityState={{ disabled: !on }} disabled={!on} {...TIMING} onPress={() => press(button)}
+          style={({ pressed }) => [at(rect), styles.button, glow && styles.glowing, pressed && on && styles.pressed, !on && styles.off]}>
+          {button === 'replay' ? <View testID="song3d-replay-icon" style={styles.icon}><ReplayIcon/></View> : null}
+          <Text testID={`song3d-label-${button}`} numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} style={styles.label}>{SONG3D_BUTTON_LABELS[button]}</Text>
+        </Pressable>
+      </React.Fragment>;
+    })}
+  </>;
+});
+
+/** A round arrow, our own drawing. */
+function ReplayIcon() {
+  return <Svg width={SONG3D_REPLAY_ICON} height={SONG3D_REPLAY_ICON} viewBox="0 0 20 20" accessible={false}>
+    <Path d="M15.5 10a5.5 5.5 0 1 1-1.8-4.1" stroke={INK} strokeWidth={2.4} strokeLinecap="round" fill="none"/>
+    <Path d="M14.6 2.6v3.9h-3.9" stroke={INK} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" fill="none"/>
+  </Svg>;
+}
+
+export type Song3DReaderShellsProps = {
+  /** Each shell's touch area, by slot. */
+  readonly areas: readonly Song3DRect[];
+  /** One activation: the shell plays once, for 180 ms, as a tap does. */
+  readonly play: (slot: number) => void;
+};
+
+/** "Shell 1 of 6, striped turban, diamond". */
+export const song3DShellLabel = (slot: number, count: number) => `Shell ${slot + 1} of ${count}, ${SONG3D_SHELLS[slot].shell}, ${SONG3D_SHELLS[slot].symbol}`;
+
+/**
+ * With a screen reader on (r11), each shell is an ordinary, haptic-free button at its shell's rectangle with its label,
+ * which VoiceOver and TalkBack activate as any button. The gesture surface is unmounted meanwhile, so nothing is ever
+ * layered over it.
+ */
+export const Song3DReaderShells = memo(function Song3DReaderShells({ areas, play }: Song3DReaderShellsProps) {
+  return <>
+    {areas.map((r, slot) => <Pressable key={slot} testID={`song3d-reader-shell-${slot}`} accessibilityRole="button" accessibilityLabel={song3DShellLabel(slot, areas.length)}
+      onPress={() => play(slot)} style={at(r)}/>)}
+  </>;
+});
+
+export type Song3DMeasurerProps = {
+  /** Each text's width at 1×, as it lays out. */
+  readonly onMeasure: (text: string, width: number) => void;
+};
+
+/** Every label and side-layout line the board measures. */
+export const SONG3D_MEASURED_TEXTS: readonly string[] = [...new Set([...Object.values(SONG3D_BUTTON_LABELS), ...SONG3D_SIDE_LINES])];
+
+/**
+ * Real text measurement for the layout (lead note on #611): each label laid out once at 1×, off screen, hidden from
+ * screen readers and touch. The layout scales each width to the board's text size.
+ */
+export const Song3DMeasurer = memo(function Song3DMeasurer({ onMeasure }: Song3DMeasurerProps) {
+  return <View testID="song3d-measurer" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.measurer}>
+    {SONG3D_MEASURED_TEXTS.map(t => <Text key={t} testID={`song3d-measure-${t}`} allowFontScaling={false} numberOfLines={1} style={[SONG3D_LABEL_FONT, styles.measured]}
+      onLayout={(e: LayoutChangeEvent) => onMeasure(t, e.nativeEvent.layout.width)}>{t}</Text>)}
+  </View>;
+});
+
+const styles: Record<string, ViewStyle & TextStyle> = {
+  button: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: SONG3D_LABEL_PADDING - BORDER, borderRadius: 26,
+    backgroundColor: 'rgba(255,248,232,.94)', borderWidth: BORDER, borderColor: INK,
+  },
+  pressed: { backgroundColor: '#FFE7A6' },
+  off: { opacity: 0.5 },
+  glowing: { borderColor: '#E0A400' },
+  glow: { borderRadius: 29, backgroundColor: 'rgba(255,214,90,.55)' },
+  icon: { width: SONG3D_REPLAY_ICON, height: SONG3D_REPLAY_ICON, marginRight: SONG3D_REPLAY_ICON_GAP },
+  label: { ...SONG3D_LABEL_FONT, color: INK },
+  measurer: { position: 'absolute', left: -10000, top: 0, opacity: 0 },
+  measured: { position: 'absolute', left: 0, top: 0, alignSelf: 'flex-start' },
+};
