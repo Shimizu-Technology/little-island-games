@@ -2,11 +2,12 @@
  * The falling-fruit window (design note order p1.01, section 3; spec-tall-order L86, L195). Fruit spawn at the top of the
  * playfield as the camera will stand once any ease ends, so during an ease a new fruit starts up to 0.10 H above the
  * playfield's top edge on screen. They are drawn only below a clip plane through the camera and that edge (the line
- * y = cam + 1 in the fruit plane), so every fruit slides in through the edge and none is ever drawn into the top
+ * y = cam + 1 in the fruit plane), so every fruit comes in through the edge and none is ever drawn into the top
  * inset, the header or the card. Because the plane passes through the camera, it lands on that edge at every depth.
  *
  * It is pure: a plane as its unit normal and constant (three's `Plane`: a point p is kept where n · p + c >= 0). The
- * scene sets it, each frame, on the fruit's own cloned materials only, and turns it off in the end view.
+ * scene sets it, each frame, on the fruit's own cloned materials only, and turns it off in the end view. A falling fruit
+ * grows in whole through the edge (three/alive.ts, `entryScale`), so the plane never cuts one in open sky (order p1.18).
  */
 import type { CameraPose } from './view';
 

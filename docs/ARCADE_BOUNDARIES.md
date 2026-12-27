@@ -638,3 +638,21 @@ No easings.
 
 
 Helper (runtime start value, off → on): pace ×1, perToss ×1, pull ×0.81, air ×1.22.
+
+## tall-order
+
+| Level | Drop pace (s) ▼ | Pair share of drops (%) ▲ | Order length (fruit) ▲ | Unneeded share of fruit (%) ▲ | Out-of-turn share of fruit (%) ▲ |
+|---|---:|---:|---:|---:|---:|
+| w1-1 | 1.6 | 0 | 2 | 0 | 0 |
+| w1-2 | 1.5417 | 0 | 2 | 0 | 0 |
+| w1-3 | 1.4875 | 0 | 3 | 0 | 0 |
+| w1-4 | 1.4292 | 0 | 3 | 0 | 0 |
+| w1-5 | 1.3708 | 0 | 4 | 0 | 0 |
+| w1-6 | 1.3125 | 0 | 4 | 0 | 0 |
+| w1-7 | 1.2583 | 0 | 5 | 0 | 0 |
+| w1-8 | 1.2 | 0 | 5 | 0 | 0 |
+
+No easings.
+
+
+Helper (runtime start value, off → on): fall ×0.81, tray ×1.22.

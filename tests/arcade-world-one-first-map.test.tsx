@@ -142,19 +142,21 @@ describe('a World-1-first game\'s map', () => {
 });
 
 describe('today\'s maps', () => {
-  it('Fruit Splash shows World 1 alone, with Free Play', async () => {
-    const g = arcadeGames.find(g => g.id === 'fruit-splash')!, levels = arcadePlays[g.id].levels;
-    expect(shownWorlds(g, levels).map(w => w.id)).toEqual(['w1']);
-    await map(g, levels);
-    expect(tabs()).toEqual(['World 1']);
-    expect(section()).toEqual({ id: 'world-w1', label: 'WORLD 1' });
-    expect(freePlay()).toBe(1);
-    await act(async () => { root!.unmount(); });
-    root = undefined;
+  it('Tall Order and Fruit Splash each show World 1 alone, with Free Play', async () => {
+    for (const id of ['tall-order', 'fruit-splash'] as const) {
+      const g = arcadeGames.find(g => g.id === id)!, levels = arcadePlays[g.id].levels;
+      expect(shownWorlds(g, levels).map(w => w.id), id).toEqual(['w1']);
+      await map(g, levels);
+      expect(tabs(), id).toEqual(['World 1']);
+      expect(section(), id).toEqual({ id: 'world-w1', label: 'WORLD 1' });
+      expect(freePlay(), id).toBe(1);
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
   });
 
   it('every game still shows its six worlds and Discover, each labelled as before, with Free Play', async () => {
-    // A World-1-first game shows World 1 alone: Fruit Splash's case is above.
+    // A World-1-first game shows World 1 alone: Tall Order and Fruit Splash are checked above.
     for (const g of arcadeGames.filter(g => !isWorldOneFirst(g.id))) {
       const levels = arcadePlays[g.id].levels;
       expect(shownWorlds(g, levels), g.id).toEqual(g.worlds);

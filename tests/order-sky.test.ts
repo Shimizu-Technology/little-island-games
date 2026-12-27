@@ -369,11 +369,18 @@ describe('Reduce Motion in the scene', () => {
     for (let t = 0; t < 30; t++) b = bendStep(b, t * 0.003);
     for (const v of ORDER_VIEWS) {
       const f = framingOf(v), s = { ...busy(20, 0.09), bend: { ...b, settle: { at: 0, x: 0.09 } } };
+      // Every fruit at the same place, and the tower's pieces turned the same way (the bend's lean, order p1.18). Only
+      // the falling fruit's gentle sway is left out under Reduce Motion: it turns them, never moves them.
+      const towerTurns = () => FRUIT_KINDS.flatMap(k => matrices(world.fruit[k].lit)).map(e => e.slice(0, 2));
       const draw = (rm: boolean) => {
         world.update({ state: s, framing: f, reducedMotion: rm, dt: 1 / 60, atmosphere: { timeOfDay: 'night', weather: 'rain' } });
-        return { fruit: FRUIT_KINDS.map(k => matrices(world.fruit[k].lit)), tray: world.tray.position.toArray(), bottom: world.bottom, camera: world.camera.position.toArray() };
+        return { fruit: FRUIT_KINDS.map(k => instances(world.fruit[k].lit).map(p => p.toArray())), tray: world.tray.position.toArray(), bottom: world.bottom, camera: world.camera.position.toArray() };
       };
       expect(draw(true), v.label).toEqual(draw(false));
+      world.update({ state: { ...s, fruit: [] }, framing: f, reducedMotion: true, dt: 1 / 60 });
+      const still = towerTurns();
+      world.update({ state: { ...s, fruit: [] }, framing: f, reducedMotion: false, dt: 1 / 60 });
+      expect(towerTurns(), v.label).toEqual(still);
     }
     world.dispose();
   });

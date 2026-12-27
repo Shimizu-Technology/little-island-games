@@ -2,7 +2,7 @@ import React, { memo, useCallback, useMemo } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
-import { SURFACE_ACTIONS, SURFACE_HINT, feedTouches, surfaceAction, managerStep, packTouches, type CrossingSurfaceProps, type TouchKind } from './touchSurface';
+import { feedTouches, managerStep, packTouches, readerProps, type CrossingSurfaceProps, type TouchKind } from './touchSurface';
 
 /**
  * Raw touches. The gesture's callbacks run on the UI thread, which owns the manager (begin and
@@ -43,8 +43,7 @@ export const CrossingSurface = memo(function CrossingSurface({ children, active,
       scheduleOnRN(feed, 'finalize', [], 0);
     }), [active, feed]);
   return <GestureDetector gesture={gesture}>
-    <View testID="crossing-touch" collapsable={false} accessible accessibilityRole="button" accessibilityLabel={label} accessibilityHint={SURFACE_HINT} accessibilityActions={[...SURFACE_ACTIONS]}
-      onAccessibilityAction={e => surfaceAction(e.nativeEvent.actionName, { hop, check })}
+    <View testID="crossing-touch" collapsable={false} accessibilityLabel={label} {...readerProps({ hop, check })}
       style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}>{children}</View>
   </GestureDetector>;
 });

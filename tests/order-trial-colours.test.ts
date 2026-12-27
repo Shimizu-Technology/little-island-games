@@ -20,10 +20,10 @@ import { apart, contrast, lightOn, lit, rgb, type Rgb } from './helpers/crossing
 import { framingOf, roundAt, toScreen, towerOf, viewNamed } from './helpers/order-3d';
 import type { OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 
-// Tall Order switched on, as its trial will: deleted from the off list. Fruit Splash stays off.
+// Tall Order switched on, as its trial will: deleted from the off list. Every other game as this build ships it.
 vi.mock('../src/arcade/types', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/types')>();
-  const off = ['fruit-splash'];
+  const off = actual.arcadeOffIds.filter(id => id !== 'tall-order') as string[];
   const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
   return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId: (id: unknown) => actual.keptArcadeId(id) && !playableArcade(id) };
 });

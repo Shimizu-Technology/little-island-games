@@ -2,6 +2,8 @@ import type { AudioSource } from "expo-audio";
 import type { ArcadeId } from "./types";
 import { splashGameSounds } from "./games/fruit-splash/play/tones";
 import { orderGameSounds } from "./games/tall-order/play/tones";
+import { SONG_3D } from "./games/shell-song/play/choose";
+import { songGameSounds } from "./games/shell-song/play/tones";
 
 /**
  * A game's own sound clips. `tones` maps each cue to a loader, called only when that game opens, so no other game
@@ -25,4 +27,5 @@ export type GameSounds = {
 export const gameSounds: Partial<Record<ArcadeId, GameSounds>> = {
   "fruit-splash": splashGameSounds,
   "tall-order": orderGameSounds,
+  ...(SONG_3D.size ? { "shell-song": songGameSounds } : {}),
 };

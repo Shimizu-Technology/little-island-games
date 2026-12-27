@@ -25,10 +25,10 @@ vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 
 describe('Fruit Splash as it ships, switched on', () => {
-  it('is out of the off list, which keeps Tall Order', () => {
-    expect([...arcadeOffIds]).toEqual(['tall-order']);
+  it('is out of the off list, which is now empty since Tall Order and Fruit Splash switched on', () => {
+    expect([...arcadeOffIds]).toEqual([]);
     expect(playableArcade('fruit-splash')).toBe(true);
-    expect(playableArcade('tall-order')).toBe(false);
+    expect(playableArcade('tall-order')).toBe(true);
   });
   it('is in the full games list, the play table, the shelf, the games list and the playable ids', async () => {
     const { allArcadeGames, arcadeGames, arcadeShelfGames } = await import('../src/arcade/registry');

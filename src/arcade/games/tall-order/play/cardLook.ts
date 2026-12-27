@@ -9,7 +9,7 @@
  * - **Papaya:** a long pear, a wide bottom and a small, narrow top, with a stem.
  * - **Starfruit:** a five-pointed star, end on.
  * - **Breadfruit:** a big bumpy round with a short stalk.
- * - **Lime:** a small smooth oval lying on its side, with a nub at each end.
+ * - **Lime:** a smooth oval standing on its end, with a nub at its top and its foot (order p1.17).
  *
  * Each picture is a list of rounded boxes (`PictureBox`), drawn in plain views as Rio is (Rio.tsx), so it needs no SVG
  * renderer and draws the same on every platform. Each group of boxes is drawn first in ink, `CARD_OUTLINE` larger all
@@ -33,7 +33,7 @@ export const CARD_TEXT = '#24414A';
 
 /** Each kind's colour, as the 3D fruit's (three/pieces.ts `FRUIT_COLOURS`; tests keep them the same). */
 export const CARD_FRUIT_COLOURS: Record<FruitKind, string> = {
-  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#BBD655', breadfruit: '#6FA94C', lime: '#3B7B52',
+  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#C29A0E', breadfruit: '#7F8C38', lime: '#6FCF45',
 };
 /** The leaf and the stem, as the 3D fruit's. */
 export const CARD_LEAF = '#2F7A3A', CARD_STEM = '#6B4A2B';
@@ -106,7 +106,7 @@ export const CARD_PICTURES: Readonly<Record<FruitKind, CardPicture>> = {
     bumpy(20, 22.5, 25, 10, 9, C.breadfruit),
   ],
   lime: [
-    [part(20, 21, 22, 18, 9, 0, C.lime), part(30.5, 21, 7, 4.5, 2.25, 0, C.lime), part(9.5, 21, 6, 4, 2, 0, C.lime)],
+    [part(20, 20.5, 17, 26, 8.5, 0, C.lime), part(20, 6.5, 5.5, 4.5, 2.25, 0, C.lime), part(20, 34.5, 5, 4, 2, 0, C.lime)],
   ],
 };
 

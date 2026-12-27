@@ -257,7 +257,10 @@ export function exportPublic(target) {
       ...['mango', 'banana', 'papaya', 'starfruit', 'breadfruit', 'lime'].map(n => `arcade/order-sfx/catch-${n}.wav`),
       ...['settle', 'bounce', 'ribbon', 'rio', 'cheer'].map(n => `arcade/order-sfx/${n}.wav`),
       // Fruit Splash's own sounds (scripts/art/splash-sounds.mjs), registered through src/arcade/gameSounds.ts.
-      ...['toss', 'slice', 'big', 'puff', 'cheer'].map(n => `arcade/splash-sfx/${n}.wav`)]);
+      ...['toss', 'slice', 'big', 'puff', 'cheer'].map(n => `arcade/splash-sfx/${n}.wav`),
+      // Shell Song 3D's own sounds (scripts/art/song-premium-sounds.mjs), registered through src/arcade/gameSounds.ts.
+      ...Array.from({ length: 6 }, (_, i) => `arcade/song-sfx/voice-${i}.wav`),
+      ...['hmm', 'wave', 'sweep', 'hum'].map(n => `arcade/song-sfx/${n}.wav`)]);
     if (receipt.speechReceipt.engine !== 'Kokoro-82M v1.0' || receipt.speechReceipt.modelLicense !== 'Apache-2.0' || speech.size !== receipt.speechReceipt.keysPerVoice * 2)
       throw new Error('Neural speech receipt and source map disagree.');
     // Staged Library recordings have an isolated, complete warm-only receipt.

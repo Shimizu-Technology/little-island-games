@@ -1,4 +1,6 @@
-import { validReef, type ReefState } from "./games/reef-builder/engine";
+import type { ReefState } from "./games/reef-builder/engine";
+// The saved-round check is the frozen 2D one, so no change to the 2D level table can refuse a family save.
+import { validReef } from "./games/reef-builder/legacy/v2";
 import { type PracticeResult, type PracticeSettings, validPracticeSettings } from "../practice/types";
 import { arcadeIds, allLevelIds, keptArcadeId, MAX_KEPT_ARCADE, playableArcade, playableArcadeIds, type ArcadeFacts, type ArcadeId, type LevelId, type Stars, type WorldId, validLevelId, worldIds, worldStars, starCount } from "./types";
 import { arcadeDare } from "./dares";
@@ -27,6 +29,8 @@ export type ArcadeLearner = { session?: ReefSession; helper: boolean; helperDefa
 export type ArcadeSave = { version: 1; music: boolean; breakMinutes: 0 | 15 | 20 | 30 | 45; unlockAll: boolean; people: Record<string, ArcadeLearner>; recent: ArcadeId | null; scores: { game: ArcadeId; name: string; score: number }[] };
 export type ArcadeAction =
   | { type: "save-round"; session: ReefSession }
+  /** Starting a new Reef round drops the saved one: it deletes only the optional `session` key, which every build accepts. */
+  | { type: "drop-round" }
   | { type: "visit"; game: ArcadeId }
   | { type: "helper"; value: boolean }
   | { type: "coached"; game: ArcadeId }
@@ -90,6 +94,12 @@ export function arcadeTransition(before: ArcadeSave | undefined, owner: string, 
   else if (action.type === "save-round") {
     if (!validReefSession(action.session) || person.rounds.includes(action.session.round) || person.session === action.session) return a;
     p = { ...person, session: action.session };
+  }
+  else if (action.type === "drop-round") {
+    // No session to drop is a no-op, so it is refused.
+    if (!Object.hasOwn(person, "session")) return a;
+    const { session: _session, ...rest } = person;
+    p = rest;
   }
   else if (action.type === "helper") p = { ...person, helper: action.value };
   else if (action.type === "skip-chest" || action.type === "claim-chest") {

@@ -128,6 +128,7 @@ afterEach(async () => {
   if (screen) await act(async () => screen!.unmount());
   screen = undefined;
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('Unlocked adult games and storybook tile art', () => {
@@ -232,6 +233,10 @@ describe('Grown-up Challenge mode and rich tier summaries', () => {
     const packed = ['sudoku', 'killer', 'cage-math', 'greater-than', 'skyline', 'pearl-loop', 'bridges', 'loop', 'picture-grid', 'solitaire'].map(g => makePackedStub(real(g)));
     fixture.entries = packed;
     fixture.local.data.people.family = { ...defaults(), band: 1 };
+    // Grown-up Today follows the calendar: pin the screen's date to the one the pick below is worked out for, at its last local millisecond.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 27, 23, 59, 59, 999));
+    expect((await import('../src/puzzles/today')).civilDate(new Date())).toBe('2026-11-27');
     await mount();
 
     // Default mode is All puzzles: School originals and Today are present
@@ -279,6 +284,8 @@ describe('Grown-up Challenge mode and rich tier summaries', () => {
     await press('sheet-close');
     await press('cove-today'); await settle();
     expect(fixture.rounds.at(-1)!.card.tier).toBeGreaterThanOrEqual(5);
+    // With the date pinned, the dealt puzzle is the pinned date's Grown-up Today pick.
+    expect(fixture.rounds.at(-1)!.card.ref).toMatchObject({ engine: pick.entry.game, bank: pick.bank ?? pick.card!.ref.bank });
   });
 
   it('respects a remembered grown-up band (>= 4) in Grown-up Challenge mode', () => {
@@ -357,7 +364,8 @@ describe('R1–R5 review regressions', () => {
     expect(primary?.bank).toBe(108);
 
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(`${date}T12:00:00Z`));
+    // Local noon, so the civil date is 2026-01-04 in every zone (UTC noon is already 5 January at UTC+14).
+    vi.setSystemTime(new Date(2026, 0, 4, 12, 0, 0));
     try {
       expect(civilDate(new Date())).toBe(date);
       fixture.entries = entries.map(entry => entry.game === 'solitaire' ? {

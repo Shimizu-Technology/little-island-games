@@ -56,7 +56,6 @@ const arcadeArtSources: Readonly<Record<PlayableArcadeId, ImageSourcePropType> &
   'reef-builder': require('../../assets/art/arcade/reef-builder.webp'),
   'canoe-cargo': require('../../assets/art/arcade/canoe-cargo.webp'),
   'shell-song': require('../../assets/art/arcade/shell-song.webp'),
-  // Switched off (arcadeOffIds): `hasArcadeArt` stays false for these until each game is turned on.
   'tall-order': require('../../assets/art/arcade/tall-order.webp'),
   'fruit-splash': require('../../assets/art/arcade/fruit-splash.webp'),
 };

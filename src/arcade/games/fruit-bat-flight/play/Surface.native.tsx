@@ -2,7 +2,7 @@ import React, { memo, useMemo } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
-import { SURFACE_ACTIONS, tapsFor, type FlightSurfaceProps } from './touchSurface';
+import { readerProps, tapsFor, type FlightSurfaceProps } from './touchSurface';
 
 /**
  * Raw touches: a tap counts when the finger goes down (spec: Lift and fall). The gesture's callbacks
@@ -32,8 +32,7 @@ export const FlightSurface = memo(function FlightSurface({ children, active, lab
       });
   }, [active, tap]);
   return <GestureDetector gesture={gesture}>
-    <View testID="flight3d-touch" collapsable={false} accessible accessibilityRole="button" accessibilityLabel={label} accessibilityActions={[...SURFACE_ACTIONS]}
-      onAccessibilityAction={e => { if (active && e.nativeEvent.actionName === 'activate') tap(); }}
+    <View testID="flight3d-touch" collapsable={false} accessibilityLabel={label} {...readerProps({ active, tap })}
       style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}>{children}</View>
   </GestureDetector>;
 });

@@ -48,6 +48,27 @@ describe("lesson and Helper copy by level", () => {
     expect(helped.has("reef-builder endless alone")).toBe(true);
     expect(helped.has("reef-builder endless together")).toBe(true);
   });
+  it("gives Tall Order the same words at every World 1 level, Free Play its own line for unwanted fruit, alone and together, and tells its lesson the level", () => {
+    const play = arcadePlays["tall-order"];
+    const places: (ArcadeLevel | "endless")[] = [...play.levels, "endless"];
+    expect(play.levels.map(l => l.id)).toEqual(shippedLevelIds("tall-order", gameMarks));
+    let checked = 0;
+    for (const level of places) for (const together of [false, true]) {
+      const where = `tall-order ${level === "endless" ? level : level.id} ${together ? "together" : "alone"}`;
+      // No learning level: the words are the same at every level; Free Play, which has fruit the card doesn't want,
+      // adds a line for them.
+      const short = play.teachingDetail?.(false, together) ?? "";
+      expect(play.teachingDetail?.(false, together, level) ?? "", where).toBe(level === "endless" ? `${short} A fruit the card doesn’t want bounces off the top.` : short);
+      const helper = (lv?: ArcadeLevel | "endless") => typeof play.helperDetail === "function" ? play.helperDetail(false, lv) : play.helperDetail;
+      expect(helper(level), where).toBe(helper());
+      // The lesson shows that level's own Show me, so it is handed the level the screen has.
+      const lesson = play.Teach as (props: ArcadeTeachProps) => React.ReactElement<{ level?: unknown }>;
+      const goal = play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]);
+      expect(lesson({ learning: false, together, goal, onTone, outfit: "island", active: true, level }).props.level, where).toBe(level);
+      checked++;
+    }
+    expect(checked).toBe(lessonCount(["tall-order"], gameMarks));
+  });
   it("gives Fruit Splash the same words at every World 1 level, Free Play its own, alone and together, and tells its lesson the level", () => {
     const play = arcadePlays["fruit-splash"];
     const places: (ArcadeLevel | "endless")[] = [...play.levels, "endless"];
@@ -82,8 +103,8 @@ const ownWords: readonly ArcadeId[] = ["rail-parade", "palm-patrol", "canoe-carg
 /** Each game's own levels (56, or World 1's 8 for a game marked World-1-first) and Free Play, alone and together. */
 const lessonCount = (ids: readonly ArcadeId[], marks: GameMarks) => ids.reduce((n, id) => n + (shippedLevelIds(id, marks).length + 1) * 2, 0);
 
-/** Fruit Splash is new since program/4.0, and its lesson is told the level on purpose; it has its own case above. */
-const newGames: readonly ArcadeId[] = ["fruit-splash"];
+/** Tall Order and Fruit Splash are new since program/4.0, and their lessons are told the level on purpose; each has its own case above. */
+const newGames: readonly ArcadeId[] = ["tall-order", "fruit-splash"];
 
 /** Checks every game, and gives back each place whose Helper words were compared. */
 function checkEveryGame() {

@@ -9,6 +9,9 @@
  */
 import { reefLevels } from "./games/reef-builder/engine";
 import { createSong, noteDuration, songLevels, songResult, songStep, songTransition, type SongState } from "./games/shell-song/engine";
+import { SONG_3D } from "./games/shell-song/play/choose";
+import { song3DLevel, song3DRules } from "./games/shell-song/song/levels3d";
+import { song3DPace } from "./games/shell-song/song/timing";
 import { stepMsFor } from "./games/rail-parade/parade/garden";
 import { allParadeLevels } from "./games/rail-parade/play/allLevels";
 import { levelWorld } from "./games/crab-crossing/crossing/course";
@@ -28,6 +31,7 @@ import { CLOCK_PER_TICK, COLS } from "./games/canoe-cargo/cargo/tuning";
 import { flightWorldTable } from "./games/fruit-bat-flight/flight/difficulty";
 import { canopyLevels } from "./games/fruit-bat-flight/flight/canopy";
 import { splashWorldOneTable } from "./games/fruit-splash/splash/difficulty";
+import { orderWorldTable } from "./games/tall-order/order/difficulty";
 import { allLevelIds, playableArcadeIds, type ArcadeId, type LevelId, type PlayableArcadeId } from "./types";
 
 /** "up": a larger value is harder. "down": a smaller value is harder. */
@@ -73,7 +77,13 @@ export function songUnits(level: (typeof songLevels)[number]): { longestShown: n
   return { longestShown, longestUnits, firstNoteMs, fastestNoteMs };
 }
 
-/** One table per playable game. A switched-off game's rows live beside the game until it is turned on; Fruit Splash's are still read from there (splash p1.09). */
+/** A 3D Shell Song level's deciding step: the step of its longest song, read from the 3D clock. */
+export function songDecidingStep(id: LevelId, helper: boolean): number {
+  const level = song3DLevel(id);
+  return song3DPace(song3DRules(level).mode, Math.max(...level.taps), helper).step;
+}
+
+/** One table per playable game. A switched-off game's rows live beside the game until it is turned on; Tall Order's are still read from there (order p1.04). Fruit Splash's are too (splash p1.09). */
 function table(game: PlayableArcadeId): GameTable {
   switch (game) {
     case "reef-builder": return {
@@ -92,11 +102,21 @@ function table(game: PlayableArcadeId): GameTable {
         { id: "phrases", label: "Phrases", harder: "up", kind: "workload" },
         ...runtime("noteMs", "Note length", "down", "reaction", "ms"),
       ],
+      // Each level reads the version it plays (play/choose.ts). A 2D level plays a perfect round on today's engine. A 3D
+      // level reads the 3D level table (song/levels3d.ts) and the 3D clock (song/timing.ts): its note length is the
+      // deciding step, the step of its longest song, both at the start and at its hardest, and Helper plays that
+      // same song slower.
       rows: songLevels.map(l => {
+        if (SONG_3D.has(l.world)) {
+          const n = song3DLevel(l.id), step = songDecidingStep(l.id, false);
+          return { level: l.id, values: { shells: n.shells, units: Math.max(...n.units), phrases: n.units.length, noteMs: step, noteMsPeak: step } };
+        }
         const play = songUnits(l);
         return { level: l.id, values: { shells: l.shells, units: play.longestUnits, phrases: l.rounds, noteMs: play.firstNoteMs, noteMsPeak: play.fastestNoteMs } };
       }),
-      helper: songLevels.map(l => ({ level: l.id, metric: "noteMs", off: noteDuration(createSong(l, 42, false)), on: noteDuration(createSong(l, 42, true)), harder: "down" as const })),
+      helper: songLevels.map(l => SONG_3D.has(l.world)
+        ? { level: l.id, metric: "noteMs", off: songDecidingStep(l.id, false), on: songDecidingStep(l.id, true), harder: "down" as const }
+        : { level: l.id, metric: "noteMs", off: noteDuration(createSong(l, 42, false)), on: noteDuration(createSong(l, 42, true)), harder: "down" as const }),
     };
     case "rail-parade": return {
       game, metrics: [
@@ -259,6 +279,7 @@ function table(game: PlayableArcadeId): GameTable {
         ]),
       };
     }
+    case "tall-order": return orderWorldTable();
     case "fruit-splash": return splashWorldOneTable();
   }
 }

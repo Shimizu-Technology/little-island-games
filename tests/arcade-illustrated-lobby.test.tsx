@@ -95,17 +95,17 @@ beforeEach(() => {
 afterEach(async () => { if (screen) await act(async () => screen.unmount()); vi.unstubAllGlobals(); });
 
 /**
- * Switched-off games whose illustration is already bundled for the day they are turned on: Tall Order's (since order
- * p1.14). Fruit Splash's was here until its switch-on (splash p1.19). A stray illustration still fails the folder check
- * below.
+ * Switched-off games whose illustration is already bundled for the day they are turned on: none today. Tall Order's
+ * was here from order p1.14 until its switch-on, and Fruit Splash's until its own (splash p1.19). A stray illustration
+ * still fails the folder check below.
  */
-const OFF_WITH_ART = ['tall-order'] as const satisfies readonly ArcadeId[];
+const OFF_WITH_ART = [] as const satisfies readonly ArcadeId[];
 /** The folder holds exactly the shelf games' illustrations and the switched-off games' listed above, nothing else. */
 const expectArtFiles = (files: readonly string[]) =>
   expect([...files].sort()).toEqual([...games.map(game => game.id), ...OFF_WITH_ART].map(id => `${id}.webp`).sort());
 
-it('bundles exactly the ten shelf illustrations, and the switched-off games\' own, as 512×512 WebPs with alpha', () => {
-  expect(games).toHaveLength(10);
+it('bundles exactly the eleven shelf illustrations, and the switched-off games\' own, as 512×512 WebPs with alpha', () => {
+  expect(games).toHaveLength(11);
   expectArtFiles(readdirSync(artDir));
   // An illustration with no game behind it still fails the folder check.
   expect(() => expectArtFiles([...readdirSync(artDir), 'coconut-drop.webp'])).toThrow();
@@ -120,7 +120,6 @@ it('bundles exactly the ten shelf illustrations, and the switched-off games\' ow
     // No larger than the largest shelf illustration (Crab Crossing's, 52,860 bytes).
     expect(bytes.length, id).toBeLessThanOrEqual(52_860);
   }
-  expect(hasArcadeArt('tall-order')).toBe(false);
   for (const { id } of games) {
     expect(hasArcadeArt(id), id).toBe(true);
     const header = readFileSync(artPath(id)).subarray(0, 30);
@@ -164,6 +163,11 @@ it('shows Palm Patrol\'s own shelf picture, and every other game\'s as before', 
       // Fruit Bat ships its step 2 (every mode on and riding Tavi), so it draws its own picture, the Islander riding Tavi.
       expect(icon.findAllByType(PalmShelfArt), id).toHaveLength(0);
       expect(icon.findAll(n => n.props.testID === 'flight-shelf-ride' && typeof n.type === 'string'), id).toHaveLength(1);
+      expect(icon.findAllByType(Image), id).toHaveLength(0);
+    } else if (id === 'tall-order') {
+      // Tall Order draws its own picture, not its painted one.
+      expect(icon.findAllByType(PalmShelfArt), id).toHaveLength(0);
+      expect(icon.findAll(n => n.props.testID === 'order-shelf-art' && typeof n.type === 'string'), id).toHaveLength(1);
       expect(icon.findAllByType(Image), id).toHaveLength(0);
     } else if (id === 'fruit-splash') {
       // Fruit Splash draws its own picture, the Islander with the basket, not its painted one.
@@ -217,10 +221,10 @@ it.each([[1, 'row'], [2, 'column']] as const)('keeps all ten cards and lobby act
   const sentence = screen.root.find(node => node.type === View && node.props.testID === 'arcade-learner');
   expect(sentence.props.accessibilityLabel).toBe('Mina · 1 island sticker');
   expect(screen.root.findAll(node => String(node.type) === 'SaveStatus')).toHaveLength(1);
-  // A game that draws its own still (Rail Parade since p1.12, Palm Patrol since PP1.16, Fruit Bat at its step 2, Fruit
-  // Splash from its switch-on) shows no illustrated image.
+  // A game that draws its own still (Rail Parade since p1.12, Palm Patrol since PP1.16, Fruit Bat at its step 2, Tall
+  // Order, and Fruit Splash from its switch-on) shows no illustrated image.
   const own = (id: string) => !!arcadeShelfArt(id as never, 120);
-  expect(games.filter(game => own(game.id)).map(game => game.id)).toEqual(['fruit-bat-flight', 'rail-parade', 'palm-patrol', 'fruit-splash']);
+  expect(games.filter(game => own(game.id)).map(game => game.id)).toEqual(['fruit-bat-flight', 'rail-parade', 'palm-patrol', 'fruit-splash', 'tall-order']);
   expect(screen.root.findAllByType(Image).map(art => art.props.source)).toEqual(games.filter(game => !own(game.id)).map(game => artPath(game.id)));
   for (const game of games) {
     const play = button(`Play ${game.name}, open level map`);

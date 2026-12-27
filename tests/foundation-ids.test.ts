@@ -1,9 +1,9 @@
 /**
- * splash p1.05 (issue #473): the build knows `fruit-splash` and `tall-order`, appended in that order, and both are
- * switched off by a constant. Their dare places are reserved by position, a link to one opens the arcade shelf,
+ * splash p1.05 (issue #473): the build knows `fruit-splash` and `tall-order`, appended in that order; a constant
+ * (`arcadeOffIds`) switches each off until it is turned on. Their dare places are reserved by position, a link to one opens the arcade shelf,
  * "Back to" names only playable games, the Library may not link to them, the Word Hunt and Anagrams word list stays
  * exactly 4.0.0 (21)'s with them off or on, and per-game tables demand a row for every playable game only.
- * tests/foundation-off-switch.test.tsx compares every list with the program head; tests/foundation-saves.test.ts
+ * tests/foundation-off-switch.test.tsx checks each off game is absent wherever a child looks; tests/foundation-saves.test.ts
  * keeps their save data exactly as an unknown game's.
  */
 import { readFileSync } from 'node:fs';
@@ -48,10 +48,10 @@ describe('the ids', () => {
 });
 
 describe('the off switch is a constant in the build', () => {
-  it('lists Tall Order, and turning a game on meant deleting it from the list, as Fruit Splash\'s was', () => {
-    expect([...arcadeOffIds]).toEqual(['tall-order']);
-    expect(readFileSync('src/arcade/types.ts', 'utf8')).toContain('export const arcadeOffIds = ["tall-order"] as const');
-    expect([...playableArcadeIds]).toEqual([...TODAY, 'fruit-splash']);
+  it('lists no game: turning a game on meant deleting it from the list, as Tall Order\'s and Fruit Splash\'s were', () => {
+    expect([...arcadeOffIds]).toEqual([]);
+    expect(readFileSync('src/arcade/types.ts', 'utf8')).toContain('export const arcadeOffIds = [] as const');
+    expect([...playableArcadeIds]).toEqual([...TODAY, 'fruit-splash', 'tall-order']);
     for (const id of arcadeOffIds) expect(playableArcade(id), id).toBe(false);
   });
 
@@ -59,7 +59,7 @@ describe('the off switch is a constant in the build', () => {
     const shown = [arcadeGames.map(g => g.id), arcadeShelfGames().map(g => g.id), shelfGames.map(g => g.id), registeredDestinations.map(r => r.id), boundaryTables().map(t => t.game)];
     for (const list of shown) for (const id of arcadeOffIds) expect(list as string[]).not.toContain(id);
     for (const id of arcadeOffIds) expect(hasArcadeArt(id), id).toBe(false);
-    // The full list is every finished entry: Fruit Splash's, now on, and Tall Order's, switched off.
+    // The full list is every finished entry: Fruit Splash's and Tall Order's, both now on.
     expect(allArcadeGames.map(g => g.id).sort()).toEqual([...TODAY, 'fruit-splash', 'tall-order'].sort());
   });
 });

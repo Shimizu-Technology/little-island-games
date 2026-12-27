@@ -3,6 +3,7 @@ import type { PracticeSettings } from "../practice/types";
 import type { ArcadeSceneProps } from "./PlayScene";
 import type { ArcadeTeachProps } from "./PlayTeaching";
 import type { ArcadeFamily } from "./FamilySetup";
+import type { ArcadeTone } from "./audio";
 import { Scenery } from "./games/scrolling/Art";
 import { Rehearsal } from "./games/scrolling/Teaching";
 import { ScrollBoard, type LagoonInsets } from "./games/scrolling/Board";
@@ -40,14 +41,19 @@ import type { ArcadeId, ArcadeLevel, ArcadeResult, LevelId, PlayableArcadeId } f
 import type { ArcadeSave, OutfitId } from "./progress";
 import { createReef, reefLevel, reefLevels, type ReefState } from "./games/reef-builder/engine";
 import { ReefBoard } from "./games/reef-builder/View";
+import type { Reef3DState } from "./games/reef-builder/play/state";
+import { withReef3D } from "./games/reef-builder/play/entry";
 import { createSong, songLevel, songLevels } from "./games/shell-song/engine";
 import { SongBoard } from "./games/shell-song/View";
+import { withSong3D } from "./games/shell-song/play/entry";
 import { voyageSkill } from "./games/canoe-cargo/cargo/pace";
 import { CargoScene } from "./games/canoe-cargo/play/Backdrop";
 import { cargoPlay } from "./games/canoe-cargo/play/entry";
 import { splashPlay } from "./games/fruit-splash/play/entry";
 import { orderPlay } from "./games/tall-order/play/entry";
 
+/** An unfinished reef as the screen hands it to a board and gets it back: today's 2D state or the 3D round's. */
+export type ArcadeSavedReef = ReefState | Reef3DState;
 /** A round's result as its board fixed it when play ended: what `onResult` will report, and the save the screen makes. */
 export type ArcadeFixedResult = { result: ArcadeResult; helped: boolean; winner?: 0 | 1 | null };
 /** Everything the shared game screen needs to start and frame one round of a game. */
@@ -55,8 +61,18 @@ export type ArcadeBoardProps = {
   atmosphere?: import("../home/atmosphere").Atmosphere;
   level: ArcadeLevel | "endless";
   seed: number;
-  savedReef?: ReefState;
-  onSaveReef?: (state: ReefState) => void;
+  /**
+   * The unfinished round a resumed reef opens with: today's v2 2D state, or for a level whose `savedRound.plays3D` is
+   * true the device record's 3D state, or a v2 state the 3D board converts itself with `fromSavedReef`.
+   */
+  savedReef?: ArcadeSavedReef;
+  /**
+   * The board sends each drop's state here, and its opening state too, as the 2D board does: a 2D level's goes into
+   * the family save, a 3D level's into the device record. A 3D board also sends its updated state on every change of
+   * its `helper` prop, on or off, with that state's own `helper` and `hearts`, so the record written after a Pause
+   * Helper switch resumes with that Helper and those hearts.
+   */
+  onSaveReef?: (state: ArcadeSavedReef) => void;
   helper: boolean;
   active: boolean;
   outfit: OutfitId;
@@ -69,8 +85,13 @@ export type ArcadeBoardProps = {
    * it cannot notice a board that never calls this at all.
    */
   onEnd?: (fixed: ArcadeFixedResult) => void;
-  onTone: (tone: string, haptic?: boolean) => void;
-  onSay: (key: string, automatic?: boolean) => boolean;
+  /**
+   * The shared screen's sound cue: call it with a key, as every board does. It also carries the optional `play`, `hush`
+   * and `hold` capabilities (`ArcadeTone`); `hold` returns a handle whose `release()` fades the note out.
+   */
+  onTone: ArcadeTone;
+  /** Speak a recorded line; true when it plays. The optional `stop` cuts off the line now playing. */
+  onSay: ((key: string, automatic?: boolean) => boolean) & { stop?: () => void };
   debug: boolean;
   /** Measured space below the shared top bar, excluding native safe areas. */
   width: number;
@@ -211,8 +232,28 @@ export type ArcadePlay = {
    * Bat Flight, which the screen leaves without it on its own.
    */
   ownWeather?: (level: ArcadeLevel | "endless") => boolean;
+  /**
+   * True for a level whose round plays with this game's music loop paused: while a round of this level plays, the
+   * loop pauses, and it plays again on the map, the level card and the result. It never starts the loop: Sound and
+   * the game's music switch still decide whether it plays at all. Leaving it out, or returning false, keeps today's
+   * behaviour.
+   */
+  quietDuringPlay?: (level: ArcadeLevel | "endless") => boolean;
+  /**
+   * Set only by Reef Builder's own wrapper (`withReef3D`), for levels whose unfinished round is kept in a device record
+   * outside the family save. `plays3D` answers that for a level, or for Free Play as "endless". When it is set, the
+   * screen gates every Start of this game whenever some level or Free Play plays 3D, or this learner holds a device
+   * record or had a record read or operation fail this session: a saved round is dropped first (`drop-round`), and the
+   * round starts only once that is accepted. A round of a `plays3D` level sends no `save-round`: each drop's state, and
+   * Helper switched on from Pause, write the device record instead. A resumed record's round reads its own Helper from
+   * the record, never the learner's setting. Once the round's finish is credited, its record is removed, and on the
+   * device only after that finish's family write has landed. Leaving it out keeps today's behaviour exactly.
+   */
+  savedRound?: { plays3D(level: ArcadeLevel | "endless"): boolean };
 };
 
+/** The 2D board resumes only today's v2 state: a 3D round never reaches it. */
+const saved2D = (saved: ArcadeSavedReef | undefined): ReefState | undefined => saved?.version === 2 ? saved : undefined;
 const practice = (subject: "math" | "reading", limit: 10 | 20 = 10): PracticeSettings => ({ enabled: true, subject, limit, operation: "mixed" });
 /**
  * Fruit Bat's level for an id: Number Canopy's (flight/canopy.ts) or a flying level (flight/levels.ts). A flying
@@ -226,7 +267,8 @@ let flightLevels3D: readonly ArcadeLevel[] | undefined;
  * a switched-off game may have one (its entry can land before it is turned on) or none.
  */
 export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<ArcadeId, ArcadePlay>> = {
-  "reef-builder": {
+  // Today's 2D reef plus `savedRound`; `REEF_3D` (play/choose.ts) switches worlds over to the 3D reef by level.
+  "reef-builder": withReef3D({
     helperDetail: "Show a fit points to a place that works. Same stars.",
     levels: reefLevels,
     level: reefLevel,
@@ -234,9 +276,9 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     goal: level => level !== "endless" && level.world === "learn" ? "Make ten. Let the fish swim free." : "Fill a line. Let the fish swim free.",
     clearedTitle: "A happier little reef",
     learningSkill: () => ({ skill: "num.make-ten", config: practice("math") }),
-    Board: p => <ReefBoard width={p.width} height={p.height} initial={p.savedReef ?? createReef(p.level === "endless" ? p.level : reefLevel(p.level.id), p.seed, p.helper)} onSave={p.onSaveReef} active={p.active} helper={p.helper} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} />,
-  },
-  "shell-song": {
+    Board: p => <ReefBoard width={p.width} height={p.height} initial={saved2D(p.savedReef) ?? createReef(p.level === "endless" ? p.level : reefLevel(p.level.id), p.seed, p.helper)} onSave={p.onSaveReef} active={p.active} helper={p.helper} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} />,
+  }),
+  "shell-song": withSong3D({
     levels: songLevels,
     level: songLevel,
     speech: learning => (learning ? "arcade-song-word" : "arcade-song-intro"),
@@ -244,7 +286,7 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     clearedTitle: "A song worth sharing",
     learningSkill: level => ({ skill: wordEntry(songLevel(level.id).word!)!.skill, config: practice("reading") }),
     Board: p => <SongBoard width={p.width} height={p.height} initial={createSong(p.level === "endless" ? p.level : songLevel(p.level.id), p.seed, p.helper)} active={p.active} helper={p.helper} outfit={p.outfit} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} onSay={p.onSay} debug={p.debug} />,
-  },
+  }),
   "canoe-cargo": cargoPlay({
     Scene: p => <CargoScene world={p.world}/>,
     clearedTitle: "Cargo away, captain!",
@@ -386,6 +428,6 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
   },
   // Its own entry is play/entry.tsx.
   "fruit-splash": splashPlay(),
-  // Switched off in arcadeOffIds; its own entry is play/entry.tsx.
+  // Its own entry is play/entry.tsx.
   "tall-order": orderPlay,
 };

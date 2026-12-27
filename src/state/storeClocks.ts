@@ -17,6 +17,12 @@ export function flushDeadline(ms: number): { waited: Promise<boolean>; cancel: (
   const waited = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), ms); });
   return { waited, cancel: () => clearTimeout(timer) };
 }
+/** Settles false after `ms`: how long one unfinished-reef record operation, or a launch's whole Reef read, may take. */
+export function reefRecordDeadline(ms: number): { waited: Promise<false>; cancel: () => void } {
+  let reefTimer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<false>((settle) => { reefTimer = setTimeout(() => settle(false), ms); });
+  return { waited, cancel: () => clearTimeout(reefTimer) };
+}
 /** A new learner's id. */
 export function newLearnerId(): string {
   return `learner-${Date.now().toString(36)}`;

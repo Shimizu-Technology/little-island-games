@@ -106,14 +106,13 @@ describe("Tall Order's still pictures, drawn directly", () => {
     // Planted fault: a picture that dressed the Islander for the tray (look={{ ...look, outfit: 'sunhat-…' }}) fails here.
   });
 
-  it("while the game is switched off, the medallion asked for Tall Order's pair still draws the reef fish", async () => {
-    expect(playableArcade("tall-order")).toBe(false);
+  it("with the game on, the medallion asked for Tall Order draws its own pair and hero, never the reef fish", async () => {
+    expect(playableArcade("tall-order")).toBe(true);
     for (const companion of ["pair", "alone"] as const) {
       const root = await draw(<ArcadeArt game="tall-order" size={100} outfit="sunhat" companion={companion}/>), tree = root.root;
-      expect(host(tree, "arcade-medallion-tall-order"), companion).toHaveLength(0);
-      expect(host(tree, `order-hero-${companion}`), companion).toHaveLength(0);
+      expect(host(tree, `order-hero-${companion}`), companion).toHaveLength(1);
       // The reef fish's own body.
-      expect(tree.findAll(n => String(n.type) === "Ellipse" && n.props.fill === "#F0C36A"), companion).toHaveLength(1);
+      expect(tree.findAll(n => String(n.type) === "Ellipse" && n.props.fill === "#F0C36A"), companion).toHaveLength(0);
       await act(async () => root.unmount());
     }
   });

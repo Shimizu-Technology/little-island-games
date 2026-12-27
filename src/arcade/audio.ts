@@ -3,7 +3,7 @@ import { createAudioPlayer, useAudioPlayer, type AudioSource } from "expo-audio"
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSoundControls } from "../components/Audio";
 import { useReducedMotion } from "react-native-reanimated";
-import { createVoicePool } from "./voicePool";
+import { createVoicePool, type VoiceHandle } from "./voicePool";
 import { UNRECORDED } from "./unrecorded";
 import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
@@ -147,8 +147,14 @@ const comboSources: AudioSource[] = [
 export function comboIndex(step: number) { return Number.isFinite(step) ? Math.max(0, Math.min(7, Math.floor(step))) : 0; }
 export type ArcadeAudioOptions = { combo?: number; haptic?: boolean };
 /** Optional capability lets existing game callback consumers keep their string API. */
-export type ArcadeTone = ((key: string, haptic?: boolean) => void) & { play?: (key: string, options?: ArcadeAudioOptions) => void; /** Cut these sounds off now. */ hush?: (keys: readonly string[]) => void };
-export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolean, active: boolean, sheetOpen = false) {
+export type ArcadeTone = ((key: string, haptic?: boolean) => void) & { play?: (key: string, options?: ArcadeAudioOptions) => void; /** Cut these sounds off now. */ hush?: (keys: readonly string[]) => void;
+  /**
+   * Play like `play`, through the same Sound and effects gate and the same haptic, and return the note's handle:
+   * `release()` fades it out over 80 ms. Undefined when Sound or effects is off, or the key has no clip.
+   */
+  hold?: (key: string, options?: ArcadeAudioOptions) => VoiceHandle | undefined };
+/** `quiet` pauses the music loop while it is true (`ArcadePlay.quietDuringPlay`); it never starts the loop. */
+export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolean, active: boolean, sheetOpen = false, quiet = false) {
   const effects = useRef<Record<string, ReturnType<typeof createVoicePool>>>({});
   const reduced = useReducedMotion();
   useEffect(() => {
@@ -185,19 +191,21 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
   useEffect(() => {
     // eslint-disable-next-line react-hooks/immutability -- SDK AudioPlayer properties intentionally mutate its native handle.
     loop.loop = true; loop.volume = .2;
-    try { if (active && !sheetOpen && music && settings.sound) loop.play(); else loop.pause(); } catch { /* Browser playback may need the next touch. */ }
+    try { if (active && !sheetOpen && !quiet && music && settings.sound) loop.play(); else loop.pause(); } catch { /* Browser playback may need the next touch. */ }
     return () => { try { loop.pause(); } catch { /* Unmounted player. */ } };
-  }, [loop, music, settings.sound, active, sheetOpen]);
+  }, [loop, music, settings.sound, active, sheetOpen, quiet]);
   useEffect(() => {
     const enabled = active && !sheetOpen && settings.sound && settings.effects !== false;
     for (const pool of Object.values(effects.current)) pool.setEnabled(enabled);
   }, [game, settings.sound, settings.effects, active, sheetOpen]);
-  const play = useCallback((key: string, options: ArcadeAudioOptions = {}) => {
+  // `hold` and `play` are one path: the same gate, the same haptic and the same pool. `play` drops the handle.
+  const hold = useCallback((key: string, options: ArcadeAudioOptions = {}): VoiceHandle | undefined => {
     if (!active || sheetOpen || !settings.sound || settings.effects === false) return;
     if (options.haptic !== false) feel(arcadeFeel[key] ?? (key.startsWith('shell-') ? 'tap' : 'select'), { reduceMotion: reduced });
     const sound = options.combo === undefined ? key : `combo-${comboIndex(options.combo)}`;
-    effects.current[sound]?.play();
+    return effects.current[sound]?.play();
   }, [settings.sound, settings.effects, active, sheetOpen, reduced]);
+  const play = useCallback((key: string, options: ArcadeAudioOptions = {}) => { hold(key, options); }, [hold]);
   const tone = useMemo(() => {
     function cue(key: string, hapticOrOptions: boolean | ArcadeAudioOptions = true, options: ArcadeAudioOptions = {}) {
       play(key, typeof hapticOrOptions === 'boolean' ? { ...options, haptic: hapticOrOptions } : hapticOrOptions);
@@ -206,10 +214,17 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     cue.play = play;
     // eslint-disable-next-line react-hooks/immutability -- As above: a capability on this newly constructed callback.
     cue.hush = (keys: readonly string[]) => { for (const key of keys) effects.current[key]?.stop(); };
+    // eslint-disable-next-line react-hooks/immutability -- As above: a capability on this newly constructed callback.
+    cue.hold = hold;
     return cue;
-  }, [play]);
+  }, [play, hold]);
   const playCombo = useCallback((step: number) => play('lagoon-shell', { combo: step }), [play]);
   // A line whose words changed after it was recorded stays quiet until it is recorded again (unrecorded.ts).
-  const say = useCallback((key: string, automatic = false) => !UNRECORDED.has(key) && speech.play(key, automatic), [speech]);
+  const say = useMemo(() => {
+    function line(key: string, automatic = false) { return !UNRECORDED.has(key) && speech.play(key, automatic); }
+    // eslint-disable-next-line react-hooks/immutability -- As with `cue.hush`: a capability on this newly constructed callback.
+    line.stop = speech.stop;
+    return line;
+  }, [speech]);
   return { tone, play, playCombo, say, stop: speech.stop };
 }

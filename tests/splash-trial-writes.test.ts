@@ -16,6 +16,8 @@
  *   under the switched-off build, the save keeping every byte, and comes back with the switch on again. The on-device
  *   part is the lead's.
  * - No data for an unknown game is deleted or rewritten.
+ * - Saves the family builds before the switch-on wrote (build 38, Tall Order on, and build 37, both off) load in this
+ *   build to the same bytes, every other game's stars, best and outfits unchanged.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
@@ -23,7 +25,7 @@ import type { ArcadeId, LevelId } from '../src/arcade/types';
 import { createSplash, splashResult, type SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel, splashLevels } from '../src/arcade/games/fruit-splash/splash/levels';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
-import { KEPT, keptEntries, keptPlaces } from './helpers/kept-saves';
+import { KEPT, clone, keptEntries, keptPlaces } from './helpers/kept-saves';
 import { fixed, play, sweepScript, type Cue } from './fixtures/splash';
 
 const ID = 'fruit-splash';
@@ -32,23 +34,38 @@ const ISSUE = { freePlaySeconds: 30, owner: 'nova', helperOn: 2, helperOff: 10 }
 
 const switchedOn = async () => {
   const actual = await vi.importActual<typeof import('../src/arcade/types')>('../src/arcade/types');
-  const off = ['tall-order'];
+  // Every other game as this build ships it (Tall Order on since its switch-on).
+  const off = actual.arcadeOffIds.filter(id => id !== 'fruit-splash') as string[];
   const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
   return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId: (id: unknown) => actual.keptArcadeId(id) && !playableArcade(id) };
 };
-/** The foundation build's switch, as a fixture: Fruit Splash listed off beside Tall Order (program/4.0 before the switch-on). */
+/**
+ * The foundation build's switch, as a fixture: build 38's, the last family build before the switch-on, with Tall Order
+ * on and Fruit Splash listed off alone.
+ */
 const switchedOff = async () => {
   const actual = await vi.importActual<typeof import('../src/arcade/types')>('../src/arcade/types');
-  const off = [ID, 'tall-order'];
+  const off = [ID];
   const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
   // The id's shape rule is the real one; only the off list is the foundation build's.
   const keptArcadeId = (id: unknown) => (actual.keptArcadeId(id) || actual.playableArcade(id)) && !playableArcade(id);
   return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId };
 };
-/** The save rules, loaded fresh with the switch on (the trial build) or off (a fixture of the foundation build). */
-async function build(on: boolean) {
+/** Build 37's switch, as a fixture: Fruit Splash and Tall Order both listed off, before Tall Order's switch-on. */
+const switchedOff37 = async () => {
+  const actual = await vi.importActual<typeof import('../src/arcade/types')>('../src/arcade/types');
+  const off = [ID, 'tall-order'];
+  const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
+  const keptArcadeId = (id: unknown) => (actual.keptArcadeId(id) || actual.playableArcade(id)) && !playableArcade(id);
+  return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId };
+};
+/**
+ * The save rules, loaded fresh with the switch on (the trial build) or off (a fixture of the foundation build, build
+ * 38), or with build 37's switch.
+ */
+async function build(on: boolean | 'build-37') {
   vi.resetModules();
-  vi.doMock('../src/arcade/types', on ? switchedOn : switchedOff);
+  vi.doMock('../src/arcade/types', on === 'build-37' ? switchedOff37 : on ? switchedOn : switchedOff);
   // One at a time, in the app's own order: loading them side by side can meet a module half-loaded.
   const types = await import('../src/arcade/types');
   const validation = await import('../src/state/validation');
@@ -208,6 +225,74 @@ describe('Fruit Splash switched on: the writes that can\'t happen', () => {
     const kept = keptEntries(raw[0], KEPT);
     expect(kept.scores.length + Object.values(kept.progress).filter(Boolean).length).toBeGreaterThan(0);
     for (const bytes of raw) expect(keptEntries(bytes, KEPT)).toEqual(kept);
+  });
+});
+
+describe('saves the family builds before the switch-on wrote', () => {
+  /** This build's own save rules: the real switch, no fixture. */
+  async function shipped() {
+    vi.resetModules(); vi.doUnmock('../src/arcade/types');
+    const types = await import('../src/arcade/types');
+    const validation = await import('../src/state/validation');
+    const profiles = await import('../src/state/profiles');
+    return { playable: types.playableArcade(ID), order: types.playableArcade('tall-order'), parseSave: validation.parseSave, encodeSave: profiles.encodeSave };
+  }
+  /**
+   * Written under build 38's switch: Fruit Splash in all six places, kept there as an unknown game's data is (a save
+   * that went back to build 38 from a build with it on), and a Tall Order round finished on top.
+   */
+  async function build38() {
+    const off = await build(false);
+    expect(off.playable).toBe(false);
+    const read = off.parseSave(JSON.stringify(keptPlaces(ID)));
+    const played = off.applyArcadeAction(read, { type: 'finish', game: 'tall-order', level: 'w1-1', stars: 2, score: 40, round: 'order-38', name: 'Nova' }, { epoch: 0, learner: ISSUE.owner }, 0);
+    expect(played, 'the Tall Order finish was refused').not.toBe(read);
+    return { bytes: off.encodeSave(played), entries: keptEntries(off.encodeSave(played), ID) };
+  }
+  /** Written under build 37's switch: Fruit Splash and Tall Order both kept, and a Reef Builder round finished on top. */
+  async function build37() {
+    const off = await build('build-37');
+    expect(off.playable).toBe(false);
+    const raw = keptPlaces(ID);
+    raw.arcade.people.pip.games['tall-order'] = clone(raw.arcade.people.pip.games[ID]);
+    const read = off.parseSave(JSON.stringify(raw));
+    const played = off.applyArcadeAction(read, { type: 'finish', game: 'reef-builder', level: 'w1-1', stars: 3, score: 25, round: 'reef-37', name: 'Nova' }, { epoch: 0, learner: ISSUE.owner }, 0);
+    expect(played, 'the Reef Builder finish was refused').not.toBe(read);
+    return off.encodeSave(played);
+  }
+  /** Every learner's stars, best and outfits, for each game but Fruit Splash, as the save holds them. */
+  const others = (bytes: string) => Object.fromEntries(Object.entries(JSON.parse(bytes).arcade.people as Record<string, { games: Record<string, { stars: unknown; best: unknown; outfit: unknown; unlockedOutfits: unknown }> }>).map(([who, p]) =>
+    [who, Object.fromEntries(Object.entries(p.games).filter(([game]) => game !== ID).map(([game, g]) => [game, { stars: g.stars, best: g.best, outfit: g.outfit, unlockedOutfits: g.unlockedOutfits }]))]));
+
+  it('loads unchanged in this build: the same bytes back, Tall Order\'s round kept, and Fruit Splash read as a game it plays', async () => {
+    const { bytes, entries } = await build38();
+    // Fruit Splash's data really is in all six places.
+    expect(Object.values(entries.progress).filter(Boolean)).toHaveLength(2);
+    expect(entries.scores.length).toBeGreaterThan(0);
+    const now = await shipped();
+    expect(now.playable).toBe(true);
+    expect(now.order).toBe(true);
+    const save = now.parseSave(bytes);
+    expect(now.encodeSave(save)).toBe(bytes);
+    expect(keptEntries(now.encodeSave(save), ID)).toEqual(entries);
+    expect(save.arcade!.people[ISSUE.owner].games['tall-order']!.stars['w1-1']).toBe(2);
+  });
+
+  it('leaves every other game\'s stars, best and outfits exactly as build 38 read them', async () => {
+    const { bytes } = await build38();
+    const off = await build(false), then = off.encodeSave(off.parseSave(bytes));
+    const now = await shipped(), read = now.encodeSave(now.parseSave(bytes));
+    expect(Object.keys(others(then).nova).length).toBeGreaterThan(1);
+    expect(others(read)).toEqual(others(then));
+  });
+
+  it('a save build 37 wrote, with both new games off, loads unchanged too', async () => {
+    const bytes = await build37();
+    const now = await shipped();
+    const save = now.parseSave(bytes);
+    expect(now.encodeSave(save)).toBe(bytes);
+    expect(others(now.encodeSave(save))).toEqual(others(bytes));
+    expect(keptEntries(now.encodeSave(save), ID)).toEqual(keptEntries(bytes, ID));
   });
 });
 

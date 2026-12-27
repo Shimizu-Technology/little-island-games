@@ -2,7 +2,7 @@
  * order p1.04 (issue #500), design note order p1.01 sections 1 and 5: World 1's orders. Real paces and order lengths;
  * no unneeded fruit, pairs, breeze or patterns; one kind at a time; re-planning after every landing and miss; the
  * landing rules; the last-10-s cap on the plan clock and an open order's points at the end; the supply; and World 1's
- * difficulty rows, checked by the shared check while the game is switched off.
+ * difficulty rows, checked by the shared check (read from beside the game, as `table()` reads them now it is on).
  */
 import { describe, expect, it } from 'vitest';
 import { boundaryIssues, type GameTable } from '../src/arcade/boundaries';
@@ -230,7 +230,7 @@ describe('supply', () => {
   });
 });
 
-describe('World 1\'s difficulty rows, while switched off', () => {
+describe('World 1\'s difficulty rows, read from beside the game', () => {
   const table = orderWorldTable();
   const edit = (level: string, metric: string, value: number): GameTable[] => [{ ...table, rows: table.rows.map(r => (r.level !== level ? r : { ...r, values: { ...r.values, [metric]: value } })) }];
 
@@ -258,8 +258,7 @@ describe('World 1\'s difficulty rows, while switched off', () => {
     expect(boundaryIssues([], harder)).toContain('Helper makes tall-order w1-2 fall harder: 0.32 → 0.34');
   });
 
-  it('keeps the game switched off', () => {
-    // Fruit Splash is on since its switch-on (splash p1.19); Tall Order stays off.
-    expect([...arcadeOffIds]).toEqual(['tall-order']);
+  it('is switched on, as Fruit Splash is: no game stays off', () => {
+    expect([...arcadeOffIds]).toEqual([]);
   });
 });

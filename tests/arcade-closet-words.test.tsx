@@ -13,8 +13,9 @@
  * buttons ("Carry it", "Carrying"). All nine closets are pinned as they ship, and a test-only Baskets row shows a carry
  * closet never says "wear".
  *
- * order p1.12 (issue #508): only Tall Order's row uses it. Its closet is "Trays", its words say carry, and none names
- * Rio. Tall Order is switched off, so it is none of the nine, and its closet is checked by itself below.
+ * order p1.12 (issue #508): Tall Order's row uses it. Its closet is "Trays", its words say carry, and none names
+ * Rio. With its switch on it ships, so it is drawn beside the nine with its own hash, and its closet is checked by
+ * itself below as well.
  *
  * splash p1.16 (issue #484): Fruit Splash's row uses it too. Its closet is "Baskets", its words say carry, and none
  * names Flip. With its switch on (splash p1.19) it ships, so it is drawn beside the nine with its own hash, and its
@@ -24,6 +25,11 @@
  * is the Saddles closet, verb "ride". Fruit Bat ships step 2, so as it ships its closet is "Saddles". Since its 2D
  * game went (p1.13), program/4.0's "Dress Tavi" closet is gone too, and the glider era's "Gliders" with the glider
  * (p1.13b).
+ *
+ * reef rb1.15 (issue #589): Reef Builder's row keeps the outfit words ("Dress Pip", from the registry's hero) and
+ * pictures Pip alone in each outfit, where program/4.0 drew the shelf picture in an outfit ring (spec R15). Only Reef
+ * Builder's shipped hash changes; its program/4.0 hash stays below as the closet it replaced. The test-only Baskets row
+ * now borrows Shell Song, a game with no closet row of its own.
  */
 import { createHash } from "node:crypto";
 import React from "react";
@@ -104,6 +110,8 @@ const PROGRAM_4_0: Record<PlayableArcadeId, string> = {
   "fruit-bat-flight": "44cd344540010ea139313c4a336cbbc883de6c7dd39d31afdfda123e242e8d45",
   "lagoon-run": "6791036898209e5d71d178fd53ceabf3d1816aaaac6f081856b0797a88bec8a1",
   "canoe-cargo": "fbad93723881c4b5b8689af5be5c12e433a45370097d01f884a96599638d52e7",
+  // program/4.0 had no Tall Order. Its Trays closet, as the switch-on draws it, is its own expectation below.
+  "tall-order": "38a30c3c972e3d5d267829a783dc73ebeee50bef5c2b2fe796821aa168bfac86",
   // program/4.0 had no Fruit Splash. Its Baskets closet, as the switch-on draws it, is its own expectation below.
   "fruit-splash": "fb11180af214506baa716af2e6f8832857799265d693ba4d1ec8bf5deb7e81ba",
 };
@@ -133,9 +141,10 @@ async function closet(id: ArcadeId) {
   const host = (prefix: string) => tree.findAll(n => typeof n.props.testID === "string" && n.props.testID.startsWith(prefix) && typeof n.type === "string").map(n => n.props.testID as string);
   const launchers = host("palm-launcher-art-"), pairs = host("palm-hero-pair"), railPairs = host("rail-hero-pair"), rillas = host("rilla-art-");
   const pokos = host("cargo-poko-art-"), alone = host("cargo-hero-alone"), badges = host("outfit-badge-");
+  const pips = host("reef-pip-art-"), pipAlone = host("reef-hero-alone"), kikos = host("kiko-art-");
   const islanders = tree.findAll(n => String(n.type) === "Islander").length, pictures = tree.findAll(n => String(n.type) === "Image").length;
   await act(async () => root!.unmount());
-  return { text, hash, labels, launchers, pairs, railPairs, rillas, pokos, alone, badges, islanders, pictures };
+  return { text, hash, labels, launchers, pairs, railPairs, rillas, pokos, alone, badges, islanders, pictures, pips, pipAlone, kikos };
 }
 /**
  * program/4.0's own closetTitle, written out here so the table is checked against it and not against itself.
@@ -160,14 +169,18 @@ describe("every game's closet", () => {
     expect(arcadeGames.map(g => g.id).sort()).toEqual([...playableArcadeIds].sort());
     const now: Record<string, string> = {};
     for (const id of playableArcadeIds) now[id] = (await closet(id)).hash;
-    const { "canoe-cargo": cargo, "fruit-bat-flight": bat, "fruit-splash": baskets, ...others } = now, { "canoe-cargo": cargoBefore, "fruit-bat-flight": batBefore, "fruit-splash": basketsNow, ...before } = PROGRAM_4_0;
+    const { "canoe-cargo": cargo, "fruit-bat-flight": bat, "tall-order": trays, "fruit-splash": baskets, "reef-builder": reef, ...others } = now, { "canoe-cargo": cargoBefore, "fruit-bat-flight": batBefore, "tall-order": traysNow, "fruit-splash": basketsNow, "reef-builder": reefBefore, ...before } = PROGRAM_4_0;
     expect(others).toEqual(before);
+    // Tall Order's Trays closet, new with its switch-on.
+    expect(trays).toBe(traysNow);
     // Fruit Splash's Baskets closet, new with its switch-on.
     expect(baskets).toBe(basketsNow);
     // Canoe Cargo's closet draws Poko in each outfit (below), no longer program/4.0's canoe.
     expect(cargo).not.toBe(cargoBefore);
     // Fruit Bat's is its Saddles closet (pinned below), since program/4.0's "Dress Tavi" went with the 2D game (p1.13).
     expect(bat).not.toBe(batBefore);
+    // Reef Builder's closet draws Pip in each outfit (below), no longer program/4.0's shelf picture in a ring.
+    expect(reef).not.toBe(reefBefore);
   });
 
   it("keeps Rail Parade's closet words, picturing the child's Islander leading Rilla in each outfit", async () => {
@@ -181,12 +194,13 @@ describe("every game's closet", () => {
   });
 
   it("gives every game program/4.0's closet title on the map button and the sheet", async () => {
-    for (const game of arcadeGames) expect(closetTitle(game), game.id).toBe(game.id === "fruit-bat-flight" ? "Saddles" : game.id === "fruit-splash" ? "Baskets" : oldTitle(game));
-    // Fruit Bat's was program/4.0's "Dress Tavi"; it is "Saddles". Fruit Splash, new since program/4.0, has "Baskets".
+    for (const game of arcadeGames) expect(closetTitle(game), game.id).toBe(game.id === "fruit-bat-flight" ? "Saddles" : game.id === "tall-order" ? "Trays" : game.id === "fruit-splash" ? "Baskets" : oldTitle(game));
+    // Fruit Bat's was program/4.0's "Dress Tavi"; it is "Saddles". Tall Order, new since program/4.0, has "Trays", and
+    // Fruit Splash, also new, has "Baskets".
   });
 
   it("has a row only for games with their own words; Fruit Bat Flight's is Saddles", async () => {
-    expect(Object.keys(closetWords).sort()).toEqual(["beach-ball", "canoe-cargo", "fruit-bat-flight", "fruit-splash", "lagoon-run", "palm-patrol", "rail-parade", "tall-order"]);
+    expect(Object.keys(closetWords).sort()).toEqual(["beach-ball", "canoe-cargo", "fruit-bat-flight", "fruit-splash", "lagoon-run", "palm-patrol", "rail-parade", "reef-builder", "tall-order"]);
     // Tall Order's row is the Trays closet and Fruit Splash's the Baskets closet, the only two that say carry (below).
     expect(closetWords["tall-order"]!()).toMatchObject({ title: "Trays", ...carryButtons, chooseLabel: "choose tray", picture: "pair" });
     expect(closetWords["fruit-splash"]!()).toMatchObject({ title: "Baskets", ...carryButtons, chooseLabel: "choose basket", picture: "pair" });
@@ -199,6 +213,8 @@ describe("every game's closet", () => {
     expect(closetWords["fruit-bat-flight"]!()).toMatchObject({ title: "Saddles", verb: "ride" });
     // Canoe Cargo's row keeps the outfit words and pictures Poko alone.
     expect(closetWords["canoe-cargo"]!()).toMatchObject({ title: "Dress Poko", verb: "wear", choose: "Wear it", picture: "alone" });
+    // Reef Builder's row keeps the outfit words and pictures Pip alone.
+    expect(closetWords["reef-builder"]!()).toMatchObject({ title: "Dress Pip", verb: "wear", intro: "Outfits open with your stars.", choose: "Wear it", chosen: "Wearing", chooseLabel: "choose outfit", chosenLabel: "wearing", picture: "alone" });
     expect(closetWords["lagoon-run"]!()!.title).toBe("Kites");
     // Beach Ball's row speaks of paddles and pictures each paddle alone (tests/beach-paddle-pictures.test.tsx).
     expect(closetWords["beach-ball"]!()).toMatchObject({
@@ -254,6 +270,26 @@ describe("Canoe Cargo's closet", () => {
   });
 });
 
+describe("Reef Builder's closet", () => {
+  it("keeps \"Dress Pip\" and the outfit words, and draws Pip alone in each outfit in place of the shelf picture and its badge", async () => {
+    const reef = arcadeGames.find(g => g.id === "reef-builder")!;
+    expect(reef.hero).toBe("Pip the reef fish");
+    expect(closetTitle(reef)).toBe("Dress Pip");
+    const { text, labels, pips, pipAlone, badges, islanders, pictures, kikos, hash } = await closet("reef-builder");
+    expect(hash).not.toBe(PROGRAM_4_0["reef-builder"]);
+    expect(text).toContain("Dress Pip");
+    expect(text).toContain("Outfits open with your stars.");
+    expect(labels).toEqual([`${outfitNames.island}, choose outfit`, `${outfitNames.sunhat}, wearing`, `${outfitNames.explorer}, choose outfit`, `${outfitNames.starlight}, opens at ${outfitStars.starlight} stars`]);
+    expect(pips).toEqual(outfitIds.map(id => `reef-pip-art-${id}`));
+    expect(pipAlone).toHaveLength(4);
+    // Pip alone: no Islander, no Kiko, no shelf picture and no outfit badge in the closet.
+    expect(islanders).toBe(0);
+    expect(kikos).toEqual([]);
+    expect(pictures).toBe(0);
+    expect(badges).toEqual([]);
+  });
+});
+
 describe("the shelf and Home icon, and the stickers", () => {
   /** A sticker as drawn, hashed: every shape, word and prop. */
   async function sticker(id: "coconut" | "sun-coral") {
@@ -267,7 +303,9 @@ describe("the shelf and Home icon, and the stickers", () => {
   it("gives Palm Patrol, Rail Parade and Fruit Bat Flight their own shelf and Home picture, and keeps every other game's", async () => {
     // Rail Parade always draws its own (tests/rail-rilla-pictures.test.tsx), and so does Palm Patrol.
     for (const id of ["palm-patrol", "rail-parade"] as const) expect(arcadeShelfArt(id, 74), id).toBeDefined();
-    for (const id of playableArcadeIds.filter(id => !["palm-patrol", "rail-parade", "fruit-bat-flight", "fruit-splash"].includes(id))) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
+    for (const id of playableArcadeIds.filter(id => !["palm-patrol", "rail-parade", "fruit-bat-flight", "tall-order", "fruit-splash"].includes(id))) expect(arcadeShelfArt(id, 74), id).toBeUndefined();
+    // Tall Order draws its own picture too (tests/order-trays-pictures.test.tsx).
+    expect(arcadeShelfArt("tall-order", 74)).toBeDefined();
     // Fruit Splash draws its own picture too, the Islander with the basket (tests/splash-baskets-pictures.test.tsx).
     expect(arcadeShelfArt("fruit-splash", 74)).toBeDefined();
     // Fruit Bat draws its own, the ride (tests/flight-saddles.test.tsx).
@@ -285,11 +323,11 @@ describe("today's nine closets, as they ship", () => {
   /**
    * These hash each game's whole closet as it ships, every shape, word and label, recorded when the closet verb "carry"
    * was added. Beach Ball's is its 3D game's alone, since BB1.25 removed its switch. Canoe Cargo's is Poko's own closet,
-   * and the eight others match program/4.0's, Beach Ball's as its Paddles closet. Fruit Bat's is its step 2 Saddles
-   * closet, recorded when it shipped step 2.
+   * and the others match program/4.0's, Beach Ball's as its Paddles closet. Fruit Bat's is its step 2 Saddles
+   * closet, recorded when it shipped step 2. Reef Builder's is Pip's own closet, recorded with RB1.15 (#589).
    */
   const SHIPPED: Record<PlayableArcadeId, string> = {
-    "reef-builder": "1d34d08711fc64fa08e7d3424a34df72f8824797ad7a2f9ee4c62e6ff514b2d4",
+    "reef-builder": "ae498a5c5b0c8a945bebd50635ccfd62c92b9cf936f216af1404934ce9615ee1",
     "shell-song": "74f7bd6f743c5e25f921d538a6cee5796e516243a0fb1367d2bc9ccf4abfb25a",
     "rail-parade": "0408f3219cc3b7bbf39c4affa555abed215b6c4b4a677f90152ce54d578891f5",
     "crab-crossing": "652112ace8a71af85650f9a471c3ecb2854059830f1d763ffddeefd23b95d31f",
@@ -298,22 +336,23 @@ describe("today's nine closets, as they ship", () => {
     "fruit-bat-flight": "71f050ef250d5af2be0f5a17f61f5e61430b7df7c37752c9815c8f6af25fea79",
     "lagoon-run": "6791036898209e5d71d178fd53ceabf3d1816aaaac6f081856b0797a88bec8a1",
     "canoe-cargo": "5e5cdad1ad5969908648f84e0ecd9fc00d978393824ba62920e565126964a74f",
+    "tall-order": "38a30c3c972e3d5d267829a783dc73ebeee50bef5c2b2fe796821aa168bfac86",
     "fruit-splash": "fb11180af214506baa716af2e6f8832857799265d693ba4d1ec8bf5deb7e81ba",
   };
-  /** How each game's closet says the child takes up an unlock, as it ships. Only Fruit Splash's baskets carry. */
+  /** How each game's closet says the child takes up an unlock, as it ships. Only Tall Order's trays and Fruit Splash's baskets carry. */
   const VERBS: Record<PlayableArcadeId, ClosetWords["verb"]> = {
     "reef-builder": "wear", "shell-song": "wear", "rail-parade": "wear", "crab-crossing": "wear", "palm-patrol": "use",
-    "beach-ball": "use", "fruit-bat-flight": "ride", "lagoon-run": "fly", "canoe-cargo": "wear", "fruit-splash": "carry",
+    "beach-ball": "use", "fruit-bat-flight": "ride", "lagoon-run": "fly", "canoe-cargo": "wear", "tall-order": "carry", "fruit-splash": "carry",
   };
 
-  it("draws all nine closets as they ship, each with its own words and verb, and none says carry; Fruit Splash's baskets carry", async () => {
+  it("draws all nine closets as they ship, each with its own words and verb, and none says carry; Tall Order's trays and Fruit Splash's baskets carry", async () => {
     const now: Record<string, string> = {}, verbs: Record<string, string> = {};
     for (const game of arcadeGames) {
       const drawn = await closet(game.id);
       now[game.id] = drawn.hash;
       verbs[game.id] = closetCopy(game).verb;
-      // Today's nine say no carry; Fruit Splash's baskets are the one closet that does.
-      if (game.id === "fruit-splash") expect(drawn.text, game.id).toMatch(/carry|carrying/i);
+      // Today's nine say no carry; Tall Order's trays and Fruit Splash's baskets are the closets that do.
+      if (game.id === "tall-order" || game.id === "fruit-splash") expect(drawn.text, game.id).toMatch(/carry|carrying/i);
       else expect(drawn.text, game.id).not.toMatch(/carry|carrying/i);
     }
     expect(Object.keys(now).sort()).toEqual([...playableArcadeIds].sort());
@@ -327,7 +366,7 @@ describe("a closet that says carry", () => {
    * A test-only Baskets row, borrowing a game with no closet row of its own; it is removed again after each test. It
    * tests the carry buttons without any game's own words; Fruit Splash's real Baskets row is checked by itself below.
    */
-  const borrowed = "reef-builder" as const;
+  const borrowed = "shell-song" as const;
   const baskets = (): ClosetWords => ({
     title: "Baskets", intro: "Baskets open with your stars. Your Islander carries the one you choose.", name: id => outfitNames[id],
     chooseLabel: "choose basket", ...carryButtons,
