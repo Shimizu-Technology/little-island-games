@@ -20,6 +20,7 @@ vi.mock('../src/components/Text', async () => (await import('./helpers/song-3d-m
 vi.mock('../src/components/motion', async () => (await import('./helpers/song-3d-mounted')).motion);
 vi.mock('../src/components/screenReader', async () => (await import('./helpers/song-3d-mounted')).screenReader);
 vi.mock('../src/islander/active', async () => (await import('./helpers/song-3d-mounted')).islander);
+vi.mock('../src/ui/fonts', async () => (await import('./helpers/song-3d-mounted')).fonts);
 vi.mock('../src/arcade/kit3d/GLStage', async () => (await import('./helpers/song-3d-mounted')).glStage);
 vi.mock('expo-haptics', async () => (await import('./helpers/song-3d-mounted')).haptics);
 vi.mock('../src/components/feel', async original => (await import('./helpers/song-3d-mounted')).feelModule(original as () => Promise<object>));
@@ -35,7 +36,7 @@ const PHONE = { width: 393, height: 759 };
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
-  Object.assign(runtime, { os: 'web', reader: false, reduced: false, fontScale: 1, felt: [], gl: null });
+  Object.assign(runtime, { os: 'web', reader: false, reduced: false, fontScale: 1, nunito: true, felt: [], gl: null });
   stage.frames = [];
 });
 let board: Mounted | null = null;

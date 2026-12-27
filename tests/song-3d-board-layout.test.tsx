@@ -26,6 +26,7 @@ vi.mock('../src/components/Text', async () => (await import('./helpers/song-3d-m
 vi.mock('../src/components/motion', async () => (await import('./helpers/song-3d-mounted')).motion);
 vi.mock('../src/components/screenReader', async () => (await import('./helpers/song-3d-mounted')).screenReader);
 vi.mock('../src/islander/active', async () => (await import('./helpers/song-3d-mounted')).islander);
+vi.mock('../src/ui/fonts', async () => (await import('./helpers/song-3d-mounted')).fonts);
 vi.mock('expo-haptics', async () => (await import('./helpers/song-3d-mounted')).haptics);
 vi.mock('../src/components/feel', async original => (await import('./helpers/song-3d-mounted')).feelModule(original as () => Promise<object>));
 vi.mock('../src/arcade/games/shell-song/scene/Stage3D', () => ({ Stage3D: (p: { layout: Song3DLayout; read: () => Song3DStageFrame }) => { stage.last = p; return null; } }));
@@ -41,7 +42,7 @@ const arenaOf = (row: Song3DWindowRow) => ({ width: row.width - row.insets.left 
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
-  Object.assign(runtime, { os: 'web', reader: false, reduced: false, fontScale: 1, felt: [], gl: null });
+  Object.assign(runtime, { os: 'web', reader: false, reduced: false, fontScale: 1, nunito: true, felt: [], gl: null });
 });
 let board: Mounted | null = null;
 afterEach(() => { board?.unmount(); board = null; vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -268,5 +269,32 @@ describe('the hidden label measurer, as the web lays it out', () => {
     expect(widest).toBeGreaterThan(160);
     for (const t of texts) expect(t.props.numberOfLines).toBe(1);
     expect(style.width ?? 0).toBeGreaterThan(widest * 2);
+  });
+});
+
+describe('the labels and the font they are drawn in', () => {
+  // The app draws in the system font until Nunito loads, then switches (ui/fonts.tsx). The band is sized from widths
+  // measured in one font; for the frame before the other font's widths come in, a label would be drawn in a button sized
+  // for the wrong words. The look video caught "Rep…" on the first frame after a load. The labels wait, invisible, until
+  // every drawn label has been measured in the font it is drawn in.
+  const opacity = (id: string) => (styleOf(all(id)[0]) as { opacity?: number }).opacity ?? 1;
+  const labels = () => all(/^song3d-label-/).map(n => n.props.testID as string);
+  it('holds every label invisible until it is measured in the current font, then draws it whole', async () => {
+    const row = SONG3D_WINDOWS.find(r => r.width === 568 && r.height === 320)!;
+    runtime.fontScale = 1.3;
+    runtime.nunito = false;
+    board = await mountBoard({ level: 'endless', seed: 11, ...arenaOf(row) });
+    expect(labels().length).toBeGreaterThan(0);
+    for (const id of labels()) expect(opacity(id), `${id} before any measurement`).toBe(0);
+    measureText(board.tree, false, 0.9);
+    for (const id of labels()) expect(opacity(id), `${id} measured in the system font`).toBe(1);
+    await freePlayAtSeven();
+    expect(labels()).toEqual(['song3d-label-replay', 'song3d-label-in-parts', 'song3d-label-finish']);
+    runtime.nunito = true;
+    board.update({});
+    for (const id of labels()) expect(opacity(id), `${id} drawn in Nunito, sized by the system font`).toBe(0);
+    measureText(board.tree);
+    for (const id of labels()) expect(opacity(id), `${id} measured in Nunito`).toBe(1);
+    expect(checkDrawn('568×320 Free Play after the font switch 1.3×', 1.3).faults).toEqual([]);
   });
 });

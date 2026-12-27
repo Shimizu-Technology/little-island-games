@@ -6,6 +6,7 @@ import { useReducedMotion } from '../../../../components/motion';
 import { useScreenReader } from '../../../../components/screenReader';
 import { Text } from '../../../../components/Text';
 import { useActiveIslanderLook } from '../../../../islander/active';
+import { useNunitoLoaded } from '../../../../ui/fonts';
 import type { ArcadeTone } from '../../../audio';
 import type { ArcadeFixedResult } from '../../../plays';
 import type { OutfitId } from '../../../progress';
@@ -15,7 +16,7 @@ import { provedSong, songScoredSeed } from '../song/proved';
 import { Stage3D } from '../scene/Stage3D';
 import type { Song3DStageFrame } from '../scene/shore';
 import { song3DButtonRects, song3DDotRects, song3DHudRect, song3DMeasured, SONG3D_HUD_LINE } from './band';
-import { SONG3D_LABEL_FONT, Song3DButtons, Song3DMeasurer, Song3DReaderShells } from './Buttons';
+import { Song3DButtons, Song3DMeasurer, Song3DReaderShells, song3DLabelFont } from './Buttons';
 import { SONG3D_NO_FINGERS, song3DGesture, song3DGestureCancelAll, type Song3DFingers, type Song3DRawTouch } from './gesture';
 import { SONG3D_BUTTON_LABELS, SONG3D_TEXT_CAP, song3DLayout, song3DLineWidth, type Song3DButton, type Song3DMeasureLine } from './layout';
 import { realClock, Song3DRun, type Song3DClock, type Song3DHud } from './run';
@@ -46,6 +47,7 @@ export type Song3DBoardProps = {
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
 const at = (r: { x: number; y: number; width: number; height: number }): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
 const LABEL_OF = (b: Song3DButton) => SONG3D_BUTTON_LABELS[b];
+const NOTHING_MEASURED: Readonly<Record<string, number>> = {};
 
 /**
  * The 3D Shell Song board for Worlds 1–6 and Free Play (issue #611; spec: "Screen layout", "Playback", "The child's
@@ -94,13 +96,18 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   useEffect(() => { run.apply({ type: 'helper', on: helper }); }, [run, helper]);
   useEffect(() => { run.setActive(active); }, [run, active]);
 
-  // Real measurement of every label at 1×.
-  const [measured, setMeasured] = useState<Readonly<Record<string, number>>>({});
-  const onMeasure = useCallback((text: string, w: number) => setMeasured(m => (m[text] === w ? m : { ...m, [text]: w })), []);
+  // Real measurement of every label at 1×, kept for each font: the system font draws until Nunito loads.
+  const nunito = useNunitoLoaded();
+  const fontKey = nunito ? 'nunito' : 'system';
+  const font = song3DLabelFont(nunito);
+  const [byFont, setByFont] = useState<Readonly<Record<string, Readonly<Record<string, number>>>>>({});
+  const onMeasure = useCallback((text: string, w: number) => setByFont(m => (m[fontKey]?.[text] === w ? m : { ...m, [fontKey]: { ...m[fontKey], [text]: w } })), [fontKey]);
+  const measured = byFont[fontKey] ?? NOTHING_MEASURED;
   const measure = useMemo(() => song3DMeasured(measured, LABEL_OF), [measured]);
   const measureLine = useMemo<Song3DMeasureLine>(() => (text, scale) => (measured[text] === undefined ? song3DLineWidth(text, scale) : measured[text] * Math.min(scale, SONG3D_TEXT_CAP)), [measured]);
   const layout = useMemo(() => song3DLayout(width, height, NO_INSETS, fontScale, shells, hud.screen, { measure, measureLine }), [width, height, fontScale, shells, hud.screen, measure, measureLine]);
   const buttons = useMemo(() => song3DButtonRects(layout, measure), [layout, measure]);
+  const ready = buttons.every(b => measured[LABEL_OF(b.button)] !== undefined);
 
   // A turn of the screen or a new window size: every shell moves, so the song plays again (engine's turn rule).
   const fingers = useRef<Song3DFingers>(SONG3D_NO_FINGERS);
@@ -175,20 +182,20 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
         style={[at({ ...d, x: d.x - layout.middle.x, y: d.y - layout.middle.y }), styles.dot,
           i < hud.dots.filled && styles.dotFilled, hud.dots.guide === i && styles.dotGuide, hud.dots.lit === i && styles.dotLit]}/>)}
     </View>
-    <HudLine hud={hud} line={line}/>
-    <Song3DButtons buttons={buttons} enabled={enabled} press={press} idle={hud.idle}/>
-    <Song3DMeasurer onMeasure={onMeasure}/>
+    <HudLine hud={hud} line={line} font={font}/>
+    <Song3DButtons buttons={buttons} enabled={enabled} press={press} idle={hud.idle} font={font} ready={ready}/>
+    <Song3DMeasurer onMeasure={onMeasure} font={font} fontKey={fontKey}/>
   </View>;
 }
 
 /** The HUD line: the song count or "Part 1 of 3"; in Free Play the hearts on the left and the score on the right. */
-function HudLine({ hud, line }: { hud: Song3DHud; line: { x: number; y: number; width: number; height: number } }) {
+function HudLine({ hud, line, font }: { hud: Song3DHud; line: { x: number; y: number; width: number; height: number }; font: TextStyle }) {
   return <View testID="song3d-hud" pointerEvents="none" style={[at(line), styles.hud]}>
     {hud.hearts ? <View testID="song3d-hearts" accessible accessibilityLabel={`${hud.hearts.left} of ${hud.hearts.max} hearts`} style={styles.hearts}>
       {Array.from({ length: hud.hearts.max }, (_, i) => <Heart key={i} full={i < hud.hearts!.left}/>)}
     </View> : null}
-    {hud.line ? <View style={styles.centre}><Text testID="song3d-hud-line" numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} style={styles.line}>{hud.line}</Text></View> : null}
-    {hud.hearts ? <Text testID="song3d-score" numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} accessibilityLabel={`Score ${hud.score}`} style={[styles.line, styles.score]}>{String(hud.score)}</Text> : null}
+    {hud.line ? <View style={styles.centre}><Text testID="song3d-hud-line" numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} style={[styles.line, font]}>{hud.line}</Text></View> : null}
+    {hud.hearts ? <Text testID="song3d-score" numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} accessibilityLabel={`Score ${hud.score}`} style={[styles.line, font, styles.score]}>{String(hud.score)}</Text> : null}
   </View>;
 }
 
@@ -212,6 +219,6 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   hud: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: SONG3D_HUD_LINE },
   hearts: { flexDirection: 'row', alignItems: 'center' },
   centre: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
-  line: { ...SONG3D_LABEL_FONT, color: '#FFF8E8', ...shadow },
+  line: { color: '#FFF8E8', ...shadow },
   score: { marginLeft: 'auto', fontVariant: ['tabular-nums'] },
 };

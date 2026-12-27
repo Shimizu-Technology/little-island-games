@@ -21,6 +21,8 @@ export const runtime = {
   reader: false,
   reduced: false,
   fontScale: 1,
+  /** Nunito has loaded (`ui/fonts.tsx`); until then the board draws in the system font. */
+  nunito: true,
   felt: [] as string[],
   gl: null as null | { onFrame: GLFrame; active: boolean },
 };
@@ -37,6 +39,7 @@ export const svg = { default: 'Svg', Path: 'Path', G: 'G', Circle: 'Circle' };
 export const text = { Text: 'Text' };
 export const motion = { useReducedMotion: () => runtime.reduced };
 export const screenReader = { useScreenReader: () => runtime.reader, announce: () => {} };
+export const fonts = { useNunitoLoaded: () => runtime.nunito };
 export const islander = { useActiveIslanderLook: () => ({ skinTone: 'earth', hairStyle: 'curls', hairColor: 'auburn', outfit: 'sundress', hat: 'none', accessory: 'none' }) };
 export const glStage = { GLStage: (p: { onFrame: GLFrame; active: boolean }) => { runtime.gl = p; return null; } };
 export const haptics = { impactAsync: () => {}, notificationAsync: () => {}, selectionAsync: () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} };
@@ -84,12 +87,15 @@ export async function mountBoard(p: Partial<BoardProps> & { level: ArcadeLevel |
 }
 
 /** Lays out every measured label with the app's real font, as the device does. */
-/** Lays out every measured label with real Nunito widths; `web` reports them as the web does, in whole points (`offsetWidth`). */
-export function measureText(tree: ReactTestRenderer, web = false) {
+/**
+ * Lays out every measured label with real Nunito widths; `web` reports them as the web does, in whole points
+ * (`offsetWidth`); `factor` stands in for another font (the system font before Nunito loads).
+ */
+export function measureText(tree: ReactTestRenderer, web = false, factor = 1) {
   act(() => {
     for (const n of tree.root.findAll(x => typeof x.props.testID === 'string' && x.props.testID.startsWith('song3d-measure-') && typeof x.type === 'string')) {
       const t = n.props.testID.slice('song3d-measure-'.length);
-      n.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: web ? Math.round(nunitoWidth(t, 15, '800ExtraBold')) : nunitoWidth(t, 15, '800ExtraBold'), height: 21 } } });
+      n.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: web ? Math.round(nunitoWidth(t, 15, '800ExtraBold') * factor) : nunitoWidth(t, 15, '800ExtraBold') * factor, height: 21 } } });
     }
   });
 }

@@ -12,6 +12,9 @@ const at = (r: Song3DRect): ViewStyle => ({ position: 'absolute', left: r.x, top
 const TIMING = Platform.OS === 'web' ? { delayPressIn: 0 } : { unstable_pressDelay: 0 };
 /** The board's label text: 15 pt Nunito ExtraBold. */
 export const SONG3D_LABEL_FONT: TextStyle = { fontFamily: theme.fontFamily['800'], fontWeight: 'normal', fontSize: 15 };
+/** Until Nunito has loaded the app draws in the system font at the same weight (`ui/fonts.tsx`), and so does the board. */
+export const SONG3D_LABEL_FALLBACK: TextStyle = { fontWeight: '800', fontSize: 15 };
+export const song3DLabelFont = (nunito: boolean): TextStyle => (nunito ? SONG3D_LABEL_FONT : SONG3D_LABEL_FALLBACK);
 const INK = '#173D4A';
 /** The button's outline sits inside its 12 pt of padding, so the label keeps every measured point. */
 const BORDER = 2;
@@ -23,6 +26,13 @@ export type Song3DButtonsProps = {
   readonly press: (button: Song3DButton) => void;
   /** Replay glows softly: the child's turn has been quiet 10 s (never during the guide, a listen-only dare or Sound a Word). */
   readonly idle: boolean;
+  /** The labels' font: Nunito, or the system font until Nunito loads. */
+  readonly font: TextStyle;
+  /**
+   * Every drawn label has been measured in `font`. Until then (the first frame, or the frame after Nunito arrives) the
+   * band is sized by other widths, so the labels are held invisible rather than drawn cut off.
+   */
+  readonly ready: boolean;
 };
 
 /**
@@ -30,7 +40,7 @@ export type Song3DButtonsProps = {
  * `Pressable`s, as Canoe Cargo's are, so a press gives no haptic and no sound of its own. Never `PressControl` or
  * `PlayButton`, which fire `select` ungated by Sound. The labels grow with the system text size up to 1.3×.
  */
-export const Song3DButtons = memo(function Song3DButtons({ buttons, enabled, press, idle }: Song3DButtonsProps) {
+export const Song3DButtons = memo(function Song3DButtons({ buttons, enabled, press, idle, font, ready }: Song3DButtonsProps) {
   return <>
     {buttons.map(({ button, rect }) => {
       const on = enabled(button), glow = idle && button === 'replay';
@@ -42,7 +52,7 @@ export const Song3DButtons = memo(function Song3DButtons({ buttons, enabled, pre
           accessibilityState={{ disabled: !on }} disabled={!on} {...TIMING} onPress={() => press(button)}
           style={({ pressed }) => [at(rect), styles.button, glow && styles.glowing, pressed && on && styles.pressed, !on && styles.off]}>
           {button === 'replay' ? <View testID="song3d-replay-icon" style={styles.icon}><ReplayIcon/></View> : null}
-          <Text testID={`song3d-label-${button}`} numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} style={styles.label}>{SONG3D_BUTTON_LABELS[button]}</Text>
+          <Text testID={`song3d-label-${button}`} numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} style={[styles.label, font, !ready && styles.pending]}>{SONG3D_BUTTON_LABELS[button]}</Text>
         </Pressable>
       </React.Fragment>;
     })}
@@ -80,8 +90,11 @@ export const Song3DReaderShells = memo(function Song3DReaderShells({ areas, play
 });
 
 export type Song3DMeasurerProps = {
-  /** Each text's width at 1×, as it lays out. */
+  /** Each text's width at 1×, as it lays out in `font`. */
   readonly onMeasure: (text: string, width: number) => void;
+  /** The labels' font, and its name: a new font lays every text out afresh. */
+  readonly font: TextStyle;
+  readonly fontKey: string;
 };
 
 /** The hidden measurer's width: far wider than any label, so no label is ever capped by it. */
@@ -101,9 +114,9 @@ export const SONG3D_MEASURED_TEXTS: readonly string[] = [...new Set([...Object.v
  * Real text measurement for the layout (lead note on #611): each label laid out once at 1×, off screen, hidden from
  * screen readers and touch. The layout scales each width to the board's text size.
  */
-export const Song3DMeasurer = memo(function Song3DMeasurer({ onMeasure }: Song3DMeasurerProps) {
+export const Song3DMeasurer = memo(function Song3DMeasurer({ onMeasure, font, fontKey }: Song3DMeasurerProps) {
   return <View testID="song3d-measurer" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.measurer}>
-    {SONG3D_MEASURED_TEXTS.map(t => <Text key={t} testID={`song3d-measure-${t}`} allowFontScaling={false} numberOfLines={1} style={[SONG3D_LABEL_FONT, styles.measured]}
+    {SONG3D_MEASURED_TEXTS.map(t => <Text key={`${fontKey}:${t}`} testID={`song3d-measure-${t}`} allowFontScaling={false} numberOfLines={1} style={[font, styles.measured]}
       onLayout={(e: LayoutChangeEvent) => onMeasure(t, e.nativeEvent.layout.width + SONG3D_MEASURE_SLACK)}>{t}</Text>)}
   </View>;
 });
@@ -118,7 +131,8 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   glowing: { borderColor: '#E0A400' },
   glow: { borderRadius: 29, backgroundColor: 'rgba(255,214,90,.55)' },
   icon: { width: SONG3D_REPLAY_ICON, height: SONG3D_REPLAY_ICON, marginRight: SONG3D_REPLAY_ICON_GAP },
-  label: { ...SONG3D_LABEL_FONT, color: INK },
+  label: { color: INK },
+  pending: { opacity: 0 },
   // Wide on purpose: on the web a one-line Text is capped at its parent's width (max-width 100%), so a narrow box
   // would measure every label as 0 and the band would draw bare icons.
   measurer: { position: 'absolute', left: -10000, top: 0, width: SONG3D_MEASURER_WIDTH, opacity: 0 },
