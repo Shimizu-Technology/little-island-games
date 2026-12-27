@@ -15,7 +15,9 @@
  * - **The drawing budget:** each kind of fruit is one instanced pair (lit and ink), the ribbons another, and everything
  *   below the top kept fruit is one merged column. Every resource it replaces is freed, and `dispose` frees the rest.
  * - **The end view** (order p1.10; three/endView.ts) moves the camera down the tower and zooms it out, with the
- *   falling-fruit window off. A tall tower's dip draws one mid-sky veil over the scene, never the scene twice. Rio
+ *   falling-fruit window off. It zooms out by stepping the camera back with play's own field of view (view.ts,
+ *   `endPose`), the sand and sea grow to reach past the screen's edges (`sandGrowth`), and far out the tower's lower
+ *   kept fruit are drawn as the column's pieces (FAR_ZOOM, END_FULL) (order p1.19 rework). A tall tower's dip draws one mid-sky veil over the scene, never the scene twice. Rio
  *   stands on a rock beside the stand and the picnic's cloth lies on the sand, both only in the end view, outside the
  *   play envelope; then the Islander carries the tower off to the picnic.
  * - **Home's sky and weather** (order p1.11; three/sky.ts): the sky's tints, lights and the fruit's ink outline, and
@@ -46,15 +48,15 @@ import { bottomAt } from '../order/plan';
 import { KEPT_PIECES, pieceOffsets } from '../order/tower';
 import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import {
-  cloudGeometry, columnGeometry, crownsGeometry, fruitGeometry, fruitWidth, INK, PALMS, PICNIC_AT, picnicGeometry, ribbonGeometry, ribbonHeight, RIBBON_BELOW, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
+  cloudGeometry, COLUMN_RIBBON_COLOUR, COLUMN_RIBBON_SCALE, columnGeometry, columnPieceGeometry, crownsGeometry, FRUIT_COLOURS, SAND_FAR, SAND_NEAR, SAND_WIDE, fruitGeometry, fruitWidth, INK, PALMS, PICNIC_AT, picnicGeometry, ribbonGeometry, ribbonHeight, RIBBON_BELOW, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
   ribbonSpan, SHADOW_Z, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry, type Palm,
 } from './pieces';
 import { entryScale, fallTurn, missAt, MissTracker, pieceTilts, SAND_DEPTH, SINK_SECONDS, topLift } from './alive';
 import { edgeShift } from './edges';
 import { bounceHop, towerWobble } from './feel';
 import { SKY_LOOKS, WEATHER_LOOKS, WEATHER_PIECES, weatherPieces, type SkyId, type SkyLook, type WeatherId } from './sky';
-import { PICNIC_WALK, type EndScene } from './endView';
-import { BEACH_SKY, cameraPose, CLOUDS_FROM, depthScale, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
+import { END_FULL, PICNIC_WALK, type EndScene } from './endView';
+import { BEACH_SKY, CAMERA_DISTANCE, cameraPose, CLOUDS_FROM, depthScale, endPose, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
 import { inkShell } from './ink';
 import { fruitWindow } from './window';
 import { trayDesignFor, type TrayDesign, type TrayDesignId } from './trayLook';
@@ -64,6 +66,10 @@ import { trayDesignFor, type TrayDesign, type TrayDesignId } from './trayLook';
  * ones in the sand and as many again sinking away (MissTracker keeps at most SAND_KEPT sinking).
  */
 export const FRUIT_SLOTS = KEPT_PIECES + 1 + MOST_FALLING + SAND_KEPT * 2;
+/** The far tower's swap (three/endView.ts): only the top END_FULL kept fruit are drawn whole once an end frame is `far`. */
+export { END_FULL, FAR_ZOOM } from './endView';
+/** The sand and sea reach past the end view's edges and under its bottom edge by this much, in H. */
+export const SAND_MARGIN = 0.5;
 /** The most clouds in view at once. */
 export const CLOUD_SLOTS = 40;
 /** Clouds sit in rows this far apart, from CLOUDS_FROM up, three to a row, this far behind the fruit plane. */
@@ -124,6 +130,8 @@ export class StandWorld {
   private readonly reach: Record<FruitKind, number>;
   readonly ribbons: Pair;
   readonly column: Mesh;
+  /** The far tower's column pieces, a fruit's and a ribbon's, coloured each (FAR_ZOOM). */
+  readonly farPieces: InstancedMesh;
   readonly shadow: Mesh;
   readonly clouds: InstancedMesh;
   readonly sand: Mesh;
@@ -164,6 +172,7 @@ export class StandWorld {
   private readonly q = new Quaternion();
   private readonly v = new Vector3();
   private readonly s = new Vector3();
+  private readonly tint = new Color();
   private lastRoot: number | null = null;
   private stepPhase = 0;
   private stepping = 0;
@@ -239,6 +248,12 @@ export class StandWorld {
     this.column.visible = false;
     this.column.frustumCulled = false;
     this.scene.add(this.column);
+    this.farPieces = new InstancedMesh(own(columnPieceGeometry()), this.fruitLit, KEPT_PIECES * 2);
+    // Its colour buffer from the start, so the material is built for coloured instances once.
+    this.farPieces.setColorAt(0, new Color('#FFFFFF'));
+    this.farPieces.count = 0;
+    this.farPieces.frustumCulled = false;
+    this.scene.add(this.farPieces);
 
     // The tray, at both widths, and its shadow for once the camera climbs. The tray is lit as the scenery is, tinted for
     // the sky (white by day and at sunset), so at night its pale weave stays dark enough behind the fruit's light ink.
@@ -264,9 +279,10 @@ export class StandWorld {
 
     // The end view's own pieces: Rio on a rock beside the stand, the picnic's cloth, and the dip's veil.
     const rock = own(rockGeometry()), bird = own(rioGeometry()), cloth = own(picnicGeometry());
-    this.rioBird.add(new Mesh(bird, m.lit), new Mesh(own(inkShell(bird, INK)), m.ink));
+    const rockInk = own(inkShell(rock, INK)), birdInk = own(inkShell(bird, INK));
+    this.rioBird.add(new Mesh(bird, m.lit), new Mesh(birdInk, m.ink));
     this.rioBird.position.y = RIO_ROCK_TOP;
-    this.rio.add(new Mesh(rock, m.lit), new Mesh(own(inkShell(rock, INK)), m.ink), this.rioBird);
+    this.rio.add(new Mesh(rock, m.lit), new Mesh(rockInk, m.ink), this.rioBird);
     this.rio.visible = false;
     this.scene.add(this.rio);
     this.picnic.add(new Mesh(cloth, m.lit), new Mesh(own(inkShell(cloth, INK)), m.ink));
@@ -387,14 +403,16 @@ export class StandWorld {
     const f: ViewFrame = end && end.zoom !== 1 ? { ...f0, H: f0.H / end.zoom } : f0;
     const cam = end ? end.bottomH : cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks);
     this.bottom = cam;
-    const pose = (this.pose = cameraPose(f, cam));
-    const c = this.camera;
+    // Zoomed out, the camera steps back with play's own field of view (view.ts, endPose), never a wider one.
+    const pose = (this.pose = end && end.zoom !== 1 ? endPose(f0, cam, end.zoom) : cameraPose(f0, cam));
+    const c = this.camera, back = pose.z / CAMERA_DISTANCE;
     c.position.set(pose.x, pose.y, pose.z);
     c.quaternion.identity();
     c.fov = pose.fov;
     c.aspect = pose.aspect;
-    c.near = 0.1;
-    c.far = 40;
+    c.near = 0.1 * back;
+    // The far plane steps back with the camera (40 H in play), so the grown sand and sea are never cut off.
+    c.far = 40 * back;
     c.updateProjectionMatrix();
     c.updateMatrixWorld(true);
 
@@ -416,14 +434,14 @@ export class StandWorld {
     // Once the camera climbs in play, the tray's shadow at the playfield's bottom shows where the tray is.
     this.shadow.visible = cam > 0 && !end;
     // Behind the fruit plane, placed and sized so it is drawn exactly where it would be in the fruit plane.
-    const k = depthScale(SHADOW_Z);
+    const k = depthScale(SHADOW_Z, pose.z);
     this.shadow.position.set(pose.x + (tray - pose.x) / k, pose.y + (cam + SHADOW_LIFT + SHADOW_HALF - pose.y) / k, SHADOW_Z);
     this.shadow.scale.set(width / k, 1 / k, 1);
 
     this.placeEnd(pose, end, rm);
-    this.placeFruit(s, rm, pose, f, walk, end !== undefined);
+    this.placeFruit(s, rm, pose, f, walk, end !== undefined, end?.far ?? false);
     this.placeColumn(s, walk);
-    this.placeClouds(pose, f);
+    this.placeClouds(pose, f, end !== undefined);
     this.placeWeather(pose, f, rm);
   }
 
@@ -447,10 +465,16 @@ export class StandWorld {
   private placeEnd(pose: CameraPose, end: OrderEndFrame | undefined, rm: boolean) {
     const lift = end ? islanderPlace(pose, 0).y - this.ground : 0;
     this.sand.position.y = this.ground + lift;
+    const grow = end ? sandGrowth(pose, this.sand.position.y) : 1;
+    this.sand.scale.set(grow, 1, grow);
     this.stand.position.set(this.standX, this.ground + lift, STAND_AT[1]);
     this.palms.position.y = lift;
     this.rio.visible = this.picnic.visible = end !== undefined;
-    this.rio.position.set(RIO_AT[0], this.ground + lift, RIO_AT[1]);
+    // Rio and the rock are drawn as the end view drew them up close: the camera steps back as the end zooms out (view.ts,
+    // endPose), so they are moved and sized to stand where, and as large as, that nearer camera saw them.
+    const keep = depthScale(RIO_AT[1]) / depthScale(RIO_AT[1], pose.z);
+    this.rio.position.set(pose.x + (RIO_AT[0] - pose.x) * keep, this.ground + lift, RIO_AT[1]);
+    this.rio.scale.setScalar(keep);
     this.picnic.position.set(PICNIC_AT[0], this.ground + lift, PICNIC_AT[1]);
     const hop = end && !rm && end.cheer >= 0 && end.cheer < RIO_HOP_SECONDS ? Math.sin((end.cheer / RIO_HOP_SECONDS) * Math.PI) * RIO_HOP_HEIGHT : 0;
     this.rioBird.position.y = RIO_ROCK_TOP + hop;
@@ -458,7 +482,7 @@ export class StandWorld {
     veil.visible = dip > 0;
     mat.opacity = dip;
     // Just in front of the camera, covering its whole view with a margin.
-    const near = 0.5, high = 2 * near * Math.tan((pose.fov * Math.PI) / 360) * 1.2;
+    const near = 0.5 * (pose.z / CAMERA_DISTANCE), high = 2 * near * Math.tan((pose.fov * Math.PI) / 360) * 1.2;
     veil.position.set(pose.x, pose.y, pose.z - near);
     veil.scale.set(high * pose.aspect, high, 1);
   }
@@ -483,7 +507,7 @@ export class StandWorld {
     r.body.position.y = Math.abs(Math.sin(this.stepPhase)) * 0.015 * this.stepping;
   }
 
-  private placeFruit(s: OrderState, rm: boolean, pose: CameraPose, f: ViewFrame, walk: number, ended: boolean) {
+  private placeFruit(s: OrderState, rm: boolean, pose: CameraPose, f: ViewFrame, walk: number, ended: boolean, farTower: boolean) {
     // Kept tower fruit and ribbons out of the camera's view are left out of the frame; everything in view is drawn.
     const half = f.height / f.H / 2 + FRUIT_SIZE * 2, seen = (y: number) => y >= pose.y - half && y <= pose.y + half;
     const counts = Object.fromEntries(FRUIT_KINDS.map(k => [k, 0])) as Record<FruitKind, number>;
@@ -503,10 +527,22 @@ export class StandWorld {
     const bent = pieceOffsets(s.bend, s.tick, s.tray.x), kept = bent.length, straight = s.height - kept, base = s.height - s.tower.length;
     const tilts = pieceTilts(s.bend.lean), lift = topLift(s.bend.settle, s.tick, rm);
     const bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick);
+    // A far end frame (endView.ts, `far`) draws the kept fruit below the top END_FULL as the column's pieces.
+    const farBelow = ended && farTower ? Math.max(0, kept - END_FULL) : 0, far = this.farPieces;
+    let pieces = 0;
+    const piece = (x: number, y: number, turn: number, colour: string, wide = 1, high = 1) => {
+      this.q.setFromAxisAngle(this.v.set(0, 0, 1), turn);
+      this.m.compose(this.v.set(x, y, 0), this.q, this.s.set(wide, high, wide));
+      far.setMatrixAt(pieces, this.m);
+      far.setColorAt(pieces, this.tint.set(colour));
+      pieces++;
+    };
     for (let k = 0; k < kept; k++) {
       const i = straight + k, kind = s.tower[i - base], top = i === s.height - 1;
       const y = (i + 1) * STEP_HEIGHT - r + (top ? lift : 0);
-      if (kind && seen(y)) put(kind, trayX + bent[k] + (top ? wobble : 0), y, 0, tilts[k]);
+      if (!kind || !seen(y)) continue;
+      if (k < farBelow) piece(trayX + bent[k], i * STEP_HEIGHT, tilts[k], FRUIT_COLOURS[kind]);
+      else put(kind, trayX + bent[k] + (top ? wobble : 0), y, 0, tilts[k]);
     }
     // An unneeded fruit hops off the tower top and away, drawn with the fruit's own clipped materials (drawing only).
     const hop = ended ? null : bounceHop(bounced, s.tick);
@@ -550,6 +586,7 @@ export class StandWorld {
       if (k < 0 || k >= kept || n >= KEPT_PIECES) continue;
       const kind = s.tower[round - base], turn = tilts[k], y = ribbonHeight(h) + RIBBON_BELOW + (round === s.height - 1 ? lift : 0);
       if (!seen(y)) continue;
+      if (k < farBelow) { piece(trayX + bent[k], ribbonHeight(h) - 0.006, turn, COLUMN_RIBBON_COLOUR, COLUMN_RIBBON_SCALE.wide, COLUMN_RIBBON_SCALE.high); continue; }
       this.q.setFromAxisAngle(this.v.set(0, 0, 1), turn);
       this.m.compose(this.v.set(trayX + bent[k] + (round === s.height - 1 ? wobble : 0) + RIBBON_BELOW * Math.sin(turn), y - RIBBON_BELOW * Math.cos(turn), 0), this.q, this.s.set(kind ? ribbonSpan(kind) : 1, 1, 1));
       this.ribbons.lit.setMatrixAt(n, this.m);
@@ -558,6 +595,9 @@ export class StandWorld {
     }
     this.ribbons.lit.count = this.ribbons.ink.count = n;
     this.ribbons.lit.instanceMatrix.needsUpdate = this.ribbons.ink.instanceMatrix.needsUpdate = true;
+    far.count = pieces;
+    far.instanceMatrix.needsUpdate = true;
+    if (far.instanceColor) far.instanceColor.needsUpdate = true;
   }
 
   /** Below the top kept fruit the tower stands straight on the tray, drawn as one merged column with its ribbon bands. */
@@ -576,10 +616,14 @@ export class StandWorld {
     this.column.position.set(s.tray.x + walk, 0, 0);
   }
 
-  /** Clouds from CLOUDS_FROM up, three to a row, as far up as the camera sees: a cloud sky however high the tower goes. */
-  private placeClouds(pose: CameraPose, f: ViewFrame) {
+  /**
+   * Clouds from CLOUDS_FROM up, three to a row, as far up as the camera sees: a cloud sky however high the tower goes.
+   * In the end view they start above the sea's far edge as the camera sees it (`cloudFloor`), never over the sand.
+   */
+  private placeClouds(pose: CameraPose, f: ViewFrame, end: boolean) {
     const half = (f.height / f.H / 2) * ((pose.z - CLOUD_DEPTH) / pose.z) + 0.2;
-    const lo = Math.max(0, Math.floor((pose.y - half - CLOUDS_FROM) / CLOUD_ROW)), hi = Math.floor((pose.y + half - CLOUDS_FROM) / CLOUD_ROW);
+    const floor = end ? cloudFloor(pose, this.sand.position.y, SAND_FAR * this.sand.scale.z) : CLOUDS_FROM;
+    const lo = Math.max(0, Math.floor((pose.y - half - CLOUDS_FROM) / CLOUD_ROW), Math.ceil((floor - CLOUDS_FROM) / CLOUD_ROW)), hi = Math.floor((pose.y + half - CLOUDS_FROM) / CLOUD_ROW);
     const wide = (f.width / f.H / 2) * ((pose.z - CLOUD_DEPTH) / pose.z) + 0.3;
     let n = 0;
     for (let row = lo; row <= hi && n < CLOUD_SLOTS; row++) {
@@ -688,4 +732,39 @@ function palmPoints(i: number): readonly (readonly [number, number])[] {
   crown.dispose();
   for (let k = 0; k <= 8; k++) { const u = k / 8, x = p.x + p.lean * u * u; out.push([x - wide, p.z - wide], [x + wide, p.z + wide]); }
   return (palmCache[i] = out);
+}
+
+/** A cloud's lowest point below its middle, at scale 1 (pieces.ts, cloudGeometry); clouds are drawn at up to 1.4. */
+export const CLOUD_LOW = 0.12;
+/**
+ * The lowest a cloud row may start in the end view: high enough that every cloud, at its depth (CLOUD_DEPTH, up to
+ * 0.3 further back) and its largest, is drawn above the sea's far edge (at depth `farZ`, on the sand at `ground`).
+ * Seen from a camera high above the beach the far sea stands higher on screen than a low cloud nearer the camera.
+ */
+export function cloudFloor(pose: CameraPose, ground: number, farZ: number): number {
+  // Looking down on the beach, a cloud at a given height is drawn lowest when it is nearest the camera; looking up at
+  // it (the camera under the sand's height, never in the end view), when it is furthest.
+  const z = ground <= pose.y ? CLOUD_DEPTH : CLOUD_DEPTH - 0.3;
+  return Math.max(CLOUDS_FROM, pose.y + ((ground - pose.y) * (pose.z - z)) / (pose.z - farZ) + CLOUD_LOW * 1.4);
+}
+
+/**
+ * How much the sand and sea grow about the fruit plane's foot in a zoomed-out end view, so they reach past both of the
+ * screen's sides and under its bottom edge (order p1.19 rework). The camera looks straight along -z from `pose`; the
+ * sand lies at height `ground`. A ray through the screen's bottom edge meets the sand at a depth in front of the fruit
+ * plane: the sand must reach that far toward the camera. Its far edge, the sea's, must be wider than the view there.
+ * 1 in play and wherever the beach as built already reaches.
+ */
+export function sandGrowth(pose: CameraPose, ground: number): number {
+  const halfHigh = Math.tan((pose.fov * Math.PI) / 360) * pose.z, halfWide = halfHigh * pose.aspect;
+  const drop = pose.y - ground, bottom = pose.y - halfHigh;
+  // The depth where the screen's bottom edge meets the sand: in front of the fruit plane if the edge is below the sand there.
+  const near = bottom < ground && drop > 0 ? pose.z * (1 - drop / (pose.y - bottom)) : 0;
+  let grow = Math.max(1, (near + SAND_MARGIN) / SAND_NEAR);
+  for (let i = 0; i < 3; i++) {
+    // At the sea's far edge the view is widest; as wide again either side of the camera, and a margin.
+    const farZ = SAND_FAR * grow, wide = (halfWide * (pose.z - farZ)) / pose.z + Math.abs(pose.x) + SAND_MARGIN;
+    grow = Math.max(grow, wide / (SAND_WIDE / 2));
+  }
+  return grow;
 }
