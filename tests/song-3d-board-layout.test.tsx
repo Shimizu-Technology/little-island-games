@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import { wait } from './helpers/song-3d-audio';
-import { hostsById, inside, measureText, mountBoard, overlaps, rectOf, runtime, textOf, type Mounted } from './helpers/song-3d-mounted';
+import { hostsById, inside, measureText, mountBoard, overlaps, rectOf, runtime, styleOf, textOf, type Mounted } from './helpers/song-3d-mounted';
 import { nunitoWidth } from './helpers/nunito';
 import { SONG3D_SHELL_COUNTS, SONG3D_TEXT_SIZES, SONG3D_WINDOWS, type Song3DWindowRow } from './helpers/song-3d-windows';
 import type { Song3DLayout, Song3DRect } from '../src/arcade/games/shell-song/play/layout';
@@ -249,5 +249,22 @@ describe('Sound a Word\'s picture screen layout on 568×320 with real measuremen
     const p = l.picture!;
     if (p.kind !== 'side') throw new Error('side layout');
     expect(p.region.height).toBe(l.touch + 8 + 128);
+  });
+});
+
+describe('the hidden label measurer, as the web lays it out', () => {
+  // react-native-web gives a one-line Text `max-width: 100%`: inside a box narrower than the words, the label is
+  // measured at the box's width, not its own. A measurer with no width measured every label as 0 in the web export,
+  // and the band drew Replay as a bare 50 pt icon. Its box must be wider than every measured text.
+  it('lays every measured text out in a box wider than the text, so the band gets each label\'s real width', async () => {
+    await mount(song3DLevel('w1-1'), SONG3D_WINDOWS.find(r => r.width === 390)!, 1);
+    const [box] = all('song3d-measurer');
+    const style = styleOf(box) as { width?: number };
+    const texts = all(/^song3d-measure-/);
+    expect(texts.length).toBe(new Set([...Object.values(SONG3D_BUTTON_LABELS), ...SONG3D_SIDE_LINES]).size);
+    const widest = Math.max(...texts.map(t => ExtraBold(textOf(t), 1)));
+    expect(widest).toBeGreaterThan(160);
+    for (const t of texts) expect(t.props.numberOfLines).toBe(1);
+    expect(style.width ?? 0).toBeGreaterThan(widest * 2);
   });
 });

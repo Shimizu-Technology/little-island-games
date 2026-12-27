@@ -84,6 +84,9 @@ export type Song3DMeasurerProps = {
   readonly onMeasure: (text: string, width: number) => void;
 };
 
+/** The hidden measurer's width: far wider than any label, so no label is ever capped by it. */
+export const SONG3D_MEASURER_WIDTH = 4000;
+
 /** Every label and side-layout line the board measures. */
 export const SONG3D_MEASURED_TEXTS: readonly string[] = [...new Set([...Object.values(SONG3D_BUTTON_LABELS), ...SONG3D_SIDE_LINES])];
 
@@ -109,6 +112,8 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   glow: { borderRadius: 29, backgroundColor: 'rgba(255,214,90,.55)' },
   icon: { width: SONG3D_REPLAY_ICON, height: SONG3D_REPLAY_ICON, marginRight: SONG3D_REPLAY_ICON_GAP },
   label: { ...SONG3D_LABEL_FONT, color: INK },
-  measurer: { position: 'absolute', left: -10000, top: 0, opacity: 0 },
+  // Wide on purpose: on the web a one-line Text is capped at its parent's width (max-width 100%), so a narrow box
+  // would measure every label as 0 and the band would draw bare icons.
+  measurer: { position: 'absolute', left: -10000, top: 0, width: SONG3D_MEASURER_WIDTH, opacity: 0 },
   measured: { position: 'absolute', left: 0, top: 0, alignSelf: 'flex-start' },
 };
