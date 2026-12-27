@@ -1,0 +1,104 @@
+// Writes `family-3.0.0-28.json` once, in an unmodified `git archive` of the 3.0.0 (28) family build (0f428c2f) with
+// node_modules linked. Put it there as tests/song-producer.test.tsx and run:
+//   SONG_OUT=<folder> npx vitest run tests/song-producer.test.tsx
+// Never regenerate the committed file; add a new one instead.
+import { writeFileSync } from 'node:fs';
+import React from 'react';
+import { act, create } from 'react-test-renderer';
+import { expect, it, vi } from 'vitest';
+
+const db = vi.hoisted(() => ({ raw: null as string | null }));
+vi.mock('../src/state/storage', () => ({ storage: {
+  get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {},
+  listRecovery: async () => [], readRecovery: async () => null,
+} }));
+vi.mock('react-native', () => ({ AppState: { addEventListener: () => ({ remove() {} }) } }));
+vi.mock('../src/components/Audio', async () => ({ AudioPreferences: (await import('react')).createContext({}) }));
+
+const { StoreProvider, useStore } = await import('../src/state/Store');
+const { createSong, songLevel, songResult, songTransition, songStep } = await import('../src/arcade/games/shell-song/engine');
+type SongState = ReturnType<typeof createSong>;
+type LevelId = Parameters<typeof songLevel>[0];
+
+/** A whole 2D round of the real engine: every song echoed, `slips` wrong taps on the first song, Replay `replays` times. */
+function played(level: LevelId | 'endless', seed: number, { slips = 0, replays = 0, songs = Infinity } = {}) {
+  let s: SongState = createSong(level === 'endless' ? level : songLevel(level), seed, false), done = 0;
+  const watch = () => { for (let i = 0; i < 4000 && s.phase === 'watch'; i++) s = songStep(s, { type: 'tick' }, 1 / 30); };
+  for (let k = 0; k < replays; k++) { watch(); s = songTransition(s, { type: 'replay' }); }
+  for (let k = 0; k < slips; k++) { watch(); s = songTransition(s, { type: 'shell', index: (s.pattern[0] + 1) % s.shells }); }
+  while (s.phase === 'watch' || s.phase === 'repeat' || s.phase === 'picture') {
+    watch();
+    if (s.phase === 'picture') { s = songTransition(s, { type: 'picture', word: (s.level as { word: string }).word }); break; }
+    const before = s.rounds;
+    while (s.phase === 'repeat' && s.rounds === before) s = songTransition(s, { type: 'shell', index: s.pattern[s.cursor] });
+    if (++done >= songs && level === 'endless') s = songTransition(s, { type: 'finish' });
+  }
+  const result = songResult(s);
+  expect(result).not.toBeNull();
+  return result!;
+}
+
+it('writes the fixture', async () => {
+  const out = process.env.SONG_OUT!;
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  let store!: ReturnType<typeof useStore>;
+  function Probe() { const s = useStore(); React.useLayoutEffect(() => { store = s; }, [s]); return null; }
+  let root!: ReturnType<typeof create>;
+  await act(async () => { root = create(<StoreProvider><Probe /></StoreProvider>); });
+  await act(async () => { await new Promise(r => setTimeout(r, 100)); });
+  const step = async (f: () => unknown) => { await act(async () => { expect(f()).not.toBe(false); }); };
+  const me = () => ({ epoch: store.epoch, learner: store.save.learning?.active ?? 'family' });
+  let n = 0;
+  /** One finished round as the screen saves it, with the engine's result. This build has no dares and no learning credit. */
+  const finish = async (game: string, level: LevelId | 'endless', name: string, opts: { slips?: number; songs?: number; score?: number } = {}) => {
+    const r = game === 'shell-song' ? played(level, 3000 + n, opts) : { cleared: level !== 'endless', stars: level === 'endless' ? 0 : 2, score: opts.score ?? 300 };
+    await step(() => store.arcade({ type: 'finish', game: game as never, level, stars: (r.cleared ? r.stars : 0) as never, score: opts.score ?? r.score, round: `song-fixture-${++n}`, name }, me()));
+  };
+  const chest = () => store.save.arcade!.people[me().learner].chest;
+  const claim = (skill: string) => step(() => store.arcade({ type: 'claim-chest', round: chest()!.round, result: { skill, helped: false } as never, config: { enabled: true, subject: skill.startsWith('read.') ? 'reading' : 'math', limit: 10, operation: 'mixed' } }, me()));
+  const skip = () => step(() => store.arcade({ type: 'skip-chest', round: chest()!.round }, me()));
+  const w = (world: string, count: number) => Array.from({ length: count }, (_, i) => `${world}-${i + 1}` as LevelId);
+
+  // The family profile: a star on every World 1 level, so Free Play is open in this build; the star shell from a chest,
+  // a Free Play best on the board, and another game's Free Play rows.
+  for (const id of w('w1', 8)) await finish('shell-song', id, 'Family', { slips: id === 'w1-8' ? 1 : 0 });
+  await claim('num.make-ten');
+  await finish('shell-song', 'endless', 'Family', { songs: 8 });
+  await finish('shell-song', 'endless', 'Conch', { songs: 5 });
+  // In this build a game's Free Play opens once every World 1 level of it has a star, so Canoe Cargo's first.
+  for (const id of w('w1', 8)) await finish('canoe-cargo', id, 'Family');
+  await finish('canoe-cargo', 'endless', 'Family', { score: 1210 });
+  await finish('canoe-cargo', 'endless', 'Kelp', { score: 410 });
+  await step(() => store.arcade({ type: 'coached', game: 'shell-song' }, me()));
+
+  // Pearl, a made-up learner: every level of Worlds 1 and 2 and four of World 3 with three stars, so Starlight (60 stars)
+  // is open and worn; the star shell and the singing shell from chests and one chest still waiting; Sound a Word's
+  // first three levels; and a Free Play best on the board.
+  await step(() => store.addLearner('Pearl'));
+  for (const id of [...w('w1', 8), ...w('w2', 8), ...w('w3', 4), ...w('learn', 3)]) {
+    await finish('shell-song', id, 'Pearl');
+    // The first chest gives the star shell; the chests between are skipped until W2-3 offers the singing shell.
+    if (id === 'w1-1') await claim('read.cvc');
+    else if (id === 'w2-3') await claim('num.make-ten');
+    else if (chest() && Number(id.slice(1, 2)) <= 2 && id < 'w2-3') await skip();
+  }
+  await step(() => store.arcade({ type: 'outfit', game: 'shell-song', outfit: 'starlight' }, me()));
+  await step(() => store.arcade({ type: 'coached', game: 'shell-song' }, me()));
+  await finish('shell-song', 'endless', 'Pearl', { songs: 11 });
+  // Tide has played another game only, and has no Shell Song progress at all.
+  await step(() => store.addLearner('Tide'));
+  await step(() => store.arcade({ type: 'finish', game: 'canoe-cargo', level: 'w1-1', stars: 2, score: 300, round: 'cargo-tide-1', name: 'Tide' }, me()));
+  await step(() => store.selectLearner('family'));
+  await act(async () => { await store.libraryFlush(); });
+  // Opened once more, as the next launch does, so the file is a save at rest.
+  await act(async () => { root.unmount(); });
+  await act(async () => { root = create(<StoreProvider><Probe /></StoreProvider>); });
+  await act(async () => { await new Promise(r => setTimeout(r, 200)); });
+  expect(store.ready && !store.recovery).toBe(true);
+  const settled = db.raw;
+  await act(async () => { root.unmount(); });
+  await act(async () => { root = create(<StoreProvider><Probe /></StoreProvider>); });
+  await act(async () => { await new Promise(r => setTimeout(r, 200)); });
+  expect(db.raw).toBe(settled);
+  writeFileSync(`${out}/family-3.0.0-28.json`, db.raw!);
+});
