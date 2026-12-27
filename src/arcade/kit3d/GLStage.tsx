@@ -19,8 +19,8 @@ export type GLFrame = (renderer: WebGLRenderer, width: number, height: number, d
 
 /**
  * iOS builds made with our expo-gl patch (patches/README.md) have both. `getPresentedFrames` is called only
- * when a frame meter asks, so family builds never call it. `getFramesDrawn` is read once per tick in play, in
- * every such build, to bound the frames queued for the GL thread (backlog.ts).
+ * when a frame meter asks, so family builds never call it. `getFramesDrawn` is read for each frame about to be
+ * sent, in play or a paused still, in every such build, to bound the frames queued for the GL thread (backlog.ts).
  * Read from the JSI module table that `requireOptionalNativeModule` itself checks first, so this file imports
  * no Expo runtime (tests that load a board without mocking expo-gl stay importable).
  */
