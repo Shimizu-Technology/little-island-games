@@ -7,7 +7,7 @@
  * the picnic, not to Rio. The falling-fruit window is off throughout the end view.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { Box3, Color, Matrix4, Mesh, SRGBColorSpace, Vector3, type InstancedMesh, type Material, type MeshBasicMaterial } from 'three';
+import { Box3, Color, Matrix4, Mesh, Quaternion, SRGBColorSpace, Vector3, type InstancedMesh, type Material, type MeshBasicMaterial } from 'three';
 import { weatherKinds } from '../src/home/atmosphere';
 import { defaultLook, type IslanderLook } from '../src/islander/look';
 import { MOST_FALLING, SAND_KEPT, type OrderFruit } from '../src/arcade/games/tall-order/order/engine';
@@ -16,7 +16,7 @@ import { STEP_HEIGHT, TRAY_WIDTH, HELPER_TRAY_WIDTH } from '../src/arcade/games/
 import { controls, FINISH_TEXT_MAX, overlaps, type Box, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { endSceneAt, endSeconds, endZoom, PICNIC_SECONDS, PICNIC_WALK_SECONDS } from '../src/arcade/games/tall-order/three/endView';
 import { FRUIT_COLOURS, PICNIC_AT, RIO_AT, RIO_GREY, RIO_ROCK_TOP, SAND_FAR, SAND_NEAR, SAND_WIDE, STAND_AT } from '../src/arcade/games/tall-order/three/pieces';
-import { END_FULL, FAR_ZOOM, RIO_HOP_HEIGHT, RIO_HOP_SECONDS, StandWorld, type OrderEndFrame } from '../src/arcade/games/tall-order/three/StandWorld';
+import { CLOUD_LOW, END_FULL, FAR_ZOOM, RIO_HOP_HEIGHT, RIO_HOP_SECONDS, StandWorld, type OrderEndFrame } from '../src/arcade/games/tall-order/three/StandWorld';
 import { cameraPose, ENVELOPE_WIDTH, MID_SKY } from '../src/arcade/games/tall-order/three/view';
 import { endFit } from '../src/arcade/games/tall-order/play/endWords';
 import { EYEWEAR, everyLook, faceBox, framingOf, ORDER_VIEWS, roundAt, toScreen, towerOf, viewNamed, widestFaces } from './helpers/order-3d';
@@ -413,6 +413,32 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
     world.dispose();
     // Planted fault: the sand kept as built (no sandGrowth) stops short of both sides at 600 fruit, and its near edge
     // short of the screen's bottom corners at 90.
+  });
+
+  it('draws every cloud above the sea\'s far edge, never over the sea or the sand, at 90, 120 and 600 fruit, on every view', () => {
+    const world = new StandWorld(defaultLook), m = new Matrix4(), at = new Vector3(), q = new Quaternion(), s = new Vector3();
+    let seen = 0;
+    for (const v of ORDER_VIEWS) for (const n of HEIGHTS) {
+      const { f, zoom, times } = setup(v, n);
+      for (const t of times) {
+        world.update({ state: roundAt(0.1, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, zoom) });
+        world.camera.updateMatrixWorld(true);
+        const g = world.sand.position.y, far = SAND_FAR * world.sand.scale.z, edge = toScreen(world, f, new Vector3(0, g, far)).y;
+        for (let i = 0; i < world.clouds.count; i++) {
+          world.clouds.getMatrixAt(i, m);
+          m.decompose(at, q, s);
+          const low = toScreen(world, f, new Vector3(at.x, at.y - CLOUD_LOW * s.y, at.z)).y;
+          // Only clouds the camera sees count: one wholly above or below the screen is drawn nowhere.
+          if (low < 0 || toScreen(world, f, at).y > f.height) continue;
+          seen++;
+          expect(low, `${v.label}, ${n} fruit, t ${t.toFixed(2)}: cloud ${i}`).toBeLessThan(edge);
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+    world.dispose();
+    // Planted fault: clouds from CLOUDS_FROM up as in play (no cloudFloor) are drawn over the sand and sea at 600 fruit
+    // on every view.
   });
 
   it('stays within 120 draw calls and 120,000 triangles at 90, 120 and 600 fruit, a tower of every kind and a mixed one, on every view, through the whole end', () => {

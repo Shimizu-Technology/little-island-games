@@ -445,7 +445,7 @@ export class StandWorld {
     this.placeEnd(pose, end, rm);
     this.placeFruit(s, rm, pose, f, walk, end !== undefined, end ? end.zoom : 1);
     this.placeColumn(s, walk);
-    this.placeClouds(pose, f);
+    this.placeClouds(pose, f, end !== undefined);
     this.placeWeather(pose, f, rm);
   }
 
@@ -620,10 +620,14 @@ export class StandWorld {
     this.column.position.set(s.tray.x + walk, 0, 0);
   }
 
-  /** Clouds from CLOUDS_FROM up, three to a row, as far up as the camera sees: a cloud sky however high the tower goes. */
-  private placeClouds(pose: CameraPose, f: ViewFrame) {
+  /**
+   * Clouds from CLOUDS_FROM up, three to a row, as far up as the camera sees: a cloud sky however high the tower goes.
+   * In the end view they start above the sea's far edge as the camera sees it (`cloudFloor`), never over the sand.
+   */
+  private placeClouds(pose: CameraPose, f: ViewFrame, end: boolean) {
     const half = (f.height / f.H / 2) * ((pose.z - CLOUD_DEPTH) / pose.z) + 0.2;
-    const lo = Math.max(0, Math.floor((pose.y - half - CLOUDS_FROM) / CLOUD_ROW)), hi = Math.floor((pose.y + half - CLOUDS_FROM) / CLOUD_ROW);
+    const floor = end ? cloudFloor(pose, this.sand.position.y, SAND_FAR * this.sand.scale.z) : CLOUDS_FROM;
+    const lo = Math.max(0, Math.floor((pose.y - half - CLOUDS_FROM) / CLOUD_ROW), Math.ceil((floor - CLOUDS_FROM) / CLOUD_ROW)), hi = Math.floor((pose.y + half - CLOUDS_FROM) / CLOUD_ROW);
     const wide = (f.width / f.H / 2) * ((pose.z - CLOUD_DEPTH) / pose.z) + 0.3;
     let n = 0;
     for (let row = lo; row <= hi && n < CLOUD_SLOTS; row++) {
@@ -732,6 +736,18 @@ function palmPoints(i: number): readonly (readonly [number, number])[] {
   crown.dispose();
   for (let k = 0; k <= 8; k++) { const u = k / 8, x = p.x + p.lean * u * u; out.push([x - wide, p.z - wide], [x + wide, p.z + wide]); }
   return (palmCache[i] = out);
+}
+
+/** A cloud's lowest point below its middle, at scale 1 (pieces.ts, cloudGeometry); clouds are drawn at up to 1.4. */
+export const CLOUD_LOW = 0.12;
+/**
+ * The lowest a cloud row may start in the end view: high enough that every cloud, at its depth (CLOUD_DEPTH, up to
+ * 0.3 further back) and its largest, is drawn above the sea's far edge (at depth `farZ`, on the sand at `ground`).
+ * Seen from a camera high above the beach the far sea stands higher on screen than a low cloud nearer the camera.
+ */
+export function cloudFloor(pose: CameraPose, ground: number, farZ: number): number {
+  const back = pose.z - (CLOUD_DEPTH - 0.3);
+  return Math.max(CLOUDS_FROM, pose.y + ((ground - pose.y) * back) / (pose.z - farZ) + CLOUD_LOW * 1.4);
 }
 
 /**
