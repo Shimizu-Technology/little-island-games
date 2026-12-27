@@ -297,4 +297,17 @@ describe('the labels and the font they are drawn in', () => {
     for (const id of labels()) expect(opacity(id), `${id} measured in Nunito`).toBe(1);
     expect(checkDrawn('568×320 Free Play after the font switch 1.3×', 1.3).faults).toEqual([]);
   });
+
+  it('takes a 0-wide layout pass as no measurement: the labels stay invisible until real widths come in', async () => {
+    const row = SONG3D_WINDOWS.find(r => r.width === 568 && r.height === 320)!;
+    runtime.fontScale = 1.3;
+    board = await mountBoard({ level: 'endless', seed: 11, ...arenaOf(row) });
+    act(() => {
+      for (const n of all(/^song3d-measure-/)) n.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 0 } } });
+    });
+    for (const id of labels()) expect(opacity(id), `${id} after a 0-wide pass`).toBe(0);
+    measureText(board.tree);
+    for (const id of labels()) expect(opacity(id), `${id} measured`).toBe(1);
+    expect(checkDrawn('568×320 after a 0-wide pass 1.3×', 1.3).faults).toEqual([]);
+  });
 });

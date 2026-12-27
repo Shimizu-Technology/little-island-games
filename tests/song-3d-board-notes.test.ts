@@ -151,9 +151,8 @@ describe('Bluetooth headphones disconnecting mid-note', () => {
     // Both rounds run on one clock; the second loses its sound 100 ms into the first note.
     while (!(cut.run.engine.note && cut.run.engine.stage.kind === 'play')) await wait(5);
     await wait(100);
-    cut.audio.stopExternally(`song3d-voice-${cut.run.engine.note!.shell}`);
-    const stopped = true;
-    expect(stopped).toBe(true);
+    // Exactly the one voice sounding the note stops.
+    expect(cut.audio.stopExternally(`song3d-voice-${cut.run.engine.note!.shell}`)).toBe(1);
     await untilTurn(cut.run);
     // The same events at the same engine times: nothing stalled, nothing slipped.
     expect(cut.run.log).toEqual(control.run.log);
@@ -163,6 +162,14 @@ describe('Bluetooth headphones disconnecting mid-note', () => {
     // The board still let the stopped note go at the end of its lit time (its stale handle changes nothing)…
     const firstRelease = cut.audio.releases[0];
     expect(firstRelease.t - plays[0].t).toBe(510);
+    // The first note's voice went quiet 100 ms in, by itself, well before the lit end let it go…
+    const pauses = cut.audio.log.filter(e => e.voice === plays[0].voice && e.op === 'pause');
+    expect(pauses[0].t - plays[0].t).toBe(100);
+    expect(pauses[0].t).toBeLessThan(firstRelease.t);
+    // …so the release, on a handle whose voice had already stopped, wrote no fade onto it.
+    const nextPlay = cut.audio.log.find(e => e.voice === plays[0].voice && e.op === 'play' && e.t > plays[0].t);
+    const fadesAfter = cut.audio.log.filter(e => e.voice === plays[0].voice && e.op === 'volume' && e.t > firstRelease.t && (!nextPlay || e.t < nextPlay.t));
+    expect(fadesAfter).toEqual([]);
     // …and every later note sounded again.
     expect(plays).toHaveLength(notes.length);
     control.run.dispose(); cut.run.dispose();

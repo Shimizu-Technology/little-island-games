@@ -117,7 +117,12 @@ export const SONG3D_MEASURED_TEXTS: readonly string[] = [...new Set([...Object.v
 export const Song3DMeasurer = memo(function Song3DMeasurer({ onMeasure, font, fontKey }: Song3DMeasurerProps) {
   return <View testID="song3d-measurer" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.measurer}>
     {SONG3D_MEASURED_TEXTS.map(t => <Text key={`${fontKey}:${t}`} testID={`song3d-measure-${t}`} allowFontScaling={false} numberOfLines={1} style={[font, styles.measured]}
-      onLayout={(e: LayoutChangeEvent) => onMeasure(t, e.nativeEvent.layout.width + SONG3D_MEASURE_SLACK)}>{t}</Text>)}
+      onLayout={(e: LayoutChangeEvent) => {
+        // A 0-wide pass (before the text settles, or in a hidden box) is no measurement: it would mark the label
+        // measured and shrink its button to the padding. Wait for a real width.
+        const w = e.nativeEvent.layout.width;
+        if (w > 0) onMeasure(t, w + SONG3D_MEASURE_SLACK);
+      }}>{t}</Text>)}
   </View>;
 });
 

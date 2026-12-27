@@ -23,8 +23,8 @@ export type FakeAudio = {
   sound: boolean;
   /** The screen is active and no sheet is open: as `useArcadeAudio`'s `setEnabled`. */
   setActive(active: boolean): void;
-  /** One player stops by itself (Bluetooth headphones disconnecting). */
-  stopExternally(key: string): void;
+  /** Every playing player of `key` stops by itself (Bluetooth headphones disconnecting); returns how many stopped. */
+  stopExternally(key: string): number;
 };
 
 export const fakeClock: Song3DClock = {
@@ -73,7 +73,11 @@ export async function fakeAudio(options: { sound?: boolean; feel: (kind: string,
     log, calls, releases, sound: options.sound ?? true,
     tone: undefined as unknown as ArcadeTone,
     setActive(active) { for (const pool of Object.values(pools)) pool.setEnabled(active); enabled = active; },
-    stopExternally(key) { for (const p of players[key] ?? []) if (p.playing) p.finish(); },
+    stopExternally(key) {
+      let stopped = 0;
+      for (const p of players[key] ?? []) if (p.playing) { p.finish(); stopped++; }
+      return stopped;
+    },
   };
   let enabled = true;
   // `audio.ts`'s `hold`: gate, haptic, pool.
