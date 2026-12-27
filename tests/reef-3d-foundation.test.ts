@@ -158,14 +158,16 @@ describe("RB1.02 import isolation and untouched wiring", () => {
     }
   });
 
-  it("is reached from outside play/ only by RB1.03's wiring: the Store's record check and the board props' type", () => {
+  it("is reached from outside play/ only by RB1.03's wiring and RB1.10's boundary table", () => {
     const srcFiles = walkTsFiles(path.join(ROOT, "src")).filter(
       (f) => !f.startsWith(PLAY_DIR + path.sep),
     );
     const playImport = /^.*reef-builder\/play\/(?:corals|levels3d|clear|state|fromSavedReef)\b.*$/gm;
     // RB1.03 (issue #577): the Store checks each device record with `validReef3DState`, and `ArcadeBoardProps` carries
-    // the 3D state's type. Nothing else outside play/ reaches the foundation, and the screen never does.
+    // the 3D state's type. RB1.10 (issue #584): `boundaries.ts` reads `reef3DLevel` gated by `REEF_3D`.
+    // Nothing else outside play/ reaches the foundation, and the screen never does.
     const allowed: Record<string, string[]> = {
+      "src/arcade/boundaries.ts": ['import { reef3DLevel } from "./games/reef-builder/play/levels3d";'],
       "src/state/Store.tsx": ['import { validReef3DState } from "../arcade/games/reef-builder/play/state";'],
       "src/arcade/plays.tsx": ['import type { Reef3DState } from "./games/reef-builder/play/state";'],
     };

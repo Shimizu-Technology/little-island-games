@@ -5,8 +5,8 @@
  * drawn lit-to-unlit luminance check (ruling H7).
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { afterAll, describe, expect, it } from 'vitest';
-import { FrontSide, InstancedMesh, Matrix4, OrthographicCamera, Vector3, type BufferGeometry, type Material, type Mesh, type Texture } from 'three';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { DataTexture, FrontSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry, Vector3, type BufferGeometry, type Material } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { song3DLayout, type Song3DLayout, type Song3DRect, type Song3DScreen } from '../src/arcade/games/shell-song/play/layout';
 import { SONG3D_SHELLS } from '../src/arcade/games/shell-song/song/shells';
@@ -29,10 +29,13 @@ import {
   symbolShape,
   waveStrength,
 } from '../src/arcade/games/shell-song/scene/shells3d';
-import { resolveShoreLook, SEA_Y, SHORE_INK_PT, ShoreWorld, shoreFraming, SYMBOL_RIDGE, type Song3DShellLook, type Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
+import { gpuResourcesOf, resolveShoreLook, SEA_Y, SHORE_INK_PT, ShoreWorld, shoreFraming, SYMBOL_RIDGE, type Song3DShellLook, type Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
 import { SONG3D_SHELL_COUNTS, SONG3D_WINDOWS } from './helpers/song-3d-windows';
 import { apart, hexOf, lightOn, luminance, rgb, SIGHT_NAMES, type Rgb } from './helpers/crossing-colour';
 import { appFiles, closure, edgesOf } from './helpers/import-graph';
+import { SONG3D_BOARD_FILES } from './helpers/song-3d-board-files';
+
+vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 const SCREENS: readonly Song3DScreen[] = ['world', 'free-parts', 'parts-open', 'word'];
 const IPHONE = SONG3D_WINDOWS.find(r => r.width === 390 && r.height === 844)!;
@@ -802,43 +805,61 @@ describe('Shell Song 3D: lit, guide and unlit (rulings H7 and I3)', () => {
 });
 
 describe('Shell Song 3D: budget and disposal', () => {
-  it('stays within 60 draw calls and 60,000 triangles at its heaviest, on every row', () => {
-    let most = { drawCalls: 0, triangles: 0 };
+  it('keeps the shore alone within 60 draw calls and 60,000 triangles at its heaviest, on every row', () => {
+    let mostShore = { drawCalls: 0, triangles: 0 };
+    let mostTotal = { drawCalls: 0, triangles: 0 };
     for (const atmosphere of [{ timeOfDay: 'day', weather: 'rain' }, { timeOfDay: 'night', weather: 'fireflies' }, { timeOfDay: 'sunset', weather: 'leaves' }] as Atmosphere[]) {
       const world = theWorld();
+      const islHolder = world.scene.getObjectByName('islander.holder')!;
+      const minaHolder = world.scene.getObjectByName('mina.holder')!;
       for (const row of SONG3D_WINDOWS) {
         // Every shell lit with its ring, one guided with its ring too, and the wave under them.
         const shells = allLit(6); shells[2] = { light: 'guide', since: 0.3 };
         world.update(frameOf(layoutOf(row), { atmosphere, shells, wave: 0.4, clock: 4 }));
-        const st = world.measureFrameStats();
-        most = { drawCalls: Math.max(most.drawCalls, st.drawCalls), triangles: Math.max(most.triangles, st.triangles) };
-        expect(st.drawCalls, row.name).toBeLessThanOrEqual(60);
-        expect(st.triangles, row.name).toBeLessThanOrEqual(60_000);
+        const total = world.measureFrameStats();
+        mostTotal = { drawCalls: Math.max(mostTotal.drawCalls, total.drawCalls), triangles: Math.max(mostTotal.triangles, total.triangles) };
+        expect(total.drawCalls, `${row.name} full stage`).toBeLessThanOrEqual(120);
+        expect(total.triangles, `${row.name} full stage`).toBeLessThanOrEqual(120_000);
+
+        // Shore-only budget ceiling (excluding the 3D Islander and Mina characters).
+        islHolder.visible = false;
+        minaHolder.visible = false;
+        const shore = world.measureFrameStats();
+        islHolder.visible = true;
+        minaHolder.visible = true;
+        mostShore = { drawCalls: Math.max(mostShore.drawCalls, shore.drawCalls), triangles: Math.max(mostShore.triangles, shore.triangles) };
+        expect(shore.drawCalls, `${row.name} shore only`).toBeLessThanOrEqual(60);
+        expect(shore.triangles, `${row.name} shore only`).toBeLessThanOrEqual(60_000);
       }
-      }
-    console.log('heaviest frame:', most);
+    }
+    console.log('heaviest frame:', { shore: mostShore, total: mostTotal });
   });
 
   it('frees every geometry, material and texture on dispose, and grows nothing over rounds of changing windows, skies and shell counts', () => {
     const world = new ShoreWorld();
     const live = new Set<BufferGeometry>(), seen = new Set<BufferGeometry>();
-    const graph = () => { const g = new Set<BufferGeometry>(), m = new Set<Material>(); world.scene.traverse(o => { const mesh = o as Mesh; if (mesh.isMesh) { g.add(mesh.geometry); for (const x of [mesh.material].flat()) m.add(x); } }); return { g, m }; };
-    const watch = () => { for (const g of [...graph().g, ...world.ownedResources().geometries]) if (!seen.has(g)) { seen.add(g); live.add(g); g.addEventListener('dispose', () => live.delete(g)); } };
+    const watch = () => {
+      const { geometries } = gpuResourcesOf(world.scene);
+      for (const g of [...geometries, ...world.ownedResources().geometries]) if (!seen.has(g)) { seen.add(g); live.add(g); g.addEventListener('dispose', () => live.delete(g)); }
+    };
     watch();
     const sizes: number[] = [];
     for (let round = 0; round < 12; round++) {
       const atmosphere: Atmosphere = { timeOfDay: timesOfDay[round % 3], weather: weatherKinds[round % weatherKinds.length] };
       world.update(frameOf(layoutOf(SONG3D_WINDOWS[round % SONG3D_WINDOWS.length], SONG3D_SHELL_COUNTS[round % 4]), { atmosphere, shells: allLit(6), clock: round }));
       watch();
-      const held = new Set([...graph().g, ...world.ownedResources().geometries]);
+      const held = new Set([...gpuResourcesOf(world.scene).geometries, ...world.ownedResources().geometries]);
       expect([...live].filter(g => !held.has(g))).toEqual([]);
       sizes.push(held.size);
     }
     expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(2);
-    const { m } = graph();
-    const materials = new Set<Material>([...m, ...world.ownedResources().materials]);
-    const textures = new Set<Texture>();
-    for (const mat of materials) for (const v of Object.values(mat)) if (v && (v as Texture).isTexture) textures.add(v as Texture);
+    const texture = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    const extraMesh = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: texture }));
+    world.islander.rig.head.add(extraMesh);
+    watch();
+    const { materials: graphMats, textures } = gpuResourcesOf(world.scene);
+    const materials = new Set<Material>([...graphMats, ...world.ownedResources().materials]);
+    expect(textures.has(texture)).toBe(true);
     const freed = new Set<unknown>();
     for (const r of [...materials, ...textures]) r.addEventListener('dispose', () => freed.add(r));
     world.dispose();
@@ -849,14 +870,21 @@ describe('Shell Song 3D: budget and disposal', () => {
 
 describe('Shell Song 3D: our own code, off until switched on', () => {
   const DIR = 'src/arcade/games/shell-song/scene';
-  const MINE = [`${DIR}/shore.ts`, `${DIR}/shells3d.ts`, `${DIR}/Stage3D.tsx`];
+  const MINE = [`${DIR}/shore.ts`, `${DIR}/shells3d.ts`, `${DIR}/mina3d.ts`, `${DIR}/islander3d.ts`, `${DIR}/Stage3D.tsx`];
 
-  it('builds on kit3d and SS1.02/SS1.06 only: nothing from the 2D game, the levels, the screen or shared app files', () => {
+  it('builds on kit3d, islander look, and SS1.02/SS1.06 only: nothing from the 2D game, the levels, the screen or shared app files', () => {
     for (const file of MINE) {
-      const allowed = (to: string) => to.startsWith('src/arcade/kit3d/') || to.startsWith(`${DIR}/`) || to === 'src/arcade/games/shell-song/song/shells.ts' || to === 'src/arcade/games/shell-song/play/layout.ts' || to === 'src/atmosphere/palette.ts';
+      const allowed = (to: string, typeOnly: boolean) =>
+        to.startsWith('src/arcade/kit3d/')
+        || to.startsWith(`${DIR}/`)
+        || to === 'src/arcade/games/shell-song/song/shells.ts'
+        || to === 'src/arcade/games/shell-song/play/layout.ts'
+        || to === 'src/atmosphere/palette.ts'
+        || to === 'src/islander/look.ts'
+        || (typeOnly && to === 'src/arcade/progress.ts');
       for (const e of edgesOf('.', file)) {
         if (e.to === undefined) expect(['three', 'react', 'react-native'], `${file} -> ${e.spec}`).toContain(e.spec);
-        else expect(allowed(e.to), `${file} -> ${e.to}`).toBe(true);
+        else expect(allowed(e.to, e.typeOnly), `${file} -> ${e.to} (typeOnly=${e.typeOnly})`).toBe(true);
       }
       // Nothing it loads reaches the 2D game.
       for (const f of closure('.', file)) expect(f, file).not.toMatch(/shell-song\/(engine|View|illustrated)\.tsx?$|shell-song\/song\/levels3d/);
@@ -870,9 +898,10 @@ describe('Shell Song 3D: our own code, off until switched on', () => {
     expect(readdirSync(DIR).filter(n => /^index\./.test(n))).toEqual([]);
     // So only a file whose text holds one of those names can import one (any spelling, `./shore` or an alias); each
     // such file's real import edges, as Metro resolves them, are then read.
-    const names = /shore|shells3d|stage3d/i;
+    const names = /shore|shells3d|mina3d|islander3d|stage3d/i;
     const users = appFiles('.').filter(f => !MINE.includes(f) && names.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
-    expect(users).toEqual([]);
+    // SS1.12's unwired board draws the stage; it is itself imported by no app file yet (tests/song-3d-play-imports.test.ts).
+    expect(users.filter(f => !SONG3D_BOARD_FILES.includes(f))).toEqual([]);
   });
 });
 

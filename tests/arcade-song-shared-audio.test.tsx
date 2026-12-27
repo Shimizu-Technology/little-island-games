@@ -9,6 +9,7 @@
 import React, { useLayoutEffect } from 'react';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { cpus, loadavg } from 'node:os';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
@@ -120,18 +121,24 @@ describe('song3d-say-tap: a haptic with no clip', () => {
 
   it('is in no speech manifest, no recorded voice, UNRECORDED, the audio receipt or any clip table', () => {
     const key = 'song3d-say-tap';
-    const manifest = JSON.parse(execFileSync('python3', ['scripts/generate-audio.py', '--manifest'], { encoding: 'utf8', timeout: 30000 })) as Record<string, string>;
+    const manifestTimeout = process.env.GITHUB_ACTIONS === 'true'
+      ? 30_000
+      : process.env.LITTLE_ISLAND_SLOW_HOST === '1'
+        ? 300_000
+        : loadavg()[0] > cpus().length * 4 ? 150_000 : 30_000;
+    const manifest = JSON.parse(execFileSync('python3', ['scripts/generate-audio.py', '--manifest'], { encoding: 'utf8', timeout: manifestTimeout })) as Record<string, string>;
     expect(manifest).not.toHaveProperty(key);
     expect(arcadeSpeech).not.toHaveProperty(key);
     expect(UNRECORDED.has(key)).toBe(false);
     for (const file of ['src/content/neuralAudio.ts', 'src/content/audioSources.ts', 'scripts/public-audio-receipt.json', 'scripts/export-public.mjs', 'src/arcade/audio.ts', 'src/arcade/gameSounds.ts']) {
       expect(readFileSync(file, 'utf8').includes(key), file).toBe(false);
     }
-    // Until Shell Song's sounds ticket (SS1.14) adds its clips, no song3d clip is registered anywhere. That ticket changes this check, not the one above.
-    for (const file of ['src/arcade/audio.ts', 'src/arcade/gameSounds.ts', 'scripts/public-audio-receipt.json']) {
+    // SS1.14 added Shell Song 3D's clips in play/tones.ts and scripts/public-audio-receipt.json, gated behind SONG_3D
+    // in gameSounds.ts; audio.ts and gameSounds.ts still carry no song3d literal, and with SONG_3D empty nothing loads.
+    for (const file of ['src/arcade/audio.ts', 'src/arcade/gameSounds.ts']) {
       expect(readFileSync(file, 'utf8').includes('song3d'), file).toBe(false);
     }
-    // No game registers a Shell Song clip yet, so nothing new loads.
+    // With SONG_3D empty, gameSounds registers no Shell Song clip, so nothing new loads.
     expect(gameSounds['shell-song']).toBeUndefined();
   });
 });

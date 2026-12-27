@@ -51,7 +51,12 @@ export type Reef3DLayoutOptions = {
 export const REEF3D_OVERLAY_TOP = 48;
 /** Standard 12 pt gap (board-to-tray upright, sideways top/bottom margins, score/band side insets). */
 export const REEF3D_GAP = 12;
-export const REEF3D_BAND_MIN = 76;
+/**
+ * The band's least height: the spec's 76 pt, raised 10 pt (lead ruling, RB1.12) so the nursery frame's far
+ * rim, overhang and lashings sit below the band's top-aligned 44 pt buttons (28 + 44 + the slim frame's
+ * reach of at most 11.7 pt), never under them.
+ */
+export const REEF3D_BAND_MIN = 86;
 export const REEF3D_BAND_MAX = 104;
 export const REEF3D_SCORE_LINE_HEIGHT = 28;
 export const REEF3D_SCORE_LINE_INSET = 12;
@@ -328,7 +333,8 @@ function buildLowerBand(
     Math.max(0, band.height - REEF3D_SCORE_LINE_HEIGHT),
   );
 
-  const buttonY = lower.y + (lower.height - REEF3D_BUTTON_SIZE) / 2;
+  // Top-aligned under the score line, so the frame's far rim stays below them.
+  const buttonY = lower.y;
   const showFit = helper
     ? rect(lower.x, buttonY, REEF3D_BUTTON_SIZE, REEF3D_BUTTON_SIZE)
     : null;
@@ -482,8 +488,10 @@ function solveUprightCandidate(
 ): Reef3DLayoutCandidate {
   const barBottom = insets.top + REEF3D_OVERLAY_TOP;
   const cWidth = (REEF3D_UPRIGHT_BOARD_RATIO * arena.width) / BOARD_SIZE;
-  // Exact arithmetic: `(H - safeBottom - T - 96) / 9.9` written as `* 10 / 99` to avoid 9.9 binary rounding drift.
-  const cHeight = ((height - insets.bottom - barBottom - 96) * 10) / 99;
+  // Exact arithmetic: `(H - safeBottom - T - 106) / 9.9` (the band's minimum, the 12 pt gap and the 8 pt
+  // spare) written as `* 10 / 99` to avoid 9.9 binary rounding drift.
+  const below = REEF3D_BAND_MIN + REEF3D_GAP + REEF3D_UPRIGHT_BOTTOM_SPARE;
+  const cHeight = ((height - insets.bottom - barBottom - below) * 10) / 99;
   const limit: Reef3DUprightLimit = cWidth <= cHeight + EPS ? "width" : "height";
   const c = Math.min(cWidth, cHeight);
 

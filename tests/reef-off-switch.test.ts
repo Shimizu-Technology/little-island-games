@@ -9,11 +9,15 @@
  * RB1.15 (issue #589) adds `heroWithIslander` to the swapped fields: with the switch empty the wrapper gives none, so
  * the level card, map, Pause and result pictures stay as today; with a world on it is true for that world only. The
  * one change the switch empty accepts is the "Dress Pip" closet, which now pictures Pip alone in each outfit (R15).
+ *
+ * RB1.10 (issue #584) wires `src/arcade/boundaries.ts` to read Reef Builder's rows by `REEF_3D` stage: with the switch
+ * empty, Reef Builder's difficulty table stays byte-identical to today's 2D rows.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { boundaryTables } from '../src/arcade/boundaries';
 import { REEF_3D } from '../src/arcade/games/reef-builder/play/choose';
 import { withReef3D } from '../src/arcade/games/reef-builder/play/entry';
 import type { ArcadeBoardProps, ArcadePlay } from '../src/arcade/plays';
@@ -37,15 +41,22 @@ function round(level: ReefState['level'], seed: number) {
 const PLAYED = 'a6336a85d38be6e28d3fcb47d595b12ee51d4597e88254883556b9fdbdceda07';
 
 describe('the Reef Builder off switch, empty', () => {
-  it('switches nothing on, and only Reef Builder\'s own entry wrapper reads it', () => {
+  it('switches nothing on, and only Reef Builder\'s entry wrapper and the boundary table read it', () => {
     expect(REEF_3D).toBeInstanceOf(Set);
     expect(REEF_3D.size).toBe(0);
     for (const id of [...new Set(reefLevels.map(l => l.world)), 'endless' as const]) expect(REEF_3D.has(id), id).toBe(false);
     const reef = join('src', 'arcade', 'games', 'reef-builder');
-    const readers = walk('src').filter(f => /\.(tsx?|mjs)$/.test(f) && (/reef-builder\/play\/choose/.test(readFileSync(f, 'utf8')) || (f.startsWith(reef) && /\.\/(play\/)?choose['"]/.test(readFileSync(f, 'utf8')))));
-    expect(readers).toEqual([join('src', 'arcade', 'games', 'reef-builder', 'play', 'entry.tsx')]);
+    const readers = walk('src').filter(f => /\.(tsx?|mjs)$/.test(f) && (/reef-builder\/play\/choose/.test(readFileSync(f, 'utf8')) || (f.startsWith(reef) && /\.\/(play\/)?choose['"]/.test(readFileSync(f, 'utf8'))))).sort();
+    expect(readers).toEqual([
+      join('src', 'arcade', 'boundaries.ts'),
+      join('src', 'arcade', 'games', 'reef-builder', 'play', 'entry.tsx'),
+    ]);
     // The shared screen never reads the switch or any Reef module: it has only `savedRound`.
     expect(readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8')).not.toMatch(/games\/reef-builder|REEF_3D|withReef3D/);
+    // With REEF_3D empty, Reef Builder's difficulty table stays byte-identical to today's 2D rows.
+    const reefTable = boundaryTables().find(t => t.game === 'reef-builder')!;
+    expect(reefTable.rows).toEqual(reefLevels.map(l => ({ level: l.id, values: { lines: l.target, shapes: l.complexity, rocks: l.rocks.length } })));
+    expect(reefTable.helper).toEqual([]);
   });
   it('the arcade still plays the 2D reef for every level and Free Play', () => {
     const plays = readFileSync('src/arcade/plays.tsx', 'utf8');

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { View, type ViewStyle } from 'react-native';
 import type { WebGLRenderer } from 'three';
+import type { IslanderLook } from '../../../../islander/look';
+import type { OutfitId } from '../../../progress';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { Song3DLayout } from '../play/layout';
 import { ShoreWorld, type Song3DStageFrame } from './shore';
@@ -15,17 +17,24 @@ export type Stage3DProps = {
   readonly read: () => Song3DStageFrame;
   /** Paused or behind a sheet: one still frame is drawn, then nothing until play resumes. */
   readonly active: boolean;
+  /** Optional default saved Islander look when `read()` omits `islanderLook`. Never costumed by star unlocks. */
+  readonly islanderLook?: IslanderLook;
+  /** Optional default Mina star outfit when `read()` omits `outfit`. */
+  readonly outfit?: OutfitId;
   readonly testID?: string;
 };
 
 /**
- * The 3D Shell Song shore and its shells, drawn into one opaque GL view that covers the whole arena, so
- * the shared screen's play scene (its night art, fireflies and weather) never shows through. Touch is
- * never read here: the board hit-tests SS1.06's rectangles, and this view lets every touch pass.
+ * The 3D Shell Song shore, shells, child's seated Islander and 3D Mina, drawn into one opaque GL view
+ * that covers the whole arena, so the shared screen's play scene (its night art, fireflies and weather)
+ * never shows through. Touch is never read here: the board hit-tests SS1.06's rectangles, and this view
+ * lets every touch pass.
  */
-export function Stage3D({ layout, read, active, testID = 'song3d-stage' }: Stage3DProps) {
-  const world = useMemo(() => new ShoreWorld(), []);
+export function Stage3D({ layout, read, active, islanderLook, outfit, testID = 'song3d-stage' }: Stage3DProps) {
+  const world = useMemo(() => new ShoreWorld({ islanderLook, outfit }), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => world.dispose(), [world]);
+  useEffect(() => { if (islanderLook) world.setIslanderLook(islanderLook); }, [world, islanderLook]);
+  useEffect(() => { if (outfit) world.setOutfit(outfit); }, [world, outfit]);
   const reader = useRef(read);
   useLayoutEffect(() => { reader.current = read; }, [read]);
   const onFrame = useCallback((renderer: WebGLRenderer) => {

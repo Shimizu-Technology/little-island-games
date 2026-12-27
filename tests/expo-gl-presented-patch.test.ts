@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 // Guards the expo-gl patch (patches/README.md). Without its presentation log the frame meters quietly go back
 // to JS timing, which can read 0.0% slow while the picture stands still. Without its drawn count GLStage
-// quietly stops bounding the frames queued for the GL thread.
+// quietly stops bounding the frames queued for the GL thread. Without its single queued flush a slow GL thread (the
+// Simulator) gets an ever longer queue of flushes, and the colour-buffer resize queued behind them at a turn never
+// runs during play, so a turned iPad draws every 3D board squeezed. There is no resize retry: renderbufferStorage
+// always reads the layer's current bounds (patches/README.md).
 const root = join(__dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 const TARGET = '57.0.5';
@@ -52,15 +55,32 @@ describe('expo-gl presented-frame and drawn-frame patch', () => {
     const swift = between(read(`${ios}/ExpoGLModule.swift`), 'Function("getFramesDrawn")', '\n    }\n');
     expect(swift).toMatch(/^Function\("getFramesDrawn"\) \{ \(contextId: UInt32\) -> Double\? in\n\s*let drawn = EXGLContextGetFramesDrawn\(contextId\)\n\s*return drawn == -1 \? nil : Double\(drawn\)$/);
   });
+  it('keeps at most one flush queued on the GL queue, cleared as it starts, before it takes the backlog', () => {
+    const context = read(`${ios}/EXGLContext.mm`), flush = between(context, '- (void)flush\n', '\n}\n');
+    expect(flush).toMatch(/if \(_appIsBackgrounded\) \{\s*return;\s*\}\s*(\/\/[^\n]*\s*)*if \(_flushQueued\.exchange\(true\)\) \{\s*return;\s*\}\s*\[self runAsync:\^\{\s*(\/\/[^\n]*\s*)*self->_flushQueued\.store\(false\);\s*EXGLContextFlush\(self->_contextId\);/);
+    // Set in one place and cleared in one place, so nothing else can leave it set and stop every flush.
+    expect(context.match(/_flushQueued\.\w+\(/g)).toEqual(['_flushQueued.exchange(', '_flushQueued.store(']);
+    expect(context).not.toMatch(/_flushQueued\s*=/);
+    expect(context).toMatch(/@implementation EXGLContext\n\{\n(\s*\/\/[^\n]*\n)*\s*std::atomic<bool> _flushQueued;\n\}/);
+    // The GL queue is never nil once made, so a set flag always has a flush coming to clear it.
+    expect(context.match(/_glQueue = /g)).toEqual(['_glQueue = ']);
+    // No lock, wait or dispatch of its own: the flag is the only addition.
+    const added = read(PATCH).split(/^diff --git /m).find(f => f.startsWith(`a/${ios}/EXGLContext.mm`))!.split('\n').filter(l => l.startsWith('+') && !l.startsWith('+++') && !/^\+\s*\/\//.test(l)).join('\n');
+    expect(added).toMatch(/_flushQueued\.exchange\(true\)/);
+    expect(added).toMatch(/self->_flushQueued\.store\(false\);/);
+    expect(added).not.toMatch(/lock|wait|dispatch|sync|semaphore|EAGLContext|glFinish|glFlush|runAsync|sleep/i);
+  });
   it('only adds lines, in the files it names, with no GL context, fence, wait or queue of its own', () => {
     const patch = read(PATCH);
     expect([...patch.matchAll(/^diff --git a\/(\S+)/gm)].map(m => m[1])).toEqual([
       ...['EXGLContextManager.cpp', 'EXGLContextManager.h', 'EXGLNativeApi.cpp', 'EXGLNativeApi.h', 'EXGLNativeContext.h', 'EXWebGLMethodsDraw.cpp'].map(f => `${common}/${f}`),
+      `${ios}/EXGLContext.mm`,
       ...['ExpoGLModule', 'GLView', 'PresentationLog'].map(f => `${ios}/${f}.swift`),
     ]);
     expect(patch).not.toMatch(/^-(?!-- )/m);
     const added = patch.split('\n').filter(l => l.startsWith('+') && !/^\+\s*\/\//.test(l)).join('\n');
-    expect(added).not.toMatch(/EAGLContext|glFence|glClientWait|glWait|glFinish|glFlush|runAsync|Dispatch|\.sync|\.wait/);
+    // No dispatch at all: it never resizes again or hops threads (there is no resize retry; patches/README.md).
+    expect(added).not.toMatch(/EAGLContext|glFence|glClientWait|glWait|glFinish|glFlush|runAsync|Dispatch|\.sync|\.async|\.wait|Semaphore|renderbufferStorage/);
     // The C++ side adds no lock that waits for GL work (only the shared lookup lock, which GL work never holds
     // uniquely), and no sleep, flush or blocking batch.
     const cpp = patch.split(/^diff --git /m).filter(f => f.includes(`a/${common}/`)).join('\n').split('\n').filter(l => l.startsWith('+') && !/^\+\s*\/\//.test(l)).join('\n');
