@@ -12,7 +12,7 @@
 import { nextRandom } from "../../src/arcade/types";
 import { playReef3DBotRound, realReef3DEngine, type Reef3DBotEngine } from "../../src/arcade/games/reef-builder/play/bot";
 import { clearReefLines } from "../../src/arcade/games/reef-builder/play/clear";
-import { BOARD_CELLS, BOARD_SIZE, CORALS, POLYP_INDEX, ROCK_VALUE, TRAY_SIZE } from "../../src/arcade/games/reef-builder/play/corals";
+import { BOARD_CELLS, BOARD_SIZE, POLYP_INDEX, ROCK_VALUE, TRAY_SIZE } from "../../src/arcade/games/reef-builder/play/corals";
 import {
   dealKindReef3DTray,
   dealMakeTenReef3DTray,
@@ -25,7 +25,6 @@ import {
 } from "../../src/arcade/games/reef-builder/play/dealer";
 import {
   applyReef3DTide,
-  createReef3D,
   MAKE_TEN_TIDE_WASH_ROWS,
   reduceReef3D,
 } from "../../src/arcade/games/reef-builder/play/engine3d";

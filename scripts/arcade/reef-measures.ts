@@ -82,6 +82,8 @@ export function playReef3DSlippingRound(
   let slipDrops = 0;
   let pendingPlan: Reef3DBotMove[] = [];
 
+  const startTides = state.tides;
+  const startStatus = state.status;
   if (!validReef3DState(state) || !engine.validate(state)) {
     problems.push("Initial state failed validation.");
     return {
@@ -89,9 +91,9 @@ export function playReef3DSlippingRound(
       moves: 0,
       carefulDrops: 0,
       slipDrops: 0,
-      tides: state.tides,
-      cleared: state.status === "cleared",
-      outOfHearts: state.status === "over",
+      tides: startTides,
+      cleared: startStatus === "cleared",
+      outOfHearts: startStatus === "over",
       ok: false,
       problems,
     };
@@ -138,8 +140,9 @@ export function playReef3DSlippingRound(
       );
       break;
     }
+    const afterMoves = after.moves;
     if (!validReef3DState(after) || !engine.validate(after)) {
-      problems.push(`State failed validation after move ${after.moves}.`);
+      problems.push(`State failed validation after move ${afterMoves}.`);
       state = after;
       break;
     }
