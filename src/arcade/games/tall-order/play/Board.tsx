@@ -240,13 +240,18 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const toneRef = useRef(onTone);
   useEffect(() => { toneRef.current = onTone; }, [onTone]);
   // A tap that skipped the celebration skips its cheer too. The cheer gives no vibration: only a catch and a ribbon do.
-  // When the words came in (wall clock), noted as the beat arrives; a pause starts their hold again when the round comes back.
+  // When the words came in (wall clock), noted once, as the beat arrives or by the board's own clock if that came first;
+  // a pause starts their hold again when the round comes back. The cheer plays once, with the words, whichever brings them.
   const wordsAt = useRef(0);
-  const onBeat = useCallback((b: EndBeat) => {
-    if (b === 'picnic') wordsAt.current = wallNow();
-    setBeat(b);
-    if (b === 'picnic' && !reported.current) toneRef.current?.(PICNIC_CHEER, false);
+  const cheered = useRef(false);
+  const wordsIn = useCallback(() => {
+    if (!wordsAt.current) wordsAt.current = wallNow();
+    if (!cheered.current && !reported.current) { cheered.current = true; toneRef.current?.(PICNIC_CHEER, false); }
   }, []);
+  const onBeat = useCallback((b: EndBeat) => {
+    if (b === 'picnic') wordsIn();
+    setBeat(b);
+  }, [wordsIn]);
   // On the beach the words come in at the picnic's beat, or by the wall clock if the GL view is late to it.
   const [late, setLate] = useState(false);
   const ended0 = s.phase !== 'play';
@@ -261,14 +266,14 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
     if (stage !== 'beach') { const timer = setTimeout(() => report.current(), CELEBRATION_MS); return () => clearTimeout(timer); }
     // On the 3D beach the end view comes first; if no frame has brought the picnic's beat a moment after it should have
     // ended, the words come in anyway.
-    if (!wordsUp) { const timer = setTimeout(() => { wordsAt.current = wallNow(); setLate(true); }, endSeconds(s.height * STEP_HEIGHT, reduced0) * 1000 + WORDS_LATE_MS); return () => clearTimeout(timer); }
+    if (!wordsUp) { const timer = setTimeout(() => { wordsIn(); setLate(true); }, endSeconds(s.height * STEP_HEIGHT, reduced0) * 1000 + WORDS_LATE_MS); return () => clearTimeout(timer); }
     // Then the words hold for the picnic's beat, by the wall clock, before the result: the GL view's own end of the beat
     // only counts once they have been up that long (a frame's slack allowed).
     const left = WORDS_HOLD_MS - (wallNow() - wordsAt.current);
     if (left <= 0 || (beat === 'done' && left <= 50)) { report.current(); return; }
     const timer = setTimeout(() => report.current(), left);
     return () => clearTimeout(timer);
-  }, [s, active, stage, beat, wordsUp, reduced0]);
+  }, [s, active, stage, beat, wordsUp, reduced0, wordsIn]);
 
   const touchesOf = (e: GestureResponderEvent): Touch[] => (e.nativeEvent.changedTouches?.length ? e.nativeEvent.changedTouches : [e.nativeEvent]) as Touch[];
   /** A touch's point on the board. */
@@ -327,7 +332,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
     <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>
       {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat} atmosphere={atmosphere} design={outfit} endZoom={fit?.zoom}/> : null}
       {/* Everything the board writes over the beach stands above every GL pixel, a falling fruit's included. */}
-      <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height, zIndex: 1 }}>
+      <View testID="order-overlay" pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height, zIndex: 1 }}>
         {stage === 'stand-in' ? <>
         {/* The sand reaches the screen's edges, below the tray's line. */}
         <View testID="order-sand" style={{ position: 'absolute', left: 0, right: 0, top: sandTop, height: sandDepth, backgroundColor: '#EBD7A3' }}/>

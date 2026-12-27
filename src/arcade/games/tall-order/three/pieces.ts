@@ -284,7 +284,7 @@ export function columnGeometry(kinds: readonly (FruitKind | null)[], ribbons: re
     band(j * STEP_HEIGHT, e * STEP_HEIGHT, COLUMN_WIDTH / 2, kinds[j] ? FRUIT_COLOURS[kinds[j] as FruitKind] : COLUMN_UNKNOWN);
     j = e;
   }
-  for (const r of ribbons) if (r <= kinds.length) band(ribbonHeight(r) - 0.006, ribbonHeight(r) + 0.006, COLUMN_WIDTH * 0.62, '#3C8D3A');
+  for (const r of ribbons) if (r <= kinds.length) band(ribbonHeight(r) - 0.006, ribbonHeight(r) + 0.006, COLUMN_WIDTH * 0.62, COLUMN_RIBBON_COLOUR);
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
@@ -292,6 +292,31 @@ export function columnGeometry(kinds: readonly (FruitKind | null)[], ribbons: re
   g.computeBoundingSphere();
   return g;
 }
+
+/**
+ * One fruit's piece of the merged column, white, for an instanced mesh to colour (order p1.19 rework): the column's own
+ * band, a fruit tall (STEP_HEIGHT) from y 0, as wide and as deep as the column. A zoomed-out end view draws the far
+ * part of a tall tower's kept fruit with these, each at its own bent place, so the whole tower can be in view within
+ * the triangle budget; a ribbon is the same piece, flattened and widened to the column's ribbon band.
+ */
+export const COLUMN_PIECE_SIDES = 8;
+export function columnPieceGeometry(): BufferGeometry {
+  const pos: number[] = [], r = COLUMN_WIDTH / 2, deep = FRUIT_DEPTH / FRUIT_SIZE, SIDES = COLUMN_PIECE_SIDES;
+  for (let s = 0; s < SIDES; s++) {
+    const a0 = (s / SIDES) * Math.PI * 2, a1 = ((s + 1) / SIDES) * Math.PI * 2;
+    const x0 = Math.sin(a0) * r, z0 = Math.cos(a0) * r * deep, x1 = Math.sin(a1) * r, z1 = Math.cos(a1) * r * deep;
+    pos.push(x0, 0, z0, x1, 0, z1, x1, STEP_HEIGHT, z1, x0, 0, z0, x1, STEP_HEIGHT, z1, x0, STEP_HEIGHT, z0);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new Float32BufferAttribute(pos.map(() => 1), 3));
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+/** A ribbon's band on the column, against a fruit's piece: as tall as columnGeometry's band, and 1.24 times as wide. */
+export const COLUMN_RIBBON_SCALE = { high: 0.012 / STEP_HEIGHT, wide: 0.62 / 0.5 } as const;
+export const COLUMN_RIBBON_COLOUR = '#3C8D3A';
 
 /** Half the tray shadow's height. */
 export const SHADOW_HALF = 0.016;

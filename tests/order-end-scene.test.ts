@@ -13,11 +13,12 @@ import { defaultLook, type IslanderLook } from '../src/islander/look';
 import { MOST_FALLING, SAND_KEPT, type OrderFruit } from '../src/arcade/games/tall-order/order/engine';
 import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { STEP_HEIGHT, TRAY_WIDTH, HELPER_TRAY_WIDTH } from '../src/arcade/games/tall-order/order/tuning';
-import { controls, overlaps, type Box, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
-import { endSceneAt, endSeconds, PICNIC_SECONDS } from '../src/arcade/games/tall-order/three/endView';
-import { PICNIC_AT, RIO_AT, RIO_GREY, RIO_ROCK_TOP, STAND_AT } from '../src/arcade/games/tall-order/three/pieces';
-import { RIO_HOP_HEIGHT, RIO_HOP_SECONDS, StandWorld, type OrderEndFrame } from '../src/arcade/games/tall-order/three/StandWorld';
-import { ENVELOPE_WIDTH, MID_SKY } from '../src/arcade/games/tall-order/three/view';
+import { controls, FINISH_TEXT_MAX, overlaps, type Box, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
+import { endSceneAt, endSeconds, endZoom, PICNIC_SECONDS, PICNIC_WALK_SECONDS } from '../src/arcade/games/tall-order/three/endView';
+import { FRUIT_COLOURS, PICNIC_AT, RIO_AT, RIO_GREY, RIO_ROCK_TOP, SAND_FAR, SAND_NEAR, SAND_WIDE, STAND_AT } from '../src/arcade/games/tall-order/three/pieces';
+import { END_FULL, FAR_ZOOM, RIO_HOP_HEIGHT, RIO_HOP_SECONDS, StandWorld, type OrderEndFrame } from '../src/arcade/games/tall-order/three/StandWorld';
+import { cameraPose, ENVELOPE_WIDTH, MID_SKY } from '../src/arcade/games/tall-order/three/view';
+import { endFit } from '../src/arcade/games/tall-order/play/endWords';
 import { EYEWEAR, everyLook, faceBox, framingOf, ORDER_VIEWS, roundAt, toScreen, towerOf, viewNamed, widestFaces } from './helpers/order-3d';
 import { heaviestLook } from './helpers/order-heaviest';
 import { play } from './helpers/order-driver';
@@ -29,8 +30,14 @@ const MOST_DRAWS = 120, MOST_TRIANGLES = 120_000, RANGE = 0.12;
 /** The family's devices as each is held in play, with their pixels a point. */
 const FAMILY = [{ label: 'iPhone 15 upright', px: 3 }, { label: 'iPad mini upright', px: 2 }, { label: 'iPad mini sideways', px: 2 }] as const;
 
-/** A tower `n` fruit tall's end scene `t` seconds after the round ended. */
-const endAt = (n: number, t: number, rm = false): OrderEndFrame => endSceneAt(n * STEP_HEIGHT, t, rm).scene;
+/** A tower `n` fruit tall's end scene `t` seconds after the round ended, zoomed out to `zoom` (the end view's own by default). */
+const endAt = (n: number, t: number, rm = false, zoom = endZoom(n * STEP_HEIGHT)): OrderEndFrame => endSceneAt(n * STEP_HEIGHT, t, rm, undefined, zoom).scene;
+/**
+ * The board's own end zoom for a tower `n` fruit tall over a tray at `tray`, on this framing (play/endWords.ts, endFit),
+ * with the board's words and its text cap (play/Board.tsx: fruitTall, PICNIC_TIME, END_TEXT_MAX = FINISH_TEXT_MAX).
+ */
+const fitZoom = (f: OrderFraming, n: number, tray: number, left = 0, right = 0) =>
+  endFit(f, tray, n * STEP_HEIGHT, { tall: `${n} fruit tall!`, picnic: 'Picnic time!' }, 1, FINISH_TEXT_MAX, left, right).zoom;
 /** The moment the end view has shown the tower: its end frame, before the walk to the picnic. */
 const shownAt = (n: number, rm = false) => endSeconds(n * STEP_HEIGHT, rm);
 /** The view seam's frame as the end view's zoom draws it: the same screen, `zoom` H in the playfield. */
@@ -243,8 +250,9 @@ describe('the dip and the drawing budget', () => {
       // Every 0.1 s, and each frame of the dip (the veil drawn), through the end view and the picnic's beat.
       const times = Array.from({ length: Math.floor((shownAt(600, rm) + PICNIC_SECONDS) * 10) + 1 }, (_, i) => i / 10);
       for (let t = rm ? 0.4 : 1.2; t <= (rm ? 1.0 : 1.8); t += 1 / 60) times.push(t);
+      const zoom = fitZoom(f, 600, 0.1, v.left ?? 0, v.right ?? 0);
       for (const t of times) {
-        const end = endAt(600, t, rm);
+        const end = endAt(600, t, rm, zoom);
         world.update({ state: { ...base, fruit, sand }, framing: f, reducedMotion: rm, dt: 1 / 60, end });
         const st = world.measureFrameStats();
         if (st.triangles > peak.triangles || st.drawCalls > peak.drawCalls) Object.assign(peak, st, { at: `${v.label} t ${t.toFixed(2)}` });
@@ -338,5 +346,129 @@ describe('the dip and the drawing budget', () => {
     world.dispose();
     expect([...all].filter(r => freed.get(r) !== 1).map(r => `${r.type} x${freed.get(r) ?? 0}`)).toEqual([]);
     // Planted fault: a veil geometry built afresh each frame and never freed fails here.
+  });
+});
+
+describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', () => {
+  const HEIGHTS = [90, 120, 600] as const;
+  /** The board's zoom for this view and height, and the end scene's times: every 0.2 s, and the end view's last frame. */
+  const setup = (v: (typeof ORDER_VIEWS)[number], n: number, rm = false) => {
+    const f = framingOf(v, true), zoom = fitZoom(f, n, 0.1, v.left ?? 0, v.right ?? 0), shown = shownAt(n, rm);
+    const times = [...Array.from({ length: Math.floor((shown + PICNIC_SECONDS) * 5) + 1 }, (_, i) => i / 5), shown, shown + PICNIC_WALK_SECONDS];
+    return { f, zoom, times };
+  };
+
+  it('never widens the field of view past play\'s own: the camera steps back instead, at every height up to 600 fruit, on every view', () => {
+    const world = new StandWorld(defaultLook), report: string[] = [];
+    for (const v of ORDER_VIEWS) for (const n of [2, 40, ...HEIGHTS]) for (const rm of [false, true]) {
+      const { f, zoom, times } = setup(v, n, rm), play = cameraPose(f, 0).fov;
+      let widest = 0, furthest = 0;
+      for (const t of times) {
+        world.update({ state: roundAt(0.1, towerOf(n)), framing: f, reducedMotion: rm, dt: 1 / 60, end: endAt(n, t, rm, zoom) });
+        widest = Math.max(widest, world.camera.fov);
+        furthest = Math.max(furthest, world.camera.position.z);
+        expect(world.camera.fov, `${v.label}, ${n} fruit, t ${t}`).toBeLessThanOrEqual(play + 1e-9);
+        expect(world.camera.fov).toBeLessThanOrEqual(75);
+      }
+      if (n === 600 && !rm) report.push(`${v.label}: zoom ${zoom.toFixed(1)}, fov ${widest.toFixed(1)}°, camera ${furthest.toFixed(0)} H back`);
+    }
+    console.log('600-fruit end view:', report.join('; '));
+    world.dispose();
+    // Planted fault: the end zoom made by widening the view (cameraPose with H ÷ zoom) asks for 165° at 600 fruit on
+    // the iPad mini held sideways, and fails the first check at every height that zooms out.
+  });
+
+  it('the sand and sea reach past both of the screen\'s sides and under its bottom edge, at 90, 120 and 600 fruit, on every view', () => {
+    const world = new StandWorld(defaultLook), ray = new Vector3(), from = new Vector3();
+    for (const v of ORDER_VIEWS) for (const n of HEIGHTS) {
+      const { f, zoom } = setup(v, n);
+      // The end view's last frame, before and after the walk to the picnic.
+      for (const t of [shownAt(n), shownAt(n) + PICNIC_WALK_SECONDS]) {
+        world.update({ state: roundAt(0.1, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, zoom) });
+        world.camera.updateMatrixWorld(true);
+        const sand = world.sand, g = sand.position.y, k = sand.scale.x, tag = `${v.label}, ${n} fruit, t ${t.toFixed(2)}`;
+        expect(sand.scale.z).toBe(k);
+        // Each bottom corner of the screen, and the middle of its bottom edge, looks down onto the sand, not past it.
+        for (const sx of [-1, 0, 1]) {
+          from.copy(world.camera.position);
+          ray.set(sx, -1, 0.5).unproject(world.camera).sub(from).normalize();
+          expect(ray.y, tag).toBeLessThan(0);
+          const d = (g - from.y) / ray.y, hitX = from.x + ray.x * d, hitZ = from.z + ray.z * d;
+          expect(Math.abs(hitX), `${tag}: corner ${sx} across`).toBeLessThanOrEqual((SAND_WIDE / 2) * k);
+          expect(hitZ, `${tag}: corner ${sx} toward the camera`).toBeLessThanOrEqual(SAND_NEAR * k);
+          expect(hitZ, `${tag}: corner ${sx} back`).toBeGreaterThanOrEqual(SAND_FAR * k);
+        }
+        // The sea's far edge, the beach's widest place on screen, runs past both sides.
+        const left = toScreen(world, f, new Vector3(-(SAND_WIDE / 2) * k, g, SAND_FAR * k)), right = toScreen(world, f, new Vector3((SAND_WIDE / 2) * k, g, SAND_FAR * k));
+        expect(left.x, `${tag}: left side`).toBeLessThan(0);
+        expect(right.x, `${tag}: right side`).toBeGreaterThan(f.width);
+      }
+    }
+    // Play and the end view's own short frames keep the beach as built.
+    const f = framingOf(viewNamed('iPhone 15 upright'), true);
+    world.update({ state: roundAt(0.1, towerOf(2)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(2, shownAt(2)) });
+    expect(world.sand.scale.x).toBe(1);
+    world.update({ state: roundAt(0.1, towerOf(2)), framing: f, reducedMotion: false, dt: 1 / 60 });
+    expect(world.sand.scale.x).toBe(1);
+    world.dispose();
+    // Planted fault: the sand kept as built (no sandGrowth) stops short of both sides at 600 fruit, and its near edge
+    // short of the screen's bottom corners at 90.
+  });
+
+  it('stays within 120 draw calls and 120,000 triangles at 90, 120 and 600 fruit, a tower of every kind and a mixed one, on every view, through the whole end', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const look = heaviestLook(), world = new StandWorld(look), peak = { drawCalls: 0, triangles: 0, at: '' };
+    const towers: [string, readonly FruitKind[]][] = [...FRUIT_KINDS.map(k => [`all ${k}`, [k]] as [string, FruitKind[]]), ['mixed', FRUIT_KINDS]];
+    const atmosphere = { timeOfDay: 'day', weather: 'rain' } as const;
+    let farFrames = 0;
+    for (const n of HEIGHTS) for (const [name, kinds] of towers) for (const v of ORDER_VIEWS) for (const rm of [false, true]) {
+      const kind = (i: number) => kinds[i % kinds.length], { f, zoom, times } = setup(v, n, rm);
+      const base = roundAt(0.1, Array.from({ length: n }, (_, i) => kind(i)), false, { ribbons: Array.from({ length: Math.floor(n / 3) }, (_, i) => (i + 1) * 3) });
+      const fruit = Array.from({ length: MOST_FALLING }, (_, i) => falling(i, kind(i), -0.12 + i * 0.03, 29 + i * 0.1, base.tick));
+      const sand = Array.from({ length: SAND_KEPT }, (_, i) => ({ kind: kind(i), x: -0.12 + i * 0.02 }));
+      for (const t of times) {
+        const end = endAt(n, t, rm, zoom);
+        world.update({ state: { ...base, fruit, sand }, framing: f, reducedMotion: rm, dt: 1 / 60, end, atmosphere });
+        const st = world.measureFrameStats(), tag = `${n} fruit, ${name}, ${v.label}${rm ? ', Reduce Motion' : ''} t ${t.toFixed(2)}`;
+        if (st.triangles > peak.triangles) Object.assign(peak, st, { at: tag });
+        expect(st.drawCalls, tag).toBeLessThanOrEqual(MOST_DRAWS);
+        expect(st.triangles, tag).toBeLessThanOrEqual(MOST_TRIANGLES);
+        // Zoomed far out, only the top END_FULL kept fruit are whole; the rest are the column's pieces.
+        if (end.zoom >= FAR_ZOOM && world.farPieces.count > 0) farFrames++;
+        const whole = FRUIT_KINDS.reduce((sum, k) => sum + world.fruit[k].lit.count, 0);
+        if (end.zoom >= FAR_ZOOM) expect(whole - SAND_KEPT, tag).toBeLessThanOrEqual(END_FULL);
+      }
+    }
+    expect(farFrames).toBeGreaterThan(0);
+    console.log('peak in a zoomed-out end view (board zoom)', peak);
+    world.dispose();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    // Planted fault: every kept fruit drawn whole (END_FULL 120) breaks 120,000 triangles at 120 and 600 fruit.
+  });
+
+  it('the far tower\'s pieces stand where its fruit stand, in their colours, and none is drawn in play or close up', () => {
+    const world = new StandWorld(defaultLook), f = framingOf(viewNamed('iPhone 15 upright'), true), n = 120;
+    const zoom = fitZoom(f, n, 0.1);
+    expect(zoom).toBeGreaterThan(FAR_ZOOM);
+    world.update({ state: roundAt(0.1, alternating(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, shownAt(n), false, zoom) });
+    const far = world.farPieces;
+    expect(far.count).toBe(n - END_FULL);
+    const m = new Matrix4(), at = new Vector3(), c = new Color();
+    for (let i = 0; i < far.count; i++) {
+      far.getMatrixAt(i, m);
+      at.setFromMatrixPosition(m);
+      // Fruit i's piece: from its bottom, a fruit tall, at the tray's place (this tower stands straight).
+      expect(at.y).toBeCloseTo(i * STEP_HEIGHT, 6);
+      expect(at.x).toBeCloseTo(0.1, 6);
+      far.getColorAt(i, c);
+      expect(c.getHexString()).toBe(new Color(FRUIT_COLOURS[alternating(n)[i]]).getHexString());
+    }
+    // In play, and at the end view's own zoom for a short tower, every fruit is whole.
+    world.update({ state: roundAt(0.1, alternating(n)), framing: f, reducedMotion: false, dt: 1 / 60 });
+    expect(far.count).toBe(0);
+    world.update({ state: roundAt(0.1, alternating(40)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(40, shownAt(40)) });
+    expect(far.count).toBe(0);
+    world.dispose();
   });
 });

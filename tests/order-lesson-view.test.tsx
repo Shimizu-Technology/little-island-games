@@ -26,6 +26,7 @@ import { FREE_PLAY_LESSON, lessonLength, WORLD_1_LESSON, type OrderLessonScript 
 import { lessonThumb, orderLessonFraming } from '../src/arcade/games/tall-order/play/lessonLayout';
 import { TRAY_RANGE } from '../src/arcade/games/tall-order/order/tuning';
 import { orderLevels } from '../src/arcade/games/tall-order/order/levels';
+import { w1LandingX } from '../src/arcade/games/tall-order/order/plan';
 import { cardParts } from '../src/arcade/games/tall-order/order/orders';
 
 const env = vi.hoisted(() => ({ width: 393, height: 852, fontScale: 1, top: 59, bottom: 34, reduced: false }));
@@ -136,6 +137,26 @@ describe('the lesson, drawn', () => {
     const kinds = cardParts(beach.props.state.current.card).map(p => p.kind);
     expect(kinds.map(k => hosts(tree, `order-card-fruit-${k}`).length)).toEqual(kinds.map(() => 1));
     expect(hosts(tree, 'order-card-count').map(n => n.children.join(''))).toEqual(cardParts(beach.props.state.current.card).map(p => `${p.got}/${p.need}`));
+  });
+
+  it('draws its "+1", card and finger above the beach: after it, and raised over every GL pixel (order p1.19, SF-3)', async () => {
+    const tree = await draw(<OrderShowMe level={orderLevels[0]}/>);
+    const overlay = tree.findByProps({ testID: 'order-lesson-overlay' }), beach = tree.findByType('OrderBeach' as never);
+    expect(overlay.props.style.zIndex).toBeGreaterThanOrEqual(1);
+    const siblings = (overlay.parent as ReactTestInstance).children as ReactTestInstance[];
+    expect(siblings.indexOf(overlay)).toBeGreaterThan(siblings.indexOf(beach));
+    // Planted fault: the overlay without zIndex (as before order p1.19) fails the first check.
+  });
+
+  it('World 1\'s lesson slides the tray right under each fruit it catches (order p1.19, SF-4)', () => {
+    // World 1's drops land 0.10 to 0.12 H out (order/plan.ts, w1LandingX); each drag ends within a hundredth of an H of
+    // its fruit, so the demo never catches a fruit off the edge of the tray or the tower.
+    const drops = [0, 1].map(n => w1LandingX(WORLD_1_LESSON.seed, n));
+    expect(drops[0]).toBeLessThan(-0.1);
+    expect(drops[1]).toBeGreaterThan(0.1);
+    WORLD_1_LESSON.drags.forEach((d, i) => expect(Math.abs(d.x1 - drops[i]), `drag ${i + 1}`).toBeLessThanOrEqual(0.01));
+    expect(WORLD_1_LESSON.drags[1].x0).toBe(WORLD_1_LESSON.drags[0].x1);
+    // Planted fault: drag 2 ending at 0.045 (before order p1.19) is 0.06 H off its fruit and fails.
   });
 
   it('shows Free Play\'s lesson for Free Play, and its still under Reduce Motion is the bounce with the finger down', async () => {

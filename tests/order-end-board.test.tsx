@@ -200,6 +200,69 @@ describe('the end of a round on the 3D beach', () => {
     update.mockRestore();
   });
 
+  it('a pause never jumps the end view on: the stage draws no frame while paused, and the first frame back moves the end by one frame (order p1.19, SF-1)', async () => {
+    const { StandWorld } = await import('../src/arcade/games/tall-order/three/StandWorld');
+    const { endSceneAt } = await import('../src/arcade/games/tall-order/three/endView');
+    const update = vi.spyOn(StandWorld.prototype, 'update');
+    const { onResult, onTone } = calls();
+    await mount({ onResult, onTone });
+    await finish();
+    await run(0.5);
+    const zoomOf = () => update.mock.calls[update.mock.calls.length - 1][0].end!.zoom;
+    const before = zoomOf();
+    // The end clock's time behind a zoom: the short end view's zoom only grows with time (three/endView.ts).
+    const timeOf = (z: number) => { let lo = 0, hi = endSeconds(0); for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (endSceneAt(0, mid).scene.zoom < z) lo = mid; else hi = mid; } return lo; };
+    expect(before).toBeLessThan(endSceneAt(0, endSeconds(0)).scene.zoom);
+    // Paused: the stage draws one still frame (dt 0), then none at all while the round is away (kit3d/GLStage.tsx).
+    await mount({ onResult, onTone, active: false });
+    await act(async () => { runtime.gl!.onFrame(renderer as never, 390, 700, 0); });
+    await act(async () => { now += 5000; });
+    await mount({ onResult, onTone, active: true });
+    await act(async () => { now += 1000 / 60; runtime.gl!.onFrame(renderer as never, 390, 700, 1 / 60); });
+    const step = timeOf(zoomOf()) - timeOf(before);
+    expect(step).toBeGreaterThan(0);
+    expect(step).toBeLessThanOrEqual(2 / 60);
+    update.mockRestore();
+    // Planted fault: the first frame back stepping by the wall time since the last frame (the whole pause) jumps the
+    // end view END_STEP_MOST, 0.5 s, and fails the last check.
+  });
+
+  it('when the board\'s clock brings the words before the GL view does, the picnic\'s beat arriving later keeps their hold, and the cheer plays once, with the words (order p1.19, SF-2 and N-2)', async () => {
+    const { PICNIC_CHEER, WORDS_HOLD_MS, WORDS_LATE_MS } = await import('../src/arcade/games/tall-order/play/Board');
+    const { onResult, onTone } = calls();
+    const cheers = () => onTone.mock.calls.filter(c => c[0] === PICNIC_CHEER).length;
+    await mount({ onResult, onTone });
+    await finish();
+    // The GL view stalls: no frame, so the board's own clock brings the words in.
+    await run(0.2, false);
+    await act(async () => { vi.advanceTimersByTime(endSeconds(0) * 1000 + WORDS_LATE_MS + 10); });
+    expect(texts()).toContain('0 fruit tall!');
+    expect(cheers()).toBe(1);
+    // Then the GL view comes back and plays the whole end view, reaching the picnic's beat 2.2 s after the words.
+    const late = 2200;
+    await run(late / 1000);
+    expect(cheers()).toBe(1);
+    // The result still comes WORDS_HOLD_MS after the words first showed, not WORDS_HOLD_MS after the late beat.
+    await act(async () => { vi.advanceTimersByTime(WORDS_HOLD_MS - late - 200); });
+    expect(onResult).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(400); });
+    expect(onResult).toHaveBeenCalledTimes(1);
+    expect(cheers()).toBe(1);
+    // Planted faults: onBeat('picnic') restarting the hold fails the result check (it waits WORDS_HOLD_MS more); the
+    // board's clock bringing the words without the cheer fails the first cheer check.
+  });
+
+  it('draws the "+1", the words and the card above the beach: after it, and raised over every GL pixel (order p1.19, SF-3)', async () => {
+    const { onResult, onTone } = calls();
+    await mount({ onResult, onTone });
+    const overlay = root!.root.findByProps({ testID: 'order-overlay' });
+    expect(overlay.props.style.zIndex).toBeGreaterThanOrEqual(1);
+    const { OrderBeach } = await import('../src/arcade/games/tall-order/play/Beach');
+    const beach = root!.root.findByType(OrderBeach), siblings = overlay.parent!.children as TestRenderer.ReactTestInstance[];
+    expect(siblings.indexOf(overlay)).toBeGreaterThan(siblings.indexOf(beach));
+    // Planted fault: the overlay without zIndex (as before order p1.19) fails the first check.
+  });
+
   it('under Reduce Motion the end is the same dip between the start and end frames, then the picnic', async () => {
     runtime.reduced = true;
     const { StandWorld } = await import('../src/arcade/games/tall-order/three/StandWorld');

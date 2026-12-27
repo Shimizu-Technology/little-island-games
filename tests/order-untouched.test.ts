@@ -15,8 +15,9 @@ import { orderLevels } from '../src/arcade/games/tall-order/order/levels';
 import { planWorld1 } from '../src/arcade/games/tall-order/order/plan';
 import { runBot } from '../src/arcade/games/tall-order/order/prove';
 import { LANDING_RANGE, ROUND_TICKS, W1_LANDING_INNER } from '../src/arcade/games/tall-order/order/tuning';
-import { arcadeLearner, arcadeTransition, gameProgress } from '../src/arcade/progress';
-import { starCount } from '../src/arcade/types';
+import { arcadeLearner, gameProgress } from '../src/arcade/progress';
+import { applyArcadeAction } from '../src/arcade/saveAction';
+import { starCount, type Stars } from '../src/arcade/types';
 import { encodeSave } from '../src/state/profiles';
 import { parseSave } from '../src/state/validation';
 import { crossingTestBuild } from './helpers/kept-saves';
@@ -69,13 +70,13 @@ describe('a World 1 round nobody touches earns only the finishing star', () => {
 describe('stars already earned stay', () => {
   it('a save holding stars from an untouched round, made as 89bd9c01 made it, loads unchanged and keeps them after a new untouched round', () => {
     // 89bd9c01's untouched W1-1 round on its seed 3001044796 finished with 76 points and 3 stars; an untouched W1-2
-    // round on seed 2519756800 with 69 points and 2 stars (measured on 89bd9c01's engine). The board's finish wrote
-    // exactly these actions, through the unchanged save path.
+    // round on seed 2519756800 with 69 points and 2 stars (measured on 89bd9c01's engine). The board's finish reached
+    // the store as these actions, written by the store's own atomic write (arcade/saveAction.ts, applyArcadeAction).
     const base = parseSave(crossingTestBuild());
-    const owner = 'nova';
-    let arcade = arcadeTransition(base.arcade, owner, { type: 'finish', game: 'tall-order', level: 'w1-1', stars: 3, score: 76, round: 'order-old-1', name: 'Nova' });
-    arcade = arcadeTransition(arcade, owner, { type: 'finish', game: 'tall-order', level: 'w1-2', stars: 2, score: 69, round: 'order-old-2', name: 'Nova' });
-    const before: typeof base = { ...base, arcade };
+    const owner = base.learning?.active ?? 'family', expected = { epoch: 1, learner: owner };
+    const write = (save: typeof base, level: 'w1-1' | 'w1-2', stars: 0 | Stars, score: number, round: string) =>
+      applyArcadeAction(save, { type: 'finish', game: 'tall-order', level, stars, score, round, name: 'Nova' }, expected, 1);
+    const before = write(write(base, 'w1-1', 3, 76, 'order-old-1'), 'w1-2', 2, 69, 'order-old-2');
     const bytes = encodeSave(before);
     const loaded = parseSave(bytes);
     // The same bytes, so the same stars, best and closet.
@@ -86,11 +87,13 @@ describe('stars already earned stay', () => {
     // A new untouched round on this build: 1 star and 1 point. The level keeps its 3 stars and the game its best.
     const now = untouched(orderLevels[0], orderLevels[0].seeds[3], false).result;
     expect(now).toMatchObject({ stars: 1, score: 1 });
-    const after = arcadeTransition(loaded.arcade, owner, { type: 'finish', game: 'tall-order', level: 'w1-1', stars: now.stars, score: now.score, round: 'order-new-1', name: 'Nova' });
-    const kept = gameProgress(arcadeLearner(after, owner), 'tall-order');
+    const after = write(loaded, 'w1-1', now.stars, now.score, 'order-new-1');
+    const kept = gameProgress(arcadeLearner(after.arcade, owner), 'tall-order');
     expect(kept.stars).toEqual({ 'w1-1': 3, 'w1-2': 2 });
     expect(kept.best).toBe(held.best);
     expect(kept.unlockedOutfits).toEqual(held.unlockedOutfits);
+    // And it loads unchanged again after that round.
+    expect(gameProgress(arcadeLearner(parseSave(encodeSave(after)).arcade, owner), 'tall-order').stars).toEqual({ 'w1-1': 3, 'w1-2': 2 });
     // Planted fault: a "recount" that rescored the stored W1-1 result on the new rules would show 1 star: this fails.
   });
 });

@@ -48,6 +48,10 @@ export function OrderBeach({ state, framing, active, onBeat, atmosphere, design 
   const [meter] = useState(() => (measure && showFrameMeter(Constants.expoConfig) ? new FrameClock() : null));
   const { width, height, H, middle, line } = framing;
   const end = useRef<EndClock | null>(null);
+  // The stage draws no frame while the round is paused, so the first frame back steps the end's clock by its own frame
+  // time, not by the whole pause.
+  const resumed = useRef(false);
+  useEffect(() => { if (!active) resumed.current = true; }, [active]);
   const beat = useRef(onBeat);
   useEffect(() => { beat.current = onBeat; }, [onBeat]);
   // The stage keeps the latest of these, so each frame draws with this render's screen and settings.
@@ -59,7 +63,10 @@ export function OrderBeach({ state, framing, active, onBeat, atmosphere, design 
       const wall = now();
       if (!e) e = end.current = { t: 0, h: s.height * STEP_HEIGHT, from: cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), beat: 0, wall };
       // Paused (dt 0), the clock stands still; playing, it moves by the wall time since the last frame drawn.
-      else { if (dt > 0) e.t += Math.min(END_STEP_MOST, Math.max(dt, (wall - e.wall) / 1000)); e.wall = wall; }
+      else {
+        if (dt > 0) { e.t += Math.min(END_STEP_MOST, Math.max(dt, resumed.current ? 0 : (wall - e.wall) / 1000)); resumed.current = false; }
+        e.wall = wall;
+      }
       const at = endSceneAt(e.h, e.t, reduced, e.from, endZoom);
       endFrame = at.scene;
       if (e.beat < 1 && at.beat >= 1) { e.beat = 1; beat.current?.('picnic'); }

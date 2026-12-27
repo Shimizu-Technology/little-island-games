@@ -105,7 +105,7 @@ function LessonShowing({ script, outfit, active, reduced }: { script: OrderLesso
   return (
     <View testID="order-lesson" accessible accessibilityRole="image" accessibilityLabel={orderLessonLabel(script, reduced)} style={{ width: box.width, height: box.height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#BFE6F2' }}>
       {active && <OrderBeach state={round} framing={frame} active={!reduced} design={outfit} measure={false}/>}
-      {active && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: box.width, height: box.height }}>
+      {active && <View testID="order-lesson-overlay" pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: box.width, height: box.height, zIndex: 1 }}>
         <OrderCard frame={frame} parts={cardParts(s.card)} score={s.score} rio={rioPose(sh.cheer.at < 0 ? -1 : s.tick - sh.cheer.at, false, reduced)}/>
         {plus ? <View testID="order-lesson-plus" style={{ position: 'absolute', left: px(plus.x) - 30, width: 60, top: py(plus.y) - 16, alignItems: 'center', opacity: plus.opacity, transform: [{ scale: plus.scale }] }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#24414A' }}>{PLUS_TEXT}</Text></View> : null}
         {bounceShown(bounced, s.tick) ? <View testID="order-lesson-bounce" style={{ position: 'absolute', left: px(bounced!.x) - 30, width: 60, top: py(catchLine(s.height) + FRUIT_SIZE) - 16, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#B23A2A' }}>{BOUNCE_TEXT}</Text></View> : null}
