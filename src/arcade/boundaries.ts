@@ -8,6 +8,8 @@
  * each note is bound to the largest easing that was reviewed.
  */
 import { reefLevels } from "./games/reef-builder/engine";
+import { REEF_3D } from "./games/reef-builder/play/choose";
+import { reef3DLevel } from "./games/reef-builder/play/levels3d";
 import { createSong, noteDuration, songLevels, songResult, songStep, songTransition, type SongState } from "./games/shell-song/engine";
 import { SONG_3D } from "./games/shell-song/play/choose";
 import { song3DLevel, song3DRules } from "./games/shell-song/song/levels3d";
@@ -91,7 +93,16 @@ function table(game: PlayableArcadeId): GameTable {
         { id: "shapes", label: "Shape pool", harder: "up", kind: "hazard" },
         { id: "rocks", label: "Rocks", harder: "up", kind: "hazard" },
       ],
-      rows: reefLevels.map(l => ({ level: l.id, values: { lines: l.target, shapes: l.complexity, rocks: l.rocks.length } })),
+      // Each level reads the version it plays (play/choose.ts). A 2D level reads today's complexity; a 3D level reads
+      // its steady pool from play/levels3d.ts (7/8 | 11/12 | 13/14 | 14 from W4 on; Make Ten pool 1). Helper changes
+      // no metric.
+      rows: reefLevels.map(l => {
+        if (REEF_3D.has(l.world)) {
+          const n = reef3DLevel(l.id)!;
+          return { level: l.id, values: { lines: n.target, shapes: n.pool, rocks: n.rocks.length } };
+        }
+        return { level: l.id, values: { lines: l.target, shapes: l.complexity, rocks: l.rocks.length } };
+      }),
       helper: [],
     };
     case "shell-song": return {

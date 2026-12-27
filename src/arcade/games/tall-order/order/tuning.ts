@@ -28,6 +28,12 @@ export const STEP_HEIGHT = 0.05;
 export const TRAY_RANGE = 0.12;
 /** Every fruit lands with its centre within this of the middle. */
 export const LANDING_RANGE = 0.12;
+/**
+ * World 1's fruit land at least this far from the middle, on either side (order p1.19): beyond the tower's reach,
+ * Helper's too, from a tray left where it starts, so a round the child never steers catches only its first fruit and
+ * earns no more than the finishing star. A child who steers reaches every one: the tray goes to the range's edge.
+ */
+export const W1_LANDING_INNER = 0.1;
 /** A finger that touches down within this of the tray, sideways, takes it at once. */
 export const TRAY_REACH = 0.1;
 /** Farther away, the tray glides to the finger at this speed, then follows it 1:1. */

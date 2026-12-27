@@ -224,6 +224,32 @@ function computeSeatOffset(rig: IslanderRig): number {
 
 const _targetDir = new Vector3();
 const _protract = new Vector3();
+/** How far the reaching shoulder leans into the reach at full strength, in rig metres. */
+const SHOULDER_PROTRACT = 0.14;
+/**
+ * The reaching shoulder moves sideways only toward the body, and at most this far (#663 review, BLOCKER-1). The
+ * shoulder joint already sits 4 cm outside the shirt, so moving it out along a sideways reach carried the sleeve
+ * clear of the torso, with sea showing between them. A reach draws the shoulder in by this much, as a real shoulder
+ * wraps forward and in around the ribs.
+ */
+const SHOULDER_SIDE_MAX = 0.03;
+/** How far the reaching shoulder dips at full strength, in rig metres, staying beside the shirt. */
+const SHOULDER_DROP = 0.03;
+/** How far the torso leans forward toward the shells at full reach, in radians, pivoting at the waist. */
+const SPINE_FORWARD_LEAN = 0.75;
+/**
+ * How far the torso leans sideways toward a wide reach at full strength, in radians, pivoting at the waist. The
+ * shoulders and the shirt move out together, so a wide reach travels about as far as it did when the shoulder alone
+ * slid out of the shirt, and the shore still fits the Islander at its usual size.
+ */
+const SPINE_SIDE_LEAN = 0.45;
+/**
+ * The upper arm's radius in the shared rig: the arm hangs from the top of its capsule, so the shoulder's round cap is
+ * centred this far down the arm from the joint.
+ */
+const ARM_CAP = 0.055;
+const _cap = new Vector3();
+const _capRest = new Vector3();
 
 /** Pose the seated Islander for this frame. Root position and scale are ShoreWorld's job. */
 export function poseSeatedIslander(seated: SeatedIslander, input: SongIslanderPose): void {
@@ -250,10 +276,14 @@ export function poseSeatedIslander(seated: SeatedIslander, input: SongIslanderPo
 
   // On a reach, lean torso eagerly forward (-rotX tilts torso toward local -z / world +z) and turn
   // gently toward the shell while hips and crossed legs stay planted on the sand.
-  rig.spine.rotation.set(0.06 + breathe - 0.65 * reach, 0.24 * aimX * reach, 0);
+  // A wide reach also leans the torso sideways toward the shell (+z carries the shoulders toward local -x, which
+  // the root's half turn makes the viewer's right, where aimX > 0 points).
+  rig.spine.rotation.set(0.06 + breathe - SPINE_FORWARD_LEAN * reach, 0.24 * aimX * reach, SPINE_SIDE_LEAN * aimX * reach);
   // Head pitches up (+rotX lifts the face at local -z) and compensates for the forward lean so
   // eyes, cheeks and smile stay cleanly visible from the 45° camera even under wide hats.
-  rig.head.rotation.set(0.28 + 0.57 * reach, 0.22 * aimX * reach, 0);
+  // The pitch follows the forward lean (0.57 against the 0.65 it was tuned for), and the head rolls back most of the
+  // torso's side lean, so a child leaning toward a far shell keeps their head nearly level.
+  rig.head.rotation.set(0.28 + (0.57 + SPINE_FORWARD_LEAN - 0.65) * reach, 0.22 * aimX * reach, -0.75 * SPINE_SIDE_LEAN * aimX * reach);
 
   // Resting arms: hands rest calmly on the knees with soft low elbows (never hands on hips).
   // After Math.PI root yaw: armR (+x local) is viewer-LEFT (-x world), armL (-x local) is viewer-RIGHT (+x world).
@@ -274,14 +304,26 @@ export function poseSeatedIslander(seated: SeatedIslander, input: SongIslanderPo
     const fore = useViewerLeft ? rig.foreR : rig.foreL;
 
     _targetDir.set(aimX, -aimY * SIN_PITCH, aimY * COS_PITCH).normalize();
-    // Natural forward shoulder protraction in spine local space along the exact reach direction.
+    // The shoulder leans into the reach in spine space: forward (-z) and down (-y) only, and sideways at most
+    // SHOULDER_SIDE_MAX toward the body, never out, so the sleeve stays seated in the shirt at every reach angle.
     _mParentInv.extractRotation(rig.spine.matrixWorld).invert();
-    _protract.copy(_targetDir).applyMatrix4(_mParentInv).multiplyScalar(0.14 * reach);
+    _protract.copy(_targetDir).applyMatrix4(_mParentInv).multiplyScalar(SHOULDER_PROTRACT * reach);
+    const outward = Math.sign(arm.position.x) || 1;
+    _protract.set(
+      -outward * clamp(SHOULDER_SIDE_MAX * reach + Math.max(0, -_protract.x * outward), 0, SHOULDER_SIDE_MAX),
+      Math.min(0, _protract.y) - SHOULDER_DROP * reach,
+      Math.min(0, _protract.z),
+    );
     arm.position.add(_protract);
 
     _qRest.setFromEuler(_eTmp.set(arm.rotation.x, arm.rotation.y, arm.rotation.z, 'YXZ'));
     aimArmQuaternion(rig.spine, _targetDir, _qTgt);
     arm.quaternion.copy(_qRest).slerp(_qTgt, reach);
+    // Aiming the arm swings its round cap with it, out of a bare or long-sleeved shoulder's shirt. Place the joint so
+    // the cap's centre (the drawn shoulder) sits where it rests plus the protraction above, whichever way the arm points.
+    _cap.set(0, -ARM_CAP, 0).applyQuaternion(arm.quaternion);
+    _capRest.set(0, -ARM_CAP, 0).applyQuaternion(_qRest);
+    arm.position.add(_capRest).sub(_cap);
     // Straighten the elbow cleanly on full reach so the hand clearly leaves the knee line toward the shell.
     fore.rotation.set(REST_FORE_X * (1 - reach), 0, (useViewerLeft ? -REST_FORE_Z : REST_FORE_Z) * (1 - reach));
 

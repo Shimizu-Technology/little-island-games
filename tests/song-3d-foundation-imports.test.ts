@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { appFiles, edgesOf } from './helpers/import-graph';
+import { SONG3D_BOARD_FILES } from './helpers/song-3d-board-files';
 
 const DIR = 'src/arcade/games/shell-song/song';
 /** Each module and the only modules it may load at run time, with the names it takes from each. */
@@ -22,9 +23,10 @@ const TYPES: Record<string, string[]> = {};
  * The unwired Shell 3D set, which may import one another until the board is wired: every `song/*`
  * module, `play/layout.ts` and `play/gesture.ts` (the lead's decision on PR #636), and SS1.10's
  * `scene/` stage, which draws SS1.02's shells and is itself imported by no app file yet
- * (`tests/song-3d-scene.test.ts`). Every other app file is still forbidden.
+ * (`tests/song-3d-scene.test.ts`), and SS1.12's unwired board files in `play/` (`tests/song-3d-play-imports.test.ts`).
+ * Every other app file is still forbidden.
  */
-const UNWIRED = (f: string) => f.startsWith(`${DIR}/`) || f === 'src/arcade/games/shell-song/play/layout.ts' || f === 'src/arcade/games/shell-song/play/gesture.ts' || f.startsWith('src/arcade/games/shell-song/scene/');
+const UNWIRED = (f: string) => f.startsWith(`${DIR}/`) || f === 'src/arcade/games/shell-song/play/layout.ts' || f === 'src/arcade/games/shell-song/play/gesture.ts' || f.startsWith('src/arcade/games/shell-song/scene/') || SONG3D_BOARD_FILES.includes(f);
 
 
 describe('the 3D Shell Song foundation', () => {

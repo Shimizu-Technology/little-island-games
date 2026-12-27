@@ -2,9 +2,10 @@
  * GLStage stops queueing frames the GL thread hasn't drawn. `endFrameEXP()` only queues a frame, so a GL
  * thread that falls behind used to collect a frame per tick and freeze a round for minutes while it caught up.
  *
- * The GL thread here works as expo-gl's does (patches/README.md): each `endFrameEXP()` ends a batch and sends
- * a flush to one serial queue. A flush takes every batch queued so far and runs them in order, and the patch's
- * counter goes up as each frame's last op runs. The display link presents once per flush that drew anything,
+ * The GL thread here works as patched expo-gl's does (patches/README.md): each `endFrameEXP()` ends a batch and
+ * queues a flush on one serial queue, unless a flush is already waiting there (the patch's single queued flush).
+ * A flush takes every batch ended before it starts and runs them in order, and the patch's counter goes up as each
+ * frame's last op runs. The display link presents once per flush that drew anything,
  * so a slow thread presents one picture for many frames; that count is kept here only to show it can't
  * measure the queue.
  */
@@ -18,14 +19,16 @@ type Run = { sends: number[]; peak: number; drawn: number; presented: number; re
 
 /**
  * Plays `ms` of ticks at `hz`. `cost(i)` is how long the GL thread spends on frame i (Infinity: it never
- * finishes). The stage is in play throughout unless `paused(t)` says otherwise: then it draws `stills(t)`.
+ * finishes). The stage is in play throughout unless `paused(t)` says otherwise. Each rest starts with `stills`
+ * still frames to draw. As in GLStage, a still waits behind the backlog like a frame in play, and is used up only
+ * when sent; with none left, a resting stage neither draws nor reads the count.
  */
-function play(ms: number, cost: (i: number) => number, opts: { hz?: number; read?: (drawn: number) => number | null; paused?: (t: number) => boolean; stills?: (t: number) => boolean } = {}): Run {
+function play(ms: number, cost: (i: number) => number, opts: { hz?: number; read?: (drawn: number) => number | null; paused?: (t: number) => boolean; stills?: number } = {}): Run {
   const interval = 1000 / (opts.hz ?? 60);
   let drawn = 0, presented = 0, sent = 0, peak = 0, reads = 0;
-  // The GL thread: batches waiting for a flush, flushes sent, and the frames the running flush took.
+  // The GL thread: batches waiting for a flush, whether a flush is waiting (one at most), and the frames the running flush took.
   const waiting: number[] = [];
-  let flushes = 0, busyUntil = 0, running: number[] = [];
+  let flushQueued = false, busyUntil = 0, running: number[] = [];
   const history: [number, number][] = [];
   const backlog = frameBacklog(() => { reads++; return opts.read ? opts.read(drawn) : drawn; });
   /** Runs the GL thread up to time t. */
@@ -41,20 +44,26 @@ function play(ms: number, cost: (i: number) => number, opts: { hz?: number; read
         if (!running.length) presented++;
         continue;
       }
-      if (!flushes) { busyUntil = Math.max(busyUntil, t); return; }
-      flushes--;
+      if (!flushQueued) { busyUntil = Math.max(busyUntil, t); return; }
+      // Cleared as the flush starts, before it takes the batches: one ended from now on queues another.
+      flushQueued = false;
       running = waiting.splice(0);
     }
   };
   const sends: number[] = [];
+  let stills = 0, wasResting = false;
   for (let n = 1; n * interval <= ms + 1e-6; n++) {
     const now = n * interval;
     glUntil(now);
-    if (!running.length && !flushes) busyUntil = now;
-    const resting = opts.paused?.(now);
-    if (resting ? opts.stills?.(now) : !backlog.behind(now)) {
+    if (!running.length && !flushQueued) busyUntil = now;
+    const resting = !!opts.paused?.(now);
+    if (resting && !wasResting) stills = opts.stills ?? 0;
+    wasResting = resting;
+    if (resting && stills <= 0) continue;
+    if (!backlog.behind(now)) {
+      if (resting) stills--;
       waiting.push(sent++);
-      flushes++;
+      flushQueued = true;
       backlog.sent(now);
       sends.push(now);
       peak = Math.max(peak, sent - drawn);
@@ -168,19 +177,29 @@ describe('the backlog', () => {
     expect(late.peak).toBeLessThanOrEqual(5 + LIMIT + 5000 / VALVE);
     expect(late.reads).toBeGreaterThan(5);
   });
-  it('never reads while resting, and stills draw even while the GL thread is behind', () => {
-    // Play a second, rest two seconds drawing twelve stills, play again. The GL thread has stopped.
+  it('holds stills to two queued like play, reading the count only for a still about to be sent, then not at all', () => {
+    // Play a second, rest three seconds with twelve stills after a turn, play again. A slow GL thread: 100 ms a frame.
+    const resting = (t: number) => t > 1010 && t <= 4010;
+    const r = play(5000, () => 100, { paused: resting, stills: 12 });
+    const stills = r.sends.filter(resting);
+    expect(stills).toHaveLength(12);
+    // Never more than two queued, so a buffer resize asked for at the turn waits behind two frames, not twelve.
+    expect(r.peak).toBeLessThanOrEqual(LIMIT);
+    // Ticks in play read the count, and resting ticks until the last still is sent; after it, none.
+    const tickTimes = Array.from({ length: ticks(5000) }, (_, i) => (i + 1) * 1000 / 60);
+    expect(r.reads).toBe(tickTimes.filter(t => !resting(t) || t <= stills[stills.length - 1]).length);
+  });
+  it('still draws a paused picture while the GL thread is stopped, one still per valve', () => {
     const resting = (t: number) => t > 1010 && t <= 3010;
-    let stillsLeft = 12;
-    const r = play(4000, () => Infinity, { paused: resting, stills: () => stillsLeft-- > 0 });
-    expect(r.sends.filter(resting)).toHaveLength(12);
-    // Only ticks in play read the count.
-    expect(r.reads).toBe(ticks(1000) + ticks(1000));
+    const r = play(4000, () => Infinity, { paused: resting, stills: 12 });
+    const stills = r.sends.filter(resting);
+    expect(stills.length).toBeGreaterThanOrEqual(3);
+    expect(stills.length).toBeLessThanOrEqual(2000 / VALVE);
+    expect(Math.min(...stills.slice(1).map((t, i) => t - stills[i]))).toBeGreaterThanOrEqual(VALVE);
   });
   it('resumes from a rest with stills and a resize at full rate when the GL thread kept up', () => {
     const resting = (t: number) => t > 1010 && t <= 3010;
-    let stillsLeft = 13;
-    const r = play(4000, () => 6, { paused: resting, stills: () => stillsLeft-- > 0 });
+    const r = play(4000, () => 6, { paused: resting, stills: 13 });
     const resumed = r.sends.filter(t => t > 3010);
     expect(resumed).toHaveLength(ticks(1000));
     expect(longestGap(resumed)).toBeLessThan(1000 / 60 + 1e-6);

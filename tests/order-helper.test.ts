@@ -91,7 +91,9 @@ describe('Helper\'s numbers', () => {
 
   /** The first landing with the tray kept `d` from the fruit's middle, toward the middle, Helper on. */
   const landing = (d: number, stacked: boolean) => {
-    let s = orderStep(createOrder(orderLevel('w1-1')!, 7, true), { type: 'down', id: 1, x: 0 }, 0);
+    // Seed 8: its first two fruit land on opposite sides (World 1's landing gap, order p1.19), so the tray's step to
+    // the edge of the zone leaves the tower straight when the second lands.
+    let s = orderStep(createOrder(orderLevel('w1-1')!, 8, true), { type: 'down', id: 1, x: 0 }, 0);
     const judged = stacked ? 2 : 1;
     while (s.outcomes.length < judged) {
       const f = lowest(s);

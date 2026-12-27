@@ -29,8 +29,8 @@ export const EDGE_CLEAR = 0.06;
 /*
  * The 3D beach's view (order p1.09; design note order p1.01, sections 3, 5 and 6). One world unit is one playfield
  * height (H). The fruit plane is z = 0: x is the engine's x (0 at the envelope's middle) and y the engine's height above
- * the tray's line. The camera looks straight along -z from CAMERA_DISTANCE in front of it, and only ever moves straight
- * up and down: no turn, no tilt, no shake. Its field of view is set from the view seam, so in the fruit plane one H on
+ * the tray's line. The camera looks straight along -z from CAMERA_DISTANCE in front of it, and in play only ever moves
+ * straight up and down: no turn, no tilt, no shake (the end view also steps it straight back, `endPose`). Its field of view is set from the view seam, so in the fruit plane one H on
  * screen is exactly the seam's H in points, and the engine's (0, cam) lands on the seam's (middle, line). What the
  * engine tests is where it is drawn.
  */
@@ -55,8 +55,24 @@ export function cameraPose(f: ViewFrame, cam: number): CameraPose {
   };
 }
 
-/** How much a thing `z` H behind the fruit plane shrinks on screen toward the camera's axis: 1 in the fruit plane. */
-export const depthScale = (z: number) => CAMERA_DISTANCE / (CAMERA_DISTANCE - z);
+/**
+ * The end view's camera (order p1.19 rework): the playfield shows `zoom` H, as `cameraPose` would with H ÷ zoom points a
+ * H, but the field of view stays play's own and the camera steps back to `zoom` times CAMERA_DISTANCE. Everything in the
+ * fruit plane is drawn exactly where the zoomed view seam puts it, and the picture never bends like a wide lens, however
+ * tall the tower (a 600-fruit tower asked for 165° when the end zoomed by widening the view).
+ */
+export function endPose(f: ViewFrame, cam: number, zoom: number): CameraPose {
+  const play = cameraPose(f, cam);
+  if (zoom === 1) return play;
+  const z = cameraPose({ ...f, H: f.H / zoom }, cam);
+  return { ...z, z: CAMERA_DISTANCE * zoom, fov: play.fov };
+}
+
+/**
+ * How much a thing `z` H behind the fruit plane shrinks on screen toward the camera's axis: 1 in the fruit plane. `from`
+ * is the camera's distance from the fruit plane: CAMERA_DISTANCE in play, further back in a zoomed end view.
+ */
+export const depthScale = (z: number, from = CAMERA_DISTANCE) => from / (from - z);
 
 /**
  * The Islander (spec-tall-order "Islander"; design note section 6). They stand behind the fruit plane, so every falling
@@ -86,8 +102,8 @@ export type IslanderPlace = { readonly x: number; readonly y: number; readonly z
  * drawn exactly as if it stood in the fruit plane: the root's drawn place is under the face's middle, at the feet,
  * SHOULDER below the tray's line.
  */
-export function islanderPlace(pose: Pick<CameraPose, 'x' | 'y'>, tray: number): IslanderPlace {
-  const k = depthScale(FACE_PLANE), scale = RIG_SCALE / k;
+export function islanderPlace(pose: Pick<CameraPose, 'x' | 'y'> & { readonly z?: number }, tray: number): IslanderPlace {
+  const k = depthScale(FACE_PLANE, pose.z), scale = RIG_SCALE / k;
   const drawnX = tray + ISLANDER_SIDE * FACE_MIDDLE, drawnY = -SHOULDER * RIG_SCALE;
   return { x: pose.x + (drawnX - pose.x) / k, y: pose.y + (drawnY - pose.y) / k, z: FACE_PLANE - HEAD_FRONT * scale, scale };
 }

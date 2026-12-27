@@ -284,7 +284,7 @@ export function columnGeometry(kinds: readonly (FruitKind | null)[], ribbons: re
     band(j * STEP_HEIGHT, e * STEP_HEIGHT, COLUMN_WIDTH / 2, kinds[j] ? FRUIT_COLOURS[kinds[j] as FruitKind] : COLUMN_UNKNOWN);
     j = e;
   }
-  for (const r of ribbons) if (r <= kinds.length) band(ribbonHeight(r) - 0.006, ribbonHeight(r) + 0.006, COLUMN_WIDTH * 0.62, '#3C8D3A');
+  for (const r of ribbons) if (r <= kinds.length) band(ribbonHeight(r) - 0.006, ribbonHeight(r) + 0.006, COLUMN_WIDTH * 0.62, COLUMN_RIBBON_COLOUR);
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
@@ -292,6 +292,31 @@ export function columnGeometry(kinds: readonly (FruitKind | null)[], ribbons: re
   g.computeBoundingSphere();
   return g;
 }
+
+/**
+ * One fruit's piece of the merged column, white, for an instanced mesh to colour (order p1.19 rework): the column's own
+ * band, a fruit tall (STEP_HEIGHT) from y 0, as wide and as deep as the column. A zoomed-out end view draws the far
+ * part of a tall tower's kept fruit with these, each at its own bent place, so the whole tower can be in view within
+ * the triangle budget; a ribbon is the same piece, flattened and widened to the column's ribbon band.
+ */
+export const COLUMN_PIECE_SIDES = 8;
+export function columnPieceGeometry(): BufferGeometry {
+  const pos: number[] = [], r = COLUMN_WIDTH / 2, deep = FRUIT_DEPTH / FRUIT_SIZE, SIDES = COLUMN_PIECE_SIDES;
+  for (let s = 0; s < SIDES; s++) {
+    const a0 = (s / SIDES) * Math.PI * 2, a1 = ((s + 1) / SIDES) * Math.PI * 2;
+    const x0 = Math.sin(a0) * r, z0 = Math.cos(a0) * r * deep, x1 = Math.sin(a1) * r, z1 = Math.cos(a1) * r * deep;
+    pos.push(x0, 0, z0, x1, 0, z1, x1, STEP_HEIGHT, z1, x0, 0, z0, x1, STEP_HEIGHT, z1, x0, STEP_HEIGHT, z0);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new Float32BufferAttribute(pos.map(() => 1), 3));
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+/** A ribbon's band on the column, against a fruit's piece: as tall as columnGeometry's band, and 1.24 times as wide. */
+export const COLUMN_RIBBON_SCALE = { high: 0.012 / STEP_HEIGHT, wide: 0.62 / 0.5 } as const;
+export const COLUMN_RIBBON_COLOUR = '#3C8D3A';
 
 /** Half the tray shadow's height. */
 export const SHADOW_HALF = 0.016;
@@ -330,10 +355,19 @@ export function shadowGeometry(): BufferGeometry {
 
 /** The sand, from in front of the camera to the sea, wide enough to reach every screen's edges. */
 export const SAND_NEAR = 1, SAND_FAR = -3, SAND_WIDE = 40, SEA_FROM = -2.3;
+/**
+ * The ground is cut into tiles at most this wide and deep (order p1.19). As two triangles 40 H wide, the sand's corners
+ * sat about 95 half-widths out from the middle of an upright iPhone view (66 on an iPad mini), and the iOS Simulator's
+ * GL drew the iPhone's ground as a tilted wedge; tiles keep every triangle near the view's own size, so the horizon
+ * stays level on every screen and renderer.
+ */
+export const GROUND_TILE = 0.5;
+const tiles = (length: number) => Math.max(1, Math.ceil(length / GROUND_TILE - 1e-9));
+const groundPlane = (wide: number, deep: number) => new PlaneGeometry(wide, deep, tiles(wide), tiles(deep));
 export function sandGeometry(): BufferGeometry {
-  const sand = paint(new PlaneGeometry(SAND_WIDE, SAND_NEAR - SEA_FROM).rotateX(-Math.PI / 2).translate(0, 0, (SAND_NEAR + SEA_FROM) / 2), '#EBD7A3');
-  const sea = paint(new PlaneGeometry(SAND_WIDE, SEA_FROM - SAND_FAR).rotateX(-Math.PI / 2).translate(0, 0.001, (SEA_FROM + SAND_FAR) / 2), '#4FB3C9');
-  const foam = paint(new PlaneGeometry(SAND_WIDE, 0.05).rotateX(-Math.PI / 2).translate(0, 0.002, SEA_FROM), '#F4FBFB');
+  const sand = paint(groundPlane(SAND_WIDE, SAND_NEAR - SEA_FROM).rotateX(-Math.PI / 2).translate(0, 0, (SAND_NEAR + SEA_FROM) / 2), '#EBD7A3');
+  const sea = paint(groundPlane(SAND_WIDE, SEA_FROM - SAND_FAR).rotateX(-Math.PI / 2).translate(0, 0.001, (SEA_FROM + SAND_FAR) / 2), '#4FB3C9');
+  const foam = paint(groundPlane(SAND_WIDE, 0.05).rotateX(-Math.PI / 2).translate(0, 0.002, SEA_FROM), '#F4FBFB');
   return merge([sand, sea, foam]);
 }
 
