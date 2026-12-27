@@ -34,11 +34,17 @@ const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   [HINT]: [`${DIR}/bot.ts`, `${DIR}/engine3d.ts`, `${DIR}/state.ts`],
 };
 
+/**
+ * RB1.12's board run (issue #586) plans "Show a fit" with hint.ts; it is itself unwired: no app file imports the board
+ * (`tests/reef-3d-board-imports.test.ts`), so the hint and the bot still reach no screen.
+ */
+const BOARD_RUN = `${DIR}/run.ts`;
+
 function findBotOrHintImporters(root: string): { readonly botUsers: string[]; readonly hintUsers: string[] } {
   const botUsers: string[] = [];
   const hintUsers: string[] = [];
   for (const file of appFiles(root)) {
-    if (file === HINT) continue;
+    if (file === HINT || file === BOARD_RUN) continue;
     const text = readFileSync(path.join(root, file), "utf8");
     const mentionsBot = file !== BOT && /bot/.test(text);
     const mentionsHint = /hint/.test(text);
@@ -75,7 +81,7 @@ describe("RB1.08 SF3 strong import-graph isolation, purity and unwired guard", (
     },
   );
 
-  it("no app file imports bot.ts or hint.ts from any folder, static or dynamic, and catches probes in View.tsx folder and three/", () => {
+  it("no app file but RB1.12's unwired board run imports bot.ts or hint.ts from any folder, static or dynamic, and catches probes in View.tsx folder and three/", () => {
     const live = findBotOrHintImporters(".");
     expect(live.botUsers).toEqual([]);
     expect(live.hintUsers).toEqual([]);

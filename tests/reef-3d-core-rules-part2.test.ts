@@ -28,7 +28,6 @@ import {
   createReef3DRuntime,
   dealKindReef3DTray,
   dimmedTraySlots,
-  hintReef3DMove,
   isReef3DInputLocked,
   KIND_DEALER_MAX_DRAWS,
   KIND_DEALER_MAX_PLACEMENTS,
@@ -60,6 +59,7 @@ import {
   type Reef3DRuntime,
   type Reef3DRuntimeInput,
 } from "../src/arcade/games/reef-builder/play/engine3d";
+import { greedyReef3DMove } from "./helpers/reef-greedy";
 
 const ROOT = path.resolve(__dirname, "..");
 const PLAY_DIR = path.join(ROOT, "src/arcade/games/reef-builder/play");
@@ -224,7 +224,10 @@ describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
   it("keeps every Reef play/ engine file pure and unwired, and leaves REEF_3D empty", () => {
     // `choose.ts` holds the switch and `entry.tsx` is the RB1.03 wiring that reads it (pinned as the switch's only
     // reader by tests/reef-off-switch.test.ts); every other play/ file is a pure engine file.
-    const wiring = new Set(["choose.ts", "entry.tsx"]);
+    // RB1.12's board view files draw and take touches (React, the GL stage, gestures); tests/reef-3d-board-imports.test.ts
+    // pins what they may import and that they read no clock or random. Its band.ts and run.ts stay pure and are checked here.
+    const board = ["Board3D.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
+    const wiring = new Set(["choose.ts", "entry.tsx", ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     expect(playFiles.map((f) => path.basename(f))).toEqual(expect.arrayContaining(["engine3d.ts", "dealer.ts"]));
     const forbidden = [
@@ -1890,7 +1893,7 @@ describe("RB1.05 seeded property test across all 48 levels and Free Play", () =>
 
         const moves = legalReef3DMoves(rt.round);
         expect(moves.length).toBeGreaterThan(0);
-        const chosen = cfg.useHint ? (hintReef3DMove(rt.round) ?? moves[0]) : r.pick(moves);
+        const chosen = cfg.useHint ? (greedyReef3DMove(rt.round) ?? moves[0]) : r.pick(moves);
 
         const prevTides = rt.round.tides;
         rt = reduceReef3DRuntime(rt, { type: "place", ...chosen }).state;
