@@ -109,20 +109,34 @@ function applyFit(run: Reef3DBoardRun): Reef3DBoardRun {
 }
 
 /**
- * Plans "Show a fit" for the current tray with `fit` (RB1.08's `showReef3DFit`), when `reef3DNeedsHint` says so.
- * The board calls this after drawing a frame, never from a touch.
+ * True when the frame loop should plan "Show a fit" now: a plan is missing and the new tray has finished budding, so
+ * the search never runs inside the tray's 150 ms bud (it runs on the frame after the bud ends, after that frame is drawn).
  */
-export function reef3DPlanHint(run: Reef3DBoardRun, fit: typeof showReef3DFit = showReef3DFit): Reef3DBoardRun {
-  if (!reef3DNeedsHint(run)) return run;
-  const planned = { ...run, hint: { key: reef3DHintKey(run.runtime), fit: fit(run.runtime.round) } };
-  return applyFit(planned);
+export function reef3DHintDue(run: Reef3DBoardRun): boolean {
+  return reef3DNeedsHint(run) && run.runtime.timeline.trayBud === null;
 }
 
-/** A tap on "Show a fit": the glow shows the stored plan at once, or the frame its plan lands. Never plans. */
-export function reef3DShowFit(run: Reef3DBoardRun): Reef3DBoardRun {
+function plan(run: Reef3DBoardRun, fit: typeof showReef3DFit): Reef3DBoardRun {
+  return applyFit({ ...run, hint: { key: reef3DHintKey(run.runtime), fit: fit(run.runtime.round) } });
+}
+
+/**
+ * The frame loop's plan: "Show a fit" for the current tray with `fit` (RB1.08's `showReef3DFit`), once
+ * `reef3DHintDue` says so.
+ */
+export function reef3DPlanHint(run: Reef3DBoardRun, fit: typeof showReef3DFit = showReef3DFit): Reef3DBoardRun {
+  return reef3DHintDue(run) ? plan(run, fit) : run;
+}
+
+/**
+ * A tap on "Show a fit": the glow shows the stored plan at once. Tapped before the frame loop has planned this tray
+ * (inside the bud), it plans now, so the tap always answers.
+ */
+export function reef3DShowFit(run: Reef3DBoardRun, fit: typeof showReef3DFit = showReef3DFit): Reef3DBoardRun {
   const round = run.runtime.round;
   if (!round.helper || reef3DTouchLocked(run)) return run;
-  return applyFit({ ...run, fitShown: true });
+  const planned = reef3DNeedsHint(run) ? plan(run, fit) : run;
+  return applyFit({ ...planned, fitShown: true });
 }
 
 /** The "Show a fit" glow is up: the plan is ready and shown. */

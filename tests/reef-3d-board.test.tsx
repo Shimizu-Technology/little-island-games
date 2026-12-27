@@ -28,6 +28,7 @@ import {
   createReef3DBoardRun,
   reef3DCancel,
   reef3DFitGlowing,
+  reef3DHintDue,
   reef3DNeedsHint,
   reef3DPause,
   reef3DPlanHint,
@@ -238,6 +239,32 @@ describe("RB1.12 touch controls on the board run", () => {
     expect(run.runtime.timeline.drag?.slot).toBe(0);
   });
 
+  it("a dimmed coral selected with a tap shows no landing light and places nothing, however often a space is tapped", () => {
+    const filled = Array.from({ length: 64 }, (_, i) => i).filter((i) => i % 8 !== 7 || i === 7);
+    let run = createReef3DBoardRun(runtimeWith([piece(6), piece(0), null], filled));
+    const board = [...run.runtime.round.board];
+    // Selected with a lift inside 8 pt, then home.
+    const s0 = L.tray.slots[0];
+    run = touch(run, L, "down", s0.x + s0.width / 2, s0.y + s0.height / 2);
+    run = touch(run, L, "up", s0.x + s0.width / 2 + 3, s0.y + s0.height / 2);
+    expect(run.gesture.selectedSlot).toBe(0);
+    run = step(run, frame, 200);
+    expect(scene(run, frame).tray![0]!.dim).toBe(true);
+    // An open space (row 3, column 7) and a full one (row 4, column 2), each tapped twice.
+    for (const [row, col] of [[3, 7], [4, 2]] as const) {
+      const p = { x: L.board.x + (col + 0.5) * L.space, y: L.board.y + (row + 0.5) * L.space };
+      for (let tap = 0; tap < 2; tap++) {
+        run = touch(run, L, "down", p.x, p.y, 3);
+        run = touch(run, L, "up", p.x, p.y, 3);
+        expect(run.gesture.tapTarget, `tap ${tap + 1} on ${row},${col}`).toBeNull();
+        expect(scene(run, frame).landing, `tap ${tap + 1} on ${row},${col}`).toEqual([]);
+      }
+    }
+    expect(run.runtime.round.moves).toBe(0);
+    expect(run.runtime.round.board).toEqual(board);
+    expect(run.runtime.round.pieces[0]?.shape).toBe(6);
+  });
+
   it("a new tray buds over 150 ms and takes a touch on its first frame; a clear never locks the next pick", () => {
     // The last coral clears a row: the new tray deals, buds, and is pickable at once while the clear still plays.
     let run = createReef3DBoardRun(runtimeWith([piece(0), null, null], [0, 1, 2, 3, 4, 5, 6]));
@@ -334,28 +361,52 @@ describe("RB1.12 the board alone cancels a drag", () => {
     const open = new Set(Array.from({ length: 8 }, (_, r) => [r * 8 + r, r * 8 + 7 - r]).flat());
     const filled = Array.from({ length: 64 }, (_, i) => i).filter((i) => !open.has(i));
     let run = createReef3DBoardRun(runtimeWith([piece(0), piece(3), null], filled));
-    // A second finger rests on the reef as a two-tap touch while the first drags the Polyp.
-    const { down, at } = fingerFor(frame, run, 0, 0, 0);
-    run = touch(run, L, "down", down.x, down.y);
-    run = touch(run, L, "move", at.x, at.y);
-    run = touch(run, L, "up", at.x, at.y);
+    // The Trio is selected for two-tap, and a second finger rests on the reef as that two-tap's touch.
+    const s1 = L.tray.slots[1];
+    run = touch(run, L, "down", s1.x + s1.width / 2, s1.y + s1.height / 2, 1);
+    run = touch(run, L, "up", s1.x + s1.width / 2, s1.y + s1.height / 2, 1);
+    run = step(run, frame, 200);
+    const rest = { x: L.board.x + 3.5 * L.space, y: L.board.y + 3.5 * L.space };
+    run = touch(run, L, "down", rest.x, rest.y, 2);
+    expect(run.gesture.selectedSlot).toBe(1);
+    expect(run.gesture.activeFinger).toBe(2);
+    expect(run.gesture.boardTap).not.toBeNull();
+    // While that touch is down, the Polyp lands at (0, 0) and the tide starts.
+    run = reef3DSend(run, L, { type: "place", slot: 0, row: 0, col: 0, mode: "tap" }).run;
     expect(run.runtime.round.moves).toBe(1);
     expect(run.runtime.timeline.stage.kind).toBe("tide");
+    // The tide lets go of the resting finger and the selection: nothing carries over.
     expect(run.gesture.activeFinger).toBeNull();
-    const s1 = L.tray.slots[1];
+    expect(run.gesture.boardTap).toBeNull();
+    expect(run.gesture.selectedSlot).toBeNull();
+    expect(run.gesture.tapTarget).toBeNull();
+    // Its lift places nothing, and no new touch is taken while the tide holds.
+    run = touch(run, L, "up", rest.x, rest.y, 2);
+    expect(run.runtime.round.moves).toBe(1);
     expect(touch(run, L, "down", s1.x + 9, s1.y + 9).gesture.activeFinger).toBeNull();
     expect(touch(run, L, "down", s1.x + 9, s1.y + 9).runtime.timeline.drag).toBeNull();
   });
 });
 
-describe("RB1.12 'Show a fit' is planned when the tray is dealt, never on the tap", () => {
+describe("RB1.12 'Show a fit' is planned after the tray's bud, or on the tap inside it", () => {
   const frame = frameFor(true), L = frame.layout;
 
-  it("plans once for a new tray, keeps it until the next drop, and a tap shows the glow at once", () => {
+  it("never plans inside the 150 ms tray bud; plans once on the frame after it, and a tap shows the glow at once", () => {
     let calls = 0;
     const fit = (s: Reef3DState) => { calls++; return realFit(s); };
     let run = createReef3DBoardRun(createReef3DRuntime("w1-1", 9, true));
-    expect(reef3DNeedsHint(run)).toBe(true);
+    expect(run.runtime.timeline.trayBud).not.toBeNull();
+    // Every frame of the bud: a plan is missing, but it isn't due, so the frame loop doesn't plan.
+    for (let t = 0; t < REEF_3D_TRAY_BUD_MS - 16; t += 16) {
+      run = step(run, frame, 16);
+      expect(reef3DNeedsHint(run)).toBe(true);
+      expect(reef3DHintDue(run)).toBe(false);
+      run = reef3DPlanHint(run, fit);
+      expect(calls).toBe(0);
+    }
+    run = step(run, frame, 32);
+    expect(run.runtime.timeline.trayBud).toBeNull();
+    expect(reef3DHintDue(run)).toBe(true);
     run = reef3DPlanHint(run, fit);
     expect(calls).toBe(1);
     // Frames later, the same tray: no new plan.
@@ -375,10 +426,29 @@ describe("RB1.12 'Show a fit' is planned when the tray is dealt, never on the ta
     run = touch(run, L, "up", p.x, p.y);
     expect(run.runtime.round.moves).toBe(1);
     expect(reef3DFitGlowing(run)).toBe(false);
-    // The drop changed the reef: the next frame plans again (off the touch).
-    expect(reef3DNeedsHint(run)).toBe(true);
+    // The drop changed the reef and dealt nothing new: the next frame plans again (off the touch).
+    expect(reef3DHintDue(run)).toBe(true);
     run = reef3DPlanHint(run, fit);
     expect(calls).toBe(2);
+  });
+
+  it("a tap on 'Show a fit' inside the bud plans then and glows at once; the frame loop doesn't plan it again", () => {
+    let calls = 0;
+    const fit = (s: Reef3DState) => { calls++; return realFit(s); };
+    let run = createReef3DBoardRun(createReef3DRuntime("w1-1", 9, true));
+    run = step(run, frame, 16);
+    expect(run.runtime.timeline.trayBud).not.toBeNull();
+    run = reef3DShowFit(run, fit);
+    expect(calls).toBe(1);
+    expect(reef3DFitGlowing(run)).toBe(true);
+    expect(run.gesture.selectedSlot).toBe(run.hint!.fit!.slot);
+    run = step(run, frame, REEF_3D_TRAY_BUD_MS);
+    expect(reef3DHintDue(run)).toBe(false);
+    run = reef3DPlanHint(run, fit);
+    expect(calls).toBe(1);
+    // A second tap reads the stored plan.
+    run = reef3DShowFit(run, fit);
+    expect(calls).toBe(1);
   });
 
   it("a Helper switch replans; with Helper off it never plans", () => {
@@ -389,6 +459,7 @@ describe("RB1.12 'Show a fit' is planned when the tray is dealt, never on the ta
     run = reef3DPlanHint(run, fit);
     expect(calls).toBe(0);
     run = reef3DSend(run, frameFor(true).layout, { type: "helper", enabled: true }).run;
+    run = step(run, frame, REEF_3D_TRAY_BUD_MS);
     run = reef3DPlanHint(run, fit);
     expect(calls).toBe(1);
   });
@@ -434,6 +505,15 @@ async function send(kind: "down" | "move" | "up" | "cancel", x: number, y: numbe
   const s = root!.root.findAll((n) => typeof n.props.onTouch === "function")[0];
   await act(async () => { s.props.onTouch(kind, id, x, y); });
 }
+/** A finger that touches a band button at its centre and lifts `slide` points to the right of where it touched. */
+async function press(id: string, slide = 0) {
+  const b = host(id), start = { locationX: 22, locationY: 22, pageX: 200, pageY: 300 };
+  await act(async () => {
+    expect(b.props.onStartShouldSetResponder()).toBe(true);
+    b.props.onResponderGrant({ nativeEvent: start });
+    b.props.onResponderRelease({ nativeEvent: { locationX: 0, locationY: 0, pageX: start.pageX + slide, pageY: start.pageY } });
+  });
+}
 /** The host view drawn with this test ID (not a component that passes it on). */
 const host = (id: string) => root!.root.find((n) => typeof n.type === "string" && n.props.testID === id);
 const rectOf = (n: ReactTestInstance) => { const s = n.props.style as { left: number; top: number; width: number; height: number }; return { x: s.left, y: s.top, width: s.width, height: s.height }; };
@@ -457,6 +537,39 @@ describe("RB1.12 the rendered board", () => {
     await frames(2);
     expect(rectOf(host("reef3d-finish")).width).toBe(44);
     expect(root!.root.findAll((n) => typeof n.type === "string" && n.props.testID === "reef3d-show-fit")).toHaveLength(0);
+  });
+
+  it("plays every window the layout can frame at its own size, unclipped: 600 × 260, and 568 × 320 with a safe inset", async () => {
+    const cases = [
+      { width: 600, height: 260, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
+      { width: 568, height: 320 - 21, insets: { top: 0, bottom: 21, left: 0, right: 0 } },
+      { width: 568 - 44 - 44, height: 320 - 21, insets: { top: 0, bottom: 21, left: 44, right: 44 } },
+    ];
+    for (const size of cases) {
+      for (const mode of ["world", "free"] as const) {
+        const f = frameFor(true, mode, size);
+        const label = `${size.width}×${size.height} ${JSON.stringify(size.insets)} ${mode}`;
+        expect(f.clamped, label).toBe(false);
+        expect(f.layout.window, label).toEqual({ width: size.width + size.insets.left + size.insets.right, height: size.height + size.insets.top + size.insets.bottom });
+        // Played as the layout picks it (sideways, except upright once side insets narrow the arena to 480 pt).
+        expect(f.layout.orientation, label).toBe(size.insets.left > 0 ? "upright" : "sideways");
+        expect(f.layout.fallback, label).toBe(false);
+        // Everything the board draws fits the arena it was given.
+        for (const r of [f.board, f.band, f.tray, ...f.slots]) {
+          expect(r.x, label).toBeGreaterThanOrEqual(-1e-6);
+          expect(r.y, label).toBeGreaterThanOrEqual(-1e-6);
+          expect(r.x + r.width, label).toBeLessThanOrEqual(size.width + 1e-6);
+          expect(r.y + r.height, label).toBeLessThanOrEqual(size.height + 1e-6);
+        }
+      }
+      hoisted.insets = size.insets;
+      await mount({ width: size.width, height: size.height });
+      await frames(1);
+      expect(lastScene().layout!.width).toBe(size.width);
+      expect(lastScene().layout!.height).toBe(size.height);
+      await act(async () => { root!.unmount(); }); root = undefined;
+    }
+    hoisted.insets = null;
   });
 
   it("frames a tiny window without crashing, at the smallest arena, clipped by the board", async () => {
@@ -494,6 +607,46 @@ describe("RB1.12 the rendered board", () => {
     expect(lastScene().held).toBeTruthy();
   });
 
+  it("keeps the stage live from the moment Pause sends a coral home, with the Islander and Pip held still till Resume", async () => {
+    hoisted.insets = IPHONE.insets;
+    await mount({ ...IPHONE });
+    await frames(10);
+    const f = frameFor(false), s0 = f.slots[0];
+    await send("down", s0.x + s0.width / 2, s0.y + s0.height / 2);
+    await send("move", s0.x + s0.width / 2, s0.y - 200);
+    await frames(1);
+    await rerender({ ...IPHONE, active: false });
+    // No frame has run since Pause: the stage is already told to keep drawing the float home.
+    expect(hoisted.gl!.active).toBe(true);
+    const paused = lastScene().clock;
+    await frames(3);
+    expect(lastScene().held).toBeTruthy();
+    expect(lastScene().clock).toBe(paused);
+    await frames(8);
+    expect(lastScene().held).toBeNull();
+    expect(lastScene().clock).toBe(paused);
+    expect(hoisted.gl!.active).toBe(false);
+    await rerender({ ...IPHONE, active: true });
+    await frames(2);
+    expect(lastScene().clock).toBeGreaterThan(paused);
+  });
+
+  it("presses 'Finish' only when the finger lifts inside it: sliding off first presses nothing", async () => {
+    hoisted.insets = IPHONE.insets;
+    const onEnd = vi.fn();
+    await mount({ ...IPHONE, level: "endless", onEnd });
+    await frames(2);
+    for (const slide of [45, 60, 200]) {
+      await press("reef3d-finish", slide);
+      await frames(5);
+      expect(onEnd, `slid ${slide} pt`).not.toHaveBeenCalled();
+    }
+    // A lift at its edge still counts.
+    await press("reef3d-finish", 22);
+    await frames(5);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
   it("turning the device mid-drag sends the coral home and redraws the layout", async () => {
     hoisted.insets = IPHONE.insets;
     await mount({ ...IPHONE });
@@ -515,16 +668,18 @@ describe("RB1.12 the rendered board", () => {
     expect(lastScene().board.filter((v) => v > 0).length).toBe(3);
   });
 
-  it("plans 'Show a fit' on the frames after the deal, and a tap glows on the next frame without planning", async () => {
+  it("plans 'Show a fit' on the frame after the tray's bud, and a tap glows on the next frame without planning", async () => {
     hoisted.insets = IPHONE.insets;
     await mount({ ...IPHONE, helper: true });
     expect(hoisted.fits).toBe(0);
-    await frames(1);
+    // The bud's 150 ms: nine frames at 60 fps, none of them planning.
+    await frames(8);
+    expect(hoisted.fits).toBe(0);
+    await frames(2);
     expect(hoisted.fits).toBe(1);
     await frames(20);
     expect(hoisted.fits).toBe(1);
-    const button = host("reef3d-show-fit");
-    await act(async () => { button.props.onResponderRelease(); });
+    await press("reef3d-show-fit");
     expect(hoisted.fits).toBe(1);
     expect(host("reef3d-show-fit").props.style.backgroundColor).toBe("#FFD36A");
     await frames(1);
@@ -555,7 +710,7 @@ describe("RB1.12 the rendered board", () => {
     const onEnd = vi.fn(), onResult = vi.fn();
     await mount({ ...IPHONE, level: "endless", onEnd, onResult });
     await frames(2);
-    await act(async () => { host("reef3d-finish").props.onResponderRelease(); });
+    await press("reef3d-finish");
     await frames(5);
     expect(onEnd).toHaveBeenCalledTimes(1);
     expect(onEnd.mock.calls[0][0].result.outcome).toBe("stopped");

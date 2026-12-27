@@ -45,3 +45,16 @@ export function feedReefTouches(onTouch: ReefSurfaceProps["onTouch"], kind: Reef
   }
   for (let i = 0; i + 2 < packed.length; i += 3) onTouch(kind, packed[i], packed[i + 1], packed[i + 2]);
 }
+
+/** Where a band button's touch began: in the button's own points, and on the page. */
+export type ReefPressStart = { readonly locationX: number; readonly locationY: number; readonly pageX: number; readonly pageY: number };
+
+/**
+ * True when the finger that began at `start` lifts at page point `end` inside a `width × height` button: a finger
+ * that slid off the button before lifting presses nothing. The lift point is the start's own point moved by the
+ * finger's travel on the page, so it never depends on which view reports the lift.
+ */
+export function reefLiftInside(start: ReefPressStart, end: { readonly pageX: number; readonly pageY: number }, width: number, height: number): boolean {
+  const x = start.locationX + (end.pageX - start.pageX), y = start.locationY + (end.pageY - start.pageY);
+  return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x <= width && y <= height;
+}

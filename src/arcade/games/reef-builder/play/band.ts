@@ -11,10 +11,12 @@
  * - screen points, as `reef3DLayout` and `gesture.ts` use them (the touch maths stays in this frame);
  * - arena points (screen less the safe top and left), where the board's views and its GL stage are drawn.
  *
- * Tiny windows (lead note on #586): `reef3DLayout` refuses an arena 144 pt tall or less, or one too narrow to hold a
- * board, and an arena under 292 pt wide can't hold the score line. No supported window has an arena side under
- * 320 pt, so an arena smaller than that either way is framed at 320 pt on that side instead, drawn from the arena's
- * top-left corner and clipped by the board's own view. The board never crashes and never draws an unreadable band.
+ * Tiny windows (lead note on #586): the board always tries the real layout first, so every window the layout solver
+ * can frame plays at its own size (a 600 × 260 window, or a 568 × 320 phone with a bottom inset, plays sideways
+ * unclipped). Only when there is no layout, because `reef3DLayout` refuses the arena (144 pt tall or less, or too
+ * narrow to hold a board) or the chosen layout's band can't hold the score line (an arena under 292 pt wide), is the
+ * arena framed at 320 pt on each short side instead, drawn from its top-left corner and clipped by the board's own
+ * view. The board never crashes and never draws an unreadable band.
  */
 import type { ReefStageLayout } from "../three/view";
 import {
@@ -126,7 +128,7 @@ function layoutFor(screenW: number, screenH: number, insets: Reef3DInsets, input
 
 /**
  * The board's framing for an arena of `width × height` points with `insets` around it. Never throws for a finite
- * arena: one too small for the layout solver is framed at `REEF3D_MIN_ARENA` (each side at least that), insets kept.
+ * arena: one the layout solver can't frame readably is framed at `REEF3D_MIN_ARENA` (each side at least that), insets kept.
  */
 export function reef3DBoardFrame(input: Reef3DBoardInput): Reef3DBoardFrame {
   const insets: Reef3DInsets = {
@@ -137,9 +139,9 @@ export function reef3DBoardFrame(input: Reef3DBoardInput): Reef3DBoardFrame {
   };
   const arenaW = Number.isFinite(input.width) ? Math.max(0, input.width) : 0;
   const arenaH = Number.isFinite(input.height) ? Math.max(0, input.height) : 0;
-  // The smallest supported windows have a 320 pt arena side; anything smaller is framed at 320 pt and clipped.
-  const small = arenaW < REEF3D_MIN_ARENA.width || arenaH < REEF3D_MIN_ARENA.height;
-  let layout = small ? null : layoutFor(arenaW + insets.left + insets.right, arenaH + insets.top + insets.bottom, insets, input);
+  // The real layout first; framed at 320 pt and clipped only when there is none.
+  const real = arenaW > 0 && arenaH > 0 ? layoutFor(arenaW + insets.left + insets.right, arenaH + insets.top + insets.bottom, insets, input) : null;
+  let layout = real && real.candidates[real.orientation].checks.scoreLineFitsAtOne ? real : null;
   let clamped = false;
   if (!layout) {
     clamped = true;

@@ -19,6 +19,7 @@ import type { ReefSceneFrame } from "../src/arcade/games/reef-builder/three/fram
 import type { Reef3DRuntime } from "../src/arcade/games/reef-builder/play/engine3d";
 import { reef3DLiftOffset, reef3DTextWidthWithMargin, type Reef3DRect } from "../src/arcade/games/reef-builder/play/layout";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
+import { frameReachPt, frameTopY } from "../src/arcade/games/reef-builder/three/frameReach";
 import { REEF3D_EVERY_WINDOW_ROWS } from "./helpers/reef-3d-windows";
 
 const hoisted = vi.hoisted(() => ({
@@ -120,6 +121,15 @@ describe("RB1.12 rendered score line and band on every layout row", () => {
           for (const id of c.level === "endless" ? ["reef3d-show-fit", "reef3d-finish"] : ["reef3d-show-fit"]) {
             const r = rectOf(host(id)[0]);
             expect([r.width, r.height], `${label}: ${id}`).toEqual([44, 44]);
+          }
+          // The nursery frame (rail, overhang and lashings, ink included) stays below the 48 pt bar, where Back
+          // and Pause sit, and never under "Show a fit" or "Finish".
+          const reach = frameReachPt(stage);
+          const frame = { x: board.x - reach, y: frameTopY(stage), width: board.width + 2 * reach, height: board.height + reach };
+          expect(frame.y, `${label}: frame under the bar`).toBeGreaterThanOrEqual(48);
+          expect(overlaps(frame, { x: 0, y: 0, width, height: 48 }), `${label}: frame under the bar`).toBe(false);
+          for (const id of c.level === "endless" ? ["reef3d-show-fit", "reef3d-finish"] : ["reef3d-show-fit"]) {
+            expect(overlaps(frame, rectOf(host(id)[0])), `${label}: frame under ${id}`).toBe(false);
           }
           // Five hearts, each 16 pt.
           expect(host("reef3d-hearts")[0].findAll((n) => (n.type as unknown) === "Svg").map((n) => n.props.width), label).toEqual([16, 16, 16, 16, 16]);

@@ -39,7 +39,7 @@ import {
   reef3DCancel,
   reef3DFitGlowing,
   reef3DHeldRect,
-  reef3DNeedsHint,
+  reef3DHintDue,
   reef3DPause,
   reef3DPlanHint,
   reef3DResume,
@@ -52,7 +52,7 @@ import {
   type Reef3DRunStep,
 } from "./run";
 import { ReefSurface } from "./Surface";
-import type { ReefTouchKind } from "./touchSurface";
+import { reefLiftInside, type ReefPressStart, type ReefTouchKind } from "./touchSurface";
 
 export const SHOW_A_FIT = "Show a fit";
 export const FINISH = "Finish";
@@ -149,11 +149,15 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
       }
     }
   }, []);
+  // While a coral floats home, the stage keeps drawing until it is home, even under a just-opened Pause: set wherever
+  // the run changes, so a Pause that sends the coral home keeps the stage live on the very next frame.
+  const [floating, setFloating] = useState(false);
   const apply = useCallback((step: Reef3DRunStep) => {
     run.current = step.run;
     handle(step.events);
     const next = hudOf(step.run, frameRef.current);
     setHud((prev) => (sameHud(prev, next) ? prev : next));
+    setFloating(step.run.runtime.timeline.floatHomes.length > 0);
   }, [handle]);
 
   // Pause, a sheet and the background: the drag goes home and the reef freezes. Coming back plays on at once.
@@ -177,21 +181,23 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     if (round.status === "playing" && round.helper !== helper) apply(reef3DSend(run.current, frameRef.current.layout, { type: "helper", enabled: helper }));
   }, [helper, apply]);
 
-  // While a coral floats home under a just-opened Pause, the stage keeps drawing until it is home.
-  const [floating, setFloating] = useState(false);
   const world = useMemo(() => new LagoonWorld(look, { outfit, ...(atmosphere ? { atmosphere } : {}) }), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => world.dispose(), [world]);
   const clock = useRef(0);
+  // The Islander's and Pip's clock runs only in play: under Pause they hold still while a coral floats home.
+  const live = useRef(active);
+  useLayoutEffect(() => { live.current = active; }, [active]);
   const onFrame = (renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
     const f = frameRef.current;
     const stepped = reef3DStep(run.current, f.layout, dt * 1000);
     run.current = stepped.run;
     handle(stepped.events);
-    if (!reduced || dt > 0) clock.current += dt;
+    if (live.current && (!reduced || dt > 0)) clock.current += dt;
     world.update(reef3DSceneFrame(run.current, f, { clock: clock.current, reducedMotion: reduced, outfit, ...(atmosphere ? { atmosphere } : {}) }));
     world.render(renderer);
-    // "Show a fit" is planned after the frame is drawn, never on a touch: a new tray buds while it plans.
-    if (reef3DNeedsHint(run.current)) run.current = reef3DPlanHint(run.current);
+    // "Show a fit" is planned after the frame is drawn, once the new tray's bud is over, so the bud never stalls; a tap
+    // inside the bud plans then.
+    if (reef3DHintDue(run.current)) run.current = reef3DPlanHint(run.current);
     const next = hudOf(run.current, f);
     setHud((prev) => (sameHud(prev, next) ? prev : next));
     const still = run.current.runtime.timeline.floatHomes.length > 0;
@@ -251,15 +257,31 @@ function ringFor(frame: Reef3DBoardFrame, slot: number, shape: number): Reef3DRe
   return { x: r.x - frame.origin.x - pad, y: r.y - frame.origin.y - pad - 5, width: r.width + 2 * pad, height: r.height + 2 * pad };
 }
 
+type PressEvent = { nativeEvent: Partial<ReefPressStart> };
+const pressPoint = (e: PressEvent | undefined): ReefPressStart => {
+  const n = e?.nativeEvent ?? {};
+  return { locationX: n.locationX ?? NaN, locationY: n.locationY ?? NaN, pageX: n.pageX ?? NaN, pageY: n.pageY ?? NaN };
+};
+
 /**
  * A 44 × 44 pt band button. A touch that starts on it is its own until it lifts, so the board never steers from it;
- * a drag that started on the tray never presses it.
+ * a drag that started on the tray never presses it. It presses only when the finger lifts inside it: one that slides
+ * off first presses nothing. Its icon takes no touches, so the touch's point is always the button's own.
  */
 function BandButton({ testID, rect, label, glowing, hidden, onPress, children }: { testID: string; rect: Reef3DRect; label: string; glowing: boolean; hidden: boolean; onPress: () => void; children: React.ReactNode }) {
+  const start = useRef<ReefPressStart | null>(null);
   return <View testID={testID} accessible accessibilityRole="button" accessibilityLabel={label}
-    onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false} onResponderRelease={onPress} onAccessibilityTap={onPress}
+    onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false}
+    onResponderGrant={(e: PressEvent) => { start.current = pressPoint(e); }}
+    onResponderRelease={(e: PressEvent) => {
+      const from = start.current;
+      start.current = null;
+      if (from && reefLiftInside(from, pressPoint(e), rect.width, rect.height)) onPress();
+    }}
+    onResponderTerminate={() => { start.current = null; }}
+    onAccessibilityTap={onPress}
     style={{ ...box(rect), alignItems: "center", justifyContent: "center", borderRadius: rect.width / 2, backgroundColor: glowing ? GOLD : CREAM, borderWidth: 2, borderColor: glowing ? "#E89B2E" : "#E8D8BE", opacity: hidden ? 0 : 1 }}>
-    {children}
+    <View pointerEvents="none">{children}</View>
   </View>;
 }
 

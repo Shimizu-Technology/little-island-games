@@ -31,11 +31,13 @@ import {
   coralInkFor,
   COS_PITCH,
   DIM_OPACITY,
+  FRAME_INK_PT,
   gpuResourcesOf,
   LAGOON_POOLS,
   LagoonWorld,
   PIP_COLOURS,
   PIP_OUTFIT_COLOURS,
+  poleRadiusPt,
   REEF_ACTORS,
   RIM_GAP_PT,
   reefStageLayout,
@@ -44,6 +46,7 @@ import {
   SCORE_LINE_PT,
   screenToGrid,
   SIN_PITCH,
+  SLIM_POLE_RADIUS_PT,
   TRAY_SCALE,
   WATER_Y,
   type ReefSceneFrame,
@@ -73,7 +76,7 @@ type Batch = { mesh: InstancedMesh; capacity: number };
 type Outlined = { lit: Batch; ink: Batch };
 type Cluster = { cell: Outlined; bridge: Outlined; hub: Outlined };
 type Internals = {
-  sky: Mesh; lagoon: Mesh; islets: Mesh; waterLines: Mesh; frameLit: Mesh; frameInk: Mesh; fenceLit: Mesh; fenceInk: Mesh;
+  sky: Mesh; lagoon: Mesh; islets: Mesh; waterLines: Mesh; frameLit: Mesh; frameInk: Mesh; railLit: Mesh; railInk: Mesh;
   sand: Batch; sandAlt: Batch; shadows: Batch; board: Outlined[]; tray: Cluster[]; trayDim: Cluster[]; held: Cluster[];
   stones: Outlined; fish: Outlined; tops: Batch; topsDim: Batch; digits: Batch[]; digitsDim: Batch[];
   landing: Batch; halo: Batch; openPolyps: Batch; school: Outlined; wild: Outlined[]; weather: Batch;
@@ -872,13 +875,10 @@ function waterDepthAtScreenBottom(world: LagoonWorld) {
 }
 
 describe('Reef Builder 3D: the child\'s Islander and Pip in the band', () => {
-  /**
-   * Where the sideways woven screen really covers the screen: its own triangles rasterized through the camera
-   * (rail, slats and mat), so a gap between slats is a hole in the mask.
-   */
-  function screenMask(world: LagoonWorld) {
-    const fence = inside(world).fenceLit, res = 2, box = drawnBox(world, fence);
-    const { mask, W, H } = coverage(world, [fence], res, box);
+  /** Where the sideways band rail really covers the screen: its own triangles rasterized through the camera. */
+  function railMask(world: LagoonWorld) {
+    const rail = inside(world).railLit, res = 2, box = drawnBox(world, rail);
+    const { mask, W, H } = coverage(world, [rail], res, box);
     const at = (x: number, y: number) => {
       const px = Math.floor((x - box.minX) * res), py = Math.floor((y - box.minY) * res);
       return px >= 0 && py >= 0 && px < W && py < H && mask[py * W + px] === 1;
@@ -887,14 +887,17 @@ describe('Reef Builder 3D: the child\'s Islander and Pip in the band', () => {
     return (x: number, y: number) => at(x, y) || at(x - 0.5, y) || at(x + 0.5, y) || at(x, y - 0.5) || at(x, y + 0.5);
   }
 
-  /** Every vertex the camera can see is inside the band's room, or hidden behind the frame or the woven screen. */
+  /**
+   * Every vertex the camera can see is inside the band's room, or hidden: upright behind the frame, sideways
+   * behind the band's rail or under the lagoon's opaque surface.
+   */
   function checkIslander(world: LagoonWorld, label: string) {
     const f = world.layout, st = world.standing, pts = visibleVertices(world, world.rig.root);
     const bandRight = f.band.x + f.band.width, bottom = f.orientation === 'upright' ? f.board.y : f.band.y + f.band.height;
-    const covered = f.orientation === 'upright' ? null : screenMask(world);
-    const hidden = (p: { x: number; y: number; z: number }) => {
+    const covered = f.orientation === 'upright' ? null : railMask(world);
+    const hidden = (p: { x: number; y: number; z: number; wy: number }) => {
       if (!covered) return p.y >= st.rimY && p.x > f.board.x && p.x < f.board.x + f.board.width && p.z < 0;
-      return p.z < st.fence!.z && covered(p.x, p.y);
+      return p.wy < WATER_Y || (p.z < st.rail!.z && covered(p.x, p.y));
     };
     const floor = Math.min(bottom, st.rimY), ceiling = f.band.y + SCORE_LINE_PT;
     const outside = pts.filter(p => !hidden(p) && (p.x < f.band.x || p.x > bandRight || p.y < ceiling || p.y > floor));
@@ -915,10 +918,17 @@ describe('Reef Builder 3D: the child\'s Islander and Pip in the band', () => {
     // Nothing is drawn in front of the face: the frame is below it, Pip beside it, the school and weather behind.
     const pip = boxOf(visibleVertices(world, world.pip.root));
     expect(pip.minX, `${label} Pip beside`).toBeGreaterThan(head.maxX);
-    // Ankle-deep in the lagoon.
     const root = new Vector3().setFromMatrixPosition(world.rig.root.matrixWorld), s = world.rig.root.matrixWorld.getMaxScaleOnAxis();
     expect(root.y, `${label} soles under water`).toBeLessThan(WATER_Y + 1e-6);
-    expect(root.y + 2 * ANKLE_DEPTH * s, `${label} ankle-deep`).toBeGreaterThan(WATER_Y);
+    if (f.orientation === 'upright') {
+      // Ankle-deep in the lagoon.
+      expect(root.y + 2 * ANKLE_DEPTH * s, `${label} ankle-deep`).toBeGreaterThan(WATER_Y);
+    } else {
+      // Waded out until the lagoon meets them behind the rail: the waterline at their depth is inside the rail.
+      const water = toScreen(world, new Vector3(root.x, WATER_Y, root.z)).y, rail = st.rail!.rect;
+      expect(water, `${label} waterline behind the rail`).toBeGreaterThan(rail.y + 1);
+      expect(water, `${label} waterline behind the rail`).toBeLessThan(rail.y + rail.height - 1);
+    }
   }
 
   it('stands every saved Islander (face on; every hairstyle, hat, outfit and accessory) ankle-deep behind the far rim, inside the band', () => {
@@ -944,19 +954,28 @@ describe('Reef Builder 3D: the child\'s Islander and Pip in the band', () => {
     world.dispose();
   });
 
-  it('closes the sideways woven screen: no gap between its slats, from its rail down into the lagoon', () => {
+  it('ends the sideways band in one slim bamboo rail at its lower edge, with no screen or fence below it', () => {
     const world = new LagoonWorld(defaultLook);
-    for (const d of DEVICES.filter(x => x.w > x.h)) {
+    for (const d of DEVICES) {
       world.update(frame(d));
-      const st = world.standing, rect = st.fence!.rect, covered = screenMask(world);
-      // Across the Islander's spot and the band, every point of the screen face is bamboo.
-      const holes: string[] = [];
-      for (let y = rect.y + 1; y < rect.y + rect.height - 4; y += 0.5) for (let x = rect.x + 6; x < rect.x + rect.width - 6; x += 0.5) {
-        if (!covered(x, y)) holes.push(`${x},${y}`);
+      const f = world.layout, st = world.standing, w = inside(world);
+      if (f.orientation === 'upright') {
+        expect(st.rail, d.label).toBeNull();
+        expect(w.railLit.visible || w.railInk.visible, d.label).toBe(false);
+        continue;
       }
-      expect(holes.slice(0, 5), `${d.label} holes in the screen`).toEqual([]);
-      expect(world.layout.islanderX).toBeGreaterThan(rect.x + 6);
-      expect(world.layout.islanderX).toBeLessThan(rect.x + rect.width - 6);
+      const bandBottom = f.band.y + f.band.height;
+      const box = drawnBox(world, w.railInk), pole = poleRadiusPt(f);
+      // Inside the band, at its lower edge: no taller than one slim pole and its ink.
+      expect(box.minX, d.label).toBeGreaterThanOrEqual(f.band.x);
+      expect(box.maxX, d.label).toBeLessThanOrEqual(f.band.x + f.band.width);
+      expect(box.maxY, d.label).toBeLessThanOrEqual(bandBottom);
+      expect(box.maxY, d.label).toBeGreaterThan(bandBottom - 3);
+      expect(box.maxY - box.minY, d.label).toBeLessThanOrEqual(2 * pole + 2 * FRAME_INK_PT + 1);
+      expect(pole, d.label).toBe(SLIM_POLE_RADIUS_PT);
+      // Across the Islander's spot and Pip's whole line, so the rail is what the waterline hides behind.
+      const covered = railMask(world), mid = st.rimY + pole;
+      for (const x of [f.islanderX - 20, f.islanderX, f.islanderX + 20, f.pipFrom, f.pipTo]) expect(covered(x, mid), `${d.label} rail at ${x}`).toBe(true);
     }
     world.dispose();
   });
@@ -1010,10 +1029,11 @@ describe('Reef Builder 3D: the child\'s Islander and Pip in the band', () => {
           expect(overlaps(box, f.tray), label).toBe(false);
           const isl = boxOf(visibleVertices(world, world.rig.head));
           expect(box.minX, label).toBeGreaterThan(isl.maxX);
-          // Swimming: the lagoon's surface crosses Pip, so Pip is never up in the air.
-          const p = world.pip.root, root = new Vector3().setFromMatrixPosition(p.matrixWorld), s = p.matrixWorld.getMaxScaleOnAxis();
-          expect(root.y, label).toBeLessThan(WATER_Y);
-          expect(root.y + world.pip.height * s, label).toBeGreaterThan(WATER_Y);
+          // Floating whole on the lagoon: no part of Pip (ink included) goes under the opaque water by more
+          // than a hair, and at rest its lowest point is right on the surface, never up in the air.
+          const low = Math.min(...visibleVertices(world, world.pip.root).map(v => v.wy)), hair = 0.25 / f.cell;
+          expect(low, `${label} under the water`).toBeGreaterThanOrEqual(WATER_Y - hair);
+          if (clock === 0) expect(low, `${label} in the air`).toBeLessThan(WATER_Y + 2 / f.cell);
         }
       }
       expect(world.outfit).toBe(outfit);

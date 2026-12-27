@@ -97,7 +97,7 @@ export function contactShadowGeometry(): BufferGeometry {
 }
 
 /** How far (× the pole's radius) the side poles run up past the top rail's centre, and the rails past the side poles. */
-export const FRAME_OVERHANG = 1.6;
+export const FRAME_OVERHANG = 1.15;
 
 export type FrameSpec = {
   /** Half the frame's inside width and height (world), its poles' radius and depth, and how far its legs reach down. */
@@ -111,7 +111,7 @@ export type FrameSpec = {
 
 /** A corner lashing: two crossed rope wraps, each this thick (× the pole's radius) and at most this far from the corner to its tip's centre. */
 export const LASHING_RADIUS = 0.42;
-export const LASHING_REACH = 1.3;
+export const LASHING_REACH = 1.1;
 /** The wraps sit this far (× the pole's radius) in front of the poles, which the 10° camera draws a little lower. */
 export const LASHING_LIFT = 0.8;
 
@@ -163,24 +163,19 @@ export function frameGeometry(s: FrameSpec): Outlined {
 }
 
 /**
- * Sideways, the band is beside the reef, so the Islander stands behind a short woven bamboo screen of the
- * same nursery: a rail on top, slats down into the lagoon, and a closed woven mat behind the slats, so
- * nothing behind the screen shows between them. `width` and `height` in world units, its top at y = 0.
+ * Sideways, the band is beside the reef, so it ends in one slim bamboo rail of the same nursery at its lower
+ * edge, like the far rim upright: a pole with darker nodes and a rope wrap near each end. `width` and
+ * `radius` in world units, centred on its own origin.
  */
-export function screenFenceGeometry(width: number, height: number, radius: number): Outlined {
+export function bandRailGeometry(width: number, radius: number): Outlined {
   const a = REEF_ACTORS, shape: BufferGeometry[] = [], detail: BufferGeometry[] = [];
-  shape.push(capsule(radius, Math.max(0.01, width - 2 * radius), [0, -radius, 0], a.bamboo, [0, 0, Math.PI / 2], 10));
-  const slats = Math.max(3, Math.round(width / (radius * 3.2)));
-  for (let i = 0; i < slats; i++) {
-    const x = -width / 2 + radius + (i + 0.5) * ((width - 2 * radius) / slats);
-    shape.push(capsule(radius * 0.8, Math.max(0.01, height - 2 * radius), [x, -height / 2 - radius, -radius * 0.9], i % 2 ? a.bambooLight : a.bamboo, undefined, 6));
+  shape.push(capsule(radius, Math.max(0.01, width - 2 * radius), [0, 0, 0], a.bamboo, [0, 0, Math.PI / 2], 10));
+  for (const x of [-width / 2 + radius * 2.4, width / 2 - radius * 2.4]) {
+    shape.push(capsule(radius * LASHING_RADIUS, radius * 1.6, [x, 0, radius * LASHING_LIFT], a.rope, [0, 0, Math.PI / 4], 8));
+    detail.push(ball(radius * 0.34, [x, 0, radius * 1.15], a.ropeDark, 8));
   }
-  // The woven mat: bands of two weave tones, edge to edge, from the rail down past the slats' feet.
-  const bands = Math.max(3, Math.round(height / (radius * 2.4))), band = height / bands, matW = Math.max(0.01, width - radius);
-  for (let i = 0; i < bands; i++) {
-    shape.push(box(matW, band * 1.02, radius * 0.2, [0, -radius - band * (i + 0.5), -radius * 1.85], i % 2 ? a.weaveDark : a.weave));
-  }
-  for (const x of [-width / 2 + radius * 2, width / 2 - radius * 2]) detail.push(ball(radius * 0.6, [x, -radius, radius * 0.9], a.rope, 8));
+  const step = 1.9, from = -width / 2 + radius * 4.5, to = width / 2 - radius * 4.5;
+  for (let x = from + step * 0.4; x < to; x += step) detail.push(cyl(radius * 1.08, radius * 1.08, radius * 0.32, [x, 0, 0], a.bambooNode, 10, [0, 0, Math.PI / 2]));
   const silhouette = merge(shape.map(g => g.clone()));
   return { geometry: merge([...shape, ...detail]), silhouette };
 }
