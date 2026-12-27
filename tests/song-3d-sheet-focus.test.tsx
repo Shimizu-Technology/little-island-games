@@ -194,7 +194,7 @@ async function startRound(level: 'w1-1' | 'endless') {
     await tap(root!.root.findAll(n => n.props.testID === `level-${level}` && typeof n.props.onPress === 'function')[0]);
   }
   await tap(button(/Show me & play/));
-  const lesson = root!.root.findAll(n => n.type === 'LessonStandIn')[0];
+  const lesson = root!.root.findAll(n => String(n.type) === 'LessonStandIn')[0];
   await act(async () => { lesson.props.onPlay(); });
   await wait(SHEET_MS);
   expect(byTestID('song3d-board')).toHaveLength(1);
@@ -264,7 +264,7 @@ describe('VoiceOver focus moves to Pause when a sheet closes in a 3D Shell Song 
     await wait(SHEET_MS);
     await tap(button(/^How to play$/));
     await wait(SHEET_MS);
-    const lesson = root!.root.findAll(n => n.type === 'LessonStandIn')[0];
+    const lesson = root!.root.findAll(n => String(n.type) === 'LessonStandIn')[0];
 
     reader.sent = [];
     await act(async () => { lesson.props.onPlay(); });

@@ -137,8 +137,8 @@ export class Song3DRun {
   private openingAnnounced = false;
   private hudKey = "";
 
-  constructor(rules: Song3DRules, seed: number, options: Song3DOptions, tone: ArcadeTone, events: Song3DRunEvents = {}, clock: Song3DClock = realClock) {
-    this.engine = createSong3DEngine(rules, seed, options);
+  constructor(rules: Song3DRules | { readonly engine: Song3DEngine }, seed: number, options: Song3DOptions, tone: ArcadeTone, events: Song3DRunEvents = {}, clock: Song3DClock = realClock) {
+    this.engine = "engine" in rules ? rules.engine : createSong3DEngine(rules, seed, options);
     this.tone = tone;
     this.events = events;
     this.clock = clock;
@@ -146,30 +146,7 @@ export class Song3DRun {
 
   /** Wraps an already-constructed engine (such as Sound a Word's) on the same runner, clock and announcement pipeline. */
   static fromEngine(engine: Song3DEngine, tone: ArcadeTone, events: Song3DRunEvents = {}, clock: Song3DClock = realClock): Song3DRun {
-    const run = Object.create(Song3DRun.prototype) as Song3DRun;
-    run.engine = engine;
-    (run as { log: Song3DEvent[] }).log = [];
-    run.tone = tone;
-    run.events = events;
-    (run as { clock: Song3DClock }).clock = clock;
-    run.base = 0;
-    run.started = false;
-    run.running = false;
-    run.timer = null;
-    run.sweepTimer = null;
-    run.note = null;
-    run.dotLit = null;
-    run.litSince = 0;
-    run.guideSince = 0;
-    run.waveAt = null;
-    run.cheerAt = null;
-    run.reach = null;
-    run.finished = null;
-    run.told = false;
-    run.delivered = false;
-    run.openingAnnounced = false;
-    run.hudKey = "";
-    return run;
+    return new Song3DRun({ engine }, 0, {}, tone, events, clock);
   }
 
   /** The shared screen's cue can change identity between renders; the round keeps going with the new one. */
