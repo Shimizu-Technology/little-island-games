@@ -34,7 +34,7 @@ export const VALVE = 500;
 export const BUSY = -2;
 
 export type FrameBacklog = {
-  /** Called once per tick in play, before drawing: true if the GL thread is too far behind for another frame now. */
+  /** Called for each frame about to be sent, in play or a paused still, before drawing: true if the GL thread is too far behind for another frame now. */
   behind(now: number): boolean;
   /** Called after each `endFrameEXP()`, stills included. */
   sent(now: number): void;
