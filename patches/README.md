@@ -30,7 +30,7 @@ Lock-screen updates already hop to the main queue in `MediaController`.
 
 ## expo-gl+57.0.5.patch
 
-**Targets:** expo-gl 57.0.5 (Expo SDK 57). It only adds lines. It has two parts: a presentation log for the test-build frame meters, and a drawn-frame count that GLStage uses to bound its frame queue.
+**Targets:** expo-gl 57.0.5 (Expo SDK 57). It only adds lines. It has three parts: a presentation log for the test-build frame meters, a drawn-frame count that GLStage uses to bound its frame queue, and a resize retry that keeps the iOS colour buffer at the view's size after a turn.
 
 ### Presentation log
 
@@ -54,11 +54,25 @@ It changes `common/EXGLNativeContext.h`, `common/EXWebGLMethodsDraw.cpp`, `commo
 
 **Other platforms.** The C++ is shared, so Android also counts, but it has no getter, and the web has no native side. Without `getFramesDrawn` (Android, web, an iOS build made before this part of the patch), or once it returns null, the stage never holds, as before.
 
+### Resize retry
+
+It changes `ios/GLView.swift` only.
+
+**Problem.** After an iPad turned sideways and back upright, a 3D board could stay squeezed for good, about once in two runs on the iPad Simulator: the sand and sea stopped about two thirds of the way across and the picture was stretched up over the header. The drawn width was 977 of 1488 px, which is 1488/2266, the landscape aspect, so the colour buffer was still the landscape size while three drew to the upright layout. `resizeViewBuffersToWidth` sets `viewBuffersSize` to the new size at once, on the main thread, and later, inside `glContext.runAsync` → `runOnUIThread`, calls `renderbufferStorage(from: layer)`, which takes the layer's bounds at that later moment. If the turn hadn't settled them, the buffer got the old size, and because `viewBuffersSize` already said the new size, no later `layoutSubviews` resized it. Every board on `src/arcade/kit3d/GLStage.tsx` could hit it.
+
+**Patch.** Upstream already reads the colour buffer's size back (`layerWidth`, `layerHeight`) right after its storage is set. If either differs from the size asked for by more than 1 px (rounding), the GL thread queues `settleViewBuffers(asked:)` on the main queue with `DispatchQueue.main.async`. There, if the view is still in its superview and `viewBuffersSize` still equals that asked size, it clears `viewBuffersSize` to `.zero` and calls `resizeViewBuffersToWidth` again with the view's current `frame × contentScaleFactor`, as `layoutSubviews` does. A removed view (its context is destroyed) or a newer size (with its own read-back) is left alone.
+
+**Bound.** At most `settleRetryLimit` (3) retries for one asked size. The count resets only in `resizeViewBuffersToWidth`, when a size other than the one being retried is asked for; the retry asks for that same size, so it can't reset its own count. A layer that never comes back the asked size (for example one larger than the GPU allows) stops after three tries. `viewBuffersSize` and the retry state are read and written on the main thread only, as upstream does with `viewBuffersSize`. There is no new GL context, fence, wait on GL work or lock; the one new dispatch is the asynchronous hop back to the main queue.
+
+**JavaScript.** `GLStage` already draws `RESIZE_STILLS` (12) still frames after a layout size change while paused, so a buffer that catches up a retry later still gets a frame. No change was needed there.
+
+**Android.** Not affected. Its `GLView` is a `TextureView`; the EGL window surface draws into the `SurfaceTexture`, whose buffer `TextureView` resizes on each size change, and there's no cached size that skips a later resize.
+
 ### Guards and upgrades
 
-**Guards.** `tests/expo-gl-presented-patch.test.ts` fails if the installed expo-gl is not 57.0.5, if the notes move out of the display link, if `deinit` stops closing them, if the count moves out of the `endFrameEXP` batch or is changed anywhere else, if the getter stops re-reading `ctx` under a try-lock, reports a busy try-lock as gone, or starts waiting, or if the patch removes a line, touches files other than these, or adds a GL context, fence, wait, queue, flush or a lock that waits for GL work. Without the patch the meters still work and say "(JS timing)", and the stage never holds. `tests/kit3d-backlog.test.ts` and `tests/kit3d-gl-stage.test.tsx` model the flush behaviour above.
+**Guards.** `tests/expo-gl-presented-patch.test.ts` fails if the installed expo-gl is not 57.0.5, if the notes move out of the display link, if `deinit` stops closing them, if the count moves out of the `endFrameEXP` batch or is changed anywhere else, if the getter stops re-reading `ctx` under a try-lock, reports a busy try-lock as gone, or starts waiting, if the resize retry check after the read-back is missing, if the retry loses its limit of three or its count is reset anywhere but a newly asked size, if the retry or its state is touched off the main thread, or if the patch removes a line, touches files other than these, or adds a GL context, fence, wait, queue, flush or a lock that waits for GL work. The one allowed dispatch is the retry's `DispatchQueue.main.async` in `GLView.swift`. With the retry lines taken out of the patch, four of these checks fail. Without the patch the meters still work and say "(JS timing)", and the stage never holds. `tests/kit3d-backlog.test.ts` and `tests/kit3d-gl-stage.test.tsx` model the flush behaviour above.
 
-**On an SDK upgrade.** The version check fails first. If `drawGL` still presents from a display link, and `endFrameEXP` still ends a batch and flushes it to a serial GL queue, port the patch, regenerate it with `npx patch-package expo-gl`, and change the version in the test. Then build for an iOS simulator (the C++ must compile), and check on a device that a round plays and pauses normally, and that a Pause sheet frame meter says "(screen)" and its seconds go up with play.
+**On an SDK upgrade.** The version check fails first. If `drawGL` still presents from a display link, and `endFrameEXP` still ends a batch and flushes it to a serial GL queue, port the patch, regenerate it with `npx patch-package expo-gl`, and change the version in the test. Then build for an iOS simulator (the C++ must compile), and check on a device that a round plays and pauses normally, and that a Pause sheet frame meter says "(screen)" and its seconds go up with play. For the resize retry: if upstream now sizes the colour buffer and records `viewBuffersSize` at the same moment, or re-checks the read-back size itself, drop this part and its guards. Otherwise port it, and on an iPad Simulator turn a 3D board (Tall Order) sideways and back upright five times, checking each time that the sand reaches both edges and nothing draws over the header.
 
 ## three+0.187.0.patch
 

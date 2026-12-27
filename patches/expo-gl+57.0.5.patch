@@ -1,5 +1,5 @@
 diff --git a/node_modules/expo-gl/common/EXGLContextManager.cpp b/node_modules/expo-gl/common/EXGLContextManager.cpp
-index c507744..4394057 100644
+index c507744..dafd464 100644
 --- a/node_modules/expo-gl/common/EXGLContextManager.cpp
 +++ b/node_modules/expo-gl/common/EXGLContextManager.cpp
 @@ -83,5 +83,28 @@ void ContextDestroy(EXGLContextId id) {
@@ -32,7 +32,7 @@ index c507744..4394057 100644
  } // namespace gl_cpp
  } // namespace expo
 diff --git a/node_modules/expo-gl/common/EXGLContextManager.h b/node_modules/expo-gl/common/EXGLContextManager.h
-index 11e197f..efb4892 100644
+index 11e197f..b4234c6 100644
 --- a/node_modules/expo-gl/common/EXGLContextManager.h
 +++ b/node_modules/expo-gl/common/EXGLContextManager.h
 @@ -3,6 +3,8 @@
@@ -69,7 +69,7 @@ index b8c92a4..3cf6c58 100644
    ContextDestroy(exglCtxId);
  }
 diff --git a/node_modules/expo-gl/common/EXGLNativeApi.h b/node_modules/expo-gl/common/EXGLNativeApi.h
-index 51246f4..6acbefa 100644
+index 51246f4..d03330e 100644
 --- a/node_modules/expo-gl/common/EXGLNativeApi.h
 +++ b/node_modules/expo-gl/common/EXGLNativeApi.h
 @@ -49,6 +49,10 @@ bool EXGLContextNeedsRedraw(EXGLContextId exglCtxId);
@@ -121,7 +121,7 @@ index 29238c2..b40c321 100644
    ctx->flushOnGLThread();
    return nullptr;
 diff --git a/node_modules/expo-gl/ios/ExpoGLModule.swift b/node_modules/expo-gl/ios/ExpoGLModule.swift
-index 5260ccc..b5c9785 100644
+index 5260ccc..9844e61 100644
 --- a/node_modules/expo-gl/ios/ExpoGLModule.swift
 +++ b/node_modules/expo-gl/ios/ExpoGLModule.swift
 @@ -76,6 +76,19 @@ public final class ExpoGLModule: Module {
@@ -145,20 +145,26 @@ index 5260ccc..b5c9785 100644
        Events("onSurfaceCreate")
  
 diff --git a/node_modules/expo-gl/ios/GLView.swift b/node_modules/expo-gl/ios/GLView.swift
-index 7197e3c..441d6dd 100644
+index 7197e3c..c82e172 100644
 --- a/node_modules/expo-gl/ios/GLView.swift
 +++ b/node_modules/expo-gl/ios/GLView.swift
-@@ -33,6 +33,9 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+@@ -33,6 +33,15 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
    var isRenderbufferPresented: Bool = true
    var viewBuffersSize: CGSize = .zero
  
 +  // Little Island patch: the context this view opened a presentation log for, if it got that far.
 +  private var loggedContextId: EXGLContextId?
 +
++  // Little Island patch: the size the last resize asked for and how many times it was asked again because
++  // the colour buffer came back another size. Main thread only, like viewBuffersSize.
++  private var settleSize: CGSize = .zero
++  private var settleRetries: Int = 0
++  static let settleRetryLimit = 3
++
    override static var layerClass: AnyClass {
      return CAEAGLLayer.self
    }
-@@ -56,6 +59,14 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+@@ -56,6 +65,14 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
      }
    }
  
@@ -173,7 +179,7 @@ index 7197e3c..441d6dd 100644
    func runOnUIThread(_ callback: @escaping () -> Void) {
      DispatchQueue.main.sync {
        glContext.run(in: self.eaglContext, callback: callback)
-@@ -85,6 +96,7 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+@@ -85,6 +102,7 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
    }
  
    override func removeFromSuperview() {
@@ -181,7 +187,57 @@ index 7197e3c..441d6dd 100644
      glContext.destroy()
      displayLink?.invalidate()
      displayLink = nil
-@@ -210,6 +222,9 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+@@ -105,6 +123,12 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+     // to get rid of redundant resizes if layoutSubviews is called multiple times with the same frame size
+     viewBuffersSize = newViewBuffersSize
+ 
++    // Little Island patch: a different size starts its own retry count.
++    if !CGSizeEqualToSize(newViewBuffersSize, settleSize) {
++      settleSize = newViewBuffersSize
++      settleRetries = 0
++    }
++
+     // swiftlint:disable:next closure_body_length
+     glContext.runAsync { [self] in
+       // Save surrounding framebuffer/renderbuffer
+@@ -150,6 +174,16 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+         &layerHeight
+       )
+ 
++      // Little Island patch (patches/README.md): renderbufferStorage sizes the colour buffer from the layer's
++      // bounds when it runs, which can still be the size before a turn. viewBuffersSize already says the new
++      // size, so no later layout would fix it: ask again from the main thread.
++      if abs(Double(layerWidth) - width) > 1 || abs(Double(layerHeight) - height) > 1 {
++        let asked = newViewBuffersSize
++        DispatchQueue.main.async { [weak self] in
++          self?.settleViewBuffers(asked: asked)
++        }
++      }
++
+       // Set up MSAA framebuffer/renderbuffer
+       glGenFramebuffers(1, &msaaFramebuffer)
+       glGenRenderbuffers(1, &msaaRenderbuffer)
+@@ -205,11 +239,29 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+     }
+   }
+ 
++  // Little Island patch (patches/README.md): [UI thread] the colour buffer came back a different size from
++  // `asked`. Resize once more at the view's current size, at most settleRetryLimit times for one asked size.
++  func settleViewBuffers(asked: CGSize) {
++    // Removed (its context is destroyed), or a newer size was asked for, whose own read-back decides.
++    guard superview != nil, CGSizeEqualToSize(viewBuffersSize, asked) else {
++      return
++    }
++    guard settleRetries < GLView.settleRetryLimit else {
++      return
++    }
++    settleRetries += 1
++    viewBuffersSize = .zero
++    resizeViewBuffersToWidth(width: contentScaleFactor * frame.size.width, height: contentScaleFactor * frame.size.height)
++  }
++
+   func maybeCallSurfaceCreated() {
+     // Because initialization things happen asynchronously,
      // we need to be sure that they all are done before we pass GL object to JS.
  
      if onSurfaceCreate != nil && glContext.isInitialized() && isAfterLayout {
@@ -191,7 +247,7 @@ index 7197e3c..441d6dd 100644
        onSurfaceCreate?([
          "exglCtxId": glContext.contextId
        ])
-@@ -241,6 +256,11 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
+@@ -241,6 +293,11 @@ internal final class GLView: ExpoView, EXGLContextDelegate {
  
          // mark renderbuffer as presented
          isRenderbufferPresented = true
