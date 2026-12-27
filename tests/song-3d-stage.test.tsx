@@ -13,6 +13,7 @@ import type { Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shor
 
 const gl = vi.hoisted(() => ({ props: null as null | { onFrame: GLFrame; active: boolean; testID?: string } }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'web' } }));
+vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean; testID?: string }) => { gl.props = p; return null; } }));
 
 const { Stage3D } = await import('../src/arcade/games/shell-song/scene/Stage3D');
@@ -51,5 +52,21 @@ describe('Shell Song 3D: the stage', () => {
     act(() => tree!.unmount());
     tree = undefined;
     expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards the child\'s saved Islander look and Mina\'s star outfit without rebuilding the world', () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const setLook = vi.spyOn(ShoreWorld.prototype, 'setIslanderLook');
+    const setOutfit = vi.spyOn(ShoreWorld.prototype, 'setOutfit');
+    const layout = song3DLayout(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, 1, 3, 'world');
+    const read = (): Song3DStageFrame => ({ layout, clock: 0, reducedMotion: false, phase: 'rest' });
+    act(() => {
+      tree = create(<Stage3D layout={layout} read={read} active outfit="sunhat" islanderLook={{ skinTone: 'earth', hairStyle: 'curls', hairColor: 'auburn', outfit: 'sundress', hat: 'woven-sunhat', accessory: 'glasses' }}/>);
+    });
+    act(() => {
+      tree!.update(<Stage3D layout={layout} read={read} active outfit="starlight" islanderLook={{ skinTone: 'cocoa', hairStyle: 'afro-puffs', hairColor: 'midnight', outfit: 'explorer', hat: 'cap', accessory: 'backpack' }}/>);
+    });
+    expect(setLook).toHaveBeenCalled();
+    expect(setOutfit).toHaveBeenCalledWith('starlight');
   });
 });
