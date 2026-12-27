@@ -22,6 +22,7 @@ import {
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import {
   accessories,
+  bottoms,
   brows,
   builds,
   cheeks,
@@ -31,7 +32,9 @@ import {
   hats,
   lashes,
   outfits,
+  presentations,
   shoes,
+  tops,
   type IslanderLook,
 } from '../src/islander/look';
 import { outfitIds, type OutfitId } from '../src/arcade/progress';
@@ -39,6 +42,7 @@ import { buildIslander } from '../src/arcade/kit3d/islander';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import { song3DLayout, type Song3DLayout, type Song3DRect, type Song3DScreen } from '../src/arcade/games/shell-song/play/layout';
 import { MINA_COLOURS, MINA_OUTFIT_COLOURS } from '../src/arcade/games/shell-song/scene/mina3d';
+import { COS_PITCH, SIN_PITCH } from '../src/arcade/games/shell-song/scene/shells3d';
 import {
   gpuResourcesOf,
   ShoreWorld,
@@ -156,6 +160,62 @@ const overlapsBox = (a: Box, b: Box) =>
   a.maxX > b.minX + 1e-4 && a.minX < b.maxX - 1e-4 && a.maxY > b.minY + 1e-4 && a.minY < b.maxY - 1e-4;
 const insideRect = (b: Box, r: Song3DRect, pad = 0) =>
   b.minX >= r.x + pad - 1e-4 && b.maxX <= r.x + r.width - pad + 1e-4 && b.minY >= r.y + pad - 1e-4 && b.maxY <= r.y + r.height - pad + 1e-4;
+
+/** Exact projected screen boxes of the left and right palms (union of `palms.lit` and `palms.ink`). */
+function palmBoxes(world: ShoreWorld): [Box, Box] {
+  const { X, Y } = windowRows(world);
+  const a = world.layout!.arena;
+  const mid = a.x + a.width / 2;
+  const make = () => ({ minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
+  const left = make(), right = make();
+  for (const name of ['palms.lit', 'palms.ink']) {
+    const mesh = world.scene.getObjectByName(name) as Mesh | undefined;
+    if (!mesh || !mesh.isMesh) continue;
+    mesh.updateWorldMatrix(true, false);
+    const pos = mesh.geometry.getAttribute('position');
+    if (!pos) continue;
+    const rx = throughMatrix(X, mesh.matrixWorld), ry = throughMatrix(Y, mesh.matrixWorld);
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+      const sx = rowDot(rx, px, py, pz), sy = rowDot(ry, px, py, pz);
+      const dst = sx < mid ? left : right;
+      if (sx < dst.minX) dst.minX = sx;
+      if (sx > dst.maxX) dst.maxX = sx;
+      if (sy < dst.minY) dst.minY = sy;
+      if (sy > dst.maxY) dst.maxY = sy;
+    }
+  }
+  const finish = (b: { minX: number; maxX: number; minY: number; maxY: number }): Box =>
+    ({ ...b, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2 });
+  return [finish(left), finish(right)];
+}
+
+/** Möller–Trumbore ray-triangle hit distance (> 0 along `dir`), or null if missed. */
+function rayTriHit(orig: Vector3, dir: Vector3, v0: Vector3, v1: Vector3, v2: Vector3): number | null {
+  const e1 = v1.clone().sub(v0), e2 = v2.clone().sub(v0);
+  const h = dir.clone().cross(e2);
+  const a = e1.dot(h);
+  if (Math.abs(a) < 1e-8) return null;
+  const f = 1 / a;
+  const s = orig.clone().sub(v0);
+  const u = f * s.dot(h);
+  if (u < 0 || u > 1) return null;
+  const q = s.clone().cross(e1);
+  const v = f * dir.dot(q);
+  if (v < 0 || u + v > 1) return null;
+  const t = f * e2.dot(q);
+  return t > 0 ? t : null;
+}
+
+/** Point on the kit3d Islander head ellipsoid (`HEAD_RX=0.2, HEAD_RY=0.204, HEAD_RZ=0.196, HEAD_CY=0.16`, facing -z). */
+function islanderFaceLocal(x: number, y: number, out = 0.014): Vector3 {
+  const RX = 0.2, RY = 0.204, RZ = 0.196, CY = 0.16;
+  const dx = x / RX, dy = (y - CY) / RY;
+  const z = -RZ * Math.sqrt(Math.max(0.02, 1 - dx * dx - dy * dy));
+  const nx = x / (RX * RX), ny = (y - CY) / (RY * RY), nz = z / (RZ * RZ);
+  const len = Math.hypot(nx, ny, nz) || 1;
+  return new Vector3(x + (nx / len) * out, y + (ny / len) * out, z + (nz / len) * out);
+}
 
 /**
  * Software z-buffered RGBA rasterizer of the real `world.scene` and `world.camera` onto a pixel buffer
@@ -400,9 +460,19 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
       ...hairStyles.map(v => [`hair:${v}`, { ...defaultLook, hairStyle: v }] as [string, IslanderLook]),
       ...hats.map(v => [`hat:${v}`, { ...defaultLook, hat: v }] as [string, IslanderLook]),
       ...outfits.map(v => [`outfit:${v}`, { ...defaultLook, outfit: v }] as [string, IslanderLook]),
+      ...tops.map(v => [`mix-top:${v}`, { ...defaultLook, outfit: 'mix' as const, top: v, bottom: 'shorts' as const }] as [string, IslanderLook]),
+      ...bottoms.map(v => [`mix-bottom:${v}`, { ...defaultLook, outfit: 'mix' as const, top: 'tee' as const, bottom: v }] as [string, IslanderLook]),
       ...accessories.map(v => [`acc:${v}`, { ...defaultLook, accessory: v }] as [string, IslanderLook]),
       ...builds.map(v => [`build:${v}`, { ...defaultLook, build: v }] as [string, IslanderLook]),
+      ...presentations.map(v => [`pres:${v}`, { ...defaultLook, presentation: v }] as [string, IslanderLook]),
+      ...brows.map(v => [`brows:${v}`, { ...defaultLook, brows: v }] as [string, IslanderLook]),
+      ...lashes.map(v => [`lashes:${v}`, { ...defaultLook, lashes: v }] as [string, IslanderLook]),
+      ...freckles.map(v => [`freckles:${v}`, { ...defaultLook, freckles: v }] as [string, IslanderLook]),
+      ...cheeks.map(v => [`cheeks:${v}`, { ...defaultLook, cheeks: v }] as [string, IslanderLook]),
       ...shoes.map(v => [`shoes:${v}`, { ...defaultLook, shoes: v }] as [string, IslanderLook]),
+      ['worst:widehat+curls+glasses+pack+boots', { ...defaultLook, hat: 'woven-sunhat', hairStyle: 'curls', accessory: 'glasses', shoes: 'boots', outfit: 'comet-gown', build: 'boy' }],
+      ['worst:sunhat+afro-puffs+pack', { ...defaultLook, hat: 'sunhat', hairStyle: 'afro-puffs', accessory: 'backpack', shoes: 'rain-boots' }],
+      ['worst:flower-crown+top-knot', { ...defaultLook, hat: 'flower-crown', hairStyle: 'top-knot', accessory: 'coder-headset' }],
     ];
 
     const faults: string[] = [];
@@ -430,6 +500,8 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
             faults.push(`${label} ${row.name}: Islander crosses bar/HUD/dots (${islBox.minY.toFixed(1)} <= ${f.barBottom})`);
           }
           if (overlapsBox(islBox, minaBox)) faults.push(`${label} ${row.name}: Islander overlaps Mina`);
+          const [palmL, palmR] = palmBoxes(world);
+          if (overlapsBox(islBox, palmL) || overlapsBox(islBox, palmR)) faults.push(`${label} ${row.name}: Islander overlaps palm`);
 
           // Seated cross-legged on the wet sand: root base sits on sand (between shore and sceneBottom), thighs lifted forward.
           const seatScreenY = world.islander.rig.root.parent!.position.z * Math.SQRT1_2;
@@ -501,7 +573,32 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           const movedR = Math.hypot(handR.cx - restR.cx, handR.cy - restR.cy);
           if (!(Math.max(movedL, movedR) > 1)) faults.push(`${row.name} ${count} slot ${slot}: hand did not reach`);
 
-          // Reach never leaves the scene strip, never covers ANY shell/touch area, and never overlaps Mina.
+          // Reach direction: for any shell off the Islander's centre line, the nearer hand must be the one that
+          // reaches, its projected x must move TOWARD the tapped shell (not away), and it must end closer to it.
+          const shellCx = spot.area.x + spot.area.width / 2;
+          const shellCy = spot.area.y + spot.area.height / 2;
+          const dxShell = shellCx - islBox.cx;
+          if (Math.abs(dxShell) > 12) {
+            const wantLeft = dxShell < 0; // armR/foreR is viewer-left (-x), armL/foreL is viewer-right (+x)
+            const active = wantLeft ? handR : handL;
+            const activeRest = wantLeft ? restR : restL;
+            const otherMoved = wantLeft ? movedL : movedR;
+            const activeMoved = wantLeft ? movedR : movedL;
+            if (!(activeMoved > otherMoved + 0.5)) {
+              faults.push(`${row.name} ${count} slot ${slot}: wrong hand reached (dxShell=${dxShell.toFixed(1)}, movedR=${movedR.toFixed(1)}, movedL=${movedL.toFixed(1)})`);
+            }
+            const handDx = active.cx - activeRest.cx;
+            if (!(handDx * dxShell > 0)) {
+              faults.push(`${row.name} ${count} slot ${slot}: reaching hand moved away from shell (handDx=${handDx.toFixed(2)}, dxShell=${dxShell.toFixed(1)})`);
+            }
+            const distBefore = Math.hypot(activeRest.cx - shellCx, activeRest.cy - shellCy);
+            const distAfter = Math.hypot(active.cx - shellCx, active.cy - shellCy);
+            if (!(distAfter < distBefore)) {
+              faults.push(`${row.name} ${count} slot ${slot}: reaching hand ended farther from shell (${distAfter.toFixed(1)} >= ${distBefore.toFixed(1)})`);
+            }
+          }
+
+          // Reach never leaves the scene strip, never covers ANY shell/touch area, and never overlaps Mina or a palm.
           if (!insideRect(islBox, strip)) faults.push(`${row.name} ${count} slot ${slot}: reaching Islander outside scene strip`);
           if (overlapsRect(islBox, spot.area) || overlapsRect(islBox, spot.hit) || overlapsBox(islBox, shellBox)) {
             faults.push(`${row.name} ${count} slot ${slot}: reach covers tapped shell`);
@@ -512,6 +609,8 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           }
           const minaBox = projectedExtents(world, world.mina.root);
           if (overlapsBox(islBox, minaBox)) faults.push(`${row.name} ${count} slot ${slot}: reaching Islander overlaps Mina`);
+          const [palmL, palmR] = palmBoxes(world);
+          if (overlapsBox(islBox, palmL) || overlapsBox(islBox, palmR)) faults.push(`${row.name} ${count} slot ${slot}: reaching Islander overlaps palm`);
         }
 
         // Under Reduce Motion, reach is dropped completely.
@@ -535,15 +634,15 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
 
     for (const outfit of outfitIds) {
       world.setOutfit(outfit);
-      // Verify Mina's purple spiral shell and outfit's signature colours are present.
+      // Verify Mina's smooth purple shell, top-left spire, pink right lip, and outfit's signature colours are present.
       const tones = litTonesOf(world.mina.root);
       expect(tones.has(MINA_COLOURS.shell), `${outfit} has Mina purple shell`).toBe(true);
-      expect(tones.has(MINA_COLOURS.belly), `${outfit} has Mina pearly face`).toBe(true);
+      expect(tones.has(MINA_COLOURS.lip), `${outfit} has Mina pink lip`).toBe(true);
       const required: Record<OutfitId, string[]> = {
-        island: [MINA_COLOURS.blossom],
+        island: [MINA_COLOURS.shell, MINA_COLOURS.lip],
         sunhat: [MINA_OUTFIT_COLOURS.straw, MINA_OUTFIT_COLOURS.brim, MINA_OUTFIT_COLOURS.ribbon],
         explorer: [MINA_OUTFIT_COLOURS.maskRim, MINA_OUTFIT_COLOURS.maskLens, MINA_OUTFIT_COLOURS.snorkel],
-        starlight: [MINA_OUTFIT_COLOURS.crownBand, MINA_OUTFIT_COLOURS.crownGold, MINA_OUTFIT_COLOURS.star],
+        starlight: [MINA_OUTFIT_COLOURS.crownGold, MINA_OUTFIT_COLOURS.star, MINA_OUTFIT_COLOURS.starEdge],
       };
       for (const hex of required[outfit]) expect(tones.has(hex), `${outfit} wears ${hex}`).toBe(true);
       outfitSignatures.add([...tones].sort().join(','));
@@ -571,6 +670,8 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
               faults.push(`${outfit} ${row.name}: Mina overlaps bar/HUD/dots`);
             }
             if (overlapsBox(minaBox, islBox)) faults.push(`${outfit} ${row.name} ${phase}: Mina overlaps Islander`);
+            const [palmL, palmR] = palmBoxes(world);
+            if (overlapsBox(minaBox, palmL) || overlapsBox(minaBox, palmR)) faults.push(`${outfit} ${row.name} ${phase}: Mina overlaps palm`);
             for (let slot = 0; slot < layout.shells.length; slot++) {
               const spot = layout.shells[slot];
               const shellBox = projectedExtents(world, world.shells[slot].group);
@@ -595,11 +696,14 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     // Pose distinctions: sing (rest + playback) vs turn (idle) vs slip (head tilt) vs cheer (hop / still RM).
     const layout = layoutOf(IPHONE);
     world.update(frameOf(layout, { phase: 'turn' }));
+    expect(world.mina.eyes.open.visible).toBe(true);
+    expect(world.mina.eyes.cheer.visible).toBe(false);
     expect(world.mina.mouths.idle.visible).toBe(true);
     expect(world.mina.mouths.sing.visible).toBe(false);
     expect(world.mina.body.position.y).toBe(0);
 
     world.update(frameOf(layout, { phase: 'rest' }));
+    expect(world.mina.eyes.open.visible).toBe(true);
     expect(world.mina.mouths.sing.visible).toBe(true);
     const restRotX = world.mina.body.rotation.x;
     world.update(frameOf(layout, { phase: 'playback' }));
@@ -607,10 +711,13 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     expect(world.mina.body.rotation.x).toBe(restRotX);
 
     world.update(frameOf(layout, { phase: 'slip' }));
+    expect(world.mina.eyes.open.visible).toBe(true);
     expect(world.mina.mouths.slip.visible).toBe(true);
     expect(Math.abs(world.mina.body.rotation.z)).toBeGreaterThan(0.2);
 
     world.update(frameOf(layout, { phase: 'cheer', cheerTime: 0.11, reducedMotion: false }));
+    expect(world.mina.eyes.open.visible).toBe(false);
+    expect(world.mina.eyes.cheer.visible).toBe(true);
     expect(world.mina.mouths.cheer.visible).toBe(true);
     const hopA = world.mina.body.position.y;
     expect(hopA).toBeGreaterThan(0.05);
@@ -653,6 +760,127 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
       }
     }
     expect(faults).toEqual([]);
+  });
+
+  it('sizes the Islander around 135–145 pt on the 393×852 upright phone (Mina ~0.65×) with zero palm overlap across all 17 rows', () => {
+    const world = theWorld();
+    world.setIslanderLook(defaultLook);
+    world.setOutfit('island');
+
+    const iphone15 = song3DLayout(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, 1, 6, 'world');
+    world.update(frameOf(iphone15, { phase: 'turn', reducedMotion: true }));
+    const isl393 = projectedExtents(world, world.islander.rig.root);
+    const mina393 = projectedExtents(world, world.mina.root);
+    const islH = isl393.maxY - isl393.minY;
+    const minaH = mina393.maxY - mina393.minY;
+    const ratio = minaH / islH;
+    console.log('393x852 character sizes (pt):', { islH: Number(islH.toFixed(1)), minaH: Number(minaH.toFixed(1)), ratio: Number(ratio.toFixed(3)) });
+    expect(islH).toBeGreaterThanOrEqual(135);
+    expect(islH).toBeLessThanOrEqual(145);
+    expect(ratio).toBeGreaterThanOrEqual(0.58);
+    expect(ratio).toBeLessThanOrEqual(0.72);
+
+    // Every row has clear separation from both palms for both characters (with widest hat & tallest outfit).
+    const faults: string[] = [];
+    world.setIslanderLook({ ...defaultLook, hat: 'woven-sunhat', hairStyle: 'curls' });
+    world.setOutfit('starlight');
+    for (const row of SONG3D_WINDOWS) {
+      world.update(frameOf(layoutOf(row, 6, 'world'), { phase: 'cheer', cheerTime: 0.11, reducedMotion: false }));
+      const [palmL, palmR] = palmBoxes(world);
+      const islBox = projectedExtents(world, world.islander.rig.root);
+      const minaBox = projectedExtents(world, world.mina.root);
+      if (overlapsBox(islBox, palmL) || overlapsBox(islBox, palmR)) faults.push(`${row.name}: Islander overlaps palm`);
+      if (overlapsBox(minaBox, palmL) || overlapsBox(minaBox, palmR)) faults.push(`${row.name}: Mina overlaps palm`);
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it('keeps both eyes and the smile unobstructed by every hat brim from the 45° camera', () => {
+    const world = theWorld();
+    const layout = layoutOf(IPHONE, 6, 'world');
+    const toCamera = new Vector3(0, SIN_PITCH, COS_PITCH).normalize();
+    const v0 = new Vector3(), v1 = new Vector3(), v2 = new Vector3();
+    const faults: string[] = [];
+
+    for (const hat of hats) {
+      world.setIslanderLook({ ...defaultLook, hat, hairStyle: 'curls' });
+      world.update(frameOf(layout, { phase: 'rest', reducedMotion: false }));
+      world.scene.updateMatrixWorld(true);
+      const head = world.islander.rig.head;
+      // head.children[0] is the lit head+hair+hat mesh; head.children[1] is its ink hull; head.children[2] is the face mesh.
+      const occluders = head.children.slice(0, 2).filter((o): o is Mesh => (o as Mesh).isMesh);
+      const landmarks: [string, Vector3][] = [
+        ['leftEye', islanderFaceLocal(-0.072, 0.148, 0.018).applyMatrix4(head.matrixWorld)],
+        ['rightEye', islanderFaceLocal(0.072, 0.148, 0.018).applyMatrix4(head.matrixWorld)],
+        ['smile', islanderFaceLocal(0, 0.07, 0.016).applyMatrix4(head.matrixWorld)],
+      ];
+      for (const [mark, orig] of landmarks) {
+        for (const mesh of occluders) {
+          const pos = mesh.geometry.getAttribute('position');
+          const idx = mesh.geometry.getIndex();
+          const n = idx ? idx.count : pos.count;
+          for (let i = 0; i < n; i += 3) {
+            const i0 = idx ? idx.getX(i) : i, i1 = idx ? idx.getX(i + 1) : i + 1, i2 = idx ? idx.getX(i + 2) : i + 2;
+            v0.fromBufferAttribute(pos, i0).applyMatrix4(mesh.matrixWorld);
+            v1.fromBufferAttribute(pos, i1).applyMatrix4(mesh.matrixWorld);
+            v2.fromBufferAttribute(pos, i2).applyMatrix4(mesh.matrixWorld);
+            const hit = rayTriHit(orig, toCamera, v0, v1, v2);
+            if (hit !== null && hit > 0.5) {
+              faults.push(`hat:${hat} occludes ${mark} at distance ${hit.toFixed(2)} pt toward camera`);
+              break;
+            }
+          }
+        }
+      }
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it('resumes surf and weather continuously from where they froze after rest and playback with no jump, and skips look-key churn on identical references', () => {
+    const world = new ShoreWorld({
+      atmosphere: { timeOfDay: 'day', weather: 'rain' },
+      islanderLook: defaultLook,
+      outfit: 'island',
+    });
+    const layout = layoutOf(IPHONE, 4, 'world');
+    const foam = world.scene.getObjectByName('foam') as Mesh;
+    const weather = world.scene.getObjectByName('weather') as InstancedMesh;
+    const dropPos = () => {
+      const m = new Matrix4(), p = new Vector3();
+      weather.getMatrixAt(0, m);
+      return p.setFromMatrixPosition(m);
+    };
+
+    // Running turn up to t = 2.0, enter rest at t = 2.0, then hold across 1.0 s rest + 4.0 s playback (t = 2.0 -> 7.0).
+    world.update(frameOf(layout, { atmosphere: { timeOfDay: 'day', weather: 'rain' }, phase: 'turn', clock: 2.0 }));
+    const frozenFoamX = foam.position.x, frozenFoamZ = foam.position.z;
+    const frozenDrop = dropPos();
+
+    world.update(frameOf(layout, { atmosphere: { timeOfDay: 'day', weather: 'rain' }, phase: 'rest', clock: 2.0 }));
+    world.update(frameOf(layout, { atmosphere: { timeOfDay: 'day', weather: 'rain' }, phase: 'rest', clock: 2.5 }));
+    world.update(frameOf(layout, { atmosphere: { timeOfDay: 'day', weather: 'rain' }, phase: 'playback', clock: 7.0 }));
+    expect(foam.position.x).toBe(frozenFoamX);
+    expect(foam.position.z).toBe(frozenFoamZ);
+    expect(dropPos().distanceTo(frozenDrop)).toBe(0);
+
+    // First frame back on the child's turn (t = 7.016): surf and rain resume from where they froze, with zero jump!
+    world.update(frameOf(layout, { atmosphere: { timeOfDay: 'day', weather: 'rain' }, phase: 'turn', clock: 7.016 }));
+    expect(Math.abs(foam.position.x - frozenFoamX)).toBeLessThan(0.05);
+    expect(Math.abs(foam.position.z - frozenFoamZ)).toBeLessThan(0.05);
+    expect(dropPos().distanceTo(frozenDrop)).toBeLessThan(0.05);
+
+    // Next frame (t = 7.032): advances smoothly by one 16 ms step, not 5 s.
+    world.update(frameOf(layout, { atmosphere: { timeOfDay: 'day', weather: 'rain' }, phase: 'turn', clock: 7.032 }));
+    const stepDist = dropPos().distanceTo(frozenDrop);
+    expect(stepDist).toBeGreaterThan(0.5);
+    expect(stepDist).toBeLessThan(8);
+
+    // Reference-equality fast path: passing the same IslanderLook reference never rebuilds the rig.
+    const sameRig = world.islander;
+    for (let i = 0; i < 10; i++) world.update(frameOf(layout, { islanderLook: defaultLook, phase: 'turn', clock: 7.1 + i * 0.016 }));
+    expect(world.islander).toBe(sameRig);
+
+    world.dispose();
   });
 });
 

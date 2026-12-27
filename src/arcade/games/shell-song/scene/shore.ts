@@ -291,7 +291,10 @@ export function shoreFraming(layout: Song3DLayout): ShoreFraming {
   const headland = { left: right - width, right, waterline: horizon + 3, rise };
   const palmBase = sceneBottom - 4, palmTop = barBottom + BAR_CLEAR_PT;
   const palmH = Math.min(palmBase - palmTop, 300);
-  const palmW = Math.min(0.3 * W, 0.95 * palmH);
+  // On upright screens, tuck the palms closer to the arena sides so the seated Islander and Mina
+  // have comfortable room between them without shrinking to half the strip height.
+  const palmShare = W < arena.height ? 0.17 : 0.3;
+  const palmW = Math.min(palmShare * W, 0.95 * palmH);
   const palms = [
     { side: -1 as const, box: { x: arena.x + EDGE_PT, y: palmBase - palmH, width: palmW, height: palmH } },
     { side: 1 as const, box: { x: arena.x + W - EDGE_PT - palmW * 0.88, y: palmBase - palmH * 0.86, width: palmW * 0.88, height: palmH * 0.86 } },
@@ -635,10 +638,12 @@ export class ShoreWorld {
   private lookAt = '';
   private lookNow: ResolvedShoreLook = resolveShoreLook();
   private islanderAt: string;
+  private lastLookRef: IslanderLook | null = null;
   private outfitNow: OutfitId;
   private minaBounds: MinaLocalBounds;
   private islanderCenterX = 0;
-  private frozenClock: number | null = null;
+  private freezeStartClock: number | null = null;
+  private pausedOffset = 0;
   private readonly islanderHolder = new Group();
   private readonly minaHolder = new Group();
   private readonly hemi: HemisphereLight;
@@ -677,6 +682,7 @@ export class ShoreWorld {
     const atmosphere = opts.atmosphere ?? defaultAtmosphere;
     const initialLook = opts.islanderLook ?? defaultLook;
     this.outfitNow = opts.outfit ?? 'island';
+    this.lastLookRef = initialLook;
     this.islanderAt = islanderLookKey(initialLook);
     const m = this.materials;
     addLights(this.scene);
@@ -760,6 +766,8 @@ export class ShoreWorld {
 
   /** Swap the child's saved Islander look, freeing the replaced rig cleanly. */
   setIslanderLook(look: IslanderLook): void {
+    if (look === this.lastLookRef) return;
+    this.lastLookRef = look;
     const key = islanderLookKey(look);
     if (key === this.islanderAt) return;
     this.islanderAt = key;
@@ -798,13 +806,16 @@ export class ShoreWorld {
 
     const isl = this.islander.bounds;
     const mina = this.minaBounds;
-    const islTargetH = Math.min(availH, 210);
-    const minaTargetH = Math.min(availH * 0.72, islTargetH * 0.68, 130);
+    // Tall upright strips target ~65% height for the Islander's pose box (~140 pt drawn on 393×852)
+    // and ~0.65× that drawn height for Mina (~91 pt), while compact strips use up to 92% of the strip height.
+    const share = availH <= 140 ? 0.92 : availH >= 200 ? 0.65 : 0.92 - ((availH - 140) / 60) * 0.27;
+    const islTargetH = Math.min(availH, availH * share);
+    const minaTargetH = Math.min(availH * 0.72, islTargetH * 0.73);
 
-    // Steady base heights keep normal looks consistent while wide hats or tall hair still fit inside the strip.
-    let islScale = islTargetH / Math.max(1.38, isl.height);
-    let minaScale = minaTargetH / Math.max(1.12, mina.height);
-    const gap = clamp(Math.round(availH * 0.08), 6, 18);
+    // Fit cleanly inside target height while keeping normal looks consistent and wide hats/tall hair inside the strip.
+    let islScale = islTargetH / Math.max(1.24, isl.height);
+    let minaScale = minaTargetH / Math.max(0.95, mina.height);
+    const gap = clamp(Math.round(availH * 0.06), 6, 16);
     const needW = islScale * isl.width + gap + minaScale * mina.width;
     if (needW > openW) {
       const k = openW / needW;
@@ -954,14 +965,20 @@ export class ShoreWorld {
     if (sk !== this.shellsAt) { this.shellsAt = sk; this.layoutShells(layout, f); }
     if (lk !== this.lookAt) { this.lookAt = lk; this.applyLook(resolveShoreLook(atmosphere)); }
 
-    // During the 1.0 s rest and song playback, freeze the shore clock so surf and weather never move.
+    // During the 1.0 s rest and song playback, freeze the shore clock and accumulate paused time so
+    // surf and weather resume cleanly from where they froze with no jump on the next turn.
     let envClock: number;
     if (stillPlayback) {
-      if (this.frozenClock === null) this.frozenClock = frame.reducedMotion ? 0 : frame.clock;
-      envClock = this.frozenClock;
+      if (this.freezeStartClock === null) this.freezeStartClock = frame.clock;
+      envClock = frame.reducedMotion ? 0 : this.freezeStartClock - this.pausedOffset;
     } else {
-      this.frozenClock = null;
-      envClock = frame.reducedMotion ? 0 : frame.clock;
+      if (this.freezeStartClock !== null) {
+        if (frame.clock >= this.freezeStartClock) this.pausedOffset += frame.clock - this.freezeStartClock;
+        this.freezeStartClock = null;
+      } else if (frame.clock < this.pausedOffset) {
+        this.pausedOffset = 0;
+      }
+      envClock = frame.reducedMotion ? 0 : frame.clock - this.pausedOffset;
     }
 
     this.drawShells(frame, f);

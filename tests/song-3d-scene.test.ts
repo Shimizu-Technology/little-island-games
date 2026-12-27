@@ -804,21 +804,34 @@ describe('Shell Song 3D: lit, guide and unlit (rulings H7 and I3)', () => {
 });
 
 describe('Shell Song 3D: budget and disposal', () => {
-  it('stays within 120 draw calls and 120,000 triangles at its heaviest, on every row', () => {
-    let most = { drawCalls: 0, triangles: 0 };
+  it('keeps the shore alone within 60 draw calls and 60,000 triangles at its heaviest, on every row', () => {
+    let mostShore = { drawCalls: 0, triangles: 0 };
+    let mostTotal = { drawCalls: 0, triangles: 0 };
     for (const atmosphere of [{ timeOfDay: 'day', weather: 'rain' }, { timeOfDay: 'night', weather: 'fireflies' }, { timeOfDay: 'sunset', weather: 'leaves' }] as Atmosphere[]) {
       const world = theWorld();
+      const islHolder = world.scene.getObjectByName('islander.holder')!;
+      const minaHolder = world.scene.getObjectByName('mina.holder')!;
       for (const row of SONG3D_WINDOWS) {
         // Every shell lit with its ring, one guided with its ring too, and the wave under them.
         const shells = allLit(6); shells[2] = { light: 'guide', since: 0.3 };
         world.update(frameOf(layoutOf(row), { atmosphere, shells, wave: 0.4, clock: 4 }));
-        const st = world.measureFrameStats();
-        most = { drawCalls: Math.max(most.drawCalls, st.drawCalls), triangles: Math.max(most.triangles, st.triangles) };
-        expect(st.drawCalls, row.name).toBeLessThanOrEqual(120);
-        expect(st.triangles, row.name).toBeLessThanOrEqual(120_000);
+        const total = world.measureFrameStats();
+        mostTotal = { drawCalls: Math.max(mostTotal.drawCalls, total.drawCalls), triangles: Math.max(mostTotal.triangles, total.triangles) };
+        expect(total.drawCalls, `${row.name} full stage`).toBeLessThanOrEqual(120);
+        expect(total.triangles, `${row.name} full stage`).toBeLessThanOrEqual(120_000);
+
+        // Shore-only budget ceiling (excluding the 3D Islander and Mina characters).
+        islHolder.visible = false;
+        minaHolder.visible = false;
+        const shore = world.measureFrameStats();
+        islHolder.visible = true;
+        minaHolder.visible = true;
+        mostShore = { drawCalls: Math.max(mostShore.drawCalls, shore.drawCalls), triangles: Math.max(mostShore.triangles, shore.triangles) };
+        expect(shore.drawCalls, `${row.name} shore only`).toBeLessThanOrEqual(60);
+        expect(shore.triangles, `${row.name} shore only`).toBeLessThanOrEqual(60_000);
       }
     }
-    console.log('heaviest frame:', most);
+    console.log('heaviest frame:', { shore: mostShore, total: mostTotal });
   });
 
   it('frees every geometry, material and texture on dispose, and grows nothing over rounds of changing windows, skies and shell counts', () => {

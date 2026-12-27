@@ -59,18 +59,17 @@ function setCrossLegged(rig: IslanderRig): void {
   rig.root.rotation.set(0, SONG3D_ISLANDER_YAW, 0);
   rig.body.rotation.set(0, 0, 0);
   rig.hips.rotation.set(0, 0, 0);
-  // Both thighs lift forward toward local -z (toward the camera) and splay comfortably outward;
-  // left thigh sits slightly higher so the crossed ankles rest naturally in front of each other.
+  // Knees lift slightly and splay outward like a child sitting comfortably on the sand;
+  // shins tuck inward toward the front while keeping sneaker soles flat on the wet sand and toes
+  // pointed cleanly outward (never an upright pale V).
   rig.thighL.rotation.order = 'YXZ';
   rig.thighR.rotation.order = 'YXZ';
-  rig.thighL.rotation.set(1.48, 0.78, 0);
-  rig.thighR.rotation.set(1.36, -0.78, 0);
-  // Shins fold inward across the front and roll slightly along their axis (`ry`) so the shoes rest
-  // comfortably sideways/flat on the wet sand instead of pointing straight up at the camera.
-  rig.shinL.rotation.order = 'ZYX';
-  rig.shinR.rotation.order = 'ZYX';
-  rig.shinL.rotation.set(0.1, -1.15, 1.98);
-  rig.shinR.rotation.set(-0.08, 1.15, -1.98);
+  rig.thighL.rotation.set(2.1, 0.78, 0);
+  rig.thighR.rotation.set(2.1, -0.78, 0);
+  rig.shinL.rotation.order = 'XYZ';
+  rig.shinR.rotation.order = 'XYZ';
+  rig.shinL.rotation.set(-2.22, 0.09, 0.46);
+  rig.shinR.rotation.set(-2.22, -0.09, -0.46);
 }
 
 /**
@@ -114,41 +113,46 @@ export function poseSeatedIslander(seated: SeatedIslander, input: SongIslanderPo
   // Zero idle sway during rest, playback, slip, or Reduce Motion.
   const breathe = frozen ? 0 : Math.sin(input.clock * 1.8) * 0.012;
 
-  // Spine leans gently forward and turns slightly toward the tapped shell while reaching.
-  rig.spine.rotation.set(0.04 + breathe + 0.07 * reach, 0.09 * dir * reach, 0);
-  // Head pitches gently up (+rotX lifts the face at local -z) so the eyes, cheeks and smile
-  // are cleanly in view from the 45° downward camera even under wide hats.
+  // Spine leans gently forward (-rotX tilts torso toward local -z / world +z) and turns slightly
+  // toward the tapped shell while reaching.
+  rig.spine.rotation.set(-0.04 + breathe - 0.14 * reach, 0.1 * dir * reach, 0);
+  // Head pitches gently up (+rotX lifts the face at local -z) and compensates for the reach lean so
+  // the eyes, cheeks and smile stay cleanly in view from the 45° camera even under wide hats.
   // Positive head.rotation.y turns the face toward viewer-right (+x world) after Math.PI root yaw.
-  rig.head.rotation.set(0.3 - 0.05 * reach, 0.22 * dir * reach, 0);
+  rig.head.rotation.set(0.32 + 0.12 * reach, 0.22 * dir * reach, 0);
 
-  // Resting arms: hands relaxed near the crossed knees.
+  // Resting arms: hands relaxed near the splayed knees; reaching arm yaws toward the tapped shell
+  // and extends forward-and-downward toward the sand (YXZ order so yawing outward never lifts the arm up).
   // Remember after Math.PI root yaw: armR (+x local) is viewer-LEFT (-x world), armL (-x local) is viewer-RIGHT (+x world).
   const leftReach = reach > 0 && dir < 0 ? reach : 0;
   const rightReach = reach > 0 && dir >= 0 ? reach : 0;
   const spread = Math.abs(dir);
 
-  // Viewer-left arm (`armR`, +x local): rests gently angled onto the knee, or reaches out toward a left shell.
+  rig.armR.rotation.order = 'YXZ';
+  rig.armL.rotation.order = 'YXZ';
+
+  // Viewer-left arm (`armR`, +x local): rests gently onto the knee, or reaches forward-left toward a left shell.
   rig.armR.rotation.set(
-    0.44 + breathe + 0.66 * leftReach,
-    0,
-    0.26 + 0.52 * spread * leftReach,
+    0.24 + breathe + 0.48 * leftReach,
+    -(0.1 + 0.42 * spread) * leftReach,
+    0.22 * (1 - 0.82 * leftReach),
   );
   rig.foreR.rotation.set(
-    0.72 - 0.5 * leftReach,
+    0.76 - 0.68 * leftReach,
     0,
-    -0.42 + 0.34 * leftReach,
+    -0.36 * (1 - leftReach),
   );
 
-  // Viewer-right arm (`armL`, -x local): rests gently angled onto the knee, or reaches out toward a right shell.
+  // Viewer-right arm (`armL`, -x local): rests gently onto the knee, or reaches forward-right toward a right shell.
   rig.armL.rotation.set(
-    0.44 + breathe + 0.66 * rightReach,
-    0,
-    -0.26 - 0.52 * spread * rightReach,
+    0.24 + breathe + 0.48 * rightReach,
+    (0.1 + 0.42 * spread) * rightReach,
+    -0.22 * (1 - 0.82 * rightReach),
   );
   rig.foreL.rotation.set(
-    0.72 - 0.5 * rightReach,
+    0.76 - 0.68 * rightReach,
     0,
-    0.42 - 0.34 * rightReach,
+    0.36 * (1 - rightReach),
   );
 }
 
