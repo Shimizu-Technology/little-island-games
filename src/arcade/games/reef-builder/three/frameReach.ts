@@ -8,8 +8,10 @@ import { COS_PITCH, SIN_PITCH, type ReefStageLayout } from './view';
 
 /**
  * The far rim's bamboo: pole radius in screen points, so the band keeps its room on every screen. Upright
- * with a band of at least FULL_POLE_BAND_PT, the full pole; otherwise (a short band, or sideways, where the
- * board starts 12 pt under the bar) the slim one, so the frame stays clear of the buttons and the bar.
+ * with a band of at least FULL_POLE_BAND_PT, the full pole; a short upright band keeps the slim one, so the
+ * frame stays clear of the buttons. Sideways, where the board starts SIDEWAYS_ROOM_PT under the bar, the
+ * pole grows with the space size, from the slim one up to the full one, as far as the frame still fits in
+ * that room with BAR_SPARE_PT to spare: big spaces draw a little less past their middle than small ones do.
  */
 export const POLE_RADIUS_PT = 6.5;
 export const SLIM_POLE_RADIUS_PT = 3.5;
@@ -18,8 +20,17 @@ export const FULL_POLE_BAND_PT = 96;
 export const RIM_GAP_PT = 0.5;
 /** The frame's cartoon outline, in points (the poles are sized in points too). */
 export const FRAME_INK_PT = 1.8;
-export const poleRadiusPt = (f: ReefStageLayout) =>
-  (f.orientation === 'upright' && f.band.height >= FULL_POLE_BAND_PT ? POLE_RADIUS_PT : SLIM_POLE_RADIUS_PT);
+/** Sideways, the room (pt) between the bar and the board's top, which the frame must fit in. */
+export const SIDEWAYS_ROOM_PT = 12;
+/** What the sideways frame leaves clear (pt) below the bar. */
+export const BAR_SPARE_PT = 0.8;
+export const poleRadiusPt = (f: ReefStageLayout) => {
+  if (f.orientation === 'upright') return f.band.height >= FULL_POLE_BAND_PT ? POLE_RADIUS_PT : SLIM_POLE_RADIUS_PT;
+  // frameReachPt is (1 + POLE_REACH) poles plus two inks, the gap and the reef's reach past the edge
+  // space's middle; solved here for the pole without calling it, as it depends on the pole.
+  const fits = (SIDEWAYS_ROOM_PT - BAR_SPARE_PT - 2 * FRAME_INK_PT - RIM_GAP_PT - (reefReachPt(f) - f.cell / 2)) / (1 + POLE_REACH);
+  return Math.min(POLE_RADIUS_PT, Math.max(SLIM_POLE_RADIUS_PT, fits));
+};
 /**
  * How far (pt) anything drawn on an edge space reaches from its centre toward the frame: its sand face
  * (SAND_SIZE of the space, plus the sliver of the face's top edge the 10° camera shows), a coral's outline
@@ -41,11 +52,13 @@ export const railTopY = (f: ReefStageLayout) => f.board.y - railOffsetPt(f) - po
  * most LASHING_REACH along its 45° diagonal, its own radius, less the drop from sitting LASHING_LIFT in front.
  */
 export const LASHING_RISE = LASHING_REACH * Math.SQRT1_2 * COS_PITCH + LASHING_RADIUS - LASHING_LIFT * SIN_PITCH;
+/** How far (× the pole's radius) the frame reaches past the rail's centre: rail, side poles or lashings. */
+export const POLE_REACH = Math.max(1, FRAME_OVERHANG, LASHING_RISE);
 /**
  * The frame's reach (pt) out from the reef's edge on screen, ink included: the rail, the side poles'
  * FRAME_OVERHANG past it and the corner lashings, whichever reaches farthest. The same on every side.
  */
 export const frameReachPt = (f: ReefStageLayout) =>
-  railOffsetPt(f) + Math.max(1, FRAME_OVERHANG, LASHING_RISE) * poleRadiusPt(f) + FRAME_INK_PT;
+  railOffsetPt(f) + POLE_REACH * poleRadiusPt(f) + FRAME_INK_PT;
 /** The very top of the frame on screen (pt). */
 export const frameTopY = (f: ReefStageLayout) => f.board.y - frameReachPt(f);

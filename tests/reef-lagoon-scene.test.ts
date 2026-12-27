@@ -32,11 +32,14 @@ import {
   COS_PITCH,
   DIM_OPACITY,
   FRAME_INK_PT,
+  frameReachPt,
+  frameTopY,
   gpuResourcesOf,
   LAGOON_POOLS,
   LagoonWorld,
   PIP_COLOURS,
   PIP_OUTFIT_COLOURS,
+  POLE_RADIUS_PT,
   poleRadiusPt,
   REEF_ACTORS,
   RIM_GAP_PT,
@@ -53,6 +56,7 @@ import {
   type ReefTraySlot,
 } from '../src/arcade/games/reef-builder/three';
 import { contrast, hexOf, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
+import { REEF3D_EVERY_WINDOW_ROWS } from './helpers/reef-3d-windows';
 
 /** Rock spaces of the W4 to W6 layouts (play/levels3d.ts). */
 const WORLD_ROCKS_FOR_TESTS = { w4: [18, 45], w5: [10, 26, 37, 53], w6: [9, 22, 33, 46, 49, 62] } as const;
@@ -548,6 +552,31 @@ describe('Reef Builder 3D: the Little Lagoon scene', () => {
     world.dispose();
   });
 
+  it('draws the frame\'s ink exactly as far out as frameReach.ts says, on every window', () => {
+    const world = new LagoonWorld(defaultLook);
+    const w = inside(world);
+    // The scene's screens and every window of the spec, so the layout test's frame is the one drawn.
+    const windows = [
+      ...DEVICES.map(d => ({ label: d.label, d })),
+      ...REEF3D_EVERY_WINDOW_ROWS.map(r => ({ label: r.name, d: { label: r.name, w: r.width, h: r.height, insets: r.insets } as unknown as Device })),
+    ];
+    for (const { label, d } of windows) {
+      world.update(frame(d));
+      const f = world.layout, ink = drawnBox(world, w.frameInk), reach = frameReachPt(f);
+      // Never past the helper, and never more than half a point short of it. Measured: the top 0.09 to 0.14 pt
+      // inside it; the sides at most 0.1 pt past it on the thinner poles, where a corner lashing seen square on
+      // reaches a little farther than the side pole's overhang.
+      const top = ink.minY - frameTopY(f), left = ink.minX - (f.board.x - reach), right = f.board.x + f.board.width + reach - ink.maxX;
+      expect(top, `${label} frame top past the helper`).toBeGreaterThanOrEqual(-0.05);
+      expect(top, `${label} frame top short of the helper`).toBeLessThanOrEqual(0.5);
+      for (const [side, gap] of [['left', left], ['right', right]] as const) {
+        expect(gap, `${label} frame ${side} past the helper`).toBeGreaterThanOrEqual(-0.15);
+        expect(gap, `${label} frame ${side} short of the helper`).toBeLessThanOrEqual(0.5);
+      }
+    }
+    world.dispose();
+  });
+
   it('builds only our own corals: 14 rounded polyp clusters, at most 4 long and 6 cells, never a 5-long bar or a 3x3 square', () => {
     expect(CORALS).toHaveLength(14);
     expect(Math.max(...CORALS.map(c => c.cols))).toBe(4);
@@ -972,7 +1001,11 @@ describe('Reef Builder 3D: the child\'s Islander and Pip in the band', () => {
       expect(box.maxY, d.label).toBeLessThanOrEqual(bandBottom);
       expect(box.maxY, d.label).toBeGreaterThan(bandBottom - 3);
       expect(box.maxY - box.minY, d.label).toBeLessThanOrEqual(2 * pole + 2 * FRAME_INK_PT + 1);
-      expect(pole, d.label).toBe(SLIM_POLE_RADIUS_PT);
+      // The sideways pole grows with the space size from the slim one, never past the full one.
+      expect(pole, d.label).toBeGreaterThanOrEqual(SLIM_POLE_RADIUS_PT);
+      expect(pole, d.label).toBeLessThanOrEqual(POLE_RADIUS_PT);
+      // So a sideways iPad's 69 to 80 pt spaces get bamboo over 4 pt thick, not the phone's 3.5 pt.
+      if (f.cell >= 60) expect(pole, d.label).toBeGreaterThan(4.2);
       // Across the Islander's spot and Pip's whole line, so the rail is what the waterline hides behind.
       const covered = railMask(world), mid = st.rimY + pole;
       for (const x of [f.islanderX - 20, f.islanderX, f.islanderX + 20, f.pipFrom, f.pipTo]) expect(covered(x, mid), `${d.label} rail at ${x}`).toBe(true);
