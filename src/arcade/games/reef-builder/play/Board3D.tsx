@@ -24,10 +24,14 @@
  *   it to the learner's `reef-3d-v1` record, never to the family save.
  * - **The idle prompt** (idle.ts), **the first-time hint** (firstDrop.ts), **the frame meter** (meter.ts) and Free
  *   Play's **"passed best"** (best.ts).
+ * - **Its size**: the board fills the view the shared screen gives it and lays out from its own measured size, read
+ *   from `onLayout` on its own root, which mounts with the board. The arena size in its props is only the first guess
+ *   until that measurement: on the web the shared screen's arena view is reused from the level map, so its own
+ *   `onLayout` never reports and its size stays the screen's 62 pt-short opening guess.
  * Sounds and haptics are RB1.14's.
  */
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Text, useWindowDimensions, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
 import type { WebGLRenderer } from "three";
@@ -45,7 +49,7 @@ import { reef3DPassedBest } from "./best";
 import { REEF3D_FIRST_DROP_FADE_MS, reef3DFirstDropOpacity } from "./firstDrop";
 import { reef3DTrayCoralRect } from "./gesture";
 import { createReef3DIdle, reef3DIdleMove, reef3DIdlePose, reef3DIdleShowing, reef3DIdleStep, reef3DIdleTouched, REEF3D_IDLE_MS, type Reef3DIdleMove, type Reef3DIdlePose } from "./idle";
-import type { Reef3DLayoutMode, Reef3DRect } from "./layout";
+import type { Reef3DLayout, Reef3DLayoutMode, Reef3DRect } from "./layout";
 import { Reef3DFrameClock } from "./meter";
 import { reef3DOpening, type Reef3DSaved } from "./resume";
 import type { Reef3DState } from "./state";
@@ -87,6 +91,13 @@ export type ReefBoard3DProps = ArcadeBoardProps & {
   best?: number | null;
   /** Free Play: the round's score has just passed `best`, once a round. Pip's cheer (RB1.14) hooks on here. */
   onPassedBest?: () => void;
+  /**
+   * Feeds the frame meter (Little Island Dev only, `showReef3DFrameMeter`). Left out, the board keeps no frame clock
+   * and never reads the frames shown on screen, so a family build never calls `getPresentedFrames`.
+   */
+  measureFrames?: boolean;
+  /** A saved round was handed over that can't be played, so a new round opened instead. Called once, as it opens. */
+  onRefusedSave?: () => void;
 };
 
 const modeOf = (level: ArcadeBoardProps["level"]): Reef3DLayoutMode => (level === "endless" ? "free" : level.world === "learn" ? "make-ten" : "world");
@@ -146,10 +157,19 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const { fontScale } = useWindowDimensions();
   const textScale = props.textScale ?? fontScale ?? 1;
   const mode = modeOf(level);
+  // The board's own size, once its root has been laid out; the props' arena until then.
+  const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width: w, height: h } = e.nativeEvent.layout;
+    if (w > 0 && h > 0) setMeasured((prev) => (prev && prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+  }, []);
+  const boxWidth = measured?.width ?? width, boxHeight = measured?.height ?? height;
 
   // One run per round: the shared screen keys the board by round. A saved round opens as it was left (resume.ts).
   const [opening] = useState(() => reef3DOpening(level === "endless" ? "endless" : level.id, seed, helper, props.savedReef as Reef3DSaved));
   const [initial] = useState(() => createReef3DBoardRun(opening.runtime));
+  // A saved round was handed over, but it can't be played: a new round opened in its place.
+  const [refused] = useState(() => !!props.savedReef && opening.opened === "new");
   const run = useRef<Reef3DBoardRun>(initial);
   const [hud, setHud] = useState<Hud>(() => hudOf(initial, null));
   // The first-time hint, only on a new round of a learner's first round; the ms since the first drop once it fades.
@@ -158,18 +178,18 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const hintFrom = useRef<number | null>(null);
 
   const frame = useMemo(() => reef3DBoardFrame({
-    width, height, insets: { top: safe.top, bottom: safe.bottom, left: safe.left, right: safe.right }, textScale, mode,
+    width: boxWidth, height: boxHeight, insets: { top: safe.top, bottom: safe.bottom, left: safe.left, right: safe.right }, textScale, mode,
     helper: hud.helper, streak: hud.streak, goalText: reef3DGoalText(hud.lines, hud.target), scoreText: reef3DNumber(hud.score),
-  }), [width, height, safe.top, safe.bottom, safe.left, safe.right, textScale, mode, hud.helper, hud.streak, hud.lines, hud.target, hud.score]);
+  }), [boxWidth, boxHeight, safe.top, safe.bottom, safe.left, safe.right, textScale, mode, hud.helper, hud.streak, hud.lines, hud.target, hud.score]);
   // Touches and the GL frame read the latest framing; it is set before the screen shows the new one.
   const frameRef = useRef(frame);
   useLayoutEffect(() => { frameRef.current = frame; }, [frame]);
 
   // The result, fixed when the ending starts (`onEnd`), and shown when its beat is over (`onResult`). The runtime sends
   // each of these once a round.
-  const { onSaveReef, onFirstDrop, onPassedBest, best = null } = props;
-  const callbacks = useRef({ onEnd, onResult, onSaveReef, onFirstDrop, onPassedBest, best });
-  useEffect(() => { callbacks.current = { onEnd, onResult, onSaveReef, onFirstDrop, onPassedBest, best }; }, [onEnd, onResult, onSaveReef, onFirstDrop, onPassedBest, best]);
+  const { onSaveReef, onFirstDrop, onPassedBest, onRefusedSave, best = null } = props;
+  const callbacks = useRef({ onEnd, onResult, onSaveReef, onFirstDrop, onPassedBest, onRefusedSave, best });
+  useEffect(() => { callbacks.current = { onEnd, onResult, onSaveReef, onFirstDrop, onPassedBest, onRefusedSave, best }; }, [onEnd, onResult, onSaveReef, onFirstDrop, onPassedBest, onRefusedSave, best]);
   const clockMs = useRef(0);
   const handle = useCallback((events: readonly Reef3DEvent[]) => {
     for (const e of events) {
@@ -202,6 +222,8 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   // The opening state goes to the record at once, as the 2D board's does. A resumed Free Play round that was finished
   // opens ended: its result is fixed and handed over now (the record exists only while its finish is unsaved).
   useEffect(() => {
+    // A saved round that can't be played opened a new round instead: noted once, before the new round is sent.
+    if (refused) callbacks.current.onRefusedSave?.();
     sendRound();
     const rt = run.current.runtime;
     if (rt.timeline.stage.kind === "ended") {
@@ -211,7 +233,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         callbacks.current.onResult(result, rt.round.helped);
       }
     }
-  }, [sendRound]);
+  }, [sendRound, refused]);
   // While a coral floats home, the stage keeps drawing until it is home, even under a just-opened Pause: set wherever
   // the run changes, so a Pause that sends the coral home keeps the stage live on the very next frame.
   const [floating, setFloating] = useState(false);
@@ -255,7 +277,9 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const idle = useRef(createReef3DIdle(initial));
   const idleMove = useRef<{ key: string; move: Reef3DIdleMove | null } | null>(null);
   const [idlePose, setIdlePose] = useState<Reef3DIdlePose | null>(null);
-  const [meter] = useState(() => new Reef3DFrameClock());
+  // Under Reduce Motion the prompt rests still: drawn once for its coral and layout, not again every frame.
+  const idleStill = useRef<{ key: string; layout: Reef3DLayout } | null>(null);
+  const [meter] = useState(() => (props.measureFrames ? new Reef3DFrameClock() : null));
   const onFrame = (renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: () => number[] | undefined) => {
     const f = frameRef.current, ms = Number.isFinite(dt) && dt > 0 ? dt * 1000 : 0;
     clockMs.current += ms;
@@ -263,15 +287,22 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     run.current = stepped.run;
     handle(stepped.events);
     sendRound();
-    meter.frame(shown?.() ?? clockMs.current, live.current && run.current.runtime.round.status === "playing");
+    meter?.frame(shown?.() ?? clockMs.current, live.current && run.current.runtime.round.status === "playing");
     if (hintFrom.current !== null && hintFade !== null && hintFade < REEF3D_FIRST_DROP_FADE_MS) setHintFade(clockMs.current - hintFrom.current);
     idle.current = reef3DIdleStep(idle.current, run.current, mode, live.current, ms);
     if (reef3DIdleShowing(idle.current, run.current, mode, live.current)) {
       const key = reef3DHintKey(run.current.runtime);
       if (idleMove.current?.key !== key) idleMove.current = { key, move: reef3DIdleMove(run.current) };
       const move = idleMove.current.move;
-      setIdlePose(move ? reef3DIdlePose(f.layout, move, idle.current.ms - REEF3D_IDLE_MS, reduced) : null);
-    } else if (idlePose) setIdlePose(null);
+      const still = idleStill.current;
+      if (!reduced || !still || still.key !== key || still.layout !== f.layout) {
+        idleStill.current = reduced ? { key, layout: f.layout } : null;
+        setIdlePose(move ? reef3DIdlePose(f.layout, move, idle.current.ms - REEF3D_IDLE_MS, reduced) : null);
+      }
+    } else {
+      idleStill.current = null;
+      if (idlePose) setIdlePose(null);
+    }
     if (live.current && (!reduced || dt > 0)) clock.current += dt;
     world.update(reef3DSceneFrame(run.current, f, { clock: clock.current, reducedMotion: reduced, outfit, ...(atmosphere ? { atmosphere } : {}) }));
     world.render(renderer);
@@ -287,7 +318,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const onTouch = useCallback((kind: ReefTouchKind, id: number, x: number, y: number) => {
     const f = frameRef.current, sx = x + f.origin.x, sy = y + f.origin.y;
     // Any touch stops the idle prompt and starts its clock again.
-    if (kind === "down") { idle.current = reef3DIdleTouched(idle.current); setIdlePose(null); }
+    if (kind === "down") { idle.current = reef3DIdleTouched(idle.current); idleStill.current = null; setIdlePose(null); }
     if (kind === "cancel") apply(reef3DTouch(run.current, f.layout, id < 0 ? { kind: "cancel" } : { kind: "cancel", fingerId: id }));
     else apply(reef3DTouch(run.current, f.layout, { kind, fingerId: id, x: sx, y: sy }));
   }, [apply]);
@@ -302,7 +333,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const label = level === "endless" ? "Free Play reef" : `Reef, level ${level.id}`;
 
   return (
-    <View testID="reef3d-board" style={{ width, height, overflow: "hidden", backgroundColor: "#BFE6F2" }}>
+    <View testID="reef3d-board" onLayout={onLayout} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, overflow: "hidden", backgroundColor: "#BFE6F2" }}>
       <View testID="reef3d-arena" style={{ position: "absolute", left: 0, top: 0, width: frame.arena.width, height: frame.arena.height }}>
         <GLStage onFrame={onFrame} active={active || floating} testID="reef3d-gl"/>
         <View pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, width: frame.arena.width, height: frame.arena.height }}>

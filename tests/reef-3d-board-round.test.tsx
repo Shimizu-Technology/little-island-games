@@ -7,7 +7,9 @@
  * - the device record: the opening state, once per drop, at once on a Helper switch, never for a frame alone;
  * - the 10 s idle prompt (worlds and Free Play only, stopped by a touch, never counting under Pause);
  * - the first-time hint, fading for good after the first drop;
- * - Free Play's "passed best" and the frame meter.
+ * - Free Play's "passed best" and the frame meter, fed only when the board is asked to measure frames;
+ * - the board's size: it fills its parent and lays out from its own measured size, not the props' first guess;
+ * - Reduce Motion: the idle prompt rests still, drawn once rather than every frame.
  */
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
@@ -27,14 +29,14 @@ import { validReef3DState, type Reef3DState } from "../src/arcade/games/reef-bui
 import { REEF3D_FIRST_DROP } from "../src/arcade/games/reef-builder/play/words";
 import { boardFrameOf, dragCoral } from "./helpers/reef-3d-finger";
 
-const hoisted = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, worlds: 0, disposed: 0 }));
+const hoisted = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, worlds: 0, disposed: 0, reduced: false }));
 vi.mock("react-native", () => ({ View: "View", Text: "Text", useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }) }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path", Circle: "Circle" }));
 vi.mock("react-native-safe-area-context", async () => {
   const R = await import("react");
   return { SafeAreaInsetsContext: R.createContext(null) };
 });
-vi.mock("../src/components/motion", () => ({ useReducedMotion: () => false }));
+vi.mock("../src/components/motion", () => ({ useReducedMotion: () => hoisted.reduced }));
 vi.mock("../src/islander/active", () => ({ useActiveIslanderLook: () => defaultLook }));
 vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => false }));
 vi.mock("../src/arcade/kit3d/GLStage", () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { hoisted.gl = p; return null; } }));
@@ -45,13 +47,13 @@ vi.mock("../src/arcade/games/reef-builder/three/LagoonWorld", () => ({
 const W = 393, H = 852 - 59 - 34;
 type Saved = ReefBoard3DProps["savedReef"];
 type Props = Partial<Omit<ReefBoard3DProps, "level">> & { level?: string };
-const calls = { saves: [] as Reef3DState[], ends: [] as unknown[], results: [] as unknown[], first: 0, passed: 0 };
+const calls = { saves: [] as Reef3DState[], ends: [] as unknown[], results: [] as unknown[], first: 0, passed: 0, refused: 0 };
 let root: TestRenderer.ReactTestRenderer | undefined;
 let props: ReefBoard3DProps;
 
 beforeEach(() => {
-  hoisted.gl = null; hoisted.worlds = 0; hoisted.disposed = 0;
-  Object.assign(calls, { saves: [], ends: [], results: [], first: 0, passed: 0 });
+  hoisted.gl = null; hoisted.worlds = 0; hoisted.disposed = 0; hoisted.reduced = false;
+  Object.assign(calls, { saves: [], ends: [], results: [], first: 0, passed: 0, refused: 0 });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 });
 afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.unstubAllGlobals(); });
@@ -64,13 +66,18 @@ async function element(p: Props) {
     seed: 9, helper: false, active: true, width: W, height: H, outfit: "island",
     onResult: (...a: unknown[]) => { calls.results.push(a); }, onEnd: (f: unknown) => { calls.ends.push(f); },
     onSaveReef: (s: unknown) => { calls.saves.push(s as Reef3DState); },
-    onFirstDrop: () => { calls.first++; }, onPassedBest: () => { calls.passed++; },
+    onFirstDrop: () => { calls.first++; }, onPassedBest: () => { calls.passed++; }, onRefusedSave: () => { calls.refused++; },
     onTone: Object.assign(() => {}, {}) as never, onSay: (() => false) as never, debug: false, family: { mode: "solo", strength: "gentle", names: ["Tester", "Bibi"] }, scores: [],
     ...p, level,
   } as ReefBoard3DProps;
   return <ReefBoard3D {...props}/>;
 }
 async function mount(p: Props = {}) { const el = await element(p); await act(async () => { root = TestRenderer.create(el); }); }
+/** Mounts the board under a profiler that counts every commit React makes for it. */
+async function mountCounted(p: Props, commits: { n: number }) {
+  const el = await element(p);
+  await act(async () => { root = TestRenderer.create(<React.Profiler id="reef3d" onRender={() => { commits.n++; }}>{el}</React.Profiler>); });
+}
 async function rerender(p: Props) { const el = await element(p); await act(async () => { root!.update(el); }); }
 async function frames(n: number, dt = 1 / 60) { await act(async () => { for (let i = 0; i < n; i++) hoisted.gl!.onFrame({} as never, 0, 0, hoisted.gl!.active ? dt : 0); }); }
 /** `seconds` of frames at 60 fps, in 10-frame steps so React renders between them. */
@@ -187,6 +194,18 @@ describe("RB1.13 how a round opens", () => {
     expect(calls.saves).toHaveLength(1);
     expect(calls.saves[0].moves).toBe(0);
     expect(calls.saves[0].board[1]).toBe(0);
+    // The refusal is reported once, for the launch log (RoundStore.tsx notes it there).
+    expect(calls.refused).toBe(1);
+    await frames(30);
+    expect(calls.refused).toBe(1);
+    // A round that can be played, or no saved round at all, reports nothing.
+    await act(async () => { root!.unmount(); }); root = undefined;
+    await mount({ level: "learn-1", savedReef: { ...fresh } as Saved });
+    await frames(2);
+    await act(async () => { root!.unmount(); }); root = undefined;
+    await mount({ level: "learn-1" });
+    await frames(2);
+    expect(calls.refused).toBe(1);
   });
 });
 
@@ -288,7 +307,7 @@ describe("RB1.13 Free Play's passed best and the frame meter", () => {
 
   it("counts only frames drawn while the round plays, slower than 33 ms as slow, across rounds until the map resets it", async () => {
     resetReef3DTally();
-    await mount();
+    await mount({ measureFrames: true });
     await frames(61);
     expect(reef3DTally().frames).toBe(60);
     expect(reef3DTally().slow).toBe(0);
@@ -299,10 +318,92 @@ describe("RB1.13 Free Play's passed best and the frame meter", () => {
     expect(reef3DTally().frames).toBe(63);
     // A new round keeps counting into the same tally; the map's reset starts it again.
     await act(async () => { root!.unmount(); }); root = undefined;
-    await mount();
+    await mount({ measureFrames: true });
     await frames(11);
     expect(reef3DTally().frames).toBe(73);
     resetReef3DTally();
     expect(reef3DTally()).toEqual({ frames: 0, slow: 0, ms: 0 });
+  });
+});
+
+describe("RB1.13 fix round 1: the frame meter only when asked", () => {
+  /** `n` frames, each handing the board a reader of the frames shown on screen, as the GL stage does on iOS. */
+  async function framesShown(n: number, reads: { n: number }) {
+    await act(async () => { for (let i = 0; i < n; i++) hoisted.gl!.onFrame({} as never, 0, 0, 1 / 60, () => { reads.n++; return undefined; }); });
+  }
+
+  it("a family build's board (no measureFrames) never reads the frames shown on screen, and counts nothing", async () => {
+    resetReef3DTally();
+    const reads = { n: 0 };
+    await mount();
+    await framesShown(30, reads);
+    expect(reads.n).toBe(0);
+    expect(reef3DTally().frames).toBe(0);
+  });
+
+  it("a board asked to measure reads them every frame and counts", async () => {
+    resetReef3DTally();
+    const reads = { n: 0 };
+    await mount({ measureFrames: true });
+    await framesShown(30, reads);
+    expect(reads.n).toBe(30);
+    expect(reef3DTally().frames).toBe(29);
+  });
+});
+
+describe("RB1.13 fix round 1: the board fills its parent and lays out from its own size", () => {
+  it("laid out 62 pt taller than its props say (the shared screen's stale arena on the web), it frames at its measured size: c = 33.125 (33.13) at 852 × 393", async () => {
+    await mount({ width: 852, height: 393 - 62, firstDropHint: true });
+    await frames(2);
+    const rootView = shown("reef3d-board")[0];
+    await act(async () => { rootView.props.onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: 852, height: 393 } } }); });
+    await frames(2);
+    const round = last(), real = boardFrameOf(852, 393, round);
+    expect(real.layout.space).toBeCloseTo(33.125, 3);
+    // The first-drop hint spans the board less 8 pt each side: the board is drawn at 8 spaces of 33.125 pt.
+    const hint = shown("reef3d-first-drop")[0];
+    expect((hint.props.style.width + 16) / 8).toBeCloseTo(33.125, 3);
+    expect(shown("reef3d-arena")[0].props.style).toMatchObject({ width: real.arena.width, height: real.arena.height });
+    // A child's drop, aimed on the measured framing, lands.
+    const before = calls.saves.length;
+    await dragCoral(touch, real, round, showReef3DFit(round)!);
+    await frames(2);
+    expect(calls.saves).toHaveLength(before + 1);
+    // The root fills whatever view the screen gives it; the props' size is only the first guess.
+    expect(rootView.props.style).toMatchObject({ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 });
+    expect(rootView.props.style.width).toBeUndefined();
+    expect(rootView.props.style.height).toBeUndefined();
+  });
+
+  it("frames from its props until it has been measured, and ignores an empty measurement", async () => {
+    await mount({ width: 852, height: 393, firstDropHint: true });
+    await frames(2);
+    expect((shown("reef3d-first-drop")[0].props.style.width + 16) / 8).toBeCloseTo(33.125, 3);
+    await act(async () => { shown("reef3d-board")[0].props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 0 } } }); });
+    await frames(2);
+    expect((shown("reef3d-first-drop")[0].props.style.width + 16) / 8).toBeCloseTo(33.125, 3);
+  });
+});
+
+describe("RB1.13 fix round 1: the idle prompt under Reduce Motion", () => {
+  it("rests still on its spot, drawn once: no render every frame while it shows, and a touch still stops it", async () => {
+    hoisted.reduced = true;
+    const commits = { n: 0 };
+    await mountCounted({}, commits);
+    await seconds(REEF3D_IDLE_MS / 1000 + 1);
+    const prompt = shown("reef3d-idle-prompt");
+    expect(prompt).toHaveLength(1);
+    const drawn = () => JSON.stringify([shown("reef3d-idle-prompt")[0].props.style, ...shown("reef3d-idle-prompt")[0].findAll((n) => typeof n.type === "string").map((n) => n.props.style ?? null)]);
+    const pose = drawn();
+    const before = commits.n;
+    await seconds(2);
+    expect(commits.n - before, "renders in 2 s of a still prompt").toBe(0);
+    expect(drawn()).toBe(pose);
+    await touch("down", 1, 10, 10);
+    await touch("up", 1, 10, 10);
+    await frames(2);
+    expect(shown("reef3d-idle-prompt")).toHaveLength(0);
+    await seconds(REEF3D_IDLE_MS / 1000 + 1);
+    expect(shown("reef3d-idle-prompt")).toHaveLength(1);
   });
 });
