@@ -175,9 +175,9 @@ describe("Choosing the layout: Every window table (all 21 rows) and exact tie-br
   it("picks upright on an exact tie in space c, and switches cleanly 1 pt either side", () => {
     const none = { top: 0, bottom: 0, left: 0, right: 0 };
 
-    // Witness 1 (column-6c tie): at 896×738, upright height limit = (738-144)*10/99 = 60,
+    // Witness 1 (column-6c tie): at 896×748, upright height limit = (748-154)*10/99 = 60,
     // sideways 6c limit = (896-56)/14 = 60. Exact tie -> upright wins.
-    const tie60 = reef3DLayout(896, 738, none, 1, "world", false, 0);
+    const tie60 = reef3DLayout(896, 748, none, 1, "world", false, 0);
     expect(tie60.candidates.upright.passed).toBe(true);
     expect(tie60.candidates.sideways.passed).toBe(true);
     expect(tie60.candidates.upright.space).toBe(60);
@@ -185,23 +185,23 @@ describe("Choosing the layout: Every window table (all 21 rows) and exact tie-br
     expect(tie60.orientation).toBe("upright");
 
     // 1 pt wider or 1 pt shorter -> sideways wins strictly.
-    expect(reef3DLayout(897, 738, none, 1, "world", false, 0).orientation).toBe("sideways");
-    expect(reef3DLayout(896, 737, none, 1, "world", false, 0).orientation).toBe("sideways");
+    expect(reef3DLayout(897, 748, none, 1, "world", false, 0).orientation).toBe("sideways");
+    expect(reef3DLayout(896, 747, none, 1, "world", false, 0).orientation).toBe("sideways");
 
     // 1 pt narrower or 1 pt taller -> upright wins strictly.
-    expect(reef3DLayout(895, 738, none, 1, "world", false, 0).orientation).toBe("upright");
-    expect(reef3DLayout(896, 739, none, 1, "world", false, 0).orientation).toBe("upright");
+    expect(reef3DLayout(895, 748, none, 1, "world", false, 0).orientation).toBe("upright");
+    expect(reef3DLayout(896, 749, none, 1, "world", false, 0).orientation).toBe("upright");
 
-    // Witness 2 (column-320 tie): at 776×639, upright = (639-144)*10/99 = 50,
+    // Witness 2 (column-320 tie): at 776×649, upright = (649-154)*10/99 = 50,
     // sideways = (776-376)/8 = 50. Exact tie -> upright wins.
-    const tie50 = reef3DLayout(776, 639, none, 1, "world", false, 0);
+    const tie50 = reef3DLayout(776, 649, none, 1, "world", false, 0);
     expect(tie50.candidates.upright.space).toBe(50);
     expect(tie50.candidates.sideways.space).toBe(50);
     expect(tie50.orientation).toBe("upright");
-    expect(reef3DLayout(777, 639, none, 1, "world", false, 0).orientation).toBe("sideways");
-    expect(reef3DLayout(776, 638, none, 1, "world", false, 0).orientation).toBe("sideways");
-    expect(reef3DLayout(775, 639, none, 1, "world", false, 0).orientation).toBe("upright");
-    expect(reef3DLayout(776, 640, none, 1, "world", false, 0).orientation).toBe("upright");
+    expect(reef3DLayout(777, 649, none, 1, "world", false, 0).orientation).toBe("sideways");
+    expect(reef3DLayout(776, 648, none, 1, "world", false, 0).orientation).toBe("sideways");
+    expect(reef3DLayout(775, 649, none, 1, "world", false, 0).orientation).toBe("upright");
+    expect(reef3DLayout(776, 650, none, 1, "world", false, 0).orientation).toBe("upright");
   });
 
   it("falls back to upright with tray scale >= 0.30 c when neither candidate passes", () => {
