@@ -1,6 +1,7 @@
 import { Euler, Matrix4, Quaternion, Vector3, type Mesh } from 'three';
 import { defaultLook, type IslanderLook } from '../../../../islander/look';
 import { buildIslander, type IslanderMaterials, type IslanderRig } from '../../../kit3d/islander';
+import { inflate } from '../../../kit3d/paint';
 import { COS_PITCH, SIN_PITCH } from './shells3d';
 
 /**
@@ -73,44 +74,68 @@ const REST_FORE_Z = 0.56;
 
 /**
  * Reshape this scene's own instance of `rig.hips`'s direct mesh children (lit + ink) when the
- * saved look wears a dress or skirt, flattening the hanging cylinder into a wider seated lap draped
- * over the crossed legs on the wet sand. Does not touch `kit3d/` or any other game.
+ * saved look wears any dress or skirt, flattening the hanging cylinder into a wider seated lap
+ * draped cleanly over the crossed thighs on the wet sand. Recomputes vertex normals on the lit
+ * mesh and updates the ink mesh in place from `inflate(lit, 0.014)` so normals and outlines stay
+ * smooth with zero waist slivers, zero double rims, and zero disposal leaks. Does not touch
+ * `kit3d/` or any other game.
  */
 function reshapeDressLap(rig: IslanderRig): void {
   const hipMeshes = rig.hips.children.filter((c): c is Mesh => (c as Mesh).isMesh);
   if (hipMeshes.length === 0) return;
+  const litMesh = hipMeshes[0];
+  const inkMesh = hipMeshes[1];
+  const pos = litMesh.geometry.getAttribute('position');
+  if (!pos) return;
+
   let minY = Infinity;
-  for (const mesh of hipMeshes) {
-    const pos = mesh.geometry.getAttribute('position');
-    if (!pos) continue;
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      if (y < minY) minY = y;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y < minY) minY = y;
+  }
+  // Plain shorts/trousers end at y = -0.13; every skirt/dress (from tutu-set at -0.18 to comet-gown at -0.48) extends below -0.15.
+  if (minY > -0.15) return;
+
+  const waistY = 0.0;
+  const maxDrop = Math.max(0.1, waistY - minY);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y < waistY) {
+      const drop = (waistY - y) / maxDrop;
+      // Compress vertically so even wide/short skirts (like tutu-set) stay a low seated lap,
+      // arch gently up over the splayed thighs so legs stay tucked underneath (no jagged cut-through),
+      // and keep forward z compact so the lap reads cleanly from 45°.
+      const overThigh = 0.052 * Math.sin(drop * Math.PI);
+      const ny = waistY - drop * 0.06 + overThigh;
+      const nx = x * (1 + 0.64 * drop);
+      const nz = z * (0.76 + 0.08 * drop) - 0.025 * drop;
+      pos.setXYZ(i, nx, ny, nz);
     }
   }
-  // Plain shorts/trousers end around y = -0.13; dresses and skirts extend below -0.18.
-  if (minY > -0.18) return;
+  pos.needsUpdate = true;
+  litMesh.geometry.computeVertexNormals();
+  litMesh.geometry.computeBoundingBox();
+  litMesh.geometry.computeBoundingSphere();
 
-  const waistY = -0.02;
-  const maxDrop = Math.max(0.1, waistY - minY);
-  for (const mesh of hipMeshes) {
-    const pos = mesh.geometry.getAttribute('position');
-    if (!pos) continue;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      if (y < waistY) {
-        const drop = (waistY - y) / maxDrop;
-        // Compress vertically to hip-seat height so it never hangs like a stool column, flare wide
-        // horizontally across the splayed thighs, and keep forward z compact so it reads as a lap.
-        const ny = waistY - drop * 0.1;
-        const nx = x * (1 + 0.68 * drop);
-        const nz = z * (0.9 + 0.08 * drop) - 0.05 * drop;
-        pos.setXYZ(i, nx, ny, nz);
-      }
+  if (inkMesh) {
+    // Re-inflate from the reshaped lit mesh and copy into the existing ink geometry buffers so
+    // `rig.dispose()` continues to free the exact same BufferGeometry instance.
+    const freshInk = inflate(litMesh.geometry, 0.014);
+    const inkPos = inkMesh.geometry.getAttribute('position');
+    const inkNor = inkMesh.geometry.getAttribute('normal');
+    const srcPos = freshInk.getAttribute('position');
+    const srcNor = freshInk.getAttribute('normal');
+    if (inkPos && srcPos && inkPos.count === srcPos.count) {
+      (inkPos.array as Float32Array).set(srcPos.array as Float32Array);
+      inkPos.needsUpdate = true;
     }
-    pos.needsUpdate = true;
-    mesh.geometry.computeBoundingBox();
-    mesh.geometry.computeBoundingSphere();
+    if (inkNor && srcNor && inkNor.count === srcNor.count) {
+      (inkNor.array as Float32Array).set(srcNor.array as Float32Array);
+      inkNor.needsUpdate = true;
+    }
+    inkMesh.geometry.computeBoundingBox();
+    inkMesh.geometry.computeBoundingSphere();
+    freshInk.dispose();
   }
 }
 
@@ -124,12 +149,12 @@ function setCrossLegged(rig: IslanderRig): void {
   rig.thighR.rotation.order = 'YXZ';
   rig.thighL.rotation.set(1.46, 1.08, 0);
   rig.thighR.rotation.set(1.42, -1.08, 0);
-  // Shins fold across the front within ~21° of horizontal, sloping gently downward so soles angle
-  // down onto the wet sand and toes point low and forward-outward (never an upright pale "V").
+  // Shins fold across the front within ~14° of horizontal, rolled so the toes point across the
+  // body toward the opposite knee (~15–17° from horizontal on screen) with zero pale upright "V".
   rig.shinL.rotation.order = 'XYZ';
   rig.shinR.rotation.order = 'XYZ';
-  rig.shinL.rotation.set(-1.63, -0.597, 1.119);
-  rig.shinR.rotation.set(-1.656, 0.788, -1.028);
+  rig.shinL.rotation.set(2.47, 0.52, 1.39);
+  rig.shinR.rotation.set(2.4, -0.47, -1.46);
 }
 
 /**
@@ -251,6 +276,14 @@ export function poseSeatedIslander(seated: SeatedIslander, input: SongIslanderPo
     arm.quaternion.copy(_qRest).slerp(_qTgt, reach);
     // Straighten the elbow cleanly on full reach so the hand clearly leaves the knee line toward the shell.
     fore.rotation.set(REST_FORE_X * (1 - reach), 0, (useViewerLeft ? -REST_FORE_Z : REST_FORE_Z) * (1 - reach));
+
+    // Keep the other (resting) arm resting calmly on the knee/lap during the forward torso lean
+    // instead of letting the spine's -0.58 pitch cock its elbow up to a "hand on hip".
+    const otherArm = useViewerLeft ? rig.armL : rig.armR;
+    const otherFore = useViewerLeft ? rig.foreL : rig.foreR;
+    const otherSign = useViewerLeft ? -1 : 1;
+    otherArm.rotation.set(REST_ARM_X + breathe + 0.56 * reach, 0, otherSign * (REST_ARM_Z * (1 - 0.35 * reach)));
+    otherFore.rotation.set(REST_FORE_X - 0.42 * reach, 0, -otherSign * (REST_FORE_Z * (1 - 0.3 * reach)));
   }
 }
 

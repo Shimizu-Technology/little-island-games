@@ -38,7 +38,7 @@ import {
   type IslanderLook,
 } from '../src/islander/look';
 import { outfitIds, type OutfitId } from '../src/arcade/progress';
-import { buildIslander } from '../src/arcade/kit3d/islander';
+import { buildIslander, islanderStyle } from '../src/arcade/kit3d/islander';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import { song3DLayout, type Song3DLayout, type Song3DRect, type Song3DScreen } from '../src/arcade/games/shell-song/play/layout';
 import { MINA_COLOURS, MINA_OUTFIT_COLOURS } from '../src/arcade/games/shell-song/scene/mina3d';
@@ -525,10 +525,19 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           if (!(Math.abs(shinDirL.y) <= 0.5 && Math.abs(shinDirR.y) <= 0.5)) {
             faults.push(`${label}: shins steeper than 30° from horizontal (y=${shinDirL.y.toFixed(2)}, ${shinDirR.y.toFixed(2)})`);
           }
-          if (!(shinDirL.y < -0.2 && shinDirR.y < -0.2 && toeDirL.y <= 0.1 && toeDirR.y <= 0.1)) {
-            faults.push(`${label}: shoe soles not facing down or toes upright (soleY=${shinDirL.y.toFixed(2)},${shinDirR.y.toFixed(2)} toeY=${toeDirL.y.toFixed(2)},${toeDirR.y.toFixed(2)})`);
+          // On-screen shoe angle from the 45° camera: each shoe's long heel-to-toe axis must lie
+          // within 30° of horizontal (pointing across the body, never standing as upright pale bars).
+          for (const [sideName, td] of [['L', toeDirL], ['R', toeDirR]] as const) {
+            const sx = td.x;
+            const sy = td.z * Math.SQRT1_2 - td.y * Math.SQRT1_2;
+            const screenLen = Math.hypot(sx, sy);
+            const horizDeg = Math.atan2(Math.abs(sy), Math.abs(sx)) * (180 / Math.PI);
+            if (!(screenLen > 0.15 && horizDeg <= 30)) {
+              faults.push(`${label} ${row.name}: shoe ${sideName} stands upright on screen (horizAngle=${horizDeg.toFixed(1)}°, len=${screenLen.toFixed(2)})`);
+            }
           }
-          if (label === 'outfit:sundress' || label === 'outfit:star-dress' || label === 'outfit:comet-gown') {
+          // Every skirt and dress look in the wardrobe must read as a low seated lap (not a tall column).
+          if (islanderStyle(look).skirt !== null) {
             const hipMeshes = world.islander.rig.hips.children.filter((c): c is Mesh => (c as Mesh).isMesh);
             let hipMinY = Infinity, hipMaxY = -Infinity;
             for (const hm of hipMeshes) {
@@ -767,6 +776,8 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     world.update(frameOf(layout, { phase: 'playback' }));
     expect(world.mina.mouths.sing.visible).toBe(true);
     expect(world.mina.body.rotation.x).toBe(restRotX);
+    const singMouthBox = projectedExtents(world, world.mina.mouths.sing);
+    const singMouthW = singMouthBox.maxX - singMouthBox.minX;
 
     world.update(frameOf(layout, { phase: 'slip' }));
     expect(world.mina.eyes.open.visible).toBe(true);
@@ -777,6 +788,12 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     expect(world.mina.eyes.open.visible).toBe(false);
     expect(world.mina.eyes.cheer.visible).toBe(true);
     expect(world.mina.mouths.cheer.visible).toBe(true);
+    // Cheer mouth must read as a wide beaming "D" smile (clearly wider than tall and wider than sing's "o").
+    const cheerMouthBox = projectedExtents(world, world.mina.mouths.cheer);
+    const cheerMouthW = cheerMouthBox.maxX - cheerMouthBox.minX;
+    const cheerMouthH = cheerMouthBox.maxY - cheerMouthBox.minY;
+    expect(cheerMouthW).toBeGreaterThan(cheerMouthH * 1.75);
+    expect(cheerMouthW).toBeGreaterThan(singMouthW * 1.75);
     const hopA = world.mina.body.position.y;
     expect(hopA).toBeGreaterThan(0.05);
     world.update(frameOf(layout, { phase: 'cheer', cheerTime: 0.23, reducedMotion: false }));

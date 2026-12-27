@@ -290,7 +290,8 @@ export function shoreFraming(layout: Song3DLayout): ShoreFraming {
   const right = arena.x + Math.min(W - EDGE_PT - 4, 0.6 * W + width);
   const headland = { left: right - width, right, waterline: horizon + 3, rise };
   const palmBase = sceneBottom - 4, palmTop = barBottom + BAR_CLEAR_PT;
-  const palmH = Math.min(palmBase - palmTop, 300);
+  // Let upright palms scale with the strip height (including iPad upright) so they never read shorter than the child.
+  const palmH = Math.min(palmBase - palmTop, W < arena.height ? Math.max(300, Math.round(0.42 * arena.height)) : 300);
   // On upright screens, use taller slender palms tucked near the arena sides so they stand taller
   // than the seated child while leaving generous open sand between them for Islander and Mina.
   const palmShare = W < arena.height ? 0.14 : 0.3;

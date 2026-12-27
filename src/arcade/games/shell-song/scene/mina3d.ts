@@ -370,20 +370,21 @@ function pinkLipGeometry(): BufferGeometry {
   const colInner = hexRgb(c.lipInner);
 
   // Follow the right perimeter of the body ellipsoid so the inner edge embeds seamlessly inside the
-  // purple body whorl while the outer edge flares cleanly out as a thin crescent rim!
+  // purple body whorl while the outer edge flares cleanly out as a thin crescent rim. Keep a non-zero
+  // tip radius tucked inside the body so the inflated ink outline stays smooth with zero wisps.
   const lip = surface(24, 28, (u, v) => {
     const a = u * 2 * Math.PI; // cross-section angle around the crescent tube
     const t = v; // 0 = upper tip tucked into top-right of body, 1 = lower tip tucked into bottom-right
-    const phi = 0.22 * Math.PI + t * 0.62 * Math.PI;
+    const phi = 0.28 * Math.PI + t * 0.54 * Math.PI;
     const sinP = Math.sin(phi), cosP = Math.cos(phi);
-    const taper = Math.pow(Math.sin(t * Math.PI), 0.75); // tapers cleanly to 0 at both tips inside body!
-    // Spine hugs the exact right flank of the ellipsoid, flaring slightly outward in the middle.
-    const cx = BODY_RX * sinP - 0.03 + 0.042 * taper;
+    const bell = Math.sin(t * Math.PI);
+    const taper = 0.16 + 0.84 * Math.pow(bell, 0.72);
+    // Spine embeds smoothly inside the right flank at both tips and flares out in the middle.
+    const cx = BODY_RX * sinP - 0.072 + 0.084 * Math.pow(bell, 0.85);
     const cy = BODY_CY + BODY_RY * cosP;
-    const cz = 0.02 + 0.055 * taper;
-    // Thin crescent cross-section (narrow in x, gently curved along z so it reads as a flared shell lip).
+    const cz = 0.015 + 0.06 * Math.pow(bell, 0.85);
     const rx = 0.048 * taper;
-    const rz = 0.115 * taper;
+    const rz = 0.11 * taper;
     return [cx + rx * Math.cos(a), cy, cz + rz * Math.sin(a)];
   }, (u, v): V3 => {
     // Crisp rosy-pink inner crease running down the middle front of the crescent lip (matches #656).
@@ -514,11 +515,47 @@ function buildMouths(): { idle: BufferGeometry; sing: BufferGeometry; slip: Buff
     ], 0.013, c.mouth, 6),
   ]);
 
-  // Cheer: joyful open happy D-smile with bright pink tongue (clean smooth shape, no lumpy upper bar).
-  const cheer = pack([
-    ball(1, minaFaceAt(0, MOUTH_Y - 0.002, 0.012), c.mouth, 16, [0.068, 0.052, 0.02]),
-    ball(1, minaFaceAt(0, MOUTH_Y - 0.022, 0.027), c.tongue, 12, [0.045, 0.023, 0.015]),
-  ]);
+  // Cheer: joyful wide open "D" smile with flat/gently curved top edge, rounded bottom, and bright
+  // pink tongue in the lower half (matching #656's cheer, clearly wider than tall and wider than sing).
+  const dPatch = (
+    halfW: number,
+    yTopFn: (s: number) => number,
+    yBotFn: (s: number) => number,
+    outBase: number,
+    outFront: number,
+    hex: string,
+  ): BufferGeometry => {
+    const rgb = hexRgb(hex);
+    return surface(20, 12, (u, v) => {
+      // Polar-like smooth grid over the D-shape: u sweeps left..right (-1..+1), v sweeps top..bottom.
+      const s = Math.sin((u - 0.5) * Math.PI); // denser near left/right corners for silky curves
+      const x = s * halfW;
+      const yt = yTopFn(s);
+      const yb = yBotFn(s);
+      const y = yt + (yb - yt) * v;
+      // Smooth cushion depth: tucks neatly into the dome at the perimeter (no jagged rim), proud across the face.
+      const edge = Math.sin(u * Math.PI) * Math.sin(v * Math.PI);
+      const out = outBase + (outFront - outBase) * Math.pow(Math.max(0, edge), 0.32);
+      return minaFaceAt(x, y, out);
+    }, () => rgb);
+  };
+  const cheerCavity = dPatch(
+    0.092,
+    s => MOUTH_Y + 0.02 + 0.008 * s * s,
+    s => MOUTH_Y + 0.02 - 0.078 * Math.sqrt(Math.max(0, 1 - s * s)),
+    0.006,
+    0.023,
+    c.mouth,
+  );
+  const cheerTongue = dPatch(
+    0.058,
+    s => MOUTH_Y - 0.014 - 0.011 * s * s,
+    s => MOUTH_Y + 0.016 - 0.072 * Math.sqrt(Math.max(0, 1 - Math.pow(s * 0.68, 2))),
+    0.015,
+    0.031,
+    c.tongue,
+  );
+  const cheer = pack([cheerCavity, cheerTongue]);
 
   return { idle, sing, slip, cheer };
 }
