@@ -685,11 +685,18 @@ describe("RB1.13 the four real-play save scenarios on the real board", () => {
     await drop(STAR);
     const moves = roundOf(STAR).moves;
     await waitFor(() => JSON.parse(recordOnDisk(STAR) ?? "{}").state?.moves === moves, 2_000);
-    double.next("set", "slow");
-    await press(/^Pause$/); await flip(/^Helper$/, true);
+    // The Helper write is held past the 2 s bound and let go once the bound has tripped: a write slower than 2 s, as
+    // with SLOW_MS, without a 0.5 s window between the flag and the write landing that a loaded host can miss.
+    double.next("set", "hold");
+    await press(/^Pause$/);
+    const flipped = Date.now();
+    await flip(/^Helper$/, true);
     expect(roundOf(STAR)).toMatchObject({ helped: true, moves });
-    await waitFor(() => store().reefUnsure.includes(STAR), 3_000);
+    await waitFor(() => store().reefUnsure.includes(STAR), 4_000);
+    expect(Date.now() - flipped, "the learner is marked unsure only past the 2 s bound").toBeGreaterThanOrEqual(2_000);
+    expect(double.waiting.filter(w => w.method === "set"), "the Helper write is still in flight").toHaveLength(1);
     expect(JSON.parse(recordOnDisk(STAR)!).helped, "the slow write has not landed yet").toBe(false);
+    await act(async () => { double.settleAll(false); });
     await press(/^Back to level map$/);
     expect(store().reefRecords[STAR]).toMatchObject({ round: "reef-star-z7", helped: true, dare: 4000 });
     await press(/Continue saved Reef Builder round/);
