@@ -33,14 +33,32 @@ export const PUFF_DIGITS = '#FFF8E8', PUFF_INK = '#102F39';
 /** `side` is where the label stands from the fish: 0 above it, −1 to its left, 1 to its right (the digits then toward the fish). */
 export type PuffLabelBox = { left: number; top: number; width: number; height: number; side: -1 | 0 | 1 };
 
-/** The −3's box for a puffer fish cut with its centre at lagoon point `at`. */
-export function puffLabelBox(view: Pick<SplashView, 'H' | 'origin' | 'width'>, at: { x: number; y: number }): PuffLabelBox {
-  const p = lagoonToScreen(view, at.x, at.y), reach = PUFF_TOP * view.H, width = 0.3 * view.H;
-  // Kept on screen across: near a side, the box slides in and its centred digits stay above the fish.
-  const across = (left: number) => Math.max(0, Math.min(view.width - width, left));
-  const above = p.y - reach - PUFF_LABEL_GAP - PUFF_OUTLINE - PUFF_LABEL_HEIGHT;
-  if (above >= 0) return { left: across(p.x - width / 2), top: above, width, height: PUFF_LABEL_HEIGHT, side: 0 };
+/** The screen's chrome the label keeps clear of: the shared header, the score, Finish's place and the board's own Pause. */
+type Chrome = Pick<SplashView, 'H' | 'origin' | 'width' | 'height' | 'insets' | 'header' | 'score' | 'finish' | 'pause'>;
+type Box = { left: number; top: number; width: number; height: number };
+const meets = (b: Box, r: { x: number; y: number; width: number; height: number }) =>
+  b.left - PUFF_OUTLINE < r.x + r.width && r.x < b.left + b.width + PUFF_OUTLINE && b.top - PUFF_OUTLINE < r.y + r.height && r.y < b.top + b.height + PUFF_OUTLINE;
+
+/**
+ * The −3's box for a puffer fish cut with its centre at lagoon point `at`. It stays on screen with its outline, below the
+ * top inset, and off the header, the score, Finish and Pause: above the fish where that fits, else beside it, moved down
+ * past any of them it would meet.
+ */
+export function puffLabelBox(view: Chrome, at: { x: number; y: number }): PuffLabelBox {
+  const p = lagoonToScreen(view, at.x, at.y), reach = PUFF_TOP * view.H, width = 0.3 * view.H, height = PUFF_LABEL_HEIGHT;
+  const chrome = [view.header, view.score, view.finish, view.pause].filter((r): r is NonNullable<typeof r> => !!r);
+  const minTop = view.insets.top + PUFF_OUTLINE, maxTop = view.height - height - PUFF_OUTLINE;
+  // Kept on screen across, outline and all: near a side, the box slides in and its centred digits stay above the fish.
+  const across = (left: number) => Math.max(PUFF_OUTLINE, Math.min(view.width - width - PUFF_OUTLINE, left));
+  const above = { left: across(p.x - width / 2), top: p.y - reach - PUFF_LABEL_GAP - PUFF_OUTLINE - height, width, height };
+  if (above.top >= minTop && !chrome.some(r => meets(above, r))) return { ...above, side: 0 };
   // Beside it, toward the middle: it rolls the other way (three/LagoonWorld's placePuffs, side = sign of x).
   const side = at.x < 0 ? 1 : -1, near = reach + PUFF_LABEL_GAP + PUFF_OUTLINE;
-  return { left: side > 0 ? p.x + near : p.x - near - width, top: Math.max(0, p.y - PUFF_LABEL_HEIGHT / 2), width, height: PUFF_LABEL_HEIGHT, side };
+  const box = { left: across(side > 0 ? p.x + near : p.x - near - width), top: Math.max(minTop, Math.min(maxTop, p.y - height / 2)), width, height };
+  // Down past any chrome it meets (the header and the score row sit at the top).
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const r of chrome) if (meets(box, r) && r.y + r.height + PUFF_OUTLINE <= maxTop) { box.top = r.y + r.height + PUFF_OUTLINE; moved = true; }
+  }
+  return { ...box, side };
 }

@@ -32,8 +32,13 @@ vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circl
 /** Where the puffed fish is cut: across the band (its whole width, the fish inside it), from low over the water to the highest reach. */
 function cutsOn(v: SplashView) {
   const half = (v.band.width / 2) / v.H - PUFFER_SIZE / 2, mid = screenToLagoon(v, v.band.x + v.band.width / 2, 0).x;
-  return [mid - half, mid, mid + half].flatMap(x => [0.15, 0.5, 0.8, REACH_TOP].map(y => ({ x, y })));
+  // Just left of the middle too: there the label goes to the fish's right.
+  return [mid - half, mid - 1e-3, mid, mid + half].flatMap(x => [0.15, 0.5, 0.8, REACH_TOP].map(y => ({ x, y })));
 }
+/** Every test screen, and the upright iPads again at text 1.2 (just over the largest the label allows). */
+const uprightAt12 = [...new Map(devices.filter(d => d.height > d.width && !d.narrow).map(d => [d.label.replace(/, text [\d.]+$/, ''), d] as const)).entries()]
+  .map(([label, d]) => ({ ...d, label: `${label}, text 1.2`, fontScale: 1.2 }));
+const screens = [...devices, ...uprightAt12];
 const AGES = Array.from({ length: Math.floor(PUFF_SECONDS * 60) + 1 }, (_, k) => Math.min(PUFF_SECONDS - 1e-6, k / 60));
 
 /** How far apart the label's box (outline included) and the drawn fish stand, in points: negative where they meet. */
@@ -64,15 +69,22 @@ describe('the puffer fish −3', () => {
     expect(PUFF_LABEL_HEIGHT).toBeCloseTo(PUFF_LABEL_LINE * PUFF_LABEL_SCALE, 9);
   });
 
-  it.each(devices.map(d => [d.label, d] as const))('%s: stands clear of the puffed fish, on screen, all the while it shows', (_, d) => {
+  it.each(screens.map(d => [d.label, d] as const))('%s: stands clear of the puffed fish, on screen, off the header and HUD, all the while it shows', (_, d) => {
     const world = new LagoonWorld(defaultLook), v = viewOf(d);
+    const chrome = [v.header, v.score, v.finish, v.pause].filter((r): r is NonNullable<typeof r> => !!r);
     let worst = Infinity;
     for (const at of cutsOn(v)) {
-      const label = puffLabelBox(v, at);
-      expect(label.top).toBeGreaterThanOrEqual(0);
-      expect(label.top + label.height).toBeLessThanOrEqual(v.height);
-      expect(label.left).toBeGreaterThanOrEqual(0);
-      expect(label.left + label.width).toBeLessThanOrEqual(v.width);
+      const label = puffLabelBox(v, at), o = PUFF_OUTLINE;
+      // On screen and below the top inset, outline included.
+      expect(label.top - o).toBeGreaterThanOrEqual(v.insets.top - 1e-9);
+      expect(label.top + label.height + o).toBeLessThanOrEqual(v.height + 1e-9);
+      expect(label.left - o).toBeGreaterThanOrEqual(-1e-9);
+      expect(label.left + label.width + o).toBeLessThanOrEqual(v.width + 1e-9);
+      // Never over the shared header, the score, Finish or Pause.
+      for (const r of chrome) {
+        const apart = Math.max(r.x - (label.left + label.width + o), label.left - o - (r.x + r.width), r.y - (label.top + label.height + o), label.top - o - (r.y + r.height));
+        expect(apart, `cut at ${at.x.toFixed(3)}, ${at.y.toFixed(3)}`).toBeGreaterThanOrEqual(-1e-9);
+      }
       for (const age of AGES) worst = Math.min(worst, clearance(label, fishAt(world, v, at, age)));
     }
     expect(worst).toBeGreaterThanOrEqual(PUFF_LABEL_GAP - 1);
@@ -82,7 +94,7 @@ describe('the puffer fish −3', () => {
     for (const d of devices.filter(x => !x.narrow)) {
       const world = new LagoonWorld(defaultLook), v = viewOf(d), at = { x: 0, y: 0.5 };
       expect(clearance(oldLabel(v, at), fishAt(world, v, at, PUFF_GROW_SECONDS))).toBeLessThan(0);
-      }
+    }
   });
 
   it.each(timesOfDay)('%s: reads against the sky', sky => {
