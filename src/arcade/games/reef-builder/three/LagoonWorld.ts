@@ -28,7 +28,6 @@ import { disposeLagoon } from './dispose';
 import type { ReefCoralPiece, ReefSceneFrame, ReefTraySlot } from './frame';
 import { PARTICLE, REEF_ACTORS, resolveReefLook, type ResolvedReefLook } from './look';
 import {
-  CORAL_PARTS,
   CORAL_Z,
   clusterLayout,
   coralInkFor,
@@ -40,9 +39,7 @@ import {
   digitGeometry,
   DIGIT_Z,
   FISH_Z,
-  FRAME_OVERHANG,
   frameGeometry,
-  HALO_SIZE,
   HALO_Z,
   hash01,
   isletGeometry,
@@ -54,8 +51,6 @@ import {
   previewHaloGeometry,
   PROP_INK,
   reefStoneGeometry,
-  SAND_DEPTH,
-  SAND_SIZE,
   sandGeometry,
   SHADOW_OFFSET,
   schoolFishGeometry,
