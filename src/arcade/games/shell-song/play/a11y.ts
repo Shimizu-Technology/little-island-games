@@ -25,6 +25,18 @@ export const SONG3D_SLIP_LINE = 'Not that one. Listen again.';
 export const SONG3D_SLIP_OVER_LINE = 'Not that one.';
 export const SONG3D_GUIDE_LINE = "Let's play it together";
 
+/** Joins lines produced in one tap or one event batch into a single spoken announcement, preserving terminal punctuation. */
+export function joinAnnouncements(lines: readonly string[]): string {
+  let out = '';
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (!out) { out = line; continue; }
+    out += /[.!?]$/.test(out) ? ` ${line}` : `. ${line}`;
+  }
+  return out;
+}
+
 /** "Listen, 4 notes" before a song, "Listen, 3 sounds" in Sound a Word, or a part's note count. */
 export function song3DListenLine(engine: Pick<Song3DEngine, 'round' | 'stage'>): string {
   if (engine.round.rules.mode === 'word') {
@@ -101,7 +113,7 @@ export function announcementBetween(
   if (slipEvent) {
     if (after.round.lives) {
       const hearts = song3DHeartsLeftLine(after.round.lives.hearts);
-      lines.push(hearts ? `${SONG3D_SLIP_LINE} ${hearts}.` : SONG3D_SLIP_OVER_LINE);
+      lines.push(hearts ? `Not that one. ${hearts}. Listen again.` : SONG3D_SLIP_OVER_LINE);
     } else {
       lines.push(SONG3D_SLIP_LINE);
     }
@@ -127,5 +139,5 @@ export function announcementBetween(
 
   if (endEvent) lines.push(song3DResultLine(after, endEvent.phase, clearedTitle));
 
-  return lines.filter(Boolean).join(' ');
+  return joinAnnouncements(lines);
 }

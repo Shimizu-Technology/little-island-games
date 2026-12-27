@@ -64,8 +64,8 @@ import {
 import { SONG3D_COUNT_MAX, createSong3DState, type Song3DState } from "./state";
 import {
   SONG3D_DOUBLE_CONTACT_MS, SONG3D_ENDING_MS, SONG3D_FADE_MS, SONG3D_GLOW_TAIL_MS, SONG3D_HMM_AT_MS, SONG3D_HMM_MS, SONG3D_HOLD_FALLBACK_MS, SONG3D_IDLE_MS,
-  SONG3D_MIN_NOTE_MS, SONG3D_OPENING_MS, SONG3D_PARTS_FROM, SONG3D_PART_NOTES, SONG3D_REPLAY_MS, SONG3D_REST_MS, SONG3D_SHOW_AT_MS, SONG3D_SLIP_QUIET_MS,
-  SONG3D_SLIP_RELEASE_MS, SONG3D_SLOWER_MS, SONG3D_SUSTAIN_MS, song3DPace, song3DShowMs, type Song3DPace,
+  SONG3D_MIN_NOTE_MS, SONG3D_OPENING_MS, SONG3D_PARTS_FROM, SONG3D_PART_NOTES, SONG3D_READER_JOINED_REST_MS, SONG3D_READER_REST_MS, SONG3D_REPLAY_MS,
+  SONG3D_REST_MS, SONG3D_SHOW_AT_MS, SONG3D_SLIP_QUIET_MS, SONG3D_SLIP_RELEASE_MS, SONG3D_SLOWER_MS, SONG3D_SUSTAIN_MS, song3DPace, song3DShowMs, type Song3DPace,
 } from "./timing";
 
 /** One finger on a shell, as the gesture surface reports it at touch-down. A touch keeps the shell it came down on. */
@@ -187,8 +187,9 @@ export type Song3DStage =
   /**
    * A slip's timeline, from the wrong tap at `at`. `next` is its next beat, due at `until`: the "hmm",
    * the right shell's show, then what comes `after` (the slower replay, or Free Play's ending).
+   * `showAt` is captured when the slip begins (480 ms normally, or 1,800 / 2,400 ms with a screen reader on).
    */
-  | { readonly kind: "slip"; readonly at: number; readonly shell: number; readonly expected: number; readonly next: "hmm" | "show" | "after"; readonly until: number }
+  | { readonly kind: "slip"; readonly at: number; readonly shell: number; readonly expected: number; readonly next: "hmm" | "show" | "after"; readonly until: number; readonly showAt?: number }
   /**
    * Sound a Word's out-of-order tap timeline, from touch-down at `at`. Costs nothing, is never a slip,
    * and never restarts the song: "hmm" at 230 ms, right shell lit 1,900 ms at 480 ms, then turn resumes.
@@ -242,7 +243,7 @@ export type Song3DEngine = {
   readonly word: Song3DWordState | null;
 };
 
-export type Song3DOptions = { readonly helper?: boolean; readonly listenOnly?: boolean };
+export type Song3DOptions = { readonly helper?: boolean; readonly listenOnly?: boolean; readonly screenReader?: boolean };
 
 /** A round's result, once its phase is final (from the start of its ending). The shared screen titles `game-over` "So close!" and `stopped` "A lovely place to stop". */
 export type Song3DResult = {
@@ -261,7 +262,7 @@ export function createSong3DEngine(rules: Song3DRules, seed: number, options: So
   return {
     round: createSong3DState(rules, seed, !!options.helper), now: 0, stage: { kind: "rest", until: SONG3D_OPENING_MS, why: "opening", slower: 0 },
     note: null, touches: [], last: null, listenOnly: !!options.listenOnly, paused: false, turned: false, songSlips: 0, guide: false,
-    screenReader: false, word: null,
+    screenReader: !!options.screenReader, word: null,
   };
 }
 
@@ -341,8 +342,12 @@ export const song3DStep = (e: Song3DEngine, ms: number) => song3DReduce(e, { typ
 
 const settled = (round: Song3DState) => round.phase !== "watch" && round.phase !== "repeat";
 
-const restMs = (e: Song3DEngine, why: "opening" | "rest" | "replay" | "again") =>
-  e.round.rules.mode === "word" ? song3DWordRestMs(why, e.screenReader) : why === "opening" ? SONG3D_OPENING_MS : why === "replay" ? SONG3D_REPLAY_MS : SONG3D_REST_MS;
+const restMs = (e: Song3DEngine, why: "opening" | "rest" | "replay" | "again") => {
+  if (e.round.rules.mode === "word") return song3DWordRestMs(why, e.screenReader);
+  if (why === "opening") return SONG3D_OPENING_MS;
+  if (e.screenReader) return why === "rest" && e.round.rules.mode === "level" ? SONG3D_READER_JOINED_REST_MS : SONG3D_READER_REST_MS;
+  return why === "replay" ? SONG3D_REPLAY_MS : SONG3D_REST_MS;
+};
 
 /** Replay, or closing "In parts": the song again from note 1 after 0.5 s (1.8 s in Sound a Word with screen reader on), counted as one Replay. */
 function restart(e: Song3DEngine): Song3DEngine {
@@ -356,10 +361,11 @@ function again(e: Song3DEngine, slower: number, out: Out): Song3DEngine {
   return { ...e, round: { ...e.round, phase: "watch", cursor: 0 }, stage: { kind: "rest", until: e.now + ms, why: "again", slower } };
 }
 
-/** "In parts" plays its open part again after the 1.0 s rest, staying open. */
+/** "In parts" plays its open part again after the rest (1.0 s, or 1.8 s with screen reader on), staying open. */
 function partAgain(e: Song3DEngine, part: number, out: Out): Song3DEngine {
-  out.push({ kind: "rest", at: e.now, ms: SONG3D_REST_MS });
-  return { ...e, stage: { kind: "parts", part, play: partPlayback(e, part, e.now + SONG3D_REST_MS) } };
+  const ms = restMs(e, "again");
+  out.push({ kind: "rest", at: e.now, ms });
+  return { ...e, stage: { kind: "parts", part, play: partPlayback(e, part, e.now + ms) } };
 }
 
 /** Closing "In parts" lets a playing part note go at once, so the pause before the replay is dark and quiet. */
@@ -542,7 +548,10 @@ function slip(e: Song3DEngine, shell: number, expected: number, out: Out): Song3
     guide = true;
     round = { ...round, helped: true };
   }
-  return { ...e, round, songSlips, guide, stage: { kind: "slip", at, shell, expected, next: "hmm", until: at + SONG3D_HMM_AT_MS } };
+  const showAt = e.screenReader
+    ? (round.lives && round.lives.hearts > 0 ? SONG3D_READER_JOINED_REST_MS : SONG3D_READER_REST_MS)
+    : SONG3D_SHOW_AT_MS;
+  return { ...e, round, songSlips, guide, stage: { kind: "slip", at, shell, expected, next: "hmm", until: at + SONG3D_HMM_AT_MS, ...(showAt !== SONG3D_SHOW_AT_MS ? { showAt } : {}) } };
 }
 
 /** The next beat of a slip's timeline. */
@@ -550,7 +559,7 @@ function slipBeat(e: Song3DEngine, s: Extract<Song3DStage, { kind: "slip" }>, ou
   const at = s.until;
   if (s.next === "hmm") {
     out.push({ kind: "hmm", at, ms: SONG3D_HMM_MS });
-    return { ...e, stage: { ...s, next: "show", until: at + SONG3D_SHOW_AT_MS - SONG3D_HMM_AT_MS } };
+    return { ...e, stage: { ...s, next: "show", until: s.at + (s.showAt ?? SONG3D_SHOW_AT_MS) } };
   }
   if (s.next === "show") {
     // The right shell glows and sings, and its dot glows.
@@ -590,8 +599,9 @@ function lift(e: Song3DEngine, ids: readonly number[], out: Out): Song3DEngine {
 }
 
 function beginRest(e: Song3DEngine, at: number, out: Out): Song3DEngine {
-  out.push({ kind: "rest", at, ms: SONG3D_REST_MS });
-  return { ...e, stage: { kind: "rest", until: at + SONG3D_REST_MS, why: "rest", slower: 0 } };
+  const ms = restMs(e, "rest");
+  out.push({ kind: "rest", at, ms });
+  return { ...e, stage: { kind: "rest", until: at + ms, why: "rest", slower: 0 } };
 }
 
 /** The next thing due with time: the earliest, and at one moment the note's own changes before the song's. */

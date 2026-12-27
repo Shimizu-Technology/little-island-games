@@ -31,7 +31,7 @@ import type { Song3DRules } from "../song/generator";
 import { SONG3D_PARTS_FROM } from "../song/timing";
 import type { Song3DChoreography, Song3DShellLook } from "../scene/shore";
 import type { Song3DScreen } from "./layout";
-import { announcementBetween, song3DListenLine } from "./a11y";
+import { announcementBetween, joinAnnouncements, song3DListenLine } from "./a11y";
 import { SONG3D_SWEEP_START_OFFSET_MS, SONG3D_VOICE_TONES } from "./tones";
 
 /** A note's handle, as `ArcadeTone.hold` returns it. */
@@ -135,6 +135,8 @@ export class Song3DRun {
   private told = false;
   private delivered = false;
   private openingAnnounced = false;
+  private batchDepth = 0;
+  private pendingLines: string[] = [];
   private hudKey = "";
 
   constructor(rules: Song3DRules | { readonly engine: Song3DEngine }, seed: number, options: Song3DOptions, tone: ArcadeTone, events: Song3DRunEvents = {}, clock: Song3DClock = realClock) {
@@ -211,14 +213,35 @@ export class Song3DRun {
     this.running = false;
   }
 
+  /** Runs one synchronous burst (e.g. a screen-reader tap's down+up), coalescing its announcements into one line. */
+  batch<T>(fn: () => T): T {
+    this.batchDepth++;
+    try {
+      return fn();
+    } finally {
+      this.batchDepth--;
+      if (this.batchDepth === 0 && this.pendingLines.length > 0) {
+        const words = joinAnnouncements(this.pendingLines);
+        this.pendingLines = [];
+        if (words) this.events.onAnnounce?.(words);
+      }
+    }
+  }
+
+  private emitAnnouncement(words: string) {
+    if (!words || !this.events.onAnnounce) return;
+    if (this.batchDepth > 0) this.pendingLines.push(words);
+    else this.events.onAnnounce(words);
+  }
+
   private reduce(input: Song3DInput) {
     const before = this.engine;
     const { engine, events } = song3DReduce(before, input);
     this.engine = engine;
     if (engine.round.song !== before.round.song && before.round.rules.mode !== "word") this.finished = before.round.pattern.length;
     const words = this.events.onAnnounce ? announcementBetween(before, engine, events) : "";
-    if (words) this.events.onAnnounce?.(words);
     for (const ev of events) this.handle(ev);
+    this.emitAnnouncement(words);
     this.publish();
   }
 

@@ -194,11 +194,12 @@ describe('with a screen reader on, the shells are buttons and the surface is gon
     const run = async (flipMidRest: boolean) => {
       runtime.reader = false;
       const m = await mount();
+      const mountedAt = Date.now();
       const both = () => has('song3d-touch') && hostsById(tree(), /^song3d-reader-shell-/).length > 0;
       const flip = (on: boolean) => { runtime.reader = on; act(() => m.update({})); expect(both()).toBe(false); };
       expect(has('song3d-touch')).toBe(true);
       expect(has('song3d-reader-shell-0')).toBe(false);
-      // Hook resolves true 40 ms into the 2.4 s opening rest: swaps immediately, opening rest still finishes at 2,400 ms.
+      // Hook resolves true 40 ms into the 2.4 s opening rest: swaps immediately, opening rest still finishes at exact 2,400 ms.
       await pass(40);
       if (flipMidRest) {
         flip(true);
@@ -206,18 +207,27 @@ describe('with a screen reader on, the shells are buttons and the surface is gon
         expect(hostsById(tree(), /^song3d-reader-shell-/)).toHaveLength(3);
       }
       const song1 = await watchSong();
-      for (const s of song1) {
+      // N1: absolute time of Song 1's first note must be exactly 2,400 ms after mount.
+      const firstNote = m.audio.calls.find(c => c.key.startsWith('song3d-voice-'))!;
+      expect(firstNote.t - mountedAt).toBe(2400);
+
+      let restStart = 0;
+      for (let i = 0; i < song1.length; i++) {
+        const s = song1[i];
         if (runtime.reader) {
           act(() => one(`song3d-reader-shell-${s}`).props.onPress());
+          if (i === song1.length - 1) restStart = Date.now();
           await pass(300);
         } else {
           const [x, y] = centre(s);
           pointer('down', pid, x, y);
           pointer('up', pid++, x, y);
+          if (i === song1.length - 1) restStart = Date.now();
           await pass(300);
         }
       }
-      // Now inside the 1.0 s rest before Song 2: flip the reader switch mid-rest.
+      // Now inside the rest before Song 2 (2,400 ms when started with reader on, 1,000 ms with reader off):
+      // flipping reader off mid-rest must not shorten the running 2,400 ms rest.
       if (flipMidRest) {
         await pass(200);
         flip(false);
@@ -226,13 +236,21 @@ describe('with a screen reader on, the shells are buttons and the surface is gon
       }
       const song2 = await watchSong();
       expect(song2).toHaveLength(3);
-      const calls = m.audio.calls.map(c => [c.key, c.t - m.audio.calls[0].t]);
+      const song2First = m.audio.calls.find(c => c.t > restStart && !c.haptic && c.key.startsWith('song3d-voice-'))!;
+      const restLen = song2First.t - restStart;
+      // Next Replay starts with reader off -> uses 500 ms.
+      const replayAt = Date.now();
+      act(() => one('song3d-button-replay').props.onPress());
+      await watchSong();
+      const replayFirst = m.audio.calls.find(c => c.t > replayAt && !c.haptic && c.key.startsWith('song3d-voice-'))!;
+      const replayLen = replayFirst.t - replayAt;
       m.unmount(); board = null;
-      return calls;
+      return { openingLen: firstNote.t - mountedAt, restLen, replayLen };
     };
     const plain = await run(false);
     const flipped = await run(true);
-    expect(flipped).toEqual(plain);
+    expect(plain).toEqual({ openingLen: 2400, restLen: 1000, replayLen: 500 });
+    expect(flipped).toEqual({ openingLen: 2400, restLen: 2400, replayLen: 500 });
   });
 
   it('switching the reader on mid-hold ends the held note as a lift and swaps to buttons without replaying', async () => {

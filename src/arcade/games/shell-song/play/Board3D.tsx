@@ -48,6 +48,8 @@ export type Song3DBoardProps = {
 };
 
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
+/** On Resume with a screen reader on, wait past ArcadeScreen's focus-to-Pause call before announcing (spec:927). */
+export const SONG3D_RESUME_LEAD_MS = 300;
 const at = (r: { x: number; y: number; width: number; height: number }): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
 const LABEL_OF = (b: Song3DButton) => SONG3D_BUTTON_LABELS[b];
 const NOTHING_MEASURED: Readonly<Record<string, number>> = {};
@@ -99,7 +101,28 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   useEffect(() => () => run.dispose(), [run]);
   // Helper is switched on the Pause sheet, before the round resumes, so this runs before `active` below.
   useEffect(() => { run.apply({ type: 'helper', on: helper }); }, [run, helper]);
-  useEffect(() => { run.setActive(active); }, [run, active]);
+  // On Resume with a screen reader on, wait SONG3D_RESUME_LEAD_MS so ArcadeScreen sends focus to Pause before the
+  // next announcement fires (spec:927), and the 1.8 s rest starts cleanly after that announcement.
+  const readerNow = useRef(reader);
+  useLayoutEffect(() => { readerNow.current = reader; }, [reader]);
+  const wasInactive = useRef(false);
+  useEffect(() => {
+    if (!active) {
+      wasInactive.current = true;
+      run.setActive(false);
+      return;
+    }
+    if (!wasInactive.current || !readerNow.current) {
+      wasInactive.current = false;
+      run.setActive(true);
+      return;
+    }
+    const timer = clock.later(() => {
+      wasInactive.current = false;
+      run.setActive(true);
+    }, SONG3D_RESUME_LEAD_MS);
+    return () => { clock.cancel(timer); };
+  }, [run, active, clock]);
 
   // Real measurement of every label at 1×, kept for each font: the system font draws until Nunito loads.
   const nunito = useNunitoLoaded();
@@ -171,10 +194,12 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
     if (step.input) run.apply(step.input);
   }, [run]);
   const readerPlay = useCallback((slot: number) => {
-    // One activation is one tap: down and up at once, so it sounds its 180 ms.
+    // One activation is one tap: down and up at once, so it sounds its 180 ms, coalescing any lines into one call.
     const id = -1 - slot;
-    run.apply({ type: 'down', touches: [{ id, shell: slot }] });
-    run.apply({ type: 'up', ids: [id] });
+    run.batch(() => {
+      run.apply({ type: 'down', touches: [{ id, shell: slot }] });
+      run.apply({ type: 'up', ids: [id] });
+    });
   }, [run]);
 
   const press = useCallback((b: Song3DButton) => {

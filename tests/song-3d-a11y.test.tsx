@@ -18,17 +18,20 @@ const a11y = vi.hoisted(() => {
   let enabled = false;
   let deferredPromise: Promise<boolean> | null = null;
   const listeners = new Set<(on: boolean) => void>();
-  const announced: { t: number; words: string }[] = [];
+  const announced: { t: number; seq: number; words: string }[] = [];
+  let seq = 0;
   return {
     get enabled() { return enabled; },
     set enabled(v: boolean) { enabled = v; },
     announced,
     listeners,
+    nextSeq() { return ++seq; },
     reset(initial = false) {
       enabled = initial;
       deferredPromise = null;
       listeners.clear();
       announced.length = 0;
+      seq = 0;
     },
     deferInitial() {
       let resolve!: (v: boolean) => void;
@@ -52,7 +55,7 @@ const a11y = vi.hoisted(() => {
       return { remove: () => { listeners.delete(fn); } };
     },
     announceForAccessibility(words: string) {
-      announced.push({ t: Date.now(), words });
+      announced.push({ t: Date.now(), seq: ++seq, words });
     },
   };
 });
@@ -81,13 +84,14 @@ vi.mock('../src/arcade/games/shell-song/play/Surface', () => import('../src/arca
 
 const { Song3DBoard } = await import('../src/arcade/games/shell-song/play/Board3D');
 const { Song3DRun } = await import('../src/arcade/games/shell-song/play/run');
-const { announcementBetween, song3DHeartsLeftLine, song3DListenLine, song3DNextShellLine, song3DPictureLabel, song3DResultLine } =
+const { announcementBetween, joinAnnouncements, SONG3D_CLEARED_TITLE, song3DHeartsLeftLine, song3DListenLine, song3DNextShellLine, song3DPictureLabel, song3DResultLine } =
   await import('../src/arcade/games/shell-song/play/a11y');
 const { announce } = await import('../src/components/screenReader');
 const { song3DLevel, song3DRules } = await import('../src/arcade/games/shell-song/song/levels3d');
 const { SONG3D_SHELLS } = await import('../src/arcade/games/shell-song/song/shells');
 const { createSong3DEngine, song3DReduce } = await import('../src/arcade/games/shell-song/song/engine');
 const { createSong3DWordEngine } = await import('../src/arcade/games/shell-song/song/soundWord');
+const { SONG3D_READER_JOINED_REST_MS, SONG3D_READER_REST_MS } = await import('../src/arcade/games/shell-song/song/timing');
 
 const W11 = song3DLevel('w1-1');
 const W31 = song3DLevel('w3-1');
@@ -96,9 +100,12 @@ const PHONE = { width: 393, height: 759 };
 const WORD = 'cat';
 const POOL = ['cat', 'dog', 'sun', 'hat', 'cup'] as const;
 
+type BoardSound = { t: number; seq: number; key: string; haptic: boolean };
+
 type MountedBoard = {
   tree: ReactTestRenderer;
   audio: FakeAudio;
+  sounds: BoardSound[];
   ends: ArcadeFixedResult[];
   results: [ArcadeResult, boolean | undefined][];
   update(next: Partial<Props>): void;
@@ -123,6 +130,26 @@ afterEach(() => {
 
 async function mountReal(p: Partial<Props> & { level: ArcadeLevel | 'endless' }) {
   const audio = await fakeAudio({ sound: true, feel: k => { runtime.felt.push(k); } });
+  const sounds: BoardSound[] = [];
+  const origTone = audio.tone;
+  const wrappedTone = Object.assign(
+    (key: string, haptic: boolean | { haptic?: boolean } = true) => {
+      const h = typeof haptic === 'boolean' ? haptic : haptic.haptic !== false;
+      sounds.push({ t: Date.now(), seq: a11y.nextSeq(), key, haptic: h });
+      return origTone(key, haptic);
+    },
+    {
+      play: (key: string, o: { haptic?: boolean } = {}) => {
+        sounds.push({ t: Date.now(), seq: a11y.nextSeq(), key, haptic: o.haptic !== false });
+        return origTone.play?.(key, o);
+      },
+      hold: (key: string, o: { haptic?: boolean } = {}) => {
+        sounds.push({ t: Date.now(), seq: a11y.nextSeq(), key, haptic: o.haptic !== false });
+        return origTone.hold?.(key, o);
+      },
+      hush: () => origTone.hush?.(),
+    },
+  ) as typeof origTone;
   const ends: ArcadeFixedResult[] = [];
   const results: [ArcadeResult, boolean | undefined][] = [];
   let props: Props = { seed: 0, helper: false, active: true, ...PHONE, ...p };
@@ -130,7 +157,7 @@ async function mountReal(p: Partial<Props> & { level: ArcadeLevel | 'endless' })
     <Song3DBoard
       {...props}
       outfit="island"
-      onTone={audio.tone}
+      onTone={wrappedTone}
       onEnd={f => { ends.push(f); }}
       onResult={(r, h) => { results.push([r, h]); }}
       clock={fakeClock}
@@ -143,7 +170,7 @@ async function mountReal(p: Partial<Props> & { level: ArcadeLevel | 'endless' })
   });
   measureText(tree);
   mounted = {
-    tree, audio, ends, results,
+    tree, audio, sounds, ends, results,
     update(next) { props = { ...props, ...next }; audio.setActive(props.active); act(() => tree.update(el())); },
     unmount() { act(() => tree.unmount()); },
   };
@@ -182,8 +209,44 @@ const pressReaderShell = (slot: number) => act(() => { one(`song3d-reader-shell-
 const pressButton = (name: string) => act(() => { one(`song3d-button-${name}`).props.onPress(); });
 const spoken = () => a11y.announced.map(a => a.words);
 
+/** B1 invariant: no two VoiceOver announcements ever share a timestamp (iOS would drop the first). */
+function expectNoSharedTimestamps() {
+  for (let i = 1; i < a11y.announced.length; i++) {
+    expect(
+      a11y.announced[i].t,
+      `announcement "${a11y.announced[i].words}" shared timestamp ${a11y.announced[i].t} with "${a11y.announced[i - 1].words}"`,
+    ).toBeGreaterThan(a11y.announced[i - 1].t);
+  }
+}
+
+/** Whether a spoken line is a joined two-part announcement (2.4 s lead) vs a single line (1.8 s lead). */
+function expectedLeadMs(words: string): number {
+  const joined = (words.includes('Song ') && words.includes('Listen,'))
+    || (words.includes('Not that one.') && words.includes('left.'))
+    || (words.includes("Let's play it together") && words.includes('Next:'));
+  return joined ? SONG3D_READER_JOINED_REST_MS : SONG3D_READER_REST_MS;
+}
+
+/**
+ * B2 invariant: with a screen reader on, every board-played sound that starts after an announcement
+ * (excluding the child's own tap note and the slip's 230 ms "hmm", per lead ruling) starts at least
+ * 1,800 ms later, or 2,400 ms later for a joined two-part line.
+ */
+function expectBoardLeadTimes(sounds: readonly BoardSound[]) {
+  const boardSounds = sounds.filter(s => !(s.haptic && s.key.startsWith('song3d-voice-')) && s.key !== 'song3d-hmm');
+  for (const ann of a11y.announced) {
+    const next = boardSounds.find(s => s.seq > ann.seq);
+    if (!next) continue;
+    const need = expectedLeadMs(ann.words);
+    expect(
+      next.t - ann.t,
+      `sound ${next.key} started ${next.t - ann.t} ms after "${ann.words}" (need >= ${need} ms)`,
+    ).toBeGreaterThanOrEqual(need);
+  }
+}
+
 describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
-  it('finishes W1-1 through screen-reader buttons and Replay only, asserting every announcement in order with zero speech during playback', async () => {
+  it('finishes W1-1 through screen-reader buttons and Replay only, asserting every announcement in order with zero speech during playback, no shared timestamps (B1), and B2 lead times', async () => {
     a11y.enabled = true;
     await mountReal({ level: W11, seed: 0 });
     expect(has('song3d-touch')).toBe(false);
@@ -195,14 +258,16 @@ describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
     expect(song1).toHaveLength(2);
     expect(spoken()).toEqual(['Listen, 2 notes', 'Your turn']);
 
-    // Use Replay button: announces "Listen, 2 notes", plays quietly, then "Your turn".
+    // Use Replay button (after hearing "Your turn"): announces "Listen, 2 notes", waits 1.8 s, plays quietly, then "Your turn".
+    await pass(200);
     pressButton('replay');
     expect(spoken().at(-1)).toBe('Listen, 2 notes');
     const replayed = await watchQuietPlayback();
     expect(replayed).toEqual(song1);
     expect(spoken()).toEqual(['Listen, 2 notes', 'Your turn', 'Listen, 2 notes', 'Your turn']);
 
-    // Tap Song 1 through screen-reader shell buttons only.
+    // Tap Song 1 through screen-reader shell buttons only; last tap coalesces wave + rest into ONE joined line (B1).
+    await pass(1800);
     for (const s of song1) {
       pressReaderShell(s);
       await pass(250);
@@ -212,13 +277,13 @@ describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
       'Your turn',
       'Listen, 2 notes',
       'Your turn',
-      'Song 1 of 2 done',
-      'Listen, 3 notes',
+      'Song 1 of 2 done. Listen, 3 notes',
     ]);
 
-    // Song 2 (last song): plays quietly, "Your turn", then finish by screen-reader buttons.
+    // Song 2 (last song): waits 2.4 s after the joined line, plays quietly, "Your turn", then finish by screen-reader buttons.
     const song2 = await watchQuietPlayback();
     expect(song2).toHaveLength(3);
+    await pass(1800);
     for (const s of song2) {
       pressReaderShell(s);
       await pass(250);
@@ -232,29 +297,32 @@ describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
       'Your turn',
       'Listen, 2 notes',
       'Your turn',
-      'Song 1 of 2 done',
-      'Listen, 3 notes',
+      'Song 1 of 2 done. Listen, 3 notes',
       'Your turn',
       'A song worth sharing, 3 stars',
     ]);
+    expectNoSharedTimestamps();
+    expectBoardLeadTimes(mounted!.sounds);
     expect(mounted!.audio.calls.filter(c => c.key === 'song3d-wave')).toHaveLength(1);
     expect(mounted!.audio.calls.filter(c => c.key === 'song3d-sweep')).toHaveLength(1);
     expect(mounted!.results).toHaveLength(1);
     expect(mounted!.results[0][0]).toMatchObject({ cleared: true, stars: 3, outcome: 'cleared', facts: { replays: 1 } });
   });
 
-  it('announces slips, the guide ("Let\'s play it together" + "Next: <shell name>" before each tap), and 1-star result in order', async () => {
+  it('announces slips, the guide ("Let\'s play it together" + "Next: <shell name>" before each tap), and 1-star result in order with B1 and B2 invariants', async () => {
     a11y.enabled = true;
     await mountReal({ level: W11, seed: 0 });
     const song1 = await watchQuietPlayback();
 
-    // First slip -> "Not that one. Listen again."
+    // First slip -> "Not that one. Listen again." (1.8 s lead before right-shell show).
+    await pass(1800);
     pressReaderShell((song1[0] + 1) % 3);
     expect(spoken().at(-1)).toBe('Not that one. Listen again.');
     await watchQuietPlayback();
     expect(spoken().at(-1)).toBe('Your turn');
 
     // Second slip -> "Not that one. Listen again.", slower replay, then guide starts.
+    await pass(1800);
     pressReaderShell((song1[0] + 1) % 3);
     expect(spoken().at(-1)).toBe('Not that one. Listen again.');
     await watchQuietPlayback();
@@ -262,29 +330,34 @@ describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
 
     // Wrong tap while guided does nothing and does not repeat announcement.
     const countBeforeWrong = a11y.announced.length;
+    await pass(500);
     pressReaderShell((song1[0] + 1) % 3);
     await pass(200);
     expect(a11y.announced.length).toBe(countBeforeWrong);
 
     // First right guided tap announces the next shell's name.
+    await pass(1800);
     pressReaderShell(song1[0]);
     expect(spoken().at(-1)).toBe(`Next: ${SONG3D_SHELLS[song1[1]].shell}`);
-    await pass(250);
+    await pass(1800);
 
-    // Second right guided tap finishes Song 1.
+    // Second right guided tap finishes Song 1 with one joined line (B1) and 2.4 s lead before Song 2 (B2).
     pressReaderShell(song1[1]);
     await pass(250);
-    expect(spoken().slice(-2)).toEqual(['Song 1 of 2 done', 'Listen, 3 notes']);
+    expect(spoken().at(-1)).toBe('Song 1 of 2 done. Listen, 3 notes');
 
     // Song 2 starts unguided ("Your turn") and finishes with 1 star (singular!).
     const song2 = await watchQuietPlayback();
     expect(spoken().at(-1)).toBe('Your turn');
+    await pass(1800);
     for (const s of song2) {
       pressReaderShell(s);
       await pass(250);
     }
     await pass(1300);
     expect(spoken().at(-1)).toBe('A song worth sharing, 1 star');
+    expectNoSharedTimestamps();
+    expectBoardLeadTimes(mounted!.sounds);
     expect(mounted!.results[0][0]).toMatchObject({ cleared: true, stars: 1 });
     expect(mounted!.results[0][1]).toBe(true);
   });
@@ -296,54 +369,65 @@ describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
 
     // Song 1 with 1 slip -> 2 stars at finish.
     let song = await watchQuietPlayback();
+    await pass(200);
     pressReaderShell((song[0] + 1) % 5);
     expect(spoken().at(-1)).toBe('Not that one. Listen again.');
     song = await watchQuietPlayback();
+    await pass(200);
     for (const s of song) { pressReaderShell(s); await pass(250); }
-    expect(spoken().slice(-2)).toEqual(['Song 1 of 4 done', 'Listen, 3 notes']);
+    expect(spoken().at(-1)).toBe('Song 1 of 4 done. Listen, 3 notes');
 
-    // Song 2 clean -> "Song 2 of 4 done".
+    // Song 2 clean -> "Song 2 of 4 done. Listen, 4 notes".
     song = await watchQuietPlayback();
+    await pass(200);
     for (const s of song) { pressReaderShell(s); await pass(250); }
-    expect(spoken().slice(-2)).toEqual(['Song 2 of 4 done', 'Listen, 4 notes']);
+    expect(spoken().at(-1)).toBe('Song 2 of 4 done. Listen, 4 notes');
 
-    // Song 3 clean -> "Song 3 of 4 done".
+    // Song 3 clean -> "Song 3 of 4 done. Listen, 5 notes".
     song = await watchQuietPlayback();
+    await pass(200);
     for (const s of song) { pressReaderShell(s); await pass(250); }
-    expect(spoken().slice(-2)).toEqual(['Song 3 of 4 done', 'Listen, 5 notes']);
+    expect(spoken().at(-1)).toBe('Song 3 of 4 done. Listen, 5 notes');
 
     // Song 4 (last) clean -> result "A song worth sharing, 2 stars" (no "Song 4 of 4 done").
     song = await watchQuietPlayback();
+    await pass(200);
     for (const s of song) { pressReaderShell(s); await pass(250); }
     await pass(1300);
-    expect(spoken()).not.toContain('Song 4 of 4 done');
+    expect(spoken().some(s => s.includes('Song 4 of 4 done'))).toBe(false);
     expect(spoken().at(-1)).toBe('A song worth sharing, 2 stars');
+    expectNoSharedTimestamps();
   });
 });
 
 describe('Free Play VoiceOver announcements', () => {
-  it('announces "2 hearts left", singular "1 heart left", and "So close!" when out of hearts', async () => {
+  it('announces "2 hearts left", singular "1 heart left", and "So close!" when out of hearts, with B1 and B2 invariants', async () => {
     a11y.enabled = true;
     await mountReal({ level: 'endless', seed: 5 });
     expect(spoken()).toEqual(['Listen, 2 notes']);
 
-    // Slip 1 (3 -> 2 hearts)
+    // Slip 1 (3 -> 2 hearts): joined two-part line -> 2.4 s before right-shell show.
     let song = await watchQuietPlayback();
+    await pass(1800);
     pressReaderShell((song[0] + 1) % 4);
-    expect(spoken().at(-1)).toBe('Not that one. Listen again. 2 hearts left.');
+    expect(spoken().at(-1)).toBe('Not that one. 2 hearts left. Listen again.');
 
-    // Slip 2 (2 -> 1 heart: singular "1 heart left", never "1 hearts left")
+    // Slip 2 (2 -> 1 heart: singular "1 heart left", never "1 hearts left"): joined two-part line -> 2.4 s before right-shell show.
     song = await watchQuietPlayback();
+    await pass(1800);
     pressReaderShell((song[0] + 1) % 4);
-    expect(spoken().at(-1)).toBe('Not that one. Listen again. 1 heart left.');
+    expect(spoken().at(-1)).toBe('Not that one. 1 heart left. Listen again.');
     expect(spoken().some(s => s.includes('1 hearts left'))).toBe(false);
 
-    // Slip 3 (1 -> 0 hearts -> calm ending -> "So close!")
+    // Slip 3 (1 -> 0 hearts -> 1.8 s before right-shell show -> calm ending -> "So close!")
     song = await watchQuietPlayback();
+    await pass(1800);
     pressReaderShell((song[0] + 1) % 4);
     expect(spoken().at(-1)).toBe('Not that one.');
-    await pass(4000);
+    await pass(5000);
     expect(spoken().at(-1)).toBe('So close!');
+    expectNoSharedTimestamps();
+    expectBoardLeadTimes(mounted!.sounds);
     expect(mounted!.results[0][0]).toMatchObject({ cleared: false, outcome: 'game-over' });
   });
 
@@ -351,9 +435,69 @@ describe('Free Play VoiceOver announcements', () => {
     a11y.enabled = true;
     await mountReal({ level: 'endless', seed: 5 });
     await watchQuietPlayback();
+    await pass(200);
     pressButton('finish');
     expect(spoken().at(-1)).toBe('A lovely place to stop');
+    expectNoSharedTimestamps();
     expect(mounted!.results[0][0]).toMatchObject({ cleared: false, outcome: 'stopped' });
+  });
+});
+
+describe('B2 screen-reader rest and slip lead timings vs screen-reader-off invariance', () => {
+  it('lengthens Replay (1.8 s), world next-song rest (2.4 s), Free Play next-song rest (1.8 s), Pause/rotate rests (1.8 s), and slip show (1.8 s / 2.4 s) ONLY while screenReader is on, keeping screenReader-off timings identical to today', () => {
+    const runEngine = (rules: ReturnType<typeof song3DRules>, sr: boolean) => {
+      let e = createSong3DEngine(rules, 913419405, { screenReader: sr });
+      // Opening rest is always 2,400 ms.
+      expect(e.stage).toMatchObject({ kind: 'rest', until: 2400 });
+      e = song3DReduce(e, { type: 'step', ms: 3600 }).engine;
+      expect(e.stage.kind).toBe('turn');
+
+      // Replay rest: 1,800 ms with SR on, 500 ms with SR off.
+      const replayStart = e.now;
+      e = song3DReduce(e, { type: 'replay' }).engine;
+      const replayMs = e.stage.kind === 'rest' ? e.stage.until - replayStart : -1;
+      e = song3DReduce(e, { type: 'step', ms: replayMs + 1200 }).engine;
+      expect(e.stage.kind).toBe('turn');
+
+      // Rotate rest: 1,800 ms with SR on, 1,000 ms with SR off.
+      const rotateStart = e.now;
+      e = song3DReduce(e, { type: 'rotate' }).engine;
+      const rotateMs = e.stage.kind === 'rest' ? e.stage.until - rotateStart : -1;
+      e = song3DReduce(e, { type: 'step', ms: rotateMs + 1200 }).engine;
+      expect(e.stage.kind).toBe('turn');
+
+      // Slip timeline: hmm stays at +230 ms; right-shell show is 1,800 ms (world) / 2,400 ms (Free Play) with SR on, 480 ms with SR off.
+      const slipAt = e.now;
+      const wrong = (e.round.pattern[0] + 1) % rules.shells;
+      let r = song3DReduce(e, { type: 'down', touches: [{ id: 1, shell: wrong }] });
+      r = song3DReduce(r.engine, { type: 'step', ms: 230 });
+      expect(r.events.find(ev => ev.kind === 'hmm')?.at).toBe(slipAt + 230);
+      // Toggling screenReader mid-slip must NOT mutate the running slip's show time.
+      let slipMid = song3DReduce(r.engine, { type: 'screen-reader', on: !sr }).engine;
+      slipMid = song3DReduce(slipMid, { type: 'screen-reader', on: sr }).engine;
+      const showStep = song3DReduce(slipMid, { type: 'step', ms: 3000 });
+      const showOnset = showStep.events.find(ev => ev.kind === 'onset' && ev.by === 'song')!;
+      const showMs = showOnset.at - slipAt;
+
+      // Finish Song 1 cleanly to measure next-song rest.
+      let clean = createSong3DEngine(rules, 913419405, { screenReader: sr });
+      clean = song3DReduce(clean, { type: 'step', ms: 3600 }).engine;
+      for (let i = 0; i < clean.round.pattern.length; i++) {
+        const s = clean.round.pattern[i];
+        clean = song3DReduce(clean, { type: 'down', touches: [{ id: 10 + i, shell: s }] }).engine;
+        clean = song3DReduce(clean, { type: 'up', ids: [10 + i] }).engine;
+        if (clean.stage.kind === 'turn') clean = song3DReduce(clean, { type: 'step', ms: 60 }).engine;
+      }
+      const nextRestMs = clean.stage.kind === 'rest' ? clean.stage.until - clean.now : -1;
+      return { replayMs, rotateMs, showMs, nextRestMs };
+    };
+
+    expect(runEngine(song3DRules(W11), false)).toEqual({ replayMs: 500, rotateMs: 1000, showMs: 480, nextRestMs: 1000 });
+    expect(runEngine(song3DRules(W11), true)).toEqual({ replayMs: 1800, rotateMs: 1800, showMs: 1800, nextRestMs: 2400 });
+    expect(runEngine(song3DRules('endless'), false)).toEqual({ replayMs: 500, rotateMs: 1000, showMs: 480, nextRestMs: 1000 });
+    expect(runEngine(song3DRules('endless'), true)).toEqual({ replayMs: 1800, rotateMs: 1800, showMs: 2400, nextRestMs: 1800 });
+    expect(joinAnnouncements(['Song 1 of 2 done', 'Listen, 3 notes'])).toBe('Song 1 of 2 done. Listen, 3 notes');
+    expect(SONG3D_CLEARED_TITLE).toBe('A song worth sharing');
   });
 });
 

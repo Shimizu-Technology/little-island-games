@@ -15,9 +15,14 @@ import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import type { ArcadePlay } from '../src/arcade/plays';
 
 type Node = { type: string; label: unknown; testID?: string };
+type TimelineEvent = { t: number; kind: 'focus' | 'say'; label: string };
 const reader = vi.hoisted(() => ({
-  sent: [] as { node: unknown; event: string }[],
-  announced: [] as string[],
+  sent: [] as { node: unknown; event: string; t: number }[],
+  announced: [] as { words: string; t: number }[],
+  timeline: [] as TimelineEvent[],
+}));
+const resultDriver = vi.hoisted(() => ({
+  onResult: null as null | ((r: { cleared: boolean; outcome: 'cleared' | 'game-over' | 'stopped'; stars: 0 | 1 | 2 | 3; score: number; detail: string }) => void),
 }));
 const gl = vi.hoisted(() => ({ stage: null as null | { onFrame: GLFrame; active: boolean } }));
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
@@ -54,8 +59,16 @@ vi.mock('react-native', () => {
     AccessibilityInfo: {
       isScreenReaderEnabled: () => Promise.resolve(true),
       addEventListener: () => ({ remove: () => {} }),
-      announceForAccessibility: (words: string) => { reader.announced.push(words); },
-      sendAccessibilityEvent: (node: unknown, event: string) => { reader.sent.push({ node, event }); },
+      announceForAccessibility: (words: string) => {
+        const t = Date.now();
+        reader.announced.push({ words, t });
+        reader.timeline.push({ t, kind: 'say', label: words });
+      },
+      sendAccessibilityEvent: (node: unknown, event: string) => {
+        const t = Date.now();
+        reader.sent.push({ node, event, t });
+        reader.timeline.push({ t, kind: 'focus', label: String((node as Node)?.label ?? '') });
+      },
     },
     StyleSheet: {
       create: (s: object) => s,
@@ -140,32 +153,38 @@ vi.mock('../src/arcade/plays', async importOriginal => {
     levels: song3DLevels,
     level: song3DLevel,
     headerMode: () => 'controls',
-    Board: p => (
-      <Song3DBoard
-        level={p.level}
-        seed={p.seed}
-        helper={p.helper}
-        active={p.active}
-        outfit={p.outfit}
-        atmosphere={p.atmosphere}
-        onResult={p.onResult}
-        onEnd={p.onEnd}
-        onTone={p.onTone}
-        onPause={p.onPause}
-        width={p.width || 390}
-        height={p.height || 763}
-        clock={fakeClock}
-      />
-    ),
+    Board: p => {
+      resultDriver.onResult = r => p.onResult(r);
+      return (
+        <Song3DBoard
+          level={p.level}
+          seed={p.seed}
+          helper={p.helper}
+          active={p.active}
+          outfit={p.outfit}
+          atmosphere={p.atmosphere}
+          onResult={p.onResult}
+          onEnd={p.onEnd}
+          onTone={p.onTone}
+          onPause={p.onPause}
+          width={p.width || 390}
+          height={p.height || 763}
+          clock={fakeClock}
+        />
+      );
+    },
   };
   return { ...real, arcadePlays: { ...real.arcadePlays, 'shell-song': standIn } };
 });
 
 const { ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');
 const { arcadeGames } = await import('../src/arcade/registry');
+const { arcadePlays } = await import('../src/arcade/plays');
 const { StoreProvider } = await import('../src/state/Store');
 const { emptySave } = await import('../src/state/validation');
 const { addLearner, selectLearner } = await import('../src/learn/learners');
+const { SONG3D_CLEARED_TITLE, SONG3D_GAME_OVER_TITLE, SONG3D_STOPPED_TITLE } = await import('../src/arcade/games/shell-song/play/a11y');
+const { SONG3D_RESUME_LEAD_MS } = await import('../src/arcade/games/shell-song/play/Board3D');
 
 const songGame = arcadeGames.find(g => g.id === 'shell-song')!;
 const SHEET_MS = 320;
@@ -207,8 +226,10 @@ beforeEach(() => {
   vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   gl.stage = null;
+  resultDriver.onResult = null;
   reader.sent = [];
   reader.announced = [];
+  reader.timeline = [];
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
 });
@@ -224,7 +245,7 @@ afterEach(async () => {
 
 describe('VoiceOver focus moves to Pause when a sheet closes in a 3D Shell Song round ("controls" bar)', () => {
   for (const level of ['w1-1', 'endless'] as const) {
-    it(`sends focus to Pause when the Pause sheet closes (${level}), and the next announcement follows`, async () => {
+    it(`sends focus to Pause before the resume announcement (>= 300 ms gap, S1) when the Pause sheet closes (${level})`, async () => {
       await startRound(level);
       // Advance into Song 1 playback (2,400 ms opening rest + 100 ms into note 0).
       await wait(2500);
@@ -234,16 +255,38 @@ describe('VoiceOver focus moves to Pause when a sheet closes in a 3D Shell Song 
 
       reader.sent = [];
       reader.announced = [];
+      reader.timeline = [];
       await tap(button(/^Resume play$/));
-      await wait(SHEET_MS);
-
-      // Focus goes directly to the "controls" bar's Pause button, and stays there.
+      // Immediately after Resume: focus has already gone to Pause, and the announcement has NOT fired yet.
+      expect(reader.timeline).toEqual([expect.objectContaining({ kind: 'focus', label: 'Pause' })]);
+      await wait(SONG3D_RESUME_LEAD_MS - 1);
+      expect(reader.announced).toEqual([]);
+      // At 300 ms, "Listen, 2 notes" follows Pause focus.
+      await wait(20);
       expect(sent()).toEqual([expect.objectContaining({ type: 'Pressable', label: 'Pause' })]);
       expect(reader.sent.map(s => s.event)).toEqual(['focus']);
-      // Resuming mid-playback restarts the song after 1.0 s rest, so "Listen, 2 notes" follows Pause focus.
-      expect(reader.announced).toEqual(['Listen, 2 notes']);
+      expect(reader.announced.map(a => a.words)).toEqual(['Listen, 2 notes']);
+      expect(reader.timeline.map(e => `${e.kind}:${e.label}`)).toEqual(['focus:Pause', 'say:Listen, 2 notes']);
+      expect(reader.timeline[1].t - reader.timeline[0].t).toBeGreaterThanOrEqual(300);
     });
   }
+
+  it('re-pausing within the 300 ms resume lead cancels the pending announcement so nothing speaks under the sheet', async () => {
+    await startRound('w1-1');
+    await wait(2500);
+    await tap(labelled('Pause'));
+    await wait(SHEET_MS);
+
+    reader.sent = [];
+    reader.announced = [];
+    reader.timeline = [];
+    await tap(button(/^Resume play$/));
+    await wait(100);
+    await tap(labelled('Pause'));
+    await wait(SHEET_MS + 300);
+    expect(reader.announced).toEqual([]);
+    expect(sent().at(-1)).toMatchObject({ type: 'Text', label: 'Your game is paused' });
+  });
 
   it('sends focus to Pause when the Leave sheet closes back into the round', async () => {
     await startRound('w1-1');
@@ -266,12 +309,35 @@ describe('VoiceOver focus moves to Pause when a sheet closes in a 3D Shell Song 
     await wait(SHEET_MS);
     const lesson = root!.root.findAll(n => String(n.type) === 'LessonStandIn')[0];
 
-    reader.sent = [];
     await act(async () => { lesson.props.onPlay(); });
     await wait(SHEET_MS);
-    // Closing Teach returns to the still-open Pause sheet first; then Resume closes Pause into play -> focus to Pause.
+    // Closing Teach returns to the still-open Pause sheet; Resume then closes Pause into play -> exact focus to Pause.
+    reader.sent = [];
     await tap(button(/^Resume play$/));
     await wait(SHEET_MS);
-    expect(sent().at(-1)).toMatchObject({ type: 'Pressable', label: 'Pause' });
+    expect(sent()).toEqual([expect.objectContaining({ type: 'Pressable', label: 'Pause' })]);
+    expect(reader.sent.map(s => s.event)).toEqual(['focus']);
+  });
+});
+
+describe('N2: VoiceOver result titles match the shared result card titles rendered by ArcadeScreen', () => {
+  it('matches arcadePlays clearedTitle and the rendered result card heading for cleared, game-over, and stopped outcomes', async () => {
+    const ct = arcadePlays['shell-song'].clearedTitle;
+    expect(SONG3D_CLEARED_TITLE).toBe(typeof ct === 'function' ? ct(arcadePlays['shell-song'].level('w1-1')) : ct);
+
+    const cases: { level: 'w1-1' | 'endless'; result: { cleared: boolean; outcome: 'cleared' | 'game-over' | 'stopped'; stars: 0 | 1 | 2 | 3; score: number; detail: string }; expected: string }[] = [
+      { level: 'w1-1', result: { cleared: true, outcome: 'cleared', stars: 3, score: 50, detail: '2 songs · 0 slips' }, expected: SONG3D_CLEARED_TITLE },
+      { level: 'endless', result: { cleared: false, outcome: 'game-over', stars: 0, score: 20, detail: '1 song · 3 slips' }, expected: SONG3D_GAME_OVER_TITLE },
+      { level: 'endless', result: { cleared: false, outcome: 'stopped', stars: 0, score: 20, detail: '1 song · 0 slips' }, expected: SONG3D_STOPPED_TITLE },
+    ];
+    for (const c of cases) {
+      db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
+      await startRound(c.level);
+      await act(async () => { resultDriver.onResult!(c.result); });
+      const card = byTestID('arcade-result-card')[0];
+      expect(textOf(card)).toContain(c.expected);
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
   });
 });
