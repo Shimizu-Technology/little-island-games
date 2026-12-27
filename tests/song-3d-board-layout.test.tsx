@@ -46,10 +46,10 @@ beforeEach(() => {
 let board: Mounted | null = null;
 afterEach(() => { board?.unmount(); board = null; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-async function mount(level: Parameters<typeof mountBoard>[0]['level'], row: Song3DWindowRow, scale: number, seed = 3) {
+async function mount(level: Parameters<typeof mountBoard>[0]['level'], row: Song3DWindowRow, scale: number, seed = 3, web = false) {
   runtime.fontScale = scale;
   board = await mountBoard({ level, seed, ...arenaOf(row) });
-  measureText(board.tree);
+  measureText(board.tree, web);
   return board;
 }
 const tree = () => board!.tree;
@@ -190,21 +190,23 @@ async function freePlayAtSeven() {
 
 describe('the fullest screens on 320×568 and 568×320, with real text', () => {
   const rows = SONG3D_WINDOWS.filter(r => (r.width === 320 && r.height === 568) || (r.width === 568 && r.height === 320));
-  it('fits Free Play\'s three buttons and "In parts" open, unclipped and apart, at 1× and 1.3×', async () => {
+  // `web`: the labels' widths come back as the web reports them, in whole points, rounded to the nearest. "Finish"
+  // (42.4 pt) then reads 42, and without the measurer's half-point slack it was cut to "Fini…" at 1.3× on 568×320.
+  it('fits Free Play\'s three buttons and "In parts" open, unclipped and apart, at 1× and 1.3×, with exact and whole-point widths', async () => {
     const faults: string[] = [];
     const sizes: Record<string, Set<string>> = {};
-    for (const row of rows) for (const scale of SONG3D_TEXT_SIZES) {
-      await mount('endless', row, scale, 11);
+    for (const web of [false, true]) for (const row of rows) for (const scale of SONG3D_TEXT_SIZES) {
+      await mount('endless', row, scale, 11, web);
       await freePlayAtSeven();
       expect(all(/^song3d-button-/).map(n => n.props.testID)).toEqual(['song3d-button-replay', 'song3d-button-in-parts', 'song3d-button-finish']);
-      const free = checkDrawn(`${row.name} Free Play 3 buttons ${scale}×`, scale);
+      const free = checkDrawn(`${row.name} Free Play 3 buttons ${scale}×${web ? ' (web widths)' : ''}`, scale);
       faults.push(...free.faults);
       (sizes[row.name] ??= new Set()).add(`${free.layout.size}×${free.layout.touch}`);
       // 568×320 keeps them in one row; 320×568 wraps Finish below at the largest text, in the reserved band.
       if (row.width === 568 && free.layout.buttonRows.length !== 1) faults.push(`${row.name} ${scale}×: Free Play wrapped`);
       act(() => all('song3d-button-in-parts')[0].props.onPress());
       expect(all(/^song3d-button-/).map(n => n.props.testID)).toEqual(['song3d-button-this-part', 'song3d-button-next-part', 'song3d-button-whole-song']);
-      const open = checkDrawn(`${row.name} "In parts" open ${scale}×`, scale);
+      const open = checkDrawn(`${row.name} "In parts" open ${scale}×${web ? ' (web widths)' : ''}`, scale);
       faults.push(...open.faults);
       expect(textOf(all('song3d-hud-line')[0])).toBe('Part 1 of 3');
       (sizes[row.name] ??= new Set()).add(`${open.layout.size}×${open.layout.touch}`);

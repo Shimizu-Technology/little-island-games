@@ -84,11 +84,12 @@ export async function mountBoard(p: Partial<BoardProps> & { level: ArcadeLevel |
 }
 
 /** Lays out every measured label with the app's real font, as the device does. */
-export function measureText(tree: ReactTestRenderer) {
+/** Lays out every measured label with real Nunito widths; `web` reports them as the web does, in whole points (`offsetWidth`). */
+export function measureText(tree: ReactTestRenderer, web = false) {
   act(() => {
     for (const n of tree.root.findAll(x => typeof x.props.testID === 'string' && x.props.testID.startsWith('song3d-measure-') && typeof x.type === 'string')) {
       const t = n.props.testID.slice('song3d-measure-'.length);
-      n.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: nunitoWidth(t, 15, '800ExtraBold'), height: 21 } } });
+      n.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: web ? Math.round(nunitoWidth(t, 15, '800ExtraBold')) : nunitoWidth(t, 15, '800ExtraBold'), height: 21 } } });
     }
   });
 }

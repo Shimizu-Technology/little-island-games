@@ -87,6 +87,13 @@ export type Song3DMeasurerProps = {
 /** The hidden measurer's width: far wider than any label, so no label is ever capped by it. */
 export const SONG3D_MEASURER_WIDTH = 4000;
 
+/**
+ * Added to every measured width. The web reports a laid-out width in whole points, rounded to the nearest
+ * (`offsetWidth`), so a label can be up to half a point wider than its report: "Finish" at 42.4 pt came back as 42,
+ * and at 1.3× its last letters were cut. Native widths are exact; half a point more costs them nothing.
+ */
+export const SONG3D_MEASURE_SLACK = 0.5;
+
 /** Every label and side-layout line the board measures. */
 export const SONG3D_MEASURED_TEXTS: readonly string[] = [...new Set([...Object.values(SONG3D_BUTTON_LABELS), ...SONG3D_SIDE_LINES])];
 
@@ -97,7 +104,7 @@ export const SONG3D_MEASURED_TEXTS: readonly string[] = [...new Set([...Object.v
 export const Song3DMeasurer = memo(function Song3DMeasurer({ onMeasure }: Song3DMeasurerProps) {
   return <View testID="song3d-measurer" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.measurer}>
     {SONG3D_MEASURED_TEXTS.map(t => <Text key={t} testID={`song3d-measure-${t}`} allowFontScaling={false} numberOfLines={1} style={[SONG3D_LABEL_FONT, styles.measured]}
-      onLayout={(e: LayoutChangeEvent) => onMeasure(t, e.nativeEvent.layout.width)}>{t}</Text>)}
+      onLayout={(e: LayoutChangeEvent) => onMeasure(t, e.nativeEvent.layout.width + SONG3D_MEASURE_SLACK)}>{t}</Text>)}
   </View>;
 });
 
