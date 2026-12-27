@@ -45,7 +45,7 @@ export const MINA_WEAR = {
 } as const;
 
 /** The sand Mina sits on. */
-const SAND = '#E9D6AE';
+export const MINA_SAND = '#E9D6AE';
 
 /** A plump rounded five-point star centred on (0, 0), about 24 across. */
 const STAR = 'M0-12C1.5-12 2.7-7 4-5.6C5.4-4.3 11-4.4 11.6-3C12.2-1.6 7.5 1.4 7.1 3.3C6.7 5.1 8.8 10.2 7.5 11.2C6.2 12.1 1.8 8.9 0 8.9C-1.8 8.9-6.2 12.1-7.5 11.2C-8.8 10.2-6.7 5.1-7.1 3.3C-7.5 1.4-12.2-1.6-11.6-3C-11-4.4-5.4-4.3-4-5.6C-2.7-7-1.5-12 0-12Z';
@@ -154,12 +154,15 @@ export function MinaArt({ size = 100, outfit = 'island', cheer = false }: { size
   </View>;
 }
 
-/** Mina sitting on a patch of sand, in a box `size` across. */
+/**
+ * Mina sitting on a patch of sand, in a box `size` across. The sand is a small oval tucked under her, so that in
+ * either picture it stays well inside the medallion's ring.
+ */
 function MinaOnSand({ size, outfit, cheer }: { size: number; outfit: OutfitId; cheer: boolean }) {
   return <View testID="song-mina-sit" accessible={false} pointerEvents="none" style={{ width: size, height: size }}>
     <View style={{ position: 'absolute', left: 0, top: 0 }}>
       <Svg width={size} height={size} viewBox="0 0 100 100" accessible={false}>
-        <Ellipse cx={50} cy={92} rx={38} ry={5.5} fill={SAND} />
+        <Ellipse cx={52} cy={89} rx={28} ry={5} fill={MINA_SAND} />
       </Svg>
     </View>
     <View style={{ position: 'absolute', left: size * 0.03, top: size * 0.04 }}><MinaArt size={size * 0.94} outfit={outfit} cheer={cheer} /></View>
@@ -183,6 +186,6 @@ export function SongCompanionArt({ size, outfit, happy, alone }: { size: number;
     <View style={{ position: 'absolute', left: size * 0.02, top: size * 0.04 }}>
       <Islander view="front" pose={happy ? 'cheer' : 'idle'} look={look} size={size * 0.86} />
     </View>
-    <View style={{ position: 'absolute', left: size * 0.45, top: size * 0.37 }}><MinaOnSand size={size * 0.56} outfit={outfit} cheer={happy} /></View>
+    <View style={{ position: 'absolute', left: size * 0.43, top: size * 0.34 }}><MinaOnSand size={size * 0.56} outfit={outfit} cheer={happy} /></View>
   </View>;
 }

@@ -352,7 +352,7 @@ describe("today's nine closets, as they ship", () => {
    */
   const SHIPPED: Record<PlayableArcadeId, string> = {
     "reef-builder": "ae498a5c5b0c8a945bebd50635ccfd62c92b9cf936f216af1404934ce9615ee1",
-    "shell-song": "6ae16cf406df2fe1d30c1da235dc1acba9ca5f86e4a380cd6e30e4bcd05e075f",
+    "shell-song": "e413826614c13ed1c92018bb731e254c818b93b09133b80255bc642031ca2beb",
     "rail-parade": "0408f3219cc3b7bbf39c4affa555abed215b6c4b4a677f90152ce54d578891f5",
     "crab-crossing": "652112ace8a71af85650f9a471c3ecb2854059830f1d763ffddeefd23b95d31f",
     "palm-patrol": "85667ad62ec3a72dfc722aabe17a4f98099126f5646ca69d3d8aafe12c768fb2",

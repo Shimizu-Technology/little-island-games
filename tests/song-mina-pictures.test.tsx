@@ -26,7 +26,7 @@ import { arcadePlays } from "../src/arcade/plays";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress, openedOutfits, openedWorlds, outfitIds, outfitNames, outfitStars, type GameProgress, type OutfitId } from "../src/arcade/progress";
 import { songLevels } from "../src/arcade/games/shell-song/engine";
-import { MINA_PAINT, MINA_WEAR, MinaArt } from "../src/arcade/games/shell-song/mina/pictures";
+import { MINA_PAINT, MINA_SAND, MINA_WEAR, MinaArt } from "../src/arcade/games/shell-song/mina/pictures";
 import { GameIcon } from "../src/components/GameIcon";
 import { IslanderLookContext } from "../src/islander/lookContext";
 import { defaultLook, type IslanderLook } from "../src/islander/look";
@@ -321,6 +321,39 @@ describe("Mina's pictures", () => {
         today(root!.root, `no companion ${outfit}`);
         await act(async () => { root!.unmount(); });
         root = undefined;
+      }
+    }
+  });
+
+  it("keeps Mina's sand oval inside the medallion's ring, with clear space, at every size, alone and in the pair", async () => {
+    // Where the oval reaches, measured from the drawn tree: the medallion centres the art, each wrapper View offsets it,
+    // and the oval's Svg draws a 100 by 100 box at its own width.
+    const sizes = [48, 64, 72, 76, 88, 96, 108, 120, 160];
+    for (const companion of ["pair", "alone"] as const) {
+      for (const outfit of outfitIds) {
+        for (const size of sizes) {
+          await act(async () => { root = TestRenderer.create(<IslanderLookContext.Provider value={childLook}><ArcadeArt game="shell-song" outfit={outfit} size={size} companion={companion} /></IslanderLookContext.Provider>); });
+          const medallion = hosts(root!.root, "arcade-medallion-shell-song")[0];
+          const hero = hosts(root!.root, `song-hero-${companion}`)[0];
+          const sand = root!.root.findAll(x => x.type === "Ellipse" && x.props.fill === MINA_SAND);
+          expect(sand, `${companion} ${outfit} ${size}`).toHaveLength(1);
+          const svg = sand[0].parent!;
+          expect(svg.type).toBe("Svg");
+          const scale = (svg.props.width as number) / 100;
+          let x = (size - (hero.props.style.width as number)) / 2, y = x;
+          for (let n: ReactTestInstance | null = svg.parent; n && n !== hero; n = n.parent) {
+            if (n.type === "View") { x += n.props.style?.left ?? 0; y += n.props.style?.top ?? 0; }
+          }
+          const { cx, cy, rx, ry } = sand[0].props as { cx: number; cy: number; rx: number; ry: number };
+          let reach = 0;
+          for (let a = 0; a < 2 * Math.PI; a += Math.PI / 180) {
+            reach = Math.max(reach, Math.hypot(x + scale * (cx + rx * Math.cos(a)) - size / 2, y + scale * (cy + ry * Math.sin(a)) - size / 2));
+          }
+          const ring = size / 2 - (medallion.props.style.borderWidth as number);
+          expect(ring - reach, `${companion} ${outfit} at ${size}: the oval reaches ${reach.toFixed(1)} of the ring's ${ring}`).toBeGreaterThanOrEqual(size * 0.025);
+          await act(async () => { root!.unmount(); });
+          root = undefined;
+        }
       }
     }
   });
