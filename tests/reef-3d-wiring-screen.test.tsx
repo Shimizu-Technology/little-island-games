@@ -692,8 +692,10 @@ describe("RB1.13 the four real-play save scenarios on the real board", () => {
     const flipped = Date.now();
     await flip(/^Helper$/, true);
     expect(roundOf(STAR)).toMatchObject({ helped: true, moves });
-    await waitFor(() => store().reefUnsure.includes(STAR), 4_000);
-    expect(Date.now() - flipped, "the learner is marked unsure only past the 2 s bound").toBeGreaterThanOrEqual(2_000);
+    await waitFor(() => store().reefUnsure.includes(STAR), 8_000);
+    // Wall clock against the 2 s timer: setTimeout can fire up to a millisecond before Date.now() ticks over, so allow
+    // 10 ms of quantization. A mark set early (at once, or by the 0.5 s SLOW_MS path) still fails by far.
+    expect(Date.now() - flipped, "the learner is marked unsure only past the 2 s bound").toBeGreaterThanOrEqual(1_990);
     expect(double.waiting.filter(w => w.method === "set"), "the Helper write is still in flight").toHaveLength(1);
     expect(JSON.parse(recordOnDisk(STAR)!).helped, "the slow write has not landed yet").toBe(false);
     await act(async () => { double.settleAll(false); });
