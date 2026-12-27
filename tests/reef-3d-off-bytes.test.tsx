@@ -9,7 +9,7 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import React, { createContext, useEffect, useRef } from "react";
+import React, { createContext, useRef } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
