@@ -20,10 +20,11 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
 const TYPES: Record<string, string[]> = {};
 /**
  * The unwired Shell 3D set, which may import one another until the board is wired: every `song/*`
- * module, `play/layout.ts` and `play/gesture.ts` (the lead's decision on PR #636). Every other app
- * file is still forbidden.
+ * module, `play/layout.ts` and `play/gesture.ts` (the lead's decision on PR #636), and SS1.10's
+ * `scene/` stage, which draws SS1.02's shells and is itself imported by no app file yet
+ * (`tests/song-3d-scene.test.ts`). Every other app file is still forbidden.
  */
-const UNWIRED = (f: string) => f.startsWith(`${DIR}/`) || f === 'src/arcade/games/shell-song/play/layout.ts' || f === 'src/arcade/games/shell-song/play/gesture.ts';
+const UNWIRED = (f: string) => f.startsWith(`${DIR}/`) || f === 'src/arcade/games/shell-song/play/layout.ts' || f === 'src/arcade/games/shell-song/play/gesture.ts' || f.startsWith('src/arcade/games/shell-song/scene/');
 
 
 describe('the 3D Shell Song foundation', () => {

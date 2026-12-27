@@ -90,6 +90,8 @@ describe('the round outside React', () => {
     for (let k = 0; k < 4000 && run.state.phase === 'play'; k++) run.step(1 / 60);
     run.step(1 / 60);
     expect(ends).toEqual([{ result: expect.objectContaining({ cleared: true, stars: 1 }), helped: false }]);
+    // The card opens after the end beat (splash p1.21), once.
+    for (let k = 0; k < 120; k++) run.step(1 / 60);
     expect(dones).toHaveLength(1);
   });
 
