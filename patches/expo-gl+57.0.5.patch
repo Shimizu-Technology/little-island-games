@@ -1,5 +1,5 @@
 diff --git a/node_modules/expo-gl/common/EXGLContextManager.cpp b/node_modules/expo-gl/common/EXGLContextManager.cpp
-index c507744..4394057 100644
+index c507744..dafd464 100644
 --- a/node_modules/expo-gl/common/EXGLContextManager.cpp
 +++ b/node_modules/expo-gl/common/EXGLContextManager.cpp
 @@ -83,5 +83,28 @@ void ContextDestroy(EXGLContextId id) {
@@ -32,7 +32,7 @@ index c507744..4394057 100644
  } // namespace gl_cpp
  } // namespace expo
 diff --git a/node_modules/expo-gl/common/EXGLContextManager.h b/node_modules/expo-gl/common/EXGLContextManager.h
-index 11e197f..efb4892 100644
+index 11e197f..b4234c6 100644
 --- a/node_modules/expo-gl/common/EXGLContextManager.h
 +++ b/node_modules/expo-gl/common/EXGLContextManager.h
 @@ -3,6 +3,8 @@
@@ -69,7 +69,7 @@ index b8c92a4..3cf6c58 100644
    ContextDestroy(exglCtxId);
  }
 diff --git a/node_modules/expo-gl/common/EXGLNativeApi.h b/node_modules/expo-gl/common/EXGLNativeApi.h
-index 51246f4..6acbefa 100644
+index 51246f4..d03330e 100644
 --- a/node_modules/expo-gl/common/EXGLNativeApi.h
 +++ b/node_modules/expo-gl/common/EXGLNativeApi.h
 @@ -49,6 +49,10 @@ bool EXGLContextNeedsRedraw(EXGLContextId exglCtxId);
@@ -120,8 +120,49 @@ index 29238c2..b40c321 100644
    ctx->endNextBatch();
    ctx->flushOnGLThread();
    return nullptr;
+diff --git a/node_modules/expo-gl/ios/EXGLContext.mm b/node_modules/expo-gl/ios/EXGLContext.mm
+index 09c8ac6..465663f 100644
+--- a/node_modules/expo-gl/ios/EXGLContext.mm
++++ b/node_modules/expo-gl/ios/EXGLContext.mm
+@@ -9,6 +9,8 @@
+ 
+ #include <OpenGLES/ES3/gl.h>
+ #include <OpenGLES/ES3/glext.h>
++// Little Island patch: flushQueued.
++#include <atomic>
+ 
+ #define BLOCK_SAFE_RUN(block, ...) block ? block(__VA_ARGS__) : (void) nil
+ 
+@@ -23,6 +25,10 @@
+ @end
+ 
+ @implementation EXGLContext
++{
++  // Little Island patch (patches/README.md): true from the moment a flush is queued until it starts. Zero (false) on alloc.
++  std::atomic<bool> _flushQueued;
++}
+ 
+ - (nonnull instancetype)initWithDelegate:(id<EXGLContextDelegate>)delegate
+                               fileSystem:(nullable id<EXFileSystemInterface>)fileSystemManager
+@@ -131,7 +137,16 @@
+   if (_appIsBackgrounded) {
+       return;
+   }
++  // Little Island patch (patches/README.md): a queued flush runs every batch ended before it starts, so a second one
++  // queued behind it only waits. On a slow GL thread (the Simulator draws in software) JS ended batches faster than
++  // flushes ran, the queue grew without end, and a buffer resize queued behind it never ran: a turned board stayed
++  // squeezed. At most one waits now, so other GL work waits behind one flush.
++  if (_flushQueued.exchange(true)) {
++    return;
++  }
+   [self runAsync:^{
++    // Little Island patch: cleared before the backlog is taken, so a batch ended from now on queues another flush.
++    self->_flushQueued.store(false);
+     EXGLContextFlush(self->_contextId);
+ 
+     if ([self.delegate respondsToSelector:@selector(glContextFlushed:)]) {
 diff --git a/node_modules/expo-gl/ios/ExpoGLModule.swift b/node_modules/expo-gl/ios/ExpoGLModule.swift
-index 5260ccc..b5c9785 100644
+index 5260ccc..9844e61 100644
 --- a/node_modules/expo-gl/ios/ExpoGLModule.swift
 +++ b/node_modules/expo-gl/ios/ExpoGLModule.swift
 @@ -76,6 +76,19 @@ public final class ExpoGLModule: Module {

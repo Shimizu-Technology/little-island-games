@@ -249,34 +249,61 @@ describe('GLStage while the GL thread falls behind', () => {
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(VALVE);
     expect(Math.max(...gaps)).toBeLessThanOrEqual(VALVE + 16);
   });
-  it('never reads the count while resting or while the surface has no size', async () => {
+  it('reads the count only for a frame it is about to send, never while resting or while the surface has no size', async () => {
     const g = glThread();
     await mount(false, g.gl);
     tick(30);
     expect(drawn).toHaveLength(1);
+    // The one paused still asked once; resting after it asks nothing.
+    expect(runtime.drawnReads).toBe(1);
     await act(async () => tree.update(stage(true)));
     await layout(0, 0);
     tick(30);
     expect(drawn).toHaveLength(1);
-    expect(runtime.drawnReads).toBe(0);
+    expect(runtime.drawnReads).toBe(1);
     await layout(390, 844);
     tick();
-    expect(runtime.drawnReads).toBe(1);
+    expect(runtime.drawnReads).toBe(2);
   });
-  it('draws a paused still and the stills after a turn while the GL thread is behind', async () => {
+  it('draws a paused still and the stills after a turn while the GL thread is behind, as it draws them', async () => {
     const g = glThread();
     await mount(true, g.gl);
     await layout(390, 844);
     tick(10);
     expect(drawn).toHaveLength(LIMIT);
     await act(async () => tree.update(stage(false)));
-    tick(5);
+    // A stopped GL thread still gets its paused picture: the valve lets it through.
+    tick(Math.ceil(VALVE / 16) + 1);
     expect(drawn).toHaveLength(LIMIT + 1);
     await layout(844, 390);
-    tick(30);
+    tick(10);
+    // Nothing drawn yet, so no still waits in the queue beyond the limit.
+    expect(drawn).toHaveLength(LIMIT + 1);
+    play(60, () => g.flush());
     const turned = drawn.slice(LIMIT + 1);
     expect(turned.length).toBeGreaterThan(5);
+    expect(turned.length).toBeLessThan(20);
     expect(turned.every(f => f[0] === 1688 && f[1] === 780 && f[2] === 0)).toBe(true);
+  });
+  it('keeps paused stills two queued at most, so a buffer resize asked at the next turn waits behind two frames, and stills follow it', async () => {
+    // A slow GL thread: one frame every eight ticks, one flush at a time. expo-gl resizes the native buffer in a job
+    // queued at the turn on the same GL queue; every frame queued before it draws into the old buffer.
+    const g = glThread();
+    await mount(false, g.gl);
+    await layout(390, 844);
+    let i = 0;
+    const slow = (n: number) => play(n, () => { if (++i % 8 === 0 && g.queued) g.drawn++; });
+    slow(10);
+    await layout(844, 390);
+    slow(40);
+    // The second turn comes while the first turn's stills are still being drawn.
+    await layout(390, 844);
+    const ahead = g.queued, job = g.sent;
+    expect(ahead).toBeLessThanOrEqual(LIMIT);
+    slow(200);
+    // Stills sent after the resize job draw into the new buffer, so the paused picture ends right.
+    expect(g.sent - job).toBeGreaterThan(5);
+    expect(drawn.at(-1)).toEqual([780, 1688, 0]);
   });
   it('resumes after a pause and a turn on the very next tick, with no stutter, when the GL thread kept up', async () => {
     const g = glThread();
@@ -293,15 +320,16 @@ describe('GLStage while the GL thread falls behind', () => {
     expect(at.slice(1).every((t, i) => t - at[i] === 16)).toBe(true);
     expect(dts.slice(before).every(dt => dt > 0 && dt <= 0.017)).toBe(true);
   });
-  it('resumes after stills queued behind a stopped GL thread as soon as it drains them, then draws every tick', async () => {
+  it('resumes after stills held behind a stopped GL thread as soon as it drains them, then draws every tick', async () => {
     const g = glThread();
     await mount(true, g.gl);
     await layout(390, 844);
     play(30, () => g.flush());
     await act(async () => tree.update(stage(false)));
     await layout(844, 390);
-    tick(30);
-    expect(g.queued).toBeGreaterThan(LIMIT);
+    // Under the valve's half second, so only the stills that fit the limit have gone.
+    tick(20);
+    expect(g.queued).toBe(LIMIT);
     await act(async () => tree.update(stage(true)));
     const before = drawn.length;
     tick(5);
