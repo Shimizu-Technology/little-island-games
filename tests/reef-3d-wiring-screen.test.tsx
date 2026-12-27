@@ -236,8 +236,8 @@ async function touch(kind: "down" | "move" | "up" | "cancel", id: number, x: num
   await act(async () => { surface.props.onTouch(kind, id, x, y); });
 }
 /** A drop as a child makes it: the planning bot's choice (or `move`) dragged from the tray, on the board's own framing. */
-async function drop(learner: string, move?: { slot: number; row: number; col: number }) {
-  const p = board()[0].props, round = roundOf(learner);
+async function drop(learner: string, move?: { slot: number; row: number; col: number }, at?: Reef3DState) {
+  const p = board()[0].props, round = at ?? roundOf(learner);
   const m = move ?? showReef3DFit(round) ?? legalReef3DMoves(round)[0];
   await dragCoral(touch, boardFrameOf(p.width, p.height, round, p.textScale ?? 1), round, m);
   await frames(2);
@@ -302,14 +302,17 @@ describe("RB1.13 a World 1 and a Free Play round on the real board", () => {
     if (pressables(/I.m ready/).length) await press(/I.m ready/);
     await boardUp();
     expect(provedReef.levels["w1-1"]).toContain(board()[0].props.seed);
-    await waitFor(() => roundOf(STAR)?.moves === 0);
+    // The round the board opened, followed here by the same engine: the drops are the child's, whatever reaches the save.
+    let mine = createReef3D("w1-1" as never, board()[0].props.seed, false);
     const writes = () => double.calls.filter(c => c.method === "set" && c.key === reefRecordKey(STAR)).length;
-    await waitFor(() => writes() === 1, 2_000);
     for (let i = 1; i <= 3; i++) {
-      await drop(STAR);
-      expect(roundOf(STAR).moves, `drop ${i}`).toBe(i);
+      const move = showReef3DFit(mine)!;
+      await drop(STAR, move, mine);
+      mine = reduceReef3D(mine, { type: "place", ...move });
+      expect(actionsOf("save-round"), `drop ${i}`).toEqual([]);
+      expect(roundOf(STAR)?.moves, `drop ${i}`).toBe(i);
       await waitFor(() => writes() === i + 1, 2_000);
-      expect(JSON.parse(recordOnDisk(STAR)!).state.moves).toBe(i);
+      expect(JSON.parse(recordOnDisk(STAR)!).state).toEqual(JSON.parse(JSON.stringify(mine)));
     }
     await seconds(1);
     expect(writes()).toBe(4);
