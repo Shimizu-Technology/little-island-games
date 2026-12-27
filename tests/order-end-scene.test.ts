@@ -13,9 +13,10 @@ import { defaultLook, type IslanderLook } from '../src/islander/look';
 import { MOST_FALLING, SAND_KEPT, type OrderFruit } from '../src/arcade/games/tall-order/order/engine';
 import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { FRUIT_SIZE, STEP_HEIGHT, TRAY_WIDTH, HELPER_TRAY_WIDTH } from '../src/arcade/games/tall-order/order/tuning';
+import { KEPT_PIECES } from '../src/arcade/games/tall-order/order/tower';
 import { controls, FINISH_TEXT_MAX, overlaps, type Box, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { endSceneAt, endSeconds, endZoom, PICNIC_SECONDS, PICNIC_WALK_SECONDS } from '../src/arcade/games/tall-order/three/endView';
-import { FRUIT_COLOURS, PICNIC_AT, RIO_AT, RIO_GREY, RIO_ROCK_TOP, SAND_FAR, SAND_NEAR, SAND_WIDE, SEA_FROM, STAND_AT } from '../src/arcade/games/tall-order/three/pieces';
+import { COLUMN_WIDTH, FRUIT_COLOURS, PICNIC_AT, RIO_AT, RIO_GREY, RIO_ROCK_TOP, SAND_FAR, SAND_NEAR, SAND_WIDE, SEA_FROM, STAND_AT } from '../src/arcade/games/tall-order/three/pieces';
 import { CLOUD_DEPTH, CLOUD_LOW, cloudFloor, END_FULL, FAR_ZOOM, RIO_HOP_HEIGHT, RIO_HOP_SECONDS, StandWorld, type OrderEndFrame } from '../src/arcade/games/tall-order/three/StandWorld';
 import { cameraPose, ENVELOPE_WIDTH, MID_SKY } from '../src/arcade/games/tall-order/three/view';
 import { endFit } from '../src/arcade/games/tall-order/play/endWords';
@@ -27,6 +28,8 @@ vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circl
 
 /** The issue's numbers. */
 const MOST_DRAWS = 120, MOST_TRIANGLES = 120_000, RANGE = 0.12;
+/** The column (the far tower's pieces or the merged column) is never seen wider than this many times its end-frame width. */
+const COLUMN_MOST_WIDER = 2;
 /** The family's devices as each is held in play, with their pixels a point. */
 const FAMILY = [{ label: 'iPhone 15 upright', px: 3 }, { label: 'iPad mini upright', px: 2 }, { label: 'iPad mini sideways', px: 2 }] as const;
 
@@ -503,58 +506,98 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
     // 0.4 to 1 pt below the sea's far edge at 600 fruit.
   });
 
-  it.each([1, 1.3])('holds 120,000 triangles at every height from 60 to 600 fruit, text %s, on every view, and never swaps a fruit on screen for a column piece', fs => {
+  /**
+   * Plays the whole end of a mango tower (Helper's tray, ribbons every three, 12 misses, rain, the heaviest look) at
+   * every height in `heights` on every view, from the round's last frame in play, `fps` frames a second, and checks each
+   * frame: within the triangle and draw budgets; no kept fruit on screen in two frames in a row drawn whole in one and
+   * as a column piece in the other, unless both frames are wholly veiled by the dip (95% or more); and the column (the
+   * far tower's pieces or the merged column) never seen wider than COLUMN_MOST_WIDER times its end-frame width once
+   * the veil is under 90%.
+   */
+  const sweepEnds = (fs: number, rm: boolean, heights: readonly number[], fps: number) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const world = new StandWorld(heaviestLook()), m = new Matrix4(), at = new Vector3(), q = new Quaternion(), sc = new Vector3();
-    const atmosphere = { timeOfDay: 'day', weather: 'rain' } as const, r = FRUIT_SIZE / 2, peak = { triangles: 0, at: '' };
-    let swapsSeen = 0, farSeen = 0;
-    for (let n = 60; n <= 600; n += 10) for (const v of ORDER_VIEWS) {
-      const f = framingOf(v, true, fs), zoom = fitZoom(f, n, 0.1, v.left ?? 0, v.right ?? 0, fs), end = shownAt(n) + PICNIC_WALK_SECONDS;
+    const atmosphere = { timeOfDay: 'day', weather: 'rain' } as const, peak = { triangles: 0, at: '' };
+    let swapsSeen = 0, farSeen = 0, widest = { times: 0, at: '' };
+    for (const n of heights) for (const v of ORDER_VIEWS) {
+      const f = framingOf(v, true, fs), zoom = fitZoom(f, n, 0.1, v.left ?? 0, v.right ?? 0, fs), end = shownAt(n, rm) + PICNIC_WALK_SECONDS;
       const base = roundAt(0.1, Array.from({ length: n }, () => 'mango' as FruitKind), true, { ribbons: Array.from({ length: Math.floor(n / 3) }, (_, i) => (i + 1) * 3) });
       const state = { ...base, sand: Array.from({ length: SAND_KEPT }, (_, i) => ({ kind: 'mango' as FruitKind, x: -0.12 + i * 0.02 })) };
-      // How each kept fruit on screen is drawn: whole ('w') or as a column piece ('p'), by its place in the tower.
+      // How each kept fruit on screen is drawn, whole ('w') or as a column piece ('p'), by its place i in the tower.
+      // Whole or piece, fruit i counts as on screen by the same point: its step's middle, (i + ½) steps up.
+      const onScreen = (x: number, i: number) => { const p = toScreen(world, f, new Vector3(x, (i + 0.5) * STEP_HEIGHT, 0)); return p.x >= 0 && p.x <= f.width && p.y >= 0 && p.y <= f.height; };
       const drawn = () => {
-        const out = new Map<number, 'w' | 'p'>(), onScreen = (x: number, y: number) => { const p = toScreen(world, f, new Vector3(x, y, 0)); return p.x >= 0 && p.x <= f.width && p.y >= 0 && p.y <= f.height; };
-        const whole = world.fruit.mango.lit;
-        for (let i = 0; i < whole.count; i++) {
-          whole.getMatrixAt(i, m); m.decompose(at, q, sc);
-          if (at.z === 0 && onScreen(at.x, at.y)) out.set(Math.round((at.y + r) / STEP_HEIGHT - 1), 'w');
+        const out = new Map<number, 'w' | 'p'>(), whole = world.fruit.mango.lit, far = world.farPieces;
+        for (let k = 0; k < whole.count; k++) {
+          whole.getMatrixAt(k, m); m.decompose(at, q, sc);
+          const i = Math.round((at.y + FRUIT_SIZE / 2) / STEP_HEIGHT - 1);
+          if (at.z === 0 && onScreen(at.x, i)) out.set(i, 'w');
         }
-        const far = world.farPieces;
-        for (let i = 0; i < far.count; i++) {
-          far.getMatrixAt(i, m); m.decompose(at, q, sc);
-          if (Math.abs(sc.y - 1) < 1e-6 && onScreen(at.x, at.y + STEP_HEIGHT / 2)) out.set(Math.round(at.y / STEP_HEIGHT), 'p');
+        for (let k = 0; k < far.count; k++) {
+          far.getMatrixAt(k, m); m.decompose(at, q, sc);
+          const i = Math.round(at.y / STEP_HEIGHT);
+          if (Math.abs(sc.y - 1) < 1e-6 && onScreen(at.x, i)) out.set(i, 'p');
         }
         return out;
       };
-      // The round's last frame in play, then the whole end at 15 frames a second.
-      world.update({ state, framing: f, reducedMotion: false, dt: 1 / 60, atmosphere });
+      world.update({ state, framing: f, reducedMotion: rm, dt: 1 / 60, atmosphere });
       let prev = drawn(), prevDip = 0;
-      for (let t = 0; t <= end + 1e-9; t += 1 / 15) {
-        const e = endAt(n, t, false, zoom);
-        world.update({ state, framing: f, reducedMotion: false, dt: 1 / 15, end: e, atmosphere });
-        const st = world.measureFrameStats(), tag = `${n} fruit, ${v.label}, t ${t.toFixed(2)}`;
+      for (let frame = 0; frame / fps <= end + 1e-9; frame++) {
+        const t = frame / fps, e = endAt(n, t, rm, zoom);
+        world.update({ state, framing: f, reducedMotion: rm, dt: 1 / fps, end: e, atmosphere });
+        const st = world.measureFrameStats(), tag = `${n} fruit, ${v.label}${rm ? ', Reduce Motion' : ''}, t ${t.toFixed(3)}`;
         if (st.triangles > peak.triangles) Object.assign(peak, { triangles: st.triangles, at: tag });
         expect(st.triangles, tag).toBeLessThanOrEqual(MOST_TRIANGLES);
         expect(st.drawCalls, tag).toBeLessThanOrEqual(MOST_DRAWS);
         if (world.farPieces.count > 0) farSeen++;
         const now = drawn();
-        // Behind the dip's mid-sky veil (nearly opaque) the camera jumps and the far tower may swap; nowhere else.
-        if (Math.max(prevDip, e.dip) < 0.9) {
+        // Only between two wholly veiled frames may the camera jump and the far tower swap.
+        if (Math.min(prevDip, e.dip) < 0.95) {
           let swaps = 0;
           for (const [i, how] of now) if (prev.has(i) && prev.get(i) !== how) swaps++;
           swapsSeen = Math.max(swapsSeen, swaps);
-          expect(swaps, `${tag}: fruit swapped on screen`).toBeLessThanOrEqual(2);
+          expect(swaps, `${tag}: fruit swapped on screen`).toBe(0);
+        }
+        // The column, as the far tower's pieces or the merged column, is only ever seen slim: never a wide pole up close.
+        if (e.dip < 0.9) {
+          const top = Math.max(0, n - KEPT_PIECES) * STEP_HEIGHT, a = toScreen(world, f, new Vector3(0.1, 0, 0)).y, b = toScreen(world, f, new Vector3(0.1, top, 0)).y;
+          const merged = top > 0 && b < f.height && a > 0, pieces = [...now.values()].includes('p');
+          if (merged || pieces) {
+            // Its width on screen is COLUMN_WIDTH × f.H ÷ zoom (it stands in the fruit plane): against the end frame's.
+            const times = zoom / e.zoom;
+            if (times > widest.times) widest = { times, at: `${tag}, ${((COLUMN_WIDTH * f.H) / e.zoom).toFixed(1)} pt` };
+          }
         }
         prev = now; prevDip = e.dip;
       }
     }
-    expect(farSeen).toBeGreaterThan(0);
-    console.log(`every height 60-600, text ${fs}: peak`, peak, 'most on-screen swaps between two frames', swapsSeen);
     world.dispose();
     warn.mockRestore();
-    // Planted fault: the swap at zoom FAR_ZOOM mid-pan (56f74ae4) swaps up to 71 fruit on screen at 161-235 fruit, and
-    // at 160-170 fruit with text 1.3 the frame just short of FAR_ZOOM passes 120,000 triangles.
+    expect(widest.times, `the column up close: ${widest.at}`).toBeLessThanOrEqual(COLUMN_MOST_WIDER + 1e-9);
+    return { peak, swapsSeen, farSeen, widest };
+  };
+  /** Every height from 60 to 600 fruit in steps of 10, and either side of the tall path's start (161 fruit). */
+  const EVERY_HEIGHT = [...Array.from({ length: 55 }, (_, i) => 60 + i * 10), 161, 162].sort((a, b) => a - b);
+
+  it.each([[1, false], [1.3, false], [1, true], [1.3, true]] as const)('holds 120,000 triangles at every height from 60 to 600 fruit (text %s, Reduce Motion %s), on every view, never swaps a fruit on screen for a column piece, and never shows the column up close', (fs, rm) => {
+    const seen = sweepEnds(fs, rm, EVERY_HEIGHT, 15);
+    if (!rm) expect(seen.farSeen).toBeGreaterThan(0);
+    console.log(`every height 60-600, text ${fs}${rm ? ', Reduce Motion' : ''}:`, seen);
+    // Planted faults, each failing this: the tall path's jump landing at zoom 1 (8e595896) shows the column up to 46
+    // times its end width as the veil lifts; the straight pan's zoom keeping pace with the pan shows it 3.3 times; the
+    // swap at zoom FAR_ZOOM mid-pan (56f74ae4) swaps up to 71 fruit on screen at 161-235 fruit, and at 160-170 fruit with
+    // text 1.3 the frame just short of FAR_ZOOM passes 120,000 triangles; 8e595896's swap held off until t 1.59 s (veil
+    // 0.74 at t 1.60) swaps 26 fruit on screen at 161 fruit, 320 x 800, t 1.600; on this head the swap held until the
+    // veil is under 95% passes 120,000 triangles first (138,106 at 161 fruit).
+  });
+
+  it('never swaps a fruit on screen for a column piece at 60 frames a second, either side of the tall path\'s start and through it', () => {
+    for (const rm of [false, true]) {
+      const seen = sweepEnds(1, rm, [160, 161, 162, 170, 200, 235], 60);
+      expect(seen.swapsSeen).toBe(0);
+    }
+    // Planted fault: 8e595896's swap held off until t 1.59 s swaps 26 fruit on screen at 161 fruit, t 1.600, here as in
+    // the 15-frame sweep; on this head a swap held past the veil fails at t 1.583 on 138,106 triangles.
   });
 
   it('stays within 120 draw calls and 120,000 triangles at 90, 120 and 600 fruit, a tower of every kind and a mixed one, on every view, through the whole end', () => {
