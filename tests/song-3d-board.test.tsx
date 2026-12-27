@@ -189,6 +189,71 @@ describe('with a screen reader on, the shells are buttons and the surface is gon
     const switched = await run(true);
     expect(switched).toEqual(plain);
   });
+
+  it('handles a reader hook that resolves true shortly after mount and flips mid-rest without changing rest length or mounting both', async () => {
+    const run = async (flipMidRest: boolean) => {
+      runtime.reader = false;
+      const m = await mount();
+      const both = () => has('song3d-touch') && hostsById(tree(), /^song3d-reader-shell-/).length > 0;
+      const flip = (on: boolean) => { runtime.reader = on; act(() => m.update({})); expect(both()).toBe(false); };
+      expect(has('song3d-touch')).toBe(true);
+      expect(has('song3d-reader-shell-0')).toBe(false);
+      // Hook resolves true 40 ms into the 2.4 s opening rest: swaps immediately, opening rest still finishes at 2,400 ms.
+      await pass(40);
+      if (flipMidRest) {
+        flip(true);
+        expect(has('song3d-touch')).toBe(false);
+        expect(hostsById(tree(), /^song3d-reader-shell-/)).toHaveLength(3);
+      }
+      const song1 = await watchSong();
+      for (const s of song1) {
+        if (runtime.reader) {
+          act(() => one(`song3d-reader-shell-${s}`).props.onPress());
+          await pass(300);
+        } else {
+          const [x, y] = centre(s);
+          pointer('down', pid, x, y);
+          pointer('up', pid++, x, y);
+          await pass(300);
+        }
+      }
+      // Now inside the 1.0 s rest before Song 2: flip the reader switch mid-rest.
+      if (flipMidRest) {
+        await pass(200);
+        flip(false);
+        expect(has('song3d-touch')).toBe(true);
+        expect(has('song3d-reader-shell-0')).toBe(false);
+      }
+      const song2 = await watchSong();
+      expect(song2).toHaveLength(3);
+      const calls = m.audio.calls.map(c => [c.key, c.t - m.audio.calls[0].t]);
+      m.unmount(); board = null;
+      return calls;
+    };
+    const plain = await run(false);
+    const flipped = await run(true);
+    expect(flipped).toEqual(plain);
+  });
+
+  it('switching the reader on mid-hold ends the held note as a lift and swaps to buttons without replaying', async () => {
+    runtime.reader = false;
+    await mount();
+    const song = await watchSong();
+    const [x, y] = centre(song[0]);
+    const downAt = Date.now();
+    pointer('down', 99, x, y);
+    await pass(250);
+    // Flip reader on while the finger is still down.
+    const flipAt = Date.now();
+    runtime.reader = true;
+    act(() => board!.update({}));
+    expect(has('song3d-touch')).toBe(false);
+    expect(hostsById(tree(), /^song3d-reader-shell-/)).toHaveLength(3);
+    // The held note was released at the flip, and the turn continues without replaying Song 1.
+    expect(board!.audio.releases.some(r => r.t === flipAt && r.key === `song3d-voice-${song[0]}`)).toBe(true);
+    expect(phase()).toBe('turn');
+    expect(voiceCalls(downAt)).toHaveLength(1);
+  });
 });
 
 describe('the idle prompt (SS1.03)', () => {

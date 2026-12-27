@@ -31,6 +31,7 @@ import type { Song3DRules } from "../song/generator";
 import { SONG3D_PARTS_FROM } from "../song/timing";
 import type { Song3DChoreography, Song3DShellLook } from "../scene/shore";
 import type { Song3DScreen } from "./layout";
+import { announcementBetween, song3DListenLine } from "./a11y";
 import { SONG3D_SWEEP_START_OFFSET_MS, SONG3D_VOICE_TONES } from "./tones";
 
 /** A note's handle, as `ArcadeTone.hold` returns it. */
@@ -82,6 +83,8 @@ export type Song3DRunEvents = {
   readonly onResult?: (fixed: { result: ArcadeResult; helped: boolean }) => void;
   /** The HUD changed. */
   readonly onHud?: (hud: Song3DHud) => void;
+  /** Screen-reader announcement (VoiceOver / TalkBack), set only while a screen reader is running. */
+  readonly onAnnounce?: (words: string) => void;
 };
 
 /** The shared screen's card line for a 3D round. */
@@ -131,6 +134,7 @@ export class Song3DRun {
   private finished: number | null = null;
   private told = false;
   private delivered = false;
+  private openingAnnounced = false;
   private hudKey = "";
 
   constructor(rules: Song3DRules, seed: number, options: Song3DOptions, tone: ArcadeTone, events: Song3DRunEvents = {}, clock: Song3DClock = realClock) {
@@ -140,10 +144,43 @@ export class Song3DRun {
     this.clock = clock;
   }
 
+  /** Wraps an already-constructed engine (such as Sound a Word's) on the same runner, clock and announcement pipeline. */
+  static fromEngine(engine: Song3DEngine, tone: ArcadeTone, events: Song3DRunEvents = {}, clock: Song3DClock = realClock): Song3DRun {
+    const run = Object.create(Song3DRun.prototype) as Song3DRun;
+    run.engine = engine;
+    (run as { log: Song3DEvent[] }).log = [];
+    run.tone = tone;
+    run.events = events;
+    (run as { clock: Song3DClock }).clock = clock;
+    run.base = 0;
+    run.started = false;
+    run.running = false;
+    run.timer = null;
+    run.sweepTimer = null;
+    run.note = null;
+    run.dotLit = null;
+    run.litSince = 0;
+    run.guideSince = 0;
+    run.waveAt = null;
+    run.cheerAt = null;
+    run.reach = null;
+    run.finished = null;
+    run.told = false;
+    run.delivered = false;
+    run.openingAnnounced = false;
+    run.hudKey = "";
+    return run;
+  }
+
   /** The shared screen's cue can change identity between renders; the round keeps going with the new one. */
   configure(tone: ArcadeTone, events: Song3DRunEvents) {
     this.tone = tone;
     this.events = events;
+    // If useScreenReader() resolved true a moment after mount while still in Song 1's opening rest, announce once now.
+    if (this.events.onAnnounce && this.started && this.running && !this.openingAnnounced && this.engine.stage.kind === "rest" && this.engine.stage.why === "opening") {
+      this.openingAnnounced = true;
+      this.events.onAnnounce(song3DListenLine(this.engine));
+    }
   }
 
   /** Engine time now, in whole ms, without stepping. */
@@ -158,7 +195,15 @@ export class Song3DRun {
       this.base = this.clock.now() - this.engine.now;
       this.running = true;
       if (this.started) this.apply({ type: "resume" });
-      else { this.started = true; this.publish(); this.schedule(); }
+      else {
+        this.started = true;
+        if (this.events.onAnnounce && !this.openingAnnounced && this.engine.stage.kind === "rest" && this.engine.stage.why === "opening") {
+          this.openingAnnounced = true;
+          this.events.onAnnounce(song3DListenLine(this.engine));
+        }
+        this.publish();
+        this.schedule();
+      }
     } else {
       this.sync();
       this.apply({ type: "pause" });
@@ -194,6 +239,8 @@ export class Song3DRun {
     const { engine, events } = song3DReduce(before, input);
     this.engine = engine;
     if (engine.round.song !== before.round.song && before.round.rules.mode !== "word") this.finished = before.round.pattern.length;
+    const words = this.events.onAnnounce ? announcementBetween(before, engine, events) : "";
+    if (words) this.events.onAnnounce?.(words);
     for (const ev of events) this.handle(ev);
     this.publish();
   }

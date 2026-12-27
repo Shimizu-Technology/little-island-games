@@ -62,7 +62,7 @@ export type Mounted = {
   update(p: Partial<BoardProps>): void;
   unmount(): void;
 };
-type BoardProps = { level: ArcadeLevel | 'endless'; seed: number; helper: boolean; active: boolean; width: number; height: number; listenOnly?: boolean };
+type BoardProps = { level: ArcadeLevel | 'endless'; seed: number; helper: boolean; active: boolean; width: number; height: number; listenOnly?: boolean; onPause?: () => void };
 
 /** Mounts the real board. Call after `vi.useFakeTimers()`. */
 export async function mountBoard(p: Partial<BoardProps> & { level: ArcadeLevel | 'endless'; width: number; height: number }, sound = true): Promise<Mounted> {
