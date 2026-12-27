@@ -67,10 +67,10 @@ export type SongIslanderPose = {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-const REST_ARM_X = -0.44;
-const REST_ARM_Z = 0.44;
-const REST_FORE_X = 1.48;
-const REST_FORE_Z = 0.56;
+const REST_ARM_X = -0.08;
+const REST_ARM_Z = 0.24;
+const REST_FORE_X = 0.85;
+const REST_FORE_Z = 0.22;
 
 /**
  * Reshape this scene's own instance of `rig.hips`'s direct mesh children (lit + ink) when the
@@ -96,17 +96,17 @@ function reshapeDressLap(rig: IslanderRig): void {
   // Plain shorts/trousers end at y = -0.13; every skirt/dress (from tutu-set at -0.18 to comet-gown at -0.48) extends below -0.15.
   if (minY > -0.15) return;
 
-  const waistY = 0.0;
+  const waistY = 0.02;
   const maxDrop = Math.max(0.1, waistY - minY);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     if (y < waistY) {
       const drop = (waistY - y) / maxDrop;
       // Compress vertically so even wide/short skirts (like tutu-set) stay a low seated lap,
-      // arch gently up over the splayed thighs so legs stay tucked underneath (no jagged cut-through),
-      // and keep forward z compact so the lap reads cleanly from 45°.
-      const overThigh = 0.052 * Math.sin(drop * Math.PI);
-      const ny = waistY - drop * 0.06 + overThigh;
+      // arch smoothly above the splayed thighs so knees stay tucked underneath, and keep
+      // forward z compact so the lap reads cleanly from 45°.
+      const overThigh = 0.056 * Math.sin(drop * Math.PI);
+      const ny = waistY - drop * 0.048 + overThigh;
       const nx = x * (1 + 0.64 * drop);
       const nz = z * (0.76 + 0.08 * drop) - 0.025 * drop;
       pos.setXYZ(i, nx, ny, nz);
@@ -242,12 +242,12 @@ export function poseSeatedIslander(seated: SeatedIslander, input: SongIslanderPo
 
   // On a reach, lean torso eagerly forward (-rotX tilts torso toward local -z / world +z) and turn
   // gently toward the shell while hips and crossed legs stay planted on the sand.
-  rig.spine.rotation.set(0.06 + breathe - 0.58 * reach, 0.24 * aimX * reach, 0);
+  rig.spine.rotation.set(0.06 + breathe - 0.65 * reach, 0.24 * aimX * reach, 0);
   // Head pitches up (+rotX lifts the face at local -z) and compensates for the forward lean so
   // eyes, cheeks and smile stay cleanly visible from the 45° camera even under wide hats.
-  rig.head.rotation.set(0.28 + 0.5 * reach, 0.22 * aimX * reach, 0);
+  rig.head.rotation.set(0.28 + 0.57 * reach, 0.22 * aimX * reach, 0);
 
-  // Resting arms: hands sit calmly on the thighs/lap, elbows neatly tucked back.
+  // Resting arms: hands rest calmly on the knees with soft low elbows (never hands on hips).
   // After Math.PI root yaw: armR (+x local) is viewer-LEFT (-x world), armL (-x local) is viewer-RIGHT (+x world).
   rig.armR.rotation.order = 'YXZ';
   rig.armL.rotation.order = 'YXZ';
@@ -266,9 +266,9 @@ export function poseSeatedIslander(seated: SeatedIslander, input: SongIslanderPo
     const fore = useViewerLeft ? rig.foreR : rig.foreL;
 
     _targetDir.set(aimX, -aimY * SIN_PITCH, aimY * COS_PITCH).normalize();
-    // Natural forward shoulder protraction (~8 cm) in spine local space along the exact reach direction.
+    // Natural forward shoulder protraction in spine local space along the exact reach direction.
     _mParentInv.extractRotation(rig.spine.matrixWorld).invert();
-    _protract.copy(_targetDir).applyMatrix4(_mParentInv).multiplyScalar(0.08 * reach);
+    _protract.copy(_targetDir).applyMatrix4(_mParentInv).multiplyScalar(0.14 * reach);
     arm.position.add(_protract);
 
     _qRest.setFromEuler(_eTmp.set(arm.rotation.x, arm.rotation.y, arm.rotation.z, 'YXZ'));
@@ -277,13 +277,13 @@ export function poseSeatedIslander(seated: SeatedIslander, input: SongIslanderPo
     // Straighten the elbow cleanly on full reach so the hand clearly leaves the knee line toward the shell.
     fore.rotation.set(REST_FORE_X * (1 - reach), 0, (useViewerLeft ? -REST_FORE_Z : REST_FORE_Z) * (1 - reach));
 
-    // Keep the other (resting) arm resting calmly on the knee/lap during the forward torso lean
-    // instead of letting the spine's -0.58 pitch cock its elbow up to a "hand on hip".
+    // Keep the other (resting) arm resting calmly on the knee during the forward torso lean
+    // instead of letting the spine's forward pitch cock its elbow up to a "hand on hip".
     const otherArm = useViewerLeft ? rig.armL : rig.armR;
     const otherFore = useViewerLeft ? rig.foreL : rig.foreR;
     const otherSign = useViewerLeft ? -1 : 1;
-    otherArm.rotation.set(REST_ARM_X + breathe + 0.56 * reach, 0, otherSign * (REST_ARM_Z * (1 - 0.35 * reach)));
-    otherFore.rotation.set(REST_FORE_X - 0.42 * reach, 0, -otherSign * (REST_FORE_Z * (1 - 0.3 * reach)));
+    otherArm.rotation.set(REST_ARM_X + breathe + 0.63 * reach, 0, otherSign * (REST_ARM_Z * (1 - 0.15 * reach)));
+    otherFore.rotation.set(REST_FORE_X - 0.22 * reach, 0, -otherSign * (REST_FORE_Z * (1 - 0.25 * reach)));
   }
 }
 

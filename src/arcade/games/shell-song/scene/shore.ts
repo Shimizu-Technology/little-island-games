@@ -294,7 +294,7 @@ export function shoreFraming(layout: Song3DLayout): ShoreFraming {
   const palmH = Math.min(palmBase - palmTop, W < arena.height ? Math.max(300, Math.round(0.42 * arena.height)) : 300);
   // On upright screens, use taller slender palms tucked near the arena sides so they stand taller
   // than the seated child while leaving generous open sand between them for Islander and Mina.
-  const palmShare = W < arena.height ? 0.14 : 0.3;
+  const palmShare = W < arena.height ? 0.125 : 0.3;
   const palmW = Math.min(palmShare * W, 0.95 * palmH);
   const palms = [
     { side: -1 as const, box: { x: arena.x + EDGE_PT, y: palmBase - palmH, width: palmW, height: palmH } },
@@ -810,11 +810,11 @@ export class ShoreWorld {
 
     const isl = this.islander.bounds;
     const mina = this.minaBounds;
-    // Tall upright strips target ~77% height for the Islander's pose box (~140 pt drawn on 393×852)
-    // and ~0.65× that drawn height for Mina (~91 pt), while compact strips use up to 92% of the strip height.
-    const share = availH <= 140 ? 0.92 : availH >= 200 ? 0.77 : 0.92 - ((availH - 140) / 60) * 0.15;
+    // Tall upright strips target ~80% height for the Islander's pose box (~138 pt drawn on 393×852)
+    // and ~0.65× that drawn height for Mina (~90 pt), while compact strips use up to 92% of the strip height.
+    const share = availH <= 140 ? 0.92 : availH >= 200 ? 0.8 : 0.92 - ((availH - 140) / 60) * 0.12;
     const islTargetH = Math.min(availH, availH * share);
-    const minaTargetH = Math.min(availH * 0.74, islTargetH * 0.76);
+    const minaTargetH = Math.min(availH * 0.74, islTargetH * 0.72);
 
     // Fit cleanly inside target height while keeping normal looks consistent and wide hats/tall hair inside the strip.
     let islScale = islTargetH / Math.max(1.24, isl.height);

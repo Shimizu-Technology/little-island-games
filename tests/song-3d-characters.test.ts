@@ -514,8 +514,6 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           const kneeR = new Vector3().setFromMatrixPosition(world.islander.rig.shinR.matrixWorld);
           const shinDirL = new Vector3(0, -1, 0).transformDirection(world.islander.rig.shinL.matrixWorld);
           const shinDirR = new Vector3(0, -1, 0).transformDirection(world.islander.rig.shinR.matrixWorld);
-          const toeDirL = new Vector3(0, 0, -1).transformDirection(world.islander.rig.shinL.matrixWorld);
-          const toeDirR = new Vector3(0, 0, -1).transformDirection(world.islander.rig.shinR.matrixWorld);
           if (!(kneeL.y <= hipL.y + 1e-3 && kneeR.y <= hipR.y + 1e-3)) {
             faults.push(`${label}: knees (${kneeL.y.toFixed(2)}, ${kneeR.y.toFixed(2)}) above hips (${hipL.y.toFixed(2)}, ${hipR.y.toFixed(2)})`);
           }
@@ -525,16 +523,53 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           if (!(Math.abs(shinDirL.y) <= 0.5 && Math.abs(shinDirR.y) <= 0.5)) {
             faults.push(`${label}: shins steeper than 30° from horizontal (y=${shinDirL.y.toFixed(2)}, ${shinDirR.y.toFixed(2)})`);
           }
-          // On-screen shoe angle from the 45° camera: each shoe's long heel-to-toe axis must lie
-          // within 30° of horizontal (pointing across the body, never standing as upright pale bars).
-          for (const [sideName, td] of [['L', toeDirL], ['R', toeDirR]] as const) {
-            const sx = td.x;
-            const sy = td.z * Math.SQRT1_2 - td.y * Math.SQRT1_2;
-            const screenLen = Math.hypot(sx, sy);
-            const horizDeg = Math.atan2(Math.abs(sy), Math.abs(sx)) * (180 / Math.PI);
-            if (!(screenLen > 0.15 && horizDeg <= 30)) {
-              faults.push(`${label} ${row.name}: shoe ${sideName} stands upright on screen (horizAngle=${horizDeg.toFixed(1)}°, len=${screenLen.toFixed(2)})`);
+          // Measure each shoe's actual drawn mesh on screen (shin lit-mesh vertices below local y = -0.335
+          // projected through the real 45° camera) rather than only the toe direction vector:
+          // - each shoe's drawn principal axis lies within 45° of horizontal (accepted soles-together feet
+          //   measure 35.5°–43.2°; shin-roll upright block, round 2's bars, and review 1's "V" all exceed 48°);
+          // - the drawn pair's combined long axis lies within 30° of horizontal and is at least 1.5× wider than tall.
+          const pcaHorizDeg = (pts: readonly [number, number][]) => {
+            let mx = 0, my = 0;
+            for (const [x, y] of pts) { mx += x; my += y; }
+            mx /= pts.length; my /= pts.length;
+            let cxx = 0, cxy = 0, cyy = 0;
+            for (const [x, y] of pts) { const dx = x - mx, dy = y - my; cxx += dx * dx; cxy += dx * dy; cyy += dy * dy; }
+            const ang = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+            const deg = Math.abs(Math.atan2(Math.sin(ang), Math.cos(ang))) * (180 / Math.PI);
+            return deg > 90 ? 180 - deg : deg;
+          };
+          const projectShoeMesh = (shin: Mesh['parent']) => {
+            const lit = shin!.children.find((c): c is Mesh => (c as Mesh).isMesh);
+            const pos = lit!.geometry.getAttribute('position');
+            const e = lit!.matrixWorld.elements;
+            const pts: [number, number][] = [];
+            for (let i = 0; i < pos.count; i++) {
+              const lx = pos.getX(i), ly = pos.getY(i), lz = pos.getZ(i);
+              if (ly > -0.335) continue;
+              const wx = e[0] * lx + e[4] * ly + e[8] * lz + e[12];
+              const wy = e[1] * lx + e[5] * ly + e[9] * lz + e[13];
+              const wz = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
+              pts.push([wx, wz * Math.SQRT1_2 - wy * Math.SQRT1_2]);
             }
+            return pts;
+          };
+          const shoePtsL = projectShoeMesh(world.islander.rig.shinL);
+          const shoePtsR = projectShoeMesh(world.islander.rig.shinR);
+          const shoeDegL = pcaHorizDeg(shoePtsL);
+          const shoeDegR = pcaHorizDeg(shoePtsR);
+          if (!(shoeDegL <= 45 && shoeDegR <= 45)) {
+            faults.push(`${label} ${row.name}: drawn shoe stands upright on screen (L=${shoeDegL.toFixed(1)}°, R=${shoeDegR.toFixed(1)}°)`);
+          }
+          const bothShoes = [...shoePtsL, ...shoePtsR];
+          const pairDeg = pcaHorizDeg(bothShoes);
+          let fMinX = Infinity, fMaxX = -Infinity, fMinY = Infinity, fMaxY = -Infinity;
+          for (const [x, y] of bothShoes) {
+            if (x < fMinX) fMinX = x; if (x > fMaxX) fMaxX = x;
+            if (y < fMinY) fMinY = y; if (y > fMaxY) fMaxY = y;
+          }
+          const pairRatio = (fMaxX - fMinX) / Math.max(1e-6, fMaxY - fMinY);
+          if (!(pairDeg <= 30 && pairRatio >= 1.5)) {
+            faults.push(`${label} ${row.name}: drawn feet pair reads as an upright block (angle=${pairDeg.toFixed(1)}°, ratio=${pairRatio.toFixed(2)})`);
           }
           // Every skirt and dress look in the wardrobe must read as a low seated lap (not a tall column).
           if (islanderStyle(look).skirt !== null) {
@@ -547,8 +582,8 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
             }
             const islH = islBox.maxY - islBox.minY;
             const hipH = hipMaxY - hipMinY;
-            if (!(hipH <= 0.34 * islH)) {
-              faults.push(`${label} ${row.name}: dress hip mesh reads as a tall column (${hipH.toFixed(1)} pt > 34% of ${islH.toFixed(1)} pt)`);
+            if (!(hipH <= 0.315 * islH)) {
+              faults.push(`${label} ${row.name}: dress hip mesh reads as a tall column (${hipH.toFixed(1)} pt > 31.5% of ${islH.toFixed(1)} pt)`);
             }
           }
 
