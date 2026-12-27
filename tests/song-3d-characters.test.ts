@@ -452,6 +452,50 @@ function heaviestIslanderLook(): IslanderLook {
   return look;
 }
 
+/**
+ * A shoe's drawn mesh on screen: the shin's lit-mesh vertices below local y = -0.335, projected through
+ * the real 45° camera, in window points.
+ */
+function projectShoeMesh(shin: Object3D): [number, number][] {
+  const lit = shin.children.find((c): c is Mesh => (c as Mesh).isMesh);
+  const pos = lit!.geometry.getAttribute('position');
+  const e = lit!.matrixWorld.elements;
+  const pts: [number, number][] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const lx = pos.getX(i), ly = pos.getY(i), lz = pos.getZ(i);
+    if (ly > -0.335) continue;
+    const wx = e[0] * lx + e[4] * ly + e[8] * lz + e[12];
+    const wy = e[1] * lx + e[5] * ly + e[9] * lz + e[13];
+    const wz = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
+    pts.push([wx, wz * Math.SQRT1_2 - wy * Math.SQRT1_2]);
+  }
+  return pts;
+}
+type Box2 = { x0: number; x1: number; y0: number; y1: number };
+function boxOfPoints(pts: readonly (readonly [number, number])[]): Box2 {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) {
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return { x0, x1, y0, y1 };
+}
+/**
+ * How far the two drawn shoe boxes overlap, in points: the smaller of their overlap across and down.
+ * Negative when they are apart, by the gap in the axis that separates them.
+ */
+function shoeBoxOverlap(l: readonly (readonly [number, number])[], r: readonly (readonly [number, number])[]): number {
+  const a = boxOfPoints(l), b = boxOfPoints(r);
+  return Math.min(Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+}
+/**
+ * The drawn shoe boxes overlap by at least this on every look and row. At the #654 head the smallest
+ * overlap over every look, row and shell count is 3.2 pt across (5.6 pt down), and the largest pair box
+ * is 59 × 34 pt (iPad mini upright).
+ */
+const SHOE_OVERLAP_MIN_PT = 1;
+let shoeOverlapMin = Infinity;
+
 describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement & zero overlap on all 17 rows', () => {
   it('seats every saved Islander wardrobe choice cross-legged on the wet sand with face in view, never overlapping shells, touch areas, dots or Mina, and never costumed by star unlocks', () => {
     const world = theWorld();
@@ -538,21 +582,6 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
             const deg = Math.abs(Math.atan2(Math.sin(ang), Math.cos(ang))) * (180 / Math.PI);
             return deg > 90 ? 180 - deg : deg;
           };
-          const projectShoeMesh = (shin: Mesh['parent']) => {
-            const lit = shin!.children.find((c): c is Mesh => (c as Mesh).isMesh);
-            const pos = lit!.geometry.getAttribute('position');
-            const e = lit!.matrixWorld.elements;
-            const pts: [number, number][] = [];
-            for (let i = 0; i < pos.count; i++) {
-              const lx = pos.getX(i), ly = pos.getY(i), lz = pos.getZ(i);
-              if (ly > -0.335) continue;
-              const wx = e[0] * lx + e[4] * ly + e[8] * lz + e[12];
-              const wy = e[1] * lx + e[5] * ly + e[9] * lz + e[13];
-              const wz = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
-              pts.push([wx, wz * Math.SQRT1_2 - wy * Math.SQRT1_2]);
-            }
-            return pts;
-          };
           const shoePtsL = projectShoeMesh(world.islander.rig.shinL);
           const shoePtsR = projectShoeMesh(world.islander.rig.shinR);
           const shoeDegL = pcaHorizDeg(shoePtsL);
@@ -583,6 +612,13 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           const pairRatio = (fMaxX - fMinX) / Math.max(1e-6, fMaxY - fMinY);
           if (!(pairDeg <= 30 && pairRatio >= 1.5)) {
             faults.push(`${label} ${row.name}: drawn feet pair reads as an upright block (angle=${pairDeg.toFixed(1)}°, ratio=${pairRatio.toFixed(2)})`);
+          }
+          // SF-A (#654 review): the two drawn shoe boxes overlap, so the soles meet in the lap. A shin turned
+          // unevenly, with one leg stuck out straight, pulls its shoe clear of the other and fails here.
+          const shoeOverlap = shoeBoxOverlap(shoePtsL, shoePtsR);
+          shoeOverlapMin = Math.min(shoeOverlapMin, shoeOverlap);
+          if (!(shoeOverlap >= SHOE_OVERLAP_MIN_PT)) {
+            faults.push(`${label} ${row.name} ${count}: drawn shoe boxes don't overlap (${shoeOverlap.toFixed(1)} pt < ${SHOE_OVERLAP_MIN_PT} pt; pair ${(fMaxX - fMinX).toFixed(1)} × ${(fMaxY - fMinY).toFixed(1)} pt)`);
           }
           // Every skirt and dress look in the wardrobe must read as a low seated lap (not a tall column).
           if (islanderStyle(look).skirt !== null) {
@@ -617,6 +653,7 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
       }
     }
     expect(faults).toEqual([]);
+    expect(shoeOverlapMin).toBeGreaterThanOrEqual(SHOE_OVERLAP_MIN_PT);
 
     // Never costume the Islander with star unlocks: changing Mina's outfit never changes a single Islander vertex or colour.
     world.setIslanderLook(defaultLook);
@@ -635,6 +672,35 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     for (const outfit of outfitIds) {
       world.update(frameOf(layoutOf(IPHONE), { outfit }));
       expect(snapIslander(), `outfit ${outfit} must not touch Islander`).toEqual(base);
+    }
+  });
+
+  it('SF-A: fails when a shin is turned unevenly so one leg sticks out straight and the shoes come apart', () => {
+    // The planted break: the left shin unfolds part way and rolls out (2.47, 0.52, 1.39 → 2.90, 0.70, 1.45),
+    // the right one stays as seated. On iPad mini upright the pair's box grows from 59 × 34 to about 70 × 43 pt,
+    // still wide and low enough for the pair checks above, but the two shoes no longer touch.
+    const world = theWorld();
+    world.setIslanderLook(defaultLook);
+    const row = SONG3D_WINDOWS.find(r => r.width === 744 && r.height === 1133)!;
+    const layout = layoutOf(row, 6, 'world');
+    world.update(frameOf(layout, { phase: 'turn', reducedMotion: false, reach: null }));
+    world.scene.updateMatrixWorld(true);
+    const seated = shoeBoxOverlap(projectShoeMesh(world.islander.rig.shinL), projectShoeMesh(world.islander.rig.shinR));
+    expect(seated).toBeGreaterThanOrEqual(SHOE_OVERLAP_MIN_PT);
+    const kept = world.islander.rig.shinL.rotation.clone();
+    try {
+      world.islander.rig.shinL.rotation.set(2.9, 0.7, 1.45);
+      world.scene.updateMatrixWorld(true);
+      const l = projectShoeMesh(world.islander.rig.shinL), r = projectShoeMesh(world.islander.rig.shinR);
+      const pair = boxOfPoints([...l, ...r]);
+      expect(pair.x1 - pair.x0).toBeGreaterThan(68);
+      expect(pair.y1 - pair.y0).toBeGreaterThan(41);
+      // The old pair-shape check alone would let it through: still at least 1.5× wider than tall.
+      expect((pair.x1 - pair.x0) / (pair.y1 - pair.y0)).toBeGreaterThanOrEqual(1.5);
+      expect(shoeBoxOverlap(l, r)).toBeLessThan(SHOE_OVERLAP_MIN_PT);
+      expect(shoeBoxOverlap(l, r)).toBeLessThan(0);
+    } finally {
+      world.islander.rig.shinL.rotation.copy(kept);
     }
   });
 
