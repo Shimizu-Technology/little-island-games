@@ -106,7 +106,11 @@ describe("AR-00 Arcade boundary table", () => {
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const tableHash = (t: GameTable) => sha(JSON.stringify({ metrics: t.metrics, rows: t.rows, helper: t.helper }));
 
-/** Pinned at 750efea8: every non-Reef game's rows and Reef Builder's 2D rows must stay byte-identical. */
+/**
+ * Pinned at 750efea8: every non-Reef game's rows and Reef Builder's 2D rows must stay byte-identical.
+ * To re-pin at a re-merge (for example when another playable game lands), compute `tableHash(t)` per
+ * non-Reef game and `sha(md.slice(md.indexOf("## shell-song")))` for the Markdown slice below.
+ */
 const PINNED_NON_REEF_TABLES: Readonly<Record<string, string>> = {
   "shell-song": "9f30d9563dd637540563a88fec2c5ebba4b3b7f82949982654c0577e33ace272",
   "rail-parade": "b485a5ff00c95234814e009c39990c232dd536631fcd939b72be00f391efb88b",
@@ -147,6 +151,12 @@ describe("Reef Builder difficulty table across REEF_3D stages (RB1.10)", () => {
   });
 
   it("pins every other game's boundary rows and Reef Builder's 2D rows byte-identical to 750efea8", () => {
+    // N2: assert the pin covers every playable game except Reef Builder so any newly playable game fails until pinned.
+    const nonReefPlayable = playableArcadeIds.filter(id => id !== "reef-builder").sort();
+    expect(Object.keys(PINNED_NON_REEF_TABLES).sort()).toEqual(nonReefPlayable);
+    // Break probe (N2): an unpinned newly playable game fails the coverage check.
+    expect(Object.keys(PINNED_NON_REEF_TABLES).sort()).not.toEqual([...nonReefPlayable, "fruit-splash"].sort());
+
     const tables = boundaryTables();
     for (const [game, hash] of Object.entries(PINNED_NON_REEF_TABLES)) {
       const t = tables.find(entry => entry.game === game);

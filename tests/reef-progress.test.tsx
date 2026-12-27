@@ -19,6 +19,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as previous from "./fixtures/reef-saves/previous-rules.mjs";
 import * as crossingPrevious from "./fixtures/crossing-saves/previous-rules.mjs";
+import { arcadeDare, dareRef } from "../src/arcade/dares";
 import { playReef3DBotRound, realReef3DEngine } from "../src/arcade/games/reef-builder/play/bot";
 import { applyReef3DTide, createReef3D, reduceReef3D, reef3DResult } from "../src/arcade/games/reef-builder/play/engine3d";
 import { provedReef } from "../src/arcade/games/reef-builder/play/proved";
@@ -26,14 +27,28 @@ import { arcadeLearner, gameProgress, outfitIds, outfitStars, stickerIds, type A
 import { applyArcadeAction, dareMarked } from "../src/arcade/saveAction";
 import { starCount, type ArcadeResult, type LevelId } from "../src/arcade/types";
 import { selectLearner } from "../src/learn/learners";
+import { creditProgress, saveCatalog, validChallengeProgress } from "../src/state/challenge";
+import { progressFor, putProgress } from "../src/state/challengeDrafts";
 import { encodeSave, projectProfile } from "../src/state/profiles";
 import { StoreProvider, useStore } from "../src/state/Store";
 import { parseSave, type Save } from "../src/state/validation";
 
-const db = vi.hoisted(() => ({ raw: null as string | null, preserved: [] as string[], writes: 0 }));
+const db = vi.hoisted(() => ({
+  raw: null as string | null,
+  preserved: [] as string[],
+  writes: 0,
+  writeOnStorageLoad: false,
+  writeOnRecordLoad: false,
+}));
 vi.mock("../src/state/storage", () => ({
   storage: {
-    get: async () => db.raw,
+    get: async () => {
+      if (db.writeOnStorageLoad && db.raw !== null) {
+        // Real seam break (N1): simulate a broken load writing back through storage.set.
+        db.writes++;
+      }
+      return db.raw;
+    },
     set: async (raw: string) => {
       db.raw = raw;
       db.writes++;
@@ -50,18 +65,25 @@ vi.mock("../src/state/storage", () => ({
     },
   },
 }));
-vi.mock("../src/state/reefRecordStorage", () => ({
-  reefRecordStorage: {
-    get: async () => null,
+vi.mock("../src/state/reefRecordStorage", () => {
+  const api = {
+    get: async (key: string) => {
+      if (db.writeOnRecordLoad) {
+        // Real seam break (N1): simulate ReefRecords.load removing a key during load.
+        await api.remove(key);
+      }
+      return null;
+    },
     set: async () => {
       db.writes++;
     },
-    remove: async () => {
+    remove: async (_key: string) => {
       db.writes++;
     },
     keys: async () => [],
-  },
-}));
+  };
+  return { reefRecordStorage: api };
+});
 vi.mock("react-native", () => ({ AppState: { addEventListener: () => ({ remove() {} }) } }));
 vi.mock("../src/components/Audio", () => ({ AudioPreferences: createContext({}) }));
 
@@ -113,7 +135,13 @@ async function close() {
 }
 
 beforeEach(() => {
-  Object.assign(db, { raw: null, preserved: [], writes: 0 });
+  Object.assign(db, {
+    raw: null,
+    preserved: [],
+    writes: 0,
+    writeOnStorageLoad: false,
+    writeOnRecordLoad: false,
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 });
 afterEach(async () => {
@@ -334,26 +362,29 @@ describe("a Reef Builder save from an earlier version", () => {
     assertQuietOpen(db, settled, reopened);
   });
 
-  it("keeps both reef-fish and rainbow-fish stickers, every Pip outfit threshold (0, 12, 30, 60), and a marked dare untouched with zero writes", async () => {
-    // Build a genuine 60-star save with all four Pip outfits unlocked (0, 12, 30, 60), "starlight" chosen,
-    // both Reef stickers ("reef-fish" and "rainbow-fish"), and a marked dare (4000).
+  it("keeps both reef-fish and rainbow-fish stickers, every Pip outfit threshold (0, 12, 30, 60), and both marked dares (4000, 4001) untouched with zero writes", async () => {
+    // Build a genuine 60-star save in memory from the real program/4.0 fixture with all four Pip outfits
+    // unlocked (0, 12, 30, 60), "starlight" chosen, both Reef stickers ("reef-fish", "rainbow-fish"),
+    // and both dares marked (4000 on w1-4, 4001 on w5-4). Never writes to committed fixtures.
     let built = parseSave(programBuild);
     const levelsFor60: LevelId[] = [
       "w1-1", "w1-2", "w1-3", "w1-4", "w1-5", "w1-6", "w1-7", "w1-8",
       "w2-1", "w2-2", "w2-3", "w2-4", "w2-5", "w2-6", "w2-7", "w2-8",
-      "w3-1", "w3-2", "w3-3", "w3-4",
+      "w3-1", "w3-2", "w3-3", "w5-4",
     ];
     for (const [idx, lvl] of levelsFor60.entries()) {
+      const dare = lvl === "w1-4" ? FREE_4_FISH : lvl === "w5-4" ? FREE_8_FISH : undefined;
+      const fish = lvl === "w5-4" ? 8 : lvl === "w1-4" ? 4 : 1;
       const r: ArcadeResult & { helped: boolean } = {
         cleared: true,
         outcome: "cleared",
         stars: 3,
         score: 700,
         detail: "3 stars",
-        facts: { fish: lvl === "w1-4" ? 4 : 1 },
+        facts: { fish },
         helped: false,
       };
-      built = finish(built, FAMILY, lvl, r, `pre-60-${idx}`, "Family", lvl === "w1-4" ? FREE_4_FISH : undefined);
+      built = finish(built, FAMILY, lvl, r, `pre-60-${idx}`, "Family", dare);
     }
     built = applyArcadeAction(
       as(built, FAMILY),
@@ -383,16 +414,87 @@ describe("a Reef Builder save from an earlier version", () => {
       outfit: "starlight",
       outfits: [...ALL_OUTFITS],
       reefStickers: ["reef-fish", "rainbow-fish"],
-      dares: [FREE_4_FISH],
+      dares: [FREE_4_FISH, FREE_8_FISH],
     });
     assertQuietOpen(db, encoded, opened);
   });
 
-  it("deliberate break probe: catches a progress open that writes to storage", async () => {
-    const save = await open(programBuild);
-    // Simulate a broken load path that performs a spurious write on open.
-    const brokenDb = { ...db, writes: db.writes + 1 };
-    expect(() => assertQuietOpen(brokenDb, programBuild, save)).toThrow(/opening an at-rest save must write nothing/);
+  it("keeps true and false dare marks (4000 and 4001) untouched at rest with zero writes when derived from the real fixture by setting only the dare marks (N4)", async () => {
+    // Derive from the real program/4.0 fixture in memory by setting ONLY the Challenge dare marks:
+    // Family = [4000: true, 4001: true], Star = [4000: true, 4001: false], Wave = [4000: false, 4001: false].
+    const base = parseSave(programBuild);
+    const markDaresOnly = (save: Save, id: string, slots: readonly number[]): Save => {
+      let current = save;
+      for (const slot of slots) {
+        const dare = arcadeDare(slot)!;
+        const progress = progressFor(current, id)!;
+        const credited = creditProgress(
+          progress,
+          dareRef(dare),
+          { event: "independent", awards: 0, dares: [slot], cost: null, solution: null },
+          saveCatalog,
+        );
+        expect(validChallengeProgress(credited, id, saveCatalog), `${id} dare ${slot}`).toBe(true);
+        current = putProgress(current, id, credited);
+      }
+      return current;
+    };
+
+    let derived = markDaresOnly(base, FAMILY, [FREE_4_FISH, FREE_8_FISH]);
+    derived = markDaresOnly(derived, STAR_P4, [FREE_4_FISH]);
+    // Arcade state is byte-identical to the real fixture; only Challenge dare marks were set in memory.
+    expect(JSON.stringify(derived.arcade)).toBe(JSON.stringify(base.arcade));
+
+    const encoded = encodeSave(derived);
+    expect(previous.validArcade(JSON.parse(encoded).arcade)).toBe(true);
+    const catalog = crossingPrevious.arcadeDareCatalog();
+    for (const id of [FAMILY, STAR_P4, WAVE_P4]) {
+      expect(crossingPrevious.validChallengeProgress(derived.profiles!.people[id].challenge!, id, catalog), id).toBe(true);
+    }
+
+    const opened = await open(encoded);
+    expect(seen(opened, FAMILY).dares).toEqual([FREE_4_FISH, FREE_8_FISH]);
+    expect(seen(opened, STAR_P4).dares).toEqual([FREE_4_FISH]);
+    expect(seen(opened, WAVE_P4).dares).toEqual([]);
+    expect(dareMarked(opened, FAMILY, FREE_4_FISH)).toBe(true);
+    expect(dareMarked(opened, FAMILY, FREE_8_FISH)).toBe(true);
+    expect(dareMarked(opened, STAR_P4, FREE_4_FISH)).toBe(true);
+    expect(dareMarked(opened, STAR_P4, FREE_8_FISH)).toBe(false);
+    expect(dareMarked(opened, WAVE_P4, FREE_4_FISH)).toBe(false);
+    expect(dareMarked(opened, WAVE_P4, FREE_8_FISH)).toBe(false);
+    assertQuietOpen(db, encoded, opened);
+
+    // Playing a W5-4 round that misses the 8-fish dare must never clear an existing 4001 mark.
+    const missedW54: ArcadeResult & { helped: boolean } = {
+      cleared: true,
+      outcome: "cleared",
+      stars: 2,
+      score: 500,
+      detail: "2 stars",
+      facts: { fish: 3 },
+      helped: false,
+    };
+    const afterMiss = finish(opened, FAMILY, "w5-4", missedW54, "rb110-dare-miss", "Family", FREE_8_FISH);
+    expect(seen(afterMiss, FAMILY).dares).toEqual([FREE_4_FISH, FREE_8_FISH]);
+  });
+
+  it("deliberate break probe (N1): real Store load writes through reefRecordStorage or storage fail the at-rest assertion loudly", async () => {
+    // 1. Real ReefRecords.load seam break: removing a record key during load trips db.writes > 0.
+    db.writeOnRecordLoad = true;
+    const openedWithRecordWrite = await open(programBuild);
+    expect(db.writes).toBeGreaterThan(0);
+    expect(() => assertQuietOpen(db, programBuild, openedWithRecordWrite)).toThrow(
+      /opening an at-rest save must write nothing/,
+    );
+    await close();
+
+    // 2. Real family-storage load seam break: writing through storage during load trips db.writes > 0.
+    Object.assign(db, { raw: null, preserved: [], writes: 0, writeOnRecordLoad: false, writeOnStorageLoad: true });
+    const openedWithStorageWrite = await open(programBuild);
+    expect(db.writes).toBeGreaterThan(0);
+    expect(() => assertQuietOpen(db, programBuild, openedWithStorageWrite)).toThrow(
+      /opening an at-rest save must write nothing/,
+    );
   });
 });
 

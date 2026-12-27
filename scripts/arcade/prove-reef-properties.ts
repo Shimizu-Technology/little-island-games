@@ -3,10 +3,10 @@
  *
  * Runs:
  * - Kind dealer over every reef reached by careful + slipping bots on all 48 served World levels
- *   (384 careful rounds + 384 slipping rounds) PLUS 10,000 random reefs 20–80% full, seeded,
- *   plus forced tides on all 10,000 random reefs.
+ *   (384 careful + 384 slipping rounds), all 8 Free Play seeds to 130 lines (8 careful + 8 slipping
+ *   rounds, pool 7 -> 14), PLUS 10,000 random reefs 20–80% full, seeded, plus 10,000 forced tides.
  * - Make Ten over every reef reached by careful + slipping bots on all 8 served Make Ten levels
- *   (64 careful rounds + 128 slipping rounds) PLUS 10,000 random number reefs, seeded.
+ *   (64 careful + 128 slipping rounds) PLUS 10,000 random number reefs, seeded.
  *
  * Run from the repository root:
  *   node --import ./scripts/puzzles/register.mjs scripts/arcade/prove-reef-properties.ts
@@ -36,10 +36,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const dealerWallS = (Date.now() - dealerWallStart) / 1000;
 
   console.log(
-    `Dealer proof: ok=${dealer.ok} botReefs=${dealer.botReefsChecked} botTides=${dealer.botTidesChecked} randomReefs=${dealer.randomReefsChecked} randomTides=${dealer.randomTidesChecked} totalDeals=${dealer.totalDealsChecked} fallbacks=${dealer.fallbackDeals} fulls=${dealer.fullDeals}`,
+    `Dealer proof: ok=${dealer.ok} botReefs=${dealer.botReefsChecked} (freePlayReefs=${dealer.freePlayReefsChecked}) botTides=${dealer.botTidesChecked} (freePlayTides=${dealer.freePlayTidesChecked}) randomReefs=${dealer.randomReefsChecked} randomTides=${dealer.randomTidesChecked} totalDeals=${dealer.totalDealsChecked} fallbacks=${dealer.fallbackDeals} fulls=${dealer.fullDeals} capped=${dealer.cappedChecks}`,
   );
   console.log(
-    `Dealer placement highs: maxCheck=${dealer.maxCheckPlacements}/${REEF_DEALER_MAX_CHECK_PLACEMENTS} maxDeal=${dealer.maxDealPlacements}/${REEF_DEALER_MAX_DEAL_PLACEMENTS} | cpu=${dealerCpuS.toFixed(2)}s wall=${dealerWallS.toFixed(2)}s`,
+    `Dealer uncapped placement highs: maxCheck=${dealer.maxCheckPlacements}/${REEF_DEALER_MAX_CHECK_PLACEMENTS} maxDeal=${dealer.maxDealPlacements}/${REEF_DEALER_MAX_DEAL_PLACEMENTS} | cpu=${dealerCpuS.toFixed(2)}s wall=${dealerWallS.toFixed(2)}s`,
   );
 
   const mtCpuStart = process.cpuUsage();
@@ -54,10 +54,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const mtWallS = (Date.now() - mtWallStart) / 1000;
 
   console.log(
-    `Make Ten proof: ok=${makeTen.ok} botReefs=${makeTen.botReefsChecked} botDrops=${makeTen.botDropsChecked} botSwaps=${makeTen.botSwapsChecked} botTides=${makeTen.botTidesChecked} randomReefs=${makeTen.randomReefsChecked} randomDrops=${makeTen.randomDropsChecked} swapChecks=${makeTen.swapTriggerChecks} noSwapChecks=${makeTen.noSwapChecks} tideChecks=${makeTen.tideTriggerChecks} fallbacks=${makeTen.fallbackDeals}`,
+    `Make Ten proof: ok=${makeTen.ok} botReefs=${makeTen.botReefsChecked} botDrops=${makeTen.botDropsChecked} botSwaps=${makeTen.botSwapsChecked} botTides=${makeTen.botTidesChecked} randomReefs=${makeTen.randomReefsChecked} randomDrops=${makeTen.randomDropsChecked} swapChecks=${makeTen.swapTriggerChecks} (random=${makeTen.randomSwapTriggerChecks}, odd=${makeTen.swapOddMoveChecks}, even=${makeTen.swapEvenMoveChecks}) noSwapChecks=${makeTen.noSwapChecks} tideChecks=${makeTen.tideTriggerChecks} (random=${makeTen.randomTideTriggerChecks}, odd=${makeTen.tideOddMoveChecks}, even=${makeTen.tideEvenMoveChecks}) fallbacks=${makeTen.fallbackDeals} capped=${makeTen.cappedChecks}`,
   );
   console.log(
-    `Make Ten placement highs: maxCheck=${makeTen.maxCheckPlacements}/${REEF_DEALER_MAX_CHECK_PLACEMENTS} maxDeal=${makeTen.maxDealPlacements}/${REEF_DEALER_MAX_DEAL_PLACEMENTS} | cpu=${mtCpuS.toFixed(2)}s wall=${mtWallS.toFixed(2)}s`,
+    `Make Ten uncapped placement highs: maxCheck=${makeTen.maxCheckPlacements}/${REEF_DEALER_MAX_CHECK_PLACEMENTS} maxDeal=${makeTen.maxDealPlacements}/${REEF_DEALER_MAX_DEAL_PLACEMENTS} | cpu=${mtCpuS.toFixed(2)}s wall=${mtWallS.toFixed(2)}s`,
   );
 
   const totalCpu = process.cpuUsage(cpuStart);

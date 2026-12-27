@@ -4,7 +4,7 @@
  *
  * Shared by:
  * - `scripts/arcade/prove-reef-properties.ts` (full 10,000 random reefs + all bot-reached reefs)
- * - `tests/reef-3d-property-proofs.test.ts` (CI-budgeted property suite + deliberate break probes)
+ * - `tests/reef-3d-property-proofs.test.ts` (full CI property proof + deliberate break probes)
  *
  * Strictly pure and deterministic: seeded via `nextRandom`, zero `Math.random`, zero clock reads,
  * zero modifications to engine/dealer/bot modules.
@@ -25,6 +25,7 @@ import {
 } from "../../src/arcade/games/reef-builder/play/dealer";
 import {
   applyReef3DTide,
+  createReef3D,
   MAKE_TEN_TIDE_WASH_ROWS,
   reduceReef3D,
 } from "../../src/arcade/games/reef-builder/play/engine3d";
@@ -41,21 +42,17 @@ import {
   type Reef3DTrayPiece,
 } from "../../src/arcade/games/reef-builder/play/state";
 import { playReef3DSlippingRound, reefSlipPatternSeed } from "./reef-measures";
+import { REEF_FREE_PLAY_LINES } from "./reef-proof-helpers";
 
 export const REEF_DEALER_MAX_CHECK_PLACEMENTS = KIND_DEALER_MAX_PLACEMENTS; // 2,000 (spec)
 export const REEF_DEALER_MAX_DEAL_PLACEMENTS = KIND_DEALER_MAX_TOTAL_PLACEMENTS; // 24,000 (lead note)
 export const REEF_FULL_RANDOM_REEFS = 10_000 as const;
 
-const WORLD_ROCK_LAYOUTS: readonly (readonly number[])[] = Object.freeze([
-  Object.freeze([]),
-  Object.freeze([]),
-  Object.freeze([]),
-  Object.freeze([18, 45]),
-  Object.freeze([10, 26, 37, 53]),
-  Object.freeze([9, 22, 33, 46, 49, 62]),
-]);
-
 const WORLD_IDS_FOR_LAYOUT = ["w1-1", "w2-1", "w3-1", "w4-1", "w5-1", "w6-1"] as const;
+/** Derived directly from `levels3d.ts` so rock retunes never drift from the real level table (N5). */
+const WORLD_ROCK_LAYOUTS: readonly (readonly number[])[] = Object.freeze(
+  WORLD_IDS_FOR_LAYOUT.map((id) => reef3DLevel(id)!.rocks),
+);
 
 export type DealerSeams = {
   readonly dealKind: typeof dealKindReef3DTray;
@@ -86,11 +83,14 @@ export const realMakeTenSeams: MakeTenSeams = Object.freeze({
 export type DealerPropertyStats = {
   readonly botReefsChecked: number;
   readonly botTidesChecked: number;
+  readonly freePlayReefsChecked: number;
+  readonly freePlayTidesChecked: number;
   readonly randomReefsChecked: number;
   readonly randomTidesChecked: number;
   readonly totalDealsChecked: number;
   readonly fallbackDeals: number;
   readonly fullDeals: number;
+  readonly cappedChecks: number;
   readonly maxCheckPlacements: number;
   readonly maxDealPlacements: number;
   readonly ok: boolean;
@@ -104,10 +104,17 @@ export type MakeTenPropertyStats = {
   readonly botTidesChecked: number;
   readonly randomReefsChecked: number;
   readonly randomDropsChecked: number;
+  readonly randomSwapTriggerChecks: number;
+  readonly randomTideTriggerChecks: number;
   readonly swapTriggerChecks: number;
+  readonly swapOddMoveChecks: number;
+  readonly swapEvenMoveChecks: number;
   readonly noSwapChecks: number;
   readonly tideTriggerChecks: number;
+  readonly tideOddMoveChecks: number;
+  readonly tideEvenMoveChecks: number;
   readonly fallbackDeals: number;
+  readonly cappedChecks: number;
   readonly maxCheckPlacements: number;
   readonly maxDealPlacements: number;
   readonly ok: boolean;
@@ -315,14 +322,23 @@ export function generateRandomMakeTenReef(
   return { nextSeed: s, board, appearance, openSpaces: BOARD_CELLS - placed };
 }
 
-/** Verifies a single kind-dealer result against the spec and RB1.05 lead note invariants. */
+/**
+ * Verifies a single kind-dealer result against the spec and RB1.05 lead note invariants (SF1):
+ * - Re-proves the dealt tray with `{ maxPlacements: Number.MAX_SAFE_INTEGER }` (cap removed)
+ *   and asserts `!verify.capped` and `verify.triedPlacements <= 2,000`.
+ * - Whenever a deal's cumulative count reaches `>= 2,000`, re-checks with `maxPlacements: 2,001`
+ *   to detect if any intermediate draw was cut off by the 2,000 cap.
+ * - Asserts cumulative `triedPlacements <= 24,000`.
+ */
 function checkKindDealResult(
   label: string,
   board: readonly number[],
+  dealSeed: number,
+  pool: number,
   rocks: readonly number[],
   dealt: KindDealResult,
   seams: DealerSeams,
-  maxTracker: { maxCheck: number; maxDeal: number; fallbacks: number; fulls: number },
+  maxTracker: { maxCheck: number; maxDeal: number; fallbacks: number; fulls: number; capped: number },
   failures: string[],
 ): void {
   const open = countOpenSpaces(board);
@@ -336,6 +352,19 @@ function checkKindDealResult(
   }
   if (dealt.draws > KIND_DEALER_MAX_DRAWS) {
     failures.push(`${label}: draws ${dealt.draws} exceeded ${KIND_DEALER_MAX_DRAWS}`);
+  }
+
+  // SF1: detect if any draw inside the deal was cut off by the 2,000-placement cap.
+  if (dealt.triedPlacements >= REEF_DEALER_MAX_CHECK_PLACEMENTS) {
+    const relaxed = seams.dealKind(board, dealSeed, pool, rocks, {
+      maxPlacements: REEF_DEALER_MAX_CHECK_PLACEMENTS + 1,
+    });
+    if (relaxed.triedPlacements > dealt.triedPlacements) {
+      maxTracker.capped++;
+      failures.push(
+        `${label}: deal draw was cut off by the ${REEF_DEALER_MAX_CHECK_PLACEMENTS}-placement cap (${dealt.triedPlacements} -> ${relaxed.triedPlacements})`,
+      );
+    }
   }
 
   if (dealt.kind === "full") {
@@ -356,13 +385,20 @@ function checkKindDealResult(
     }
   }
 
-  const verify = seams.proveTray(board, dealt.pieces, rocks);
+  // SF1: uncapped re-proof makes the 2,000 check bound genuinely falsifiable.
+  const verify = seams.proveTray(board, dealt.pieces, rocks, {
+    maxPlacements: Number.MAX_SAFE_INTEGER,
+  });
   if (verify.triedPlacements > maxTracker.maxCheck) {
     maxTracker.maxCheck = verify.triedPlacements;
   }
+  if (verify.capped) {
+    maxTracker.capped++;
+    failures.push(`${label}: uncapped re-proof unexpectedly reported capped=true`);
+  }
   if (verify.triedPlacements > REEF_DEALER_MAX_CHECK_PLACEMENTS) {
     failures.push(
-      `${label}: single proof check triedPlacements ${verify.triedPlacements} exceeded ${REEF_DEALER_MAX_CHECK_PLACEMENTS}`,
+      `${label}: uncapped proof check triedPlacements ${verify.triedPlacements} exceeded ${REEF_DEALER_MAX_CHECK_PLACEMENTS}`,
     );
   }
   if (!verify.placeable) {
@@ -379,8 +415,14 @@ export type DealerPropertyOptions = {
   readonly levels?: readonly Reef3DLevel[];
   /** Number of served seeds per level to play (default: 8). */
   readonly seedsPerLevel?: number;
-  /** Number of slipping-bot patterns per served seed (default: 1; use 5 for full sweep). */
+  /** Number of slipping-bot patterns per served seed (default: 1). */
   readonly slipPatternsPerSeed?: number;
+  /** Free Play ("endless") seeds to run careful + slipping bots on (default: all 8 provedReef.endless). */
+  readonly freePlaySeeds?: readonly number[];
+  /** Target lines cleared per Free Play proof round (default: 130, 60 past full pool). */
+  readonly freePlayTargetLines?: number;
+  /** Slipping patterns per Free Play seed (default: 1). */
+  readonly freePlaySlipPatterns?: number;
   /** Number of random 20–80% full reefs to test (default: 10,000). */
   readonly randomReefs?: number;
   /** Base seed for random reef generation. */
@@ -392,37 +434,43 @@ export type DealerPropertyOptions = {
 /**
  * Runs the kind-dealer property proof over:
  * 1. Every reef reached by careful and slipping bots on served World seeds;
- * 2. `randomReefs` seeded random reefs 20–80% full (with forced tides tested as well).
+ * 2. Every reef reached by careful (to 130 lines) and slipping bots on Free Play (`provedReef.endless`) seeds (SF2);
+ * 3. `randomReefs` seeded random reefs 20–80% full (with forced tides tested as well).
  */
 export function runDealerPropertyProof(options: DealerPropertyOptions = {}): DealerPropertyStats {
   const levels = options.levels ?? reef3DLevels.filter((l) => l.world !== "learn");
   const seedsPerLevel = options.seedsPerLevel ?? 8;
   const slipPatterns = options.slipPatternsPerSeed ?? 1;
+  const freePlaySeeds = options.freePlaySeeds ?? provedReef.endless;
+  const freePlayTargetLines = options.freePlayTargetLines ?? REEF_FREE_PLAY_LINES;
+  const freePlaySlipPatterns = options.freePlaySlipPatterns ?? 1;
   const randomReefs = options.randomReefs ?? REEF_FULL_RANDOM_REEFS;
   const seams = options.seams ?? realDealerSeams;
   const engine = options.engine ?? realReef3DEngine;
 
   const failures: string[] = [];
-  const maxTracker = { maxCheck: 0, maxDeal: 0, fallbacks: 0, fulls: 0 };
+  const maxTracker = { maxCheck: 0, maxDeal: 0, fallbacks: 0, fulls: 0, capped: 0 };
   let botReefsChecked = 0;
   let botTidesChecked = 0;
+  let freePlayReefsChecked = 0;
+  let freePlayTidesChecked = 0;
   let randomReefsChecked = 0;
   let randomTidesChecked = 0;
   let totalDealsChecked = 0;
 
-  const checkBotState = (tag: string, state: Reef3DState, dealSeed: number) => {
+  const checkBotState = (tag: string, state: Reef3DState, dealSeed: number, isFreePlay = false) => {
     botReefsChecked++;
+    if (isFreePlay) freePlayReefsChecked++;
     const pool = effectiveReef3DPool(state.level, state.rules, state.lines);
     const dealt = seams.dealKind(state.board, dealSeed, pool, state.rules.rocks);
     totalDealsChecked++;
-    checkKindDealResult(tag, state.board, state.rules.rocks, dealt, seams, maxTracker, failures);
+    checkKindDealResult(tag, state.board, dealSeed, pool, state.rules.rocks, dealt, seams, maxTracker, failures);
   };
 
   // 1. Every reef reached by careful + slipping bots on the served World seeds.
   levels.forEach((level, levelIndex) => {
     const seeds = provedReef.levels[level.id].slice(0, seedsPerLevel);
     for (const seed of seeds) {
-      // Careful bot path: replay moves to observe every reef state.
       const start = engine.create(level, seed, false);
       const careful = playReef3DBotRound(start, {}, engine);
       if (!careful.ok) {
@@ -444,7 +492,6 @@ export function runDealerPropertyProof(options: DealerPropertyOptions = {}): Dea
         }
       }
 
-      // Slipping bot paths: visits crowded reefs and triggers real tides.
       for (let slipIdx = 0; slipIdx < slipPatterns; slipIdx++) {
         const slipSeed = reefSlipPatternSeed(levelIndex, seed, slipIdx);
         const sStart = engine.create(level, seed, false);
@@ -475,7 +522,70 @@ export function runDealerPropertyProof(options: DealerPropertyOptions = {}): Dea
     }
   });
 
-  // 2. Seeded random reefs 20–80% full, plus forced post-tide checks.
+  // 2. Every reef reached by careful (to 130 lines, pool 7 -> 14) and slipping bots on Free Play seeds (SF2).
+  freePlaySeeds.forEach((seed, seedIdx) => {
+    const start = engine.create("endless", seed, false);
+    const careful = playReef3DBotRound(
+      start,
+      {
+        until: (s) => s.lines >= freePlayTargetLines,
+        maxMoves: Math.max(600, freePlayTargetLines * 12),
+      },
+      engine,
+    );
+    if (!careful.ok) {
+      failures.push(`careful endless seed=${seed}: ${careful.problems.join("; ")}`);
+    }
+    let cur = start;
+    checkBotState(`careful endless seed=${seed} m=0`, cur, cur.seed, true);
+    for (const m of careful.moves) {
+      const next = engine.reduce(cur, { type: "place", slot: m.slot, row: m.row, col: m.col });
+      if (next.tides > cur.tides) {
+        botTidesChecked++;
+        freePlayTidesChecked++;
+        if (!stateHasLegalMove(next)) {
+          failures.push(`careful endless seed=${seed} m=${next.moves}: post-tide tray has no fitting coral`);
+        }
+      }
+      cur = next;
+      if (cur.status === "playing") {
+        checkBotState(`careful endless seed=${seed} m=${cur.moves}`, cur, cur.seed, true);
+      }
+    }
+
+    for (let slipIdx = 0; slipIdx < freePlaySlipPatterns; slipIdx++) {
+      const slipSeed = reefSlipPatternSeed(56 + seedIdx, seed, slipIdx);
+      const sStart = engine.create("endless", seed, false);
+      const slipRun = playReef3DSlippingRound(
+        sStart,
+        slipSeed,
+        {
+          until: (s) => s.lines >= freePlayTargetLines,
+          maxMoves: Math.max(400, freePlayTargetLines * 8),
+          onState: (st) => {
+            checkBotState(`slip endless seed=${seed} slip=${slipIdx} m=${st.moves}`, st, st.seed ^ (st.moves + 1), true);
+          },
+          onDrop: (before, _move, after) => {
+            if (after.tides > before.tides) {
+              botTidesChecked++;
+              freePlayTidesChecked++;
+              if (!stateHasLegalMove(after)) {
+                failures.push(
+                  `slip endless seed=${seed} slip=${slipIdx} m=${after.moves}: post-tide tray has no fitting coral`,
+                );
+              }
+            }
+          },
+        },
+        engine,
+      );
+      if (!slipRun.ok) {
+        failures.push(`slip endless seed=${seed} slip=${slipIdx}: ${slipRun.problems.join("; ")}`);
+      }
+    }
+  });
+
+  // 3. Seeded random reefs 20–80% full, plus forced post-tide checks.
   let rng = (options.baseSeed ?? 0x517cc1b7) >>> 0;
   for (let i = 0; i < randomReefs; i++) {
     const gen = generateRandomWorldReef(rng);
@@ -493,25 +603,7 @@ export function runDealerPropertyProof(options: DealerPropertyOptions = {}): Dea
     [rng, dealSeed] = [nextRandom(rng)[0], rng];
     const dealt = seams.dealKind(gen.board, dealSeed, gen.pool, gen.rocks);
     totalDealsChecked++;
-    checkKindDealResult(`random reef #${i}`, gen.board, gen.rocks, dealt, seams, maxTracker, failures);
-
-    // Also prove one arbitrary candidate tray check on every 10th reef to exercise the 2,000-placement cap on unproved draws too.
-    if (i % 10 === 0 && dealt.kind === "dealt") {
-      const hardPieces: Reef3DTrayPiece[] = [
-        { shape: Math.min(gen.pool - 1, 13), value: 1, color: 1, source: "dealt" },
-        { shape: Math.min(gen.pool - 1, 12), value: 1, color: 2, source: "dealt" },
-        { shape: Math.min(gen.pool - 1, 11), value: 1, color: 3, source: "dealt" },
-      ];
-      const hardCheck = seams.proveTray(gen.board, hardPieces, gen.rocks);
-      if (hardCheck.triedPlacements > maxTracker.maxCheck) {
-        maxTracker.maxCheck = hardCheck.triedPlacements;
-      }
-      if (hardCheck.triedPlacements > REEF_DEALER_MAX_CHECK_PLACEMENTS) {
-        failures.push(
-          `random reef #${i} hard check: triedPlacements ${hardCheck.triedPlacements} exceeded ${REEF_DEALER_MAX_CHECK_PLACEMENTS}`,
-        );
-      }
-    }
+    checkKindDealResult(`random reef #${i}`, gen.board, dealSeed, gen.pool, gen.rocks, dealt, seams, maxTracker, failures);
 
     // Forced tide on random reef: build a valid state and assert post-tide tray always has >= 1 fitting coral.
     if (dealt.kind === "dealt") {
@@ -559,11 +651,14 @@ export function runDealerPropertyProof(options: DealerPropertyOptions = {}): Dea
   return {
     botReefsChecked,
     botTidesChecked,
+    freePlayReefsChecked,
+    freePlayTidesChecked,
     randomReefsChecked,
     randomTidesChecked,
     totalDealsChecked,
     fallbackDeals: maxTracker.fallbacks,
     fullDeals: maxTracker.fulls,
+    cappedChecks: maxTracker.capped,
     maxCheckPlacements: maxTracker.maxCheck,
     maxDealPlacements: maxTracker.maxDeal,
     ok: failures.length === 0,
@@ -617,9 +712,10 @@ export type MakeTenPropertyOptions = {
 /**
  * Runs the Make Ten property proof over:
  * 1. Every reef reached by careful and slipping bots on served Make Ten seeds;
- * 2. `randomReefs` seeded random Make Ten number reefs (general, crowded, and 63-filled);
- * asserting sums <= 9, a 1 fits every open space, dealer bounds/finishers, and exact
- * trigger conditions for both the silent number swap and the no-open-space 2-row tide.
+ * 2. `randomReefs` seeded random Make Ten number reefs (general, crowded, and 63-filled)
+ *    with seeded odd/even move counts from real `createReef3D` level states (N3);
+ * asserting sums <= 9, a 1 fits every open space, uncapped dealer bounds/finishers (SF1),
+ * and exact trigger conditions for both the silent number swap and the no-open-space 2-row tide.
  */
 export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): MakeTenPropertyStats {
   const levels = options.levels ?? reef3DLevels.filter((l) => l.world === "learn");
@@ -636,10 +732,17 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
   let botTidesChecked = 0;
   let randomReefsChecked = 0;
   let randomDropsChecked = 0;
+  let randomSwapTriggerChecks = 0;
+  let randomTideTriggerChecks = 0;
   let swapTriggerChecks = 0;
+  let swapOddMoveChecks = 0;
+  let swapEvenMoveChecks = 0;
   let noSwapChecks = 0;
   let tideTriggerChecks = 0;
+  let tideOddMoveChecks = 0;
+  let tideEvenMoveChecks = 0;
   let fallbackDeals = 0;
+  let cappedChecks = 0;
   let maxCheckPlacements = 0;
   let maxDealPlacements = 0;
 
@@ -651,6 +754,18 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
     if (dealt.triedPlacements > maxDealPlacements) maxDealPlacements = dealt.triedPlacements;
     if (dealt.triedPlacements > REEF_DEALER_MAX_DEAL_PLACEMENTS) {
       failures.push(`${label}: Make Ten deal triedPlacements ${dealt.triedPlacements} > ${REEF_DEALER_MAX_DEAL_PLACEMENTS}`);
+    }
+    if (dealt.triedPlacements >= REEF_DEALER_MAX_CHECK_PLACEMENTS) {
+      const relaxed = seams.dealMakeTen(board, seed, [], {
+        targetSum: MAKE_TEN_SUM,
+        maxPlacements: REEF_DEALER_MAX_CHECK_PLACEMENTS + 1,
+      });
+      if (relaxed.triedPlacements > dealt.triedPlacements) {
+        cappedChecks++;
+        failures.push(
+          `${label}: Make Ten deal draw was cut off by the ${REEF_DEALER_MAX_CHECK_PLACEMENTS}-placement cap (${dealt.triedPlacements} -> ${relaxed.triedPlacements})`,
+        );
+      }
     }
     if (open === 0) {
       if (dealt.kind !== "full") failures.push(`${label}: expected "full" on 0 open spaces, got "${dealt.kind}"`);
@@ -669,10 +784,18 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
       failures.push(`${label}: Make Ten tray missing a 10-finisher when finishers=${JSON.stringify(finishers)}`);
     }
 
-    const proof = seams.proveTray(board, dealt.pieces, [], { targetSum: MAKE_TEN_SUM });
+    // SF1: uncapped re-proof makes the 2,000 check bound genuinely falsifiable.
+    const proof = seams.proveTray(board, dealt.pieces, [], {
+      maxPlacements: Number.MAX_SAFE_INTEGER,
+      targetSum: MAKE_TEN_SUM,
+    });
     if (proof.triedPlacements > maxCheckPlacements) maxCheckPlacements = proof.triedPlacements;
+    if (proof.capped) {
+      cappedChecks++;
+      failures.push(`${label}: Make Ten uncapped re-proof unexpectedly reported capped=true`);
+    }
     if (proof.triedPlacements > REEF_DEALER_MAX_CHECK_PLACEMENTS) {
-      failures.push(`${label}: Make Ten proof triedPlacements ${proof.triedPlacements} > ${REEF_DEALER_MAX_CHECK_PLACEMENTS}`);
+      failures.push(`${label}: Make Ten uncapped proof triedPlacements ${proof.triedPlacements} > ${REEF_DEALER_MAX_CHECK_PLACEMENTS}`);
     }
     if (open >= TRAY_SIZE && !proof.placeable) {
       failures.push(`${label}: Make Ten tray unplaceable with ${open} >= 3 open spaces`);
@@ -683,7 +806,6 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
   const verifyDropTransition = (label: string, before: Reef3DState, slot: number, row: number, col: number, after: Reef3DState) => {
     checkMakeTenBoardInvariants(label, after.board, after.rules.rocks, failures);
 
-    // Reconstruct the post-placement, post-clear board to determine whether swap or tide SHOULD have fired.
     const piece = before.pieces[slot]!;
     const tempBoard = before.board.slice();
     tempBoard[row * BOARD_SIZE + col] = piece.value;
@@ -712,7 +834,6 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
       });
 
     if (openAfterClear === 0) {
-      // No-open-space 2-row gentle tide MUST fire.
       if (after.tides !== before.tides + 1) {
         failures.push(`${label}: 0-open-space tide did not fire (tides ${before.tides} -> ${after.tides})`);
       }
@@ -726,14 +847,12 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
         failures.push(`${label}: post-tide Make Ten tray has no legal move`);
       }
     } else {
-      // Open spaces >= 1 -> tide MUST NOT fire.
       if (after.tides !== before.tides) {
         failures.push(`${label}: Make Ten tide fired despite ${openAfterClear} open spaces remaining`);
       }
       if (remainingNonEmpty && !anyRemainingFits) {
-        // Silent swap MUST fire.
         if (after.pieces.some((p) => p === null)) {
-          failures.push(`${label}: silent number swap failed to fire when no remaining piece fit (${openAfterClear} open)`);
+          failures.push(`${label}: silent number swap failed to fire when no remaining piece fit (${openAfterClear} open, next.moves=${after.moves})`);
         }
         if (!stateHasLegalMove(after)) {
           failures.push(`${label}: silent number swap produced tray with no legal move`);
@@ -742,7 +861,6 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
           failures.push(`${label}: silent number swap altered helped/hearts/pastTen`);
         }
       } else if (remainingNonEmpty && anyRemainingFits) {
-        // Silent swap MUST NOT fire: remaining slots stay identical.
         for (let s = 0; s < TRAY_SIZE; s++) {
           const exp = remainingPieces[s];
           const got = after.pieces[s];
@@ -818,36 +936,34 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
     }
   });
 
-  // 2. Seeded random number reefs (85% general, 10% crowded, 5% almost-full 63-cell reefs).
+  // 2. Seeded random number reefs (85% general, 10% crowded, 5% almost-full 63-cell reefs)
+  //    built from real Make Ten level states with seeded odd & even move counts, lines and scores (N3).
   let rng = (options.baseSeed ?? 0x2f6e2b1d) >>> 0;
-  const learnLevel = reef3DLevel("learn-8")!;
-  const learnRules = rulesForReef3DLevel(learnLevel);
+  const allLearnLevels = reef3DLevels.filter((l) => l.world === "learn");
 
-  const makeState = (board: number[], appearance: number[], pieces: (Reef3DTrayPiece | null)[], seedVal: number): Reef3DState => ({
-    version: 1,
-    level: learnLevel.id,
-    rules: learnRules,
-    board,
-    appearance,
-    fish: [],
-    pieces,
-    seed: seedVal >>> 0,
-    helper: false,
-    helped: false,
-    hearts: 0,
-    tides: 0,
-    streak: 0,
-    emptyDrops: 0,
-    moves: 1,
-    lines: 0,
-    rescued: 0,
-    score: 0,
-    pastTen: 0,
-    status: "playing",
-    lastClear: [],
-    lastFishCells: [],
-    lastPoints: 0,
-  });
+  const makeStateFromLevel = (
+    level: Reef3DLevel,
+    board: number[],
+    appearance: number[],
+    pieces: (Reef3DTrayPiece | null)[],
+    seedVal: number,
+    moves: number,
+    lines: number,
+    score: number,
+  ): Reef3DState => {
+    const base = createReef3D(level, seedVal, false);
+    return {
+      ...base,
+      board,
+      appearance,
+      fish: [],
+      pieces,
+      seed: seedVal >>> 0,
+      moves,
+      lines,
+      score,
+    };
+  };
 
   const crowdedThreshold = Math.floor(randomReefs * 0.85);
   const almostFullThreshold = Math.floor(randomReefs * 0.95);
@@ -858,7 +974,17 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
     rng = gen.nextSeed;
     randomReefsChecked++;
 
-    const tag = `MT random #${i} (${mode})`;
+    // N3: draw level, moves (odd and even), lines, and score from the seeded generator.
+    let roll: number;
+    [rng, roll] = nextRandom(rng);
+    const chosenLevel = allLearnLevels[Math.floor(roll * allLearnLevels.length)];
+    [rng, roll] = nextRandom(rng);
+    const moves = 1 + Math.floor(roll * 40);
+    [rng, roll] = nextRandom(rng);
+    const lines = Math.floor(roll * Math.max(1, chosenLevel.target - 1));
+    const score = moves * 10 + lines * 80;
+
+    const tag = `MT random #${i} (${mode}, ${chosenLevel.id}, m=${moves})`;
     checkMakeTenBoardInvariants(tag, gen.board, [], failures);
 
     let dealSeed: number;
@@ -868,7 +994,7 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
     if (dealt.kind !== "dealt") continue;
 
     // 2a. Execute a real drop from the dealt tray and check all post-drop invariants.
-    const baseState = makeState(gen.board, gen.appearance, dealt.pieces, dealt.seed);
+    const baseState = makeStateFromLevel(chosenLevel, gen.board, gen.appearance, dealt.pieces, dealt.seed, moves, lines, score);
     let dropped = false;
     for (let slot = 0; slot < TRAY_SIZE && !dropped; slot++) {
       const piece = baseState.pieces[slot];
@@ -880,11 +1006,13 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
             randomDropsChecked++;
             verifyDropTransition(`${tag} drop`, baseState, slot, r, c, after);
             if (mode === "almost-full" && countOpenSpaces(gen.board) === 1) {
-              // Check if this drop did not clear a line -> 0 open spaces -> tide fired!
               const tmp = gen.board.slice();
               tmp[r * BOARD_SIZE + c] = piece.value;
               if (clearReefLines(tmp, { rocks: [], targetSum: MAKE_TEN_SUM }).count === 0) {
                 tideTriggerChecks++;
+                randomTideTriggerChecks++;
+                if (after.moves % 2 === 1) tideOddMoveChecks++;
+                else tideEvenMoveChecks++;
               }
             } else {
               noSwapChecks++;
@@ -898,12 +1026,9 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
       failures.push(`${tag}: dealt Make Ten tray had no legal drop despite ${gen.openSpaces} open spaces`);
     }
 
-    // 2b. On crowded reefs with >= 2 open spaces, explicitly test the silent number swap trigger:
-    // find an open cell where placing a 1 leaves >= 1 open space AND a remaining tray 9 cannot fit anywhere.
+    // 2b. On crowded reefs with >= 2 open spaces, explicitly test the silent number swap trigger.
     if (mode === "crowded" && gen.openSpaces >= 2) {
       const sums = makeTenLineSumsFromBoard(gen.board, []);
-      // Find a cell (r0, c0) that won't clear when placing a 1, and check if every OTHER open cell has max(rowSum, colSum) >= 2
-      // (meaning a 9 in slot 1 cannot fit anywhere after slot 0 is placed!).
       let firstOpen = -1;
       let allOtherBlockNine = true;
       for (let idx = 0; idx < BOARD_CELLS; idx++) {
@@ -927,21 +1052,23 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
           { shape: POLYP_INDEX, value: 9, color: 2, source: "dealt" },
           null,
         ];
-        const swapState = makeState(gen.board, gen.appearance, swapPieces, dealt.seed);
+        const swapState = makeStateFromLevel(chosenLevel, gen.board, gen.appearance, swapPieces, dealt.seed, moves, lines, score);
         const r0 = Math.floor(firstOpen / BOARD_SIZE);
         const c0 = firstOpen % BOARD_SIZE;
         const afterSwap = seams.reduce(swapState, { type: "place", slot: 0, row: r0, col: c0 });
         swapTriggerChecks++;
+        randomSwapTriggerChecks++;
+        if (afterSwap.moves % 2 === 1) swapOddMoveChecks++;
+        else swapEvenMoveChecks++;
         verifyDropTransition(`${tag} forced-swap`, swapState, 0, r0, c0, afterSwap);
       }
     }
   }
 
-  // Guarantee at least one explicit deterministic silent-swap check and one explicit 0-open-space tide check
-  // even on small CI sample sizes (so injected faults like "swap fires one drop late" always get hit).
-  {
-    // Board with every row and col sum >= 2 (diagonal of 2s, except (0,0)=0, (0,1)=0):
-    // placing 1 at (0,0) leaves (0,1) open with rowSum=3, colSum=2 -> remaining 9 fits nowhere -> silent swap MUST fire!
+  // Canonical real-level swap and 0-open-space tide checks across both odd and even move counts (N3).
+  const canonicalLevels = [reef3DLevel("learn-4")!, reef3DLevel("learn-8")!] as const;
+  for (const startMoves of [1, 2, 3, 4] as const) {
+    const lvl = canonicalLevels[startMoves % canonicalLevels.length];
     const swapBoard = Array<number>(BOARD_CELLS).fill(0);
     const swapApp = Array<number>(BOARD_CELLS).fill(-1);
     for (let i = 0; i < BOARD_SIZE; i++) {
@@ -954,12 +1081,13 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
       { shape: POLYP_INDEX, value: 9, color: 2, source: "dealt" },
       null,
     ];
-    const swapBefore = makeState(swapBoard, swapApp, swapPieces, 9101);
+    const swapBefore = makeStateFromLevel(lvl, swapBoard, swapApp, swapPieces, 9100 + startMoves, startMoves, 0, startMoves * 10);
     const swapAfter = seams.reduce(swapBefore, { type: "place", slot: 0, row: 0, col: 0 });
     swapTriggerChecks++;
-    verifyDropTransition("MT canonical silent-swap", swapBefore, 0, 0, 0, swapAfter);
+    if (swapAfter.moves % 2 === 1) swapOddMoveChecks++;
+    else swapEvenMoveChecks++;
+    verifyDropTransition(`MT canonical silent-swap (${lvl.id}, startMoves=${startMoves})`, swapBefore, 0, 0, 0, swapAfter);
 
-    // 63 ones + open (7,7): placing 1 at (7,7) fills all 64 spaces (row/col sum 8 <= 9) -> 2-row tide MUST fire!
     const fullBoard = Array<number>(BOARD_CELLS).fill(1);
     const fullApp = Array.from({ length: BOARD_CELLS }, (_, idx) => (idx + 1) % 4);
     fullBoard[63] = 0;
@@ -969,10 +1097,12 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
       { shape: POLYP_INDEX, value: 1, color: 2, source: "dealt" },
       null,
     ];
-    const fullBefore = makeState(fullBoard, fullApp, fullPieces, 9102);
+    const fullBefore = makeStateFromLevel(lvl, fullBoard, fullApp, fullPieces, 9200 + startMoves, startMoves, 0, startMoves * 10);
     const fullAfter = seams.reduce(fullBefore, { type: "place", slot: 0, row: 7, col: 7 });
     tideTriggerChecks++;
-    verifyDropTransition("MT canonical 0-open-space tide", fullBefore, 0, 7, 7, fullAfter);
+    if (fullAfter.moves % 2 === 1) tideOddMoveChecks++;
+    else tideEvenMoveChecks++;
+    verifyDropTransition(`MT canonical 0-open-space tide (${lvl.id}, startMoves=${startMoves})`, fullBefore, 0, 7, 7, fullAfter);
   }
 
   return {
@@ -982,10 +1112,17 @@ export function runMakeTenPropertyProof(options: MakeTenPropertyOptions = {}): M
     botTidesChecked,
     randomReefsChecked,
     randomDropsChecked,
+    randomSwapTriggerChecks,
+    randomTideTriggerChecks,
     swapTriggerChecks,
+    swapOddMoveChecks,
+    swapEvenMoveChecks,
     noSwapChecks,
     tideTriggerChecks,
+    tideOddMoveChecks,
+    tideEvenMoveChecks,
     fallbackDeals,
+    cappedChecks,
     maxCheckPlacements,
     maxDealPlacements,
     ok: failures.length === 0,

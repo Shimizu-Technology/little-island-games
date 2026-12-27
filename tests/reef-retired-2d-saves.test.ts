@@ -1485,7 +1485,7 @@ describe('today\'s half-built reef finishes in 3D (Q7, RB1.10)', () => {
               game: GameProgress;
               stars: number;
               stickers: string[];
-              chest: { level: string } | null;
+              chest: { game: string; level: string; round: string; sticker: string } | null;
               dares: boolean[];
             }
           >;
@@ -1494,7 +1494,7 @@ describe('today\'s half-built reef finishes in 3D (Q7, RB1.10)', () => {
       >
     )['program-4.0-964880e4.json'];
 
-    let botLive: { state: Reef3DState; playAndFinish: () => void } | null = null;
+    let botLive: { state: Reef3DState; playAndFinish: () => Reef3DState } | null = null;
     function BotBoard3D(p: ArcadeBoardProps) {
       const [state, setState] = React.useState(() => opening(p));
       const nowRef = React.useRef(state);
@@ -1515,6 +1515,7 @@ describe('today\'s half-built reef finishes in 3D (Q7, RB1.10)', () => {
             const helped = run.state.helped || run.state.pastTen > 0;
             p.onEnd?.({ result: res!, helped });
             p.onResult(res!, helped);
+            return run.state;
           },
         };
       });
@@ -1549,7 +1550,8 @@ describe('today\'s half-built reef finishes in 3D (Q7, RB1.10)', () => {
     expect(botLive!.state.level).toBe('w5-4');
     expect(botLive!.state.lines).toBe(v2Family.state.lines + 1);
     expect(botLive!.state.rescued).toBe(v2Family.state.rescued + 1);
-    await act(async () => { botLive!.playAndFinish(); });
+    let w54Final!: Reef3DState;
+    await act(async () => { w54Final = botLive!.playAndFinish(); });
     await settle();
     await waitFor(() => !store().saving && recordOnDisk(FAMILY) === undefined, 2_000);
     expect(sessionOf(onDisk(), FAMILY)).toBeUndefined();
@@ -1558,6 +1560,15 @@ describe('today\'s half-built reef finishes in 3D (Q7, RB1.10)', () => {
     const after = onDisk();
     expect(previous.validArcade(after.arcade)).toBe(true);
     expect(previous.migrateArcade(after.arcade!)).toBe(after.arcade);
+
+    // N4: assert the 4001 ("Free 8 fish") dare mark matches the fish the converted W5-4 round freed.
+    expect(w54Final.rescued).toBeGreaterThanOrEqual(1);
+    expect(saveAction.dareMarked(after, FAMILY, 4001)).toBe(w54Final.rescued >= 8);
+    expect(actionsOf('finish').find(a => (a as { round?: string }).round === 'reef-family-w54')).toMatchObject({
+      dare: 4001,
+      level: 'w5-4',
+      facts: { fish: w54Final.rescued },
+    });
 
     for (const [id, was] of Object.entries(read.reef)) {
       const pAfter = progress.arcadeLearner(after.arcade, id);
@@ -1570,7 +1581,18 @@ describe('today\'s half-built reef finishes in 3D (Q7, RB1.10)', () => {
       expect(now.unlockedOutfits, `${id} unlockedOutfits`).toEqual(expect.arrayContaining(was.game.unlockedOutfits));
       expect(now.outfit, `${id} outfit`).toBe(was.game.outfit);
       expect(pAfter.stickers, `${id} stickers`).toEqual(expect.arrayContaining(was.stickers));
-      if (was.chest) expect(pAfter.chest, `${id} chest`).not.toBeNull();
+      // N6: an already-open waiting chest keeps every field (game, level, round, sticker) unchanged;
+      // a previously empty chest either stays null or gains a valid new chest offer.
+      if (was.chest !== null) {
+        expect(pAfter.chest, `${id} chest`).toEqual(was.chest);
+      } else if (pAfter.chest !== null) {
+        expect(pAfter.chest, `${id} new chest`).toMatchObject({
+          game: 'reef-builder',
+          level: expect.any(String),
+          round: expect.any(String),
+          sticker: expect.any(String),
+        });
+      }
       const nowDares = [4000, 4001].map(slot => saveAction.dareMarked(after, id, slot));
       for (let i = 0; i < was.dares.length; i++) {
         if (was.dares[i]) expect(nowDares[i], `${id} dare ${i}`).toBe(true);

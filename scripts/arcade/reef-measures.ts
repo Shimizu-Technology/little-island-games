@@ -43,6 +43,7 @@ export function reefSlipPatternSeed(levelIndex: number, seed: number, slipIndex:
 }
 
 export type Reef3DSlippingOptions = {
+  readonly until?: (state: Reef3DState) => boolean;
   readonly maxMoves?: number;
   readonly onState?: (state: Reef3DState) => void;
   readonly onDrop?: (before: Reef3DState, move: Reef3DBotMove, after: Reef3DState, slipped: boolean) => void;
@@ -100,6 +101,7 @@ export function playReef3DSlippingRound(
   }
 
   while (state.status === "playing" && state.moves < maxMoves) {
+    if (options.until?.(state)) break;
     options.onState?.(state);
 
     let slipRoll: number;
@@ -162,7 +164,7 @@ export function playReef3DSlippingRound(
     }
   }
 
-  if (state.status === "playing") {
+  if (state.status === "playing" && !options.until?.(state)) {
     problems.push(`Slipping round did not finish within ${maxMoves} moves (lines ${state.lines}/${state.rules.target ?? "endless"}).`);
   }
 
@@ -332,101 +334,124 @@ export type RunMeasuresOptions = {
   readonly log?: (line: string) => void;
 };
 
+const ALL_WORLD_LEVELS: readonly Reef3DLevel[] = reef3DLevels.filter((l) => l.world !== "learn");
+
+/**
+ * Measures one canonical World level (`w1-1`..`w6-8`) on its 8 served seeds using its canonical
+ * world index (0..47) for `reefSlipPatternSeed`, so recomputing any subset of rows in CI is
+ * byte-identical to running the full 48-level sweep.
+ */
+export function measureReefLevel(
+  level: Reef3DLevel,
+  options: {
+    readonly slipPatternsPerSeed?: number;
+    readonly engine?: Reef3DBotEngine;
+  } = {},
+): ReefLevelMeasureRow {
+  const levelIndex = ALL_WORLD_LEVELS.findIndex((l) => l.id === level.id);
+  if (levelIndex < 0) {
+    throw new Error(`measureReefLevel expects a World level (w1-1..w6-8), got ${level.id}`);
+  }
+  const slipPatterns = options.slipPatternsPerSeed ?? REEF_SLIP_PATTERNS_PER_SEED;
+  const engine = options.engine ?? realReef3DEngine;
+  const seeds = provedReef.levels[level.id];
+  if (!seeds || seeds.length !== 8) {
+    throw new Error(`Missing 8 served seeds for ${level.id} in proved.ts`);
+  }
+
+  let carefulTideRounds = 0;
+  let carefulDropsTotal = 0;
+  for (const seed of seeds) {
+    const run = playReef3DBotRound(engine.create(level, seed, false), {}, engine);
+    if (!run.ok || run.state.status !== "cleared") {
+      throw new Error(`Careful bot failed on served seed ${level.id} seed=${seed}: ${run.problems.join("; ")}`);
+    }
+    if (run.state.tides > 0) carefulTideRounds++;
+    carefulDropsTotal += run.moves.length;
+  }
+
+  let slipTidesTotal = 0;
+  let slipOutTotal = 0;
+  let slipDropsTotal = 0;
+  const slipRounds = seeds.length * slipPatterns;
+
+  for (const seed of seeds) {
+    for (let slipIndex = 0; slipIndex < slipPatterns; slipIndex++) {
+      const slipSeed = reefSlipPatternSeed(levelIndex, seed, slipIndex);
+      const run = playReef3DSlippingRound(engine.create(level, seed, false), slipSeed, {}, engine);
+      if (!run.ok) {
+        throw new Error(
+          `Slipping bot invariant error on ${level.id} seed=${seed} slip=${slipIndex}: ${run.problems.join("; ")}`,
+        );
+      }
+      slipTidesTotal += run.tides;
+      if (run.outOfHearts) slipOutTotal++;
+      slipDropsTotal += run.moves;
+    }
+  }
+
+  let noRocksSlipMeanTides: number | null = null;
+  let noRocksSlipOutOfHeartsShare: number | null = null;
+  let noRocksSlipMeanDrops: number | null = null;
+
+  if (level.rocks.length > 0) {
+    const noRockLevel: Reef3DLevel = { ...level, rocks: Object.freeze([]) };
+    let nrTides = 0;
+    let nrOut = 0;
+    let nrDrops = 0;
+    for (const seed of seeds) {
+      for (let slipIndex = 0; slipIndex < slipPatterns; slipIndex++) {
+        const slipSeed = reefSlipPatternSeed(levelIndex, seed, slipIndex);
+        const run = playReef3DSlippingRound(engine.create(noRockLevel, seed, false), slipSeed, {}, engine);
+        if (!run.ok) {
+          throw new Error(
+            `Slipping bot (no-rocks) invariant error on ${level.id} seed=${seed} slip=${slipIndex}: ${run.problems.join("; ")}`,
+          );
+        }
+        nrTides += run.tides;
+        if (run.outOfHearts) nrOut++;
+        nrDrops += run.moves;
+      }
+    }
+    noRocksSlipMeanTides = round4(nrTides / slipRounds);
+    noRocksSlipOutOfHeartsShare = round4(nrOut / slipRounds);
+    noRocksSlipMeanDrops = round4(nrDrops / slipRounds);
+  }
+
+  return {
+    level: level.id,
+    world: level.world,
+    pool: level.pool,
+    target: level.target,
+    rocks: level.rocks.length,
+    seeds: seeds.length,
+    slipRounds,
+    carefulTideShare: round4(carefulTideRounds / seeds.length),
+    carefulMeanDrops: round4(carefulDropsTotal / seeds.length),
+    slipMeanTides: round4(slipTidesTotal / slipRounds),
+    slipOutOfHeartsShare: round4(slipOutTotal / slipRounds),
+    slipMeanDrops: round4(slipDropsTotal / slipRounds),
+    noRocksSlipMeanTides,
+    noRocksSlipOutOfHeartsShare,
+    noRocksSlipMeanDrops,
+  };
+}
+
 /**
  * Runs the careful bot and the slipping bot over the 8 served seeds of every World level
  * (`w1-1`..`w6-8`, plus no-rocks variants for `w4-1`..`w6-8`), evaluates M1, M2 and Ceiling,
  * and returns the complete report.
  */
 export function runReefDifficultyMeasures(options: RunMeasuresOptions = {}): ReefDifficultyReport {
-  const worldLevels = options.levels ?? reef3DLevels.filter((l) => l.world !== "learn");
+  const worldLevels = options.levels ?? ALL_WORLD_LEVELS;
   const slipPatterns = options.slipPatternsPerSeed ?? REEF_SLIP_PATTERNS_PER_SEED;
   const engine = options.engine ?? realReef3DEngine;
   const log = options.log;
 
   const rows: ReefLevelMeasureRow[] = [];
 
-  worldLevels.forEach((level, levelIndex) => {
-    const seeds = provedReef.levels[level.id];
-    if (!seeds || seeds.length !== 8) {
-      throw new Error(`Missing 8 served seeds for ${level.id} in proved.ts`);
-    }
-
-    let carefulTideRounds = 0;
-    let carefulDropsTotal = 0;
-    for (const seed of seeds) {
-      const run = playReef3DBotRound(engine.create(level, seed, false), {}, engine);
-      if (!run.ok || run.state.status !== "cleared") {
-        throw new Error(`Careful bot failed on served seed ${level.id} seed=${seed}: ${run.problems.join("; ")}`);
-      }
-      if (run.state.tides > 0) carefulTideRounds++;
-      carefulDropsTotal += run.moves.length;
-    }
-
-    let slipTidesTotal = 0;
-    let slipOutTotal = 0;
-    let slipDropsTotal = 0;
-    const slipRounds = seeds.length * slipPatterns;
-
-    for (const seed of seeds) {
-      for (let slipIndex = 0; slipIndex < slipPatterns; slipIndex++) {
-        const slipSeed = reefSlipPatternSeed(levelIndex, seed, slipIndex);
-        const run = playReef3DSlippingRound(engine.create(level, seed, false), slipSeed, {}, engine);
-        if (!run.ok) {
-          throw new Error(
-            `Slipping bot invariant error on ${level.id} seed=${seed} slip=${slipIndex}: ${run.problems.join("; ")}`,
-          );
-        }
-        slipTidesTotal += run.tides;
-        if (run.outOfHearts) slipOutTotal++;
-        slipDropsTotal += run.moves;
-      }
-    }
-
-    let noRocksSlipMeanTides: number | null = null;
-    let noRocksSlipOutOfHeartsShare: number | null = null;
-    let noRocksSlipMeanDrops: number | null = null;
-
-    if (level.rocks.length > 0) {
-      const noRockLevel: Reef3DLevel = { ...level, rocks: Object.freeze([]) };
-      let nrTides = 0;
-      let nrOut = 0;
-      let nrDrops = 0;
-      for (const seed of seeds) {
-        for (let slipIndex = 0; slipIndex < slipPatterns; slipIndex++) {
-          const slipSeed = reefSlipPatternSeed(levelIndex, seed, slipIndex);
-          const run = playReef3DSlippingRound(engine.create(noRockLevel, seed, false), slipSeed, {}, engine);
-          if (!run.ok) {
-            throw new Error(
-              `Slipping bot (no-rocks) invariant error on ${level.id} seed=${seed} slip=${slipIndex}: ${run.problems.join("; ")}`,
-            );
-          }
-          nrTides += run.tides;
-          if (run.outOfHearts) nrOut++;
-          nrDrops += run.moves;
-        }
-      }
-      noRocksSlipMeanTides = round4(nrTides / slipRounds);
-      noRocksSlipOutOfHeartsShare = round4(nrOut / slipRounds);
-      noRocksSlipMeanDrops = round4(nrDrops / slipRounds);
-    }
-
-    const row: ReefLevelMeasureRow = {
-      level: level.id,
-      world: level.world,
-      pool: level.pool,
-      target: level.target,
-      rocks: level.rocks.length,
-      seeds: seeds.length,
-      slipRounds,
-      carefulTideShare: round4(carefulTideRounds / seeds.length),
-      carefulMeanDrops: round4(carefulDropsTotal / seeds.length),
-      slipMeanTides: round4(slipTidesTotal / slipRounds),
-      slipOutOfHeartsShare: round4(slipOutTotal / slipRounds),
-      slipMeanDrops: round4(slipDropsTotal / slipRounds),
-      noRocksSlipMeanTides,
-      noRocksSlipOutOfHeartsShare,
-      noRocksSlipMeanDrops,
-    };
+  for (const level of worldLevels) {
+    const row = measureReefLevel(level, { slipPatternsPerSeed: slipPatterns, engine });
     rows.push(row);
 
     if (log) {
@@ -438,7 +463,7 @@ export function runReefDifficultyMeasures(options: RunMeasuresOptions = {}): Ree
         `${row.level.padEnd(4)} careful: tides=${(row.carefulTideShare * 100).toFixed(1)}% drops=${row.carefulMeanDrops.toFixed(1)} | slip: tides=${row.slipMeanTides.toFixed(2)} ooh=${(row.slipOutOfHeartsShare * 100).toFixed(1)}% drops=${row.slipMeanDrops.toFixed(1)}${nrText}`,
       );
     }
-  });
+  }
 
   const evaluation = evaluateReefDifficultyMeasures(rows);
   return {
