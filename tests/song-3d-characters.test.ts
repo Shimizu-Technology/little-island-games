@@ -453,23 +453,60 @@ function heaviestIslanderLook(): IslanderLook {
 }
 
 /**
- * A shoe's drawn mesh on screen: the shin's lit-mesh vertices below local y = -0.335, projected through
- * the real 45° camera, in window points.
+ * A part's mesh on screen: the vertices `keep` picks from the joint's own lit mesh, or with `outline` its ink outline
+ * (the inflated hull drawn around the lit mesh, so the part's whole drawn silhouette), in the joint's metres,
+ * projected through the real 45° camera, in window points.
  */
-function projectShoeMesh(shin: Object3D): [number, number][] {
-  const lit = shin.children.find((c): c is Mesh => (c as Mesh).isMesh);
-  const pos = lit!.geometry.getAttribute('position');
-  const e = lit!.matrixWorld.elements;
+function projectPart(joint: Object3D, keep: (x: number, y: number, z: number) => boolean, outline = false): [number, number][] {
+  const mesh = joint.children.filter((c): c is Mesh => (c as Mesh).isMesh)[outline ? 1 : 0];
+  const pos = mesh!.geometry.getAttribute('position');
+  const e = mesh!.matrixWorld.elements;
   const pts: [number, number][] = [];
   for (let i = 0; i < pos.count; i++) {
     const lx = pos.getX(i), ly = pos.getY(i), lz = pos.getZ(i);
-    if (ly > -0.335) continue;
+    if (!keep(lx, ly, lz)) continue;
     const wx = e[0] * lx + e[4] * ly + e[8] * lz + e[12];
     const wy = e[1] * lx + e[5] * ly + e[9] * lz + e[13];
     const wz = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
     pts.push([wx, wz * Math.SQRT1_2 - wy * Math.SQRT1_2]);
   }
   return pts;
+}
+/** A shoe's drawn mesh on screen: the shin's lit-mesh vertices below local y = -0.335. */
+const projectShoeMesh = (shin: Object3D) => projectPart(shin, (_x, y) => y <= -0.335);
+/** A shoulder's drawn silhouette on screen: the outlined top 7 cm of the upper arm, the sleeve's cap or the bare arm's. */
+const projectShoulder = (arm: Object3D) => projectPart(arm, (_x, y) => y >= -0.07, true);
+/** The shirt's drawn silhouette on screen: the outlined torso and hem on the spine, not a backpack worn behind it. */
+const projectTorso = (spine: Object3D) => projectPart(spine, (_x, y, z) => y >= -0.03 && y <= 0.47 && Math.abs(z) <= 0.15, true);
+/** The convex outline of a set of points, counter-clockwise (monotone chain). */
+function hullOf(pts: readonly (readonly [number, number])[]): [number, number][] {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: readonly number[], a: readonly number[], b: readonly number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: [number, number][] = [], upper: [number, number][] = [];
+  for (const q of p) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop(); lower.push([q[0], q[1]]); }
+  for (const q of p.reverse()) { while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop(); upper.push([q[0], q[1]]); }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+/**
+ * How deeply two drawn silhouettes overlap, in points, by the separating-axis test on their convex outlines: the
+ * least overlap of their shadows along every edge normal of either outline. Negative when apart, by at least the gap.
+ */
+function silhouetteOverlap(a: readonly (readonly [number, number])[], b: readonly (readonly [number, number])[]): number {
+  const ha = hullOf(a), hb = hullOf(b);
+  let least = Infinity;
+  for (const h of [ha, hb]) {
+    for (let i = 0; i < h.length; i++) {
+      const [x0, y0] = h[i], [x1, y1] = h[(i + 1) % h.length];
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      if (len < 1e-9) continue;
+      const nx = (y0 - y1) / len, ny = (x1 - x0) / len;
+      let aMin = Infinity, aMax = -Infinity, bMin = Infinity, bMax = -Infinity;
+      for (const [x, y] of ha) { const d = x * nx + y * ny; if (d < aMin) aMin = d; if (d > aMax) aMax = d; }
+      for (const [x, y] of hb) { const d = x * nx + y * ny; if (d < bMin) bMin = d; if (d > bMax) bMax = d; }
+      least = Math.min(least, Math.min(aMax, bMax) - Math.max(aMin, bMin));
+    }
+  }
+  return least;
 }
 type Box2 = { x0: number; x1: number; y0: number; y1: number };
 function boxOfPoints(pts: readonly (readonly [number, number])[]): Box2 {
@@ -481,13 +518,20 @@ function boxOfPoints(pts: readonly (readonly [number, number])[]): Box2 {
   return { x0, x1, y0, y1 };
 }
 /**
- * How far the two drawn shoe boxes overlap, in points: the smaller of their overlap across and down.
+ * How far two drawn boxes overlap, in points: the smaller of their overlap across and down.
  * Negative when they are apart, by the gap in the axis that separates them.
  */
-function shoeBoxOverlap(l: readonly (readonly [number, number])[], r: readonly (readonly [number, number])[]): number {
+function drawnBoxOverlap(l: readonly (readonly [number, number])[], r: readonly (readonly [number, number])[]): number {
   const a = boxOfPoints(l), b = boxOfPoints(r);
   return Math.min(Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
 }
+/**
+ * A shoulder's drawn silhouette overlaps the shirt's by at least this, in points (separating-axis depth of the two
+ * outlined silhouettes), on every look and row, at rest and on the widest reaches both ways (#663 review, BLOCKER-1:
+ * a sideways reach pushed the sleeve clear of the shirt, with sea showing between them).
+ */
+const SHOULDER_OVERLAP_MIN_PT = 1;
+let shoulderOverlapMin = Infinity;
 /**
  * The drawn shoe boxes overlap by at least this on every look and row. At the #654 head the smallest
  * overlap over every look, row and shell count is 3.2 pt across (5.6 pt down), and the largest pair box
@@ -496,28 +540,31 @@ function shoeBoxOverlap(l: readonly (readonly [number, number])[], r: readonly (
 const SHOE_OVERLAP_MIN_PT = 1;
 let shoeOverlapMin = Infinity;
 
+/** Every saved wardrobe choice, one at a time over the default look, and the heaviest combinations. */
+const ALL_LOOKS: readonly [string, IslanderLook][] = [
+  ['default', defaultLook],
+  ...hairStyles.map(v => [`hair:${v}`, { ...defaultLook, hairStyle: v }] as [string, IslanderLook]),
+  ...hats.map(v => [`hat:${v}`, { ...defaultLook, hat: v }] as [string, IslanderLook]),
+  ...outfits.map(v => [`outfit:${v}`, { ...defaultLook, outfit: v }] as [string, IslanderLook]),
+  ...tops.map(v => [`mix-top:${v}`, { ...defaultLook, outfit: 'mix' as const, top: v, bottom: 'shorts' as const }] as [string, IslanderLook]),
+  ...bottoms.map(v => [`mix-bottom:${v}`, { ...defaultLook, outfit: 'mix' as const, top: 'tee' as const, bottom: v }] as [string, IslanderLook]),
+  ...accessories.map(v => [`acc:${v}`, { ...defaultLook, accessory: v }] as [string, IslanderLook]),
+  ...builds.map(v => [`build:${v}`, { ...defaultLook, build: v }] as [string, IslanderLook]),
+  ...presentations.map(v => [`pres:${v}`, { ...defaultLook, presentation: v }] as [string, IslanderLook]),
+  ...brows.map(v => [`brows:${v}`, { ...defaultLook, brows: v }] as [string, IslanderLook]),
+  ...lashes.map(v => [`lashes:${v}`, { ...defaultLook, lashes: v }] as [string, IslanderLook]),
+  ...freckles.map(v => [`freckles:${v}`, { ...defaultLook, freckles: v }] as [string, IslanderLook]),
+  ...cheeks.map(v => [`cheeks:${v}`, { ...defaultLook, cheeks: v }] as [string, IslanderLook]),
+  ...shoes.map(v => [`shoes:${v}`, { ...defaultLook, shoes: v }] as [string, IslanderLook]),
+  ['worst:widehat+curls+glasses+pack+boots', { ...defaultLook, hat: 'woven-sunhat', hairStyle: 'curls', accessory: 'glasses', shoes: 'boots', outfit: 'comet-gown', build: 'boy' }],
+  ['worst:sunhat+afro-puffs+pack', { ...defaultLook, hat: 'sunhat', hairStyle: 'afro-puffs', accessory: 'backpack', shoes: 'rain-boots' }],
+  ['worst:flower-crown+top-knot', { ...defaultLook, hat: 'flower-crown', hairStyle: 'top-knot', accessory: 'coder-headset' }],
+];
+
 describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement & zero overlap on all 17 rows', () => {
   it('seats every saved Islander wardrobe choice cross-legged on the wet sand with face in view, never overlapping shells, touch areas, dots or Mina, and never costumed by star unlocks', () => {
     const world = theWorld();
-    const looks: [string, IslanderLook][] = [
-      ['default', defaultLook],
-      ...hairStyles.map(v => [`hair:${v}`, { ...defaultLook, hairStyle: v }] as [string, IslanderLook]),
-      ...hats.map(v => [`hat:${v}`, { ...defaultLook, hat: v }] as [string, IslanderLook]),
-      ...outfits.map(v => [`outfit:${v}`, { ...defaultLook, outfit: v }] as [string, IslanderLook]),
-      ...tops.map(v => [`mix-top:${v}`, { ...defaultLook, outfit: 'mix' as const, top: v, bottom: 'shorts' as const }] as [string, IslanderLook]),
-      ...bottoms.map(v => [`mix-bottom:${v}`, { ...defaultLook, outfit: 'mix' as const, top: 'tee' as const, bottom: v }] as [string, IslanderLook]),
-      ...accessories.map(v => [`acc:${v}`, { ...defaultLook, accessory: v }] as [string, IslanderLook]),
-      ...builds.map(v => [`build:${v}`, { ...defaultLook, build: v }] as [string, IslanderLook]),
-      ...presentations.map(v => [`pres:${v}`, { ...defaultLook, presentation: v }] as [string, IslanderLook]),
-      ...brows.map(v => [`brows:${v}`, { ...defaultLook, brows: v }] as [string, IslanderLook]),
-      ...lashes.map(v => [`lashes:${v}`, { ...defaultLook, lashes: v }] as [string, IslanderLook]),
-      ...freckles.map(v => [`freckles:${v}`, { ...defaultLook, freckles: v }] as [string, IslanderLook]),
-      ...cheeks.map(v => [`cheeks:${v}`, { ...defaultLook, cheeks: v }] as [string, IslanderLook]),
-      ...shoes.map(v => [`shoes:${v}`, { ...defaultLook, shoes: v }] as [string, IslanderLook]),
-      ['worst:widehat+curls+glasses+pack+boots', { ...defaultLook, hat: 'woven-sunhat', hairStyle: 'curls', accessory: 'glasses', shoes: 'boots', outfit: 'comet-gown', build: 'boy' }],
-      ['worst:sunhat+afro-puffs+pack', { ...defaultLook, hat: 'sunhat', hairStyle: 'afro-puffs', accessory: 'backpack', shoes: 'rain-boots' }],
-      ['worst:flower-crown+top-knot', { ...defaultLook, hat: 'flower-crown', hairStyle: 'top-knot', accessory: 'coder-headset' }],
-    ];
+    const looks = ALL_LOOKS;
 
     const faults: string[] = [];
     for (const [label, look] of looks) {
@@ -615,7 +662,7 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           }
           // SF-A (#654 review): the two drawn shoe boxes overlap, so the soles meet in the lap. A shin turned
           // unevenly, with one leg stuck out straight, pulls its shoe clear of the other and fails here.
-          const shoeOverlap = shoeBoxOverlap(shoePtsL, shoePtsR);
+          const shoeOverlap = drawnBoxOverlap(shoePtsL, shoePtsR);
           shoeOverlapMin = Math.min(shoeOverlapMin, shoeOverlap);
           if (!(shoeOverlap >= SHOE_OVERLAP_MIN_PT)) {
             faults.push(`${label} ${row.name} ${count}: drawn shoe boxes don't overlap (${shoeOverlap.toFixed(1)} pt < ${SHOE_OVERLAP_MIN_PT} pt; pair ${(fMaxX - fMinX).toFixed(1)} × ${(fMaxY - fMinY).toFixed(1)} pt)`);
@@ -685,7 +732,7 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     const layout = layoutOf(row, 6, 'world');
     world.update(frameOf(layout, { phase: 'turn', reducedMotion: false, reach: null }));
     world.scene.updateMatrixWorld(true);
-    const seated = shoeBoxOverlap(projectShoeMesh(world.islander.rig.shinL), projectShoeMesh(world.islander.rig.shinR));
+    const seated = drawnBoxOverlap(projectShoeMesh(world.islander.rig.shinL), projectShoeMesh(world.islander.rig.shinR));
     expect(seated).toBeGreaterThanOrEqual(SHOE_OVERLAP_MIN_PT);
     const kept = world.islander.rig.shinL.rotation.clone();
     try {
@@ -697,10 +744,70 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
       expect(pair.y1 - pair.y0).toBeGreaterThan(41);
       // The old pair-shape check alone would let it through: still at least 1.5× wider than tall.
       expect((pair.x1 - pair.x0) / (pair.y1 - pair.y0)).toBeGreaterThanOrEqual(1.5);
-      expect(shoeBoxOverlap(l, r)).toBeLessThan(SHOE_OVERLAP_MIN_PT);
-      expect(shoeBoxOverlap(l, r)).toBeLessThan(0);
+      expect(drawnBoxOverlap(l, r)).toBeLessThan(SHOE_OVERLAP_MIN_PT);
+      expect(drawnBoxOverlap(l, r)).toBeLessThan(0);
     } finally {
       world.islander.rig.shinL.rotation.copy(kept);
+    }
+  });
+
+  it('keeps each shoulder seated in the shirt on every look and row, at rest and on the widest reaches both ways', () => {
+    // The widest reaches: the outer shells of each row, to the far left and the far right, with 3 and with 6 shells.
+    const reachesOf = (count: 3 | 6) => (count === 3 ? [0, 2] : [0, 2, 3, 5]);
+    const world = theWorld();
+    const faults: string[] = [];
+    for (const [label, look] of ALL_LOOKS) {
+      world.setIslanderLook(look);
+      for (const row of SONG3D_WINDOWS) {
+        for (const count of [3, 6] as const) {
+          const layout = layoutOf(row, count, 'world');
+          const poses: [string, Song3DStageFrame['reach']][] = [
+            ...(count === 6 ? [['rest', null] as [string, Song3DStageFrame['reach']]] : []),
+            ...reachesOf(count).map(slot => [`reach ${slot}`, { slot, strength: 1 }] as [string, Song3DStageFrame['reach']]),
+          ];
+          for (const [pose, reach] of poses) {
+            world.update(frameOf(layout, { phase: 'turn', reducedMotion: false, reach }));
+            world.scene.updateMatrixWorld(true);
+            const rig = world.islander.rig;
+            const torso = projectTorso(rig.spine);
+            for (const [side, arm] of [['left', rig.armL], ['right', rig.armR]] as const) {
+              const overlap = silhouetteOverlap(projectShoulder(arm), torso);
+              shoulderOverlapMin = Math.min(shoulderOverlapMin, overlap);
+              if (!(overlap >= SHOULDER_OVERLAP_MIN_PT)) {
+                faults.push(`${label} ${row.name} ${count} ${pose}: ${side} shoulder comes off the shirt (${overlap.toFixed(1)} pt < ${SHOULDER_OVERLAP_MIN_PT} pt)`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(faults.slice(0, 12)).toEqual([]);
+    expect(faults.length).toBe(0);
+    expect(shoulderOverlapMin).toBeGreaterThanOrEqual(SHOULDER_OVERLAP_MIN_PT);
+  });
+
+  it('BLOCKER-1: fails when a sideways reach pushes the shoulder out of the shirt, as the first board showed', () => {
+    // The planted break: on the widest reach to the far right on a turned phone, the reaching shoulder goes back to
+    // where SS1.11 put it: its rest place plus 0.14 rig units along the whole reach direction in spine space, sideways
+    // included (about 0.13 out, #663 review), with no inward pull and the joint, not the shoulder's round cap, held.
+    const world = theWorld();
+    world.setIslanderLook(defaultLook);
+    const row = SONG3D_WINDOWS.find(r => r.width === 844 && r.height === 390)!;
+    const layout = layoutOf(row, 6, 'world');
+    world.update(frameOf(layout, { phase: 'turn', reducedMotion: false, reach: { slot: 5, strength: 1 } }));
+    world.scene.updateMatrixWorld(true);
+    const rig = world.islander.rig;
+    const seated = silhouetteOverlap(projectShoulder(rig.armL), projectTorso(rig.spine));
+    expect(seated).toBeGreaterThanOrEqual(SHOULDER_OVERLAP_MIN_PT);
+    const kept = rig.armL.position.clone();
+    try {
+      // At full reach the arm points straight along the reach: its -y axis, in spine space.
+      const along = new Vector3(0, -1, 0).applyQuaternion(rig.armL.quaternion);
+      rig.armL.position.fromArray(world.islander.armLRest).addScaledVector(along, 0.14);
+      world.scene.updateMatrixWorld(true);
+      expect(silhouetteOverlap(projectShoulder(rig.armL), projectTorso(rig.spine))).toBeLessThan(0);
+    } finally {
+      rig.armL.position.copy(kept);
     }
   });
 
