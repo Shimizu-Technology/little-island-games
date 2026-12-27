@@ -36,8 +36,11 @@ export type PuffLabelBox = { left: number; top: number; width: number; height: n
 /** The screen's chrome the label keeps clear of: the shared header, the score, Finish's place and the board's own Pause. */
 type Chrome = Pick<SplashView, 'H' | 'origin' | 'width' | 'height' | 'insets' | 'header' | 'score' | 'finish' | 'pause'>;
 type Box = { left: number; top: number; width: number; height: number };
+/** Overlaps under this many points are float dust (a box moved to an edge plus the outline, minus it again), not overlap. */
+const DUST = 1e-6;
 const meets = (b: Box, r: { x: number; y: number; width: number; height: number }) =>
-  b.left - PUFF_OUTLINE < r.x + r.width && r.x < b.left + b.width + PUFF_OUTLINE && b.top - PUFF_OUTLINE < r.y + r.height && r.y < b.top + b.height + PUFF_OUTLINE;
+  b.left - PUFF_OUTLINE < r.x + r.width - DUST && r.x + DUST < b.left + b.width + PUFF_OUTLINE &&
+  b.top - PUFF_OUTLINE < r.y + r.height - DUST && r.y + DUST < b.top + b.height + PUFF_OUTLINE;
 
 /**
  * The −3's box for a puffer fish cut with its centre at lagoon point `at`. It stays on screen with its outline, below the
@@ -51,14 +54,22 @@ export function puffLabelBox(view: Chrome, at: { x: number; y: number }): PuffLa
   // Kept on screen across, outline and all: near a side, the box slides in and its centred digits stay above the fish.
   const across = (left: number) => Math.max(PUFF_OUTLINE, Math.min(view.width - width - PUFF_OUTLINE, left));
   const above = { left: across(p.x - width / 2), top: p.y - reach - PUFF_LABEL_GAP - PUFF_OUTLINE - height, width, height };
-  if (above.top >= minTop && !chrome.some(r => meets(above, r))) return { ...above, side: 0 };
+  if (above.top >= minTop && above.top <= maxTop && !chrome.some(r => meets(above, r))) return { ...above, side: 0 };
   // Beside it, toward the middle: it rolls the other way (three/LagoonWorld's placePuffs, side = sign of x).
   const side = at.x < 0 ? 1 : -1, near = reach + PUFF_LABEL_GAP + PUFF_OUTLINE;
   const box = { left: across(side > 0 ? p.x + near : p.x - near - width), top: Math.max(minTop, Math.min(maxTop, p.y - height / 2)), width, height };
-  // Down past any chrome it meets (the header and the score row sit at the top).
-  for (let moved = true; moved;) {
-    moved = false;
-    for (const r of chrome) if (meets(box, r) && r.y + r.height + PUFF_OUTLINE <= maxTop) { box.top = r.y + r.height + PUFF_OUTLINE; moved = true; }
+  // Down past any chrome it meets (the header and the score row sit at the top), top first. Each move only ever lowers
+  // the box, to just under a piece's bottom, so it never meets that piece again; a lowered box can meet only a piece
+  // further down, and there are `chrome.length` of them. So at most that many passes, each one fixed: it ends by
+  // construction, whatever the floats do.
+  const down = [...chrome].sort((a, b) => a.y - b.y);
+  for (let pass = 0; pass < down.length; pass++) {
+    let moved = false;
+    for (const r of down) {
+      const under = r.y + r.height + PUFF_OUTLINE;
+      if (under <= maxTop && under > box.top && meets(box, r)) { box.top = under; moved = true; }
+    }
+    if (!moved) break;
   }
   return { ...box, side };
 }

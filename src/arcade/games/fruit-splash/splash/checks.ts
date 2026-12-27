@@ -70,7 +70,8 @@ export function strokeCuts(w: Pick<ReachWitness, 't0' | 'from' | 'step'>, objs: 
   const start = w.t0 - LEAD_TICKS, down = strokeAt(w, start);
   // The first sample 0.02 H from the touchdown, measured as the engine measures it.
   let gate = start + 1;
-  while (distance(strokeAt(w, gate), down) < REST_DISTANCE) gate++;
+  // Never past `until`: a stroke that never leaves its touchdown (a zero step) cuts nothing, and the loop below then never runs.
+  while (gate <= until && distance(strokeAt(w, gate), down) < REST_DISTANCE) gate++;
   const cuts = objs.map(() => -1);
   let prev = down, latest = -1, left = objs.length;
   for (let t = gate; t <= until && left; t++) {

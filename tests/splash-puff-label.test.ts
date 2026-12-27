@@ -35,8 +35,8 @@ function cutsOn(v: SplashView) {
   // Just left of the middle too: there the label goes to the fish's right.
   return [mid - half, mid - 1e-3, mid, mid + half].flatMap(x => [0.15, 0.5, 0.8, REACH_TOP].map(y => ({ x, y })));
 }
-/** Every test screen, and the upright iPads again at text 1.2 (just over the largest the label allows). */
-const uprightAt12 = [...new Map(devices.filter(d => d.height > d.width && !d.narrow).map(d => [d.label.replace(/, text [\d.]+$/, ''), d] as const)).entries()]
+/** Every test screen, and every upright one (narrow ones too) again at text 1.2, the largest the label allows. */
+const uprightAt12 = [...new Map(devices.filter(d => d.height > d.width).map(d => [d.label.replace(/, text [\d.]+$/, ''), d] as const)).entries()]
   .map(([label, d]) => ({ ...d, label: `${label}, text 1.2`, fontScale: 1.2 }));
 const screens = [...devices, ...uprightAt12];
 const AGES = Array.from({ length: Math.floor(PUFF_SECONDS * 60) + 1 }, (_, k) => Math.min(PUFF_SECONDS - 1e-6, k / 60));
