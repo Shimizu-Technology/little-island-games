@@ -64,6 +64,7 @@ import {
 import { reef3DLevel, type Reef3DLevel } from "./levels3d";
 import {
   boardOccupancyBits,
+  canPlaceMakeTenNumberAt,
   canPlaceReef3DCoralAt,
   CORAL_BIT_PLACEMENTS,
   coralFitsOccupancyBits,
@@ -72,7 +73,7 @@ import {
   isMakeTenSpaceOpen,
   isMakeTenSumPastTarget,
   makeTenLineSumsFromBoard,
-  makeTenSpotStatus,
+  summarizeMakeTenLine,
 } from "./rulesFast";
 import {
   effectiveReef3DPool,
@@ -942,35 +943,20 @@ function computeMakeTenLineSum(
   placedValue: number,
 ): MakeTenLineSum {
   const rockSet = rocks.length > 0 ? new Set<number>(rocks) : null;
-  const values: number[] = [];
-  let sum = 0;
-
-  for (let i = 0; i < BOARD_SIZE; i++) {
-    const r = axis === "row" ? index : i;
-    const c = axis === "row" ? i : index;
-    const idx = r * BOARD_SIZE + c;
-    let val: number;
-    if (r === placedRow && c === placedCol) {
-      val = placedValue;
-    } else if (rockSet?.has(idx)) {
-      val = 0;
-    } else {
-      val = board[idx];
-    }
-    if (val > 0) {
-      values.push(val);
-      sum += val;
-    }
-  }
+  const line = summarizeMakeTenLine(board, rockSet, axis, index, {
+    row: placedRow,
+    col: placedCol,
+    value: placedValue,
+  });
 
   return {
     axis,
     index,
-    values,
-    sum,
-    clears: isMakeTenLineComplete(values.length, sum, targetSum),
-    exceeds: isMakeTenSumPastTarget(sum, targetSum),
-    bubble: `${values.join(" + ")} = ${sum}`,
+    values: line.values,
+    sum: line.sum,
+    clears: isMakeTenLineComplete(line.count, line.sum, targetSum),
+    exceeds: isMakeTenSumPastTarget(line.sum, targetSum),
+    bubble: `${line.values.join(" + ")} = ${line.sum}`,
   };
 }
 
@@ -1109,11 +1095,8 @@ export function legalReef3DMoves(state: Reef3DState, slot?: number): Reef3DMove[
     if (!piece || (slot !== undefined && slot !== i)) continue;
     if (piece.shape === POLYP_INDEX) {
       for (let row = 0; row < BOARD_SIZE; row++) {
-        const rowOff = row * BOARD_SIZE;
         for (let col = 0; col < BOARD_SIZE; col++) {
-          const idx = rowOff + col;
-          if (!isMakeTenSpaceOpen(state.board, state.rules.rocks, idx)) continue;
-          if (makeTenSpotStatus(sums, row, col, piece.value, targetSum) !== "past-ten") {
+          if (canPlaceMakeTenNumberAt(state.board, state.rules.rocks, sums, row, col, piece.value, targetSum)) {
             moves.push({ slot: i, row, col });
           }
         }

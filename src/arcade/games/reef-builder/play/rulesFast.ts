@@ -161,8 +161,10 @@ export function coralFitsOccupancyBits(lo: number, hi: number, mLo: number, mHi:
  * Single canonical placement legality check shared by live drops (`resolveDropSpot`),
  * full-reef checks (`settleReef3DDrop`), dimming (`dimmedTraySlots`), the dealer
  * (`proveReef3DTray`), `legalReef3DMoves`, and the planning bot:
- * delegates occupancy to `boardOccupancyBits` + `coralFitsOccupancyBits`, and Make Ten
- * sum checks to `makeTenLineSumsFromBoard` + `makeTenSpotStatus` / `isMakeTenSumPastTarget`.
+ * - Worlds / Free Play (`targetSum === undefined`): `boardOccupancyBits` + `coralFitsOccupancyBits`;
+ * - Make Ten Polyp (`targetSum !== undefined && shape === POLYP_INDEX`): `makeTenLineSumsFromBoard`
+ *   + `canPlaceMakeTenNumberAt` (`makeTenPlacementStatus` -> `isMakeTenSpaceOpen` + `makeTenSpotStatus`);
+ * - Make Ten non-Polyp fallback: `isMakeTenSpaceOpen` + `summarizeMakeTenLine` + `isMakeTenSumPastTarget`.
  */
 export function canPlaceReef3DCoralAt(
   board: readonly number[],
@@ -180,37 +182,42 @@ export function canPlaceReef3DCoralAt(
     return false;
   }
 
-  const placementIndex = row * pl.colsSpan + col;
-  const occ = boardOccupancyBits(board, rocks);
-  if (!coralFitsOccupancyBits(occ.lo, occ.hi, pl.lo[placementIndex], pl.hi[placementIndex])) {
-    return false;
-  }
-
   if (targetSum !== undefined) {
-    const sums = makeTenLineSumsFromBoard(board, rocks);
     if (piece.shape === POLYP_INDEX) {
-      return makeTenSpotStatus(sums, row, col, piece.value, targetSum) !== "past-ten";
+      const sums = makeTenLineSumsFromBoard(board, rocks);
+      return canPlaceMakeTenNumberAt(board, rocks, sums, row, col, piece.value, targetSum);
     }
     const coral = CORALS[piece.shape];
+    const next = [...board];
+    const touchedRows = new Set<number>();
+    const touchedCols = new Set<number>();
     for (let k = 0; k < coral.cells.length; k++) {
       const [dr, dc] = coral.cells[k];
       const r = row + dr;
       const c = col + dc;
-      sums.rowSum[r] += piece.value;
-      sums.colSum[c] += piece.value;
+      const idx = r * BOARD_SIZE + c;
+      if (!isMakeTenSpaceOpen(board, rocks, idx)) return false;
+      next[idx] = piece.value;
+      touchedRows.add(r);
+      touchedCols.add(c);
     }
-    for (let k = 0; k < coral.cells.length; k++) {
-      const [dr, dc] = coral.cells[k];
-      if (
-        isMakeTenSumPastTarget(sums.rowSum[row + dr], targetSum) ||
-        isMakeTenSumPastTarget(sums.colSum[col + dc], targetSum)
-      ) {
+    const rockSet = rocks.length > 0 ? new Set<number>(rocks) : null;
+    for (const r of touchedRows) {
+      if (isMakeTenSumPastTarget(summarizeMakeTenLine(next, rockSet, "row", r).sum, targetSum)) {
         return false;
       }
     }
+    for (const c of touchedCols) {
+      if (isMakeTenSumPastTarget(summarizeMakeTenLine(next, rockSet, "col", c).sum, targetSum)) {
+        return false;
+      }
+    }
+    return true;
   }
 
-  return true;
+  const placementIndex = row * pl.colsSpan + col;
+  const occ = boardOccupancyBits(board, rocks);
+  return coralFitsOccupancyBits(occ.lo, occ.hi, pl.lo[placementIndex], pl.hi[placementIndex]);
 }
 
 /**
@@ -245,10 +252,8 @@ export function hasLegalReef3DPlacement(
     if (!piece) continue;
     if (piece.shape === POLYP_INDEX) {
       for (let row = 0; row < BOARD_SIZE; row++) {
-        const rowOff = row * BOARD_SIZE;
         for (let col = 0; col < BOARD_SIZE; col++) {
-          if (!isMakeTenSpaceOpen(board, rocks, rowOff + col)) continue;
-          if (makeTenSpotStatus(sums, row, col, piece.value, targetSum) !== "past-ten") {
+          if (canPlaceMakeTenNumberAt(board, rocks, sums, row, col, piece.value, targetSum)) {
             return true;
           }
         }
@@ -451,6 +456,61 @@ export function isMakeTenSpaceOpen(
   return true;
 }
 
+/** Summary of one Make Ten row or column computed by `summarizeMakeTenLine`. */
+export type MakeTenLineSummary = {
+  readonly sum: number;
+  readonly count: number;
+  readonly cells: number[];
+  readonly values: number[];
+};
+
+/** Optional single-cell overlay (used by hover sum bubbles without copying the board). */
+export type MakeTenLineOverlay = {
+  readonly row: number;
+  readonly col: number;
+  readonly value: number;
+};
+
+/**
+ * Single canonical Make Ten line-sum function shared by `makeTenLineSumsFromBoard`,
+ * `clearReefLines`, `computeMakeTenLineSum`, and non-Polyp `canPlaceReef3DCoralAt`.
+ * Sums all positive non-rock numbers on one row or column (`0..7`).
+ */
+export function summarizeMakeTenLine(
+  board: ArrayLike<number>,
+  rockSet: ReadonlySet<number> | null,
+  axis: "row" | "col",
+  index: number,
+  overlay?: MakeTenLineOverlay,
+): MakeTenLineSummary {
+  const cells: number[] = [];
+  const values: number[] = [];
+  let sum = 0;
+
+  if (board.length === BOARD_CELLS) {
+    for (let i = 0; i < BOARD_SIZE; i++) {
+      const r = axis === "row" ? index : i;
+      const c = axis === "row" ? i : index;
+      const idx = r * BOARD_SIZE + c;
+      let val: number;
+      if (overlay && r === overlay.row && c === overlay.col) {
+        val = overlay.value;
+      } else if (rockSet?.has(idx)) {
+        val = 0;
+      } else {
+        val = board[idx];
+      }
+      if (val > 0) {
+        cells.push(idx);
+        values.push(val);
+        sum += val;
+      }
+    }
+  }
+
+  return { sum, count: cells.length, cells, values };
+}
+
 /** Mutable running row/column non-rock sums and number counts for Make Ten boards. */
 export type MakeTenLineSums = {
   readonly rowSum: Int8Array;
@@ -459,7 +519,7 @@ export type MakeTenLineSums = {
   readonly colCnt: Int8Array;
 };
 
-/** Computes Make Ten running row/column sums and counts, skipping any rock indices. */
+/** Computes Make Ten running row/column sums and counts via `summarizeMakeTenLine`. */
 export function makeTenLineSumsFromBoard(
   board: readonly number[],
   rocks: readonly number[] = [],
@@ -472,19 +532,13 @@ export function makeTenLineSumsFromBoard(
     return { rowSum, colSum, rowCnt, colCnt };
   }
   const rockSet = rocks.length > 0 ? new Set<number>(rocks) : null;
-  for (let r = 0; r < BOARD_SIZE; r++) {
-    const rowOff = r * BOARD_SIZE;
-    for (let c = 0; c < BOARD_SIZE; c++) {
-      const idx = rowOff + c;
-      if (rockSet?.has(idx)) continue;
-      const val = board[idx];
-      if (val > 0) {
-        rowSum[r] += val;
-        colSum[c] += val;
-        rowCnt[r]++;
-        colCnt[c]++;
-      }
-    }
+  for (let i = 0; i < BOARD_SIZE; i++) {
+    const r = summarizeMakeTenLine(board, rockSet, "row", i);
+    rowSum[i] = r.sum;
+    rowCnt[i] = r.count;
+    const c = summarizeMakeTenLine(board, rockSet, "col", i);
+    colSum[i] = c.sum;
+    colCnt[i] = c.count;
   }
   return { rowSum, colSum, rowCnt, colCnt };
 }
@@ -496,6 +550,9 @@ export function makeTenLineSumsFromBoard(
  * - `"fits"`: legal without completing any line.
  */
 export type MakeTenSpotStatus = "past-ten" | "clears" | "fits";
+
+/** Outcome of testing a Make Ten Polyp `value` at `(row, col)`, including occupied/rock spaces (`"blocked"`). */
+export type MakeTenPlacementStatus = "blocked" | MakeTenSpotStatus;
 
 /** Canonical Make Ten single-space legality and 10-line clear check, shared by engine, dealer and bot. */
 export function makeTenSpotStatus(
@@ -512,6 +569,39 @@ export function makeTenSpotStatus(
   const rowClears = isMakeTenLineComplete(sums.rowCnt[row] + 1, nextRowSum, targetSum);
   const colClears = isMakeTenLineComplete(sums.colCnt[col] + 1, nextColSum, targetSum);
   return rowClears || colClears ? "clears" : "fits";
+}
+
+/**
+ * Single canonical Make Ten single-number placement check combining `isMakeTenSpaceOpen` and
+ * `makeTenSpotStatus`. Shared by the live drop (`canPlaceReef3DCoralAt`), dimming & full-reef
+ * checks (`hasLegalReef3DPlacement`), `legalReef3DMoves`, the dealer (`proveReef3DTray`,
+ * `makeTenFinishingValues`), and the planning bot (`bot.ts`).
+ */
+export function makeTenPlacementStatus(
+  board: ArrayLike<number>,
+  rocks: readonly number[],
+  sums: MakeTenLineSums,
+  row: number,
+  col: number,
+  value: number,
+  targetSum: number,
+): MakeTenPlacementStatus {
+  if (!isMakeTenSpaceOpen(board, rocks, (row << 3) + col)) return "blocked";
+  return makeTenSpotStatus(sums, row, col, value, targetSum);
+}
+
+/** Single canonical Make Ten number-fit check (true iff space is open and does not exceed `targetSum`). */
+export function canPlaceMakeTenNumberAt(
+  board: ArrayLike<number>,
+  rocks: readonly number[],
+  sums: MakeTenLineSums,
+  row: number,
+  col: number,
+  value: number,
+  targetSum: number,
+): boolean {
+  const status = makeTenPlacementStatus(board, rocks, sums, row, col, value, targetSum);
+  return status === "fits" || status === "clears";
 }
 
 /** Bitmask of rows (`rowMask`, bits 0..7) and cols (`colMask`, bits 0..7) that `value` could complete. */

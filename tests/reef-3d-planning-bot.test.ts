@@ -52,6 +52,7 @@ import {
   boardOccupancyBits,
   canMakeTenPairClear,
   canMakeTenValueClear,
+  canPlaceMakeTenNumberAt,
   canPlaceReef3DCoralAt,
   canWorldLineCompleteBits,
   CORAL_BIT_PLACEMENTS,
@@ -65,7 +66,9 @@ import {
   makeTenLineSumsFromBoard,
   makeTenPairClearableCellMask,
   makeTenPairClearInfo,
+  makeTenPlacementStatus,
   makeTenSpotStatus,
+  summarizeMakeTenLine,
   worldClearableLineMask,
 } from "../src/arcade/games/reef-builder/play/rulesFast";
 import {
@@ -212,6 +215,14 @@ describe("RB1.08 B2 single-source engine fast-rule property agreement", () => {
       }
 
       const sums = makeTenLineSumsFromBoard(board, []);
+      for (let lineIdx = 0; lineIdx < BOARD_SIZE; lineIdx++) {
+        const rLine = summarizeMakeTenLine(board, null, "row", lineIdx);
+        const cLine = summarizeMakeTenLine(board, null, "col", lineIdx);
+        expect(rLine.sum).toBe(sums.rowSum[lineIdx]);
+        expect(rLine.count).toBe(sums.rowCnt[lineIdx]);
+        expect(cLine.sum).toBe(sums.colSum[lineIdx]);
+        expect(cLine.count).toBe(sums.colCnt[lineIdx]);
+      }
       const mtTray: (Reef3DTrayPiece | null)[] = [
         { shape: POLYP_INDEX, value: 1 + randInt(9), color: 1, source: "dealt" },
         { shape: POLYP_INDEX, value: 1 + randInt(9), color: 2, source: "dealt" },
@@ -232,8 +243,14 @@ describe("RB1.08 B2 single-source engine fast-rule property agreement", () => {
             expect(open).toBe(board[sp] === 0);
             const expectedLegal = canPlaceCoralAt(board, piece, r, c, [], MAKE_TEN_SUM);
             expect(canPlaceReef3DCoralAt(board, piece, r, c, [], MAKE_TEN_SUM)).toBe(expectedLegal);
-            if (!open) continue;
+            expect(canPlaceMakeTenNumberAt(board, [], sums, r, c, val, MAKE_TEN_SUM)).toBe(expectedLegal);
+            const pStatus = makeTenPlacementStatus(board, [], sums, r, c, val, MAKE_TEN_SUM);
+            if (!open) {
+              expect(pStatus).toBe("blocked");
+              continue;
+            }
             const status = makeTenSpotStatus(sums, r, c, val, MAKE_TEN_SUM);
+            expect(pStatus).toBe(status);
             expect(status !== "past-ten").toBe(expectedLegal);
             if (expectedLegal) {
               const nextB = [...board];
@@ -602,8 +619,10 @@ describe("RB1.08 SF1 & B1 seeded exactness corpus (>= 100 states): fast search m
     }
   });
 
-  it("B1 Make Ten empty-reef & sparse corpus: [1,4,6] with/without fish, 151+ reached empty-reef trays, and 500 random sparse Make Ten boards", () => {
+  it("B1/SF2/N2 Make Ten exactness pins: 12 reached empty-reef trays, repeated-number trays, [1,4,6] with/without fish, P4b tie-breaks, N2 fish-dedup collision, and 500 sparse boards", () => {
     const baseMT8 = createReef3D("learn-8", 101, false);
+    const baseMT7 = createReef3D("learn-7", 101, false);
+    const baseMT6 = createReef3D("learn-6", 101, false);
     const baseMT5 = createReef3D("learn-5", 101, false);
     const emptyBoard = Array<number>(BOARD_CELLS).fill(0);
     const emptyApp = Array<number>(BOARD_CELLS).fill(-1);
@@ -611,7 +630,7 @@ describe("RB1.08 SF1 & B1 seeded exactness corpus (>= 100 states): fast search m
     const makeBoardState = (
       base: Reef3DState,
       values: [number, number, number],
-      opts: { boardCells?: [number, number][]; fish?: number[]; moves: number; lines: number },
+      opts: { boardCells?: readonly (readonly [number, number])[]; fish?: number[]; moves: number; lines: number },
     ): Reef3DState => {
       const board = [...emptyBoard];
       const appearance = [...emptyApp];
@@ -638,13 +657,80 @@ describe("RB1.08 SF1 & B1 seeded exactness corpus (>= 100 states): fast search m
       return st;
     };
 
-    // 1. Direct-oracle-verified exact optimal plans for `[1, 4, 6]` with and without fish + `[3, 7, 3]` + win-in-1 `[8, 9, 1]`.
+    const reachOpeningEmptyTray = (levelId: Reef3DLevelId, seed: number, helper: boolean): Reef3DState => {
+      let st = createReef3D(levelId, seed, helper);
+      st = reduceReef3D(st, { type: "place", slot: 0, row: 7, col: 1 });
+      st = reduceReef3D(st, { type: "place", slot: 1, row: 0, col: 0 });
+      st = reduceReef3D(st, { type: "place", slot: 2, row: 0, col: 1 });
+      expect(validReef3DState(st)).toBe(true);
+      expect(st.board.every((v) => v === 0)).toBe(true);
+      expect(st.pieces.every((p) => p !== null)).toBe(true);
+      return st;
+    };
+
+    // 1. Direct-oracle-verified exact optimal plans (each verified against `planReef3DTrayDirect`):
+    //    - 9 empty/near-empty key trays: `[4,4,6]`, `[1,1,9]`, `[2,2,8]`, `[8,2,8]`, `[3,7,3]`,
+    //      `[1,4,6]` with and without fish, and near-win `[8,9,1]`;
+    //    - 12 reached empty-reef trays from ordinary Make Ten play across `learn-3`..`learn-8` (Helper on/off);
+    //    - 4 P4b tie-break / `isPrefixStrictlyWorse` traps (empty & sparse boards);
+    //    - 1 N2 depth-2 fish-dedup-key collision state (fails if `relFishLo`/`relFishHi` is removed).
     const pinnedExactCases: {
       readonly label: string;
       readonly state: Reef3DState;
       readonly expectedScore: number;
       readonly expectedMoves: readonly { readonly slot: number; readonly space: number }[];
     }[] = [
+      // Key repeated-number, `[1, 4, 6]` with/without fish, and near-win trays
+      {
+        label: "[4,4,6] empty reef repeated ten-maker (moves=3)",
+        state: makeBoardState(baseMT8, [4, 4, 6], { moves: 3, lines: 2 }),
+        expectedScore: 1904,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 1, space: 9 },
+          { slot: 2, space: 1 },
+        ],
+      },
+      {
+        label: "[1,1,9] empty reef repeated ten-maker (moves=3)",
+        state: makeBoardState(baseMT8, [1, 1, 9], { moves: 3, lines: 2 }),
+        expectedScore: 1904,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 1, space: 9 },
+          { slot: 2, space: 1 },
+        ],
+      },
+      {
+        label: "[2,2,8] empty reef repeated ten-maker (moves=3)",
+        state: makeBoardState(baseMT7, [2, 2, 8], { moves: 3, lines: 2 }),
+        expectedScore: 1904,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 1, space: 9 },
+          { slot: 2, space: 1 },
+        ],
+      },
+      {
+        label: "[8,2,8] empty reef repeated ten-maker near-win (learn-6, moves=3)",
+        state: makeBoardState(baseMT6, [8, 2, 8], { moves: 3, lines: 2 }),
+        expectedScore: 1_000_580,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 2, space: 9 },
+          { slot: 1, space: 1 },
+        ],
+      },
+      {
+        label: "[3,7,3] empty reef duplicate ten-maker (moves=3)",
+        state: makeBoardState(baseMT8, [3, 7, 3], { moves: 3, lines: 2 }),
+        expectedScore: 1904,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 2, space: 9 },
+          { slot: 1, space: 1 },
+        ],
+      },
       {
         label: "[1,4,6] empty reef without fish (moves=3)",
         state: makeBoardState(baseMT8, [1, 4, 6], { moves: 3, lines: 2 }),
@@ -685,14 +771,225 @@ describe("RB1.08 SF1 & B1 seeded exactness corpus (>= 100 states): fast search m
           { slot: 2, space: 1 },
         ],
       },
+      // 12 reached empty-reef Make Ten trays from ordinary opening play (Helper on & off)
       {
-        label: "[3,7,3] empty reef duplicate ten-maker (moves=3)",
-        state: makeBoardState(baseMT8, [3, 7, 3], { moves: 3, lines: 2 }),
+        label: "reached-1 learn-8 seed=3035 helper=on [9,1,1]",
+        state: reachOpeningEmptyTray("learn-8", 3035, true),
+        expectedScore: 1904,
+        expectedMoves: [
+          { slot: 1, space: 0 },
+          { slot: 2, space: 9 },
+          { slot: 0, space: 1 },
+        ],
+      },
+      {
+        label: "reached-2 learn-4 seed=6735 helper=on [3,9,1]",
+        state: reachOpeningEmptyTray("learn-4", 6735, true),
+        expectedScore: 1_000_380,
+        expectedMoves: [
+          { slot: 1, space: 0 },
+          { slot: 0, space: 9 },
+          { slot: 2, space: 1 },
+        ],
+      },
+      {
+        label: "reached-3 learn-4 seed=7031 helper=on [1,9,3]",
+        state: reachOpeningEmptyTray("learn-4", 7031, true),
+        expectedScore: 1_000_380,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 2, space: 1 },
+          { slot: 1, space: 8 },
+        ],
+      },
+      {
+        label: "reached-4 learn-7 seed=8030 helper=off [1,9,1]",
+        state: reachOpeningEmptyTray("learn-7", 8030, false),
         expectedScore: 1904,
         expectedMoves: [
           { slot: 0, space: 0 },
           { slot: 2, space: 9 },
           { slot: 1, space: 1 },
+        ],
+      },
+      {
+        label: "reached-5 learn-3 seed=11138 helper=off [1,9,5]",
+        state: reachOpeningEmptyTray("learn-3", 11138, false),
+        expectedScore: 1_000_380,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 2, space: 1 },
+          { slot: 1, space: 8 },
+        ],
+      },
+      {
+        label: "reached-6 learn-3 seed=12026 helper=off [2,8,3]",
+        state: reachOpeningEmptyTray("learn-3", 12026, false),
+        expectedScore: 1_000_380,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 2, space: 1 },
+          { slot: 1, space: 8 },
+        ],
+      },
+      {
+        label: "reached-7 learn-6 seed=13025 helper=on [2,8,1]",
+        state: reachOpeningEmptyTray("learn-6", 13025, true),
+        expectedScore: 1682.75,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 2, space: 7 },
+          { slot: 1, space: 8 },
+        ],
+      },
+      {
+        label: "reached-8 learn-7 seed=15134 helper=off [2,8,7]",
+        state: reachOpeningEmptyTray("learn-7", 15134, false),
+        expectedScore: 1682.75,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 2, space: 7 },
+          { slot: 1, space: 8 },
+        ],
+      },
+      {
+        label: "reached-9 learn-5 seed=18316 helper=off [9,6,4]",
+        state: reachOpeningEmptyTray("learn-5", 18316, false),
+        expectedScore: 1668.75,
+        expectedMoves: [
+          { slot: 1, space: 0 },
+          { slot: 0, space: 63 },
+          { slot: 2, space: 1 },
+        ],
+      },
+      {
+        label: "reached-10 learn-8 seed=19019 helper=on [3,7,9]",
+        state: reachOpeningEmptyTray("learn-8", 19019, true),
+        expectedScore: 1668.75,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 2, space: 63 },
+          { slot: 1, space: 1 },
+        ],
+      },
+      {
+        label: "reached-11 learn-3 seed=19722 helper=off [6,7,4]",
+        state: reachOpeningEmptyTray("learn-3", 19722, false),
+        expectedScore: 1_000_380,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 1, space: 9 },
+          { slot: 2, space: 2 },
+        ],
+      },
+      {
+        label: "reached-12 learn-6 seed=20721 helper=on [6,7,3]",
+        state: reachOpeningEmptyTray("learn-6", 20721, true),
+        expectedScore: 1682.75,
+        expectedMoves: [
+          { slot: 1, space: 0 },
+          { slot: 0, space: 63 },
+          { slot: 2, space: 1 },
+        ],
+      },
+      // SF2 P4b tie-break traps (fail if `isPrefixStrictlyWorse` slot comparison is inverted)
+      {
+        label: "P4b empty reef [2,1,8] (moves=5)",
+        state: makeBoardState(baseMT8, [2, 1, 8], { moves: 5, lines: 0 }),
+        expectedScore: 1592.75,
+        expectedMoves: [
+          { slot: 0, space: 0 },
+          { slot: 1, space: 7 },
+          { slot: 2, space: 8 },
+        ],
+      },
+      {
+        label: "P4b sparse [8,7,1] (10 cells, moves=4)",
+        state: makeBoardState(baseMT8, [8, 7, 1], {
+          boardCells: [
+            [5, 2],
+            [6, 7],
+            [9, 7],
+            [39, 9],
+            [41, 2],
+            [42, 6],
+            [52, 3],
+            [59, 3],
+            [60, 2],
+            [61, 2],
+          ],
+          fish: [5],
+          moves: 4,
+          lines: 0,
+        }),
+        expectedScore: 4_001_270,
+        expectedMoves: [
+          { slot: 1, space: 51 },
+          { slot: 2, space: 1 },
+          { slot: 0, space: 4 },
+        ],
+      },
+      {
+        label: "P4b sparse [3,2,1] (4 cells, moves=1)",
+        state: makeBoardState(baseMT8, [3, 2, 1], {
+          boardCells: [
+            [3, 5],
+            [12, 4],
+            [45, 2],
+            [60, 5],
+          ],
+          fish: [3],
+          moves: 1,
+          lines: 0,
+        }),
+        expectedScore: 3_001_812.75,
+        expectedMoves: [
+          { slot: 2, space: 4 },
+          { slot: 0, space: 0 },
+          { slot: 1, space: 1 },
+        ],
+      },
+      {
+        label: "P4b sparse [3,2,1] (6 cells, moves=0)",
+        state: makeBoardState(baseMT8, [3, 2, 1], {
+          boardCells: [
+            [1, 3],
+            [8, 1],
+            [32, 4],
+            [38, 2],
+            [42, 9],
+            [51, 9],
+          ],
+          fish: [32],
+          moves: 0,
+          lines: 0,
+        }),
+        expectedScore: 3_001_994,
+        expectedMoves: [
+          { slot: 2, space: 43 },
+          { slot: 0, space: 0 },
+          { slot: 1, space: 16 },
+        ],
+      },
+      // N2 depth-2 fish-dedup-key collision trap (fails if `relFishLo`/`relFishHi` is omitted from `seenDepth2Clear`)
+      {
+        label: "N2 depth-2 fish-dedup collision [4,3,5] (moves=0)",
+        state: makeBoardState(baseMT8, [4, 3, 5], {
+          boardCells: [
+            [0, 3],
+            [56, 3],
+            [1, 4],
+            [41, 1],
+          ],
+          fish: [0],
+          moves: 0,
+          lines: 0,
+        }),
+        expectedScore: 3_001_972.75,
+        expectedMoves: [
+          { slot: 1, space: 2 },
+          { slot: 0, space: 1 },
+          { slot: 2, space: 9 },
         ],
       },
     ];

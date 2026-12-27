@@ -16,7 +16,12 @@
  *   original board index preserved.
  */
 import { BOARD_CELLS, BOARD_SIZE } from "./corals";
-import { boardOccupancyBits, hasFullWorldLineBits, isMakeTenLineComplete } from "./rulesFast";
+import {
+  boardOccupancyBits,
+  hasFullWorldLineBits,
+  isMakeTenLineComplete,
+  summarizeMakeTenLine,
+} from "./rulesFast";
 
 export type ReefClearOptions = {
   /** Permanent rock cell indices on the board (pass `[]` for rockless reefs). */
@@ -69,32 +74,36 @@ export function clearReefLines(board: readonly number[], options: ReefClearOptio
     }
   }
 
-  for (let i = 0; i < BOARD_SIZE; i++) {
-    for (const vertical of [false, true]) {
-      const coralCells: number[] = [];
-      let nonRockCount = 0;
-      let sum = 0;
-
-      for (let j = 0; j < BOARD_SIZE; j++) {
-        const idx = vertical ? j * BOARD_SIZE + i : i * BOARD_SIZE + j;
-        if (rockSet.has(idx)) continue;
-        nonRockCount++;
-        const value = board[idx];
-        if (value > 0) {
-          coralCells.push(idx);
-          sum += value;
+  if (targetSum !== undefined) {
+    const mtRockSet = options.rocks.length > 0 ? rockSet : null;
+    for (let i = 0; i < BOARD_SIZE; i++) {
+      for (const axis of ["row", "col"] as const) {
+        const line = summarizeMakeTenLine(board, mtRockSet, axis, i);
+        if (isMakeTenLineComplete(line.count, line.sum, targetSum)) {
+          if (axis === "col") cols.push(i);
+          else rows.push(i);
+          for (const idx of line.cells) clearedSet.add(idx);
         }
       }
+    }
+  } else {
+    for (let i = 0; i < BOARD_SIZE; i++) {
+      for (const vertical of [false, true]) {
+        const coralCells: number[] = [];
+        let nonRockCount = 0;
 
-      const complete =
-        targetSum !== undefined
-          ? isMakeTenLineComplete(coralCells.length, sum, targetSum)
-          : nonRockCount > 0 && coralCells.length === nonRockCount;
+        for (let j = 0; j < BOARD_SIZE; j++) {
+          const idx = vertical ? j * BOARD_SIZE + i : i * BOARD_SIZE + j;
+          if (rockSet.has(idx)) continue;
+          nonRockCount++;
+          if (board[idx] > 0) coralCells.push(idx);
+        }
 
-      if (complete) {
-        if (vertical) cols.push(i);
-        else rows.push(i);
-        for (const idx of coralCells) clearedSet.add(idx);
+        if (nonRockCount > 0 && coralCells.length === nonRockCount) {
+          if (vertical) cols.push(i);
+          else rows.push(i);
+          for (const idx of coralCells) clearedSet.add(idx);
+        }
       }
     }
   }

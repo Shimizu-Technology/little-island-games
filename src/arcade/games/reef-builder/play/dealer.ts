@@ -27,12 +27,12 @@ import { BOARD_CELLS, BOARD_SIZE, CORALS, POLYP_INDEX, TRAY_SIZE } from "./coral
 import { MAKE_TEN_SUM } from "./levels3d";
 import {
   boardOccupancyBits,
+  canPlaceMakeTenNumberAt,
   canPlaceReef3DCoralAt,
   CORAL_BIT_PLACEMENTS,
   coralFitsOccupancyBits,
-  isMakeTenSpaceOpen,
   makeTenLineSumsFromBoard,
-  makeTenSpotStatus,
+  makeTenPlacementStatus,
 } from "./rulesFast";
 import { type Reef3DTrayPiece } from "./state";
 
@@ -178,8 +178,7 @@ export function proveReef3DTray(
           occ !== null
             ? coralFitsOccupancyBits(occ.lo, occ.hi, pl.lo[k], pl.hi[k])
             : piece.shape === POLYP_INDEX
-              ? isMakeTenSpaceOpen(currentBoard, rocks, pl.space[k]) &&
-                makeTenSpotStatus(sums!, row, col, piece.value, targetSum!) !== "past-ten"
+              ? canPlaceMakeTenNumberAt(currentBoard, rocks, sums!, row, col, piece.value, targetSum!)
               : canPlaceReef3DCoralAt(currentBoard, piece, row, col, rocks, targetSum);
 
         if (!fits) continue;
@@ -308,15 +307,12 @@ export function makeTenFinishingValues(
   const found = new Set<number>();
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
-      const idx = r * BOARD_SIZE + c;
-      if (!isMakeTenSpaceOpen(board, rocks, idx)) continue;
-
       if (sums.rowCnt[r] >= 1) {
         const vRow = targetSum - sums.rowSum[r];
         if (
           vRow >= MAKE_TEN_MIN_VALUE &&
           vRow <= MAKE_TEN_MAX_VALUE &&
-          makeTenSpotStatus(sums, r, c, vRow, targetSum) === "clears"
+          makeTenPlacementStatus(board, rocks, sums, r, c, vRow, targetSum) === "clears"
         ) {
           found.add(vRow);
         }
@@ -327,7 +323,7 @@ export function makeTenFinishingValues(
         if (
           vCol >= MAKE_TEN_MIN_VALUE &&
           vCol <= MAKE_TEN_MAX_VALUE &&
-          makeTenSpotStatus(sums, r, c, vCol, targetSum) === "clears"
+          makeTenPlacementStatus(board, rocks, sums, r, c, vCol, targetSum) === "clears"
         ) {
           found.add(vCol);
         }
