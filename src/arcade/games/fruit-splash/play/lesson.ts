@@ -132,14 +132,18 @@ export class SplashLessonRound {
   get tick() { return this.state.tick; }
   /** Runs the round on to `tick` (or until it ends), making each input on its tick before that tick is stepped. */
   seek(tick: number) {
-    while (this.state.tick < tick && this.state.phase === 'play') {
+    // A round that takes no time (held) comes back as itself, and that stops it; otherwise each pass plays at least a tick
+    // or a tick of the count, so at most `tick − state.tick` + the count + 1 passes.
+    for (let most = Math.max(0, tick - this.state.tick) + this.state.count + 1; most > 0 && this.state.tick < tick && this.state.phase === 'play'; most--) {
       while (this.next < this.inputs.length && this.inputs[this.next][0] <= this.state.tick) {
         const input = this.inputs[this.next++][1];
         if (input.type === 'down') this.swipes++;
         this.state = splashReduce(this.state, input);
       }
       const until = Math.min(tick, this.next < this.inputs.length ? this.inputs[this.next][0] : Infinity, this.state.tick + STRIDE);
-      this.state = splashStep(this.state, { type: 'tick' }, (until - this.state.tick) / TICKS_PER_SECOND);
+      const next = splashStep(this.state, { type: 'tick' }, (until - this.state.tick) / TICKS_PER_SECOND);
+      if (next === this.state) break;
+      this.state = next;
     }
   }
   /** The lesson's finger, where it is (a lagoon point), or null while it is lifted. */

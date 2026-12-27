@@ -107,6 +107,7 @@ export const closetWords: Partial<Record<ArcadeId, (game?: { hero: string }) => 
   }),
   "canoe-cargo": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "canoe-cargo")!), picture: "alone" }),
   "reef-builder": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "reef-builder")!), picture: "alone" }),
+  "shell-song": game => ({ ...outfitWords(game ?? arcadeGames.find(g => g.id === "shell-song")!), picture: "alone" }),
   "beach-ball": () => ({
     title: "Paddles", verb: "use", intro: "Paddles open with your stars. Your Islander uses the one you choose.", name: id => PADDLE_DESIGNS[id].name,
     choose: "Use it", chosen: "Using", chooseLabel: "choose paddle", chosenLabel: "using", picture: "alone",
