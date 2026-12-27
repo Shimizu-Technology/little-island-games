@@ -23,6 +23,8 @@ import type { ArcadeBoardProps, ArcadePlay } from "../src/arcade/plays";
 import type { ArcadeLevel } from "../src/arcade/types";
 
 const PLAY = "src/arcade/games/reef-builder/play";
+/** Every PauseExtra here is a function component: called as the sheet would render it. */
+const pauseOf = (p: ArcadePlay, level: ArcadeLevel | "endless") => (p.PauseExtra as (props: { level: ArcadeLevel | "endless" }) => React.ReactElement | null)({ level });
 const all = [...reefLevels, "endless" as const];
 const idOf = (l: ArcadeLevel | "endless") => (l === "endless" ? l : l.id);
 /** The 2D entry exactly as plays.tsx gives it to `withReef3D` at dd8065e8, text from `{` to `}` (sha-256). */
@@ -79,7 +81,7 @@ describe("(b) every swapped field decides by level (mixed switch)", () => {
       expect(drawn.at(-1), id).toBe(`${on ? "3d" : "2d"}:${id}`);
       expect(mixed.headerMode!(level, { width: 393, height: 852, players: 1 }), id).toBe(on ? "controls" : undefined);
       expect(mixed.ownWeather!(level), id).toBe(on);
-      const pause = mixed.PauseExtra!({ level }) as React.ReactElement | null;
+      const pause = pauseOf(mixed, level);
       expect(pause?.type ?? null, id).toBe(on ? Pause3D : null);
       expect(mixed.heroWithIslander!(level === "endless" ? level : level.world), id).toBe(on);
       if (level === "endless") {
@@ -117,8 +119,8 @@ describe("(b) every swapped field decides by level (mixed switch)", () => {
     // Make Ten keeps today's line until its own 3D board brings one (RB1.21).
     expect(helper(true, reefLevel("learn-2"))).toBe(entry.helperDetail);
     expect(helper(false)).toBe(entry.helperDetail);
-    expect((other.PauseExtra!({ level: "endless" }) as React.ReactElement).type).toBe(Pause3D);
-    expect(other.PauseExtra!({ level: reefLevel("w1-2") })).toBeNull();
+    expect(pauseOf(other, "endless")!.type).toBe(Pause3D);
+    expect(pauseOf(other, reefLevel("w1-2"))).toBeNull();
     expect(other.level("w1-2")).toBe(reefLevel("w1-2"));
     expect(other.level("w2-2")).toBe(reef3DLevel("w2-2"));
   });
