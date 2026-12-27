@@ -331,9 +331,10 @@ export function shadowGeometry(): BufferGeometry {
 /** The sand, from in front of the camera to the sea, wide enough to reach every screen's edges. */
 export const SAND_NEAR = 1, SAND_FAR = -3, SAND_WIDE = 40, SEA_FROM = -2.3;
 /**
- * The ground is cut into tiles at most this wide and deep (order p1.19). As two triangles 40 H wide, the sand and sea
- * reached about 88 times past the edges of a narrow iPhone view, and the iOS Simulator's GL drew them as a tilted wedge;
- * tiles keep every triangle near the view's own size, so the horizon stays level on every screen and renderer.
+ * The ground is cut into tiles at most this wide and deep (order p1.19). As two triangles 40 H wide, the sand's corners
+ * sat about 95 half-widths out from the middle of an upright iPhone view (66 on an iPad mini), and the iOS Simulator's
+ * GL drew the iPhone's ground as a tilted wedge; tiles keep every triangle near the view's own size, so the horizon
+ * stays level on every screen and renderer.
  */
 export const GROUND_TILE = 0.5;
 const tiles = (length: number) => Math.max(1, Math.ceil(length / GROUND_TILE - 1e-9));

@@ -130,16 +130,53 @@ describe('the end of a round on the 3D beach', () => {
     expect(onResult).toHaveBeenCalledTimes(1);
   });
 
-  it('if no frame draws the end view, the result still shows by the backstop', async () => {
-    const { END_BACKSTOP_MS } = await import('../src/arcade/games/tall-order/play/Board');
+  it('if no frame draws the end view, the words still come in, and then the result, by the board\'s own clock', async () => {
+    const { END_BACKSTOP_MS, WORDS_HOLD_MS, WORDS_LATE_MS } = await import('../src/arcade/games/tall-order/play/Board');
+    expect(END_BACKSTOP_MS).toBe(endSeconds(0) * 1000 + WORDS_LATE_MS + WORDS_HOLD_MS);
     const { onResult, onTone } = calls();
     await mount({ onResult, onTone });
     await finish();
     await run(0.2, false);
-    await act(async () => { vi.advanceTimersByTime(END_BACKSTOP_MS - 50); });
+    const late = endSeconds(0) * 1000 + WORDS_LATE_MS;
+    await act(async () => { vi.advanceTimersByTime(late - 50); });
+    expect(texts()).not.toContain('0 fruit tall!');
+    await act(async () => { vi.advanceTimersByTime(100); });
+    expect(texts()).toContain('0 fruit tall!');
+    expect(onResult).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(WORDS_HOLD_MS - 100); });
     expect(onResult).not.toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(100); });
     expect(onResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('on a slow native GL view (the Simulator), the words show and the result waits about 4 s for them', async () => {
+    // order p1.19, F1. The GL stage clamps each frame's time to 0.05 s (kit3d/GLStage.tsx), so at 10 frames a second
+    // its frame time runs at half the wall clock. The end must still say how tall the tower was, and hold it.
+    runtime.platform.OS = 'ios';
+    const { WORDS_HOLD_MS } = await import('../src/arcade/games/tall-order/play/Board');
+    const { onResult, onTone } = calls();
+    await mount({ onResult, onTone });
+    await finish();
+    let wordsAt = -1, resultAt = -1;
+    const start = now;
+    for (let i = 0; i < 200 && resultAt < 0; i++) {
+      await act(async () => {
+        now += 100;
+        const next = [...frames.values()]; frames.clear(); for (const cb of next) cb(now);
+        if (runtime.gl) runtime.gl.onFrame(renderer as never, 390, 700, runtime.gl.active ? 0.05 : 0);
+        vi.advanceTimersByTime(100);
+      });
+      if (wordsAt < 0 && texts().includes('0 fruit tall!')) wordsAt = now;
+      if (resultAt < 0 && onResult.mock.calls.length) resultAt = now;
+    }
+    expect(wordsAt, 'the words showed').toBeGreaterThan(0);
+    // The words come in about when the end view ends on the wall clock, not twice as late.
+    expect(wordsAt - start).toBeLessThanOrEqual(endSeconds(0) * 1000 + 600);
+    expect(resultAt).toBeGreaterThan(wordsAt);
+    expect(resultAt - wordsAt).toBeGreaterThanOrEqual(WORDS_HOLD_MS - 150);
+    expect(onResult).toHaveBeenCalledTimes(1);
+    // Planted fault (89bd9c01): the end clock on the clamped frame time and a 5.6 s backstop shows the result at 5.6 s
+    // with no words ever drawn: the first check fails.
   });
 
   it('a pause holds the end view where it is; it carries on when the round comes back', async () => {

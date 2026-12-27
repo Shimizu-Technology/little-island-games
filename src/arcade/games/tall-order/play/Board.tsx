@@ -240,7 +240,10 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const toneRef = useRef(onTone);
   useEffect(() => { toneRef.current = onTone; }, [onTone]);
   // A tap that skipped the celebration skips its cheer too. The cheer gives no vibration: only a catch and a ribbon do.
+  // When the words came in (wall clock), noted as the beat arrives; a pause starts their hold again when the round comes back.
+  const wordsAt = useRef(0);
   const onBeat = useCallback((b: EndBeat) => {
+    if (b === 'picnic') wordsAt.current = wallNow();
     setBeat(b);
     if (b === 'picnic' && !reported.current) toneRef.current?.(PICNIC_CHEER, false);
   }, []);
@@ -248,9 +251,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const [late, setLate] = useState(false);
   const ended0 = s.phase !== 'play';
   const wordsUp = ended0 && stage === 'beach' && (beat !== null || late);
-  // When the words came in (wall clock): a pause starts their hold again when the round comes back.
-  const wordsAt = useRef(0);
-  useEffect(() => { if (wordsUp && active) wordsAt.current = wallNow(); }, [wordsUp, active]);
+  const back = useRef(active);
+  useEffect(() => { if (active && !back.current && wordsUp) wordsAt.current = wallNow(); back.current = active; }, [active, wordsUp]);
   const reduced0 = useReducedMotion();
   useEffect(() => {
     const result = orderResult(s);
@@ -259,7 +261,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
     if (stage !== 'beach') { const timer = setTimeout(() => report.current(), CELEBRATION_MS); return () => clearTimeout(timer); }
     // On the 3D beach the end view comes first; if no frame has brought the picnic's beat a moment after it should have
     // ended, the words come in anyway.
-    if (!wordsUp) { const timer = setTimeout(() => setLate(true), endSeconds(s.height * STEP_HEIGHT, reduced0) * 1000 + WORDS_LATE_MS); return () => clearTimeout(timer); }
+    if (!wordsUp) { const timer = setTimeout(() => { wordsAt.current = wallNow(); setLate(true); }, endSeconds(s.height * STEP_HEIGHT, reduced0) * 1000 + WORDS_LATE_MS); return () => clearTimeout(timer); }
     // Then the words hold for the picnic's beat, by the wall clock, before the result: the GL view's own end of the beat
     // only counts once they have been up that long (a frame's slack allowed).
     const left = WORDS_HOLD_MS - (wallNow() - wordsAt.current);

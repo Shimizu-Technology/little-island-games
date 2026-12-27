@@ -67,7 +67,7 @@ describe('the bot\'s numbers', () => {
 
 describe('what the bot sees', () => {
   it('only the fruit in view, the tray, the tower\'s top, the catch line and the card: never the seed, the plan or the drops to come', () => {
-    let s = orderStep(createOrder(W1_1, 5, false), { type: 'down', id: 1, x: 0 }, 0);
+    let s = orderStep(createOrder(W1_1, 7_777_777, false), { type: 'down', id: 1, x: 0 }, 0);
     while (!s.fruit.length) s = orderStep(s, { type: 'tick' }, 1 / TPS);
     const sight = sightOf(s);
     expect(Object.keys(sight).sort()).toEqual([...SIGHT_KEYS].sort());
@@ -78,7 +78,7 @@ describe('what the bot sees', () => {
   });
 
   it('a fruit only once its bottom has come into the playfield, as the eased camera stands', () => {
-    let s = orderStep(createOrder(W1_1, 5, false), { type: 'down', id: 1, x: 0 }, 0);
+    let s = orderStep(createOrder(W1_1, 7_777_777, false), { type: 'down', id: 1, x: 0 }, 0);
     while (!s.fruit.length) s = orderStep(s, { type: 'tick' }, 1 / TPS);
     const top = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks) + 1, f = s.fruit[0];
     // A fruit just dropped sits with its bottom on the playfield's top: in view.
