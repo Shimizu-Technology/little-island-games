@@ -144,9 +144,12 @@ describe('the Word Hunt and Anagrams word list', () => {
 });
 
 /**
- * Per-game tables, checked by `npm run typecheck`: each `@ts-expect-error` below must be an error, or the type check
- * fails. Never called; the test only keeps the function in the build.
+ * Per-game tables, checked by `npm run typecheck`: each `@ts-expect-error` below must be an error, and each `Holds`
+ * must be true, or the type check fails. Never called; the test only keeps the function in the build.
  */
+type Holds<T extends true> = T;
+/** The switched-off ids: none since Fruit Splash's switch-on, so the off-game checks hold until a game is listed again. */
+type Off = typeof arcadeOffIds[number];
 function tableTyping(plays: typeof import('../src/arcade/plays').arcadePlays, someId: ArcadeId) {
   type Table = typeof plays;
   const { 'reef-builder': _reef, ...missing } = plays;
@@ -157,12 +160,14 @@ function tableTyping(plays: typeof import('../src/arcade/plays').arcadePlays, so
   const withoutOff: Table = { ...missing, 'reef-builder': plays['reef-builder'] };
   // A game from the shelf list indexes it with no missing-row check.
   const fromShelf: ArcadePlay[] = arcadeGames.map(g => plays[g.id]);
-  // @ts-expect-error any arcade id may be switched off, so its row may be missing
-  const maybe: ArcadePlay = plays[someId];
-  // @ts-expect-error a shelf game is a playable game
-  const offGame: ArcadeGame = { ...arcadeGames[0], id: 'tall-order' };
+  // Once a game is listed off, any arcade id may be a switched-off one, so its row may be missing.
+  type MaybeMissing = Holds<[Off] extends [never] ? true : undefined extends (typeof plays)[ArcadeId] ? true : false>;
+  const maybe = plays[someId];
+  // Once a game is listed off, a shelf game is never it: a shelf game is a playable game.
+  type ShelfPlayable = Holds<[Off] extends [never] ? true : [Extract<ArcadeGame['id'], Off>] extends [never] ? true : false>;
   const playable: PlayableArcadeId[] = arcadeGames.map(g => g.id);
-  return [_reef, lacking, withOff, withoutOff, fromShelf, maybe, offGame, playable];
+  const held: [MaybeMissing, ShelfPlayable] = [true, true];
+  return [_reef, lacking, withOff, withoutOff, fromShelf, maybe, held, playable];
 }
 
 describe('per-game tables', () => {
