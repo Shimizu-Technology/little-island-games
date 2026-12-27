@@ -19,12 +19,17 @@ import {
   type HemisphereLight,
   type Material,
   type Object3D,
+  type Texture,
   type WebGLRenderer,
 } from 'three';
 import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palette';
+import { defaultLook, normalizeLook, type IslanderLook } from '../../../../islander/look';
+import type { OutfitId } from '../../../progress';
 import { createMaterials, inflate, merge, type SceneMaterials } from '../../../kit3d/paint';
 import { addLights, disposeScene } from '../../../kit3d/scene';
 import type { Song3DLayout, Song3DRect } from '../play/layout';
+import { buildSeatedIslander, poseSeatedIslander, type SeatedIslander } from './islander3d';
+import { buildMina, measureMinaBounds, poseMina, type MinaLocalBounds, type MinaModel, type MinaPose } from './mina3d';
 import {
   COS_PITCH,
   GUIDE_RING_LIGHT,
@@ -86,6 +91,27 @@ export type Song3DShellLook = {
   readonly since?: number;
 };
 
+/**
+ * What the stage's choreography is doing on this frame:
+ * - `rest`: the 1.0 s rest (or opening) before a song — Mina is already in her still singing pose,
+ *   the Islander sits still, and surf and weather freeze.
+ * - `playback`: Mina sings the song — identical stillness (no sway, blink, nod, surf, or weather
+ *   motion); only the lit shell and its dot change.
+ * - `turn`: the child's turn — Mina rests in her listening pose; the Islander may reach toward the
+ *   tapped shell (dropped under Reduce Motion); surf and weather run gently (unless Reduce Motion).
+ * - `slip`: a slip's "hmm" — Mina tilts her head so a child who can't hear still sees it.
+ * - `cheer`: end of a song or level — Mina cheers (still celebratory pose under Reduce Motion).
+ * - `picture`: Sound a Word's picture screen — Islander and Mina stay at the same height in the scene.
+ */
+export type Song3DChoreography = 'rest' | 'playback' | 'turn' | 'slip' | 'cheer' | 'picture';
+
+export type Song3DIslanderReach = {
+  /** Shell slot (0..count-1) the child tapped. */
+  readonly slot: number;
+  /** Reach strength in 0..1 (1 at peak reach when omitted). */
+  readonly strength?: number;
+};
+
 /** What the board hands the stage each frame. Nothing here is read back by the rules. */
 export type Song3DStageFrame = {
   /** SS1.06's layout for this window, shell count and screen (window points). */
@@ -94,11 +120,27 @@ export type Song3DStageFrame = {
   readonly shells?: readonly (Song3DShellLook | undefined)[];
   /** Seconds since the post-song wave began, or null. */
   readonly wave?: number | null;
-  /** The shore's own clock in seconds (surf and weather). The board holds it still while a song plays. */
+  /** The shore's own clock in seconds (surf and weather). Frozen automatically during `rest` and `playback`. */
   readonly clock: number;
   readonly reducedMotion: boolean;
   /** Home's sky and weather (a clear day when left out). */
   readonly atmosphere?: Atmosphere;
+  /** The child's saved Islander look (`defaultLook` when left out). Never costumed by star unlocks. */
+  readonly islanderLook?: IslanderLook;
+  /** Mina's chosen star outfit (`island` when left out). */
+  readonly outfit?: OutfitId;
+  /** Whose turn it is and what the characters are doing (`turn` when left out). */
+  readonly phase?: Song3DChoreography;
+  /** Seconds into Mina's cheer (used only in `cheer` when `!reducedMotion`). */
+  readonly cheerTime?: number;
+  /** Which shell the Islander is reaching toward on the child's turn (dropped under Reduce Motion and outside `turn`). */
+  readonly reach?: Song3DIslanderReach | null;
+};
+
+export type ShoreWorldOptions = {
+  readonly atmosphere?: Atmosphere;
+  readonly islanderLook?: IslanderLook;
+  readonly outfit?: OutfitId;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -248,11 +290,17 @@ export function shoreFraming(layout: Song3DLayout): ShoreFraming {
   const right = arena.x + Math.min(W - EDGE_PT - 4, 0.6 * W + width);
   const headland = { left: right - width, right, waterline: horizon + 3, rise };
   const palmBase = sceneBottom - 4, palmTop = barBottom + BAR_CLEAR_PT;
-  const palmH = Math.min(palmBase - palmTop, 300);
-  const palmW = Math.min(0.3 * W, 0.95 * palmH);
+  // Let upright palms scale with the strip height (including iPad upright) so they never read shorter than the child.
+  const palmH = Math.min(palmBase - palmTop, W < arena.height ? Math.max(300, Math.round(0.42 * arena.height)) : 300);
+  // On upright screens, use taller slender palms tucked near the arena sides so they stand taller
+  // than the seated child while leaving generous open sand between them for Islander and Mina.
+  const palmShare = W < arena.height ? 0.125 : 0.3;
+  const palmW = Math.min(palmShare * W, 0.95 * palmH);
+  const rightH = palmH * (W < arena.height ? 0.94 : 0.99);
+  const rightW = palmW * (W < arena.height ? 0.88 : 0.98);
   const palms = [
     { side: -1 as const, box: { x: arena.x + EDGE_PT, y: palmBase - palmH, width: palmW, height: palmH } },
-    { side: 1 as const, box: { x: arena.x + W - EDGE_PT - palmW * 0.88, y: palmBase - palmH * 0.86, width: palmW * 0.88, height: palmH * 0.86 } },
+    { side: 1 as const, box: { x: arena.x + W - EDGE_PT - rightW, y: palmBase - rightH, width: rightW, height: rightH } },
   ];
   return {
     arena, barBottom, sceneTop, sceneBottom, horizon, reefEdge, shore, headland, palms,
@@ -454,41 +502,43 @@ function tintMound(src: BufferGeometry, out: BufferGeometry, rim: V3): BufferGeo
 const MOUND: [number, number] = [14, 8];
 
 /** A palm, base at the origin, leaning toward `side`: a ringed curved trunk, a crown of drooping fronds and three coconuts. */
-function palmProp(side: -1 | 1, seed: number): Prop {
-  const A = SHORE_ACTORS, trunkR = 6;
-  const crown: V3 = [side * 20, 100, -4];
+function palmProp(side: -1 | 1, seed: number, slim = false): Prop {
+  const A = SHORE_ACTORS;
+  const trunkR = slim ? 4.3 : 6;
+  const trunkH = slim ? 265 : 100;
+  const leanX = slim ? 7 : 20;
+  const crown: V3 = [side * leanX, trunkH, -4];
   const bez = (v: number): V3 => {
-    const c: V3 = [side * 3, 55, 0], u = 1 - v;
+    const c: V3 = [side * (slim ? 1.5 : 3), trunkH * 0.55, 0], u = 1 - v;
     return [2 * u * v * c[0] + v * v * crown[0], 2 * u * v * c[1] + v * v * crown[1], 2 * u * v * c[2] + v * v * crown[2]];
   };
   const tone = (hex: string): V3 => hexRgb(hex);
-  const trunk = sweep(12, 30, v => (v <= 0.02 ? bez(0) : v >= 0.98 ? bez(1) : bez((v - 0.02) / 0.96)), () => [0, 0, 1],
+  const trunk = sweep(10, 26, v => (v <= 0.02 ? bez(0) : v >= 0.98 ? bez(1) : bez((v - 0.02) / 0.96)), () => [0, 0, 1],
     v => trunkR * (1 - 0.42 * v) * Math.min(1, v * 25, (1 - v) * 25), v => trunkR * (1 - 0.42 * v) * Math.min(1, v * 25, (1 - v) * 25),
-    (_u, v) => tone(((v * 13) % 1) < 0.22 ? A.trunkRing : A.trunk));
+    (_u, v) => tone(((v * (slim ? 22 : 13)) % 1) < 0.22 ? A.trunkRing : A.trunk));
   // The trunk stands in a low mound of loose sand, so it reads as rooted in the beach. The mound has no ink
   // outline and no edge: it swells from the trunk and meets the beach flat, and each window tints its rim to
   // the beach colour where it stands (`tintMound`), so it never reads as a saucer under the trunk. (Its rim
   // stands just clear of the sand, so the two never fight.)
-  // Twenty rings: the dome takes the first nineteen, its rim falling exactly on ring 19 (v = 0.95), and the flat base the last.
-  const mound = lathe(16, 20, v => (v <= 0.95 ? [v / 0.95, 0.6 + 2.6 * Math.pow(1 - (v / 0.95) ** 2, 2)] : [0, 0.6]), () => tone(A.sandMound), MOUND);
-  // Its rim shares vertices with the hidden base, which would turn their smoothed normals sideways and shade a
-  // dark line round it: the rim faces straight up, as the sand does.
+  const mound = lathe(18, 16, v => (v <= 0.95 ? [v / 0.95, 0.6 + 2.6 * Math.pow(1 - (v / 0.95) ** 2, 2)] : [0, 0.6]), () => tone(A.sandMound), MOUND);
   { const p = mound.getAttribute('position'), n = mound.getAttribute('normal'); for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.61) n.setXYZ(i, 0, 1, 0); }
   const parts = [trunk];
   const fronds = 8;
   for (let i = 0; i < fronds; i++) {
     const ang = (i / fronds) * 2 * Math.PI + 0.3 * hash01(seed * 17 + i);
     const dir: V3 = [Math.cos(ang), 0, Math.sin(ang) * 0.75];
-    const len = 44 + 10 * hash01(seed * 17 + i + 40), droop = 24 + 8 * hash01(seed * 17 + i + 80);
+    const len = (slim ? 22 : 44) + (slim ? 5 : 10) * hash01(seed * 17 + i + 40);
+    const droop = (slim ? 20 : 24) + (slim ? 4 : 8) * hash01(seed * 17 + i + 80);
     const along = (v: number): V3 => [crown[0] + dir[0] * len * v, crown[1] + 9 * Math.sin(Math.PI * v * 0.7) - droop * v * v, crown[2] + dir[2] * len * v];
     const sideOf = (): V3 => [-dir[2], 0, dir[0]];
     const dark = i % 2 === 0;
-    parts.push(sweep(8, 16, along, sideOf, v => 7.5 * Math.pow(Math.sin(Math.PI * Math.min(1, v * 1.1)), 0.7), v => 1.4 * Math.pow(Math.sin(Math.PI * v), 0.5),
+    parts.push(sweep(7, 11, along, sideOf, v => (slim ? 5.8 : 7.5) * Math.pow(Math.sin(Math.PI * Math.min(1, v * 1.1)), 0.7), v => 1.3 * Math.pow(Math.sin(Math.PI * v), 0.5),
       (u, v) => tone(dark !== (Math.floor(v * 9) % 2 === 0) || Math.abs(Math.cos(2 * Math.PI * u)) < 0.3 ? A.frond : A.frondDark)));
   }
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * 2 * Math.PI + 0.6;
-    parts.push(lathe(12, 8, v => [3.6 * Math.sin(Math.PI * v), 3.6 * Math.cos(Math.PI * v)], () => tone(A.coconut)).translate(crown[0] + 4 * Math.cos(a), crown[1] - 4.5, crown[2] + 4 * Math.sin(a)));
+    const cr = slim ? 3.1 : 3.6;
+    parts.push(lathe(10, 7, v => [cr * Math.sin(Math.PI * v), cr * Math.cos(Math.PI * v)], () => tone(A.coconut)).translate(crown[0] + 3.8 * Math.cos(a), crown[1] - 4.2, crown[2] + 3.8 * Math.sin(a)));
   }
   return propOf(parts, [mound]);
 }
@@ -547,12 +597,44 @@ export type ShoreFrameStats = { drawCalls: number; triangles: number };
 const backdropKey = (l: Song3DLayout) => [l.window.width, l.window.height, l.insets.top, l.insets.bottom, l.insets.left, l.insets.right, l.scene.y, l.tableScene, l.size, l.rows].join('|');
 const shellsKey = (l: Song3DLayout) => [l.size, ...l.shells.map(s => `${s.area.x},${s.area.y},${s.area.width},${s.area.height}`)].join('|');
 const lookKey = (a: Atmosphere) => `${a.timeOfDay}|${a.weather}`;
+const islanderLookKey = (look: IslanderLook) => {
+  const n = normalizeLook(look);
+  return Object.keys(n).sort().map(k => `${k}=${n[k as keyof IslanderLook] ?? ''}`).join('|');
+};
 
-/** The 3D Guam shore and its six shells, drawn from a plain frame each update. It owns no rules and keeps no clock. */
+/** Every texture a material holds (maps of any kind). */
+function texturesOf(material: Material): Texture[] {
+  const out: Texture[] = [];
+  for (const value of Object.values(material as unknown as Record<string, unknown>)) {
+    if (value && typeof value === 'object' && (value as Texture).isTexture) out.push(value as Texture);
+  }
+  return out;
+}
+
+/** Everything a scene graph holds on the GPU: geometries, materials and textures. */
+export function gpuResourcesOf(root: Object3D): { geometries: Set<BufferGeometry>; materials: Set<Material>; textures: Set<Texture> } {
+  const geometries = new Set<BufferGeometry>(), materials = new Set<Material>(), textures = new Set<Texture>();
+  root.traverse(o => {
+    const m = o as Mesh;
+    if (!m.isMesh) return;
+    geometries.add(m.geometry);
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      materials.add(mat);
+      for (const t of texturesOf(mat)) textures.add(t);
+    }
+  });
+  const bg = (root as { background?: unknown }).background as Texture | undefined;
+  if (bg && bg.isTexture) textures.add(bg);
+  return { geometries, materials, textures };
+}
+
+/** The 3D Guam shore, its six shells, the child's seated Islander, and 3D Mina. Drawn from a plain frame each update. */
 export class ShoreWorld {
   readonly scene = new Scene();
   readonly camera = new OrthographicCamera(-1, 1, 1, -1, NEAR, FAR);
   readonly materials: SceneMaterials = createMaterials({ curved: false });
+  islander: SeatedIslander;
+  mina: MinaModel;
 
   private framingNow: ShoreFraming | null = null;
   private layoutNow: Song3DLayout | null = null;
@@ -560,6 +642,16 @@ export class ShoreWorld {
   private shellsAt = '';
   private lookAt = '';
   private lookNow: ResolvedShoreLook = resolveShoreLook();
+  private islanderAt: string;
+  private lastLookRef: IslanderLook | null = null;
+  private outfitNow: OutfitId;
+  private minaBounds: MinaLocalBounds;
+  private islanderCenterX = 0;
+  private islanderCenterY = 0;
+  private freezeStartClock: number | null = null;
+  private pausedOffset = 0;
+  private readonly islanderHolder = new Group();
+  private readonly minaHolder = new Group();
   private readonly hemi: HemisphereLight;
   private readonly ambient: AmbientLight;
   private readonly sun: DirectionalLight;
@@ -588,10 +680,16 @@ export class ShoreWorld {
   private inkFoot: number[] = [];
   /** Each shell's footprint on the sand, for its shadow (the models never change). */
   private readonly footprints: ReturnType<typeof shadowOf>[];
-  /** The palms and the headland in their own units, built on the first layout. */
-  private props: { readonly palms: Prop[]; readonly head: Prop } | null = null;
+  /** The palms (wide & tall-slender upright variants) and the headland in their own units, built lazily. */
+  private props: { readonly palmsWide: Prop[]; readonly palmsSlim: Prop[]; readonly head: Prop } | null = null;
 
-  constructor(atmosphere: Atmosphere = defaultAtmosphere) {
+  constructor(init: Atmosphere | ShoreWorldOptions = defaultAtmosphere) {
+    const opts: ShoreWorldOptions = 'timeOfDay' in init ? { atmosphere: init } : init;
+    const atmosphere = opts.atmosphere ?? defaultAtmosphere;
+    const initialLook = opts.islanderLook ?? defaultLook;
+    this.outfitNow = opts.outfit ?? 'island';
+    this.lastLookRef = initialLook;
+    this.islanderAt = islanderLookKey(initialLook);
     const m = this.materials;
     addLights(this.scene);
     const lights = this.scene.children as unknown as { isHemisphereLight?: boolean; isAmbientLight?: boolean; isDirectionalLight?: boolean }[];
@@ -617,6 +715,15 @@ export class ShoreWorld {
     this.weather.visible = false;
     this.weather.frustumCulled = false;
     this.scene.add(this.weather);
+
+    this.islanderHolder.name = 'islander.holder';
+    this.minaHolder.name = 'mina.holder';
+    this.islander = buildSeatedIslander(initialLook, m);
+    this.islanderHolder.add(this.islander.rig.root);
+    this.mina = buildMina(this.outfitNow, m);
+    this.minaBounds = measureMinaBounds(this.mina);
+    this.minaHolder.add(this.mina.root);
+    this.scene.add(this.islanderHolder, this.minaHolder);
 
     this.bodies = Array.from({ length: 6 }, (_, slot) => shellModel(slot, 0.02));
     this.footprints = this.bodies.map(b => shadowOf(b.lit));
@@ -661,6 +768,83 @@ export class ShoreWorld {
 
   get framing(): ShoreFraming | null { return this.framingNow; }
   get currentLook(): ResolvedShoreLook { return this.lookNow; }
+  get outfit(): OutfitId { return this.outfitNow; }
+
+  /** Swap the child's saved Islander look, freeing the replaced rig cleanly. */
+  setIslanderLook(look: IslanderLook): void {
+    if (look === this.lastLookRef) return;
+    this.lastLookRef = look;
+    const key = islanderLookKey(look);
+    if (key === this.islanderAt) return;
+    this.islanderAt = key;
+    this.islanderHolder.remove(this.islander.rig.root);
+    this.islander.dispose();
+    this.islander = buildSeatedIslander(look, this.materials);
+    this.islanderHolder.add(this.islander.rig.root);
+    if (this.framingNow) this.placeCharacters(this.framingNow);
+  }
+
+  /** Swap Mina's star outfit, freeing the replaced model and its extra materials cleanly. */
+  setOutfit(outfit: OutfitId): void {
+    if (outfit === this.outfitNow) return;
+    this.outfitNow = outfit;
+    this.minaHolder.remove(this.mina.root);
+    this.mina.dispose();
+    this.mina = buildMina(outfit, this.materials);
+    this.minaBounds = measureMinaBounds(this.mina);
+    this.minaHolder.add(this.mina.root);
+    if (this.framingNow) this.placeCharacters(this.framingNow);
+  }
+
+  /**
+   * Seat the child's Islander and 3D Mina side by side on the wet sand inside the fixed scene strip
+   * (`f.sceneTop..f.sceneBottom`), between the two palms. Fitting by their exact projected bounds
+   * across every pose guarantees neither character ever touches the bar, dots, palms, or any shell
+   * or touch area on any of the 17 layout rows, and neither moves when Sound a Word opens its pictures.
+   */
+  private placeCharacters(f: ShoreFraming): void {
+    const topY = f.sceneTop + 2;
+    const bottomY = f.sceneBottom - 2;
+    const availH = Math.max(16, bottomY - topY);
+    const openLeft = f.palms[0].box.x + f.palms[0].box.width + 4;
+    const openRight = f.palms[1].box.x - 4;
+    const openW = Math.max(24, openRight - openLeft);
+
+    const isl = this.islander.bounds;
+    const mina = this.minaBounds;
+    // Tall upright strips target ~80% height for the Islander's pose box (~138 pt drawn on 393×852)
+    // and ~0.65× that drawn height for Mina (~90 pt), while compact strips use up to 92% of the strip height.
+    const share = availH <= 140 ? 0.92 : availH >= 200 ? 0.8 : 0.92 - ((availH - 140) / 60) * 0.12;
+    const islTargetH = Math.min(availH, availH * share);
+    const minaTargetH = Math.min(availH * 0.74, islTargetH * 0.74);
+
+    // Fit cleanly inside target height while keeping normal looks consistent and wide hats/tall hair inside the strip.
+    let islScale = islTargetH / Math.max(1.24, isl.height);
+    let minaScale = minaTargetH / Math.max(0.95, mina.height);
+    const gap = clamp(Math.round(availH * 0.06), 6, 16);
+    const needW = islScale * isl.width + gap + minaScale * mina.width;
+    if (needW > openW) {
+      const k = openW / needW;
+      islScale *= k;
+      minaScale *= k;
+    }
+
+    const pairW = islScale * isl.width + gap + minaScale * mina.width;
+    const arenaMid = f.arena.x + f.arena.width / 2;
+    const pairLeft = clamp(arenaMid - pairW / 2, openLeft, Math.max(openLeft, openRight - pairW));
+
+    const islX = pairLeft - islScale * isl.minX;
+    const islZ = sandZ(bottomY - islScale * isl.maxY);
+    this.islanderHolder.position.set(islX, 0, islZ);
+    this.islanderHolder.scale.setScalar(islScale);
+    this.islanderCenterX = islX + islScale * isl.cx;
+    this.islanderCenterY = bottomY - islScale * (isl.maxY - isl.cy);
+
+    const minaX = pairLeft + islScale * isl.width + gap - minaScale * mina.minX;
+    const minaZ = sandZ(bottomY - minaScale * mina.maxY);
+    this.minaHolder.position.set(minaX, 0, minaZ);
+    this.minaHolder.scale.setScalar(minaScale);
+  }
 
   private applyLook(look: ResolvedShoreLook): void {
     this.lookNow = look;
@@ -689,12 +873,14 @@ export class ShoreWorld {
   private layoutScenery(f: ShoreFraming): void {
     // The palms and the headland are built once, in their own units, and only fitted to each window.
     const props = this.props ??= {
-      palms: f.palms.map((p, i) => this.ownProp(palmProp(p.side, i + 1))),
+      palmsWide: f.palms.map((p, i) => this.ownProp(palmProp(p.side, i + 1, false))),
+      palmsSlim: f.palms.map((p, i) => this.ownProp(palmProp(p.side, i + 1, true))),
       head: this.ownProp(headlandProp()),
     };
+    const palmSet = f.arena.width < f.arena.height ? props.palmsSlim : props.palmsWide;
     const lit: BufferGeometry[] = [], ink: BufferGeometry[] = [];
     f.palms.forEach((p, i) => {
-      const prop = props.palms[i], fit = fitOf(prop.box, p.box, p.side);
+      const prop = palmSet[i], fit = fitOf(prop.box, p.box, p.side);
       const body = fitted(prop.body, fit);
       ink.push(inflate(body, SHORE_INK_PT));
       lit.push(body);
@@ -765,6 +951,12 @@ export class ShoreWorld {
   update(frame: Song3DStageFrame): void {
     const layout = frame.layout;
     const atmosphere = frame.atmosphere ?? defaultAtmosphere;
+    const phase: Song3DChoreography = frame.phase ?? 'turn';
+    const stillPlayback = phase === 'rest' || phase === 'playback';
+
+    if (frame.islanderLook) this.setIslanderLook(frame.islanderLook);
+    if (frame.outfit) this.setOutfit(frame.outfit);
+
     const lk = lookKey(atmosphere);
     const bk = backdropKey(layout), sk = shellsKey(layout);
     if (bk !== this.backdropAt || sk !== this.shellsAt) {
@@ -777,17 +969,81 @@ export class ShoreWorld {
       applyShoreCamera(this.camera, layout.arena);
       this.layoutBackdrop(f);
       this.layoutScenery(f);
+      this.placeCharacters(f);
     }
     if (sk !== this.shellsAt) { this.shellsAt = sk; this.layoutShells(layout, f); }
     if (lk !== this.lookAt) { this.lookAt = lk; this.applyLook(resolveShoreLook(atmosphere)); }
+
+    // During the 1.0 s rest and song playback, freeze the shore clock and accumulate paused time so
+    // surf and weather resume cleanly from where they froze with no jump on the next turn.
+    let envClock: number;
+    if (stillPlayback) {
+      if (this.freezeStartClock === null) this.freezeStartClock = frame.clock;
+      envClock = frame.reducedMotion ? 0 : this.freezeStartClock - this.pausedOffset;
+    } else {
+      if (this.freezeStartClock !== null) {
+        if (frame.clock >= this.freezeStartClock) this.pausedOffset += frame.clock - this.freezeStartClock;
+        this.freezeStartClock = null;
+      } else if (frame.clock < this.pausedOffset) {
+        this.pausedOffset = 0;
+      }
+      envClock = frame.reducedMotion ? 0 : frame.clock - this.pausedOffset;
+    }
+
     this.drawShells(frame, f);
-    this.drawSurf(frame);
-    this.drawWeather(frame, f);
+    this.drawCharacters(frame, f, phase, envClock);
+    this.drawSurf(envClock);
+    this.drawWeather(envClock, f);
+  }
+
+  /** Pose the child's Islander and 3D Mina for this frame's choreography and Reduce Motion setting. */
+  private drawCharacters(frame: Song3DStageFrame, f: ShoreFraming, phase: Song3DChoreography, envClock: number): void {
+    const rm = frame.reducedMotion;
+    const still = phase === 'rest' || phase === 'playback' || phase === 'slip';
+
+    // Islander reach: only on the child's turn when motion is not reduced, aimed from the Islander's
+    // real screen position toward the tapped shell's real position (including its row).
+    let reachAim: readonly [number, number] | null = null;
+    let reachStrength = 0;
+    if (phase === 'turn' && !rm && frame.reach && f.shells.length > 0) {
+      const spot = f.shells[frame.reach.slot];
+      if (spot) {
+        const dx = spot.centre[0] - this.islanderCenterX;
+        const dy = Math.max(16, spot.centre[1] - this.islanderCenterY);
+        const dist = Math.hypot(dx, dy) || 1;
+        reachAim = [dx / dist, dy / dist];
+        reachStrength = clamp(frame.reach.strength ?? 1, 0, 1);
+      }
+    }
+    poseSeatedIslander(this.islander, {
+      still,
+      reachAim,
+      reachStrength,
+      clock: envClock,
+      reducedMotion: rm,
+    });
+
+    // Mina takes her still singing pose before each rest and holds it through playback; tilts on a slip;
+    // cheers only at the end of a song or level (still celebratory pose under Reduce Motion).
+    const minaPose: MinaPose =
+      phase === 'rest' || phase === 'playback' ? 'sing'
+        : phase === 'slip' ? 'slip'
+          : phase === 'cheer' ? 'cheer'
+            : 'idle';
+    poseMina(this.mina, {
+      pose: minaPose,
+      cheerTime: frame.cheerTime ?? 0,
+      reducedMotion: rm,
+    });
   }
 
   /** Each shell in its light: its colour, its glow, its lift (a brightness change only under Reduce Motion) and its rings. */
   private drawShells(frame: Song3DStageFrame, f: ShoreFraming): void {
-    const count = f.shells.length, rm = frame.reducedMotion;
+    // On Sound a Word's picture screen, the three pictures replace the shell field while the shore and characters stay put.
+    const hideField = frame.layout.picture !== null;
+    this.shadows.visible = !hideField;
+    this.symbols.visible = !hideField;
+    const count = hideField ? 0 : f.shells.length, rm = frame.reducedMotion;
     this.shells.forEach((s, slot) => {
       const shown = slot < count;
       s.group.visible = shown;
@@ -816,19 +1072,18 @@ export class ShoreWorld {
     });
   }
 
-  /** The surf breathes gently in and out; it is still under Reduce Motion, and still whenever the board holds the clock. */
-  private drawSurf(frame: Song3DStageFrame): void {
-    const t = frame.reducedMotion ? 0 : frame.clock;
-    this.foam.position.set(Math.sin(t * 0.5) * 2, 0, (Math.sin(t * 0.9) * 1.2) / SIN_PITCH);
+  /** The surf breathes gently in and out; frozen during rest/playback and under Reduce Motion. */
+  private drawSurf(envClock: number): void {
+    this.foam.position.set(Math.sin(envClock * 0.5) * 2, 0, (Math.sin(envClock * 0.9) * 1.2) / SIN_PITCH);
   }
 
-  /** Home's weather falls over the sea, behind the palms, never over the sand the shells lie on. */
-  private drawWeather(frame: Song3DStageFrame, f: ShoreFraming): void {
+  /** Home's weather falls over the sea, behind the palms and characters; frozen during rest/playback and under Reduce Motion. */
+  private drawWeather(envClock: number, f: ShoreFraming): void {
     const w = this.lookNow.weather;
     let n = 0;
     if (w.form !== SHORE_PARTICLE.none) {
       const a = f.arena, top = a.y - 8, bottom = f.shore - 4, h = bottom - top, d = -f.shore - 4;
-      const t = frame.reducedMotion ? 0 : frame.clock, m = new Matrix4(), q = new Quaternion(), s = new Vector3(), p = new Vector3();
+      const t = envClock, m = new Matrix4(), q = new Quaternion(), s = new Vector3(), p = new Vector3();
       q.setFromAxisAngle(new Vector3(1, 0, 0), -PITCH_RAD);
       for (let i = 0; i < SHORE_POOLS.weather; i++) {
         const u = hash01(i * 5 + 1), v = hash01(i * 5 + 2);
@@ -871,14 +1126,22 @@ export class ShoreWorld {
   /** Geometries and materials this world owns, in the graph or not (for disposal checks). */
   ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } {
     const m = this.materials;
-    return { geometries: [...this.owned], materials: [...this.extraMaterials, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow] };
+    return {
+      geometries: [...this.owned],
+      materials: [...this.extraMaterials, ...this.mina.extraMaterials, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
+    };
   }
 
   /** Free every geometry, instance buffer, material and texture, recursively. */
   dispose(): void {
     const { geometries, materials } = this.ownedResources();
+    const { materials: inGraph, textures } = gpuResourcesOf(this.scene);
+    for (const mat of materials) for (const t of texturesOf(mat)) textures.add(t);
+    this.islander.dispose();
+    this.mina.dispose();
     disposeScene(this.scene, geometries);
-    for (const mat of materials) mat.dispose();
+    for (const mat of materials) if (!inGraph.has(mat)) mat.dispose();
+    for (const tex of textures) tex.dispose();
     this.scene.background = null;
     this.owned.clear();
   }
