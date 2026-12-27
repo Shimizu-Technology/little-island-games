@@ -68,7 +68,7 @@ It changes `ios/EXGLContext.mm` only.
 
 **No resize retry.** `renderbufferStorage(from: layer)` always read the layer's current bounds, so re-checking its size after a turn finds nothing to fix; the squeeze came from the flush backlog. An earlier version of this patch retried the resize when the read-back size differed from the size asked for. It never acted usefully, and on a quick A→B→A size change it could resize again for nothing, briefly leaving an empty colour buffer, so it was taken out.
 
-**Snapshots.** `takeSnapshotWithOptions:` queues its own block and doesn't flush first, so under preemption it can read before a flush that is still waiting. Nothing in the app calls it. If something ever does, call `EXGLContextFlush` at the top of its `runAsync` block.
+**Snapshots.** `takeSnapshotWithOptions:` calls `[self flush]` and then queues its own `runAsync` block without calling `EXGLContextFlush` inside it. If another thread set `_flushQueued` and was preempted before `dispatch_async`, the snapshot block can enqueue ahead of that flush. Nothing in the app calls it. If something ever does, call `EXGLContextFlush` at the top of its `runAsync` block.
 
 **Android.** Not affected. Its `GLView` is a `TextureView`; the EGL window surface draws into the `SurfaceTexture`, whose buffer `TextureView` resizes on each size change, with no resize job queued behind flushes and no cached size that skips a later resize. Its `GLContext.flush()` also queues one runnable per flush on an unbounded queue, so empty flushes can pile up on a slow GL thread, but nothing that sizes the picture waits behind them.
 
