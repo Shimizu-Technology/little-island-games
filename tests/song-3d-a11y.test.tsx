@@ -133,9 +133,8 @@ async function mountReal(p: Partial<Props> & { level: ArcadeLevel | 'endless' })
   const sounds: BoardSound[] = [];
   const origTone = audio.tone;
   const wrappedTone = Object.assign(
-    (key: string, haptic: boolean | { haptic?: boolean } = true) => {
-      const h = typeof haptic === 'boolean' ? haptic : haptic.haptic !== false;
-      sounds.push({ t: Date.now(), seq: a11y.nextSeq(), key, haptic: h });
+    (key: string, haptic = true) => {
+      sounds.push({ t: Date.now(), seq: a11y.nextSeq(), key, haptic });
       return origTone(key, haptic);
     },
     {
@@ -147,7 +146,7 @@ async function mountReal(p: Partial<Props> & { level: ArcadeLevel | 'endless' })
         sounds.push({ t: Date.now(), seq: a11y.nextSeq(), key, haptic: o.haptic !== false });
         return origTone.hold?.(key, o);
       },
-      hush: () => origTone.hush?.(),
+      hush: (keys: readonly string[]) => origTone.hush?.(keys),
     },
   ) as typeof origTone;
   const ends: ArcadeFixedResult[] = [];
