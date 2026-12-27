@@ -138,3 +138,26 @@ describe('the wrapper and the switch run nothing when they load', () => {
     for (const line of top) expect(line).toMatch(allowed);
   });
 });
+
+describe('SS1.09: with SONG_3D empty, the 2D game reaches the save path unchanged', () => {
+  // `tests/song-saves.test.ts` plays rounds through the screen's save path; this pins what today's 2D game sends it.
+  it('every level and Free Play starts today\'s 2D round, and a whole round reports today\'s stars and score', async () => {
+    const { play2D } = await import('./helpers/song-save-board');
+    const play = arcadePlays['shell-song'];
+    expect(withSong3D(play)).toBe(play);
+    for (const level of [...songLevels, 'endless' as const]) {
+      const el = play.Board(board(level, 41, false)) as unknown as El, initial = el.props.initial as ReturnType<typeof createSong>;
+      expect(el.type, name(level)).toBe(SongBoard);
+      expect(initial, name(level)).toEqual(createSong(level === 'endless' ? level : songLevel(level.id), 41, false));
+      if (level === 'endless') {
+        // Free Play: 10 a tap of every finished song (2 + 3 + 4), no stars, and stopped at Finish.
+        expect(play2D(initial, { songs: 3 }).result).toEqual(expect.objectContaining({ cleared: false, outcome: 'stopped', stars: 0, score: 90 }));
+        continue;
+      }
+      const taps = level.taps.reduce((a, b) => a + b, 0), word = level.world === 'learn';
+      expect(play2D(initial, {}).result, level.id).toEqual(expect.objectContaining({ cleared: true, stars: 3, score: 10 * taps + (word ? 100 : 0), facts: { replays: 0 } }));
+      // A slip on the first song, or a wrong tap in Sound a Word: 2 stars, as today.
+      expect(play2D(initial, word ? { lit: [0] } : { slips: { 0: 1 } }).result.stars, level.id).toBe(2);
+    }
+  });
+});
