@@ -22,12 +22,12 @@ import {
 import {
   createReef3DRuntime,
   dimmedTraySlots,
-  hintReef3DMove,
   legalReef3DMoves,
   reduceReef3DRuntime,
   type Reef3DRuntimeInput,
 } from "../src/arcade/games/reef-builder/play/engine3d";
 import { type Reef3DLevelId } from "../src/arcade/games/reef-builder/play/state";
+import { greedyReef3DMove } from "./helpers/reef-greedy";
 
 /** SHA-256 digest computed on unmodified `origin/program/4.0` (`a7a8753a`) for this exact seeded replay. */
 const BASE_PROGRAM_4_0_REPLAY_DIGEST =
@@ -70,7 +70,7 @@ describe("RB1.08 SF1 byte-for-byte engine replay against origin/program/4.0", ()
         for (let step = 0; step < 120; step++) {
           const legal = legalReef3DMoves(rt.round);
           const dim = dimmedTraySlots(rt.round);
-          const hint = hintReef3DMove(rt.round);
+          const hint = greedyReef3DMove(rt.round);
           hash.update(
             JSON.stringify([
               legal.length,

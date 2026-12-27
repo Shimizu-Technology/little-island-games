@@ -28,7 +28,6 @@ import {
 } from "../src/arcade/games/reef-builder/play/state";
 import {
   createReef3D,
-  hintReef3DMove,
   legalReef3DMoves,
   nextFishWithArrival,
   nextReef3DStreak,
@@ -46,6 +45,7 @@ import {
   washFullestRows,
   type Reef3DInput,
 } from "../src/arcade/games/reef-builder/play/engine3d";
+import { greedyReef3DMove } from "./helpers/reef-greedy";
 
 const ROOT = path.resolve(__dirname, "..");
 const PLAY_DIR = path.join(ROOT, "src/arcade/games/reef-builder/play");
@@ -365,7 +365,7 @@ describe("RB1.04 placement, Math.round edge forgiveness and overlap rejection", 
     expect(reduceReef3D(state, { type: "place", slot: 0.5, row: 0, col: 1 })).toBe(state);
   });
 
-  it("shares the exact same placement, clear and scoring engine between preview, hints and reducer", () => {
+  it("shares the exact same placement, clear and scoring engine between preview, the greedy test bot and reducer", () => {
     // Row 0 has 7 cells filled (cols 0..6); Polyp at (0,7) clears row 0 and frees fish at space 3
     const state = makeCustomBoardState(
       "w1-1",
@@ -379,7 +379,7 @@ describe("RB1.04 placement, Math.round edge forgiveness and overlap rejection", 
     );
     expect(validReef3DState(state)).toBe(true);
 
-    const hint = hintReef3DMove(state);
+    const hint = greedyReef3DMove(state);
     expect(hint).not.toBeNull();
     expect(hint!.slot).toBe(0);
     expect(hint!.row).toBe(0);
@@ -576,11 +576,11 @@ describe("RB1.04 simultaneous line clears, rock-line rule, fish and target-win p
     expect(washed.fish).toEqual([0]);
   });
 
-  it("the hint bot wins a level in the rocky worlds through the reducer, every state valid", () => {
+  it("the greedy test bot wins a level in the rocky worlds through the reducer, every state valid", () => {
     for (const level of ["w4-1", "w5-1"] as const) {
       let state = createReef3D(level, 42, false);
       for (let drop = 0; drop < 200 && state.status === "playing"; drop++) {
-        const chosen = hintReef3DMove(state);
+        const chosen = greedyReef3DMove(state);
         expect(chosen, level).not.toBeNull();
         state = reduceReef3D(state, { type: "place", slot: chosen!.slot, row: chosen!.row, col: chosen!.col });
         expect(validReef3DState(state), level).toBe(true);
@@ -937,7 +937,7 @@ describe("RB1.04 Free Play pool growth and Finish", () => {
       expect(validReef3DState(state)).toBe(true);
       // Stops once the pool reaches its largest, 14 corals at 70 lines.
       for (let drop = 0; drop < 400 && state.status === "playing" && maxPoolReached < 14; drop++) {
-        const chosen = hintReef3DMove(state);
+        const chosen = greedyReef3DMove(state);
         expect(chosen).not.toBeNull();
         const next = reduceReef3D(state, { type: "place", slot: chosen!.slot, row: chosen!.row, col: chosen!.col });
         expect(validReef3DState(next)).toBe(true);
@@ -991,7 +991,7 @@ describe("RB1.04 determinism across time slicing and seed replay", () => {
     const actions: Reef3DInput[] = [];
     let probe = createReef3D("w4-1", 20261226, false);
     for (let stepIdx = 0; stepIdx < 18 && probe.status === "playing"; stepIdx++) {
-      const hint = hintReef3DMove(probe);
+      const hint = greedyReef3DMove(probe);
       if (!hint) break;
       // Mix exact integer drops and edge-forgiven fractional drops
       const jitter = stepIdx % 2 === 0 ? 0 : 0.25;
@@ -1101,7 +1101,7 @@ describe("RB1.04 tampered state rejection and seeded property test across all le
 
         let chosen: { slot: number; row: number; col: number };
         if (run.useHint) {
-          chosen = hintReef3DMove(state) ?? moves[0];
+          chosen = greedyReef3DMove(state) ?? moves[0];
         } else if (drop % 3 === 0) {
           chosen = moves[0];
         } else {

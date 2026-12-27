@@ -1115,37 +1115,6 @@ export function legalReef3DMoves(state: Reef3DState, slot?: number): Reef3DMove[
 }
 
 /**
- * Interim one-step hint helper, built directly on `legalReef3DMoves` and `previewReef3DPlacement`
- * so hints and rules share the exact same placement, clear and scoring engine.
- *
- * @deprecated Use `showReef3DFit` in `./hint` (planning bot, RB1.08) for Helper's "Show a fit" hint.
- */
-export function hintReef3DMove(
-  state: Reef3DState,
-): (Reef3DMove & { readonly preview: Reef3DPlacementPreview }) | null {
-  if (state.status !== "playing") return null;
-  let best: (Reef3DMove & { readonly preview: Reef3DPlacementPreview }) | null = null;
-  for (const move of legalReef3DMoves(state)) {
-    const piece = state.pieces[move.slot];
-    if (!piece) continue;
-    const preview = previewReef3DPlacement(state, piece, move.row, move.col, false);
-    if (!preview) continue;
-    if (
-      !best ||
-      preview.clear.count > best.preview.clear.count ||
-      (preview.clear.count === best.preview.clear.count &&
-        preview.clear.freedFish.length > best.preview.clear.freedFish.length) ||
-      (preview.clear.count === best.preview.clear.count &&
-        preview.clear.freedFish.length === best.preview.clear.freedFish.length &&
-        preview.points > best.preview.points)
-    ) {
-      best = { ...move, preview };
-    }
-  }
-  return best;
-}
-
-/**
  * Applies a mid-round Helper toggle to a playing `Reef3DState`:
  * - spent tides are kept;
  * - turning Helper on adds `helperHearts - hearts` (2) hearts and latches `helped = true`;

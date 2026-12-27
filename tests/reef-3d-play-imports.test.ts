@@ -16,6 +16,11 @@ const DIR = "src/arcade/games/reef-builder/play";
 const LAYOUT = `${DIR}/layout.ts`;
 const GESTURE = `${DIR}/gesture.ts`;
 const MINE = [LAYOUT, GESTURE] as const;
+/**
+ * RB1.12's 3D board (issue #586) is the one place that imports layout.ts and gesture.ts. It is itself unwired: no app
+ * file imports it (`tests/reef-3d-board-imports.test.ts`), so the layout and gesture still reach no screen.
+ */
+const BOARD = new Set([`${DIR}/Board3D.tsx`, `${DIR}/band.ts`, `${DIR}/run.ts`]);
 
 const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   [LAYOUT]: [
@@ -59,12 +64,13 @@ describe("RB1.07 Reef 3D layout and gesture purity and unwired guard", () => {
     expect(gestureSrc).toMatch(/\bresolveDropSpot\(/);
   });
 
-  it("no app file imports layout.ts or gesture.ts yet, from any folder, static or dynamic", () => {
+  it("no app file but RB1.12's unwired board imports layout.ts or gesture.ts yet, from any folder, static or dynamic", () => {
     const allApp = appFiles(".");
     const layoutUsers = allApp.filter(
       (f) =>
         f !== LAYOUT &&
         f !== GESTURE &&
+        !BOARD.has(f) &&
         // Any import of layout.ts, from any folder, static or dynamic, names "layout" in its
         // path, so this text filter only skips files that cannot import it.
         /layout/.test(readFileSync(f, "utf8")) &&
@@ -82,6 +88,7 @@ describe("RB1.07 Reef 3D layout and gesture purity and unwired guard", () => {
     const gestureUsers = allApp.filter(
       (f) =>
         f !== GESTURE &&
+        !BOARD.has(f) &&
         /gesture/.test(readFileSync(f, "utf8")) &&
         edgesOf(".", f).some((e) => e.to === GESTURE),
     );

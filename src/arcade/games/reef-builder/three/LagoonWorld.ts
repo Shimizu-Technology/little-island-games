@@ -716,11 +716,12 @@ export class LagoonWorld {
   private drawTray(tray: readonly (ReefTraySlot | null)[], f: ReefStageLayout): void {
     this.clusterReset(this.tray);
     this.clusterReset(this.trayDim);
-    const z = this.trayZ(f), slotW = f.tray.width / 3, s = TRAY_SCALE, step = s * f.cell;
+    const z = this.trayZ(f), slotW = f.tray.width / 3;
     tray.slice(0, 3).forEach((piece, i) => {
       if (!piece) return;
       const shape = CORALS[piece.shape] ?? CORALS[0];
-      const cx = f.tray.x + slotW * (i + 0.5), cy = f.tray.y + f.tray.height / 2;
+      const s = TRAY_SCALE * clamp(piece.scale ?? 1, 0.05, 1 / TRAY_SCALE), step = s * f.cell;
+      const cx = piece.at?.x ?? f.tray.x + slotW * (i + 0.5), cy = piece.at?.y ?? f.tray.y + f.tray.height / 2;
       const at = (r: number, c: number) => screenToWorld(f, cx + (c - (shape.cols - 1) / 2) * step, cy + (r - (shape.rows - 1) / 2) * step, z);
       const colour = clamp(Math.round(piece.color), 0, COLOURS - 1);
       this.pushCluster((piece.dim ? this.trayDim : this.tray)[colour], piece, at, s, !!piece.dim);
@@ -734,8 +735,9 @@ export class LagoonWorld {
     this.clusterReset(this.held);
     if (held) {
       const z = waterDepthAt(f, f.height + f.cell * 4, WATER_Y) + 3;
-      const at = (r: number, c: number) => screenToWorld(f, held.left + (c + 0.5) * f.cell, held.top + (r + 0.5) * f.cell, z);
-      this.pushCluster(this.held[clamp(Math.round(held.color), 0, COLOURS - 1)], held, at, 1, false);
+      const s = clamp(held.scale ?? 1, 0.05, 1), step = s * f.cell;
+      const at = (r: number, c: number) => screenToWorld(f, held.left + (c + 0.5) * step, held.top + (r + 0.5) * step, z);
+      this.pushCluster(this.held[clamp(Math.round(held.color), 0, COLOURS - 1)], held, at, s, false);
     }
     this.clusterFinish(this.held);
   }
