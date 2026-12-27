@@ -43,7 +43,7 @@ import { createReef, reefLevel, reefLevels, type ReefState } from "./games/reef-
 import { ReefBoard } from "./games/reef-builder/View";
 import type { Reef3DState } from "./games/reef-builder/play/state";
 import { withReef3D } from "./games/reef-builder/play/entry";
-import { reef3DRound } from "./games/reef-builder/play/Round3D";
+import { reef3DParts } from "./games/reef-builder/play/Round3D";
 import { createSong, songLevel, songLevels } from "./games/shell-song/engine";
 import { SongBoard } from "./games/shell-song/View";
 import { withSong3D } from "./games/shell-song/play/entry";
@@ -269,7 +269,7 @@ let flightLevels3D: readonly ArcadeLevel[] | undefined;
  */
 export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<ArcadeId, ArcadePlay>> = {
   // Today's 2D reef plus `savedRound`; `REEF_3D` (play/choose.ts) switches worlds over to the 3D reef by level, which
-  // plays `reef3DRound` (play/Round3D.tsx).
+  // plays the 3D board and its Pause sheet part (`reef3DParts`, play/Round3D.tsx).
   "reef-builder": withReef3D({
     helperDetail: "Show a fit points to a place that works. Same stars.",
     levels: reefLevels,
@@ -279,7 +279,7 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     clearedTitle: "A happier little reef",
     learningSkill: () => ({ skill: "num.make-ten", config: practice("math") }),
     Board: p => <ReefBoard width={p.width} height={p.height} initial={saved2D(p.savedReef) ?? createReef(p.level === "endless" ? p.level : reefLevel(p.level.id), p.seed, p.helper)} onSave={p.onSaveReef} active={p.active} helper={p.helper} onResult={p.onResult} onEnd={p.onEnd} onTone={p.onTone} />,
-  }, { Board3D: reef3DRound }),
+  }, reef3DParts),
   "shell-song": withSong3D({
     levels: songLevels,
     level: songLevel,

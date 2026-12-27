@@ -221,13 +221,17 @@ function makeRandomSettledBoard(
 }
 
 describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
-  it("keeps every Reef play/ engine file pure and unwired, and leaves REEF_3D empty", () => {
+  it("keeps every Reef play/ engine file pure, the wiring off the engine, and REEF_3D empty", () => {
     // `choose.ts` holds the switch and `entry.tsx` is the RB1.03 wiring that reads it (pinned as the switch's only
     // reader by tests/reef-off-switch.test.ts); every other play/ file is a pure engine file.
     // RB1.12's board view files draw and take touches (React, the GL stage, gestures); tests/reef-3d-board-imports.test.ts
     // pins what they may import and that they read no clock or random. Its band.ts and run.ts stay pure and are checked here.
+    // RB1.13 (issue #587) adds the screen-facing wiring: the 3D round (Round3D.tsx, which reads the store and loads the
+    // board lazily), the Pause sheet part (PauseExtra.tsx, PauseMeter.tsx) and the frame meter (meter.ts, which reads the GL
+    // stage's shown-frame times). Its idle prompt, first-time hint, Free Play best, words and resume stay pure and are checked here.
     const board = ["Board3D.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
-    const wiring = new Set(["choose.ts", "entry.tsx", ...board]);
+    const screenWiring = ["entry.tsx", "Round3D.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts"];
+    const wiring = new Set(["choose.ts", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     expect(playFiles.map((f) => path.basename(f))).toEqual(expect.arrayContaining(["engine3d.ts", "dealer.ts"]));
     const forbidden = [
@@ -267,9 +271,16 @@ describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
       const src = readFileSync(file, "utf8");
       expect(src, path.relative(ROOT, file)).not.toMatch(/reef-builder\/play\/(?:engine3d|dealer)\b/);
     }
-    // The wiring stays unwired from this engine until a later ticket connects it.
-    const entrySrc = readFileSync(path.join(PLAY_DIR, "entry.tsx"), "utf8");
-    expect(entrySrc).not.toMatch(/from\s+["'][^"']*\/(?:engine3d|dealer)["']/);
+    // The screen-facing wiring never names the engine or the dealer at all: no static import, no dynamic
+    // `import("./engine3d")` and no `require`. Only the board (Board3D.tsx, loaded lazily) and the pure files reach them.
+    const offEngine = /\b(?:engine3d|dealer)\b/;
+    for (const probe of ['import { x } from "./engine3d";', 'const m = await import("./engine3d");', 'const d = require("./dealer");', 'export * from "../play/dealer";']) {
+      expect(probe, "the guard catches it").toMatch(offEngine);
+    }
+    for (const file of screenWiring) {
+      const src = readFileSync(path.join(PLAY_DIR, file), "utf8");
+      expect(src, file).not.toMatch(offEngine);
+    }
   });
 });
 

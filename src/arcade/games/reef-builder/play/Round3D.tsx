@@ -18,6 +18,7 @@ import type { ArcadeBoardProps } from "../../../plays";
 import { arcadeLearner, boardName } from "../../../progress";
 import { reef3DFreePlayBest } from "./best";
 import { noteReef3DFirstDrop, reef3DShowsFirstDropHint } from "./firstDrop";
+import { ReefPauseExtra } from "./PauseExtra";
 import { reefScoredSeed } from "./proved";
 
 const ReefBoard3DLazy = React.lazy(() => import("./Board3D").then((m) => ({ default: m.ReefBoard3D })));
@@ -41,3 +42,6 @@ function ReefRound3D(p: ArcadeBoardProps) {
 export function reef3DRound(p: ArcadeBoardProps): React.ReactElement {
   return <ReefRound3D {...p}/>;
 }
+
+/** What `plays.tsx` hands `withReef3D` for the levels that play 3D: the round's board and its Pause sheet part. */
+export const reef3DParts = { Board3D: reef3DRound, Pause3D: ReefPauseExtra } as const;

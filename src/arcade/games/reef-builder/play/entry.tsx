@@ -24,13 +24,12 @@
  *
  * A level plays 3D only where its world is switched on and there is a 3D board to play it.
  */
-import React from 'react';
+import type React from 'react';
 import type { ArcadeBoardProps, ArcadePlay } from '../../../plays';
 import type { ArcadeLevel, LevelId, WorldId } from '../../../types';
 import { REEF_3D } from './choose';
 import { reef3DLevel } from './levels3d';
 import { resetReef3DTally } from './meter';
-import { ReefPauseExtra } from './PauseExtra';
 import { REEF2D_HELPER_FREE_PLAY, REEF3D_HELPER_FREE_PLAY, REEF3D_HELPER_WORLDS } from './words';
 
 export type Reef3DSwitch = ReadonlySet<WorldId | 'endless'>;
@@ -39,11 +38,16 @@ export type Reef3DOptions = {
   on?: Reef3DSwitch;
   /** The board for a 3D level. It is given the saved round through `savedReef` and converts a v2 one with `fromSavedReef` itself. */
   Board3D?: (props: ArcadeBoardProps) => React.ReactElement;
+  /**
+   * The Pause sheet's part for a 3D level (play/PauseExtra.tsx). `plays.tsx` passes it with the board, so this module
+   * never loads the screen's UI itself.
+   */
+  Pause3D?: React.ComponentType<{ level: ArcadeLevel | 'endless' }>;
 };
 
 const worldOf = (level: ArcadeLevel | 'endless') => (level === 'endless' ? 'endless' : level.world);
 
-export function withReef3D(entry: Omit<ArcadePlay, 'savedRound'>, { on = REEF_3D, Board3D }: Reef3DOptions = {}): ArcadePlay {
+export function withReef3D(entry: Omit<ArcadePlay, 'savedRound'>, { on = REEF_3D, Board3D, Pause3D }: Reef3DOptions = {}): ArcadePlay {
   const plays3D = (level: ArcadeLevel | 'endless') => !!Board3D && on.has(worldOf(level));
   const some3D = !!Board3D && on.size > 0;
   if (!some3D) return { ...entry, savedRound: { plays3D } };
@@ -54,7 +58,7 @@ export function withReef3D(entry: Omit<ArcadePlay, 'savedRound'>, { on = REEF_3D
   };
   const helper2D = (learning: boolean, at?: ArcadeLevel | 'endless') =>
     typeof entry.helperDetail === 'function' ? entry.helperDetail(learning, at) : entry.helperDetail ?? '';
-  const Extra = entry.PauseExtra;
+  const Extra = entry.PauseExtra, Extra3D = Pause3D ?? Extra;
   return {
     ...entry,
     levels: entry.levels.map(l => (plays3D(l) ? reef3DLevel(l.id) ?? l : l)),
@@ -67,7 +71,10 @@ export function withReef3D(entry: Omit<ArcadePlay, 'savedRound'>, { on = REEF_3D
     helperDetailInFreePlay: true,
     headerMode: (at, view) => (plays3D(at) ? 'controls' : entry.headerMode?.(at, view)),
     ownWeather: at => plays3D(at) || !!entry.ownWeather?.(at),
-    PauseExtra: ({ level: at }) => (plays3D(at) ? <ReefPauseExtra level={at}/> : Extra ? <Extra level={at}/> : null),
+    PauseExtra: ({ level: at }) => {
+      const Shown = plays3D(at) ? Extra3D : Extra;
+      return Shown ? <Shown level={at}/> : null;
+    },
     onMap: () => { resetReef3DTally(); entry.onMap?.(); },
     heroWithIslander: (world: ArcadeLevel['world'] | 'endless') => on.has(world),
     savedRound: { plays3D },

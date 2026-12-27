@@ -6,14 +6,15 @@
  *
  * The entry wrapper shows this only for a level that plays 3D; a 2D level's sheet stays as it is.
  */
-import React from "react";
+import React, { Suspense } from "react";
 import { View } from "react-native";
-import Constants from "expo-constants";
 import { Copy } from "../../../../components/ui";
 import { reefWorlds } from "../../../registry";
 import type { ArcadeLevel } from "../../../types";
-import { describeReef3DTally, reef3DTally, showReef3DFrameMeter } from "./meter";
 import { REEF3D_FREE_PLAY } from "./words";
+
+/** The meter, and the app config it reads, load the first time a 3D round's Pause sheet draws it. */
+const ReefPauseMeterLazy = React.lazy(() => import("./PauseMeter").then((m) => ({ default: m.ReefPauseMeter })));
 
 const INK = "#24414A";
 
@@ -25,15 +26,11 @@ export function reef3DPlace(level: ArcadeLevel | "endless"): { world: string; le
 
 export function ReefPauseExtra({ level }: { level: ArcadeLevel | "endless" }) {
   const place = reef3DPlace(level);
-  const meter = showReef3DFrameMeter(Constants.expoConfig) ? describeReef3DTally(reef3DTally()) : null;
   return <>
     <View testID="reef3d-pause-place" accessible accessibilityLabel={place.level ? `${place.world}, ${place.level}` : place.world} style={{ alignItems: "center", gap: 2 }}>
       <Copy style={{ fontWeight: "800", fontSize: 17, color: INK, textAlign: "center" }}>{place.world}</Copy>
       {place.level ? <Copy style={{ fontSize: 15, color: INK, textAlign: "center" }}>{place.level}</Copy> : null}
     </View>
-    {meter ? <View testID="reef3d-frame-meter" style={{ padding: 10, borderRadius: 14, backgroundColor: "#F4EBDC", gap: 2 }}>
-      <Copy style={{ fontWeight: "800", fontSize: 14, color: INK }}>Frame meter (test build)</Copy>
-      <Copy style={{ fontSize: 14, color: INK }}>{meter.text}</Copy>
-    </View> : null}
+    <Suspense fallback={null}><ReefPauseMeterLazy/></Suspense>
   </>;
 }
