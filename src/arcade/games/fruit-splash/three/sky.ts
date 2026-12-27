@@ -116,6 +116,13 @@ const hash01 = (n: number) => { const s = Math.sin(n * 91.7 + 47.3) * 24634.6345
 export type WeatherPiece = { readonly x: number; readonly y: number; readonly z: number; readonly turn: number; readonly scale: number };
 
 /**
+ * The lagoon's plain sky colour under each sky (splash p1.21): what a round's board shows until the 3D lagoon has drawn
+ * its first frame, and while the board itself is still loading, so the frame before the lagoon is never another scene.
+ * It is the sky's own colour just above the horizon.
+ */
+export const plainSky = (sky: SkyId = 'day'): string => LAGOON_SKIES[sky].sky[1][1];
+
+/**
  * The weather on screen, `clock` seconds into the round, over the camera's whole view (`camera`, the screen's bounds on
  * the launch plane): WEATHER_PIECES pieces spread over the view at their depths, each falling straight down at its
  * weather's speed from above the top of the screen to the water's surface (world y = 0, where it would land), and

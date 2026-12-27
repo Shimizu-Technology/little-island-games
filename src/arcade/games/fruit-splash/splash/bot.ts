@@ -150,11 +150,12 @@ export function strokeValue(k: Stroke, objs: readonly Live[], seen: number, { re
 }
 
 /** A straight stroke from `from` along unit `u` at `speed` H/s, touching down on `down`, `length` H long, on the grid. */
-function lineStroke(down: number, from: Point, u: Point, speed: number, length: number): Stroke | null {
+export function lineStroke(down: number, from: Point, u: Point, speed: number, length: number): Stroke | null {
   const most = (speed * SAMPLE_TICKS * GRID) / TICKS_PER_SECOND;
   let sx = Math.round(u.x * most), sy = Math.round(u.y * most);
-  // Never faster than the speed: shrink a rounded step that came out longer.
-  while (Math.hypot(sx, sy) > most) {
+  // Never faster than the speed: shrink a rounded step that came out longer, one grid unit at a time. Each shrink takes
+  // one off |sx| + |sy|, so it stops by then even for a speed no step can meet (none or below 0).
+  for (let left = Math.abs(sx) + Math.abs(sy); left > 0 && Math.hypot(sx, sy) > most; left--) {
     if (Math.abs(sx) >= Math.abs(sy)) sx -= Math.sign(sx);
     else sy -= Math.sign(sy);
   }
@@ -278,9 +279,17 @@ function cuesOf(strokes: readonly Stroke[], switchAt?: { tick: number; on: boole
   return cues;
 }
 
-/** Steps `s` on to engine tick `tick` exactly. */
-function stepTo(s: SplashState, tick: number): SplashState {
-  while (s.phase === 'play' && s.tick < tick) s = splashStep(s, { type: 'tick' }, (tick - s.tick) / TICKS_PER_SECOND - s.carry);
+/**
+ * Steps `s` on to engine tick `tick` exactly. A round that takes no time (held) comes back as itself, and that stops it;
+ * otherwise each step plays at least a tick or a tick of the count. So at most `tick − s.tick` + the count + 1 steps,
+ * whatever the floats do.
+ */
+export function stepTo(s: SplashState, tick: number): SplashState {
+  for (let most = Math.max(0, tick - s.tick) + s.count + 1; most > 0 && s.phase === 'play' && s.tick < tick; most--) {
+    const next = splashStep(s, { type: 'tick' }, (tick - s.tick) / TICKS_PER_SECOND - s.carry);
+    if (next === s) break;
+    s = next;
+  }
   return s;
 }
 
