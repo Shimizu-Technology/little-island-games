@@ -4,14 +4,15 @@
  * 48 pt bar and clear of the band's buttons on every window.
  */
 import { CORAL_PARTS, coralInkFor, FRAME_OVERHANG, HALO_SIZE, LASHING_LIFT, LASHING_RADIUS, LASHING_REACH, SAND_DEPTH, SAND_SIZE } from './pieces';
-import { COS_PITCH, SIN_PITCH, type ReefStageLayout } from './view';
+import { COS_PITCH, SCORE_LINE_PT, SIN_PITCH, type ReefStageLayout } from './view';
 
 /**
  * The far rim's bamboo: pole radius in screen points, so the band keeps its room on every screen. Upright
- * with a band of at least FULL_POLE_BAND_PT, the full pole; a short upright band keeps the slim one, so the
- * frame stays clear of the buttons. Sideways, where the board starts SIDEWAYS_ROOM_PT under the bar, the
- * pole grows with the space size, from the slim one up to the full one, as far as the frame still fits in
- * that room with BAR_SPARE_PT to spare: big spaces draw a little less past their middle than small ones do.
+ * with a band of at least FULL_POLE_BAND_PT, the full pole. Otherwise the frame has a fixed room above the
+ * board: sideways, the SIDEWAYS_ROOM_PT between the bar and the board; on a short upright band, what lies
+ * below the band's buttons. There the pole grows with the space size, from the slim one up to the full one,
+ * as far as the frame still fits in that room with FRAME_SPARE_PT to spare: big spaces draw a little less
+ * past their middle than small ones do, which leaves the pole more room.
  */
 export const POLE_RADIUS_PT = 6.5;
 export const SLIM_POLE_RADIUS_PT = 3.5;
@@ -20,15 +21,20 @@ export const FULL_POLE_BAND_PT = 96;
 export const RIM_GAP_PT = 0.5;
 /** The frame's cartoon outline, in points (the poles are sized in points too). */
 export const FRAME_INK_PT = 1.8;
-/** Sideways, the room (pt) between the bar and the board's top, which the frame must fit in. */
+/** Sideways, the room (pt) between the bar and the board's top. */
 export const SIDEWAYS_ROOM_PT = 12;
-/** What the sideways frame leaves clear (pt) below the bar. */
-export const BAR_SPARE_PT = 0.8;
+/** The band's buttons (layout.ts), top-aligned under the score line. */
+export const BAND_BUTTON_PT = 44;
+/** What the frame leaves clear (pt) below the bar or the band's buttons. */
+export const FRAME_SPARE_PT = 0.8;
+/** The room (pt) above the board the frame must fit in, when the pole isn't the full one. */
+const frameRoomPt = (f: ReefStageLayout) =>
+  (f.orientation === 'sideways' ? SIDEWAYS_ROOM_PT : f.band.height - SCORE_LINE_PT - BAND_BUTTON_PT);
 export const poleRadiusPt = (f: ReefStageLayout) => {
-  if (f.orientation === 'upright') return f.band.height >= FULL_POLE_BAND_PT ? POLE_RADIUS_PT : SLIM_POLE_RADIUS_PT;
+  if (f.orientation === 'upright' && f.band.height >= FULL_POLE_BAND_PT) return POLE_RADIUS_PT;
   // frameReachPt is (1 + POLE_REACH) poles plus two inks, the gap and the reef's reach past the edge
   // space's middle; solved here for the pole without calling it, as it depends on the pole.
-  const fits = (SIDEWAYS_ROOM_PT - BAR_SPARE_PT - 2 * FRAME_INK_PT - RIM_GAP_PT - (reefReachPt(f) - f.cell / 2)) / (1 + POLE_REACH);
+  const fits = (frameRoomPt(f) - FRAME_SPARE_PT - 2 * FRAME_INK_PT - RIM_GAP_PT - (reefReachPt(f) - f.cell / 2)) / (1 + POLE_REACH);
   return Math.min(POLE_RADIUS_PT, Math.max(SLIM_POLE_RADIUS_PT, fits));
 };
 /**
