@@ -88,12 +88,12 @@ export const ARCADE_CONTROLS_BAR = 48;
 /** The hero beside the level's name on a phone held sideways (the result card's sideways hero is 76). */
 const START_SIDE_HERO = 72;
 /** The start card's choices column beside its words column (1) held sideways: wide enough that a star goal such as
- * "Reach row 41 with at most 1 bump" keeps to one line, and on a phone (`START_CHOICES_PHONE`) that a long Helper line
- * such as Beach Ball's takes few enough lines for the star goals and Helper to be in view together, where that leaves
- * the words column its `START_WORDS_MIN`. */
+ * "Reach row 41 with at most 1 bump" keeps to one line; on a phone, where the choices are the taller column, 2
+ * (`START_CHOICES_PHONE`), so a long Helper line such as Beach Ball's takes few enough lines for the star goals and
+ * Helper to be in view together. */
 const START_CHOICES = 1.5, START_CHOICES_PHONE = 2;
-/** The narrowest the start card's words column may be for two columns inside the safe area: narrower, and a level's
- * name breaks mid-word or its level pill wraps. Every phone held sideways from about 600 pt across has room. */
+/** The narrowest the start card's words column may be for two columns inside the safe area (its level pill must also
+ * keep to one line there): narrower, and a level's name breaks mid-word. */
 const START_WORDS_MIN = 200;
 /** "More below"'s text size (it grows with the text size up to `CHROME_MAX`), and the height of the light fade above it. */
 export const START_MORE_SIZE = 12, START_FADE = 14;
@@ -531,12 +531,49 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // goals or the free-play line, Helper, a dare, the family board name) in the right, so the star goals and Helper are on
   // screen above the dock without scrolling. At accessibility sizes two columns would leave a few words a line, so the
   // card stays one wide column, as before.
-  // Two columns need room inside the safe area for the words column (a small phone or window held sideways keeps one).
+  // Two columns need room inside the safe area: a words column of at least 200 pt, with the level's pill on one line in
+  // it at the drawn text size. On a phone the choices column takes 2 parts to the words column's 1 only where it needs
+  // them: where, measured at 1.5 to 1, it is the taller column, and 2 to 1 then makes the card shorter (a narrower words
+  // column can push the name under the picture and make that column the taller one). Else, and wherever 2 to 1 would
+  // wrap the pill, it is 1.5 to 1; and where that wraps the pill too, the card is one column, which scrolls with "More
+  // below".
   const usableWidth = width - insets.left - insets.right, shortSide = twoColumns && height <= 500;
   const columnsRoom = Math.min(960, usableWidth - 32) - 2 * (shortSide ? 12 : 22) - 3 - (shortSide ? 16 : 24);
-  const choicesFlex = shortSide && columnsRoom / (1 + START_CHOICES_PHONE) >= START_WORDS_MIN ? START_CHOICES_PHONE : START_CHOICES;
+  // The pill's text stops growing at 2x, the start card's `headerTextMax` (defined with the header below).
+  const pillScale = Math.min(Math.max(1, fontScale), 2);
+  const levelNow = !playing && !result ? level : null;
+  const pillNow = levelNow === "endless" ? "Free play" : levelNow ? `${game.worlds.find(w => w.id === levelNow.world)?.name} · Level\u00a0${levelNow.index}` : "";
+  const splitFits = (flex: number) => columnsRoom / (1 + flex) >= START_WORDS_MIN && textLines(pillNow, 13 * pillScale, columnsRoom / (1 + flex) - 30) === 1;
+  const splitKey = twoColumns && shortSide && fontScale < LARGE_TEXT && levelNow ? `${levelNow === "endless" ? "endless" : levelNow.id}|${usableWidth}x${height}|${fontScale}` : "";
+  // The split is measured once for each card and size, so a later choice (a dare) never moves the columns under the
+  // child's finger: at 1.5 to 1 ("measure"), then, where the choices are the taller column, at 2 to 1 ("try"), which
+  // stays only if the card is shorter.
+  type Split = { key: string; stage: "measure" | "try" | "final"; wide: boolean };
+  const [splitDone, setSplit] = useState<Split>({ key: "", stage: "final", wide: false });
+  const split: Split = splitDone.key === splitKey ? splitDone : { key: splitKey, stage: "measure", wide: false };
+  const wideNow = split.stage === "try" || (split.stage === "final" && split.wide);
+  const choicesFlex = splitKey && wideNow && splitFits(START_CHOICES_PHONE) ? START_CHOICES_PHONE : START_CHOICES;
   const wordsColumn = columnsRoom / (1 + choicesFlex);
-  const startColumns = twoColumns && fontScale < LARGE_TEXT && wordsColumn >= START_WORDS_MIN;
+  const startColumns = twoColumns && fontScale < LARGE_TEXT && splitFits(choicesFlex);
+  const splitBox = useRef({ key: "", stage: "final" as Split["stage"], canWide: false, tall: 0, about: 0, choices: 0 });
+  const measureSplit = useCallback((part: "about" | "choices", tall: number) => {
+    const box = splitBox.current;
+    if (!box.key) return;
+    box[part] = tall;
+    if (!(box.about > 0 && box.choices > 0)) return;
+    const key = box.key, card = Math.max(box.about, box.choices);
+    box.key = "";
+    if (box.stage === "measure" && box.choices > box.about + 1 && box.canWide) { splitBox.current.tall = card; setSplit({ key, stage: "try", wide: false }); }
+    else if (box.stage === "try") setSplit({ key, stage: "final", wide: card < box.tall - 1 });
+    else setSplit({ key, stage: "final", wide: false });
+  }, []);
+  const canWide = splitFits(START_CHOICES_PHONE);
+  useLayoutEffect(() => {
+    // Each stage measures afresh; the height at 1.5 to 1 is kept for the try.
+    const box = splitBox.current;
+    if (splitKey && split.stage !== "final") splitBox.current = { key: splitKey, stage: split.stage, canWide, tall: split.stage === "try" ? box.tall : 0, about: 0, choices: 0 };
+    else splitBox.current = { ...box, key: "", about: 0, choices: 0 };
+  }, [splitKey, split.stage, canWide]);
   // A wider start card in landscape wraps large text into fewer lines, so Helper and the Dare are fewer scrolls away.
   const cardMax = startColumns ? 960 : width > height ? 640 : 480;
   // In landscape at large text the hero would fill most of the short scroll window above the card.
@@ -604,10 +641,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // On a phone held sideways the picture sits beside the level's name and its pill, so the words start near the top,
   // when they fit there whole: the name with no word broken, and the pill on one line. Otherwise it sits above them.
   const startName = startLevel === "endless" ? "Make it your own" : startLevel?.name ?? "";
-  const startPill = startLevel === "endless" ? "Free play" : startLevel ? `${game.worlds.find(w => w.id === startLevel.world)?.name} · Level\u00a0${startLevel.index}` : "";
+  const startPill = pillNow;
   const besideHero = wordsColumn - START_SIDE_HERO - 12;
-  const heroBeside = phoneColumns && wordsFit(startName, 28, besideHero)
-    && textLines(startPill, 13 * Math.min(Math.max(1, fontScale), headerTextMax), besideHero - 30) === 1;
+  const heroBeside = phoneColumns && wordsFit(startName, 28, besideHero) && textLines(startPill, 13 * pillScale, besideHero - 30) === 1;
   // The level name's line: the whole card upright; held sideways, its column (beside the picture, there).
   const titleLine = startColumns ? wordsColumn - (heroBeside ? START_SIDE_HERO + 12 : 0) : startCardWidth - 50;
   // In a column the pill keeps to one line: its words stop growing where they would wrap.
@@ -711,18 +747,21 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // in view. Showing it shortens the scroll view and hiding it at the card's end lengthens it, and neither undoes the
   // other: shown, more of the card is below the edge than before; hidden at the end, the card's end stays in view.
   const startTracked = twoColumns && startShown;
-  // What the box holds goes with what it measured: a round unmounts the scroll view (it comes back at the top and reports
-  // its size again), and a card that goes (back to the map, a result, upright) takes its place in the content with it.
-  // A new level opens at the top.
-  const startLevelWas = useRef(startLevel);
+  // What the box holds goes with what it measured, and its offset is always the scroll view's own: wherever it starts
+  // again at the top, the scroll view is sent there too. A round unmounts the scroll view (it comes back at the top and
+  // reports its size again); a new level, a result or the map opens at the top; and turning the device with a card open
+  // starts the card at the top, as the layout changes under it. A card that goes (or turns upright) takes its place in
+  // the content with it, and reports it again where it is drawn.
+  const startWas = useRef({ level: startLevel, sideways: twoColumns, playing });
   useLayoutEffect(() => {
-    const box = startBox.current;
-    if (playing) { box.view = 0; box.y = 0; }
-    if (!startTracked) { box.y = 0; box.top = 0; box.bottom = 0; }
-    else if (startLevelWas.current !== startLevel) box.y = 0;
-    startLevelWas.current = startLevel;
+    const box = startBox.current, was = startWas.current;
+    const turned = !!startLevel && was.level === startLevel && was.sideways !== twoColumns;
+    if (playing) box.view = 0;
+    if (turned || was.level !== startLevel || (playing && !was.playing)) { box.y = 0; scroll.current?.scrollTo({ y: 0, animated: false }); }
+    if (!startTracked) { box.top = 0; box.bottom = 0; }
+    startWas.current = { level: startLevel, sideways: twoColumns, playing };
     box.tracked = startTracked; measureMore();
-  }, [startTracked, startLevel, playing, measureMore]);
+  }, [startTracked, startLevel, twoColumns, playing, measureMore]);
   const resultColumn = (testID: string, children: React.ReactNode) => sideways
     ? <View testID={testID} style={{ flex: 1, minWidth: 0, gap: 14, alignItems: "center" }}>{children}</View>
     : children;
@@ -1191,7 +1230,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
             }}
           >
             {startColumns ? <>
-              <View testID="arcade-start-about" style={{ flex: 1, minWidth: 0, gap: sideways ? 10 : 14, alignItems: sideways ? "stretch" : "center" }}>
+              <View testID="arcade-start-about" onLayout={(event: LayoutChangeEvent) => measureSplit("about", event.nativeEvent.layout.height)} style={{ flex: 1, minWidth: 0, gap: sideways ? 10 : 14, alignItems: sideways ? "stretch" : "center" }}>
                 {sideways ? (
                   // A phone held sideways: the picture beside the level's name, so the words start near the top, or above
                   // it where the name or its pill would not fit beside it whole.
@@ -1205,7 +1244,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
                 </>}
                 {startWords}
               </View>
-              <View testID="arcade-start-choices" style={{ flex: choicesFlex, minWidth: 0, gap: sideways ? 10 : 14 }}>
+              <View testID="arcade-start-choices" onLayout={(event: LayoutChangeEvent) => measureSplit("choices", event.nativeEvent.layout.height)} style={{ flex: choicesFlex, minWidth: 0, gap: sideways ? 10 : 14 }}>
                 {startChoices}
               </View>
             </> : <>
