@@ -970,11 +970,14 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     {!!finishError && !paused && <View style={{ padding: 12, gap: 8, backgroundColor: "#FFF5D8", borderBottomWidth: 1, borderBottomColor: SHELL_BORDER }}><Copy style={{ color: SHELL_INK }}>{finishError}</Copy><Button onPress={() => setPaused(true)}>{invalidResult ? 'Result options' : 'Save my result'}</Button></View>}
 
     {/* On the web the arena is the play surface for a board that has none of its own: focusable, but no tab stop. It is
-        named only when it takes the focus that way (playSurface.ts), so a board's own surface is never named twice. */}
-    {playing ? <View ref={arenaRef} testID="arcade-arena" {...web && { tabIndex: -1 as const }} style={[{ flex: 1, minHeight: 0, overflow: "hidden" }, web && { outlineWidth: 0 }]} onLayout={event => {
+        named only when it takes the focus that way (playSurface.ts), so a board's own surface is never named twice.
+        The arena and the start area have their own keys, so starting a round mounts a fresh arena instead of reusing
+        the start area's view. A reused view never measures itself on the web (react-native-web watches a view's size
+        only from its mount), so every board would keep the first guess at its height, 62 pt short. */}
+    {playing ? <View key="arena" ref={arenaRef} testID="arcade-arena" {...web && { tabIndex: -1 as const }} style={[{ flex: 1, minHeight: 0, overflow: "hidden" }, web && { outlineWidth: 0 }]} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setArena(previous => previous.width === width && previous.height === height ? previous : { width, height });
-    }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <View style={{ flex: 1, minHeight: 0 }}><View style={{ flex: 1, minHeight: 0 }}><ScrollView ref={scroll}
+    }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <View key="start" testID="arcade-start-area" style={{ flex: 1, minHeight: 0 }}><View style={{ flex: 1, minHeight: 0 }}><ScrollView ref={scroll}
       // Always reported, from the level map on: a scroll view reports its size only when it changes, which may be before the card opens.
       onLayout={(event: LayoutChangeEvent) => { startBox.current.view = event.nativeEvent.layout.height; measureMore(); }}
       onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => { startBox.current.y = event.nativeEvent.contentOffset.y; if (startBox.current.tracked) measureMore(); }}

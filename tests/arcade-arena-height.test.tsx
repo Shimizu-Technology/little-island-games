@@ -1,0 +1,228 @@
+/**
+ * The arena's height when a round starts (the #664 review): every board is drawn at the arena's measured size, not at
+ * the screen's first guess at it (the window less the safe areas and a 62 pt header).
+ *
+ * The round's arena and the start area are drawn in the same place, one or the other. Unless each has its own key,
+ * React keeps the start area's view and only changes its props when a round starts. On the web that view then never
+ * measures itself: react-native-web's `useElementLayout` starts watching a view's size (a ResizeObserver) only when
+ * the view mounts, and the start area mounted with no `onLayout`. The arena's `onLayout` never runs, and every board
+ * keeps the first guess, 62 pt short on a phone, with the scene behind the board showing beneath it.
+ *
+ * The page here is a stand-in for react-native-web's View as far as layout goes, as its useElementLayout does it:
+ * the latest `onLayout` is kept on the view, the view is watched only if it had one when it mounted, and a watched
+ * view reports its size once just after it mounts and again whenever the test resizes it. vitest has no layout engine
+ * or ResizeObserver, so the sizes are the test's own. The screen, the store and the real play table are the app's;
+ * each board is a stand-in that keeps the size it was drawn at.
+ */
+import React, { createContext } from 'react';
+import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+type Layout = { x: number; y: number; width: number; height: number };
+type Handler = ((event: { nativeEvent: { layout: Layout } }) => void) | undefined;
+const page = vi.hoisted(() => ({
+  /** Each mount of a view with a test ID, in order. */
+  mounts: [] as string[],
+  /** The views that are watched for their size, by test ID, each with its latest `onLayout`. */
+  watched: new Map<string, { current: Handler }>(),
+  /** The size each view with a test ID has on the page. */
+  sizes: new Map<string, Layout>(),
+}));
+const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
+const db = vi.hoisted(() => ({ raw: null as string | null }));
+
+vi.mock('react-native', async () => {
+  const { createElement, useLayoutEffect, useRef } = await import('react');
+  /** react-native-web's View, as far as `onLayout` goes (react-native-web 0.21 modules/useElementLayout). */
+  function View(props: Record<string, unknown> & { children?: React.ReactNode }) {
+    const handler = useRef<Handler>(undefined), id = props.testID as string | undefined;
+    // The latest handler is kept on the view whenever it changes.
+    useLayoutEffect(() => { handler.current = props.onLayout as Handler; }, [props.onLayout]);
+    // Watching starts only on mount, and only for a view that had a handler then.
+    useLayoutEffect(() => {
+      if (id) page.mounts.push(id);
+      if (!id || typeof handler.current !== 'function') return;
+      page.watched.set(id, handler);
+      // A ResizeObserver reports a view's size once just after it starts watching it.
+      void Promise.resolve().then(() => { const size = page.sizes.get(id); if (size && page.watched.get(id) === handler) handler.current?.({ nativeEvent: { layout: size } }); });
+      return () => { if (page.watched.get(id) === handler) page.watched.delete(id); };
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only, as react-native-web observes: a later test ID or handler is never watched.
+    }, []);
+    return createElement('View', props, props.children);
+  }
+  return {
+    View, TextInput: 'TextInput', ScrollView: 'ScrollView',
+    useWindowDimensions: () => viewport,
+    AppState: { addEventListener: () => ({ remove() {} }) },
+    Platform: { OS: 'web', select: (o: Record<string, unknown>) => o.web ?? o.default },
+    Dimensions: { get: () => ({ width: 390, height: 844 }) },
+  };
+});
+vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
+vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
+vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+vi.mock('react-native-svg', () => ({ default: 'Svg', Rect: 'Rect' }));
+vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace() {} }, useNavigation: () => navigation }; });
+vi.mock('../src/components/readerFocus', () => ({ sendReaderTo() {} }));
+// The shared 2D weather layer is drawn as a marker that keeps the size it was given.
+vi.mock('../src/atmosphere/GlobalWeatherLayer', () => ({ GlobalWeatherLayer: (props: object) => React.createElement('weather-layer', props) }));
+vi.mock('../src/atmosphere/AtmosphereHeader', () => ({ AtmosphereHeader: () => null }));
+vi.mock('../src/components/Audio', () => ({ AudioPreferences: createContext({}) }));
+vi.mock('../src/components/ui', () => ({ Button: 'Button', Chip: 'Chip', Copy: 'Copy', Heading: 'Heading', IconButton: 'IconButton', PressableScale: 'PressableScale', ToggleRow: 'ToggleRow', styles: {}, Sheet: ({ visible, title, children }: { visible: boolean; title?: string; children: React.ReactNode }) => visible ? React.createElement('sheet', { title }, children) : null }));
+vi.mock('../src/arcade/DareCard', () => ({ DareChoice: () => null, DareResult: () => null }));
+vi.mock('../src/badges/ResultCard', () => ({ BadgeResultCard: () => null }));
+vi.mock('../src/islander/Companion', () => ({ Companion: () => null }));
+vi.mock('../src/personalization/LearnerChip', () => ({ LearnerChip: () => null }));
+vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ ShellMedal: () => null }));
+vi.mock('../src/arcade/FamilySetup', () => ({ FamilySetup: () => null }));
+vi.mock('../src/arcade/PlayScene', () => ({ PlayScene: () => React.createElement('play-scene') }));
+vi.mock('../src/arcade/PlayTeaching', () => ({ PlayTeaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
+vi.mock('../src/components/Settings', () => ({ Settings: () => null }));
+vi.mock('../src/components/SaveStatus', () => ({ SaveStatus: () => null }));
+vi.mock('../src/components/Icon', () => ({ Icon: () => null }));
+vi.mock('../src/components/GameIcon', () => ({ GameIcon: () => null }));
+vi.mock('../src/arcade/Scene', () => ({ ArcadeScene: () => null }));
+vi.mock('../src/arcade/Juice', () => ({ Hero: () => null, StarReveal: () => null }));
+vi.mock('../src/arcade/TreasureArt', () => ({ ChestArt: () => null }));
+vi.mock('../src/arcade/Art', () => ({ ArcadeIsland: () => null, StarDisplay: () => null }));
+vi.mock('../src/arcade/Chest', () => ({ TreasureChest: () => null }));
+vi.mock('../src/arcade/Collection', () => ({ OutfitCloset: () => null, StickerBook: () => null }));
+vi.mock('../src/arcade/Teaching', () => ({ Teaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
+vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
+vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
+vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => true }));
+vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <>
+  {['w1-1', 'endless'].map(id => <button key={id} onClick={() => onLevel(id)}>{`Choose ${id}`}</button>)}
+</> }));
+// The real play table, with its boards and pictures stubbed so Node never loads a renderer.
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
+vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
+vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: () => null }));
+vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
+vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
+vi.mock('../src/arcade/games/scrolling/Board', () => ({ ScrollBoard: () => null }));
+vi.mock('../src/arcade/games/rail-parade/play/Board', () => ({ ParadeBoard: () => null }));
+vi.mock('../src/arcade/games/rail-parade/play/PauseMeter', () => ({ RailPauseMeter: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/PauseExtra', () => ({ CrossingPauseExtra: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
+vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
+vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
+
+/** Each board mount, and the size each board was last drawn at. */
+const boards = vi.hoisted(() => ({ mounts: 0, sizes: [] as { width: number; height: number }[] }));
+vi.mock('../src/arcade/plays', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/plays')>();
+  const { useEffect } = await import('react');
+  function Board(props: { width: number; height: number }) {
+    useEffect(() => { boards.mounts += 1; }, []);
+    boards.sizes.push({ width: props.width, height: props.height });
+    return React.createElement('audit-board', props);
+  }
+  return { ...actual, arcadePlays: Object.fromEntries(Object.entries(actual.arcadePlays).map(([id, play]) => [id, { ...play, Board }])) };
+});
+
+const { ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');
+const { arcadeGames } = await import('../src/arcade/registry');
+const { StoreProvider } = await import('../src/state/Store');
+const { emptySave } = await import('../src/state/validation');
+const { addLearner, selectLearner } = await import('../src/learn/learners');
+
+const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+const textOf = (n: ReactTestInstance): string => n.children.map(c => typeof c === 'string' ? c : textOf(c)).join('');
+
+/** The screen's first guess at the arena on this phone: 844 less the safe areas (47 and 34) and a 62 pt header. */
+const GUESS = { width: 390, height: 844 - 47 - 34 - 62 };
+/** The arena as the page lays it out under the round's header: not the guess. */
+const MEASURED = { width: 390, height: 640 };
+
+let root: TestRenderer.ReactTestRenderer | undefined;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
+  db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
+  page.mounts.length = 0; page.watched.clear(); page.sizes.clear();
+  page.sizes.set('arcade-arena', { x: 0, y: 0, ...MEASURED });
+  boards.mounts = 0; boards.sizes.length = 0;
+});
+afterEach(async () => {
+  if (root) await act(async () => { root!.unmount(); });
+  root = undefined;
+  vi.unstubAllGlobals();
+});
+
+const press = (label: string) => root!.root.findAllByType('button').find(n => n.children.includes(label))!.props.onClick();
+const buttonText = (text: string) => root!.root.findAll(n => String(n.type) === 'Button' && textOf(n) === text)[0] as ReactTestInstance | undefined;
+const host = (testID: string) => root!.root.findAll(n => String(n.type) === 'View' && n.props.testID === testID);
+const board = () => root!.root.findAll(n => String(n.type) === 'audit-board');
+const weather = () => root!.root.findAll(n => String(n.type) === 'weather-layer');
+const lastBoardSize = () => boards.sizes[boards.sizes.length - 1];
+
+async function open(id: string) {
+  const game = arcadeGames.find(g => g.id === id)!;
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await settle();
+}
+/** From the level map through the start card into a round. */
+async function startRound(level: 'w1-1' | 'endless') {
+  await act(async () => { press(`Choose ${level}`); });
+  await settle();
+  expect(host('arcade-start-area')).toHaveLength(1);
+  const start = buttonText('Show me & play') ?? buttonText('Let’s play');
+  await act(async () => { start!.props.onPress(); });
+  if (root!.root.findAllByType('button').some(n => n.children.includes('Teach play'))) await act(async () => { press('Teach play'); });
+  await settle();
+  expect(board(), level).toHaveLength(1);
+}
+/** Resizes a watched view, as a ResizeObserver reports it. */
+async function resize(testID: string, size: { width: number; height: number }) {
+  page.sizes.set(testID, { x: 0, y: 0, ...size });
+  await act(async () => { page.watched.get(testID)?.current?.({ nativeEvent: { layout: page.sizes.get(testID)! } }); });
+  await settle();
+}
+
+describe('the arena when a round starts', () => {
+  it('is a freshly mounted view, not the start area kept, so it measures itself and the board is drawn at its measured height', async () => {
+    await open('crab-crossing');
+    await startRound('w1-1');
+    expect(host('arcade-start-area')).toHaveLength(0);
+    expect(host('arcade-arena')).toHaveLength(1);
+    // The board and the shared weather layer have the arena's measured size, not the first guess.
+    expect(GUESS.height).not.toBe(MEASURED.height);
+    expect(lastBoardSize()).toEqual(MEASURED);
+    expect(weather()[0].props).toMatchObject(MEASURED);
+    // It can, because the arena mounted on its own, after the start area, and is watched for its size.
+    expect(page.mounts.filter(id => id === 'arcade-arena')).toHaveLength(1);
+    expect(page.mounts.indexOf('arcade-arena')).toBeGreaterThan(page.mounts.indexOf('arcade-start-area'));
+    expect(page.watched.has('arcade-arena')).toBe(true);
+    // On the web the fresh arena is still focusable with no tab stop, for playSurface.ts.
+    expect(host('arcade-arena')[0].props.tabIndex).toBe(-1);
+  });
+
+  it('keeps the round\'s board when the arena is measured, and again when it is resized mid-round', async () => {
+    await open('crab-crossing');
+    await startRound('endless');
+    expect(boards.mounts).toBe(1);
+    expect(lastBoardSize()).toEqual(MEASURED);
+    await resize('arcade-arena', { width: 390, height: 600 });
+    expect(lastBoardSize()).toEqual({ width: 390, height: 600 });
+    expect(boards.mounts).toBe(1);
+    expect(board()).toHaveLength(1);
+  });
+
+  it('measures again for the next round, after the result card', async () => {
+    await open('crab-crossing');
+    await startRound('w1-1');
+    await act(async () => { board()[0].props.onResult({ cleared: true, stars: 3, score: 420, detail: 'Cleared' }); });
+    await settle();
+    expect(host('arcade-arena')).toHaveLength(0);
+    // A new size while the arena is gone is the one the next round's arena measures.
+    page.sizes.set('arcade-arena', { x: 0, y: 0, width: 390, height: 620 });
+    await act(async () => { buttonText('Play again')!.props.onPress(); });
+    if (root!.root.findAllByType('button').some(n => n.children.includes('Teach play'))) await act(async () => { press('Teach play'); });
+    await settle();
+    expect(board()).toHaveLength(1);
+    expect(page.mounts.filter(id => id === 'arcade-arena')).toHaveLength(2);
+    expect(lastBoardSize()).toEqual({ width: 390, height: 620 });
+  });
+});
