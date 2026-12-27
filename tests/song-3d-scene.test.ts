@@ -33,6 +33,7 @@ import { gpuResourcesOf, resolveShoreLook, SEA_Y, SHORE_INK_PT, ShoreWorld, shor
 import { SONG3D_SHELL_COUNTS, SONG3D_WINDOWS } from './helpers/song-3d-windows';
 import { apart, hexOf, lightOn, luminance, rgb, SIGHT_NAMES, type Rgb } from './helpers/crossing-colour';
 import { appFiles, closure, edgesOf } from './helpers/import-graph';
+import { SONG3D_BOARD_FILES } from './helpers/song-3d-board-files';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
@@ -899,7 +900,8 @@ describe('Shell Song 3D: our own code, off until switched on', () => {
     // such file's real import edges, as Metro resolves them, are then read.
     const names = /shore|shells3d|mina3d|islander3d|stage3d/i;
     const users = appFiles('.').filter(f => !MINE.includes(f) && names.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
-    expect(users).toEqual([]);
+    // SS1.12's unwired board draws the stage; it is itself imported by no app file yet (tests/song-3d-play-imports.test.ts).
+    expect(users.filter(f => !SONG3D_BOARD_FILES.includes(f))).toEqual([]);
   });
 });
 
