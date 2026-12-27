@@ -14,7 +14,9 @@
  * - `onEnd` saves once when leaving, backgrounding or quitting and resuming during the 1.2 s win, the 1.6 s
  *   out-of-hearts ending and a Free Play Finish; the result never shows under a sheet; Try again plays at once;
  * - the first-time hint never comes back after a learner's first round;
- * - the four real-play save scenarios of the spec (about lines 710, 716, 718 and 727), on the real board.
+ * - the four real-play save scenarios of the spec (about lines 710, 716, 718 and 727), on the real board;
+ * - fix round 1: the frame meter is fed only in Little Island Dev; a saved round the board can't play is noted in the
+ *   launch log; and a refused Make Ten record's bytes survive the real Store's load and a later save of another record.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -25,6 +27,8 @@ import type { ArcadeAction, ReefSession } from "../src/arcade/progress";
 import type { Save } from "../src/state/validation";
 import type { Reef3DState } from "../src/arcade/games/reef-builder/play/state";
 import type { ReefRecord } from "../src/state/reefRecords";
+import type { ArcadeBoardProps } from "../src/arcade/plays";
+import type { ReefState } from "../src/arcade/games/reef-builder/engine";
 
 const app = vi.hoisted(() => ({
   foreground: null as null | ((value: boolean) => void),
@@ -142,10 +146,11 @@ const { createReef3D, legalReef3DMoves, reduceReef3D } = await import("../src/ar
 const { showReef3DFit } = await import("../src/arcade/games/reef-builder/play/hint");
 const { validReef3DState } = await import("../src/arcade/games/reef-builder/play/state");
 const { reef3DLevel } = await import("../src/arcade/games/reef-builder/play/levels3d");
-const { CORALS } = await import("../src/arcade/games/reef-builder/play/corals");
+const { BOARD_CELLS, CORALS } = await import("../src/arcade/games/reef-builder/play/corals");
+const { launchNotes } = await import("../src/state/launchLog");
 const { StoreProvider, useStore } = await import("../src/state/Store");
 const { reefRecordKey, reefSeal } = await import("../src/state/reefRecords");
-const { createReef, legalReefMoves, reefLevel, reefTransition } = await import("../src/arcade/games/reef-builder/engine");
+const { createReef, legalReefMoves, reefGoalValue, reefLevel, reefLevels, reefTransition } = await import("../src/arcade/games/reef-builder/engine");
 const progress = await import("../src/arcade/progress");
 const validation = await import("../src/state/validation");
 const profiles = await import("../src/state/profiles");
@@ -267,6 +272,32 @@ function v2(level: Parameters<typeof reefLevel>[0], seed: number, moves: number)
   let s = createReef(reefLevel(level), seed);
   for (let i = 0; i < moves; i++) { const m = legalReefMoves(s); const next = m.map(o => reefTransition(s, { type: "place", ...o })).find(n => n.status === "playing"); if (!next) break; s = next; }
   return s;
+}
+/** A Make Ten round with a line already at exactly 10, which the validator refuses (the RB1.08 lead note). */
+function makeTenAtTen(): Reef3DState {
+  const fresh = createReef3D("learn-1" as never, 9, false);
+  const board = Array<number>(BOARD_CELLS).fill(0), appearance = Array<number>(BOARD_CELLS).fill(-1);
+  board[0] = 4; board[1] = 6; appearance[0] = 1; appearance[1] = 2;
+  return { ...fresh, board, appearance, fish: [], moves: 2, score: 20 };
+}
+/** A test bot's 2D move: one that wins now, else the most goal, then the most spaces cleared, keeping a move left. */
+function next2D(s: ReefState) {
+  const filled = (x: ReefState) => x.board.filter(v => v !== 0).length;
+  let best: { slot: number; row: number; col: number } | null = null, top = -Infinity;
+  for (const m of legalReefMoves(s)) {
+    const n = reefTransition(s, { type: "place", ...m });
+    const value = (n.status === "cleared" ? 1e12 : 0) + (reefGoalValue(n) - reefGoalValue(s)) * 1e6 + (filled(s) - filled(n)) * 1e3 + (n.status === "playing" && legalReefMoves(n).length ? 0 : -1e9);
+    if (value > top) { top = value; best = m; }
+  }
+  return best;
+}
+/** A 2D move as a child makes it on the real 2D board: tap the coral, then the space. */
+async function move2D({ slot, row, col }: { slot: number; row: number; col: number }) {
+  await act(async () => { root!.root.findAll(n => n.props.testID === `coral-piece-${slot}` && typeof n.props.onPress === "function")[0].props.onPress(); });
+  const cell = root!.root.findAll(n => typeof n.props.onPressIn === "function" && String(n.props.accessibilityLabel ?? "").startsWith(`Reef row ${row + 1}, column ${col + 1},`))[0];
+  expect(cell, `cell ${row},${col}`).toBeDefined();
+  await act(async () => { cell.props.onPressIn({}); cell.props.onPressOut?.({}); });
+  await settle(20);
 }
 function withSession(raw: string, learner: string, session: V2Session) { const v = JSON.parse(raw); v.arcade.people[learner].session = session; return JSON.stringify(v); }
 function activeIs(raw: string, learner: string) { const v = JSON.parse(raw); v.learning.active = learner; return JSON.stringify(v); }
@@ -600,8 +631,19 @@ describe("RB1.13 the four real-play save scenarios on the real board", () => {
     expect(board2D).toHaveLength(1);
     await waitFor(() => !!person(STAR).session?.state.helped, 1_000);
     expect(actionsOf("save-round")[0]).toMatchObject({ session: { round: "reef-dare-w14", state: { helped: true } } });
-    await act(async () => { board2D[0].props.onResult({ cleared: true, outcome: "cleared", stars: 2, score: 300, detail: "x", facts: { fish: 4 } }, false); });
-    await settle();
+    // Finished in 2D the way a child finishes it: real taps on the 2D board, each coral then its space, to the target.
+    let s2 = person(STAR).session!.state as ReefState, taps = 0;
+    while (s2.status === "playing" && taps++ < 150) {
+      const m = next2D(s2);
+      expect(m, "a 2D move").not.toBeNull();
+      const moves = s2.moves;
+      await move2D(m!);
+      await waitFor(() => (person(STAR).session?.state.moves ?? moves + 1) > moves || finishes("reef-dare-w14").length > 0, 2_000);
+      const now = person(STAR).session?.state as ReefState | undefined;
+      if (!now) break;
+      s2 = now;
+    }
+    await waitFor(() => finishes("reef-dare-w14").length === 1, 4_000);
     expect(finishes("reef-dare-w14")).toHaveLength(1);
     expect(finishes("reef-dare-w14")[0]).toMatchObject({ dare: 4000, helped: true });
   });
@@ -626,24 +668,42 @@ describe("RB1.13 the four real-play save scenarios on the real board", () => {
     await boardUp();
     expect(board()[0].props.helper).toBe(true);
     expect(roundOf(STAR)).toMatchObject({ helped: true, moves: 2, level: "w1-4" });
-    // Z7: a drop lands, then the Helper write takes 2.5 s; Continue in the same session keeps the round helped.
+    await close();
+
+    // Z7: a converted W1-4 dare round, not yet helped. A drop lands, then the Helper write takes 2.5 s: past the 2 s
+    // bound the learner is unsure for the session, and Continue in the same session resumes the round helped, with its
+    // 3D moves; the finish is helped.
+    const z7: V2Session = { version: 1, game: "reef-builder", round: "reef-star-z7", state: v2("w1-4", 19, 3), dare: 4000 };
+    double.reset(); double.data.set(COVE, COVE_ROW);
+    family.reset(activeIs(withSession(SAVE, STAR, z7), STAR));
+    await launch();
+    await press(/Continue saved Reef Builder round/);
+    await boardUp();
+    expect(board()[0].props.helper).toBe(false);
+    expect(roundOf(STAR)).toMatchObject({ helped: false, level: "w1-4" });
+    expect(store().reefUnsure).not.toContain(STAR);
     await drop(STAR);
     const moves = roundOf(STAR).moves;
     await waitFor(() => JSON.parse(recordOnDisk(STAR) ?? "{}").state?.moves === moves, 2_000);
     double.next("set", "slow");
-    await press(/^Pause$/); await flip(/^Helper$/, false); await flip(/^Helper$/, true);
+    await press(/^Pause$/); await flip(/^Helper$/, true);
+    expect(roundOf(STAR)).toMatchObject({ helped: true, moves });
+    await waitFor(() => store().reefUnsure.includes(STAR), 3_000);
+    expect(JSON.parse(recordOnDisk(STAR)!).helped, "the slow write has not landed yet").toBe(false);
     await press(/^Back to level map$/);
-    expect(store().reefRecords[STAR]).toMatchObject({ round: "reef-star-w14", helped: true, dare: 4000 });
+    expect(store().reefRecords[STAR]).toMatchObject({ round: "reef-star-z7", helped: true, dare: 4000 });
     await press(/Continue saved Reef Builder round/);
     await boardUp();
-    expect(roundOf(STAR).moves).toBe(moves);
+    expect(board()[0].props.helper).toBe(true);
+    expect(roundOf(STAR)).toMatchObject({ moves, helped: true });
+    await waitFor(() => JSON.parse(recordOnDisk(STAR) ?? "{}").helped === true, 3_000);
     let n = 0;
     while (roundOf(STAR).status === "playing" && n++ < 150) await drop(STAR);
     expect(roundOf(STAR).status).toBe("cleared");
     await seconds(1.4);
     await waitFor(() => resultCard(), 3_000);
-    expect(finishes("reef-star-w14")).toHaveLength(1);
-    expect(finishes("reef-star-w14")[0]).toMatchObject({ dare: 4000, helped: true, level: "w1-4" });
+    expect(finishes("reef-star-z7")).toHaveLength(1);
+    expect(finishes("reef-star-z7")[0]).toMatchObject({ dare: 4000, helped: true, level: "w1-4" });
     expect(actionsOf("save-round")).toEqual([]);
   });
 
@@ -708,4 +768,68 @@ describe("RB1.13 saves from before the 3D reef, with World 1 and Free Play on", 
     }
   });
 
+});
+
+describe("RB1.13 fix round 1: the frame meter, a refused round's note, and a refused Make Ten record's bytes", () => {
+  it("the board is fed the frame meter only in Little Island Dev: a family build's board never reads the frames shown on screen", async () => {
+    for (const meter of [false, true]) {
+      app.meter = meter;
+      await launch();
+      await selectLearner(STAR);
+      await pickLevel("w1-2");
+      await startRound();
+      expect(board()[0].props.measureFrames, `meter ${meter}`).toBe(meter);
+      const reads = { n: 0 };
+      await act(async () => { for (let i = 0; i < 10; i++) app.gl!.onFrame({} as never, 0, 0, 1 / 60, () => { reads.n++; return undefined; }); });
+      expect(reads.n, `meter ${meter}`).toBe(meter ? 10 : 0);
+      await close();
+    }
+  });
+
+  it("a saved round the board can't play opens a new round, and the real round notes it once in the launch log", async () => {
+    await launch();
+    await selectLearner(STAR);
+    await pickLevel("w1-2");
+    await startRound();
+    const round = root!.root.findAll(n => typeof n.props.board === "function" && !!n.props.round)[0].props.round as ArcadeBoardProps;
+    await close();
+    const learn = reefLevels.find(l => l.id === "learn-1")!;
+    const refused = () => launchNotes().filter(n => n.where === "reef-round-refused");
+    const before = refused().length;
+    await act(async () => { root = create(h(StoreProvider, null, reef3DParts.Board3D({ ...round, level: learn, savedReef: makeTenAtTen() as never }))); });
+    await boardUp();
+    expect(board()[0].props.level).toBe(learn);
+    await frames(30);
+    expect(refused().length - before).toBe(1);
+    expect(refused()[refused().length - 1].message).toContain("learn-1");
+  });
+
+  it("a Make Ten record with a line already at exactly 10 is never offered; its bytes survive the load, the refusal and a later save of another record", async () => {
+    const tens = makeTenAtTen();
+    expect(validReef3DState(tens)).toBe(false);
+    const raw = put(record(STAR, tens, { round: "reef-make-ten-tens" }));
+    const preserved = () => [...double.data.entries()].filter(([k]) => k.startsWith(`reef-3d-preserved-${STAR}-`));
+    await launch();
+    await selectLearner(STAR);
+    // Refused: not in memory, so never offered; the original key is left as it was and a copy is kept aside.
+    expect(store().reefRecords[STAR]).toBeUndefined();
+    await waitFor(() => preserved().length === 1, 2_000);
+    expect(preserved()[0][1]).toBe(raw);
+    expect(recordOnDisk(STAR)).toBe(raw);
+    // Continue falls back to the learner's v2 session (W1-3), never the Make Ten round.
+    await press(/Continue saved Reef Builder round/);
+    await boardUp();
+    expect(roundOf(STAR).level).toBe("w1-3");
+    // A later save of another record: the converted round's own record replaces the refused one under its key, and
+    // the kept copy still holds the refused record's very bytes.
+    await drop(STAR);
+    await waitFor(() => JSON.parse(recordOnDisk(STAR) ?? "{}").level === "w1-3", 2_000);
+    expect(preserved()).toHaveLength(1);
+    expect(preserved()[0][1]).toBe(raw);
+    await close();
+    await launch();
+    await selectLearner(STAR);
+    expect(preserved()).toHaveLength(1);
+    expect(preserved()[0][1]).toBe(raw);
+  });
 });
