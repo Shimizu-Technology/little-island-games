@@ -1,0 +1,171 @@
+/**
+ * RB1.13 (issue #587): Reef Builder's own entry wrapper, `"reef-builder": withReef3D({ … }, reef3DParts)`, against the
+ * four own-entry wrapper rules and the hub's slot conditions:
+ * - (a) with `REEF_3D` empty, the entry is dd8065e8's entry plus `savedRound`, every field the very value it was given,
+ *   and `plays3D` false everywhere; plays.tsx's 2D entry text is dd8065e8's byte for byte;
+ * - (b) every swapped field decides by level, with a mixed switch (one world on, one off);
+ * - (c) nothing in the wiring runs when it loads;
+ * - (d) only existing `ArcadePlay` fields plus `savedRound`, read against the `ArcadePlay` type itself; no `edgeToEdge`,
+ *   no `lockUpright`.
+ * The production entry, with a test-supplied `REEF_3D = new Set(["w1", "endless"])`, is checked on the real screen in
+ * tests/reef-3d-wiring-screen.test.tsx.
+ */
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import React from "react";
+import { describe, expect, it, vi } from "vitest";
+import { withReef3D } from "../src/arcade/games/reef-builder/play/entry";
+import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
+import { reef3DTally, resetReef3DTally } from "../src/arcade/games/reef-builder/play/meter";
+import { REEF2D_HELPER_FREE_PLAY, REEF3D_HELPER_FREE_PLAY, REEF3D_HELPER_WORLDS } from "../src/arcade/games/reef-builder/play/words";
+import { reefLevel, reefLevels } from "../src/arcade/games/reef-builder/engine";
+import type { ArcadeBoardProps, ArcadePlay } from "../src/arcade/plays";
+import type { ArcadeLevel } from "../src/arcade/types";
+
+const PLAY = "src/arcade/games/reef-builder/play";
+const all = [...reefLevels, "endless" as const];
+const idOf = (l: ArcadeLevel | "endless") => (l === "endless" ? l : l.id);
+/** The 2D entry exactly as plays.tsx gives it to `withReef3D` at dd8065e8, text from `{` to `}` (sha-256). */
+const ENTRY_AT_DD8065E8 = "cac42d9638d1b506277f53813c6e25fb8d825119cb997e1527d262362bd5bead";
+
+/** A stand-in 2D entry with today's values, and stand-in 3D parts that record what they were asked to draw. */
+function parts() {
+  const drawn: string[] = [];
+  const Board2D = (p: ArcadeBoardProps) => { drawn.push(`2d:${idOf(p.level)}`); return null as never; };
+  const Board3D = (p: ArcadeBoardProps) => { drawn.push(`3d:${idOf(p.level)}`); return null as never; };
+  const Pause3D = () => null;
+  const entry: Omit<ArcadePlay, "savedRound"> = {
+    helperDetail: "Show a fit points to a place that works. Same stars.",
+    levels: reefLevels, level: reefLevel,
+    speech: learning => (learning ? "arcade-reef-ten" : "arcade-reef-intro"),
+    goal: level => level !== "endless" && level.world === "learn" ? "Make ten. Let the fish swim free." : "Fill a line. Let the fish swim free.",
+    clearedTitle: "A happier little reef",
+    learningSkill: () => null,
+    Board: Board2D,
+  };
+  return { drawn, entry, Board2D, Board3D, Pause3D };
+}
+
+describe("(a) with REEF_3D empty, today's entry plus savedRound", () => {
+  it("plays.tsx gives withReef3D dd8065e8's 2D entry, byte for byte, and only the 3D parts besides", () => {
+    const plays = readFileSync("src/arcade/plays.tsx", "utf8");
+    const at = plays.indexOf('"reef-builder": withReef3D({'), end = plays.indexOf('}, reef3DParts),\n  "shell-song"', at);
+    expect(at).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(at);
+    const text = plays.slice(at + '"reef-builder": withReef3D('.length, end + 1);
+    expect(createHash("sha256").update(text).digest("hex")).toBe(ENTRY_AT_DD8065E8);
+    expect(plays).toContain('import { reef3DParts } from "./games/reef-builder/play/Round3D";');
+    expect(readFileSync(`${PLAY}/Round3D.tsx`, "utf8")).toContain("export const reef3DParts = { Board3D: reef3DRound, Pause3D: ReefPauseExtra } as const;");
+  });
+
+  it("keeps every field it is given and adds only savedRound, false for every level and Free Play, 3D parts and all", () => {
+    const { entry, Board3D, Pause3D } = parts();
+    for (const wrapped of [withReef3D(entry, { Board3D, Pause3D }), withReef3D(entry, { on: new Set(), Board3D, Pause3D })]) {
+      expect(Object.keys(wrapped).sort()).toEqual([...Object.keys(entry), "savedRound"].sort());
+      for (const k of Object.keys(entry) as (keyof typeof entry)[]) expect(wrapped[k], k).toBe(entry[k]);
+      for (const level of all) expect(wrapped.savedRound!.plays3D(level), idOf(level)).toBe(false);
+    }
+  });
+});
+
+describe("(b) every swapped field decides by level (mixed switch)", () => {
+  it("World 1 on and every other world off: Board, levels, level, Helper, header, weather, Pause, map, pictures and savedRound", () => {
+    const { entry, drawn, Board3D, Pause3D } = parts();
+    const mixed = withReef3D(entry, { on: new Set(["w1"]), Board3D, Pause3D });
+    for (const level of all) {
+      const id = idOf(level), on = level !== "endless" && level.world === "w1";
+      expect(mixed.savedRound!.plays3D(level), id).toBe(on);
+      mixed.Board({ level } as ArcadeBoardProps);
+      expect(drawn.at(-1), id).toBe(`${on ? "3d" : "2d"}:${id}`);
+      expect(mixed.headerMode!(level, { width: 393, height: 852, players: 1 }), id).toBe(on ? "controls" : undefined);
+      expect(mixed.ownWeather!(level), id).toBe(on);
+      const pause = mixed.PauseExtra!({ level }) as React.ReactElement | null;
+      expect(pause?.type ?? null, id).toBe(on ? Pause3D : null);
+      expect(mixed.heroWithIslander!(level === "endless" ? level : level.world), id).toBe(on);
+      if (level === "endless") {
+        // Free Play stays 2D: the screen's own Free Play line, word for word.
+        expect(mixed.helperDetail).toBeTypeOf("function");
+        expect((mixed.helperDetail as (l: boolean, at?: ArcadeLevel | "endless") => string)(false, level)).toBe(REEF2D_HELPER_FREE_PLAY);
+        continue;
+      }
+      // A 3D level carries the 3D table's star goals under the same id, world and name; a 2D level is today's object.
+      const shown = mixed.level(level.id), listed = mixed.levels.find(l => l.id === level.id)!;
+      if (on) {
+        expect(shown, id).toBe(reef3DLevel(level.id));
+        expect(listed, id).toBe(reef3DLevel(level.id));
+        expect(shown.goals, id).toEqual([`Clear ${reef3DLevel(level.id)!.target} lines`, "Need one tide at most", "Need no tide"]);
+        expect({ id: shown.id, world: shown.world, index: shown.index, name: shown.name }, id).toEqual({ id: level.id, world: level.world, index: level.index, name: level.name });
+      } else {
+        expect(shown, id).toBe(level);
+        expect(listed, id).toBe(level);
+      }
+      expect((mixed.helperDetail as (l: boolean, at?: ArcadeLevel | "endless") => string)(level.world === "learn", level), id).toBe(on ? REEF3D_HELPER_WORLDS : entry.helperDetail);
+    }
+    expect(mixed.levels.map(l => l.id)).toEqual(reefLevels.map(l => l.id));
+    expect(mixed.helperDetailInFreePlay).toBe(true);
+    // Fields no world swaps are today's.
+    for (const k of ["speech", "goal", "clearedTitle", "learningSkill"] as const) expect(mixed[k], k).toBe(entry[k]);
+  });
+
+  it("Free Play and World 2 on: Free Play's Helper line and its Pause part, and World 1 back to 2D", () => {
+    const { entry, Board3D, Pause3D } = parts();
+    const other = withReef3D(entry, { on: new Set(["w2", "endless"]), Board3D, Pause3D });
+    const helper = other.helperDetail as (l: boolean, at?: ArcadeLevel | "endless") => string;
+    expect(helper(false, "endless")).toBe(REEF3D_HELPER_FREE_PLAY);
+    expect(helper(false, reefLevel("w2-3"))).toBe(REEF3D_HELPER_WORLDS);
+    expect(helper(false, reefLevel("w1-3"))).toBe(entry.helperDetail);
+    // Make Ten keeps today's line until its own 3D board brings one (RB1.21).
+    expect(helper(true, reefLevel("learn-2"))).toBe(entry.helperDetail);
+    expect(helper(false)).toBe(entry.helperDetail);
+    expect((other.PauseExtra!({ level: "endless" }) as React.ReactElement).type).toBe(Pause3D);
+    expect(other.PauseExtra!({ level: reefLevel("w1-2") })).toBeNull();
+    expect(other.level("w1-2")).toBe(reefLevel("w1-2"));
+    expect(other.level("w2-2")).toBe(reef3DLevel("w2-2"));
+  });
+
+  it("the level map starts a new frame tally (only 3D rounds count into it), and still calls the entry's own", () => {
+    const { entry, Board3D } = parts(), own = vi.fn();
+    const wrapped = withReef3D({ ...entry, onMap: own }, { on: new Set(["w1"]), Board3D });
+    reef3DTally().frames = 12;
+    wrapped.onMap!();
+    expect(reef3DTally().frames).toBe(0);
+    expect(own).toHaveBeenCalledTimes(1);
+    resetReef3DTally();
+  });
+});
+
+describe("(c) nothing runs when the wiring loads", () => {
+  it("the entry, the 3D round, its Pause part and the pure modules declare only: imports, types, functions and constants", () => {
+    const declaration = /^(import |export type |type |export const [\w$]+ = |const [\w$]+ = |let [\w$]+ = |export function |function |export class |class |export \{ )/;
+    for (const file of ["entry.tsx", "Round3D.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "words.ts", "meter.ts", "idle.ts", "firstDrop.ts", "best.ts", "resume.ts"]) {
+      const src = readFileSync(`${PLAY}/${file}`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      const top = src.split("\n").filter(l => l.length && !/^\s/.test(l) && !/^[})\]]/.test(l));
+      for (const line of top) expect(line, `${file}: ${line}`).toMatch(declaration);
+      // A constant at the top is data or a lazy component: never a call that does work as the module loads.
+      for (const line of top.filter(l => /^(export )?(const|let) /.test(l))) {
+        expect(line, `${file}: ${line}`).toMatch(/= (\(|\{|"|'|`|\d|-|new (Set|Map)(<[^>]*>)?\(|React\.lazy\(\(\) => import\(|emptyReef3DTally\(\)|REEF3D_IDLE_SLIDE_MS|\[)/);
+      }
+    }
+  });
+});
+
+describe("(d) only ArcadePlay's own fields plus savedRound", () => {
+  it("reads every key the wrapper gives against the ArcadePlay type, and adds only the issue's fields", () => {
+    const plays = readFileSync("src/arcade/plays.tsx", "utf8");
+    const body = plays.slice(plays.indexOf("export type ArcadePlay = {"), plays.indexOf("\n};", plays.indexOf("export type ArcadePlay = {")));
+    const declared = new Set([...body.matchAll(/^ {2}(?:get )?([A-Za-z]\w*)\??[:(]/gm)].map(m => m[1]));
+    expect(declared.has("savedRound")).toBe(true);
+    expect(declared.has("edgeToEdge")).toBe(true);
+    const { entry, Board3D, Pause3D } = parts();
+    const allowed = ["Board", "levels", "level", "goal", "speech", "headerMode", "ownLesson", "Teach", "PauseExtra", "onMap", "heroWithIslander", "ownWeather", "helperDetail", "helperDetailInFreePlay", "savedRound"];
+    for (const on of [new Set<"w1" | "endless">(["w1", "endless"]), new Set<"w1">(["w1"]), new Set<never>()]) {
+      const wrapped = withReef3D(entry, { on, Board3D, Pause3D });
+      for (const k of Object.keys(wrapped)) expect(declared.has(k), k).toBe(true);
+      const swapped = Object.keys(wrapped).filter(k => (wrapped as Record<string, unknown>)[k] !== (entry as Record<string, unknown>)[k]);
+      for (const k of swapped) expect(allowed, k).toContain(k);
+      expect(wrapped).not.toHaveProperty("edgeToEdge");
+      expect(wrapped).not.toHaveProperty("lockUpright");
+      expect(wrapped).not.toHaveProperty("lockSideways");
+    }
+  });
+});
