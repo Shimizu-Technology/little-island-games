@@ -11,8 +11,10 @@
  *   time, so a loop stepping until the tick is reached would never end; now each stops when a step plays nothing.
  * - **The bot's shrinking of a stroke step** (splash/bot lineStroke): for a speed no step can meet (0 or below 0) it
  *   used to shrink for ever at a zero step; now it stops after |sx| + |sy| shrinks.
- * - **The checks' touchdown gate** (splash/checks strokeCuts): a stroke that never leaves its touchdown used to step
- *   its gate for ever; now the gate stops at `until`.
+ * - **The checks' stroke walks** (splash/checks strokeCuts): a stroke that never leaves its touchdown used to step
+ *   its gate for ever, and a stroke that misses walked on a tick at a time to any `until` (Infinity, 1e12), or for ever
+ *   from a tick where adding one changes nothing (1e20, -Infinity). Now a tick, end or step that is not a safe finite
+ *   number cuts nothing, the walk ends at the last landing, and both walks are bounded by that span.
  *
  * Checked and fine as they were (each bounded by an integer that moves every pass, or by a length, or a fixed count):
  * the engine's event trim, Free Play's look-back (`freeBack`), the finger trace trim, the round plan's redraws (it
@@ -30,6 +32,11 @@ import { strokeCuts } from '../src/arcade/games/fruit-splash/splash/checks';
 import { SplashLessonRound, WORLD_1_LESSON } from '../src/arcade/games/fruit-splash/play/lesson';
 
 const QUICK = { timeout: 5000 };
+/** One fruit in the air for a second from tick 100, highest (0.5 H, in the middle) on tick 160. */
+const FRUIT = { id: 1, kind: 'fruit', launch: 100, land: 340, x0: 0, vx: 0, vy: 2, pull: 4, r: 0.05 };
+/** A steady 0.8 H/s stroke across the fruit at its highest point, and the same stroke far from it. */
+const ACROSS_IT = { t0: 160, from: { x: -0.1, y: 0.5 }, step: { x: 0.8 / TICKS_PER_SECOND, y: 0 } };
+const FAR_OFF = { ...ACROSS_IT, from: { x: -0.1, y: 5 } };
 type Chrome = Parameters<typeof puffLabelBox>[0];
 
 /** How far the label's box (outline included) stands from `r`: negative where they overlap. */
@@ -112,5 +119,24 @@ describe('loops end by construction', () => {
 
   it('the checks\' gate stops at `until` for a stroke that never leaves its touchdown', QUICK, () => {
     expect(strokeCuts({ t0: 100, from: { x: 0, y: 0.5 }, step: { x: 0, y: 0 } }, [], 400)).toEqual([]);
+    expect(strokeCuts({ t0: 160, from: { x: 0, y: 0.5 }, step: { x: 0, y: 0 } }, [FRUIT], 400)).toEqual([-1]);
+  });
+
+  // A stroke across the fruit at its highest point cuts it on a tick; one far off cuts nothing. Missing, the old walk
+  // ran on to `until` a tick at a time.
+  for (const until of [Infinity, 1e12]) it(`the checks follow a stroke no further than the last landing, with until = ${until}`, QUICK, () => {
+    expect(strokeCuts(ACROSS_IT, [FRUIT], 400)[0]).toBeGreaterThanOrEqual(FRUIT.launch);
+    expect(strokeCuts(ACROSS_IT, [FRUIT], until)).toEqual(strokeCuts(ACROSS_IT, [FRUIT], 400));
+    expect(strokeCuts(FAR_OFF, [FRUIT], until)).toEqual([-1]);
+  });
+
+  // At 1e20 adding a tick changes nothing, and -Infinity plus one is still -Infinity: the old walks never moved.
+  it('the checks cut nothing for a stroke at t0 = 1e20', QUICK, () => {
+    expect(strokeCuts({ ...ACROSS_IT, t0: 1e20 }, [FRUIT], Infinity)).toEqual([-1]);
+    expect(strokeCuts({ ...FAR_OFF, t0: 1e20 }, [FRUIT], 2e20)).toEqual([-1]);
+  });
+  it('the checks cut nothing for a stroke at t0 = -Infinity, or with a step that is not a number', QUICK, () => {
+    expect(strokeCuts({ ...ACROSS_IT, t0: -Infinity }, [FRUIT], 400)).toEqual([-1]);
+    expect(strokeCuts({ ...ACROSS_IT, step: { x: NaN, y: 0 } }, [FRUIT], 400)).toEqual([-1]);
   });
 });

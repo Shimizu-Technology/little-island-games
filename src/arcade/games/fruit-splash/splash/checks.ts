@@ -35,6 +35,8 @@ export const MIN_TOSS_GAP_TICKS = Math.round(1.8 * TICKS_PER_SECOND);
 export const REACH_SPEED = 0.8;
 /** The stroke's finger touches down this many ticks (0.125 s) before it reaches its first fruit. */
 export const LEAD_TICKS = 30;
+/** The longest stroke strokeCuts follows, touchdown to last landing: an hour, far past any round. */
+const STROKE_MOST = TICKS_PER_SECOND * 60 * 60;
 /** Start ticks tried: every third tick, from the first fruit's highest point outward, where the circles' gap can close in time; at most this many. */
 const STARTS = 16, START_STEP = 3;
 /** Directions tried either side of the line toward a later fruit, every 5°, and places across the first fruit. */
@@ -67,14 +69,29 @@ export const strokeAt = (w: Pick<ReachWitness, 't0' | 'from' | 'step'>, tick: nu
  * air. It stops once the window after its latest cut has passed, as the chain would close.
  */
 export function strokeCuts(w: Pick<ReachWitness, 't0' | 'from' | 'step'>, objs: readonly Tossed[], until: number): number[] {
-  const start = w.t0 - LEAD_TICKS, down = strokeAt(w, start);
-  // The first sample 0.02 H from the touchdown, measured as the engine measures it.
-  let gate = start + 1;
-  // Never past `until`: a stroke that never leaves its touchdown (a zero step) cuts nothing, and the loop below then never runs.
-  while (gate <= until && distance(strokeAt(w, gate), down) < REST_DISTANCE) gate++;
   const cuts = objs.map(() => -1);
-  let prev = down, latest = -1, left = objs.length;
-  for (let t = gate; t <= until && left; t++) {
+  if (!objs.length) return cuts;
+  // Nothing is cut once every fruit has landed: the stroke is followed no further than that (or `until`, if sooner).
+  let lastLand = -Infinity, firstLaunch = Infinity;
+  for (const o of objs) { lastLand = Math.max(lastLand, o.land); firstLaunch = Math.min(firstLaunch, o.launch); }
+  const end = Math.min(until, lastLand);
+  // A stroke that is no stroke (a tick, an end or a step that is not a safe finite number) cuts nothing.
+  const safe = (n: number) => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER;
+  if (!safe(w.t0) || !safe(end) || !safe(firstLaunch) || ![w.step.x, w.step.y, w.from.x, w.from.y].every(Number.isFinite)) return cuts;
+  const start = w.t0 - LEAD_TICKS, down = strokeAt(w, start), span = end - start;
+  // So both walks below take at most `span` (at most an hour of) ticks, each tick adding a whole 1 to a safe integer-sized
+  // number; a stroke longer than that is not one any round makes.
+  if (!(span <= STROKE_MOST)) return cuts;
+  // The first sample 0.02 H from the touchdown, measured as the engine measures it, never past `end`.
+  let gate = start + 1;
+  for (let k = 0; k < span && gate <= end && distance(strokeAt(w, gate), down) < REST_DISTANCE; k++) gate++;
+  if (gate > end) return cuts;
+  // Before the first launch nothing can be cut: start there on the same tick grid, from where the stroke was the tick
+  // before (each point is worked out from the stroke, not added up, so this is the same as walking there). So the walk
+  // is at most the fruit's time in the air.
+  let t = gate < firstLaunch ? gate + Math.ceil(firstLaunch - gate) : gate;
+  let prev = t === gate ? down : strokeAt(w, t - 1), latest = -1, left = objs.length;
+  for (let k = 0; k <= span && t <= end && left; k++, t++) {
     if (latest >= 0 && t > latest + CHAIN_TICKS) break;
     const here = strokeAt(w, t);
     objs.forEach((o, i) => {
