@@ -335,14 +335,14 @@ describe("Mina's pictures", () => {
           await act(async () => { root = TestRenderer.create(<IslanderLookContext.Provider value={childLook}><ArcadeArt game="shell-song" outfit={outfit} size={size} companion={companion} /></IslanderLookContext.Provider>); });
           const medallion = hosts(root!.root, "arcade-medallion-shell-song")[0];
           const hero = hosts(root!.root, `song-hero-${companion}`)[0];
-          const sand = root!.root.findAll(x => x.type === "Ellipse" && x.props.fill === MINA_SAND);
+          const sand = root!.root.findAll(x => String(x.type) === "Ellipse" && x.props.fill === MINA_SAND);
           expect(sand, `${companion} ${outfit} ${size}`).toHaveLength(1);
           const svg = sand[0].parent!;
-          expect(svg.type).toBe("Svg");
+          expect(String(svg.type)).toBe("Svg");
           const scale = (svg.props.width as number) / 100;
           let x = (size - (hero.props.style.width as number)) / 2, y = x;
           for (let n: ReactTestInstance | null = svg.parent; n && n !== hero; n = n.parent) {
-            if (n.type === "View") { x += n.props.style?.left ?? 0; y += n.props.style?.top ?? 0; }
+            if (String(n.type) === "View") { x += n.props.style?.left ?? 0; y += n.props.style?.top ?? 0; }
           }
           const { cx, cy, rx, ry } = sand[0].props as { cx: number; cy: number; rx: number; ry: number };
           let reach = 0;
