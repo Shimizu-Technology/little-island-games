@@ -62,6 +62,7 @@ import {
   type Reef3DRuntime,
   type Reef3DRuntimeInput,
 } from "../src/arcade/games/reef-builder/play/engine3d";
+import { edgesOf } from "./helpers/import-graph";
 import { greedyReef3DMove } from "./helpers/reef-greedy";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -189,6 +190,19 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
       const src = readFileSync(file, "utf8");
       for (const pattern of forbidden) {
         expect(src, `${path.basename(file)} matched ${pattern}`).not.toMatch(pattern);
+      }
+    }
+    // Every way a module can name another, read from its syntax (tests/helpers/import-graph.ts): a side-effect-only
+    // `import "…"`, an `import()` and a `require()` count as well as `import … from`.
+    const forbiddenSpecs = [
+      /\/engine$/, /\/View$/, /\/geometry$/, /\/illustrated$/, /choose$/, /ArcadeScreen$/, /progress$/, /plays$/, /registry$/,
+      /\/state\//, /kit3d/, /^(?:react|react-native|three|expo-)/,
+    ];
+    for (const file of playFiles) {
+      for (const edge of edgesOf(ROOT, path.relative(ROOT, file))) {
+        for (const pattern of forbiddenSpecs) {
+          expect(edge.spec, `${path.basename(file)} names "${edge.spec}" (${pattern})`).not.toMatch(pattern);
+        }
       }
     }
 

@@ -154,15 +154,23 @@ describe("(c) nothing runs when the wiring loads", () => {
 });
 
 describe("(c) plays.tsx loads the 3D round light", () => {
+  /** Whether `file` names `spec` in a static import (`import … from`, or a side-effect-only `import "…"`). */
+  const isStatic = (src: string, spec: string) => {
+    const quoted = spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`from\\s+["']${quoted}["']|^import\\s+["']${quoted}["']`, "m").test(src);
+  };
+  /** Every spec `file` imports statically and not for types alone, packages included. */
+  const staticSpecs = (file: string) => {
+    const src = readFileSync(file, "utf8");
+    return edgesOf(".", file).filter((e) => !e.typeOnly && isStatic(src, e.spec)).map((e) => e.spec);
+  };
   /** Files `from` loads as it loads: its static, non-type imports and theirs; `import()` waits for a first draw. */
   const loadedWith = (from: string): Set<string> => {
     const seen = new Set<string>([from]), queue = [from];
     for (let i = 0; i < queue.length; i++) {
       const src = readFileSync(queue[i], "utf8");
       for (const e of edgesOf(".", queue[i])) {
-        if (!e.to || e.typeOnly || seen.has(e.to)) continue;
-        const quoted = e.spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        if (!new RegExp(`from\\s+["']${quoted}["']|^import\\s+["']${quoted}["']`, "m").test(src)) continue;
+        if (!e.to || e.typeOnly || seen.has(e.to) || !isStatic(src, e.spec)) continue;
         seen.add(e.to); queue.push(e.to);
       }
     }
@@ -177,6 +185,16 @@ describe("(c) plays.tsx loads the 3D round light", () => {
     }
     const src = readFileSync(`${PLAY}/Round3D.tsx`, "utf8");
     for (const lazy of ["RoundStore", "Board3D", "PauseExtra"]) expect(src).toMatch(new RegExp(`React\\.lazy\\(\\(\\) => import\\("\\./${lazy}"\\)`));
+  });
+
+  it("the entry plays.tsx loads statically loads no store, UI kit, three, GL stage, board or Pause part", () => {
+    const loaded = [...loadedWith(`${PLAY}/entry.tsx`)].map((f) => path.normalize(f));
+    expect(loaded).toContain(path.normalize(`${PLAY}/choose.ts`));
+    for (const f of loaded) {
+      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|\/three\/|GLStage|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|Surface[\w.]*)\.tsx$/);
+      // Packages are named, not resolved: none of the 3D ones is among what loads.
+      for (const spec of staticSpecs(f)) expect(spec, `${f} imports ${spec}`).not.toMatch(/^(?:three|expo-gl|expo-constants)(?:\/|$)/);
+    }
   });
 });
 
