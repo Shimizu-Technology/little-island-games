@@ -18,7 +18,7 @@ import { createFree } from '../src/arcade/games/tall-order/order/free';
 import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { bendStep, catchPiece, createBend } from '../src/arcade/games/tall-order/order/tower';
 import { FRUIT_SIZE, STEP_HEIGHT } from '../src/arcade/games/tall-order/order/tuning';
-import { endSceneAt, endSeconds, endStart, endView, endZoom, DIP_OUT_SECONDS } from '../src/arcade/games/tall-order/three/endView';
+import { endSceneAt, endSeconds, endStart, endView, endZoom, DIP_OUT_SECONDS, FAR_ZOOM } from '../src/arcade/games/tall-order/three/endView';
 import { bounceHop } from '../src/arcade/games/tall-order/three/feel';
 import { FRUIT_COLOURS, FRUIT_DEPTH, fruitGeometry, weatherGeometry } from '../src/arcade/games/tall-order/three/pieces';
 import { SKY_LOOKS, WEATHER_FAR, WEATHER_LOOKS, WEATHER_NEAR, WEATHER_PIECES } from '../src/arcade/games/tall-order/three/sky';
@@ -434,7 +434,7 @@ describe('Reduce Motion in the scene', () => {
         if (e.dip > prev.dip) fadeOut += 1 / 240;
         prev = e;
       }
-      expect(prev).toEqual({ bottomH: 0, zoom: endZoom(h), dip: 0 });
+      expect(prev).toEqual({ bottomH: 0, zoom: endZoom(h), dip: 0, far: endZoom(h) >= FAR_ZOOM });
       expect(fadeOut).toBeGreaterThanOrEqual(DIP_OUT_SECONDS - 1 / 240);
       expect(DIP_OUT_SECONDS).toBeGreaterThanOrEqual(0.3);
       for (let t = 0; t < 6; t += 0.1) expect(endSceneAt(h, t, true).scene.walk).toBe(0);

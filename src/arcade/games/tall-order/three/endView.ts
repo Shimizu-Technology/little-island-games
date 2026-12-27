@@ -42,7 +42,21 @@ export const END_ZOOM = 1.75;
 /** Room above a short tower's top in its end frame, in H. */
 export const END_HEADROOM = 0.15;
 
-export type EndFrame = { readonly bottomH: number; readonly zoom: number; readonly dip: number };
+/**
+ * The far tower (order p1.19 rework). An end view that zooms out to FAR_ZOOM H or more draws only the top END_FULL kept
+ * fruit whole (three/StandWorld.ts); the kept fruit below them are drawn as pieces of the merged column, so every end
+ * frame stays within 120,000 triangles at any height. The swap never happens on screen (`far`).
+ */
+export const FAR_ZOOM = 2.5, END_FULL = 48;
+
+/**
+ * The end view's frame: where the camera's bottom edge stands (H above the tray's line), its zoom (H the playfield
+ * shows), the dip (0 to 1), and whether the far tower is drawn as the column's pieces (`far`). `far` turns on only
+ * where the swap cannot be seen: from the end's first frame on the short and straight paths (the swapped fruit, more
+ * than 2.4 H under the top, are then below the screen: the camera's bottom edge holds CAMERA_HOLD under the top), and
+ * at the tall path's jump or behind Reduce Motion's dip, where the mid-sky veil hides the scene. Once on, it stays on.
+ */
+export type EndFrame = { readonly bottomH: number; readonly zoom: number; readonly dip: number; readonly far: boolean };
 
 /** Where the end view starts: where the camera stands once the round's last ease ends. */
 export const endStart = (hH: number) => Math.max(0, hH - CAMERA_HOLD);
@@ -77,29 +91,29 @@ const dipShape = (u: number) => cameraEase(clamp01(u));
  * stood when the round ended (at most `endStart(h)`, lower if the last ease had not ended), so the view never jumps up.
  */
 export function endView(hH: number, t: number, reduceMotion = false, from = endStart(hH), zoomEnd = endZoom(hH)): EndFrame {
-  const start = Math.min(from, endStart(hH));
+  const start = Math.min(from, endStart(hH)), farEnd = zoomEnd >= FAR_ZOOM;
   if (reduceMotion) {
     const out = t - STILL_SECONDS;
-    if (out < DIP_OUT_SECONDS) return { bottomH: start, zoom: 1, dip: dipShape(out / DIP_OUT_SECONDS) };
-    return { bottomH: 0, zoom: zoomEnd, dip: 1 - dipShape((out - DIP_OUT_SECONDS) / DIP_IN_SECONDS) };
+    if (out < DIP_OUT_SECONDS) return { bottomH: start, zoom: 1, dip: dipShape(out / DIP_OUT_SECONDS), far: false };
+    return { bottomH: 0, zoom: zoomEnd, dip: 1 - dipShape((out - DIP_OUT_SECONDS) / DIP_IN_SECONDS), far: farEnd };
   }
   if (hH < SHORT_BELOW) {
     const u = cameraEase(clamp01(t / SHORT_SECONDS));
-    return { bottomH: start * (1 - u), zoom: 1 + (zoomEnd - 1) * u, dip: 0 };
+    return { bottomH: start * (1 - u), zoom: 1 + (zoomEnd - 1) * u, dip: 0, far: farEnd };
   }
   if (hH <= TALL_FROM) {
     const u = panProgress(t, PAN_SECONDS);
-    return { bottomH: start * (1 - u), zoom: 1 + (zoomEnd - 1) * u, dip: 0 };
+    return { bottomH: start * (1 - u), zoom: 1 + (zoomEnd - 1) * u, dip: 0, far: farEnd };
   }
   // The top 4 H: from the start down to h − 4, so the top pan has shown [h − 4, h + 0.65].
   const topEnd = Math.min(start, hH - SPAN), bottomStart = SPAN - 1, T = TALL_PAN_SECONDS;
-  if (t < T) return { bottomH: start + (topEnd - start) * panProgress(t, T), zoom: 1, dip: 0 };
+  if (t < T) return { bottomH: start + (topEnd - start) * panProgress(t, T), zoom: 1, dip: 0, far: false };
   const d = t - T;
-  if (d < DIP_OUT_SECONDS) return { bottomH: topEnd, zoom: 1, dip: dipShape(d / DIP_OUT_SECONDS) };
-  // At the dip's deepest the camera jumps down past the merged column, to show the bottom 4 H.
-  if (d < DIP_OUT_SECONDS + DIP_IN_SECONDS) return { bottomH: bottomStart, zoom: 1, dip: 1 - dipShape((d - DIP_OUT_SECONDS) / DIP_IN_SECONDS) };
+  if (d < DIP_OUT_SECONDS) return { bottomH: topEnd, zoom: 1, dip: dipShape(d / DIP_OUT_SECONDS), far: false };
+  // At the dip's deepest the camera jumps down past the merged column, to show the bottom 4 H; the far tower swaps there.
+  if (d < DIP_OUT_SECONDS + DIP_IN_SECONDS) return { bottomH: bottomStart, zoom: 1, dip: 1 - dipShape((d - DIP_OUT_SECONDS) / DIP_IN_SECONDS), far: farEnd };
   const u = panProgress(d - DIP_OUT_SECONDS - DIP_IN_SECONDS, T);
-  return { bottomH: bottomStart * (1 - u), zoom: 1 + (zoomEnd - 1) * u, dip: 0 };
+  return { bottomH: bottomStart * (1 - u), zoom: 1 + (zoomEnd - 1) * u, dip: 0, far: farEnd };
 }
 
 /** After the end view, the tower goes off to the picnic: the Islander carries it this far, over this long. */

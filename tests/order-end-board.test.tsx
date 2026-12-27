@@ -227,6 +227,31 @@ describe('the end of a round on the 3D beach', () => {
     // end view END_STEP_MOST, 0.5 s, and fails the last check.
   });
 
+  it('a pause during play leaves the end view\'s clock alone: its second frame moves by the wall time since the first (order p1.19, N-1)', async () => {
+    const { StandWorld } = await import('../src/arcade/games/tall-order/three/StandWorld');
+    const { endSceneAt } = await import('../src/arcade/games/tall-order/three/endView');
+    const update = vi.spyOn(StandWorld.prototype, 'update');
+    const { onResult, onTone } = calls();
+    await mount({ onResult, onTone });
+    await run(0.3);
+    // Paused during play, then back: one still frame (dt 0) while away, then play carries on.
+    await mount({ onResult, onTone, active: false });
+    await act(async () => { runtime.gl!.onFrame(renderer as never, 390, 700, 0); });
+    await act(async () => { now += 2000; });
+    await mount({ onResult, onTone, active: true });
+    await finish();
+    // The end view's first frame, then a slow second one, 0.2 s of wall time later (a busy GL view).
+    await act(async () => { now += 1000 / 60; runtime.gl!.onFrame(renderer as never, 390, 700, 1 / 60); });
+    const zoomOf = () => update.mock.calls[update.mock.calls.length - 1][0].end!.zoom;
+    const timeOf = (z: number) => { let lo = 0, hi = endSeconds(0); for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (endSceneAt(0, mid).scene.zoom < z) lo = mid; else hi = mid; } return lo; };
+    const first = zoomOf();
+    await act(async () => { now += 200; runtime.gl!.onFrame(renderer as never, 390, 700, 1 / 60); });
+    expect(timeOf(zoomOf()) - timeOf(first)).toBeGreaterThan(0.15);
+    update.mockRestore();
+    // Planted fault: the pause during play left armed (no reset when the end view begins) steps the second frame by
+    // its frame time, 1/60 s, and fails the check.
+  });
+
   it('when the board\'s clock brings the words before the GL view does, the picnic\'s beat arriving later keeps their hold, and the cheer plays once, with the words (order p1.19, SF-2 and N-2)', async () => {
     const { PICNIC_CHEER, WORDS_HOLD_MS, WORDS_LATE_MS } = await import('../src/arcade/games/tall-order/play/Board');
     const { onResult, onTone } = calls();

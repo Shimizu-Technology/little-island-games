@@ -61,7 +61,8 @@ export function OrderBeach({ state, framing, active, onBeat, atmosphere, design 
     if (s.phase !== 'play') {
       let e = end.current;
       const wall = now();
-      if (!e) e = end.current = { t: 0, h: s.height * STEP_HEIGHT, from: cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), beat: 0, wall };
+      // A pause during play is over by the end's first frame: only a pause in the end view holds its clock back.
+      if (!e) { resumed.current = false; e = end.current = { t: 0, h: s.height * STEP_HEIGHT, from: cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), beat: 0, wall }; }
       // Paused (dt 0), the clock stands still; playing, it moves by the wall time since the last frame drawn.
       else {
         if (dt > 0) { e.t += Math.min(END_STEP_MOST, Math.max(dt, resumed.current ? 0 : (wall - e.wall) / 1000)); resumed.current = false; }

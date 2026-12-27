@@ -55,7 +55,7 @@ import { entryScale, fallTurn, missAt, MissTracker, pieceTilts, SAND_DEPTH, SINK
 import { edgeShift } from './edges';
 import { bounceHop, towerWobble } from './feel';
 import { SKY_LOOKS, WEATHER_LOOKS, WEATHER_PIECES, weatherPieces, type SkyId, type SkyLook, type WeatherId } from './sky';
-import { PICNIC_WALK, type EndScene } from './endView';
+import { END_FULL, PICNIC_WALK, type EndScene } from './endView';
 import { BEACH_SKY, CAMERA_DISTANCE, cameraPose, CLOUDS_FROM, depthScale, endPose, islanderPlace, MID_SKY, type CameraPose, type ViewFrame } from './view';
 import { inkShell } from './ink';
 import { fruitWindow } from './window';
@@ -66,13 +66,8 @@ import { trayDesignFor, type TrayDesign, type TrayDesignId } from './trayLook';
  * ones in the sand and as many again sinking away (MissTracker keeps at most SAND_KEPT sinking).
  */
 export const FRUIT_SLOTS = KEPT_PIECES + 1 + MOST_FALLING + SAND_KEPT * 2;
-/**
- * The far tower (order p1.19 rework). Once the end view shows FAR_ZOOM H or more, so its fruit are small and many are in
- * view at once, only the top END_FULL kept fruit are drawn whole; the kept fruit below them are drawn as pieces of the
- * merged column, each at its own bent place and in its kind's colour, with its ribbon as the column's band. Below
- * FAR_ZOOM the view holds too few fruit to need it, so every end frame stays within 120,000 triangles at any height.
- */
-export const FAR_ZOOM = 2.5, END_FULL = 48;
+/** The far tower's swap (three/endView.ts): only the top END_FULL kept fruit are drawn whole once an end frame is `far`. */
+export { END_FULL, FAR_ZOOM } from './endView';
 /** The sand and sea reach past the end view's edges and under its bottom edge by this much, in H. */
 export const SAND_MARGIN = 0.5;
 /** The most clouds in view at once. */
@@ -416,7 +411,8 @@ export class StandWorld {
     c.fov = pose.fov;
     c.aspect = pose.aspect;
     c.near = 0.1 * back;
-    c.far = 40 + pose.z - CAMERA_DISTANCE;
+    // The far plane steps back with the camera (40 H in play), so the grown sand and sea are never cut off.
+    c.far = 40 * back;
     c.updateProjectionMatrix();
     c.updateMatrixWorld(true);
 
@@ -443,7 +439,7 @@ export class StandWorld {
     this.shadow.scale.set(width / k, 1 / k, 1);
 
     this.placeEnd(pose, end, rm);
-    this.placeFruit(s, rm, pose, f, walk, end !== undefined, end ? end.zoom : 1);
+    this.placeFruit(s, rm, pose, f, walk, end !== undefined, end?.far ?? false);
     this.placeColumn(s, walk);
     this.placeClouds(pose, f, end !== undefined);
     this.placeWeather(pose, f, rm);
@@ -511,7 +507,7 @@ export class StandWorld {
     r.body.position.y = Math.abs(Math.sin(this.stepPhase)) * 0.015 * this.stepping;
   }
 
-  private placeFruit(s: OrderState, rm: boolean, pose: CameraPose, f: ViewFrame, walk: number, ended: boolean, zoom: number) {
+  private placeFruit(s: OrderState, rm: boolean, pose: CameraPose, f: ViewFrame, walk: number, ended: boolean, farTower: boolean) {
     // Kept tower fruit and ribbons out of the camera's view are left out of the frame; everything in view is drawn.
     const half = f.height / f.H / 2 + FRUIT_SIZE * 2, seen = (y: number) => y >= pose.y - half && y <= pose.y + half;
     const counts = Object.fromEntries(FRUIT_KINDS.map(k => [k, 0])) as Record<FruitKind, number>;
@@ -531,8 +527,8 @@ export class StandWorld {
     const bent = pieceOffsets(s.bend, s.tick, s.tray.x), kept = bent.length, straight = s.height - kept, base = s.height - s.tower.length;
     const tilts = pieceTilts(s.bend.lean), lift = topLift(s.bend.settle, s.tick, rm);
     const bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick);
-    // Zoomed far out in the end view, the kept fruit below the top END_FULL are drawn as the column's pieces.
-    const farBelow = ended && zoom >= FAR_ZOOM ? kept - END_FULL : 0, far = this.farPieces;
+    // A far end frame (endView.ts, `far`) draws the kept fruit below the top END_FULL as the column's pieces.
+    const farBelow = ended && farTower ? Math.max(0, kept - END_FULL) : 0, far = this.farPieces;
     let pieces = 0;
     const piece = (x: number, y: number, turn: number, colour: string, wide = 1, high = 1) => {
       this.q.setFromAxisAngle(this.v.set(0, 0, 1), turn);
@@ -746,8 +742,10 @@ export const CLOUD_LOW = 0.12;
  * Seen from a camera high above the beach the far sea stands higher on screen than a low cloud nearer the camera.
  */
 export function cloudFloor(pose: CameraPose, ground: number, farZ: number): number {
-  const back = pose.z - (CLOUD_DEPTH - 0.3);
-  return Math.max(CLOUDS_FROM, pose.y + ((ground - pose.y) * back) / (pose.z - farZ) + CLOUD_LOW * 1.4);
+  // Looking down on the beach, a cloud at a given height is drawn lowest when it is nearest the camera; looking up at
+  // it (the camera under the sand's height, never in the end view), when it is furthest.
+  const z = ground <= pose.y ? CLOUD_DEPTH : CLOUD_DEPTH - 0.3;
+  return Math.max(CLOUDS_FROM, pose.y + ((ground - pose.y) * (pose.z - z)) / (pose.z - farZ) + CLOUD_LOW * 1.4);
 }
 
 /**

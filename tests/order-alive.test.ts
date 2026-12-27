@@ -32,7 +32,7 @@ import { orderFraming, type OrderFraming } from '../src/arcade/games/tall-order/
 import { CARD_FRUIT_COLOURS } from '../src/arcade/games/tall-order/play/cardLook';
 import { END_WORDS, TOWER_HALF, endFit, endWordsPlace } from '../src/arcade/games/tall-order/play/endWords';
 import { entryScale, fallTurn, MissTracker, pieceTilts, SAND_DEPTH, SETTLE_DROP, SETTLE_SINK, settleLift } from '../src/arcade/games/tall-order/three/alive';
-import { endZoom } from '../src/arcade/games/tall-order/three/endView';
+import { endZoom, FAR_ZOOM } from '../src/arcade/games/tall-order/three/endView';
 import { crownsGeometry, FRUIT_COLOURS, INK, trunksGeometry } from '../src/arcade/games/tall-order/three/pieces';
 import { inkShell } from '../src/arcade/games/tall-order/three/ink';
 import { FRUIT_SLOTS, StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
@@ -302,7 +302,7 @@ describe('4. the palms and the stand at the screen\'s edges', () => {
     const world = new StandWorld(defaultLook);
     for (const v of PHONES) {
       const f = framingOf(v), zoom = endZoom(0);
-      world.update({ state: roundAt(0), framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom, dip: 0, walk: 0, cheer: 0 } });
+      world.update({ state: roundAt(0), framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom, dip: 0, far: false, walk: 0, cheer: 0 } });
       world.scene.updateMatrixWorld(true);
       const [lo, hi] = across(world, f, (world.stand.children[0] as Mesh).geometry, world.stand.children[0].matrixWorld);
       expect(hi, v.label).toBeGreaterThan(Math.max(0, lo) + 0.15 * (hi - lo));
@@ -332,7 +332,7 @@ describe('5. the end\'s words stand clear of the tower', () => {
         const topOnScreen = f.line - (hH + FRUIT_SIZE / 2) * ef.H;
         expect(fit.bottom + END_WORDS.clear, tag).toBeLessThanOrEqual(topOnScreen + 1e-6);
         for (const walk of [0, 1]) {
-          world.update({ state, framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom: fit.zoom, dip: 0, walk, cheer: 0 } });
+          world.update({ state, framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom: fit.zoom, dip: 0, far: fit.zoom >= FAR_ZOOM, walk, cheer: 0 } });
           const drawn = shownFruit(world, ef).filter(d => d.at.z === 0);
           for (const d of drawn) {
             const x0 = f.middle + d.minX * ef.H, x1 = f.middle + d.maxX * ef.H, y1 = f.line - (d.maxY - world.bottom) * ef.H;

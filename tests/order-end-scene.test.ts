@@ -12,11 +12,11 @@ import { weatherKinds } from '../src/home/atmosphere';
 import { defaultLook, type IslanderLook } from '../src/islander/look';
 import { MOST_FALLING, SAND_KEPT, type OrderFruit } from '../src/arcade/games/tall-order/order/engine';
 import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
-import { STEP_HEIGHT, TRAY_WIDTH, HELPER_TRAY_WIDTH } from '../src/arcade/games/tall-order/order/tuning';
+import { FRUIT_SIZE, STEP_HEIGHT, TRAY_WIDTH, HELPER_TRAY_WIDTH } from '../src/arcade/games/tall-order/order/tuning';
 import { controls, FINISH_TEXT_MAX, overlaps, type Box, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { endSceneAt, endSeconds, endZoom, PICNIC_SECONDS, PICNIC_WALK_SECONDS } from '../src/arcade/games/tall-order/three/endView';
-import { FRUIT_COLOURS, PICNIC_AT, RIO_AT, RIO_GREY, RIO_ROCK_TOP, SAND_FAR, SAND_NEAR, SAND_WIDE, STAND_AT } from '../src/arcade/games/tall-order/three/pieces';
-import { CLOUD_LOW, END_FULL, FAR_ZOOM, RIO_HOP_HEIGHT, RIO_HOP_SECONDS, StandWorld, type OrderEndFrame } from '../src/arcade/games/tall-order/three/StandWorld';
+import { FRUIT_COLOURS, PICNIC_AT, RIO_AT, RIO_GREY, RIO_ROCK_TOP, SAND_FAR, SAND_NEAR, SAND_WIDE, SEA_FROM, STAND_AT } from '../src/arcade/games/tall-order/three/pieces';
+import { CLOUD_DEPTH, CLOUD_LOW, cloudFloor, END_FULL, FAR_ZOOM, RIO_HOP_HEIGHT, RIO_HOP_SECONDS, StandWorld, type OrderEndFrame } from '../src/arcade/games/tall-order/three/StandWorld';
 import { cameraPose, ENVELOPE_WIDTH, MID_SKY } from '../src/arcade/games/tall-order/three/view';
 import { endFit } from '../src/arcade/games/tall-order/play/endWords';
 import { EYEWEAR, everyLook, faceBox, framingOf, ORDER_VIEWS, roundAt, toScreen, towerOf, viewNamed, widestFaces } from './helpers/order-3d';
@@ -36,8 +36,8 @@ const endAt = (n: number, t: number, rm = false, zoom = endZoom(n * STEP_HEIGHT)
  * The board's own end zoom for a tower `n` fruit tall over a tray at `tray`, on this framing (play/endWords.ts, endFit),
  * with the board's words and its text cap (play/Board.tsx: fruitTall, PICNIC_TIME, END_TEXT_MAX = FINISH_TEXT_MAX).
  */
-const fitZoom = (f: OrderFraming, n: number, tray: number, left = 0, right = 0) =>
-  endFit(f, tray, n * STEP_HEIGHT, { tall: `${n} fruit tall!`, picnic: 'Picnic time!' }, 1, FINISH_TEXT_MAX, left, right).zoom;
+const fitZoom = (f: OrderFraming, n: number, tray: number, left = 0, right = 0, fontScale = 1) =>
+  endFit(f, tray, n * STEP_HEIGHT, { tall: `${n} fruit tall!`, picnic: 'Picnic time!' }, fontScale, FINISH_TEXT_MAX, left, right).zoom;
 /** The moment the end view has shown the tower: its end frame, before the walk to the picnic. */
 const shownAt = (n: number, rm = false) => endSeconds(n * STEP_HEIGHT, rm);
 /** The view seam's frame as the end view's zoom draws it: the same screen, `zoom` H in the playfield. */
@@ -439,6 +439,122 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
     world.dispose();
     // Planted fault: clouds from CLOUDS_FROM up as in play (no cloudFloor) are drawn over the sand and sea at 600 fruit
     // on every view.
+  });
+
+  it('draws every end-view piece between the camera\'s near and far planes: sand, sea, foam, column and clouds, at 90, 120 and 600 fruit, on every view', () => {
+    const world = new StandWorld(defaultLook), m = new Matrix4(), at = new Vector3(), ray = new Vector3(), from = new Vector3();
+    const depth = (p: Vector3) => p.clone().project(world.camera).z;
+    for (const v of ORDER_VIEWS) for (const fs of [1, 1.3]) for (const n of HEIGHTS) {
+      const f = framingOf(v, true, fs), zoom = fitZoom(f, n, 0.1, v.left ?? 0, v.right ?? 0, fs);
+      for (const t of [0, shownAt(n) / 2, shownAt(n), shownAt(n) + PICNIC_WALK_SECONDS]) {
+        world.update({ state: roundAt(0.1, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, zoom) });
+        world.camera.updateMatrixWorld(true);
+        const g = world.sand.position.y, k = world.sand.scale.z, tag = `${v.label}, text ${fs}, ${n} fruit, t ${t.toFixed(2)}`;
+        const pieces: [string, Vector3][] = [
+          ['sea, far left', new Vector3(-(SAND_WIDE / 2) * world.sand.scale.x, g, SAND_FAR * k)],
+          ['sea, far right', new Vector3((SAND_WIDE / 2) * world.sand.scale.x, g, SAND_FAR * k)],
+          ['sea, far middle', new Vector3(world.camera.position.x, g, SAND_FAR * k)],
+          ['foam', new Vector3(world.camera.position.x, g, SEA_FROM * k)],
+          ['column, foot', new Vector3(0.1, 0, 0)],
+          ['column, top', new Vector3(0.1, n * STEP_HEIGHT, 0)],
+        ];
+        // Where the screen's bottom corners and middle look down onto the sand (high up, they may look past the sea).
+        for (const sx of [-1, 0, 1]) {
+          from.copy(world.camera.position);
+          ray.set(sx, -1, 0.5).unproject(world.camera).sub(from).normalize();
+          const hit = from.clone().addScaledVector(ray, (g - from.y) / ray.y);
+          if (ray.y < 0 && hit.z >= SAND_FAR * k && Math.abs(hit.x) <= (SAND_WIDE / 2) * world.sand.scale.x) pieces.push([`sand under corner ${sx}`, hit]);
+        }
+        for (let i = 0; i < world.clouds.count; i++) { world.clouds.getMatrixAt(i, m); pieces.push([`cloud ${i}`, at.setFromMatrixPosition(m).clone()]); }
+        for (const [name, p] of pieces) {
+          const z = depth(p);
+          expect(z, `${tag}: ${name}`).toBeGreaterThanOrEqual(-1);
+          expect(z, `${tag}: ${name}`).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+    world.dispose();
+    // Planted fault: the far plane held at 40 H past play's camera (56f74ae4) cuts off the sea's far edge at 600 fruit
+    // on seven views and the foam on five, among them the iPhone 15 upright and the iPad mini sideways.
+  });
+
+  it('starts the clouds where the largest cloud, at its nearest and its furthest, is drawn above the sea\'s far edge, on every view', () => {
+    const world = new StandWorld(defaultLook);
+    let checked = 0;
+    for (const v of ORDER_VIEWS) for (const fs of [1, 1.3]) for (const n of HEIGHTS) {
+      const f = framingOf(v, true, fs), zoom = fitZoom(f, n, 0.1, v.left ?? 0, v.right ?? 0, fs);
+      for (const t of [shownAt(n) / 2, shownAt(n), shownAt(n) + PICNIC_WALK_SECONDS]) {
+        world.update({ state: roundAt(0.1, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, zoom) });
+        world.camera.updateMatrixWorld(true);
+        const c = world.camera, pose = { x: c.position.x, y: c.position.y, z: c.position.z, fov: c.fov, aspect: c.aspect };
+        const g = world.sand.position.y, far = SAND_FAR * world.sand.scale.z, floor = cloudFloor(pose, g, far);
+        if (floor <= 2) continue;
+        const edge = toScreen(world, f, new Vector3(pose.x, g, far)).y;
+        for (const z of [CLOUD_DEPTH, CLOUD_DEPTH - 0.3]) {
+          checked++;
+          const low = toScreen(world, f, new Vector3(pose.x, floor - CLOUD_LOW * 1.4, z)).y;
+          expect(low, `${v.label}, text ${fs}, ${n} fruit, t ${t.toFixed(2)}, cloud at depth ${z}`).toBeLessThanOrEqual(edge + 1e-6);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+    world.dispose();
+    // Planted fault: the floor worked out at the furthest cloud depth (56f74ae4) lets the nearest, largest cloud hang
+    // 0.4 to 1 pt below the sea's far edge at 600 fruit.
+  });
+
+  it.each([1, 1.3])('holds 120,000 triangles at every height from 60 to 600 fruit, text %s, on every view, and never swaps a fruit on screen for a column piece', fs => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const world = new StandWorld(heaviestLook()), m = new Matrix4(), at = new Vector3(), q = new Quaternion(), sc = new Vector3();
+    const atmosphere = { timeOfDay: 'day', weather: 'rain' } as const, r = FRUIT_SIZE / 2, peak = { triangles: 0, at: '' };
+    let swapsSeen = 0, farSeen = 0;
+    for (let n = 60; n <= 600; n += 10) for (const v of ORDER_VIEWS) {
+      const f = framingOf(v, true, fs), zoom = fitZoom(f, n, 0.1, v.left ?? 0, v.right ?? 0, fs), end = shownAt(n) + PICNIC_WALK_SECONDS;
+      const base = roundAt(0.1, Array.from({ length: n }, () => 'mango' as FruitKind), true, { ribbons: Array.from({ length: Math.floor(n / 3) }, (_, i) => (i + 1) * 3) });
+      const state = { ...base, sand: Array.from({ length: SAND_KEPT }, (_, i) => ({ kind: 'mango' as FruitKind, x: -0.12 + i * 0.02 })) };
+      // How each kept fruit on screen is drawn: whole ('w') or as a column piece ('p'), by its place in the tower.
+      const drawn = () => {
+        const out = new Map<number, 'w' | 'p'>(), onScreen = (x: number, y: number) => { const p = toScreen(world, f, new Vector3(x, y, 0)); return p.x >= 0 && p.x <= f.width && p.y >= 0 && p.y <= f.height; };
+        const whole = world.fruit.mango.lit;
+        for (let i = 0; i < whole.count; i++) {
+          whole.getMatrixAt(i, m); m.decompose(at, q, sc);
+          if (at.z === 0 && onScreen(at.x, at.y)) out.set(Math.round((at.y + r) / STEP_HEIGHT - 1), 'w');
+        }
+        const far = world.farPieces;
+        for (let i = 0; i < far.count; i++) {
+          far.getMatrixAt(i, m); m.decompose(at, q, sc);
+          if (Math.abs(sc.y - 1) < 1e-6 && onScreen(at.x, at.y + STEP_HEIGHT / 2)) out.set(Math.round(at.y / STEP_HEIGHT), 'p');
+        }
+        return out;
+      };
+      // The round's last frame in play, then the whole end at 15 frames a second.
+      world.update({ state, framing: f, reducedMotion: false, dt: 1 / 60, atmosphere });
+      let prev = drawn(), prevDip = 0;
+      for (let t = 0; t <= end + 1e-9; t += 1 / 15) {
+        const e = endAt(n, t, false, zoom);
+        world.update({ state, framing: f, reducedMotion: false, dt: 1 / 15, end: e, atmosphere });
+        const st = world.measureFrameStats(), tag = `${n} fruit, ${v.label}, t ${t.toFixed(2)}`;
+        if (st.triangles > peak.triangles) Object.assign(peak, { triangles: st.triangles, at: tag });
+        expect(st.triangles, tag).toBeLessThanOrEqual(MOST_TRIANGLES);
+        expect(st.drawCalls, tag).toBeLessThanOrEqual(MOST_DRAWS);
+        if (world.farPieces.count > 0) farSeen++;
+        const now = drawn();
+        // Behind the dip's mid-sky veil (nearly opaque) the camera jumps and the far tower may swap; nowhere else.
+        if (Math.max(prevDip, e.dip) < 0.9) {
+          let swaps = 0;
+          for (const [i, how] of now) if (prev.has(i) && prev.get(i) !== how) swaps++;
+          swapsSeen = Math.max(swapsSeen, swaps);
+          expect(swaps, `${tag}: fruit swapped on screen`).toBeLessThanOrEqual(2);
+        }
+        prev = now; prevDip = e.dip;
+      }
+    }
+    expect(farSeen).toBeGreaterThan(0);
+    console.log(`every height 60-600, text ${fs}: peak`, peak, 'most on-screen swaps between two frames', swapsSeen);
+    world.dispose();
+    warn.mockRestore();
+    // Planted fault: the swap at zoom FAR_ZOOM mid-pan (56f74ae4) swaps up to 71 fruit on screen at 161-235 fruit, and
+    // at 160-170 fruit with text 1.3 the frame just short of FAR_ZOOM passes 120,000 triangles.
   });
 
   it('stays within 120 draw calls and 120,000 triangles at 90, 120 and 600 fruit, a tower of every kind and a mixed one, on every view, through the whole end', () => {
