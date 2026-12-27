@@ -560,6 +560,19 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           if (!(shoeDegL <= 45 && shoeDegR <= 45)) {
             faults.push(`${label} ${row.name}: drawn shoe stands upright on screen (L=${shoeDegL.toFixed(1)}°, R=${shoeDegR.toFixed(1)}°)`);
           }
+          const hwOf = (pts: readonly [number, number][]) => {
+            let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+            for (const [x, y] of pts) {
+              if (x < x0) x0 = x; if (x > x1) x1 = x;
+              if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+            return (y1 - y0) / Math.max(1e-6, x1 - x0);
+          };
+          const hwL = hwOf(shoePtsL);
+          const hwR = hwOf(shoePtsR);
+          if (!(hwL <= 0.9 && hwR <= 0.9)) {
+            faults.push(`${label} ${row.name}: drawn shoe box taller than 0.9x its width (L=${hwL.toFixed(2)}, R=${hwR.toFixed(2)})`);
+          }
           const bothShoes = [...shoePtsL, ...shoePtsR];
           const pairDeg = pcaHorizDeg(bothShoes);
           let fMinX = Infinity, fMaxX = -Infinity, fMinY = Infinity, fMaxY = -Infinity;
@@ -890,11 +903,27 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     expect(ratio).toBeGreaterThanOrEqual(0.58);
     expect(ratio).toBeLessThanOrEqual(0.72);
 
-    // Every row has clear separation from both palms for both characters (with widest hat & tallest outfit).
+    // Every row has clear separation from both palms for both characters (with widest hat & tallest outfit),
+    // and neither palm is ever shorter than the seated child on any of the 17 rows.
     const faults: string[] = [];
-    world.setIslanderLook({ ...defaultLook, hat: 'woven-sunhat', hairStyle: 'curls' });
-    world.setOutfit('starlight');
     for (const row of SONG3D_WINDOWS) {
+      world.setIslanderLook(defaultLook);
+      world.setOutfit('island');
+      world.update(frameOf(layoutOf(row, 6, 'world'), { phase: 'turn', reducedMotion: true }));
+      const [palmL0, palmR0] = palmBoxes(world);
+      const isl0 = projectedExtents(world, world.islander.rig.root);
+      const islH0 = isl0.maxY - isl0.minY;
+      const pLH = palmL0.maxY - palmL0.minY;
+      const pRH = palmR0.maxY - palmR0.minY;
+      if (!(palmL0.minY <= isl0.minY && pLH >= islH0)) {
+        faults.push(`${row.name}: left palm shorter than seated child (crown diff ${(isl0.minY - palmL0.minY).toFixed(1)} pt, height diff ${(pLH - islH0).toFixed(1)} pt)`);
+      }
+      if (!(palmR0.minY <= isl0.minY && pRH >= islH0)) {
+        faults.push(`${row.name}: right palm shorter than seated child (crown diff ${(isl0.minY - palmR0.minY).toFixed(1)} pt, height diff ${(pRH - islH0).toFixed(1)} pt)`);
+      }
+
+      world.setIslanderLook({ ...defaultLook, hat: 'woven-sunhat', hairStyle: 'curls' });
+      world.setOutfit('starlight');
       world.update(frameOf(layoutOf(row, 6, 'world'), { phase: 'cheer', cheerTime: 0.11, reducedMotion: false }));
       const [palmL, palmR] = palmBoxes(world);
       const islBox = projectedExtents(world, world.islander.rig.root);

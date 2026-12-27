@@ -296,9 +296,11 @@ export function shoreFraming(layout: Song3DLayout): ShoreFraming {
   // than the seated child while leaving generous open sand between them for Islander and Mina.
   const palmShare = W < arena.height ? 0.125 : 0.3;
   const palmW = Math.min(palmShare * W, 0.95 * palmH);
+  const rightH = palmH * (W < arena.height ? 0.94 : 0.99);
+  const rightW = palmW * (W < arena.height ? 0.88 : 0.98);
   const palms = [
     { side: -1 as const, box: { x: arena.x + EDGE_PT, y: palmBase - palmH, width: palmW, height: palmH } },
-    { side: 1 as const, box: { x: arena.x + W - EDGE_PT - palmW * 0.88, y: palmBase - palmH * 0.88, width: palmW * 0.88, height: palmH * 0.88 } },
+    { side: 1 as const, box: { x: arena.x + W - EDGE_PT - rightW, y: palmBase - rightH, width: rightW, height: rightH } },
   ];
   return {
     arena, barBottom, sceneTop, sceneBottom, horizon, reefEdge, shore, headland, palms,
@@ -502,9 +504,9 @@ const MOUND: [number, number] = [14, 8];
 /** A palm, base at the origin, leaning toward `side`: a ringed curved trunk, a crown of drooping fronds and three coconuts. */
 function palmProp(side: -1 | 1, seed: number, slim = false): Prop {
   const A = SHORE_ACTORS;
-  const trunkR = slim ? 4.5 : 6;
-  const trunkH = slim ? 225 : 100;
-  const leanX = slim ? 8 : 20;
+  const trunkR = slim ? 4.3 : 6;
+  const trunkH = slim ? 265 : 100;
+  const leanX = slim ? 7 : 20;
   const crown: V3 = [side * leanX, trunkH, -4];
   const bez = (v: number): V3 => {
     const c: V3 = [side * (slim ? 1.5 : 3), trunkH * 0.55, 0], u = 1 - v;
@@ -525,8 +527,8 @@ function palmProp(side: -1 | 1, seed: number, slim = false): Prop {
   for (let i = 0; i < fronds; i++) {
     const ang = (i / fronds) * 2 * Math.PI + 0.3 * hash01(seed * 17 + i);
     const dir: V3 = [Math.cos(ang), 0, Math.sin(ang) * 0.75];
-    const len = (slim ? 25 : 44) + (slim ? 6 : 10) * hash01(seed * 17 + i + 40);
-    const droop = (slim ? 22 : 24) + (slim ? 5 : 8) * hash01(seed * 17 + i + 80);
+    const len = (slim ? 22 : 44) + (slim ? 5 : 10) * hash01(seed * 17 + i + 40);
+    const droop = (slim ? 20 : 24) + (slim ? 4 : 8) * hash01(seed * 17 + i + 80);
     const along = (v: number): V3 => [crown[0] + dir[0] * len * v, crown[1] + 9 * Math.sin(Math.PI * v * 0.7) - droop * v * v, crown[2] + dir[2] * len * v];
     const sideOf = (): V3 => [-dir[2], 0, dir[0]];
     const dark = i % 2 === 0;
@@ -814,7 +816,7 @@ export class ShoreWorld {
     // and ~0.65× that drawn height for Mina (~90 pt), while compact strips use up to 92% of the strip height.
     const share = availH <= 140 ? 0.92 : availH >= 200 ? 0.8 : 0.92 - ((availH - 140) / 60) * 0.12;
     const islTargetH = Math.min(availH, availH * share);
-    const minaTargetH = Math.min(availH * 0.74, islTargetH * 0.72);
+    const minaTargetH = Math.min(availH * 0.74, islTargetH * 0.74);
 
     // Fit cleanly inside target height while keeping normal looks consistent and wide hats/tall hair inside the strip.
     let islScale = islTargetH / Math.max(1.24, isl.height);

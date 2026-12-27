@@ -102,11 +102,10 @@ function reshapeDressLap(rig: IslanderRig): void {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     if (y < waistY) {
       const drop = (waistY - y) / maxDrop;
-      // Compress vertically so even wide/short skirts (like tutu-set) stay a low seated lap,
-      // arch smoothly above the splayed thighs so knees stay tucked underneath, and keep
-      // forward z compact so the lap reads cleanly from 45°.
-      const overThigh = 0.056 * Math.sin(drop * Math.PI);
-      const ny = waistY - drop * 0.048 + overThigh;
+      // Compress vertically so even wide/short skirts (like tutu-set) stay a low seated lap that
+      // covers the splayed thighs without bulging the pelvis above the waist, and keep forward z
+      // compact so the lap reads cleanly from 45°.
+      const ny = waistY - drop * 0.045;
       const nx = x * (1 + 0.64 * drop);
       const nz = z * (0.76 + 0.08 * drop) - 0.025 * drop;
       pos.setXYZ(i, nx, ny, nz);
@@ -119,14 +118,23 @@ function reshapeDressLap(rig: IslanderRig): void {
 
   if (inkMesh) {
     // Re-inflate from the reshaped lit mesh and copy into the existing ink geometry buffers so
-    // `rig.dispose()` continues to free the exact same BufferGeometry instance.
+    // `rig.dispose()` continues to free the exact same BufferGeometry instance. Tuck inner waist
+    // ink vertices beneath the lit lap surface so only the skirt's outer rim draws an ink outline
+    // (no floating dark line on the lap below the torso hem).
     const freshInk = inflate(litMesh.geometry, 0.014);
     const inkPos = inkMesh.geometry.getAttribute('position');
     const inkNor = inkMesh.geometry.getAttribute('normal');
     const srcPos = freshInk.getAttribute('position');
     const srcNor = freshInk.getAttribute('normal');
     if (inkPos && srcPos && inkPos.count === srcPos.count) {
-      (inkPos.array as Float32Array).set(srcPos.array as Float32Array);
+      const arr = inkPos.array as Float32Array;
+      arr.set(srcPos.array as Float32Array);
+      for (let i = 0; i < inkPos.count; i++) {
+        const ix = arr[i * 3], iy = arr[i * 3 + 1], iz = arr[i * 3 + 2];
+        if (Math.hypot(ix, iz) < 0.24 && iy > -0.02) {
+          arr[i * 3 + 1] = iy - 0.05;
+        }
+      }
       inkPos.needsUpdate = true;
     }
     if (inkNor && srcNor && inkNor.count === srcNor.count) {
