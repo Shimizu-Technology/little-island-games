@@ -1,25 +1,33 @@
 // The arcade start card held sideways, for every arcade game (the card and its dock are the shared screen's):
 // - iPad held sideways (1133 x 744, 1194 x 834): Free Play's last control, "How to play · show me", is fully clear of the
 //   dock at rest, at default and at the largest text size, and so is a level card's. At default text the whole card is in
-//   view above the dock; wherever some of it still has to scroll, "More below" shows over the scroll view's bottom edge.
-// - Phone held sideways (844 x 390, 932 x 430): the star goals (or Free Play's line) and Helper sit above the dock, and
-//   above "More below" when it shows, without scrolling.
+//   view above the dock.
+// - Phone held sideways (844 x 390, 932 x 430, with the phone's own safe areas): the star goals (or Free Play's line)
+//   and Helper sit above the dock, and above "More below" and its fade when they show, without scrolling. Beach Ball's
+//   card (a long Helper line and the family setup) and Free Play's name field are checked there too.
+// - Small and in-between windows held sideways (560 x 400, 667 x 375, 700 x 400, 700 x 520, 1024 x 600), at text scale 1,
+//   1.35 and the largest: no word of the level's name breaks, the level pill keeps to one line in a column, and How to
+//   play takes at most two lines in the dock.
+// - Wherever some of the card is below the scroll view's edge, "More below" shows in a strip between that edge and the
+//   dock, never over the card; it settles (showing it shortens the scroll view, hiding it lengthens it), it goes at the
+//   card's end, and it comes back after the map was scrolled or a round was played.
 // - Upright, phone (390 x 844) and iPad (744 x 1133), the start card and dock render exactly as before (snapshot).
 //
 // There is no layout engine here, so, as in tests/arcade-result-sideways.test.tsx, the test lays the screen out from its
 // own rendered styles: text wraps between words at its drawn size (wordFit's widest-weight advances, so never narrower
-// than the app's font), columns add their children and gaps, rows share their width by flex, and each box adds its own
-// padding and border and keeps its minimum height. The header and dock are measured the same way; the scroll view gets
-// the height between them.
+// than the app's font), columns add their children and gaps, rows share their width by flex, wrapped rows stack, each
+// box adds its own padding and border and keeps its minimum height, and the card's container grows to the scroll view's
+// height (its `flexGrow`) and centres the card in it. The header, the strip and the dock are measured the same way; the
+// scroll view gets the height between them.
 import { createHash } from "node:crypto";
 import React, { createContext } from "react";
 import { StyleSheet } from "react-native";
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRendererJSON } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
+import { ArcadeGameScreen, START_FADE, START_MORE_SIZE } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress } from "../src/arcade/progress";
-import { wordWidth } from "../src/components/wordFit";
+import { CHROME_MAX, wordWidth } from "../src/components/wordFit";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
@@ -110,6 +118,8 @@ vi.mock("../src/arcade/games/fruit-bat-flight/Art", () => ({ ShellMedal: () => n
 // Play line the look check found (splash-568-look), so Free Play's card is as tall as any game's.
 vi.mock("../src/arcade/plays", async () => {
   const { crossingLevel: level, allCrossingLevels: levels } = await import("../src/arcade/games/crab-crossing/crossing/levels");
+  const { beachLevel, beachLevels } = await import("../src/arcade/games/beach-ball/play/levels");
+  const { beachGoal, beachHelper } = await import("../src/arcade/games/beach-ball/play/cardWords");
   return {
     arcadePlays: {
       "crab-crossing": {
@@ -119,6 +129,21 @@ vi.mock("../src/arcade/plays", async () => {
         goal: (at: unknown) => at === "endless" ? "Slice as many fruit as you like, and leave the puffer fish alone. Tap Finish to stop." : "Look, hop, ride. How far can you go?",
         helperDetail: "Slower play. Five hearts. Same stars.",
         clearedTitle: "Across!",
+        learningSkill: () => null,
+        Board: (props: Record<string, unknown>) => React.createElement("mock-board", props),
+        Scene: () => null,
+      },
+      // Beach Ball's real levels and card words: a long Helper line, and the family setup under it.
+      "beach-ball": {
+        level: beachLevel,
+        levels: beachLevels,
+        speech: () => "",
+        goal: (at: Parameters<typeof beachGoal>[0], together: boolean) => beachGoal(at, together),
+        helperDetail: beachHelper("A bigger paddle and a slower ball. Same stars."),
+        helperDetailInFreePlay: true,
+        clearedTitle: "What a splash!",
+        familyMatch: true,
+        familyLearners: () => true,
         learningSkill: () => null,
         Board: (props: Record<string, unknown>) => React.createElement("mock-board", props),
         Scene: () => null,
@@ -221,17 +246,27 @@ function measure(n: ReactTestInstance, avail: number): number {
   }
   return Math.max(num(s.height), num(s.minHeight), content + frameV(s));
 }
-type Frame = { top: number; bottom: number };
+type Frame = { top: number; bottom: number; width: number };
 const frames = new Map<ReactTestInstance, Frame>();
-/** Lay out a box with its top at `top`, recording every host box's frame. Returns its height. */
-function place(n: ReactTestInstance, avail: number, top: number): number {
-  const h = measure(n, avail);
-  frames.set(n, { top, bottom: top + h });
+/** Lay out a box with its top at `top`, at least `minHeight` tall, recording every host box's frame. Returns its height. */
+function place(n: ReactTestInstance, avail: number, top: number, minHeight = 0): number {
+  const h = Math.max(minHeight, measure(n, avail));
+  frames.set(n, { top, bottom: top + h, width: isText(n) ? avail : widthIn(n, avail) });
   if (isText(n) || !host(n) || ["Switch", "Svg", "TextInput"].includes(String(n.type))) return h;
   const s = flat(n.props.style), width = widthIn(n, avail), inner = width - frameH(s), kids = flowKids(n), gap = num(s.gap);
   const start = top + pad(s, "Top") + border(s, "Top");
   if (s.flexDirection === "row" || s.flexDirection === "row-reverse") {
-    if (s.flexWrap === "wrap") { for (const k of kids) place(k, Math.min(natural(k), inner), start); return h; }
+    if (s.flexWrap === "wrap") {
+      // Each wrapped row starts below the one before it.
+      let used = 0, rowTop = start, rowH = 0;
+      for (const k of kids) {
+        const w = Math.min(natural(k), inner), kh = measure(k, w);
+        if (used && used + gap + w > inner) { rowTop += rowH + gap; used = 0; rowH = 0; }
+        place(k, w, rowTop);
+        used += (used ? gap : 0) + w; rowH = Math.max(rowH, kh);
+      }
+      return h;
+    }
     const widths = rowWidths(kids, inner, gap), heights = kids.map((k, i) => measure(k, widths[i])), rowH = Math.max(0, ...heights);
     kids.forEach((k, i) => place(k, widths[i], start + (s.alignItems === "center" ? (rowH - heights[i]) / 2 : 0)));
     return h;
@@ -242,34 +277,52 @@ function place(n: ReactTestInstance, avail: number, top: number): number {
   return h;
 }
 
+/** The scroll view's own size report, through the callback the level map gave it first (see `openCard`). */
 let mapLayout: ((event: unknown) => void) | undefined;
 /** The screen's own scroll view: the one the start card is in (each closed sheet has its own). */
 const cardScroll = () => root!.root.findAll(n => String(n.type) === "ScrollView" && within(byTestID("arcade-start-card"), n)).at(-1)!;
-type Screen = { viewTop: number; viewBottom: number; dockTop: number; floor: number; cue: boolean; card: Frame; howTo: ReactTestInstance | undefined; scrollEnd: number };
-/** Lay the screen out: header, the scroll view between it and the dock, and the dock; then tell the screen what it measured. */
-async function layout(): Promise<Screen> {
+const mapScroll = () => root!.root.findAll(n => String(n.type) === "ScrollView" && n.findAll(k => k.props.testID === "level-w1-1").length > 0).at(-1)!;
+type Screen = { viewTop: number; viewBottom: number; dockTop: number; floor: number; cue: boolean; card: Frame; howTo: ReactTestInstance | undefined; scrollEnd: number; passes: number };
+/** One layout of the screen: header, the scroll view between it and the strip (if shown) or dock, the strip and the dock;
+ * then the screen is told what a device would report: the scroll view's height, the card's container in the content,
+ * and the card in it. */
+async function layoutPass(): Promise<Omit<Screen, "passes">> {
   frames.clear();
   const screenW = viewport.width - safe.left - safe.right, floor = viewport.height - safe.bottom;
-  const header = byTestID("arcade-header"), dock = byTestID("arcade-start-dock");
+  const header = byTestID("arcade-header"), dock = byTestID("arcade-start-dock"), strip = allByTestID("arcade-start-more")[0];
   const viewTop = safe.top + measure(header, screenW), dockTop = floor - measure(dock, screenW);
   place(dock, screenW, dockTop);
+  const stripH = strip ? measure(strip, screenW) : 0;
+  if (strip) place(strip, screenW, dockTop - stripH);
+  const viewBottom = dockTop - stripH;
   const scroll = cardScroll();
   const content = flat(scroll.props.contentContainerStyle), container = byTestID("arcade-start-card").parent!;
   const hostContainer = host(container) ? container : root!.root.find(n => host(n) && hostKids(n).includes(byTestID("arcade-start-card")));
   const containerTop = viewTop + num(content.paddingTop);
-  const containerH = place(hostContainer, screenW, containerTop);
+  // The content container grows to the scroll view's height (`flexGrow: 1`), and the card's container with it.
+  const containerH = place(hostContainer, screenW, containerTop, viewBottom - viewTop - num(content.paddingTop) - num(content.paddingBottom));
   const card = frames.get(byTestID("arcade-start-card"))!;
-  // What a device would report to the screen: the scroll view's height, the card's container in the content, the card in it.
   await act(async () => {
-    mapLayout!({ nativeEvent: { layout: { x: 0, y: 0, width: screenW, height: dockTop - viewTop } } });
+    mapLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screenW, height: viewBottom - viewTop } } });
     hostContainer.props.onLayout?.({ nativeEvent: { layout: { x: 0, y: containerTop - viewTop, width: screenW, height: containerH } } });
     byTestID("arcade-start-card").props.onLayout?.({ nativeEvent: { layout: { x: 0, y: card.top - containerTop, width: screenW, height: card.bottom - card.top } } });
     // …and again after the card: the scroll view also reports when the dock appears and it shrinks.
-    mapLayout!({ nativeEvent: { layout: { x: 0, y: 0, width: screenW, height: dockTop - viewTop } } });
+    mapLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screenW, height: viewBottom - viewTop } } });
   });
   const howTo = root!.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button" && textOf(n) === "How to play · show me")[0];
   const scrollEnd = containerTop + containerH + num(content.paddingBottom);
-  return { viewTop, viewBottom: dockTop, dockTop, floor, cue: allByTestID("arcade-start-more").length > 0, card, howTo, scrollEnd };
+  return { viewTop, viewBottom, dockTop, floor, cue: allByTestID("arcade-start-more").length > 0, card, howTo, scrollEnd };
+}
+/** Lay the screen out until "More below" settles: it may show after the first report, and showing it shortens the
+ * scroll view, so it is laid out again; the strip must never come and go on its own. */
+async function layout(): Promise<Screen> {
+  let s = await layoutPass();
+  for (let passes = 2; passes <= 4; passes++) {
+    const next = await layoutPass();
+    if (next.cue === s.cue) return { ...next, passes };
+    s = next;
+  }
+  throw new Error(`"More below" came and went on its own over 4 layouts (${s.cue})`);
 }
 const frameOf = (n: ReactTestInstance) => frames.get(n)!;
 /** Every control in the card a child can touch: buttons, switches and the name field. */
@@ -279,46 +332,51 @@ const helperRow = () => byTestID("arcade-start-card").find(n => host(n) && n.pro
 /** The star goals' box on a level card, or Free Play's line in its place. */
 const goalsBox = () => {
   const card = byTestID("arcade-start-card");
-  const inside = card.findAll(n => host(n) && (String(n.type) === "Svg" && typeof n.props.accessibilityLabel === "string" && n.props.accessibilityLabel.endsWith("of 3 stars") || isText(n) && textOf(n) === "Your own pace. Finish whenever you like."))[0];
+  const inside = card.findAll(n => host(n) && (String(n.type) === "Svg" && typeof n.props.accessibilityLabel === "string" && n.props.accessibilityLabel.endsWith("of 3 stars") || isText(n) && /^(Your own pace\. Finish whenever you like\.)$/.test(textOf(n))))[0];
   let box = inside;
   while (box.parent && !(host(box) && flat(box.props.style).backgroundColor === "#FFF8EC")) box = box.parent;
   return box;
 };
+const dockButtons = () => byTestID("arcade-start-dock").findAll(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button");
+const labelOf = (n: ReactTestInstance) => textOf(n) || n.props.accessibilityLabel || String(n.type);
 
 // ---------- The screen ----------
 
-function saveWith({ coached, players }: { coached: boolean; players?: string[] }) {
+type GameId = "crab-crossing" | "beach-ball";
+function saveWith({ coached, players, game = "crab-crossing" }: { coached: boolean; players?: string[]; game?: GameId }) {
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
-  const arcade = { ...emptyArcade(), people: { tester: { ...emptyArcadeLearner(), games: { "crab-crossing": { ...emptyGameProgress(), coached } } } } };
+  const arcade = { ...emptyArcade(), people: { tester: { ...emptyArcadeLearner(), games: { [game]: { ...emptyGameProgress(), coached } } } } };
   return JSON.stringify({ ...emptySave(), learning, arcade, ...players && { players } });
 }
-async function openCard(card: "free" | "w1-1" | "w2-2") {
-  const game = arcadeGames.find(g => g.id === "crab-crossing")!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game} /></StoreProvider>); });
-  // A device reports the scroll view's size when it is laid out, on the level map, before any card opens.
-  const mapScroll = root!.root.findAll(n => String(n.type) === "ScrollView" && n.findAll(k => k.props.testID === "level-w1-1").length > 0).at(-1)!;
-  expect(typeof mapScroll.props.onLayout).toBe("function");
-  // React Native Web may keep the first layout callback it was given, so the size is reported through the map's own one.
-  mapLayout = mapScroll.props.onLayout;
-  if (card === "free") {
-    const play = root!.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button" && textOf(n) === "Play freely")[0];
-    await act(async () => { play.props.onPress(); });
-  } else {
-    if (card === "w2-2") {
-      const world = root!.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button" && textOf(n) === "World 2")[0];
-      await act(async () => { world.props.onPress(); });
-    }
+const press = async (n: ReactTestInstance) => { await act(async () => { n.props.onPress(); }); };
+const buttonNamed = (text: string) => root!.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button" && textOf(n) === text)[0];
+/** Open the screen on the level map, then a card on it. */
+async function openScreen(game: GameId = "crab-crossing") {
+  const entry = arcadeGames.find(g => g.id === game)!;
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={entry} /></StoreProvider>); });
+  catchMapLayout();
+}
+/** A device reports the scroll view's size when it is laid out, on the level map, before any card opens, and React Native
+ * Web may keep the first layout callback it was given; so the size is reported through the map's own one. */
+function catchMapLayout() { mapLayout = mapScroll().props.onLayout; }
+async function openLevel(card: "free" | "w1-1" | "w2-2") {
+  if (card === "free") await press(buttonNamed("Play freely"));
+  else {
+    if (card === "w2-2") await press(buttonNamed("World 2"));
     await act(async () => { root!.root.findByProps({ testID: `level-${card}` }).props.onPress(); });
   }
 }
-function at(width: number, height: number, fontScale: number) {
+async function openCard(card: "free" | "w1-1" | "w2-2", game: GameId = "crab-crossing") { await openScreen(game); await openLevel(card); }
+type Insets = { top: number; bottom: number; left: number; right: number };
+function at(width: number, height: number, fontScale: number, insets?: Insets) {
   Object.assign(viewport, { width, height, fontScale });
   // Safe areas as the devices give them: an iPad's status bar and home bar; a phone held sideways keeps its sides and home bar.
   const ipad = Math.min(width, height) > 700, upright = height > width;
-  Object.assign(safe, ipad ? { top: 24, bottom: 20, left: 0, right: 0 }
+  Object.assign(safe, insets ?? (ipad ? { top: 24, bottom: 20, left: 0, right: 0 }
     : upright ? { top: 47, bottom: 34, left: 0, right: 0 }
-      : { top: 0, bottom: 21, left: width > 900 ? 59 : 47, right: width > 900 ? 59 : 47 });
+      : { top: 0, bottom: 21, left: width > 900 ? 59 : 47, right: width > 900 ? 59 : 47 }));
 }
+const noInsets = { top: 0, bottom: 0, left: 0, right: 0 };
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -326,15 +384,63 @@ beforeEach(() => {
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
-  root = undefined;
+  root = undefined; mapLayout = undefined;
   vi.unstubAllGlobals();
 });
 
-/** A control is never half cut at the dock's edge: it is in view, or "More below" is showing over that edge. */
-function expectNothingCutAtTheDock(s: Screen, label: string) {
+/**
+ * Nothing is cut by the dock, the strip or the fade:
+ * - "More below" shows exactly when some of the card is below the scroll view's edge at rest;
+ * - its strip lies between that edge and the dock, in the layout (never over the card), its words grow with the text
+ *   size up to 1.5x, and it is as tall as its line, so they are never clipped;
+ * - over the card there is at most a light fade, which touches pass through;
+ * - a control runs past the scroll view's edge only while "More below" shows, and every dock button is whole on screen.
+ */
+function expectNothingCut(s: Screen, label: string) {
+  const overflow = s.card.bottom > s.viewBottom + 1;
+  expect(s.cue, `${label}: the card ends at ${s.card.bottom.toFixed(0)}, the scroll view at ${s.viewBottom.toFixed(0)}`).toBe(overflow);
+  const strip = allByTestID("arcade-start-more")[0], fade = allByTestID("arcade-start-fade")[0];
+  if (strip) {
+    const f = frameOf(strip), style = flat(strip.props.style);
+    expect(style.position, `${label}: More below is in the layout`).toBeUndefined();
+    expect(style.height, `${label}: More below has no fixed height`).toBeUndefined();
+    expect(f.top).toBeGreaterThanOrEqual(s.viewBottom - 0.01);
+    expect(f.bottom).toBeLessThanOrEqual(s.dockTop + 0.01);
+    const words = strip.find(n => isText(n) && textOf(n) === "More below"), { size, line } = textMetrics(words);
+    expect(size, `${label}: More below's words grow with the text size up to ${CHROME_MAX}x`).toBeCloseTo(START_MORE_SIZE * Math.min(viewport.fontScale, CHROME_MAX), 5);
+    expect(f.bottom - f.top).toBeGreaterThanOrEqual(line);
+    expect(strip.findAll(n => n.props.onPress !== undefined)).toHaveLength(0);
+    // The fade over the scroll view's edge: short and light, and touches pass through it.
+    expect(fade, `${label}: the fade shows with More below`).toBeDefined();
+    expect(fade.props.pointerEvents).toBe("none");
+    expect(num(flat(fade.props.style).height)).toBeLessThanOrEqual(START_FADE);
+    for (const band of hostKids(fade)) expect(num(flat(band.props.style).opacity)).toBeLessThanOrEqual(0.6);
+  } else expect(fade).toBeUndefined();
   for (const control of cardControls()) {
     const f = frameOf(control);
-    if (f.bottom > s.viewBottom && f.top < s.viewBottom) expect(s.cue, `${label}: "${textOf(control) || control.props.accessibilityLabel || String(control.type)}" (${f.top.toFixed(0)}–${f.bottom.toFixed(0)}) crosses the dock at ${s.viewBottom.toFixed(0)} with no sign the card scrolls`).toBe(true);
+    if (f.top < s.viewBottom && f.bottom > s.viewBottom) expect(s.cue, `${label}: "${labelOf(control)}" (${f.top.toFixed(0)}–${f.bottom.toFixed(0)}) runs past the scroll view's edge at ${s.viewBottom.toFixed(0)} with no More below`).toBe(true);
+  }
+  for (const b of dockButtons()) {
+    expect(frameOf(b).top, `${label}: "${labelOf(b)}" starts in the dock`).toBeGreaterThanOrEqual(s.dockTop);
+    expect(frameOf(b).bottom, `${label}: "${labelOf(b)}" ends at ${frameOf(b).bottom.toFixed(0)} of ${s.floor}`).toBeLessThanOrEqual(s.floor + 0.01);
+  }
+  // Scrolled to its end, the card's last control clears the dock with room.
+  expect(s.scrollEnd - s.card.bottom).toBeGreaterThanOrEqual(24);
+}
+/** No word of the level's name breaks; in a column, the level pill keeps to one line; How to play takes at most two. */
+function expectWordsWhole(label: string) {
+  const card = byTestID("arcade-start-card"), columns = flat(card.props.style).flexDirection === "row";
+  const title = card.findAll(n => isText(n) && flat(n.props.style).fontSize === 28)[0];
+  const { size } = textMetrics(title), widest = Math.max(...textOf(title).split(/\s+/).map(w => wordWidth(w) * size));
+  expect(widest, `${label}: the name's widest word is ${widest.toFixed(0)} pt in a ${frameOf(title).width.toFixed(0)} pt line`).toBeLessThanOrEqual(frameOf(title).width);
+  if (columns) {
+    const pill = card.findAll(n => isText(n) && flat(n.props.style).fontSize === 13)[0], m = textMetrics(pill);
+    expect(lines(textOf(pill).replace(/\u00a0/g, " "), m.size, frameOf(pill).width), `${label}: "${textOf(pill)}" keeps to one line`).toBe(1);
+  }
+  const howTo = dockButtons().find(b => textOf(b) === "How to play · show me");
+  if (howTo) {
+    const words = howTo.find(n => isText(n)), m = textMetrics(words);
+    expect(lines(textOf(words), m.size, frameOf(howTo).width - 29), `${label}: How to play's lines`).toBeLessThanOrEqual(2);
   }
 }
 
@@ -352,10 +458,11 @@ describe("arcade start card on an iPad held sideways", () => {
       expect(frameOf(last).bottom, `the card's last control ends at ${frameOf(last).bottom.toFixed(0)}, the dock starts at ${s.dockTop.toFixed(0)}`).toBeLessThanOrEqual(s.dockTop - 8);
       expect(s.card.bottom).toBeLessThanOrEqual(s.dockTop - 8);
       expect(s.cue).toBe(false);
-      // "How to play · show me" is in the dock beside Let's play, wholly on screen.
+      // "How to play · show me" is in the dock, on the left of Let's play, wholly on screen.
       expect(within(s.howTo!, byTestID("arcade-start-dock"))).toBe(true);
-      expect(frameOf(s.howTo!).top).toBeGreaterThanOrEqual(s.dockTop);
-      expect(frameOf(s.howTo!).bottom).toBeLessThanOrEqual(s.floor);
+      expect(dockButtons().map(textOf)).toEqual(["How to play · show me", "Let’s play"]);
+      expectNothingCut(s, `${card} ${width}x${height}`);
+      expectWordsWhole(`${card} ${width}x${height}`);
     });
 
     it(`${card} at ${width} x ${height}, largest text: "How to play" is wholly on screen in the dock, and the card plainly scrolls`, async () => {
@@ -364,14 +471,11 @@ describe("arcade start card on an iPad held sideways", () => {
       await openCard(card);
       const s = await layout();
       expect(within(s.howTo!, byTestID("arcade-start-dock"))).toBe(true);
-      expect(frameOf(s.howTo!).top).toBeGreaterThanOrEqual(s.dockTop);
-      expect(frameOf(s.howTo!).bottom, `How to play ends at ${frameOf(s.howTo!).bottom.toFixed(0)} of ${s.floor}`).toBeLessThanOrEqual(s.floor);
-      // At this size the card is taller than the window: "More below" says so over the scroll view's bottom edge.
+      // At this size the card is taller than the window: "More below" says so between the scroll view and the dock.
       expect(s.card.bottom).toBeGreaterThan(s.viewBottom);
       expect(s.cue).toBe(true);
-      expectNothingCutAtTheDock(s, `${card} ${width}x${height}`);
-      // Scrolled to its end, the card's last control clears the dock with room.
-      expect(s.scrollEnd - s.card.bottom).toBeGreaterThanOrEqual(24);
+      expectNothingCut(s, `${card} ${width}x${height} largest`);
+      expectWordsWhole(`${card} ${width}x${height} largest`);
     });
   }
 
@@ -381,33 +485,39 @@ describe("arcade start card on an iPad held sideways", () => {
     await openCard("free");
     const s = await layout();
     expect(s.howTo).toBeUndefined();
-    const dockButtons = byTestID("arcade-start-dock").findAll(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button");
-    expect(dockButtons.map(textOf)).toEqual(["Show me & play"]);
+    expect(dockButtons().map(textOf)).toEqual(["Show me & play"]);
     expect(s.card.bottom).toBeLessThanOrEqual(s.dockTop - 8);
   });
 });
 
 describe("arcade start card on a phone held sideways", () => {
-  for (const [width, height] of phones) for (const card of ["free", "w1-1", "w2-2"] as const) for (const coached of [true, false]) {
-    it(`${card} at ${width} x ${height}${coached ? "" : ", not yet shown"}: the star goals and Helper are above the dock without scrolling`, async () => {
-      at(width, height, 1);
-      db.raw = saveWith({ coached, players: ["Player 1", "Player 2"] });
-      await openCard(card);
+  const cases = [["crab-crossing", "free"], ["crab-crossing", "w1-1"], ["crab-crossing", "w2-2"], ["beach-ball", "free"], ["beach-ball", "w1-1"], ["beach-ball", "w2-2"]] as const;
+  for (const [width, height] of phones) for (const fontScale of [1, 1.35]) for (const [game, card] of cases) for (const coached of [true, false]) {
+    it(`${game} ${card} at ${width} x ${height}, text scale ${fontScale}${coached ? "" : ", not yet shown"}: ${fontScale === 1 ? "the star goals and Helper are above the dock without scrolling" : "two columns, nothing cut, no word broken"}`, async () => {
+      at(width, height, fontScale);
+      db.raw = saveWith({ game, coached, players: ["Player 1", "Player 2"] });
+      await openCard(card, game);
       const s = await layout();
       // The words beside the choices: two columns, the goals and Helper first in the right one.
       expect(flat(byTestID("arcade-start-card").props.style).flexDirection).toBe("row");
       const choices = byTestID("arcade-start-choices");
       expect(within(goalsBox(), choices)).toBe(true);
       expect(within(helperRow(), choices)).toBe(true);
-      const visible = s.viewBottom - (s.cue ? 26 : 0);
-      expect(frameOf(goalsBox()).bottom, `goals end at ${frameOf(goalsBox()).bottom.toFixed(0)} of ${visible.toFixed(0)}`).toBeLessThanOrEqual(visible);
-      expect(frameOf(helperRow()).bottom, `Helper ends at ${frameOf(helperRow()).bottom.toFixed(0)} of ${visible.toFixed(0)}`).toBeLessThanOrEqual(visible);
-      expect(frameOf(goalsBox()).top).toBeGreaterThanOrEqual(s.viewTop);
-      expectNothingCutAtTheDock(s, `${card} ${width}x${height}`);
-      // Start, and How to play once the child has been shown, are in the dock on screen.
-      const dockButtons = byTestID("arcade-start-dock").findAll(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button");
-      expect(dockButtons.map(textOf)).toEqual(coached ? ["Let’s play", "How to play · show me"] : ["Show me & play"]);
-      for (const b of dockButtons) expect(frameOf(b).bottom).toBeLessThanOrEqual(s.floor);
+      if (fontScale === 1) {
+        // In view, and every word and the switch clear of the fade when More below shows (the fade may lie over a box's
+        // own padding and border).
+        const clear = s.viewBottom - (s.cue ? START_FADE : 0);
+        for (const [name, box] of [["the star goals", goalsBox()], ["Helper", helperRow()]] as const) {
+          expect(frameOf(box).bottom, `${name} end at ${frameOf(box).bottom.toFixed(0)} of ${s.viewBottom.toFixed(0)}`).toBeLessThanOrEqual(s.viewBottom);
+          for (const inner of box.findAll(n => host(n) && (isText(n) || String(n.type) === "Svg" || n.props.testID === "toggle-picture")).filter(n => frames.has(n)))
+            expect(frameOf(inner).bottom, `${name}: "${labelOf(inner)}" ends at ${frameOf(inner).bottom.toFixed(0)}, the fade starts at ${clear.toFixed(0)}`).toBeLessThanOrEqual(clear);
+        }
+        expect(frameOf(goalsBox()).top).toBeGreaterThanOrEqual(s.viewTop);
+      }
+      expectNothingCut(s, `${game} ${card} ${width}x${height} ${fontScale}`);
+      expectWordsWhole(`${game} ${card} ${width}x${height} ${fontScale}`);
+      // How to play once the child has been shown, then Start, are in the dock on screen.
+      expect(dockButtons().map(textOf)).toEqual(coached ? ["How to play · show me", "Let’s play"] : ["Show me & play"]);
     });
   }
 
@@ -419,26 +529,106 @@ describe("arcade start card on a phone held sideways", () => {
     expect(flat(byTestID("arcade-start-card").props.style).flexDirection).toBeUndefined();
     expect(flat(byTestID("arcade-start-card").props.style).maxWidth).toBe(640);
     expect(within(s.howTo!, byTestID("arcade-start-dock"))).toBe(true);
-    expect(frameOf(s.howTo!).bottom).toBeLessThanOrEqual(s.floor);
     expect(s.cue).toBe(true);
-    expectNothingCutAtTheDock(s, "w1-1 844x390 largest");
+    expectNothingCut(s, "w1-1 844x390 largest");
   });
 
-  it("More below goes once the card's end is scrolled into view", async () => {
+  it("Free Play's name field at 844 x 390 with the phone's 21 pt home bar: in view, or below More below and reachable", async () => {
+    at(844, 390, 1);
+    db.raw = saveWith({ coached: true, players: ["Player 1", "Player 2"] });
+    await openCard("free");
+    const s = await layout();
+    expect(safe.bottom).toBe(21);
+    const field = byTestID("arcade-start-card").find(n => String(n.type) === "TextInput"), f = frameOf(field);
+    if (f.bottom > s.viewBottom) expect(s.cue).toBe(true);
+    else expect(f.bottom).toBeLessThanOrEqual(s.viewBottom - (s.cue ? START_FADE : 0));
+    expectNothingCut(s, "free 844x390");
+  });
+});
+
+describe("arcade start card in small and in-between windows held sideways", () => {
+  const sizes = [[560, 400], [667, 375], [700, 400], [700, 520], [1024, 600]] as const;
+  for (const [width, height] of sizes) for (const fontScale of [1, 1.35, LARGEST]) for (const card of ["free", "w1-1", "w2-2"] as const) {
+    it(`${card} at ${width} x ${height}, text scale ${fontScale}`, async () => {
+      at(width, height, fontScale, noInsets);
+      db.raw = saveWith({ coached: true, players: ["Player 1", "Player 2"] });
+      await openCard(card);
+      const s = await layout();
+      expectNothingCut(s, `${card} ${width}x${height} ${fontScale}`);
+      expectWordsWhole(`${card} ${width}x${height} ${fontScale}`);
+      expect(dockButtons().map(textOf)).toEqual(["How to play · show me", "Let’s play"]);
+    });
+  }
+
+  it("two columns need a words column of 200 pt inside the safe area: 560 x 400 keeps one, 667 x 375 has two", async () => {
+    at(560, 400, 1, noInsets);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    expect(flat(byTestID("arcade-start-card").props.style).flexDirection).toBeUndefined();
+    await act(async () => { root!.unmount(); });
+    at(667, 375, 1, noInsets);
+    await openCard("w1-1");
+    expect(flat(byTestID("arcade-start-card").props.style).flexDirection).toBe("row");
+  });
+});
+
+describe("More below", () => {
+  it("is measured from the level map on: the scroll view reports its size before any card opens", async () => {
+    at(844, 390, LARGEST);
+    db.raw = saveWith({ coached: true });
+    await openScreen();
+    expect(typeof mapScroll().props.onLayout).toBe("function");
+  });
+
+  it("goes once the card's end is scrolled into view, stays gone as the scroll view grows, and comes back at the top", async () => {
     at(844, 390, LARGEST);
     db.raw = saveWith({ coached: true });
     await openCard("w1-1");
-    const s = await layout();
+    let s = await layout();
     expect(s.cue).toBe(true);
-    const scroll = cardScroll();
-    await act(async () => { scroll.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: s.card.bottom - s.viewBottom + 2 } } }); });
+    // Scrolled to the end of the content (the scroll view with the strip shown).
+    const end = s.scrollEnd - s.viewBottom;
+    await act(async () => { cardScroll().props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: end } } }); });
     expect(allByTestID("arcade-start-more")).toHaveLength(0);
-    await act(async () => { scroll.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: 0 } } }); });
+    // The strip went, so the scroll view is taller, and the farthest it can scroll is shorter: it reports the clamped offset.
+    for (let i = 0; i < 3; i++) {
+      s = await layoutPass().then(p => ({ ...p, passes: 1 }));
+      await act(async () => { cardScroll().props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: Math.min(end, s.scrollEnd - s.viewBottom) } } }); });
+      expect(allByTestID("arcade-start-more"), `layout ${i + 1} after the end`).toHaveLength(0);
+    }
+    await act(async () => { cardScroll().props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: 0 } } }); });
     expect(allByTestID("arcade-start-more")).toHaveLength(1);
-    // It is only a picture of the scroll: touches pass through it and a screen reader skips it.
-    const more = byTestID("arcade-start-more");
-    expect(more.props.pointerEvents).toBe("none");
-    expect(more.props.accessibilityElementsHidden).toBe(true);
+    for (let i = 0; i < 3; i++) { await layoutPass(); expect(allByTestID("arcade-start-more"), `layout ${i + 1} at the top`).toHaveLength(1); }
+  });
+
+  it("shows on an overflowing card opened after the level map was scrolled", async () => {
+    at(844, 390, LARGEST);
+    db.raw = saveWith({ coached: true });
+    await openScreen();
+    await act(async () => { mapScroll().props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: 900 } } }); });
+    await openLevel("w1-1");
+    const s = await layout();
+    expect(s.card.bottom).toBeGreaterThan(s.viewBottom);
+    expect(s.cue).toBe(true);
+  });
+
+  it("shows on an overflowing card opened after a round was played", async () => {
+    at(844, 390, LARGEST);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    let s = await layout();
+    // Scrolled to the card's end, then played and left.
+    await act(async () => { cardScroll().props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: s.scrollEnd - s.viewBottom } } }); });
+    await press(buttonNamed("Let’s play"));
+    expect(root!.root.findAll(n => String(n.type) === "mock-board")).toHaveLength(1);
+    await press(root!.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityLabel === "Map")[0]);
+    await press(buttonNamed("Leave round · back to map"));
+    // The scroll view is a new one, on the map again.
+    catchMapLayout();
+    await openLevel("w1-1");
+    s = await layout();
+    expect(s.card.bottom).toBeGreaterThan(s.viewBottom);
+    expect(s.cue).toBe(true);
   });
 });
 
@@ -464,7 +654,8 @@ function uprightTree() {
     const id = n.props?.testID ? `#${n.props.testID}` : "";
     return [`${"  ".repeat(depth)}${n.type}${id}`, ...(n.children ?? []).flatMap(c => outline(c, depth + 1))];
   };
-  const whole = JSON.stringify({ container, dock });
+  // React's useId counts across every screen this file renders, so its ids are masked: the tree, not the test order.
+  const whole = JSON.stringify({ container, dock }).replace(/_r_[0-9a-z]+_|:r[0-9a-z]+:|«r[0-9a-z]+»/g, "_r_");
   return { sha256: createHash("sha256").update(whole).digest("hex"), outline: [...outline(container), ...outline(dock)].join("\n") };
 }
 

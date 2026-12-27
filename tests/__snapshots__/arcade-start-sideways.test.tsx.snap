@@ -27,7 +27,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "1fcd80bae86683a64e6e44a8405fdf7741c5ec98c1dced03780e5faeebaa7c28",
+  "sha256": "f7258d684b753a37d96b2046b4c5938d6162f2f74a38733341743e1ca77a9617",
 }
 `;
 
@@ -58,7 +58,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "e33ee78a154edda2690cf6a2a217d97653c2096f3b8f17badfed9ff96f336a14",
+  "sha256": "4e18caedb1150ac580b83aa9088db2f0ebf4037870393d6db89c03af30f404f9",
 }
 `;
 
@@ -89,7 +89,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "400131e9be2472f087202aa6df2e0935b1b795b1a863b3ee50ccf0c875be8a93",
+  "sha256": "f3f606858f301ba1452978ddcc8df22451e72e8c76a9ec11991c2985cfbf4a1b",
 }
 `;
 
@@ -120,7 +120,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "ea9efc28e5d4f469ebc475cbf3192bd58535ab248f26cc88fb8448f459aeb833",
+  "sha256": "21db07beea09b8974d2feab2ca002a04b502a99e349192703dee343e5dcce91e",
 }
 `;
 
@@ -151,7 +151,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "3e576bdc6b99ad467aba1cfb718da3e158bdae2528cd9a0f42dc2ee7f9d5b6f8",
+  "sha256": "2403d0ea68a745511bd587d2cc2060a37d0aa3351d214642102ea722a897c6bb",
 }
 `;
 
@@ -182,7 +182,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "b73208b6b046a1c17039ce008d6c7ef21744efe4b9f18270e3546311029fdf12",
+  "sha256": "b417f7fc62e41401fa791bf20b818dd885c57e47eaa7005c63f4526c2c7d3f35",
 }
 `;
 
@@ -213,7 +213,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "88da605c05dd5f94de074e8b2da68c9d22e87e35ae6e4e4acde323ccc875d3da",
+  "sha256": "3ebd1c8df8f5ae1772186f153d42c14e1751d21853317d3774d45171672299f7",
 }
 `;
 
@@ -244,7 +244,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "a6f17c7414bb484e87f9f8a4a36198a956255efeaec6c3f8ef9bbb1f0238fd62",
+  "sha256": "720b12a50eba10cacd6f3b1e2b38e910a572cc81d06ff795a9561cbc76ab0670",
 }
 `;
 
@@ -273,7 +273,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "8a3e42ab702e16bcc88fd3b071224350f917dd82348c3fcf12e91fbf0809ecd2",
+  "sha256": "90ede72c1f08df4e52b2ee5ad2627b9aed2b0ddc33d46d09cc0c2385d9160a81",
 }
 `;
 
@@ -302,7 +302,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "6f5a4c0336c95591d8b522dc53dd7d625cbb541648c4207b74113643668b6660",
+  "sha256": "b9dc01a42d25d16f3d4c3f6f0ad58e3585a06a7089b96334aa8d6ac2e955e588",
 }
 `;
 
@@ -331,7 +331,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "503a672c9724e6ba2a090a3128773a456ea4e77ce516adabd71a6573cae63e94",
+  "sha256": "a62ff1c559ada7edd4e606f7bac80a95accd92c473bd5b29beebfabbe4b5ae64",
 }
 `;
 
@@ -360,7 +360,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "6026579fb64d32b4f4e31413de8ea900af13d46627d64a62a578bdf383e1b639",
+  "sha256": "ea5981f49ce153e84bc44c56ac1fae60e5352b8d8e3007d409a91d3c85fe2213",
 }
 `;
 
@@ -389,7 +389,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "047c4f8b2c48e1bfaecada4cf6db95b125b5d88c3fd183938854fa3c8378e3e5",
+  "sha256": "f72437dcc70478497dbd699dd5a13b747326b11d03e9e64c28de45b7d5499117",
 }
 `;
 
@@ -418,7 +418,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "938c179946f82f1dc3fe4e47b3c61bc871254ff0984ffcfeef5ae000cccd28ef",
+  "sha256": "9f9e7d6f973e31e07c09c0ab2246dae277663dea4fbeb9e9d2733f590577ad26",
 }
 `;
 
@@ -447,7 +447,7 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "b79a38a34ea718285c8b1248344ad8d3c054109948f082e3f24efe913f03a859",
+  "sha256": "7735c54c5eafaf1473eaa468511e504d1a6dd37b0113bb008447b081140c2346",
 }
 `;
 
@@ -476,6 +476,6 @@ View#arcade-start-dock
   View
     Pressable
       Text",
-  "sha256": "8720f9eb6cd42c961685acae8b50b6da20adfc2e87aa78504b81ec363bc94e8b",
+  "sha256": "06845e340aacba3cb611d551eba98cfb99ad2b648213bd07af232ac95ac24382",
 }
 `;
