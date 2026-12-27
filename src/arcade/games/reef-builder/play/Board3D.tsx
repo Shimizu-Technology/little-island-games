@@ -1,0 +1,322 @@
+/**
+ * Reef Builder's 3D board (RB1.12, issue #586): World 1 and Free Play on the 3D Little Lagoon. Nothing in the app
+ * imports it yet; RB1.13 wires it into the shared screen behind `REEF_3D`.
+ *
+ * - The round is RB1.05's runtime engine, held with RB1.07's gesture and RB1.08's "Show a fit" plan in a board run
+ *   (run.ts). It steps on the GL stage's own frame clock, so a pause, a sheet or the background stops it where it is.
+ * - Everything is placed by RB1.07's layout through the board's framing (band.ts): the lagoon stage (three/), the
+ *   28 pt score line, the streak badge, the 44 pt "Show a fit" and "Finish" buttons, and the touch surface. The shared
+ *   screen's 48 pt "controls" bar (Back and Pause) sits over the arena's top; the board frames below it.
+ * - Touches: the native surface reads them on the UI thread and hands each to the board in order; the next GL frame
+ *   draws the lift, the landing light and the drop. A touch that starts on "Show a fit" or "Finish" works the button
+ *   alone; a drag passing over them never presses them.
+ * - Drag cancellation is the board's alone: Pause, a sheet and the background (`active` false), a turn or resize, a
+ *   tide starting and the round leaving play each send the coral home with nothing placed.
+ * - The dragged coral is drawn above everything the board draws: while it passes a band control, that control steps
+ *   aside (it is not drawn under the coral). Only the shared bar's Back and Pause stay over it, as the spec accepts.
+ *
+ * Resuming a saved round, the device record, sounds, haptics and the idle prompt are RB1.13's.
+ */
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
+import Svg, { Circle, Path } from "react-native-svg";
+import type { WebGLRenderer } from "three";
+import { useReducedMotion } from "../../../../components/motion";
+import { useActiveIslanderLook } from "../../../../islander/active";
+import { useNunitoLoaded } from "../../../../ui/fonts";
+import { GLStage } from "../../../kit3d/GLStage";
+import type { ArcadeBoardProps } from "../../../plays";
+import type { ArcadeResult } from "../../../types";
+import { LagoonWorld } from "../three/LagoonWorld";
+import { reef3DBoardFrame, reef3DGoalText, reef3DNumber, reef3DOverlaps, REEF3D_HEART_GAP, REEF3D_HEART_SIZE, type Reef3DBoardFrame } from "./band";
+import { CORALS } from "./corals";
+import { createReef3DRuntime, reef3DDisplay, streakDisplayCount, type Reef3DEvent } from "./engine3d";
+import { reef3DTrayCoralRect } from "./gesture";
+import type { Reef3DLayoutMode, Reef3DRect } from "./layout";
+import {
+  createReef3DBoardRun,
+  reef3DCancel,
+  reef3DFitGlowing,
+  reef3DHeldRect,
+  reef3DHintDue,
+  reef3DPause,
+  reef3DPlanHint,
+  reef3DResume,
+  reef3DSceneFrame,
+  reef3DSend,
+  reef3DShowFit,
+  reef3DStep,
+  reef3DTouch,
+  type Reef3DBoardRun,
+  type Reef3DRunStep,
+} from "./run";
+import { ReefSurface } from "./Surface";
+import { reefLiftInside, type ReefPressStart, type ReefTouchKind } from "./touchSurface";
+
+export const SHOW_A_FIT = "Show a fit";
+export const FINISH = "Finish";
+const INK = "#24414A", CREAM = "#FFF8E4", GOLD = "#FFD36A", HEART = "#F28B87", HEART_SPENT = "#C9D3D6";
+const ZERO = { top: 0, bottom: 0, left: 0, right: 0 } as const;
+
+export type ReefBoard3DProps = ArcadeBoardProps & {
+  /** The system text size; read from the window when left out. */
+  textScale?: number;
+};
+
+const modeOf = (level: ArcadeBoardProps["level"]): Reef3DLayoutMode => (level === "endless" ? "free" : level.world === "learn" ? "make-ten" : "world");
+const box = (r: Reef3DRect): ViewStyle => ({ position: "absolute", left: r.x, top: r.y, width: r.width, height: r.height });
+/** One line of text, its line box centred in `r` (the score line's 28 pt). */
+const line = (r: Reef3DRect, lineHeight: number) => ({ position: "absolute" as const, left: r.x, top: r.y + (r.height - lineHeight) / 2, width: r.width, height: lineHeight });
+
+/** What the board's views draw from the run: changes to these re-render the views; the GL stage draws every frame. */
+type Hud = {
+  readonly score: number;
+  readonly lines: number;
+  readonly target: number | null;
+  readonly hearts: number;
+  readonly maxHearts: number;
+  readonly streak: number;
+  readonly helper: boolean;
+  readonly glowing: boolean;
+  readonly selected: number | null;
+  /** The selected coral's shape, so its ring is drawn from the hud alone. */
+  readonly selectedShape: number | null;
+  readonly playing: boolean;
+  /** Band controls the held coral is passing over, drawn aside for now. */
+  readonly aside: string;
+};
+
+function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null): Hud {
+  const round = run.runtime.round, display = reef3DDisplay(run.runtime);
+  const held = frame ? reef3DHeldRect(run, frame) : null;
+  const aside: string[] = [];
+  if (held && frame) {
+    const parts: [string, Reef3DRect | null][] = [["icon", frame.scoreLine.icon], ["goal", frame.scoreLine.goal], ["score", frame.scoreLine.score], ["hearts", frame.scoreLine.hearts], ["badge", frame.badge?.rect ?? null], ["fit", frame.showFit], ["finish", frame.finish]];
+    for (const [id, r] of parts) if (r && reef3DOverlaps(r, held)) aside.push(id);
+  }
+  return {
+    score: round.score,
+    lines: round.lines,
+    target: round.rules.target,
+    hearts: display.hearts,
+    maxHearts: round.rules.hearts === 0 ? 0 : round.helper ? round.rules.helperHearts : round.rules.hearts,
+    streak: round.rules.targetSum !== undefined ? 0 : (streakDisplayCount(display.streak) ?? 0),
+    helper: round.helper,
+    glowing: reef3DFitGlowing(run),
+    selected: run.gesture.drag ? null : run.gesture.selectedSlot,
+    selectedShape: run.gesture.drag || run.gesture.selectedSlot === null ? null : (round.pieces[run.gesture.selectedSlot]?.shape ?? null),
+    playing: round.status === "playing",
+    aside: aside.join(","),
+  };
+}
+const sameHud = (a: Hud, b: Hud) => (Object.keys(a) as (keyof Hud)[]).every((k) => a[k] === b[k]);
+
+export function ReefBoard3D(props: ReefBoard3DProps) {
+  const { level, seed, helper, active, width, height, outfit, atmosphere, onResult, onEnd } = props;
+  const reduced = useReducedMotion();
+  const look = useActiveIslanderLook();
+  const font = useNunitoLoaded();
+  const safe = useContext(SafeAreaInsetsContext) ?? ZERO;
+  const { fontScale } = useWindowDimensions();
+  const textScale = props.textScale ?? fontScale ?? 1;
+  const mode = modeOf(level);
+
+  // One run per round: the shared screen keys the board by round.
+  const [initial] = useState(() => createReef3DBoardRun(createReef3DRuntime(level === "endless" ? "endless" : level.id, seed, helper)));
+  const run = useRef<Reef3DBoardRun>(initial);
+  const [hud, setHud] = useState<Hud>(() => hudOf(initial, null));
+
+  const frame = useMemo(() => reef3DBoardFrame({
+    width, height, insets: { top: safe.top, bottom: safe.bottom, left: safe.left, right: safe.right }, textScale, mode,
+    helper: hud.helper, streak: hud.streak, goalText: reef3DGoalText(hud.lines, hud.target), scoreText: reef3DNumber(hud.score),
+  }), [width, height, safe.top, safe.bottom, safe.left, safe.right, textScale, mode, hud.helper, hud.streak, hud.lines, hud.target, hud.score]);
+  // Touches and the GL frame read the latest framing; it is set before the screen shows the new one.
+  const frameRef = useRef(frame);
+  useLayoutEffect(() => { frameRef.current = frame; }, [frame]);
+
+  // The result, fixed when the ending starts (`onEnd`), and shown when its beat is over (`onResult`). The runtime sends
+  // each of these once a round.
+  const callbacks = useRef({ onEnd, onResult });
+  useEffect(() => { callbacks.current = { onEnd, onResult }; }, [onEnd, onResult]);
+  const handle = useCallback((events: readonly Reef3DEvent[]) => {
+    for (const e of events) {
+      if (e.kind === "ending-start") {
+        callbacks.current.onEnd?.({ result: e.result, helped: run.current.runtime.round.helped });
+      } else if (e.kind === "result-ready") {
+        const result: ArcadeResult = e.result;
+        callbacks.current.onResult(result, run.current.runtime.round.helped);
+      }
+    }
+  }, []);
+  // While a coral floats home, the stage keeps drawing until it is home, even under a just-opened Pause: set wherever
+  // the run changes, so a Pause that sends the coral home keeps the stage live on the very next frame.
+  const [floating, setFloating] = useState(false);
+  const apply = useCallback((step: Reef3DRunStep) => {
+    run.current = step.run;
+    handle(step.events);
+    const next = hudOf(step.run, frameRef.current);
+    setHud((prev) => (sameHud(prev, next) ? prev : next));
+    setFloating(step.run.runtime.timeline.floatHomes.length > 0);
+  }, [handle]);
+
+  // Pause, a sheet and the background: the drag goes home and the reef freezes. Coming back plays on at once.
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (wasActive.current === active) return;
+    wasActive.current = active;
+    apply(active ? reef3DResume(run.current) : reef3DPause(run.current, frameRef.current.layout));
+  }, [active, apply]);
+  // A turn, a resize or a Split View change: the drag goes home and the layout redraws; the rules don't change.
+  const shape = `${frame.layout.window.width}x${frame.layout.window.height}|${frame.layout.orientation}|${frame.origin.x},${frame.origin.y}`;
+  const lastShape = useRef(shape);
+  useEffect(() => {
+    if (lastShape.current === shape) return;
+    lastShape.current = shape;
+    apply(reef3DCancel(run.current, frameRef.current.layout, "turn"));
+  }, [shape, apply]);
+  // The Pause sheet's Helper switch reaches the round (hearts, hint and the forgiving drop follow on the next drag).
+  useEffect(() => {
+    const round = run.current.runtime.round;
+    if (round.status === "playing" && round.helper !== helper) apply(reef3DSend(run.current, frameRef.current.layout, { type: "helper", enabled: helper }));
+  }, [helper, apply]);
+
+  const world = useMemo(() => new LagoonWorld(look, { outfit, ...(atmosphere ? { atmosphere } : {}) }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => world.dispose(), [world]);
+  const clock = useRef(0);
+  // The Islander's and Pip's clock runs only in play: under Pause they hold still while a coral floats home.
+  const live = useRef(active);
+  useLayoutEffect(() => { live.current = active; }, [active]);
+  const onFrame = (renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
+    const f = frameRef.current;
+    const stepped = reef3DStep(run.current, f.layout, dt * 1000);
+    run.current = stepped.run;
+    handle(stepped.events);
+    if (live.current && (!reduced || dt > 0)) clock.current += dt;
+    world.update(reef3DSceneFrame(run.current, f, { clock: clock.current, reducedMotion: reduced, outfit, ...(atmosphere ? { atmosphere } : {}) }));
+    world.render(renderer);
+    // "Show a fit" is planned after the frame is drawn, once the new tray's bud is over, so the bud never stalls; a tap
+    // inside the bud plans then.
+    if (reef3DHintDue(run.current)) run.current = reef3DPlanHint(run.current);
+    const next = hudOf(run.current, f);
+    setHud((prev) => (sameHud(prev, next) ? prev : next));
+    const still = run.current.runtime.timeline.floatHomes.length > 0;
+    if (still !== floating) setFloating(still);
+  };
+
+  const onTouch = useCallback((kind: ReefTouchKind, id: number, x: number, y: number) => {
+    const f = frameRef.current, sx = x + f.origin.x, sy = y + f.origin.y;
+    if (kind === "cancel") apply(reef3DTouch(run.current, f.layout, id < 0 ? { kind: "cancel" } : { kind: "cancel", fingerId: id }));
+    else apply(reef3DTouch(run.current, f.layout, { kind, fingerId: id, x: sx, y: sy }));
+  }, [apply]);
+  const showFit = useCallback(() => apply({ run: reef3DShowFit(run.current), events: [], outcome: "ignored" }), [apply]);
+  const finish = useCallback(() => apply(reef3DSend(run.current, frameRef.current.layout, { type: "finish" })), [apply]);
+
+  const aside = new Set(hud.aside ? hud.aside.split(",") : []);
+  const shown = (id: string) => (aside.has(id) ? 0 : 1);
+  const sl = frame.scoreLine;
+  const text = { fontSize: sl.fontSize, lineHeight: sl.lineHeight, color: INK, ...(font ? { fontFamily: "Nunito_800ExtraBold", fontWeight: "normal" as const } : { fontWeight: "800" as const }) };
+  const selectedRing = hud.selected !== null && hud.selectedShape !== null ? ringFor(frame, hud.selected, hud.selectedShape) : null;
+  const label = level === "endless" ? "Free Play reef" : `Reef, level ${level.id}`;
+
+  return (
+    <View testID="reef3d-board" style={{ width, height, overflow: "hidden", backgroundColor: "#BFE6F2" }}>
+      <View testID="reef3d-arena" style={{ position: "absolute", left: 0, top: 0, width: frame.arena.width, height: frame.arena.height }}>
+        <GLStage onFrame={onFrame} active={active || floating} testID="reef3d-gl"/>
+        <View pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, width: frame.arena.width, height: frame.arena.height }}>
+          {/* The cream strip reaches 6 pt past the goal icon and the hearts, so neither sits on its rounded ends. */}
+          <View testID="reef3d-score-line" style={box(sl.rect)}>
+            <View style={{ position: "absolute", left: -6, top: 0, right: -6, bottom: 0, borderRadius: 14, backgroundColor: "#FFF8E4D9" }}/>
+          </View>
+          <View testID="reef3d-goal-icon" style={{ ...box(sl.icon), opacity: shown("icon") }}><GoalIcon size={sl.icon.width}/></View>
+          <Text testID="reef3d-goal" allowFontScaling={false} numberOfLines={1} style={{ ...line(sl.goal, sl.lineHeight), ...text, opacity: shown("goal") }}>{reef3DGoalText(hud.lines, hud.target)}</Text>
+          <Text testID="reef3d-score" allowFontScaling={false} numberOfLines={1} style={{ ...line(sl.score, sl.lineHeight), ...text, opacity: shown("score") }}>{reef3DNumber(hud.score)}</Text>
+          {hud.maxHearts > 0 ? <View testID="reef3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.maxHearts} hearts`} style={{ ...box(sl.hearts), flexDirection: "row", justifyContent: "flex-end", gap: REEF3D_HEART_GAP, opacity: shown("hearts") }}>
+            {Array.from({ length: hud.maxHearts }, (_, i) => <HeartIcon key={i} full={i < hud.hearts}/>)}
+          </View> : null}
+          {frame.badge ? <View testID="reef3d-badge" accessible accessibilityLabel={frame.badge.accessibilityLabel} style={{ ...box(frame.badge.rect), opacity: shown("badge") }}>
+            <View style={{ position: "absolute", left: -4, top: 0, right: -4, bottom: 0, borderRadius: frame.badge.rect.height / 2, backgroundColor: "#FFF8E4D9" }}/>
+            <View style={{ position: "absolute", left: 0, top: frame.badge.shell.y - frame.badge.rect.y }}><ShellIcon size={frame.badge.shell.width}/></View>
+            <Text testID="reef3d-badge-text" allowFontScaling={false} numberOfLines={1} style={{ position: "absolute", left: frame.badge.text.x - frame.badge.rect.x, top: 0, height: frame.badge.rect.height, fontSize: frame.badge.fontSize, lineHeight: frame.badge.rect.height, color: INK, ...(font ? { fontFamily: "Nunito_800ExtraBold", fontWeight: "normal" as const } : { fontWeight: "800" as const }) }}>{frame.badge.label}</Text>
+          </View> : null}
+          {selectedRing ? <View testID="reef3d-selected" style={{ ...box(selectedRing), borderRadius: 14, borderWidth: 2, borderColor: "#FFFFFFB3", backgroundColor: "#FFFFFF26" }}/> : null}
+        </View>
+        <ReefSurface active={active} label={label} onTouch={onTouch}/>
+        {frame.showFit && hud.playing ? <BandButton testID="reef3d-show-fit" rect={frame.showFit} label={SHOW_A_FIT} glowing={hud.glowing} hidden={aside.has("fit")} onPress={showFit}><SparkIcon/></BandButton> : null}
+        {frame.finish && hud.playing ? <BandButton testID="reef3d-finish" rect={frame.finish} label={FINISH} glowing={false} hidden={aside.has("finish")} onPress={finish}><FlagIcon/></BandButton> : null}
+      </View>
+    </View>
+  );
+}
+
+/** The soft ring around a selected tray coral, risen in its slot (arena points). */
+function ringFor(frame: Reef3DBoardFrame, slot: number, shape: number): Reef3DRect | null {
+  const coral = CORALS[shape] as (typeof CORALS)[number] | undefined;
+  if (!coral) return null;
+  const r = reef3DTrayCoralRect(frame.layout, slot, coral), pad = Math.max(6, frame.layout.space * 0.25);
+  return { x: r.x - frame.origin.x - pad, y: r.y - frame.origin.y - pad - 5, width: r.width + 2 * pad, height: r.height + 2 * pad };
+}
+
+type PressEvent = { nativeEvent: Partial<ReefPressStart> };
+const pressPoint = (e: PressEvent | undefined): ReefPressStart => {
+  const n = e?.nativeEvent ?? {};
+  return { locationX: n.locationX ?? NaN, locationY: n.locationY ?? NaN, pageX: n.pageX ?? NaN, pageY: n.pageY ?? NaN };
+};
+
+/**
+ * A 44 × 44 pt band button. A touch that starts on it is its own until it lifts, so the board never steers from it;
+ * a drag that started on the tray never presses it. It presses only when the finger lifts inside it: one that slides
+ * off first presses nothing. Its icon takes no touches, so the touch's point is always the button's own.
+ */
+function BandButton({ testID, rect, label, glowing, hidden, onPress, children }: { testID: string; rect: Reef3DRect; label: string; glowing: boolean; hidden: boolean; onPress: () => void; children: React.ReactNode }) {
+  const start = useRef<ReefPressStart | null>(null);
+  return <View testID={testID} accessible accessibilityRole="button" accessibilityLabel={label}
+    onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false}
+    onResponderGrant={(e: PressEvent) => { start.current = pressPoint(e); }}
+    onResponderRelease={(e: PressEvent) => {
+      const from = start.current;
+      start.current = null;
+      if (from && reefLiftInside(from, pressPoint(e), rect.width, rect.height)) onPress();
+    }}
+    onResponderTerminate={() => { start.current = null; }}
+    onAccessibilityTap={onPress}
+    style={{ ...box(rect), alignItems: "center", justifyContent: "center", borderRadius: rect.width / 2, backgroundColor: glowing ? GOLD : CREAM, borderWidth: 2, borderColor: glowing ? "#E89B2E" : "#E8D8BE", opacity: hidden ? 0 : 1 }}>
+    <View pointerEvents="none">{children}</View>
+  </View>;
+}
+
+function HeartIcon({ full }: { full: boolean }) {
+  return <Svg width={REEF3D_HEART_SIZE} height={REEF3D_HEART_SIZE} viewBox="0 0 24 24">
+    <Path d="M12 21C8 17 2 13 2 7C2 1 10 1 12 6C14 1 22 1 22 7C22 13 16 17 12 21Z" fill={full ? HEART : HEART_SPENT} stroke={INK} strokeWidth={1.6}/>
+  </Svg>;
+}
+
+/** The goal's line icon: three coral spaces in a row. */
+function GoalIcon({ size }: { size: number }) {
+  return <Svg width={size} height={size} viewBox="0 0 20 20">
+    <Path d="M1 7h5.4v6H1zM7.3 7h5.4v6H7.3zM13.6 7H19v6h-5.4z" fill="#41C4A5" stroke={INK} strokeWidth={1.2} strokeLinejoin="round"/>
+  </Svg>;
+}
+
+function ShellIcon({ size }: { size: number }) {
+  return <Svg width={size} height={size} viewBox="0 0 20 20">
+    <Path d="M10 2C5 2 2 6 2 11c0 2 1 4 3 5h10c2-1 3-3 3-5 0-5-3-9-8-9z" fill="#FFBE47" stroke={INK} strokeWidth={1.3} strokeLinejoin="round"/>
+    <Path d="M10 3v13M6 5l1.6 11M14 5l-1.6 11" stroke={INK} strokeWidth={1} strokeLinecap="round"/>
+  </Svg>;
+}
+
+/** "Show a fit": a small sparkle. */
+function SparkIcon() {
+  return <Svg width={24} height={24} viewBox="0 0 24 24">
+    <Path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z" fill="#FFBE47" stroke={INK} strokeWidth={1.5} strokeLinejoin="round"/>
+    <Circle cx={19} cy={19} r={2} fill="#FFBE47" stroke={INK} strokeWidth={1.2}/>
+  </Svg>;
+}
+
+/** "Finish": a little flag. */
+function FlagIcon() {
+  return <Svg width={24} height={24} viewBox="0 0 24 24">
+    <Path d="M6 21V3" stroke={INK} strokeWidth={2} strokeLinecap="round"/>
+    <Path d="M6 4h11l-2.5 4L17 12H6z" fill="#41C4A5" stroke={INK} strokeWidth={1.5} strokeLinejoin="round"/>
+  </Svg>;
+}

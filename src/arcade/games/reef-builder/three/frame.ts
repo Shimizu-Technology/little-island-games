@@ -13,6 +13,10 @@ export type ReefCoralPiece = {
 export type ReefTraySlot = ReefCoralPiece & {
   /** Fits nowhere on the reef right now: drawn at 0.45 opacity, outline and all. */
   readonly dim?: boolean;
+  /** Drawn centred here (pt) instead of its slot's centre: a selected coral risen in its slot, or one floating home. */
+  readonly at?: { readonly x: number; readonly y: number };
+  /** Times the tray's 0.45 scale (1 when left out): the tray bud growing in, or a coral shrinking as it floats home. */
+  readonly scale?: number;
 };
 
 /**
@@ -42,8 +46,11 @@ export type ReefSceneFrame = {
   readonly preview?: { readonly spaces: readonly number[]; readonly glow: number } | null;
   /** The three tray slots, each null once placed. */
   readonly tray?: readonly (ReefTraySlot | null)[];
-  /** The coral in the child's hand, drawn full size with its top-left corner at (left, top) on screen, above everything. */
-  readonly held?: (ReefCoralPiece & { readonly left: number; readonly top: number }) | null;
+  /**
+   * The coral in the child's hand, drawn full size with its top-left corner at (left, top) on screen, above everything.
+   * `scale` (1 when left out) draws it smaller about that corner: a coral floating home shrinks toward its slot.
+   */
+  readonly held?: (ReefCoralPiece & { readonly left: number; readonly top: number; readonly scale?: number }) | null;
   /** The Clean Reef school, `t` of the way across the band (0..1); null when no school swims. */
   readonly school?: number | null;
   /** The Islander's eyes and lean follow the landing light's column (-1 screen left .. +1 screen right). */

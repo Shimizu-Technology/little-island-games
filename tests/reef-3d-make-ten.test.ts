@@ -24,7 +24,6 @@ import {
   createReef3D,
   createReef3DRuntime,
   dealMakeTenReef3DTray,
-  hintReef3DMove,
   isReef3DInputLocked,
   KIND_DEALER_MAX_DRAWS,
   KIND_DEALER_MAX_PLACEMENTS,
@@ -63,6 +62,7 @@ import {
   type Reef3DRuntime,
   type Reef3DRuntimeInput,
 } from "../src/arcade/games/reef-builder/play/engine3d";
+import { greedyReef3DMove } from "./helpers/reef-greedy";
 
 const ROOT = path.resolve(__dirname, "..");
 const PLAY_DIR = path.join(ROOT, "src/arcade/games/reef-builder/play");
@@ -157,7 +157,10 @@ function makeRandomSettledMakeTenBoard(seed: number, attempts: number): number[]
 
 describe("RB1.06 Make Ten isolation, levels and opening state", () => {
   it("keeps play/ engine files pure, unwired and REEF_3D empty, with skill num.make-ten preserved", () => {
-    const wiring = new Set(["choose.ts", "entry.tsx"]);
+    // RB1.12's board view files draw and take touches (React, the GL stage, gestures); tests/reef-3d-board-imports.test.ts
+    // pins what they may import and that they read no clock or random. Its band.ts and run.ts stay pure and are checked here.
+    const board = ["Board3D.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
+    const wiring = new Set(["choose.ts", "entry.tsx", ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     const forbidden = [
       /from\s+["'][^"']*\/engine["']/,
@@ -1161,7 +1164,7 @@ describe("RB1.06 Make Ten time-slicing determinism across every boundary ±1 ms"
       reduceReef3DRuntime(probeAfterSwap, { type: "place", slot: fillSlot, row: 7, col: 7 }).state,
       REEF_3D_TIDE_LOCK_MS,
     ).state;
-    const winMove = hintReef3DMove(probeAfterTide.round);
+    const winMove = greedyReef3DMove(probeAfterTide.round);
     expect(winMove).not.toBeNull();
     expect(winMove!.preview.clear.count).toBeGreaterThanOrEqual(1);
 
@@ -1357,7 +1360,7 @@ describe("RB1.06 seeded property test across learn-1..learn-8 and tampered-state
               }
             }
           } else {
-            const hint = hintReef3DMove(rt.round);
+            const hint = greedyReef3DMove(rt.round);
             chosen = hint && rng.int(5) < 3 ? hint : rng.pick(moves);
           }
 
@@ -1465,7 +1468,7 @@ describe("RB1.06 seeded property test across learn-1..learn-8 and tampered-state
               }
             }
           } else {
-            chosen = hintReef3DMove(rt.round) ?? moves[0];
+            chosen = greedyReef3DMove(rt.round) ?? moves[0];
           }
 
           const placed = reduceReef3DRuntime(rt, {
