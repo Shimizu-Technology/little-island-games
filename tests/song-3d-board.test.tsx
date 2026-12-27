@@ -76,10 +76,6 @@ async function tapShell(slot: number, hold = 200, gap = 120) {
 const lit = () => frame().shells?.findIndex(s => s?.light === 'lit') ?? -1;
 const guided = () => frame().shells?.findIndex(s => s?.light === 'guide') ?? -1;
 const phase = () => frame().phase;
-async function untilPhase(p: string, limit = 20_000) {
-  for (let t = 0; t < limit && phase() !== p; t += 10) await act(async () => { await wait(10); });
-  expect(phase()).toBe(p);
-}
 /** Watches one playback and returns the shells it lit, in order. */
 async function watchSong(): Promise<number[]> {
   const seen: number[] = [];
@@ -245,7 +241,7 @@ describe('Reduce Motion, through the real shore', () => {
     const update = vi.spyOn(ShoreWorld.prototype, 'update');
     const renderer = { render() {} } as unknown as WebGLRenderer;
     const draw = () => runtime.gl!.onFrame(renderer, 100, 100, 1 / 60);
-    const seen = new Set<string>();
+    const seen = new Set<string | undefined>();
     const steps = async (ms: number) => { for (let t = 0; t < ms; t += 50) { draw(); seen.add(phase()); await act(async () => { await wait(50); }); } };
     for (let slip = 0; slip < 2; slip++) {
       const song = await watchSong();

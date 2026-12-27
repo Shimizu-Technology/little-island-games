@@ -232,9 +232,10 @@ describe('the win sweep (carry-forward from SS1.14)', () => {
   it('plays song3d-sweep on the cleared ending event, SONG3D_SWEEP_START_OFFSET_MS into it, in place of the last song\'s wave', async () => {
     const { run, audio, results } = await start(W11, 4071303787);
     const endingAt: number[] = [];
-    while (run.engine.round.phase !== 'cleared') {
+    const cleared = () => run.engine.round.phase === 'cleared';
+    while (!cleared()) {
       await playBack(run);
-      if (run.engine.round.phase === 'cleared') endingAt.push(Date.now());
+      if (cleared()) endingAt.push(Date.now());
     }
     const ending = run.log.find(e => e.kind === 'ending')!;
     expect(ending).toMatchObject({ phase: 'cleared' });
