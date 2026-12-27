@@ -335,11 +335,14 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   );
 }
 
-/** The idle prompt: a see-through coral sliding to a spot where it fits, with a soft hand under it. Takes no touches. */
+/**
+ * The idle prompt: a see-through coral sliding to a spot where it fits, with a soft hand under it. Takes no touches.
+ * White with the board's ink outline, so it reads on pale sand and on the water alike.
+ */
 function IdlePrompt({ pose, origin }: { pose: Reef3DIdlePose; origin: { x: number; y: number } }) {
   const r = Math.max(3, pose.space * 0.28);
   return <View testID="reef3d-idle-prompt" pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, opacity: pose.opacity }}>
-    {pose.cells.map((c, i) => <View key={i} style={{ position: "absolute", left: c.x - origin.x + 1, top: c.y - origin.y + 1, width: c.width - 2, height: c.height - 2, borderRadius: r, backgroundColor: "#FFF8E4", borderWidth: 2, borderColor: "#FFFFFF" }}/>)}
+    {pose.cells.map((c, i) => <View key={i} style={{ position: "absolute", left: c.x - origin.x + 1, top: c.y - origin.y + 1, width: c.width - 2, height: c.height - 2, borderRadius: r, backgroundColor: "#FFFFFF", borderWidth: 2, borderColor: INK }}/>)}
     <View style={{ position: "absolute", left: pose.hand.x - origin.x - 15, top: pose.hand.y - origin.y - 8 }}><HandIcon/></View>
   </View>;
 }
@@ -347,7 +350,7 @@ function IdlePrompt({ pose, origin }: { pose: Reef3DIdlePose; origin: { x: numbe
 /** A soft pointing hand, its fingertip at (15, 3). */
 function HandIcon() {
   return <Svg width={40} height={50} viewBox="0 0 40 50">
-    <Path d="M11 22V7a4 4 0 0 1 8 0v13h2v-3a4 4 0 0 1 8 0v4a4 4 0 0 1 7 2.5V35c0 7-5 12-12 12h-3c-6 0-10-3-13-8l-5-8a3.6 3.6 0 0 1 6-4z" fill="#FFF8E4" stroke={INK} strokeWidth={2} strokeLinejoin="round"/>
+    <Path d="M11 22V7a4 4 0 0 1 8 0v13h2v-3a4 4 0 0 1 8 0v4a4 4 0 0 1 7 2.5V35c0 7-5 12-12 12h-3c-6 0-10-3-13-8l-5-8a3.6 3.6 0 0 1 6-4z" fill="#FFFFFF" stroke={INK} strokeWidth={2.4} strokeLinejoin="round"/>
   </Svg>;
 }
 
