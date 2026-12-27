@@ -15,7 +15,7 @@
  * own. No 3D board exists yet, so every level plays the (stubbed) 2D board. `play/choose.ts` keeps `SONG_3D` empty
  * (tests/song-off-switch.test.ts).
  */
-import React, { createContext, useEffect } from "react";
+import React, { createContext, useEffect, useRef } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -432,17 +432,19 @@ describe("Mina's pictures", () => {
 
 /** What the build-38 writer does through the app's own Store, then reports back. */
 type Step = (store: ReturnType<typeof useStore>) => boolean | void;
-/** Runs each step once the Store is ready, one per render, so each sees the last one's write. */
+/**
+ * Runs each step once the Store is ready, one per Store update: every step writes the save, so the next runs only once
+ * the Store has re-rendered with that write.
+ */
 function Writer({ steps, done }: { steps: Step[]; done: () => void }) {
   const store = useStore();
-  const [at, setAt] = React.useState(0);
+  const at = useRef(0);
   useEffect(() => {
     if (!store.ready) return;
-    if (at === steps.length) { done(); return; }
-    const ok = steps[at](store);
-    expect(ok, `step ${at}`).not.toBe(false);
-    setAt(at + 1);
-  }, [store, at, steps, done]);
+    if (at.current === steps.length) { done(); return; }
+    const step = at.current++;
+    expect(steps[step](store), `step ${step}`).not.toBe(false);
+  }, [store, steps, done]);
   return null;
 }
 
@@ -471,7 +473,7 @@ async function build38Save(): Promise<string> {
   await act(async () => { root!.unmount(); });
   root = undefined;
   // Opened twice more, as a family device would, so its one-time migrations have settled and the save is at rest.
-  for (const _ of [1, 2]) {
+  for (let open = 0; open < 2; open++) {
     let settle!: () => void;
     const settled = new Promise<void>(r => { settle = r; });
     await act(async () => { root = TestRenderer.create(<StoreProvider><Writer steps={[]} done={() => settle()} /></StoreProvider>); });
