@@ -1,28 +1,90 @@
 /**
- * Shell Song's own entry wrapper (spec *Off switch and shared code*, issue #607). `"shell-song": withSong3D({ … })` in
- * `plays.tsx` takes today's 2D entry. Later tickets extend this file with the 3D board, lesson, header and words.
+ * Shell Song's own entry wrapper (spec *Off switch and shared code*, issues #607, #614 and #615).
+ * `"shell-song": withSong3D({ … })` in `plays.tsx` takes today's 2D entry.
  *
- * - With `SONG_3D` empty it returns the very entry it was given, so the game plays exactly as today.
- * - Every swapped field decides by level: a world switched on plays as 3D, one switched off plays as today. For now
- *   the swapped fields are `quietDuringPlay`, so a 3D round plays with the music loop paused, and `heroWithIslander`.
- * - `heroWithIslander` (SS1.15, issue #614, ruling H8) decides by world: true only for a world that plays 3D. There the
- *   level card, map and Pause show the child's Islander with Mina, and the result Mina alone beside the shared Islander
- *   (`mina/pictures.tsx`). A 2D world keeps today's pictures.
- * - Nothing runs when this module loads.
- * - It uses only fields `ArcadePlay` already has.
+ * The four own-entry wrapper rules:
+ * - **(a)** With `SONG_3D` empty it returns the very entry it was given (`===`), so the game plays exactly as today.
+ * - **(b)** Every swapped field decides by level: a world switched on plays the 3D shore, one switched off plays the
+ *   2D game with today's value. The swapped fields (SS1.08, SS1.15, SS1.16) are:
+ *   - `Board`: the lazy 3D board (`Round3D.tsx` -> `Board3D.tsx`) for switched-on worlds and Free Play, or today's 2D
+ *     board (Sound a Word's 3D board is SS1.20);
+ *   - `levels` and `level`: a 3D level carries the 3D level table's star goals ("Repeat N growing songs",
+ *     "Finish with 1 slip or fewer", "Finish with no slips") under the same id, world and name;
+ *   - `goal`: the 3D goal subtitle for switched-on levels, or today's `entry.goal` for 2D levels;
+ *   - `helperDetail` and `helperDetailInFreePlay`: the 3D Helper lines for worlds, Free Play and Sound a Word
+ *     (`play/words.ts`); a 2D level keeps today's line, and 2D Free Play keeps the screen's own line word for word;
+ *   - `headerMode`: the 48 pt "controls" bar the 3D board frames under (`undefined` for 2D levels; never `"hidden"`);
+ *   - `ownWeather`: the shore draws Home's sky and weather itself;
+ *   - `PauseExtra`: the world and level name and Little Island Dev's frame meter (`SongPauseMeter`, `play/PauseExtra.tsx`);
+ *   - `onMap`: the level map starts a new frame tally (`play/meter.ts`), which only 3D rounds count into;
+ *   - `quietDuringPlay`: a 3D round plays with the music loop paused;
+ *   - `heroWithIslander`: true only for a world that plays 3D (Islander with Mina across the switched-on world's chrome).
+ * - **(c)** Nothing runs when this module loads, and loading `plays.tsx` loads no store, UI kit, GL stage, three or board.
+ * - **(d)** Uses only existing `ArcadePlay` fields: no `lockUpright`, no `lockSideways`, no `edgeToEdge`, never `"hidden"`.
  */
-import type { ArcadePlay } from '../../../plays';
-import type { ArcadeLevel, WorldId } from '../../../types';
+import type React from 'react';
+import type { ArcadeBoardProps, ArcadePlay } from '../../../plays';
+import type { ArcadeLevel, LevelId, WorldId } from '../../../types';
+import { song3DLevel } from '../song/levels3d';
 import { SONG_3D } from './choose';
+import { resetSong3DTally } from './meter';
+import { song3DPause, song3DRound } from './Round3D';
+import {
+  SONG2D_HELPER_DEFAULT,
+  SONG2D_HELPER_FREE_PLAY,
+  SONG3D_GOAL_SHORE,
+  SONG3D_GOAL_WORD,
+  SONG3D_HELPER_FREE_PLAY,
+  SONG3D_HELPER_WORD,
+  SONG3D_HELPER_WORLDS,
+} from './words';
 
 export type Song3DSwitch = ReadonlySet<WorldId | 'endless'>;
 export type Song3DOptions = {
   /** Which worlds play the 3D shore; `SONG_3D` unless a test supplies its own. */
   on?: Song3DSwitch;
+  /** The board for a 3D level; defaults to the lazy `song3DRound` wrapper (`play/Round3D.tsx`). */
+  Board3D?: (props: ArcadeBoardProps) => React.ReactElement;
+  /** The Pause sheet's part for a 3D level; defaults to the lazy `song3DPause` wrapper (`play/Round3D.tsx`). */
+  Pause3D?: React.ComponentType<{ level: ArcadeLevel | 'endless' }>;
 };
 
-export function withSong3D(entry: ArcadePlay, { on = SONG_3D }: Song3DOptions = {}): ArcadePlay {
+export function withSong3D(entry: ArcadePlay, { on = SONG_3D, Board3D = song3DRound, Pause3D = song3DPause }: Song3DOptions = {}): ArcadePlay {
   if (on.size === 0) return entry;
-  const plays3D = (level: ArcadeLevel | 'endless') => on.has(level === 'endless' ? level : level.world);
-  return { ...entry, quietDuringPlay: plays3D, heroWithIslander: world => on.has(world) };
+  const worldOf = (level: ArcadeLevel | 'endless') => (level === 'endless' ? 'endless' : level.world);
+  const plays3D = (level: ArcadeLevel | 'endless') => on.has(worldOf(level));
+  // Sound a Word's 3D board lands in SS1.20; until then, learn levels stay on today's 2D board.
+  const playsBoard3D = (level: ArcadeLevel | 'endless') => plays3D(level) && (level === 'endless' || level.world !== 'learn');
+  const level = (id: LevelId) => {
+    const flat = entry.level(id);
+    return plays3D(flat) ? song3DLevel(id) : flat;
+  };
+  const helper2D = (learning: boolean, at?: ArcadeLevel | 'endless') =>
+    typeof entry.helperDetail === 'function' ? entry.helperDetail(learning, at) : entry.helperDetail ?? SONG2D_HELPER_DEFAULT;
+  const Extra = entry.PauseExtra, Extra3D = Pause3D ?? Extra;
+  return {
+    ...entry,
+    get levels() {
+      return entry.levels.map(l => (plays3D(l) ? song3DLevel(l.id) : l));
+    },
+    level,
+    Board: (p: ArcadeBoardProps) => (playsBoard3D(p.level) ? Board3D(p) : entry.Board(p)),
+    goal: (at, together) => (plays3D(at)
+      ? (at !== 'endless' && at.world === 'learn' ? SONG3D_GOAL_WORD : SONG3D_GOAL_SHORE)
+      : entry.goal ? entry.goal(at, together) : (at === 'endless' ? 'Make it your own.' : at.goals[0])),
+    helperDetail: (learning, at) => (!at ? helper2D(learning)
+      : at === 'endless' ? (plays3D(at) ? SONG3D_HELPER_FREE_PLAY : SONG2D_HELPER_FREE_PLAY)
+        : !plays3D(at) ? helper2D(learning, at)
+          : at.world === 'learn' ? SONG3D_HELPER_WORD : SONG3D_HELPER_WORLDS),
+    helperDetailInFreePlay: true,
+    headerMode: (at, view) => (plays3D(at) ? 'controls' : entry.headerMode?.(at, view)),
+    ownWeather: at => plays3D(at) || !!entry.ownWeather?.(at),
+    PauseExtra: ({ level: at }) => {
+      const Shown = plays3D(at) ? Extra3D : Extra;
+      return Shown ? <Shown level={at}/> : null;
+    },
+    onMap: () => { resetSong3DTally(); entry.onMap?.(); },
+    quietDuringPlay: plays3D,
+    heroWithIslander: world => on.has(world),
+  };
 }

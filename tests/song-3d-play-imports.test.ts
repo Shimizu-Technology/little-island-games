@@ -35,16 +35,22 @@ describe('the 3D Shell Song layout and touch math', () => {
   });
 });
 
-describe('SS1.12: the 3D board stays unwired', () => {
-  it('has exactly its own files in play/, beside the layout, the touch math, the entry, the switch and the tones', () => {
+describe('SS1.12 / SS1.16: the 3D board stays lazily wired behind an empty SONG_3D', () => {
+  const WIRING = [`${DIR}/PauseExtra.tsx`, `${DIR}/PauseMeter.tsx`, `${DIR}/Round3D.tsx`, `${DIR}/RoundBoard.tsx`, `${DIR}/meter.ts`, `${DIR}/words.ts`];
+
+  it('has exactly its own files in play/, beside the layout, the touch math, the entry, the switch, the tones and the SS1.16 wiring', () => {
     const files = readdirSync(DIR).map(n => `${DIR}/${n}`).sort();
-    expect(files).toEqual([...MINE, ...SONG3D_BOARD_FILES, `${DIR}/choose.ts`, `${DIR}/entry.tsx`, `${DIR}/tones.ts`].sort());
+    expect(files).toEqual([...MINE, ...SONG3D_BOARD_FILES, ...WIRING, `${DIR}/choose.ts`, `${DIR}/entry.tsx`, `${DIR}/tones.ts`].sort());
   });
 
-  it('is imported by no app file (every import, require and re-export, however its path is written)', () => {
+  it('is imported only by RoundBoard.tsx (loaded lazily by Round3D.tsx behind an empty SONG_3D)', () => {
     const names = /Board3D|Buttons|Surface|a11y|band|keys|run|touch/;
     const users = appFiles('.').filter(f => !SONG3D_BOARD_FILES.includes(f) && names.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && SONG3D_BOARD_FILES.includes(e.to)));
-    expect(users).toEqual([]);
+    expect(users).toEqual([`${DIR}/RoundBoard.tsx`]);
+    expect(edgesOf('.', `${DIR}/RoundBoard.tsx`).filter(e => e.to !== undefined && SONG3D_BOARD_FILES.includes(e.to)).map(e => e.to)).toEqual([`${DIR}/Board3D.tsx`]);
+    // Round3D.tsx loads RoundBoard lazily; entry.tsx never statically names the board.
+    expect(readFileSync(`${DIR}/Round3D.tsx`, 'utf8')).toMatch(/React\.lazy\(\(\) => import\('\.\/RoundBoard'\)/);
+    expect(readFileSync(`${DIR}/Round3D.tsx`, 'utf8')).not.toMatch(/from\s+['"]\.\/(RoundBoard|Board3D)['"]/);
     // The switch stays empty and the entry doesn't name the board.
     expect(readFileSync(`${DIR}/choose.ts`, 'utf8')).toContain('new Set()');
     expect(edgesOf('.', `${DIR}/entry.tsx`).map(e => e.to).filter(t => t && SONG3D_BOARD_FILES.includes(t))).toEqual([]);

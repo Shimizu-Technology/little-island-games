@@ -1,0 +1,684 @@
+/**
+ * SS1.16 (issue #615): World 1 and Free Play 3D Shell Song board wired into the real `ArcadeGameScreen` and `Store`,
+ * with a test-supplied `SONG_3D = new Set(["w1", "endless"])` (while exported `SONG_3D` stays empty).
+ *
+ * Uses the real `withSong3D(PRODUCTION, { on: new Set(['w1', 'endless']) })`, real `song3DRound`, real `SongRoundBoard`,
+ * real `Song3DBoard`, real `SongPauseExtra`, real `SongPauseMeter`, real `Surface.web`, real `ArcadeGameScreen` and
+ * real `StoreProvider`. Only the GL stage renderer stands in (`GLStage`), forwarding `onFrame(renderer, w, h, dt, shown)`
+ * so the real frame meter and real board choreography run.
+ *
+ * Covers:
+ * - World 1 proved seeds via `songScoredSeed`, Free Play raw entropy, `headerMode: "controls"`, `ownWeather: true`,
+ *   World 1 star goals, 3D Helper copy, safe-area/background untouched, and the board filling #666's measured arena;
+ * - `SongPauseExtra` + `SongPauseMeter` on Pause (shown and fed only when `lagoonMeasurement === true`), reset via
+ *   `onMap`, and live mid-round Helper toggle from Pause (including deferred Free Play ending after Pause closes);
+ * - `onEnd` saves exactly once when leaving or backgrounding during the 1.2 s win ending, Free Play's 1.2 s
+ *   out-of-hearts ending, or Free Play Finish; win sweep finishes inside 1.2 s before shared `"clear"` tone;
+ *   `"Try again"` / `"Play again"` opens a fresh board within 0.15 s with Song 1 starting at 2.4 s;
+ * - The two real-board Phase 1 save scenarios on SS1.09's fixtures (`tests/fixtures/song-saves/`):
+ *   (a) full-board Free Play round (sixth name Tide displaces lowest row; lower score changes none; every learner's
+ *       progress equal or higher; zero record reshaping);
+ *   (b) `w1-6` with `"Listen-only song"` dare chosen and two slips (1 star, `helped: true`, dare mark earned);
+ * - Build-38 and retired-2D saves load unchanged under the checkpoint switch with zero rescoring.
+ */
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
+import type { GLFrame } from '../src/arcade/kit3d/GLStage';
+import type { ArcadeAction } from '../src/arcade/progress';
+import type { Save } from '../src/state/validation';
+import type { Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
+import type { SongView } from './helpers/song-saves-view';
+
+const app = vi.hoisted(() => ({
+  foreground: null as null | ((value: boolean) => void),
+  actions: [] as unknown[],
+  tones: [] as { key: string; at: number }[],
+  gl: null as null | { onFrame: GLFrame; active: boolean },
+  lastFrame: null as null | Song3DStageFrame,
+  meter: true,
+  weatherDraws: 0,
+  nowMs: 0,
+}));
+
+vi.mock('../src/state/storage', async () => ({ storage: (await import('./helpers/reef-family-disk')).familyStorage }));
+vi.mock('../src/arcade/saveAction', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/arcade/saveAction')>();
+  return { ...real, applyArcadeAction: (...args: Parameters<typeof real.applyArcadeAction>) => { app.actions.push(args[1]); return real.applyArcadeAction(...args); } };
+});
+vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { app.gl = p; return null; } }));
+vi.mock('../src/arcade/games/shell-song/scene/shore', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/shell-song/scene/shore')>();
+  class FakeShore {
+    update(frame: Song3DStageFrame) { app.lastFrame = frame; }
+    render() {}
+    dispose() {}
+    setIslanderLook() {}
+    setOutfit() {}
+  }
+  return { ...actual, ShoreWorld: FakeShore };
+});
+vi.mock('../src/arcade/games/shell-song/play/Surface', () => import('../src/arcade/games/shell-song/play/Surface.web'));
+vi.mock('../src/atmosphere/GlobalWeatherLayer', () => ({ GlobalWeatherLayer: () => { app.weatherDraws++; return null; } }));
+vi.mock('../src/islander/active', async () => { const { defaultLook } = await import('../src/islander/look'); return { useActiveIslanderLook: () => defaultLook }; });
+vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
+vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => true }));
+vi.mock('react-native', () => {
+  class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} interpolate() { return this; } }
+  return {
+    View: 'View', Image: 'Image', Text: 'Text', TextInput: 'TextInput', ScrollView: 'ScrollView', Switch: 'Switch',
+    Pressable: 'Pressable', Modal: 'Modal', KeyboardAvoidingView: 'KeyboardAvoidingView',
+    Keyboard: { dismiss: () => {} },
+    BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+    AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(false), addEventListener: () => ({ remove() {} }), sendAccessibilityEvent: () => {}, announceForAccessibility: () => {} },
+    StyleSheet: { create: (s: object) => s, absoluteFill: {}, flatten: (s: unknown) => (Array.isArray(s) ? Object.assign({}, ...s.flat(9).filter(Boolean)) : s) },
+    PanResponder: { create: () => ({ panHandlers: {} }) },
+    Platform: { OS: 'web', select: (o: Record<string, unknown>) => o.web ?? o.ios ?? o.default },
+    Animated: {
+      createAnimatedComponent: (c: unknown) => c, View: 'AnimatedView', Value,
+      timing: () => ({ start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }) }),
+      spring: () => ({ start: () => {} }),
+    },
+    useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
+    AppState: { addEventListener: () => ({ remove() {} }) },
+  };
+});
+vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }), SafeAreaView: 'SafeAreaView' }));
+vi.mock('react-native-svg', () => ({ default: 'Svg', Circle: 'Circle', Defs: 'Defs', Ellipse: 'Ellipse', G: 'G', LinearGradient: 'LinearGradient', Path: 'Path', Rect: 'Rect', Stop: 'Stop', Text: 'SvgText' }));
+vi.mock('react-native-reanimated', async () => {
+  const { useRef } = await import('react');
+  return {
+    default: { View: 'AnimatedView', createAnimatedComponent: (c: unknown) => c },
+    createAnimatedComponent: (c: unknown) => c,
+    useSharedValue: (value: unknown) => useRef({ value, set(next: unknown) { this.value = next; } }).current,
+    useAnimatedRef: () => useRef(null), useAnimatedReaction: () => {}, useAnimatedStyle: () => ({}), useDerivedValue: (f: () => unknown) => ({ value: f() }),
+    measure: () => null, runOnJS: (f: (...args: unknown[]) => unknown) => f, cancelAnimation: () => {},
+    Easing: { linear: 'linear', quad: 'quad', cubic: 'cubic', sin: 'sin', out: (f: unknown) => f, in: (f: unknown) => f, inOut: (f: unknown) => f },
+    withDelay: (_: number, a: unknown) => a, withRepeat: (a: unknown) => a, withSequence: (...a: unknown[]) => a[0], withSpring: (v: number) => v, withTiming: (v: number) => v,
+  };
+});
+vi.mock('react-native-gesture-handler', () => {
+  const chain: Record<string, unknown> = new Proxy({}, { get: () => () => chain });
+  return { GestureDetector: ({ children }: { children: unknown }) => children, Gesture: new Proxy({}, { get: () => () => chain }) };
+});
+vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace: () => {}, push: () => {} }, useNavigation: () => navigation, useLocalSearchParams: () => ({ game: 'shell-song' }) }; });
+vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: app.meter } }; } } }));
+vi.mock('expo-haptics', () => ({ selectionAsync: async () => {}, impactAsync: async () => {}, notificationAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
+vi.mock('../src/components/Audio', async () => ({ AudioPreferences: (await import('react')).createContext({}) }));
+vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => false }));
+vi.mock('../src/components/Settings', () => ({ Settings: () => null }));
+vi.mock('../src/components/SaveStatus', () => ({ SaveStatus: () => null }));
+vi.mock('../src/components/Recovery', () => ({ Recovery: () => null }));
+vi.mock('../src/arcade/RenderSpike', () => ({ RenderSpike: () => null }));
+vi.mock('../src/islander/Companion', () => ({ Companion: 'Companion' }));
+vi.mock('../src/islander/rig/Islander', () => ({ Islander: 'Islander', IslanderDesk: 'IslanderDesk' }));
+vi.mock('../src/personalization/LearnerChip', () => ({ LearnerChip: () => null }));
+vi.mock('../src/badges/ResultCard', () => ({ BadgeResultCard: () => null }));
+vi.mock('../src/arcade/PlayScene', () => ({ PlayScene: 'PlayScene' }));
+vi.mock('../src/arcade/Teaching', async () => {
+  const { createElement } = await import('react');
+  return { Teaching: ({ onPlay }: { onPlay: () => void }) => createElement('Pressable', { onPress: onPlay, accessibilityLabel: 'I’m ready' }) };
+});
+vi.mock('../src/arcade/TreasureArt', () => ({ ChestArt: () => null }));
+vi.mock('../src/arcade/audio', () => ({
+  useArcadeAudio: () => {
+    const tone = Object.assign(
+      (key: string) => { app.tones.push({ key, at: Date.now() }); },
+      { hold: (key: string) => { app.tones.push({ key, at: Date.now() }); return { release() {} }; } },
+    );
+    return { say: () => true, tone };
+  },
+}));
+vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
+vi.mock('../src/arcade/loop', async importOriginal => {
+  const { useState } = await import('react');
+  return { ...await importOriginal<typeof import('../src/arcade/loop')>(), useArcadeForeground: () => { const [front, set] = useState(true); app.foreground = set; return front; } };
+});
+vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ ShellMedal: () => null }));
+vi.mock('../src/arcade/games/lagoon-run/three/Board3D', () => ({ Board3D: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/Board', () => ({ CrossingBoard: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/PauseMeter', () => ({ CrossingPauseMeter: () => null }));
+vi.mock('../src/arcade/games/crab-crossing/play/ShowMe', () => ({ CrossingLesson: () => null }));
+vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
+vi.mock('../src/arcade/games/shell-song/View', () => ({ SongBoard: (p: Record<string, unknown>) => React.createElement('mock-song-2d', p) }));
+vi.mock('../src/arcade/games/scrolling/Art', () => ({ Scenery: () => null }));
+vi.mock('../src/arcade/games/scrolling/Teaching', () => ({ Rehearsal: () => null }));
+vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
+vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
+
+const React = await import('react');
+const h = React.createElement;
+const { act, create } = await import('react-test-renderer');
+const { family } = await import('./helpers/reef-family-disk');
+const { songView, learnerId, expectOnlyRises, SONG_DARES } = await import('./helpers/song-saves-view');
+const { measureText, rectOf } = await import('./helpers/song-3d-mounted');
+const Arcade = (await import('../src/app/arcade')).default;
+const { arcadePlays } = await import('../src/arcade/plays');
+const { withSong3D } = await import('../src/arcade/games/shell-song/play/entry');
+const { Song3DBoard } = await import('../src/arcade/games/shell-song/play/Board3D');
+const { resetSong3DTally, song3DTally } = await import('../src/arcade/games/shell-song/play/meter');
+const { SONG3D_SWEEP_MS } = await import('../src/arcade/games/shell-song/play/tones');
+const { SONG3D_HELPER_FREE_PLAY, SONG3D_HELPER_WORLDS } = await import('../src/arcade/games/shell-song/play/words');
+const { song3DLevel } = await import('../src/arcade/games/shell-song/song/levels3d');
+const { provedSong } = await import('../src/arcade/games/shell-song/song/proved');
+const { StoreProvider, useStore } = await import('../src/state/Store');
+const validation = await import('../src/state/validation');
+const profiles = await import('../src/state/profiles');
+const previous = await import('./fixtures/song-saves/previous-rules.mjs');
+
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/song-saves/${name}`, import.meta.url), 'utf8');
+const OLD = 'family-3.0.0-28.json', NOW = 'program-4.0-d07ed6d0.json';
+const BEFORE = () => JSON.parse(fixture('read-before-song.json')) as Record<string, { view: SongView; stored: string; encoded: string; storedUnchanged: boolean; writes: number }>;
+const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const lessRevision = (raw: string) => { const id = JSON.parse(raw).saveRevision; return id ? raw.split(id).join('') : raw; };
+const PRODUCTION = arcadePlays['shell-song'];
+const checkpoint = () => withSong3D(PRODUCTION, { on: new Set(['w1', 'endless']) });
+
+// Preload the lazy modules once after checking initial light mount, or let Suspense resolve under fake timers.
+let root: ReactTestRenderer | undefined;
+const seen: { store?: ReturnType<typeof useStore> } = {};
+function Probe() { const s = useStore(); React.useLayoutEffect(() => { seen.store = s; }, [s]); return null; }
+const store = () => seen.store!;
+const storeReady = () => Boolean(seen.store?.ready);
+const tick = (ms = 20) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+
+async function launch() {
+  arcadePlays['shell-song'] = checkpoint();
+  seen.store = undefined;
+  await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
+  for (let i = 0; i < 40 && !storeReady(); i++) { await flush(); await tick(10); }
+  expect(storeReady(), 'store ready').toBe(true);
+  await tick(30);
+}
+async function close() {
+  if (root) { const r = root; root = undefined; await act(async () => { r.unmount(); }); }
+  app.gl = null; app.lastFrame = null;
+}
+
+const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === 'string' ? c : textOf(c))).join('');
+const screenText = () => textOf(root!.root);
+const hosts = (id: string) => root!.root.findAll(n => typeof n.type === 'string' && (n.props.testID === id || n.props['data-testid'] === id));
+const isHidden = (n: ReactTestInstance) => {
+  for (let p: ReactTestInstance | null = n; p; p = p.parent) {
+    if (p.props.visible === false || p.props.pointerEvents === 'none') return true;
+    if (p.props.accessibilityElementsHidden) return true;
+  }
+  return false;
+};
+const pressables = (label: RegExp) => root!.root.findAll(n => typeof n.props.onPress === 'function' && !n.props.disabled && !isHidden(n) && (label.test(textOf(n)) || label.test(String(n.props.accessibilityLabel ?? ''))));
+async function press(label: RegExp) {
+  const found = pressables(label);
+  expect(found.length, String(label)).toBeGreaterThan(0);
+  await act(async () => { found[0].props.onPress(); });
+  await tick(20);
+}
+async function flip(label: RegExp, value: boolean) {
+  const found = root!.root.findAll(n => !isHidden(n) && (String(n.type) === 'Switch' || (typeof n.type === 'string' && n.props.accessibilityRole === 'switch')) && label.test(String(n.props.accessibilityLabel)));
+  expect(found, String(label)).toHaveLength(1);
+  await act(async () => { const props = found[0].props; if (props.onValueChange) props.onValueChange(value); else if (props.accessibilityState?.checked !== value) props.onPress(); });
+  await tick(20);
+}
+async function pickLevel(id: string) {
+  const find = () => root!.root.findAll(n => n.props.testID === `level-${id}` && typeof n.props.onPress === 'function');
+  if (!find().length) {
+    const world = id.split('-')[0], tab = world === 'learn' ? /^Discover$/ : new RegExp(`^World ${world.slice(1)}$`);
+    const tabs = root!.root.findByProps({ testID: 'arcade-world-tabs' }).findAll(n => typeof n.props.onPress === 'function' && tab.test(textOf(n)));
+    await act(async () => { tabs[0].props.onPress(); });
+    await tick(20);
+  }
+  const level = find();
+  expect(level.length, id).toBeGreaterThan(0);
+  await act(async () => { level[0].props.onPress(); });
+  await tick(20);
+}
+async function pickFreePlay() {
+  const card = root!.root.findByProps({ testID: 'arcade-free-play-card' });
+  await act(async () => { card.findAll(n => typeof n.props.onPress === 'function' && !n.props.disabled)[0].props.onPress(); });
+  await tick(20);
+}
+async function selectLearner(id: string) { await act(async () => { store().selectLearner(id); }); await tick(20); }
+const onDisk = () => JSON.parse(family.raw!) as Save;
+const finishes = () => app.actions.filter(a => (a as ArcadeAction).type === 'finish') as Extract<ArcadeAction, { type: 'finish' }>[];
+
+const board3D = () => root!.root.findAllByType(Song3DBoard);
+async function frames(n: number, dt = 1 / 60, shown?: () => number[] | undefined) {
+  await act(async () => { for (let i = 0; i < n; i++) app.gl!.onFrame({} as never, 393, 852, app.gl!.active ? dt : 0, shown); });
+}
+async function boardUp() {
+  for (let i = 0; i < 40 && !(board3D().length === 1 && app.gl); i++) { await flush(); await tick(10); }
+  expect(board3D(), 'real Song3DBoard mounted').toHaveLength(1);
+  expect(app.gl, 'GLStage mounted').not.toBeNull();
+  measureText(root!);
+  await frames(2);
+}
+async function startRound() {
+  await press(/Let.s play|Show me & play/);
+  if (pressables(/I.m ready/).length) await press(/I.m ready/);
+  await boardUp();
+}
+
+/** Reads the live stage frame from the mounted Stage3D (just as the real GL loop does). */
+function stageFrame(): Song3DStageFrame {
+  const s = root!.root.findAll(n => typeof n.props.read === 'function' && n.props.layout)[0];
+  return s.props.read();
+}
+let pointerId = 1;
+async function tapShell(slot: number, hold = 190, gap = 60) {
+  const f = stageFrame(), area = f.layout.shells[slot].area;
+  const x = area.x + area.width / 2, y = area.y + area.height / 2;
+  const field = rectOf(hosts('song3d-field')[0]), surface = hosts('song3d-touch')[0];
+  const id = pointerId++;
+  const ev = {
+    pointerId: id, clientX: x, clientY: y, button: 0, preventDefault() {},
+    currentTarget: { getBoundingClientRect: () => ({ left: field.x, top: field.y }), setPointerCapture() {} },
+  };
+  await act(async () => { surface.props.onPointerDown(ev); });
+  await tick(hold);
+  await act(async () => { surface.props.onPointerUp(ev); });
+  await tick(gap);
+}
+async function watchSong(): Promise<number[]> {
+  const seen: number[] = [];
+  let last = -1;
+  for (let ms = 0; ms < 25_000; ms += 20) {
+    const f = stageFrame();
+    if (f.phase === 'turn') return seen;
+    const lit = f.shells?.findIndex(s => s?.light === 'lit') ?? -1;
+    if (f.phase === 'playback' && lit >= 0 && lit !== last) seen.push(lit);
+    last = lit;
+    await tick(20);
+  }
+  throw new Error(`song never reached child's turn (phase=${stageFrame().phase})`);
+}
+async function tapFinishButton() {
+  const btn = hosts('song3d-button-finish')[0];
+  expect(btn, 'Finish button').toBeDefined();
+  await act(async () => { btn.props.onPress(); });
+  await tick(20);
+}
+const resultCard = () => pressables(/^(Try again|Play again|Next level)$/).length > 0;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'], now: new Date('2026-12-28T10:00:00Z') });
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('__DEV__', false);
+  Object.assign(app, { foreground: null, actions: [], tones: [], gl: null, lastFrame: null, meter: true, weatherDraws: 0 });
+  resetSong3DTally();
+  family.reset(fixture(NOW));
+});
+afterEach(async () => {
+  try { await close(); } finally {
+    arcadePlays['shell-song'] = PRODUCTION;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('SS1.16 World 1 and Free Play on the real screen and real 3D board', () => {
+  it('serves only proved World 1 seeds, uses controls bar + ownWeather + 3D copy, fills #666\'s measured arena, and leaves W2 on 2D', async () => {
+    await launch();
+    await pickLevel('w1-1');
+    for (const g of song3DLevel('w1-1').goals) expect(screenText()).toContain(g);
+    expect(screenText()).toContain(SONG3D_HELPER_WORLDS);
+    app.weatherDraws = 0;
+    await startRound();
+
+    // Header mode "controls": Back and Pause only, no title bar; ownWeather skips GlobalWeatherLayer.
+    expect(hosts('arcade-header-middle')).toHaveLength(1);
+    expect(app.weatherDraws).toBe(0);
+    // Proved seed: the round's opening song matches one of w1-1's 8 proved seeds via songScoredSeed.
+    const rawSeed = board3D()[0].props.seed;
+    const expectedSeed = provedSong.levels['w1-1'][(rawSeed >>> 0) % provedSong.levels['w1-1'].length];
+    expect(provedSong.levels['w1-1']).toContain(expectedSeed);
+
+    // Arena height from ArcadeScreen's freshly mounted arena (#666): fills the full 852 pt without cutting the 2.4 s opening rest short.
+    const arenaView = hosts('arcade-arena')[0];
+    await act(async () => { arenaView.props.onLayout({ nativeEvent: { layout: { width: 393, height: 852 } } }); });
+    expect(stageFrame().layout.arena).toEqual({ x: 0, y: 0, width: 393, height: 852 });
+    // Still in opening rest before 2.4 s, then Song 1 starts at 2.4 s.
+    await tick(1500);
+    expect(stageFrame().phase).toBe('rest');
+    await tick(1000);
+    expect(stageFrame().phase).toBe('playback');
+
+    // Leave to map and check Free Play: 3D Helper copy and raw entropy.
+    await press(/^Map$/);
+    await press(/Leave round/);
+    await pickFreePlay();
+    expect(screenText()).toContain(SONG3D_HELPER_FREE_PLAY);
+    await startRound();
+    expect(hosts('arcade-header-middle')).toHaveLength(1);
+    expect(board3D()[0].props.level).toBe('endless');
+
+    // Leave and check W2-1: still 2D, no controls bar, 2D SongBoard mounted.
+    await press(/^Map$/);
+    await press(/Leave round/);
+    await pickLevel('w2-1');
+    expect(screenText()).not.toContain(SONG3D_HELPER_WORLDS);
+    await press(/Let.s play|Show me & play/);
+    if (pressables(/I.m ready/).length) await press(/I.m ready/);
+    expect(board3D()).toHaveLength(0);
+    expect(root!.root.findAll(n => String(n.type) === 'mock-song-2d')).toHaveLength(1);
+    expect(hosts('arcade-header-middle')).toHaveLength(0);
+  });
+
+  it('Pause shows SongPauseExtra + SongPauseMeter only in test builds, onMap resets the tally, and Free Play Helper-off with 3 slips defers the ending until Pause closes', async () => {
+    // Family build (lagoonMeasurement: false): frame meter never shown and shown() never called.
+    app.meter = false;
+    await launch();
+    await pickLevel('w1-1');
+    await startRound();
+    expect(board3D()[0].props.measureFrames).toBe(false);
+    let shownReads = 0;
+    await frames(5, 1 / 60, () => { shownReads++; return undefined; });
+    expect(shownReads).toBe(0);
+    await press(/^Pause$/);
+    await flush(); await tick(20);
+    expect(hosts('song3d-pause-place')).toHaveLength(1);
+    expect(hosts('song3d-frame-meter')).toHaveLength(0);
+    await close();
+
+    // Test build (lagoonMeasurement: true): frame meter counts frames, shows on Pause, resets onMap.
+    app.meter = true;
+    await launch();
+    await pickFreePlay();
+    await flip(/^Helper$/, true);
+    await startRound();
+    expect(board3D()[0].props.measureFrames).toBe(true);
+    await frames(4, 1 / 60);
+    await frames(1, 0.05); // 50 ms > 33 ms slow frame
+    expect(song3DTally().frames).toBeGreaterThanOrEqual(4);
+    expect(song3DTally().slow).toBeGreaterThanOrEqual(1);
+
+    // Spend 3 hearts in Free Play with Helper ON (5 -> 2 hearts left).
+    for (let slip = 0; slip < 3; slip++) {
+      const notes = await watchSong();
+      const wrong = (notes[0] + 1) % 4;
+      await tapShell(wrong);
+      // Wait past the slip show (2.58 s with Helper) so the slower replay begins.
+      await tick(2500);
+    }
+    await watchSong();
+
+    // Open Pause: place line + frame meter visible, then turn Helper OFF -> round ends, but ending waits for Pause to close!
+    await press(/^Pause$/);
+    await flush(); await tick(20);
+    expect(hosts('song3d-pause-place')).toHaveLength(1);
+    expect(textOf(hosts('song3d-pause-place')[0])).toBe('Free Play');
+    expect(hosts('song3d-frame-meter')).toHaveLength(1);
+    expect(textOf(hosts('song3d-frame-meter')[0])).toMatch(/Frame meter \(test build\).*% of frames slower than 33 ms/);
+
+    const beforeFinish = finishes().length;
+    await flip(/^Helper$/, false);
+    await tick(2000);
+    expect(resultCard(), 'ending never runs under Pause').toBe(false);
+    expect(finishes().length - beforeFinish).toBe(0);
+
+    // Close Pause: 1.2 s out-of-hearts ending plays now -> result card ("So close!") opens and saves once.
+    await press(/^Resume play$/);
+    await tick(600);
+    expect(resultCard()).toBe(false);
+    await tick(700);
+    expect(resultCard()).toBe(true);
+    expect(screenText()).toContain('So close!');
+    expect(finishes().length - beforeFinish).toBe(1);
+    expect(finishes().at(-1)).toMatchObject({ level: 'endless', stars: 0 });
+
+    // Back to Map resets the frame tally via onMap.
+    await press(/^Map$/);
+    expect(song3DTally().frames).toBe(0);
+  });
+});
+
+describe('SS1.16 onEnd save-once, win sweep inside 1.2 s, and fast Try again', () => {
+  async function startAndReachWinEnding() {
+    await pickLevel('w1-1');
+    await startRound();
+    // w1-1 has 2 songs (2 notes, then 3 notes).
+    const s1 = await watchSong();
+    for (const n of s1) await tapShell(n);
+    const s2 = await watchSong();
+    for (const n of s2) await tapShell(n);
+    // Now inside the 1.2 s win ending!
+    expect(stageFrame().phase).toBe('cheer');
+  }
+
+  it('leaving during the 1.2 s win ending saves exactly once', async () => {
+    await launch();
+    await startAndReachWinEnding();
+    await tick(400);
+    expect(resultCard()).toBe(false);
+    await press(/^Pause$/);
+    await press(/^Back to level map$/);
+    expect(finishes()).toHaveLength(1);
+    expect(finishes()[0]).toMatchObject({ level: 'w1-1', stars: 3 });
+    await tick(2000);
+    expect(finishes()).toHaveLength(1);
+  });
+
+  it('backgrounding during the 1.2 s win ending saves once, and finishing after resume saves nothing more', async () => {
+    await launch();
+    await startAndReachWinEnding();
+    await tick(400);
+    await act(async () => { app.foreground!(false); });
+    await tick(50);
+    expect(finishes()).toHaveLength(1);
+    await act(async () => { app.foreground!(true); });
+    await tick(50);
+    if (pressables(/^Resume play$/).length) await press(/^Resume play$/);
+    await tick(1400);
+    expect(resultCard()).toBe(true);
+    expect(screenText()).toContain('A song worth sharing');
+    expect(finishes()).toHaveLength(1);
+  });
+
+  it('win sweep finishes inside 1.2 s before the shared "clear" result tone, and Play again opens within 0.15 s with Song 1 at 2.4 s', async () => {
+    await launch();
+    await pickLevel('w1-1');
+    await startRound();
+    app.tones = [];
+    const s1 = await watchSong();
+    for (const n of s1) await tapShell(n);
+    const s2 = await watchSong();
+    for (const n of s2) await tapShell(n);
+    await tick(1400);
+    expect(resultCard()).toBe(true);
+    const sweep = app.tones.find(t => t.key === 'song3d-sweep');
+    const clear = app.tones.find(t => t.key === 'clear');
+    expect(sweep, 'win sweep played').toBeDefined();
+    expect(clear, 'shared clear result tone played').toBeDefined();
+    // Sweep duration (1050 ms) fits inside the 1200 ms ending before the shared "clear" tone opens.
+    expect(clear!.at - sweep!.at).toBeGreaterThanOrEqual(SONG3D_SWEEP_MS);
+    expect(clear!.at - sweep!.at).toBeGreaterThanOrEqual(1200);
+
+    // "Play again" opens a fresh 3D board within 0.15 s, with Song 1 starting at 2.4 s.
+    const t0 = performance.now();
+    await press(/^Play again$/);
+    await flush();
+    expect(board3D()).toHaveLength(1);
+    expect(performance.now() - t0).toBeLessThan(150);
+    // Song 1 starts at 2.4 s from fresh mount.
+    await tick(2300);
+    expect(stageFrame().phase).toBe('rest');
+    await tick(150);
+    expect(stageFrame().phase).toBe('playback');
+  });
+
+  it('leaving or backgrounding during Free Play\'s 1.2 s out-of-hearts ending saves once, and Try again opens fast', async () => {
+    await launch();
+    for (const away of ['leave', 'background'] as const) {
+      const before = finishes().length;
+      await pickFreePlay();
+      await startRound();
+      // 3 slips in Free Play (Helper off -> 3 hearts -> out of hearts).
+      for (let slip = 0; slip < 3; slip++) {
+        const notes = await watchSong();
+        await tapShell((notes[0] + 1) % 4);
+        if (slip < 2) await tick(1950);
+      }
+      // Wait past the 3rd slip's timeline (2.08 s) so we are squarely inside the 1.2 s out-of-hearts ending.
+      await tick(2000);
+      expect(resultCard()).toBe(false);
+      if (away === 'leave') {
+        await press(/^Map$/);
+        expect(screenText()).toContain('Your finished round will be saved.');
+        await press(/Leave round/);
+        expect(finishes().length - before, away).toBe(1);
+      } else {
+        await act(async () => { app.foreground!(false); });
+        await tick(50);
+        expect(finishes().length - before, away).toBe(1);
+        await act(async () => { app.foreground!(true); });
+        await tick(50);
+        if (pressables(/^Resume play$/).length) await press(/^Resume play$/);
+        await tick(1400);
+        expect(resultCard()).toBe(true);
+        expect(screenText()).toContain('So close!');
+        expect(finishes().length - before, away).toBe(1);
+        // "Try again" opens a fresh board within 0.15 s.
+        const t0 = performance.now();
+        await press(/^Try again$/);
+        await flush();
+        expect(board3D()).toHaveLength(1);
+        expect(performance.now() - t0).toBeLessThan(150);
+      }
+    }
+  });
+
+  it('Free Play Finish saves exactly once', async () => {
+    await launch();
+    await pickFreePlay();
+    await startRound();
+    const s1 = await watchSong();
+    for (const n of s1) await tapShell(n);
+    await watchSong();
+    await tapFinishButton();
+    await tick(100);
+    expect(resultCard()).toBe(true);
+    expect(screenText()).toContain('A lovely place to stop');
+    expect(finishes()).toHaveLength(1);
+    expect(finishes()[0]).toMatchObject({ level: 'endless', stars: 0, score: 20 });
+  });
+});
+
+describe('SS1.16 real-board Phase 1 save scenarios (on SS1.09 fixtures, zero reshaping)', () => {
+  it('(a) full-board Free Play round on the real 3D board: sixth name displaces lowest, lower score changes none, every learner equal or higher', async () => {
+    const before = BEFORE()[NOW];
+    const tide = learnerId(validation.parseSave(fixture(NOW)), 'Tide');
+    const songRows = (s: SongView['scores']) => s.filter(r => r.game === 'shell-song');
+    const otherRows = (s: SongView['scores']) => s.filter(r => r.game !== 'shell-song');
+    const lowest = songRows(before.view.scores).at(-1)!;
+
+    await launch();
+    await selectLearner(tide);
+    await pickFreePlay();
+    await startRound();
+    // Play 6 real songs on the real 3D board: 2 + 3 + 4 + 5 + 6 + 7 = 27 taps -> 270 points (> lowest row).
+    for (let song = 0; song < 6; song++) {
+      const notes = await watchSong();
+      for (const n of notes) await tapShell(n);
+    }
+    await watchSong();
+    await tapFinishButton();
+    await tick(100);
+    expect(resultCard()).toBe(true);
+    expect(finishes()).toHaveLength(1);
+    expect(finishes()[0]).toMatchObject({ level: 'endless', stars: 0, score: 270, name: 'Tide' });
+    expect(finishes()[0].score).toBeGreaterThan(lowest.score);
+
+    let saved = onDisk();
+    expect(previous.validArcade(saved.arcade)).toBe(true);
+    expect(previous.migrateArcade(saved.arcade!)).toBe(saved.arcade);
+    let after = songView(saved);
+    expect(songRows(after.scores)).toHaveLength(5);
+    expect(songRows(after.scores).map(r => r.name)).toContain('Tide');
+    expect(songRows(after.scores).map(r => r.name)).not.toContain(lowest.name);
+    expect(otherRows(after.scores)).toEqual(otherRows(before.view.scores));
+    expect(after.people[tide].song.best).toBe(270);
+    expectOnlyRises(before.view, after, 'real 3D Free Play first');
+
+    const boardAfterFirst = after.scores;
+    // Second Free Play round scoring below every row (1 song = 20 points): board unchanged, Tide's best stays 270.
+    await press(/^Play again$/);
+    await boardUp();
+    const s1 = await watchSong();
+    for (const n of s1) await tapShell(n);
+    await watchSong();
+    await tapFinishButton();
+    await tick(100);
+    expect(finishes()).toHaveLength(2);
+    expect(finishes()[1]).toMatchObject({ level: 'endless', stars: 0, score: 20 });
+    saved = onDisk();
+    expect(previous.validArcade(saved.arcade)).toBe(true);
+    after = songView(saved);
+    expect(after.scores).toEqual(boardAfterFirst);
+    expect(after.people[tide].song.best).toBe(270);
+    expectOnlyRises(before.view, after, 'real 3D Free Play second');
+  });
+
+  it('(b) w1-6 with "Listen-only song" dare and two slips on the real 3D board: 1 star, helped: true, dare mark earned', async () => {
+    const before = BEFORE()[NOW], fam = before.view.people.family;
+    expect(fam.dares[0]).toBe(false);
+    expect(fam.song.stars['w1-6']).toBeUndefined();
+
+    await launch();
+    await selectLearner('family');
+    await pickLevel('w1-6');
+    expect(screenText()).toContain('Listen-only song');
+    await flip(/^Dare: Listen-only song/, true);
+    await startRound();
+
+    // Song 1 (2 notes): make 2 slips so the guide activates (`helped: true`), then finish Song 1 guided.
+    for (let slip = 0; slip < 2; slip++) {
+      const notes = await watchSong();
+      await tapShell((notes[0] + 1) % 3);
+      await tick(1800);
+    }
+    const guidedSong1 = await watchSong();
+    for (const n of guidedSong1) await tapShell(n);
+    // Songs 2 and 3 (3 and 4 notes): play cleanly with 0 Replays.
+    for (let song = 1; song < 3; song++) {
+      const notes = await watchSong();
+      for (const n of notes) await tapShell(n);
+    }
+    await tick(1400);
+    expect(resultCard()).toBe(true);
+    expect(screenText()).toContain('A song worth sharing');
+    expect(screenText()).toContain('Listen-only song');
+    expect(finishes()).toHaveLength(1);
+    expect(finishes()[0]).toMatchObject({ level: 'w1-6', stars: 1, dare: SONG_DARES[0].slot, helped: true, facts: { replays: 0 } });
+
+    const saved = onDisk();
+    expect(previous.validArcade(saved.arcade)).toBe(true);
+    expect(previous.migrateArcade(saved.arcade!)).toBe(saved.arcade);
+    const after = songView(saved);
+    expect(after.people.family.dares).toEqual([true, false]);
+    expect(after.people.family.song.stars).toEqual({ ...fam.song.stars, 'w1-6': 1 });
+    expectOnlyRises(before.view, after, 'real 3D w1-6 dare');
+  });
+
+  it('build-38 and retired-2D Shell saves load unchanged with the checkpoint switch, with no rescoring or reshaping', async () => {
+    const before = BEFORE();
+    for (const name of [OLD, NOW]) {
+      const raw = fixture(name), pinned = before[name];
+      family.reset(raw);
+      arcadePlays['shell-song'] = checkpoint();
+      seen.store = undefined;
+      await act(async () => { root = create(h(StoreProvider, null, h(Probe))); });
+      for (let i = 0; i < 40 && !storeReady(); i++) { await flush(); await tick(10); }
+      await tick(40);
+      const save = store().save;
+      expect(store().recovery, name).toBeNull();
+      expect(songView(save), name).toEqual(pinned.view);
+      expect(sha(lessRevision(profiles.encodeSave(save))), name).toBe(pinned.encoded);
+      expect(sha(lessRevision(family.raw!)), name).toBe(pinned.stored);
+      expect(family.raw === raw, name).toBe(pinned.storedUnchanged);
+      expect(family.writes.length, name).toBe(pinned.writes);
+      await close();
+    }
+  });
+});

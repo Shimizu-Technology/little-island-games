@@ -4,6 +4,7 @@ import type { WebGLRenderer } from 'three';
 import type { IslanderLook } from '../../../../islander/look';
 import type { OutfitId } from '../../../progress';
 import { GLStage } from '../../../kit3d/GLStage';
+import type { ShownFrames } from '../../../kit3d/shownFrames';
 import type { Song3DLayout } from '../play/layout';
 import { ShoreWorld, type Song3DStageFrame } from './shore';
 
@@ -21,6 +22,8 @@ export type Stage3DProps = {
   readonly islanderLook?: IslanderLook;
   /** Optional default Mina star outfit when `read()` omits `outfit`. */
   readonly outfit?: OutfitId;
+  /** Optional per-frame callback for the test-build frame meter (dt in seconds, plus shown-frame reader when present). */
+  readonly onTick?: (dt: number, shown?: ShownFrames) => void;
   readonly testID?: string;
 };
 
@@ -30,14 +33,17 @@ export type Stage3DProps = {
  * never shows through. Touch is never read here: the board hit-tests SS1.06's rectangles, and this view
  * lets every touch pass.
  */
-export function Stage3D({ layout, read, active, islanderLook, outfit, testID = 'song3d-stage' }: Stage3DProps) {
+export function Stage3D({ layout, read, active, islanderLook, outfit, onTick, testID = 'song3d-stage' }: Stage3DProps) {
   const world = useMemo(() => new ShoreWorld({ islanderLook, outfit }), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => world.dispose(), [world]);
   useEffect(() => { if (islanderLook) world.setIslanderLook(islanderLook); }, [world, islanderLook]);
   useEffect(() => { if (outfit) world.setOutfit(outfit); }, [world, outfit]);
   const reader = useRef(read);
   useLayoutEffect(() => { reader.current = read; }, [read]);
-  const onFrame = useCallback((renderer: WebGLRenderer) => {
+  const tickRef = useRef(onTick);
+  useLayoutEffect(() => { tickRef.current = onTick; }, [onTick]);
+  const onFrame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
+    tickRef.current?.(dt, shown);
     world.update(reader.current());
     world.render(renderer);
   }, [world]);

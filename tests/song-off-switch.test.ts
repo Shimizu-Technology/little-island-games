@@ -113,10 +113,11 @@ describe('withSong3D with a mixed switch decides by level', () => {
   const Board = () => null as never;
   const entry = { levels: songLevels, level: songLevel, speech: () => 'x', clearedTitle: 'y', learningSkill: () => null, Board } as unknown as ArcadePlay;
 
-  it('keeps every field it doesn\'t swap, and adds only quietDuringPlay and heroWithIslander', () => {
+  it('keeps every field it doesn\'t swap, and adds only the SS1.08/SS1.15/SS1.16 fields', () => {
     const mixed = withSong3D(entry, { on: new Set(['w1', 'endless']) });
-    expect(Object.keys(mixed).sort()).toEqual([...Object.keys(entry), 'heroWithIslander', 'quietDuringPlay'].sort());
-    for (const k of Object.keys(entry) as (keyof ArcadePlay)[]) expect(mixed[k], k).toBe(entry[k]);
+    const added = ['PauseExtra', 'goal', 'headerMode', 'helperDetail', 'helperDetailInFreePlay', 'heroWithIslander', 'onMap', 'ownWeather', 'quietDuringPlay'];
+    expect(Object.keys(mixed).sort()).toEqual([...new Set([...Object.keys(entry), ...added])].sort());
+    for (const k of ['speech', 'clearedTitle', 'learningSkill'] as const) expect(mixed[k], k).toBe(entry[k]);
   });
 
   it.each([
@@ -240,5 +241,31 @@ describe('SS1.14: Shell Song 3D sounds stay gated off while SONG_3D is empty', (
       vi.doUnmock('../src/arcade/games/shell-song/play/choose');
       vi.resetModules();
     }
+  });
+});
+
+describe('SS1.16: World 1 and Free Play board wiring stays off while SONG_3D is empty', () => {
+  it('returns today\'s exact 2D entry with no 3D Board, PauseExtra, headerMode, ownWeather, helperDetail or onMap', () => {
+    const play = arcadePlays['shell-song'];
+    expect(SONG_3D.size).toBe(0);
+    expect(Object.keys(play).sort()).toEqual(FIELDS);
+    expect(play.PauseExtra).toBeUndefined();
+    expect(play.onMap).toBeUndefined();
+    expect(play.ownWeather).toBeUndefined();
+    expect(play.helperDetail).toBeUndefined();
+    expect(play.helperDetailInFreePlay).toBeUndefined();
+    expect(play.headerMode).toBeUndefined();
+    expect(play.quietDuringPlay).toBeUndefined();
+    expect(play.heroWithIslander).toBeUndefined();
+    expect(play.lockUpright).toBeUndefined();
+    expect(play.lockSideways).toBeUndefined();
+    expect(play.edgeToEdge).toBeUndefined();
+    expect(play.levels).toBe(songLevels);
+    expect(play.level).toBe(songLevel);
+    expect(play.clearedTitle).toBe('A song worth sharing');
+    // Every W1 level and Free Play still routes to today's 2D SongBoard and 2D goals.
+    expect(play.level('w1-1').goals).toEqual(songLevel('w1-1').goals);
+    expect((play.Board(board(songLevel('w1-1'), 7, false)) as unknown as El).type).toBe(SongBoard);
+    expect((play.Board(board('endless', 7, false)) as unknown as El).type).toBe(SongBoard);
   });
 });
