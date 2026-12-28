@@ -57,6 +57,7 @@ import {
 } from '../src/arcade/games/reef-builder/three';
 import { contrast, hexOf, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
 import { REEF3D_EVERY_WINDOW_ROWS } from './helpers/reef-3d-windows';
+import { REEF3D_SPOT_DASH, REEF3D_SPOT_EDGE } from '../src/arcade/games/reef-builder/play/keys';
 
 /** Rock spaces of the W4 to W6 layouts (play/levels3d.ts). */
 const WORLD_ROCKS_FOR_TESTS = { w4: [18, 45], w5: [10, 26, 37, 53], w6: [9, 22, 33, 46, 49, 62] } as const;
@@ -738,6 +739,11 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
           const c = contrast(ink(), lit(sand, onSand));
           note(`${timeOfDay}/${weather} outline on sand`, c);
           expect(c, `outline on ${sand} at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
+          // RB1.16's keyboard no-fit outline (drawn over the reef, unlit): its dark edge or its light dash stands
+          // 3:1 off the lit sand under every sky, so the mark always reads (review 1 on #673).
+          const edge = contrast(rgb(REEF3D_SPOT_EDGE), lit(sand, onSand)), dash = contrast(rgb(REEF3D_SPOT_DASH), lit(sand, onSand));
+          note(`${timeOfDay}/${weather} key outline on sand`, Math.max(edge, dash));
+          expect(Math.max(edge, dash), `key outline on ${sand} at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
         }
         coralTones.forEach((tone, i) => {
           const c = contrast(lit(tone, onCoral), ink());
@@ -755,6 +761,8 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
     for (const d of w.digits) expect(d.mesh.material).toBe(world.materials.glow);
     expect(hexOf(digitTone)).toBe(REEF_ACTORS.digit.toLowerCase());
     expect(skies.size).toBeGreaterThanOrEqual(timesOfDay.length);
+    // The outline's two tones stand apart from each other, so the dash reads on its own edge.
+    expect(contrast(rgb(REEF3D_SPOT_EDGE), rgb(REEF3D_SPOT_DASH))).toBeGreaterThanOrEqual(4.5);
     console.log('lowest boundary and number contrasts:', Object.entries(report).sort((a, b) => a[1] - b[1]).slice(0, 6));
     world.dispose();
   });

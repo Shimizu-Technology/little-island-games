@@ -20,6 +20,19 @@ export type Reef3DKeyAction =
 
 export type Reef3DKeyEvent = Pick<KeyboardEvent, "key" | "code" | "repeat" | "ctrlKey" | "metaKey" | "altKey"> & { readonly target?: unknown };
 
+/**
+ * The keyboard's marks on the play surface (review 1 on #673), two tones so they read on day, sunset and night sand
+ * alike: the no-fit outline is a dark outer edge with a light dash inside it, and the play surface's focus ring is the
+ * same pair, light inside dark.
+ */
+export const REEF3D_SPOT_EDGE = "#17323B";
+export const REEF3D_SPOT_DASH = "#FFFFFF";
+/** The outline's widths, in points: the dark edge, then the light dash inside it. */
+export const REEF3D_SPOT_EDGE_WIDTH = 1.5;
+export const REEF3D_SPOT_DASH_WIDTH = 2;
+/** The play surface's keyboard focus ring, drawn inside its edge: a light ring, then a dark one around it. */
+export const REEF3D_FOCUS_RING = `inset 0 0 0 3px ${REEF3D_SPOT_DASH}, inset 0 0 0 5px ${REEF3D_SPOT_EDGE}`;
+
 /** Fields a key types into. */
 export const REEF3D_TEXT_FIELDS = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
 /** Controls `Enter` and `Space` press themselves. */

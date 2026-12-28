@@ -18,6 +18,7 @@ import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import type { ReefBoard3DProps } from "../src/arcade/games/reef-builder/play/Board3D";
 import type { ArcadeLevel } from "../src/arcade/types";
 import { CORALS } from "../src/arcade/games/reef-builder/play/corals";
+import { REEF3D_FOCUS_RING, REEF3D_SPOT_DASH, REEF3D_SPOT_DASH_WIDTH, REEF3D_SPOT_EDGE, REEF3D_SPOT_EDGE_WIDTH } from "../src/arcade/games/reef-builder/play/keys";
 import { createReef3D, reduceReef3D } from "../src/arcade/games/reef-builder/play/engine3d";
 import { showReef3DFit } from "../src/arcade/games/reef-builder/play/hint";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
@@ -166,6 +167,14 @@ describe("RB1.16 the web keyboard", () => {
     const outline = host("reef3d-key-spot");
     expect(outline).toHaveLength(1);
     expect(outline[0]!.children).toHaveLength(4);
+    // Each space: a dark outer edge with a light dash inside it (review 1 on #673), never a light dash alone.
+    for (const cell of outline[0]!.children as ReactTestInstance[]) {
+      expect(cell.props.style).toMatchObject({ borderWidth: REEF3D_SPOT_EDGE_WIDTH, borderColor: REEF3D_SPOT_EDGE });
+      expect(cell.props.style.borderStyle ?? "solid").toBe("solid");
+      const dash = cell.children as ReactTestInstance[];
+      expect(dash).toHaveLength(1);
+      expect(dash[0]!.props.style).toMatchObject({ borderWidth: REEF3D_SPOT_DASH_WIDTH, borderColor: REEF3D_SPOT_DASH, borderStyle: "dashed", left: 0, top: 0, right: 0, bottom: 0 });
+    }
     await press("Enter");
     expect(saves).toHaveLength(1);
     for (let i = 0; i < 10; i++) await press("ArrowRight");
@@ -232,6 +241,24 @@ describe("RB1.16 the web keyboard", () => {
     expect(listeners.size).toBe(1);
     await press("Enter");
     expect(saves).toHaveLength(2);
+  });
+});
+
+describe("RB1.16 the play surface's keyboard focus ring (review 1 on #673)", () => {
+  it("shows a two-tone ring while the keyboard has the play surface, none for a click's focus, and none once it leaves", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });
+    const ring = () => surface().props.style.boxShadow;
+    expect(ring()).toBeUndefined();
+    expect(surface().props.style.outline).toBe("none");
+    await act(async () => { surface().props.onFocus({ currentTarget: { matches: (sel: string) => sel === ":focus-visible" } }); });
+    expect(ring()).toBe(REEF3D_FOCUS_RING);
+    expect(REEF3D_FOCUS_RING).toContain(REEF3D_SPOT_EDGE);
+    expect(REEF3D_FOCUS_RING).toContain(REEF3D_SPOT_DASH);
+    await act(async () => { surface().props.onBlur({}); });
+    expect(ring()).toBeUndefined();
+    // A click's focus (not :focus-visible): no ring.
+    await act(async () => { surface().props.onFocus({ currentTarget: { matches: () => false } }); });
+    expect(ring()).toBeUndefined();
   });
 });
 

@@ -67,7 +67,7 @@ import { REEF3D_FIRST_DROP } from "./words";
 import { createReef3DFx, reef3DCelebration, reef3DFxLabels, reef3DFxOn, reef3DFxPassedBest, reef3DFxPrune, type Reef3DFx, type ReefFxLabels } from "./celebrate";
 import { reef3DCues, reef3DVibrate } from "./sounds";
 import { REEF3D_CHOOSE_FIRST, reef3DChosenLine, reef3DCoralLabel, reef3DEventLines, reef3DFitLine, Reef3DReaderQueue, reef3DSpaceLabel } from "./a11y";
-import { reef3DKeyAction, type Reef3DKeyAction } from "./keys";
+import { REEF3D_SPOT_DASH, REEF3D_SPOT_DASH_WIDTH, REEF3D_SPOT_EDGE, REEF3D_SPOT_EDGE_WIDTH, reef3DKeyAction, type Reef3DKeyAction } from "./keys";
 import { Reef3DReaderReef } from "./ReaderReef";
 import {
   createReef3DBoardRun,
@@ -578,7 +578,13 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         {idlePose ? <IdlePrompt pose={idlePose} origin={frame.origin}/> : null}
         <FxLabels labels={labels} frame={frame} font={font}/>
         {aimCells ? <View testID="reef3d-key-spot" pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
-          {aimCells.map((c) => <View key={`${c.row}.${c.col}`} style={{ position: "absolute", left: frame.board.x + c.col * frame.layout.space + 2, top: frame.board.y + c.row * frame.layout.space + 2, width: frame.layout.space - 4, height: frame.layout.space - 4, borderRadius: Math.max(3, frame.layout.space * 0.2), borderWidth: 2, borderColor: "#FFFFFF", borderStyle: "dashed" }}/>)}
+          {aimCells.map((c) => {
+            // A dark edge with a light dash inside it, so the outline reads on pale day sand and on night's (review 1).
+            const radius = Math.max(3, frame.layout.space * 0.2);
+            return <View key={`${c.row}.${c.col}`} style={{ position: "absolute", left: frame.board.x + c.col * frame.layout.space + 2, top: frame.board.y + c.row * frame.layout.space + 2, width: frame.layout.space - 4, height: frame.layout.space - 4, borderRadius: radius, borderWidth: REEF3D_SPOT_EDGE_WIDTH, borderColor: REEF3D_SPOT_EDGE }}>
+              <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, borderRadius: Math.max(1, radius - REEF3D_SPOT_EDGE_WIDTH), borderWidth: REEF3D_SPOT_DASH_WIDTH, borderColor: REEF3D_SPOT_DASH, borderStyle: "dashed" }}/>
+            </View>;
+          })}
         </View> : null}
         <ReefSurface active={active} label={label} onTouch={onTouch}>
           {readerView ? <Reef3DReaderReef slots={frame.slots} board={frame.board} corals={readerView.corals} spaces={readerView.spaces} chosen={readerView.chosen}
