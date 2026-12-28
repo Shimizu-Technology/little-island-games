@@ -66,7 +66,7 @@ import type { Reef3DState } from "./state";
 import { REEF3D_FIRST_DROP } from "./words";
 import { createReef3DFx, reef3DCelebration, reef3DFxLabels, reef3DFxOn, reef3DFxPassedBest, reef3DFxPrune, type Reef3DFx, type ReefFxLabels } from "./celebrate";
 import { reef3DCues, reef3DVibrate } from "./sounds";
-import { REEF3D_CHOOSE_FIRST, reef3DChosenLine, reef3DCoralLabel, reef3DEventLines, reef3DFitLine, Reef3DReaderQueue, reef3DSpaceLabel, type Reef3DSpoken } from "./a11y";
+import { REEF3D_CHOOSE_FIRST, reef3DChosenLine, reef3DCoralLabel, reef3DEventLines, reef3DFitLine, Reef3DReaderQueue, reef3DSpaceLabel } from "./a11y";
 import { reef3DKeyAction, type Reef3DKeyAction } from "./keys";
 import { Reef3DReaderReef } from "./ReaderReef";
 import {
@@ -253,21 +253,24 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     readerNow.current = reader;
     speech.current.hold(!active);
   }, [active, haptics, reduced, reader]);
-  // What the queue let out, performed after the board has drawn it: the focus move first (its button drawn with its
-  // latest label), then the line.
-  const [spoken, setSpoken] = useState<{ n: number; out: Reef3DSpoken } | null>(null);
+  // What waits is delivered after the board has drawn: the focus move first (its button drawn with its latest label),
+  // then the line. The lines stay in the queue until that moment, which asks the queue again, so a Pause committed in
+  // the same moment (its hold runs first, above) keeps them there until play is back and the lead has passed.
+  const [due, setDue] = useState(0);
   const speak = useCallback((ms = 0) => {
-    const out = speech.current.take(ms);
-    if (out && readerNow.current) setSpoken((prev) => ({ n: (prev?.n ?? 0) + 1, out }));
+    speech.current.tick(ms);
+    if (speech.current.ready && readerNow.current) setDue((n) => n + 1);
   }, []);
   const coralNodes = useRef<(View | null)[]>([null, null, null]);
   const spaceNodes = useRef<(View | null)[]>([]);
   useLayoutEffect(() => {
-    if (!spoken || !readerNow.current) return;
-    const { focus, line } = spoken.out;
+    if (!due || !readerNow.current || !feelNow.current.active) return;
+    const out = speech.current.take();
+    if (!out) return;
+    const { focus, line } = out;
     if (focus) sendReaderTo(focus.kind === "coral" ? coralNodes.current[focus.slot] ?? null : spaceNodes.current[focus.space] ?? null);
     if (line) announce(line);
-  }, [spoken]);
+  }, [due]);
   const fx = useRef<Reef3DFx>(createReef3DFx());
   const streaks = mode !== "make-ten";
   const clockMs = useRef(0);

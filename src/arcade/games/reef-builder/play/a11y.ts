@@ -201,14 +201,24 @@ export class Reef3DReaderQueue {
     return this.held || this.leadMs > 0;
   }
 
-  /** Lets `ms` of the board's frames pass, then gives out what may go now (null when nothing may). */
-  take(ms = 0): Reef3DSpoken | null {
-    if (this.held) return null;
-    if (this.leadMs > 0) {
-      this.leadMs = Math.max(0, this.leadMs - (Number.isFinite(ms) && ms > 0 ? ms : 0));
-      if (this.leadMs > 0) return null;
-    }
-    if (!this.lines.length && !this.focusTo) return null;
+  /** Lets `ms` of the board's frames pass: the lead after a hold counts down only in play. */
+  tick(ms = 0): void {
+    if (this.held || this.leadMs <= 0) return;
+    this.leadMs = Math.max(0, this.leadMs - (Number.isFinite(ms) && ms > 0 ? ms : 0));
+  }
+
+  /** True when something waits and may go now. */
+  get ready(): boolean {
+    return !this.waiting && (this.lines.length > 0 || this.focusTo !== null);
+  }
+
+  /**
+   * Gives out what may go now, and only then takes it out of the queue: null while held or in the lead (review 1 on
+   * #673). The board calls it as it delivers, after the screen has drawn, so a Pause that arrived in the same moment
+   * keeps the lines here until play is back and the lead has passed.
+   */
+  take(): Reef3DSpoken | null {
+    if (!this.ready) return null;
     const out = { focus: this.focusTo, line: joinReef3DLines(this.lines) };
     this.lines = [];
     this.focusTo = null;

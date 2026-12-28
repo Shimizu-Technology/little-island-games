@@ -425,6 +425,43 @@ describe("RB1.16 inactive means inactive, and lines never talk over the screen",
     await frames(60);
     expect(heard()).toEqual([]);
   });
+
+  it("keeps a choice's line in the queue when Pause opens in the same moment: silence until 300 ms of play after it closes, then the line once", async () => {
+    const p = { level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never };
+    await mount(p);
+    heard();
+    const el = await element({ ...p, active: false });
+    // One batch: the double tap chooses (the round still active), and the screen turns the round inactive.
+    await act(async () => { coral(0).props.onAccessibilityTap(); root!.update(el); });
+    await frames(60);
+    expect(heard(), "under Pause").toEqual([]);
+    await rerender({ ...p, active: true });
+    await frames(1);
+    for (let i = 0; i < 16; i++) { await frames(1); expect(heard(), `${i + 2} frames on`).toEqual([]); }
+    await frames(3);
+    expect(heard()).toEqual(["say: Polyp chosen"]);
+    await frames(60);
+    expect(heard()).toEqual([]);
+  });
+
+  it("keeps a focus move in the queue the same way: a Move landing as Pause opens sends the reader only 300 ms after it closes", async () => {
+    const p = { level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never };
+    await mount(p);
+    await iosDoubleTap(coral(0));
+    await frames(1);
+    await iosDoubleTap(space(3, 3));
+    await frames(1);
+    heard();
+    const el = await element({ ...p, active: false });
+    await act(async () => { space(3, 3).props.onAccessibilityAction({ nativeEvent: { actionName: "right" } }); root!.update(el); });
+    await frames(60);
+    expect(heard(), "under Pause").toEqual([]);
+    await rerender({ ...p, active: true });
+    await frames(1);
+    for (let i = 0; i < 16; i++) { await frames(1); expect(heard(), `${i + 2} frames on`).toEqual([]); }
+    await frames(3);
+    expect(heard()).toEqual(["focus: reef3d-reader-space-28"]);
+  });
 });
 
 describe("RB1.16 VoiceOver finishes World 1 level 1", () => {
