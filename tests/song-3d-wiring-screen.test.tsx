@@ -792,7 +792,8 @@ describe('SF-1: ArcadeBoardProps.dare and listen-only idle Replay glow', () => {
     const seenDares: { tag: string; dare: unknown }[] = [];
     const spyBoard = (tag: string) => (p: { dare?: unknown }) => { seenDares.push({ tag, dare: p.dare }); return null as unknown as React.ReactElement; };
     try {
-      // 1) Shell Song Free Play -> dare === undefined.
+      // 1) Shell Song Free Play -> dare === undefined. Choosing Free Play clears any chosen dare (`choose()`), so this checks
+      // that no dare can be chosen there, not the screen's round gate.
       await launch();
       await pickFreePlay();
       await startRound();
@@ -800,7 +801,8 @@ describe('SF-1: ArcadeBoardProps.dare and listen-only idle Replay glow', () => {
       expect(board3D()[0].props.listenOnly).toBe(false);
       await close();
 
-      // 2) Shell Song young-child mode -> dare === undefined even on w1-6 (dares hidden).
+      // 2) Shell Song young-child mode -> dare === undefined even on w1-6. Young-child mode hides the dare choice, and the
+      // Arcade screen has no young-child toggle, so this checks that no dare can be chosen, not the screen's round gate.
       const youngSave = JSON.parse(fixture(NOW)) as Save;
       youngSave.settings = { ...youngSave.settings, learningComfort: { ...(youngSave.settings.learningComfort ?? {}), family: { offers: true, opening: 1, youngChild: true } } };
       family.reset(JSON.stringify(youngSave));
@@ -813,12 +815,16 @@ describe('SF-1: ArcadeBoardProps.dare and listen-only idle Replay glow', () => {
       expect(board3D()[0].props.listenOnly).toBe(false);
       await close();
 
-      // 3) Two-player match (beach-ball familyMatch: true, "2 players") -> dare === undefined.
+      // 3) Two-player match -> dare === undefined, even when a dare was chosen solo first (review 2 SF-A): choosing
+      // 2 players hides the dare choice but keeps its state, so only the screen's `!together` launch rule keeps it off.
       app.game = 'beach-ball';
       arcadePlays['beach-ball'] = { ...beachOrig, Board: spyBoard('beach-2p') };
-      family.reset(fixture(NOW));
+      const beachSave = JSON.parse(fixture(NOW)) as Save;
+      beachSave.arcade = { ...beachSave.arcade!, unlockAll: true };
+      family.reset(JSON.stringify(beachSave));
       await launch();
-      await pickLevel('w1-1');
+      await pickLevel('w2-1');
+      await flip(/^Dare: Rally of 6/, true);
       await press(/^2 players$/i);
       await press(/Let.s play|Show me & play/);
       if (pressables(/I.m ready/).length) await press(/I.m ready/);

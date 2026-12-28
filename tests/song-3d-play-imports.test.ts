@@ -37,7 +37,7 @@ describe('the 3D Shell Song layout and touch math', () => {
 });
 
 describe('SS1.12 / SS1.16: the 3D board stays lazily wired behind an empty SONG_3D', () => {
-  const WIRING = [`${DIR}/PauseExtra.tsx`, `${DIR}/PauseMeter.tsx`, `${DIR}/Round3D.tsx`, `${DIR}/RoundBoard.tsx`, `${DIR}/meter.ts`, `${DIR}/words.ts`];
+  const WIRING = [`${DIR}/PauseExtra.tsx`, `${DIR}/dare.ts`, `${DIR}/PauseMeter.tsx`, `${DIR}/Round3D.tsx`, `${DIR}/RoundBoard.tsx`, `${DIR}/meter.ts`, `${DIR}/words.ts`];
 
   it('has exactly its own files in play/, beside the layout, the touch math, the entry, the switch, the tones and the SS1.16 wiring', () => {
     const files = readdirSync(DIR).map(n => `${DIR}/${n}`).sort();

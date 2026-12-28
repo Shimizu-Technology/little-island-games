@@ -62,15 +62,12 @@ export function withSong3D(entry: ArcadePlay, { on = SONG_3D, Board3D = song3DRo
   const helper2D = (learning: boolean, at?: ArcadeLevel | 'endless') =>
     typeof entry.helperDetail === 'function' ? entry.helperDetail(learning, at) : entry.helperDetail ?? SONG2D_HELPER_DEFAULT;
   const Extra = entry.PauseExtra;
-  let cachedKey: string | undefined;
+  // The switch is fixed for the wrapper's lifetime, so the level list is built once, on first read.
   let cachedLevels: readonly ArcadeLevel[] | undefined;
   return {
     ...entry,
     get levels() {
-      const key = [...on].join('\0');
-      if (cachedLevels && cachedKey === key) return cachedLevels;
-      cachedKey = key;
-      return (cachedLevels = entry.levels.map(l => (plays3D(l) ? song3DLevel(l.id) : l)));
+      return (cachedLevels ??= entry.levels.map(l => (plays3D(l) ? song3DLevel(l.id) : l)));
     },
     level,
     Board: (p: ArcadeBoardProps) => (plays3D(p.level) ? Board3D(p) : entry.Board(p)),

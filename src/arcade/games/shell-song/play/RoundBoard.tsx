@@ -10,10 +10,7 @@ import Constants from 'expo-constants';
 import type { ArcadeBoardProps } from '../../../plays';
 import { Song3DBoard } from './Board3D';
 import { showSong3DFrameMeter } from './meter';
-
-/** Whether the chosen dare is a listen-only dare (zero Replays allowed), keeping the idle Replay glow off. */
-export const isSong3DListenOnlyDare = (dare: ArcadeBoardProps['dare']): boolean =>
-  dare?.fact === 'replays' && dare.at === 'most' && dare.value === 0;
+import { isSong3DListenOnlyDare } from './dare';
 
 export function SongRoundBoard(p: ArcadeBoardProps) {
   const [measureFrames] = useState(() => showSong3DFrameMeter(Constants.expoConfig));

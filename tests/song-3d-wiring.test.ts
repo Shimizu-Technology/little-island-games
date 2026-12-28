@@ -323,3 +323,16 @@ describe('SongPauseMeter frame tally (meter.ts)', () => {
     expect(tally).toEqual({ frames: 3, slow: 1, ms: 16 + 44 + 16 });
   });
 });
+
+describe('SS1.16 review 2 NIT-B: the listen-only rule against the dare table', () => {
+  it('picks out exactly Shell Song\'s listen-only dares, and nothing near them', async () => {
+    const { arcadeDares, daresFor } = await import('../src/arcade/dares');
+    const { isSong3DListenOnlyDare } = await import('../src/arcade/games/shell-song/play/dare');
+    const listenOnly = arcadeDares.filter(isSong3DListenOnlyDare).map(d => d.slot).sort((a, b) => a - b);
+    expect(listenOnly).toEqual([daresFor('shell-song', 'w1-6')[0].slot, daresFor('shell-song', 'w3-6')[0].slot].sort((a, b) => a - b));
+    const w16 = daresFor('shell-song', 'w1-6')[0];
+    expect(isSong3DListenOnlyDare({ ...w16, value: 1 })).toBe(false);
+    expect(isSong3DListenOnlyDare({ ...w16, at: 'least' })).toBe(false);
+    expect(isSong3DListenOnlyDare(undefined)).toBe(false);
+  });
+});
