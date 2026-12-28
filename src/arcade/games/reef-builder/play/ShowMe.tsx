@@ -12,8 +12,8 @@
  *   cancels every still still to come, a fade cut off part way included. Reframed part way (a rotation), the picture
  *   draws the pose it shows on the new framing and finishes the step under way at once.
  * - **A screen reader:** the same stills, each held longer, and each step said once (`reefLessonSchedule`), the first a
- *   lead after the sheet opens, and only once its own pose shows. The lesson makes no sounds, so its words never talk
- *   over its own.
+ *   lead after the sheet opens, and only once the GL surface has drawn its own pose (a slow first draw, or a new
+ *   lagoon after a reframe, holds the line). The lesson makes no sounds, so its words never talk over its own.
  * - **Sources:** nothing is built until the sheet draws the lesson. While it isn't active (the app in the background, or
  *   the sheet closing) there is no GL surface at all, and the lagoon, its geometry and materials are disposed; becoming
  *   active again starts the lesson from the beginning.
@@ -109,20 +109,19 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
   const [cycle, setCycle] = useState(0);
   /** The still step waiting on its fade (the next pose, or the next loop): run once, by the fade or by a reframe. */
   const pendingStep = useRef<(() => void) | null>(null);
-  /** The pose the screen has drawn, and what waits for a pose to be drawn (a screen reader's line). */
-  const shown = useRef(0);
-  const onShown = useRef(new Map<number, () => void>());
-  useEffect(() => {
-    shown.current = still;
-    const then = onShown.current.get(still);
-    if (then) { onShown.current.delete(still); then(); }
-  }, [still]);
+  /**
+   * The still the GL surface last drew, -1 for none: set only by `frame` once it has rendered that very pose, and
+   * cleared whenever the lagoon goes. A screen reader's line waits for it; `poseDrawn` tells the timetable.
+   */
+  const drawnPose = useRef(-1);
+  const poseDrawn = useRef<((i: number) => void) | null>(null);
 
   // A new lesson, framing, look, outfit or motion setting, or coming back from inactive, starts a new showing on the
   // next drawn frame, and the old lagoon goes. A layout effect, so no frame draws the old showing in between.
   useLayoutEffect(() => () => {
     showing.current?.world.dispose();
     showing.current = null;
+    drawnPose.current = -1;
     shownMarks.current = NO_MARKS;
     setMarks(NO_MARKS);
     cover.stopAnimation();
@@ -150,16 +149,21 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
     // Closing or leaving the sheet cancels every still to come: the timers, and what a fade under way would bring.
     let live = true;
     const then = (next: () => void) => () => { if (live) next(); };
-    // A step's line is said only once the screen has drawn its own pose (a step held up waits for it), each a lead
-    // after the last.
-    const waiting = onShown.current;
+    // A step's line is said only once the GL surface has drawn its own pose, each a lead after the last. A line due
+    // before its pose is drawn waits for the draw; one held by the lead asks again whether its pose is still drawn.
+    const waiting = new Map<number, string>();
     let saidAt = -Infinity;
-    const say = (line: string) => {
+    const say = (i: number, line: string) => {
       if (!live) return;
+      if (drawnPose.current !== i) { waiting.set(i, line); return; }
       const wait = saidAt + REEF_LESSON_READER_LEAD_MS - Date.now();
-      if (wait > 0) { timers.push(setTimeout(() => say(line), wait)); return; }
+      if (wait > 0) { timers.push(setTimeout(() => say(i, line), wait)); return; }
       saidAt = Date.now();
       announce(line);
+    };
+    poseDrawn.current = (i) => {
+      const line = waiting.get(i);
+      if (line !== undefined) { waiting.delete(i); say(i, line); }
     };
     // A step after a fade up: run when the fade has finished, or at once if the picture is reframed part way.
     const step = (next: () => void) => {
@@ -179,14 +183,14 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
       if (i > 0) timers.push(setTimeout(() => step(() => { showStill(i); fade(0); }), s.start - REEF_LESSON_FADE_MS));
       if (s.line) {
         const line = s.line;
-        timers.push(setTimeout(() => { if (shown.current === i) say(line); else waiting.set(i, () => say(line)); }, s.start));
+        timers.push(setTimeout(() => say(i, line), s.start));
       }
     });
     if (!reader) {
       const last = schedule[schedule.length - 1]!;
       timers.push(setTimeout(() => step(() => setCycle((n) => n + 1)), last.start + REEF_LESSON_STILL_MS));
     }
-    return () => { live = false; pendingStep.current = null; waiting.clear(); timers.forEach(clearTimeout); cover.stopAnimation(); };
+    return () => { live = false; pendingStep.current = null; poseDrawn.current = null; waiting.clear(); timers.forEach(clearTimeout); cover.stopAnimation(); };
   }, [stills, reader, active, lesson, cycle, fade, showStill, cover]);
   // Reframed while the stills show (a rotation, a new text size): the old lagoon has gone with its framing (above), so
   // the pose showing is drawn again on the new one, and a step whose fade was cut off by the reframe runs at once.
@@ -238,6 +242,11 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
     }
     s.world.update(s.round.scene(s.clock, stills, outfit));
     s.world.render(renderer);
+    // Drawn: a line waiting for this very pose may now be said.
+    if (stills && drawnPose.current !== stillNow.current) {
+      drawnPose.current = stillNow.current;
+      poseDrawn.current?.(drawnPose.current);
+    }
     publish({ pointer: s.round.pointer, ...s.round.cue });
     if (stills && drawNow.current) {
       drawNow.current = false;

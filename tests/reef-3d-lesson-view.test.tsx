@@ -21,11 +21,13 @@ const app = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
   reduced: false,
   reader: false,
-  worlds: [] as { scenes: ReefSceneFrame[]; renders: number; disposed: boolean }[],
-  said: [] as { line: string; at: number; still?: string }[],
+  worlds: [] as { scenes: ReefSceneFrame[]; renders: number; disposed: boolean; rendered: ReefSceneFrame | null }[],
+  said: [] as { line: string; at: number; still?: string; drawn?: { renders: number; beat: string } }[],
   now: (): number => 0,
   /** Which still the picture shows as a line is said, when a test asks. */
   stillAt: undefined as undefined | (() => string),
+  /** What the newest lagoon has actually rendered as a line is said, when a test asks. */
+  drawnAt: undefined as undefined | (() => { renders: number; beat: string }),
   window: { width: 393, height: 852, fontScale: 1 },
   /** When set, a fade waits to be finished (or cut off by `stopAnimation`) instead of finishing at once. */
   holdFades: false,
@@ -51,7 +53,7 @@ vi.mock("react-native", () => {
     AccessibilityInfo: {
       isScreenReaderEnabled: async () => app.reader,
       addEventListener: () => ({ remove() {} }),
-      announceForAccessibility: (line: string) => app.said.push({ line, at: app.now(), still: app.stillAt?.() }),
+      announceForAccessibility: (line: string) => app.said.push({ line, at: app.now(), still: app.stillAt?.(), drawn: app.drawnAt?.() }),
     },
     useWindowDimensions: () => app.window,
   };
@@ -63,10 +65,10 @@ vi.mock("../src/islander/active", async () => { const { defaultLook } = await im
 vi.mock("../src/arcade/kit3d/GLStage", () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { app.gl = p; return null; } }));
 vi.mock("../src/arcade/games/reef-builder/three/LagoonWorld", () => ({
   LagoonWorld: class {
-    rec = { scenes: [] as ReefSceneFrame[], renders: 0, disposed: false };
+    rec = { scenes: [] as ReefSceneFrame[], renders: 0, disposed: false, rendered: null as ReefSceneFrame | null };
     constructor() { app.worlds.push(this.rec); }
     update(scene: ReefSceneFrame) { this.rec.scenes.push(scene); }
-    render() { this.rec.renders++; }
+    render() { this.rec.renders++; this.rec.rendered = this.rec.scenes.at(-1) ?? null; }
     dispose() { this.rec.disposed = true; }
   },
 }));
@@ -80,7 +82,7 @@ const onTone = vi.fn();
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   app.gl = null; app.reduced = false; app.reader = false; app.worlds = []; app.said = []; app.now = () => 0; app.holdFades = false; app.fades = [];
-  app.stillAt = undefined; app.window = { width: 393, height: 852, fontScale: 1 };
+  app.stillAt = undefined; app.drawnAt = undefined; app.window = { width: 393, height: 852, fontScale: 1 };
   onTone.mockClear();
 });
 afterEach(async () => {
@@ -99,6 +101,10 @@ const hands = () => root!.root.findAll((n) => n.props.testID === "reef-lesson-ha
 const coverNow = () => (root!.root.findAll((n) => (n.type as unknown) === "AnimatedView")[0]!.props.style.opacity as { value: number }).value;
 const stillNow = () => root!.root.findAll((n) => typeof n.props.testID === "string" && n.props.testID.startsWith("reef-lesson-still-"))[0]!.props.testID as string;
 const lastScene = () => app.worlds.at(-1)!.scenes.at(-1)!;
+/** Which beat a still scene shows (as the Reduce Motion test reads it). */
+const beatOf = (s: ReefSceneFrame | null) => !s ? "none" : s.held ? (s.preview ? "glow" : s.landing?.length ? "light" : "lift") : s.celebration?.swimming.length ? "clear" : "?";
+/** What the newest lagoon has rendered: how many times, and the beat of its last drawn scene ("none" before any). */
+const drawnNow = () => { const w = app.worlds.at(-1); return { renders: w?.renders ?? 0, beat: beatOf(w?.rendered ?? null) }; };
 
 describe("in motion", () => {
   it("lifts the coral with the hand on it, carries it, drops it into the gap, then loops on a fresh lagoon, with no sound", async () => {
@@ -230,24 +236,45 @@ describe("Reduce Motion's fades when the sheet closes", () => {
 });
 
 describe("Reduce Motion's fades when the picture is reframed", () => {
-  it("a rotation part way through a fade, with a screen reader on: the next pose on the new framing, each line only with its own pose", async () => {
+  /** Steps the reader's clock 100 ms at a time to `until`: fades finish after the fade's time, as real ones do, and a GL
+   * frame is drawn each step unless `drawsAt` (the time) says the surface is still waiting to draw. */
+  async function readerTo(clock: { t: number }, until: number, drawsAt: (t: number) => boolean, each?: (t: number) => Promise<void>) {
+    while (clock.t < until) {
+      clock.t += 100;
+      await act(async () => { vi.advanceTimersByTime(100); });
+      const ended = app.fades.filter((f) => clock.t - f.at >= 300);
+      if (ended.length) await act(async () => { for (const f of ended) { app.fades.splice(app.fades.indexOf(f), 1); f.done({ finished: true }); } });
+      await each?.(clock.t);
+      if (app.gl?.active && drawsAt(clock.t)) await frames(1);
+    }
+  }
+  const stills = reefLessonStills(REEF_WORLD_LESSON);
+  /** Each line said once, in order, each only once the lagoon has drawn its own pose, a lead or more apart. */
+  function expectLinesWithTheirDrawnPoses() {
+    expect(app.said.map((s) => s.line)).toEqual(stills.map((s) => REEF_LESSON_LINES[s.beat]));
+    expect(app.said.map((s) => s.still)).toEqual(stills.map((_, i) => `reef-lesson-still-${i}`));
+    expect(app.said.map((s) => s.drawn?.beat)).toEqual(stills.map((s) => s.beat));
+    for (const s of app.said) expect(s.drawn!.renders, s.line).toBeGreaterThan(0);
+    for (let i = 1; i < app.said.length; i++) expect(app.said[i]!.at - app.said[i - 1]!.at).toBeGreaterThanOrEqual(REEF_LESSON_READER_LEAD_MS);
+  }
+
+  it("a rotation part way through a fade, with a screen reader on: the next pose on the new framing, each line only once its own pose has drawn", async () => {
     vi.useFakeTimers();
     app.reader = true;
     app.holdFades = true;
-    let t = 0;
-    app.now = () => t;
+    const clock = { t: 0 };
+    app.now = () => clock.t;
     app.stillAt = stillNow;
+    app.drawnAt = drawnNow;
     await mount();
     await act(async () => { await Promise.resolve(); });
     const picture = () => root!.root.findAll((n) => n.props.testID === "reef-lesson" && n.props.style)[0]!.props.style as { width: number; height: number };
     const upright = picture();
     let rotated: { worlds: number; still: string; drawing: boolean } | null = null;
-    for (let ms = 0; ms < 30_000; ms += 100) {
-      t += 100;
-      await act(async () => { vi.advanceTimersByTime(100); });
-      // A fade takes the fade's time to finish, as a real one does.
-      const ended = app.fades.filter((f) => t - f.at >= 300);
-      if (ended.length) await act(async () => { for (const f of ended) { app.fades.splice(app.fades.indexOf(f), 1); f.done({ finished: true }); } });
+    // The sideways surface is slow to give its first frame: nothing drawn from the turn (4.4 s) until 5.0 s, past the
+    // 4.7 s the light's line is due.
+    const slowAfterTurn = (t: number) => t < 4400 || t >= 5000;
+    await readerTo(clock, 30_000, slowAfterTurn, async (t) => {
       if (t === 4400) {
         // The fade to the second still (the landing light) has just begun: the phone turns.
         expect(app.fades.map((f) => f.to)).toEqual([1]);
@@ -256,21 +283,89 @@ describe("Reduce Motion's fades when the picture is reframed", () => {
         await act(async () => { root!.update(lessonOf()); });
         rotated = { worlds: before, still: stillNow(), drawing: app.gl!.active };
       }
-      if (app.gl?.active) await frames(1);
-      if (t === 4500) {
-        expect(app.worlds.length, "the pose is drawn again on the new framing").toBeGreaterThan(rotated!.worlds);
-        expect(lastScene().landing?.length, "the light's pose").toBeGreaterThan(0);
+      if (t === 4900) {
+        // The light's still is chosen, the upright lagoon gone, the sideways one not yet drawn: no line yet.
+        expect(stillNow()).toBe("reef-lesson-still-1");
+        expect(app.worlds[0]!.disposed).toBe(true);
+        expect(app.said.map((s) => s.line)).toEqual([REEF_LESSON_LINES[stills[0]!.beat]]);
       }
-    }
+      if (t === 5000) {
+        // The first sideways frame draws the light's pose, and only then is its line said.
+        expect(app.said).toHaveLength(1);
+      }
+    });
     // At once the step under way is finished: the light's still, the surface drawing it on the sideways picture.
     expect(rotated).toEqual({ worlds: 1, still: "reef-lesson-still-1", drawing: true });
     expect(picture()).not.toEqual(upright);
-    // Each step said once, in order, each only while its own pose shows, a lead or more apart.
-    const stills = reefLessonStills(REEF_WORLD_LESSON);
-    expect(app.said.map((s) => s.line)).toEqual(stills.map((s) => REEF_LESSON_LINES[s.beat]));
-    expect(app.said.map((s) => s.still)).toEqual(stills.map((_, i) => `reef-lesson-still-${i}`));
-    for (let i = 1; i < app.said.length; i++) expect(app.said[i]!.at - app.said[i - 1]!.at).toBeGreaterThanOrEqual(REEF_LESSON_READER_LEAD_MS);
+    expect(app.said[1]!.at).toBe(5000);
+    expect(app.said[1]!.drawn).toEqual({ renders: 1, beat: "light" });
+    expectLinesWithTheirDrawnPoses();
     expect(stillNow()).toBe(`reef-lesson-still-${stills.length - 1}`);
+  });
+
+  it("a slow first GL context, with a screen reader on: no line before the first still is drawn, then each with its pose", async () => {
+    vi.useFakeTimers();
+    app.reader = true;
+    app.holdFades = true;
+    const clock = { t: 0 };
+    app.now = () => clock.t;
+    app.stillAt = stillNow;
+    app.drawnAt = drawnNow;
+    await mount();
+    await act(async () => { await Promise.resolve(); });
+    // The surface gives no frame until 2.5 s, past the first line's 1.8 s lead.
+    await readerTo(clock, 2400, () => false);
+    expect(app.worlds).toHaveLength(0);
+    expect(app.said).toEqual([]);
+    await readerTo(clock, 30_000, () => true);
+    expect(app.said[0]!.at).toBe(2500);
+    expect(app.said[0]!.drawn).toEqual({ renders: 1, beat: "lift" });
+    expectLinesWithTheirDrawnPoses();
+  });
+  async function readerOn() {
+    vi.useFakeTimers();
+    app.reader = true;
+    app.holdFades = true;
+    const clock = { t: 0 };
+    app.now = () => clock.t;
+    app.stillAt = stillNow;
+    app.drawnAt = drawnNow;
+    await mount();
+    await act(async () => { await Promise.resolve(); });
+    return clock;
+  }
+  const turn = async () => {
+    app.window = app.window.width < app.window.height ? { width: 852, height: 393, fontScale: 1 } : { width: 393, height: 852, fontScale: 1 };
+    await act(async () => { root!.update(lessonOf()); });
+  };
+
+  it("a rotation before the first line, the new surface slow to draw: the line waits for the pose drawn on the new lagoon", async () => {
+    const clock = await readerOn();
+    // The first still is drawn on the upright lagoon; at 1.0 s the phone turns, and the sideways surface gives no frame
+    // until 2.5 s, past the first line's 1.8 s lead.
+    await readerTo(clock, 1000, (t) => t < 1000, async (t) => { if (t === 1000) await turn(); });
+    expect(app.worlds[0]!.disposed).toBe(true);
+    await readerTo(clock, 2400, () => false);
+    expect(app.said).toEqual([]);
+    await readerTo(clock, 30_000, () => true);
+    expect(app.said[0]!.at).toBe(2500);
+    expect(app.said[0]!.drawn).toEqual({ renders: 1, beat: "lift" });
+    expect(app.worlds.length).toBeGreaterThanOrEqual(2);
+    expectLinesWithTheirDrawnPoses();
+  });
+
+  it("a line held back by the lead, then a rotation while it waits: it is said only once its pose is drawn again", async () => {
+    const clock = await readerOn();
+    // A slow first draw (4.6 s) holds the first line to 4.6 s; the light's line, due at 4.7 s, must then wait for the
+    // lead, to 6.4 s. At 5.0 s the phone turns and the sideways surface gives no frame until 7.0 s.
+    const draws = (t: number) => (t >= 4600 && t < 5000) || t >= 7000;
+    await readerTo(clock, 30_000, draws, async (t) => {
+      if (t === 5000) await turn();
+      if (t === 6900) expect(app.said.map((s) => s.at)).toEqual([4600]);
+    });
+    expect(app.said.map((s) => s.at).slice(0, 2)).toEqual([4600, 7000]);
+    expect(app.said[1]!.drawn).toEqual({ renders: 1, beat: "light" });
+    expectLinesWithTheirDrawnPoses();
   });
 });
 
