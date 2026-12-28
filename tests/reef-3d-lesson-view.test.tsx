@@ -64,6 +64,7 @@ vi.mock("expo-audio", () => ({
   createAudioPlayer: () => ({ play: app.playSound }),
   useAudioPlayer: () => ({ play: app.playSound }),
 }));
+vi.mock("expo-speech", () => ({ speak: app.playSound, stop: () => Promise.resolve() }));
 vi.mock("react-native-safe-area-context", async () => ({ SafeAreaInsetsContext: (await import("react")).createContext(null) }));
 vi.mock("../src/components/motion", () => ({ nativeDriver: true, useReducedMotion: () => app.reduced }));
 vi.mock("../src/islander/active", async () => { const { defaultLook } = await import("../src/islander/look"); return { useActiveIslanderLook: () => defaultLook }; });
