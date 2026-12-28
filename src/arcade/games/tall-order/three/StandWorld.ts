@@ -167,6 +167,15 @@ export class StandWorld {
   standX: number = STAND_AT[0];
   /** The misses being drawn falling on into the sand, and the kept misses sinking away (three/alive.ts). */
   readonly misses = new MissTracker();
+  /** How much of each fruit in the air the last play frame drew, by its number (entryScale): what the end fades from. */
+  private readonly playEntry = new Map<number, number>();
+  /**
+   * Taken once as the end view begins (order p1.22 round 2), and dropped in play: the misses still in the air then, by
+   * miss number, and each fruit not yet judged's entry scale. Neither is judged again against the end's moving sand,
+   * so nothing faded comes back, and nothing hidden or half in view grows. `t` is the end's clock at its last frame: a
+   * clock that runs back is a new end.
+   */
+  private endLatch: { t: number; readonly misses: Set<number>; readonly entry: Map<number, number> } | null = null;
 
   private readonly extraMaterials: Material[] = [];
   private readonly fixedGeometries: BufferGeometry[] = [];
@@ -575,25 +584,38 @@ export class StandWorld {
     // grows in whole about its bottom as it comes through the window's edge, never cut by it. A round finished with
     // fruit in the air leaves them out of its end view: only the tower goes to the picnic. Each fades away where it
     // was as the end begins (order p1.22, endFade), with no window: the end view has none.
-    const line = catchLine(s.height), w = this.window, fade = end ? endFade(end.t) : 1;
-    if (fade > 0) for (const fr of s.fruit) {
-      const b = bottomAt(fr.from, fr.at, s.tick, fr.fall), grow = ended ? 1 : entryScale(w.normal.x * fr.x + w.normal.y * b + w.constant, w.normal.y, this.reach[fr.kind]);
-      if (grow > 0) put(fr.kind, fr.x, b + r * grow, 0, fallTurn(fr.n, s.tick, b - line, rm), grow * fade);
-    }
     // The missed fruit: each falls on from where the engine let go of it and lands in the sand behind the tray, then
     // lies there; the oldest, pushed out of the engine's kept twelve, sinks into the sand.
     this.misses.update(s, this.clock);
     const sandY = this.sand.position.y, first = s.missed - s.sand.length;
     const restY = (kind: FruitKind) => sandY + (rm ? FRUIT_SIZE : fruitWidth(kind)) / 2 * 0.85;
     const lying = (x: number, lie: number) => (Math.PI / 2) * (x >= 0 ? 1 : -1) * lie;
-    // A miss still falling as the round ended fades away on its way down as the end begins (order p1.22): the end
-    // picture never holds a fruit in the air, however far it had to fall. The engine counted it missed already.
-    const began = end ? this.clock - end.t : 0;
+    // As the end view begins, the fruit still in the air are taken once (endLatch): the misses still falling on (a
+    // flight is let go of on the frame it lands, so every one left was in the air on the last play frame), and the
+    // fruit not yet judged at the size the last play frame drew them.
+    if (!end) this.endLatch = null;
+    else if (!this.endLatch || end.t < this.endLatch.t) {
+      const misses = new Set<number>();
+      s.sand.forEach((_, j) => { if (this.misses.flightOf(first + j)) misses.add(first + j); });
+      this.endLatch = { t: end.t, misses, entry: new Map(this.playEntry) };
+    } else this.endLatch.t = end.t;
+    const latch = this.endLatch;
+    const line = catchLine(s.height), w = this.window, fade = end ? endFade(end.t) : 1;
+    if (!end) this.playEntry.clear();
+    if (fade > 0) for (const fr of s.fruit) {
+      const b = bottomAt(fr.from, fr.at, s.tick, fr.fall);
+      const grow = latch ? latch.entry.get(fr.n) ?? 0 : entryScale(w.normal.x * fr.x + w.normal.y * b + w.constant, w.normal.y, this.reach[fr.kind]);
+      if (!end) this.playEntry.set(fr.n, grow);
+      if (grow > 0) put(fr.kind, fr.x, b + r * grow, 0, fallTurn(fr.n, s.tick, b - line, rm), grow * fade);
+    }
+    // A miss still in the air as the round ended fades away where it is as the end begins (order p1.22): the end
+    // picture never holds a fruit in the air, however far it had to fall, and once faded it is never drawn again in
+    // this end view, even where it would have landed. The engine counted it missed already.
     s.sand.forEach((fr, j) => {
       const flight = this.misses.flightOf(first + j);
       const at = flight ? missAt(flight, this.clock - flight.clock, restY(fr.kind), rm) : null;
-      if (end && flight && at && !missAt(flight, began - flight.clock, restY(fr.kind), rm).landed) {
-        if (fade > 0) put(fr.kind, fr.x, at.y, at.z, lying(fr.x, at.lie), fade);
+      if (latch && latch.misses.has(first + j)) {
+        if (fade > 0) put(fr.kind, fr.x, at ? at.y : restY(fr.kind), at ? at.z : SAND_DEPTH, lying(fr.x, at ? at.lie : rm ? 0 : 1), fade);
         return;
       }
       if (at && at.landed) this.misses.landed(first + j);
@@ -823,7 +845,7 @@ export function fitEndBeach(beach: BufferGeometry, at: Float32Array, pose: Camer
  * sand lies at height `ground`. A ray through the screen's bottom edge meets the sand at a depth in front of the fruit
  * plane: the sand must reach that far toward the camera. Its far edge, the sea's, must be wider than the view there.
  * 1 in play and wherever the beach as built already reaches. Since order p1.22 the end view's beach takes its sides
- * from the view itself (`fitEndBeach`); the growth still sets its depths.
+ * from the view itself (`fitEndBeach`); the growth still sets its depths, the width loop below included.
  */
 export function sandGrowth(pose: CameraPose, ground: number): number {
   const halfHigh = Math.tan((pose.fov * Math.PI) / 360) * pose.z, halfWide = halfHigh * pose.aspect;
@@ -831,6 +853,9 @@ export function sandGrowth(pose: CameraPose, ground: number): number {
   // The depth where the screen's bottom edge meets the sand: in front of the fruit plane if the edge is below the sand there.
   const near = bottom < ground && drop > 0 ? pose.z * (1 - drop / (pose.y - bottom)) : 0;
   let grow = Math.max(1, (near + SAND_MARGIN) / SAND_NEAR);
+  // The width the 40 H beach once needed. The end beach's sides now follow the view (fitEndBeach), but this still pushes
+  // the sea's far edge back on the widest views (up to 43% at 600 fruit on a 1280-wide web view and the iPad mini held
+  // sideways, mid-zoom), so the clouds' floor and the sea's depth there stay as they were (order p1.22 round 2).
   for (let i = 0; i < 3; i++) {
     // At the sea's far edge the view is widest; as wide again either side of the camera, and a margin.
     const farZ = SAND_FAR * grow, wide = (halfWide * (pose.z - farZ)) / pose.z + Math.abs(pose.x) + SAND_MARGIN;

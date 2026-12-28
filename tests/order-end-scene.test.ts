@@ -237,10 +237,12 @@ describe('Rio', () => {
       expect(at.x).toBeGreaterThanOrEqual(last - 1e-12);
       last = at.x;
       // No fruit in the air is drawn once it has faded (order p1.22, END_FADE_SECONDS): exactly what the same frame
-      // draws with none in the air.
+      // draws with none in the air. Before that, at most the one in the air more (none here: with no play frame before
+      // the end, it had not come into view, and it fades from the size it had then, order p1.22 round 2).
       const drawn = () => FRUIT_KINDS.reduce((sum, k) => sum + world.fruit[k].lit.count, 0), withFruit = drawn();
       world.update({ state: base, framing: f, reducedMotion: false, dt: 0, end: endAt(n, t) });
-      expect(withFruit).toBe(drawn() + (t < END_FADE_SECONDS ? fruit.length : 0));
+      if (t < END_FADE_SECONDS) expect(withFruit).toBeLessThanOrEqual(drawn() + fruit.length);
+      else expect(withFruit).toBe(drawn());
       expect(withFruit).toBeGreaterThan(0);
     }
     expect(last).toBeGreaterThan(0.4);

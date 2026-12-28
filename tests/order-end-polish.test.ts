@@ -36,23 +36,25 @@ const FRAME = 1 / 60;
 /** The board's own end camera for a tower `n` fruit tall over a tray at `tray` (play/Board.tsx: endFit). */
 const aimFor = (f: OrderFraming, n: number, tray: number, fontScale: number, left = 0, right = 0) =>
   endFit(f, tray, n * STEP_HEIGHT, { tall: `${n} fruit tall!`, picnic: 'Picnic time!' }, fontScale, FINISH_TEXT_MAX, left, right);
-/** Every frame of the end at 60 frames a second, from the round's end to the last of the picnic's beat. */
-const endFrames = (n: number, rm: boolean) => {
+/** Every frame of the end at `fps` frames a second (60 by default), from the round's end to the last of the picnic's beat. */
+const endFrames = (n: number, rm: boolean, fps = 60) => {
   const last = endSeconds(n * STEP_HEIGHT, rm) + PICNIC_SECONDS;
-  return [...Array.from({ length: Math.floor(last / FRAME) + 1 }, (_, i) => i * FRAME), last];
+  return [...Array.from({ length: Math.floor(last * fps) + 1 }, (_, i) => i / fps), last];
 };
 
 describe('G1: the end view\'s beach covers the screen below the horizon on every frame', () => {
   /** Where the screen is checked, in normalised device terms: its bottom corners and middle, and up its sides. */
   const LOOKS: readonly [number, number][] = [[-1, -1], [0, -1], [1, -1], [-1, -0.6], [1, -0.6], [-1, -0.2], [1, -0.2], [-1, 0.2], [1, 0.2]];
-  it.each([2, 10, 22, 40, 60, 79])('%s fruit: every view, the tray left, middle and right, text 1 and 1.3, with and without Reduce Motion', n => {
+  // The short towers on every frame at 60 a second; the tall ones (order p1.22 round 2) at 15 a second, the zoom and
+  // the dip included.
+  it.each([[2, 60], [10, 60], [22, 60], [40, 60], [60, 60], [79, 60], [90, 15], [120, 15], [600, 15]] as const)('%s fruit at %s frames a second: every view, the tray left, middle and right, text 1 and 1.3, with and without Reduce Motion', (n, fps) => {
     const world = new StandWorld(defaultLook), cast = new Raycaster(), at = new Vector3(), ndc = new Vector2(), plane = new Vector3();
     let frames = 0, widest = 0, widestAt = '';
     for (const v of ORDER_VIEWS) for (const fontScale of [1, 1.3]) for (const rm of [false, true]) for (const tray of TRAYS) {
       const f = framingOf(v, true, fontScale), aim = aimFor(f, n, tray, fontScale, v.left ?? 0, v.right ?? 0), state = roundAt(tray, towerOf(n));
-      for (const t of endFrames(n, rm)) {
+      for (const t of endFrames(n, rm, fps)) {
         const end = endSceneAt(n * STEP_HEIGHT, t, rm, undefined, aim.zoom, aim.shift, aim.lower).scene;
-        world.update({ state, framing: f, reducedMotion: rm, dt: FRAME, end });
+        world.update({ state, framing: f, reducedMotion: rm, dt: 1 / fps, end });
         const c = world.camera, sand = world.sand, g = sand.position.y, far = SAND_FAR * sand.scale.z;
         c.updateMatrixWorld(true);
         sand.updateMatrixWorld(true);
@@ -73,7 +75,10 @@ describe('G1: the end view\'s beach covers the screen below the horizon on every
         const p = sand.geometry.getAttribute('position'), slope = Math.tan((c.fov * Math.PI) / 360) * c.aspect;
         for (let i = 0; i < p.count; i++) {
           at.fromBufferAttribute(p, i).applyMatrix4(sand.matrixWorld);
-          const half = slope * (c.position.z - at.z), out = Math.abs(at.x - c.position.x) / half - 1;
+          // Every vertex lies in front of the camera, so the view's half-width at its depth is a real one.
+          const ahead = c.position.z - at.z;
+          expect(ahead, `${tag}: a beach vertex at depth ${at.z.toFixed(3)} is not in front of the camera at ${c.position.z.toFixed(3)}`).toBeGreaterThan(c.near);
+          const half = slope * ahead, out = Math.abs(at.x - c.position.x) / half - 1;
           if (out > widest) { widest = out; widestAt = tag; }
           expect(out, `${tag}: the beach reaches ${(out * 100).toFixed(1)}% of the view's half-width past its side`).toBeLessThanOrEqual(BEACH_EDGE + 1e-6);
         }
@@ -84,6 +89,8 @@ describe('G1: the end view\'s beach covers the screen below the horizon on every
     // Planted fault: 93429ab1's beach (the 40 H plane, scaled by sandGrowth) reaches 4,264% of the view's half-width
     // past its side at 320 × 800 on the end's first frame, and fails the second check there. It meets every look of the
     // first check: in the web's geometry it covered the corners, and the Simulator dropped its triangles.
+    // Planted fault (order p1.22 round 2): a beach whose near edge reaches past the camera passes the width check alone
+    // (a depth behind the camera gives a negative half-width) and fails the depth check, at every height here.
   }, SLOW);
 
   it('play keeps the beach as built, and the end view\'s beach is its own each frame', () => {
@@ -131,21 +138,25 @@ describe('G2: no fruit is in the air in the end picture', () => {
       world.update({ state: after, framing: f, reducedMotion: rm, dt: FRAME });
       const aim = aimFor(f, n, tray, 1), frames = endFrames(n, rm), shown = endSeconds(n * STEP_HEIGHT, rm);
       const ofX = (x: number) => drawn(world, kind).filter(d => Math.abs(d.x - x) < 1e-6);
-      let lastScale = { miss: 1, air: 1 }, lastY = { miss: Infinity, air: Infinity };
+      // How much of each the last play frame drew: the miss whole, the fruit not yet judged as far as it had come in.
+      const from = { miss: ofX(missX)[0]?.scale ?? 0, air: ofX(airX)[0]?.scale ?? 0 };
+      expect(from.miss).toBe(1);
+      let lastScale = { ...from }, lastY = { miss: Infinity, air: Infinity };
       for (const t of frames) {
         const end = endSceneAt(n * STEP_HEIGHT, t, rm, undefined, aim.zoom, aim.shift, aim.lower).scene;
         world.update({ state: after, framing: f, reducedMotion: rm, dt: FRAME, end });
         const tag = `${v}, ${n} fruit, t ${t.toFixed(3)}`;
         for (const [what, x] of [['miss', missX], ['air', airX]] as const) {
           const d = ofX(x);
-          if (t >= END_FADE_SECONDS) {
-            // Faded away: not drawn at all, in the air or in the sand.
+          if (t >= END_FADE_SECONDS || from[what] === 0) {
+            // Faded away (or never in view): not drawn at all, in the air or in the sand.
             expect(d, `${tag}: the ${what} fruit`).toHaveLength(0);
             continue;
           }
-          // Fading: one fruit, never growing, never moving up, and the miss still on its way down, never lying there.
+          // Fading from its last play size: one fruit, never growing, never moving up, and the miss still on its way
+          // down, never lying there.
           expect(d, `${tag}: the ${what} fruit`).toHaveLength(1);
-          expect(d[0].scale).toBeCloseTo(endFade(t), 6);
+          expect(d[0].scale).toBeCloseTo(from[what] * endFade(t), 6);
           expect(d[0].scale).toBeLessThanOrEqual(lastScale[what] + 1e-6);
           expect(d[0].y).toBeLessThanOrEqual(lastY[what] + 1e-6);
           lastScale = { ...lastScale, [what]: d[0].scale };
@@ -166,6 +177,92 @@ describe('G2: no fruit is in the air in the end picture', () => {
     // Planted faults, each failing: the old drawing of the fruit not yet judged (left out from the end's first frame)
     // fails the first frame; the old drawing of the miss (falling on at its own pace through the end view) draws it
     // whole on the end's second frame, where it should be fading.
+  }, SLOW);
+
+  /** The miss used below: a mango let go of just above a tower `n` fruit tall, left of the tray at 0.12. */
+  const missRound = (n: number) => {
+    const tray = 0.12, base = roundAt(tray, towerOf(n)), kind: FruitKind = 'mango', x = -0.2;
+    const before: OrderState = { ...base, fruit: [falling(900, kind, x, catchLine(n) + 0.002, base.tick - 1)], missed: 0, sand: [] };
+    const after: OrderState = { ...base, tick: base.tick + 1, fruit: [], missed: 1, sand: [{ kind, x }] };
+    return { tray, kind, x, before, after };
+  };
+
+  it.each([false, true])('a miss one and two frames before landing as the round ends shrinks out over 0.3 s and is never drawn again in the end view, at 22 and 600 fruit; Reduce Motion %s', rm => {
+    // order p1.22 round 2: the misses fading are taken once as the end begins, not judged again each frame against the
+    // end's moving sand, where a faded one came back onto the sand whole.
+    const f = framingOf(viewNamed('iPhone 15 upright'), true);
+    for (const n of [22, 600]) {
+      const { tray, kind, x, before, after } = missRound(n);
+      // How many play frames after the miss's first it takes to land (its fall-on and its bump over).
+      const probe = new StandWorld(defaultLook);
+      probe.update({ state: before, framing: f, reducedMotion: rm, dt: FRAME });
+      probe.update({ state: after, framing: f, reducedMotion: rm, dt: FRAME });
+      let land = 0;
+      while (probe.misses.flightOf(0) && land < 2000) { probe.update({ state: after, framing: f, reducedMotion: rm, dt: FRAME }); land++; }
+      probe.dispose();
+      expect(land).toBeGreaterThan(2);
+      for (const early of [1, 2]) {
+        const world = new StandWorld(defaultLook);
+        world.update({ state: before, framing: f, reducedMotion: rm, dt: FRAME });
+        world.update({ state: after, framing: f, reducedMotion: rm, dt: FRAME });
+        for (let i = 0; i < land - early; i++) world.update({ state: after, framing: f, reducedMotion: rm, dt: FRAME });
+        // Still falling on as the round ends: `early` frames from landing.
+        expect(world.misses.flightOf(0), `${n} fruit, ${early} frames early`).toBeDefined();
+        const aim = aimFor(f, n, tray, 1);
+        let faded = false;
+        for (const t of endFrames(n, rm)) {
+          world.update({ state: after, framing: f, reducedMotion: rm, dt: FRAME, end: endSceneAt(n * STEP_HEIGHT, t, rm, undefined, aim.zoom, aim.shift, aim.lower).scene });
+          const d = drawn(world, kind).filter(q => Math.abs(q.x - x) < 1e-6), tag = `${n} fruit, ${early} frames before landing, t ${t.toFixed(3)}`;
+          if (t < END_FADE_SECONDS) {
+            expect(d, tag).toHaveLength(1);
+            expect(d[0].scale, tag).toBeCloseTo(endFade(t), 6);
+          } else {
+            // Gone from 0.3 s on, through the last frame: never back on the sand, at any size.
+            expect(d, tag).toHaveLength(0);
+            faded = true;
+          }
+        }
+        expect(faded).toBe(true);
+        world.dispose();
+      }
+    }
+    // Planted fault: the per-frame check (a miss fades only while missAt, run again each frame against the end's sand
+    // at the end's start, says it had not landed) brings the faded miss back onto the sand whole later in the end.
+  }, SLOW);
+
+  it.each([false, true])('a fruit not yet judged fades from the size the last play frame drew it: one out of view stays out, one half in view never grows; Reduce Motion %s', rm => {
+    // order p1.22 round 2: each fruit's entry scale is taken as the end begins.
+    const f = framingOf(viewNamed('iPhone 15 upright'), true), n = 22, tray = 0.12, base = roundAt(tray, towerOf(n)), line = catchLine(n);
+    const aim = aimFor(f, n, tray, 1);
+    // Where each lime starts: one high above the window (not drawn in play) and one coming through its top edge.
+    const sizeAt = (from: number) => {
+      const w = new StandWorld(defaultLook);
+      w.update({ state: { ...base, fruit: [falling(950, 'lime', -0.1, from, base.tick)] }, framing: f, reducedMotion: rm, dt: FRAME });
+      const d = drawn(w, 'lime').filter(q => Math.abs(q.x + 0.1) < 1e-6);
+      w.dispose();
+      return d[0]?.scale ?? 0;
+    };
+    let half = 0, halfAt = 0;
+    for (let from = line; from < line + 4 && !(half > 0.2 && half < 0.8); from += 0.005) { halfAt = from; half = sizeAt(from); }
+    expect(half, 'a lime half in view').toBeGreaterThan(0.2);
+    expect(half).toBeLessThan(0.8);
+    const hiddenAt = halfAt + 1;
+    expect(sizeAt(hiddenAt), 'a lime out of view').toBe(0);
+    for (const [what, from, size] of [['out of view', hiddenAt, 0], ['half in view', halfAt, half]] as const) {
+      const world = new StandWorld(defaultLook), state: OrderState = { ...base, fruit: [falling(950, 'lime', -0.1, from, base.tick)] };
+      world.update({ state, framing: f, reducedMotion: rm, dt: FRAME });
+      for (const t of endFrames(n, rm)) {
+        world.update({ state, framing: f, reducedMotion: rm, dt: FRAME, end: endSceneAt(n * STEP_HEIGHT, t, rm, undefined, aim.zoom, aim.shift, aim.lower).scene });
+        const d = drawn(world, 'lime').filter(q => Math.abs(q.x + 0.1) < 1e-6), tag = `${what}, t ${t.toFixed(3)}`;
+        if (size === 0 || t >= END_FADE_SECONDS) { expect(d, tag).toHaveLength(0); continue; }
+        expect(d, tag).toHaveLength(1);
+        expect(d[0].scale, tag).toBeCloseTo(size * endFade(t), 6);
+        expect(d[0].scale, tag).toBeLessThanOrEqual(size + 1e-6);
+      }
+      world.dispose();
+    }
+    // Planted fault: drawing each whole as the end begins (scale 1, the first round's `ended ? 1`) shows the lime out of
+    // view at full size on the end's first frame, and grows the half one.
   }, SLOW);
 
   it('a miss that landed before the round ended lies on in the sand through the end view', () => {
