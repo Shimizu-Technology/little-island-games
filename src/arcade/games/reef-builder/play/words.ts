@@ -19,3 +19,10 @@ export const REEF2D_HELPER_FREE_PLAY = "Slower play. No level stars in free play
 export const REEF3D_FIRST_DROP = "Drag a coral onto the reef";
 /** The Pause sheet's place line for Free Play. */
 export const REEF3D_FREE_PLAY = "Free Play";
+/**
+ * Our own praise word (RB1.14, issue #588): shown with the points only for 2 or more lines cleared at once or a streak
+ * of 3 or more, never on a single-line clear.
+ */
+export const REEF3D_PRAISE = "Splendid!";
+/** The whole-board clear's title. */
+export const REEF3D_CLEAN_REEF = "Clean Reef!";
