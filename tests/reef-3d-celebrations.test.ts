@@ -15,10 +15,10 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
+import { craft, colCells, fxRun, inside, islanderPose, pipOnScreen, polyp, positions, rowCells, type FxRun } from "./helpers/reef-3d-fx";
+
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, AccessibilityInfo: {} }));
 vi.mock("react-native-svg", () => ({ default: "svg", G: "g", Path: "path", Circle: "circle" }));
-
-import { craft, colCells, fxRun, inside, islanderPose, pipOnScreen, polyp, positions, rowCells, type FxRun } from "./helpers/reef-3d-fx";
 
 const SIZES = [
   { label: "iPhone upright", w: 393, h: 852 - 59 - 34 },

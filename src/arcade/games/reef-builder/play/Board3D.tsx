@@ -52,7 +52,7 @@ import type { ArcadeResult } from "../../../types";
 import { LagoonWorld } from "../three/LagoonWorld";
 import { reef3DBoardFrame, reef3DGoalText, reef3DNumber, reef3DOverlaps, REEF3D_HEART_GAP, REEF3D_HEART_SIZE, type Reef3DBoardFrame } from "./band";
 import { CORALS } from "./corals";
-import { reef3DDisplay, reef3DResult, streakDisplayCount, type Reef3DEvent } from "./engine3d";
+import { reef3DDisplay, reef3DResult, streakDisplayCount, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
 import { reef3DPassedBest } from "./best";
 import { REEF3D_FIRST_DROP_FADE_MS, reef3DFirstDropOpacity } from "./firstDrop";
 import { reef3DTrayCoralRect } from "./gesture";
@@ -64,7 +64,6 @@ import type { Reef3DState } from "./state";
 import { REEF3D_FIRST_DROP } from "./words";
 import { createReef3DFx, reef3DCelebration, reef3DFxLabels, reef3DFxOn, reef3DFxPassedBest, reef3DFxPrune, type Reef3DFx, type ReefFxLabels } from "./celebrate";
 import { reef3DCues, reef3DVibrate } from "./sounds";
-import type { Reef3DRuntime } from "./engine3d";
 import {
   createReef3DBoardRun,
   reef3DCancel,

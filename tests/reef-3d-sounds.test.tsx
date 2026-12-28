@@ -105,7 +105,6 @@ let tree: ReactTestRenderer | undefined, audio: ReturnType<Hook> | undefined;
 const on: Settings = { sound: true, help: true };
 function host(hook: Hook) {
   return function Host({ game, settings, music, active, sheet }: HostProps) {
-    // eslint-disable-next-line react-hooks/globals -- the test reads the hook's latest value.
     audio = hook(game, settings, music, active, sheet);
     return null;
   };
