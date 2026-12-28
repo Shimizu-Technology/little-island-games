@@ -46,7 +46,7 @@ import { MOST_FALLING, SAND_KEPT, type OrderState } from '../order/engine';
 import { FRUIT_KINDS, type FruitKind } from '../order/levels';
 import { bottomAt } from '../order/plan';
 import { KEPT_PIECES, pieceOffsets } from '../order/tower';
-import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
+import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TICKS_PER_SECOND, TRAY_WIDTH } from '../order/tuning';
 import {
   cloudGeometry, COLUMN_RIBBON_COLOUR, COLUMN_RIBBON_SCALE, columnGeometry, columnPieceGeometry, crownsGeometry, FRUIT_COLOURS, SAND_FAR, SAND_NEAR, SAND_WIDE, fruitGeometry, fruitWidth, INK, PALMS, PICNIC_AT, picnicGeometry, ribbonGeometry, ribbonHeight, RIBBON_BELOW, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
   ribbonSpan, SHADOW_Z, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry, type Palm,
@@ -404,7 +404,8 @@ export class StandWorld {
     const cam = end ? end.bottomH : cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks);
     this.bottom = cam;
     // Zoomed out, the camera steps back with play's own field of view (view.ts, endPose), never a wider one.
-    const pose = (this.pose = end && end.zoom !== 1 ? endPose(f0, cam, end.zoom) : cameraPose(f0, cam));
+    // It also moves sideways as it zooms out (endView.ts, `x`), so the tower, the tray and the Islander end in view.
+    const pose = (this.pose = end && (end.zoom !== 1 || end.x !== 0) ? endPose(f0, cam, end.zoom, end.x) : cameraPose(f0, cam));
     const c = this.camera, back = pose.z / CAMERA_DISTANCE;
     c.position.set(pose.x, pose.y, pose.z);
     c.quaternion.identity();
@@ -439,7 +440,7 @@ export class StandWorld {
     this.shadow.scale.set(width / k, 1 / k, 1);
 
     this.placeEnd(pose, end, rm);
-    this.placeFruit(s, rm, pose, f, walk, end !== undefined, end?.far ?? false);
+    this.placeFruit(s, rm, pose, f, walk, end);
     this.placeColumn(s, walk);
     this.placeClouds(pose, f, end !== undefined);
     this.placeWeather(pose, f, rm);
@@ -472,8 +473,9 @@ export class StandWorld {
     this.rio.visible = this.picnic.visible = end !== undefined;
     // Rio and the rock are drawn as the end view drew them up close: the camera steps back as the end zooms out (view.ts,
     // endPose), so they are moved and sized to stand where, and as large as, that nearer camera saw them.
-    const keep = depthScale(RIO_AT[1]) / depthScale(RIO_AT[1], pose.z);
-    this.rio.position.set(pose.x + (RIO_AT[0] - pose.x) * keep, this.ground + lift, RIO_AT[1]);
+    // About the camera's place before its sideways move (order p1.21), so the rock stays put on the sand as it moves.
+    const keep = depthScale(RIO_AT[1]) / depthScale(RIO_AT[1], pose.z), from = pose.x - (end?.x ?? 0);
+    this.rio.position.set(from + (RIO_AT[0] - from) * keep, this.ground + lift, RIO_AT[1]);
     this.rio.scale.setScalar(keep);
     this.picnic.position.set(PICNIC_AT[0], this.ground + lift, PICNIC_AT[1]);
     const hop = end && !rm && end.cheer >= 0 && end.cheer < RIO_HOP_SECONDS ? Math.sin((end.cheer / RIO_HOP_SECONDS) * Math.PI) * RIO_HOP_HEIGHT : 0;
@@ -507,7 +509,8 @@ export class StandWorld {
     r.body.position.y = Math.abs(Math.sin(this.stepPhase)) * 0.015 * this.stepping;
   }
 
-  private placeFruit(s: OrderState, rm: boolean, pose: CameraPose, f: ViewFrame, walk: number, ended: boolean, farTower: boolean) {
+  private placeFruit(s: OrderState, rm: boolean, pose: CameraPose, f: ViewFrame, walk: number, end: OrderEndFrame | undefined) {
+    const ended = end !== undefined, farTower = end?.far ?? false;
     // Kept tower fruit and ribbons out of the camera's view are left out of the frame; everything in view is drawn.
     const half = f.height / f.H / 2 + FRUIT_SIZE * 2, seen = (y: number) => y >= pose.y - half && y <= pose.y + half;
     const counts = Object.fromEntries(FRUIT_KINDS.map(k => [k, 0])) as Record<FruitKind, number>;
@@ -522,11 +525,13 @@ export class StandWorld {
     };
     const r = FRUIT_SIZE / 2;
     // The tower's kept fruit, each at its bent place and turned to the bend's slope through it. The top one sinks from
-    // where it was caught into its nestled place as it settles (three/alive.ts; drawing only).
-    const trayX = s.tray.x + walk;
-    const bent = pieceOffsets(s.bend, s.tick, s.tray.x), kept = bent.length, straight = s.height - kept, base = s.height - s.tower.length;
-    const tilts = pieceTilts(s.bend.lean), lift = topLift(s.bend.settle, s.tick, rm);
-    const bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick);
+    // where it was caught into its nestled place as it settles (three/alive.ts; drawing only). The engine stops on the
+    // round's last tick, so in the end view the settle and the top's wobble carry on by the end's own clock (order
+    // p1.21): a round that ended just after a catch never leaves its top fruit hanging above the tower and to one side.
+    const trayX = s.tray.x + walk, tick = end ? s.tick + Math.round(end.t * TICKS_PER_SECOND) : s.tick;
+    const bent = pieceOffsets(s.bend, tick, s.tray.x), kept = bent.length, straight = s.height - kept, base = s.height - s.tower.length;
+    const tilts = pieceTilts(s.bend.lean), lift = topLift(s.bend.settle, tick, rm);
+    const bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, tick);
     // A far end frame (endView.ts, `far`) draws the kept fruit below the top END_FULL as the column's pieces.
     const farBelow = ended && farTower ? Math.max(0, kept - END_FULL) : 0, far = this.farPieces;
     let pieces = 0;
