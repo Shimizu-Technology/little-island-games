@@ -7,7 +7,7 @@ import { createVoicePool, type VoiceHandle } from "./voicePool";
 import { UNRECORDED } from "./unrecorded";
 import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
-import type { ArcadeId } from "./types";
+import type { ArcadeId, ArcadeLevel } from "./types";
 import { BEACH_CLIPS, beachPaired, beachTone } from "./games/beach-ball/play/sounds";
 import { gameSounds } from "./gameSounds";
 const tones: Record<string, AudioSource> = {
@@ -153,10 +153,32 @@ export type ArcadeTone = ((key: string, haptic?: boolean) => void) & { play?: (k
    * `release()` fades it out over 80 ms. Undefined when Sound or effects is off, or the key has no clip.
    */
   hold?: (key: string, options?: ArcadeAudioOptions) => VoiceHandle | undefined };
+/** One voice pool per clip: four for a tap that comes again and again, two for a paired cue, one otherwise. */
+function poolsOf(game: ArcadeId, sources: Record<string, AudioSource>, own: { fast?: readonly string[]; paired?: readonly string[] } | undefined) {
+  const bank: Record<string, ReturnType<typeof createVoicePool>> = {};
+  for (const [key, source] of Object.entries(sources)) {
+    const fast = game === 'shell-song' && key.startsWith('shell-')
+      || ['flight3d-lift', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land'].includes(key)
+      || !!own?.fast?.includes(key);
+    // Short clips that come again and again: the next never waits for the last to rewind.
+    const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'palm-toss' || key === 'palm-net' || key === 'cargo-slide' || key === 'cargo-turn' || beachPaired(key) || !!own?.paired?.includes(key);
+    bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);
+  }
+  return bank;
+}
 /** `quiet` pauses the music loop while it is true (`ArcadePlay.quietDuringPlay`); it never starts the loop. */
-export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolean, active: boolean, sheetOpen = false, quiet = false) {
-  const effects = useRef<Record<string, ReturnType<typeof createVoicePool>>>({});
+export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolean, active: boolean, sheetOpen = false, quiet = false, level?: ArcadeLevel | "endless" | null) {
+  type Pools = Record<string, ReturnType<typeof createVoicePool>>;
+  // The game's shared bank (shared tones, older games' own clips, and a `gameSounds` entry without `forLevel`) is
+  // keyed on the game alone. A `forLevel` entry's own clips are a second bank keyed on whether the chosen level
+  // wants them, so moving between a 2D and a 3D level makes and disposes only those clips: the shared players, and
+  // any result chime still sounding on them, are never cut (review 1 on #681).
+  const effects = useRef<Pools>({});
+  const shared = useRef<Pools>({});
+  const levelOwn = useRef<Pools>({});
   const reduced = useReducedMotion();
+  const sounds = gameSounds[game];
+  const wants3D = !sounds?.forLevel || (level != null && sounds.forLevel(level));
   useEffect(() => {
     const sources: Record<string, AudioSource> = {};
     // Shared teaching/star-reveal callers use shell-0..4; only Shell Song uses shell-5.
@@ -168,26 +190,31 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       : game === 'palm-patrol' ? palm3DTones
       : game === 'beach-ball' ? beach3DTones
       : game === 'canoe-cargo' ? cargo3DTones : {};
-    // A newer game brings its own clips through gameSounds.ts, merged after today's games' own.
+    // A newer game brings its own clips through gameSounds.ts, merged after today's games' own. One with `forLevel`
+    // brings them in the level bank below instead.
     const own = gameSounds[game];
-    for (const [key, source] of Object.entries({ ...gameTones, ...own?.tones })) sources[key] = source();
+    const always = own && !own.forLevel ? own : undefined;
+    for (const [key, source] of Object.entries({ ...gameTones, ...always?.tones })) sources[key] = source();
     if (game === 'crab-crossing' || game === 'lagoon-run') {
       comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
     }
-    const bank: Record<string, ReturnType<typeof createVoicePool>> = {};
-    for (const [key, source] of Object.entries(sources)) {
-      const fast = game === 'shell-song' && key.startsWith('shell-')
-        || ['flight3d-lift', 'crab-hop', 'lagoon-jump', 'lagoon-roll', 'lagoon-lane', 'lagoon-land'].includes(key)
-        || !!own?.fast?.includes(key);
-      // Short clips that come again and again: the next never waits for the last to rewind.
-      const pair = key === 'crossing-tram-bell' || key === 'crossing-land' || key === 'palm-toss' || key === 'palm-net' || key === 'cargo-slide' || key === 'cargo-turn' || beachPaired(key) || !!own?.paired?.includes(key);
-      bank[key] = createVoicePool(() => createAudioPlayer(source, { updateInterval: 50 }), fast ? 4 : pair ? 2 : 1);
-    }
-    effects.current = bank;
-    return () => { effects.current = {}; for (const pool of Object.values(bank)) pool.dispose(); };
+    const bank = poolsOf(game, sources, always);
+    shared.current = bank;
+    effects.current = { ...bank, ...levelOwn.current };
+    return () => { shared.current = {}; effects.current = { ...levelOwn.current }; for (const pool of Object.values(bank)) pool.dispose(); };
   }, [game]);
+  useEffect(() => {
+    const own = gameSounds[game];
+    if (!own?.forLevel || !wants3D) return;
+    const sources: Record<string, AudioSource> = {};
+    for (const [key, source] of Object.entries(own.tones)) sources[key] = source();
+    const bank = poolsOf(game, sources, own);
+    levelOwn.current = bank;
+    effects.current = { ...shared.current, ...bank };
+    return () => { levelOwn.current = {}; effects.current = { ...shared.current }; for (const pool of Object.values(bank)) pool.dispose(); };
+  }, [game, wants3D]);
   // A game's own music bed (gameSounds.ts `music`) plays in place of the shared loop, so only one bed ever plays.
-  const bed = useMemo(() => gameSounds[game]?.music?.(), [game]);
+  const bed = useMemo(() => wants3D ? gameSounds[game]?.music?.() : undefined, [game, wants3D]);
   const loop = useAudioPlayer(bed ?? (game === 'shell-song' ? musicSources.song : musicSources.reef));
   const speech = useSoundControls(settings.sound && active);
   useEffect(() => {
@@ -199,7 +226,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
   useEffect(() => {
     const enabled = active && !sheetOpen && settings.sound && settings.effects !== false;
     for (const pool of Object.values(effects.current)) pool.setEnabled(enabled);
-  }, [game, settings.sound, settings.effects, active, sheetOpen]);
+  }, [game, wants3D, settings.sound, settings.effects, active, sheetOpen]);
   // `hold` and `play` are one path: the same gate, the same haptic and the same pool. `play` drops the handle.
   const hold = useCallback((key: string, options: ArcadeAudioOptions = {}): VoiceHandle | undefined => {
     if (!active || sheetOpen || !settings.sound || settings.effects === false) return;
