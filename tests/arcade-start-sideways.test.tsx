@@ -36,6 +36,8 @@ const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 0, bottom: 0, left: 0, right: 0 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
+// The arcade screen reads Reduce Motion and the screen reader for its result card's entrance.
+vi.mock("../src/components/screenReader", () => ({ useScreenReader: () => false, announce() {} }));
 vi.mock("../src/state/storage", () => ({
   storage: {
     get: async () => db.raw,
