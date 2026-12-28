@@ -342,6 +342,12 @@ export const song3DStep = (e: Song3DEngine, ms: number) => song3DReduce(e, { typ
 
 const settled = (round: Song3DState) => round.phase !== "watch" && round.phase !== "repeat";
 
+/**
+ * Rest length before playback, read strictly when a rest begins:
+ * - Screen reader off: opening 2.4 s, Replay 0.5 s, all other rests 1.0 s (unchanged).
+ * - Screen reader on: single-line "Listen, N notes" gets 1.8 s (`SONG3D_READER_REST_MS`); a level's
+ *   next-song rest follows the joined "Song N of M done. Listen, N notes" line and gets 2.4 s (`SONG3D_READER_JOINED_REST_MS`).
+ */
 const restMs = (e: Song3DEngine, why: "opening" | "rest" | "replay" | "again") => {
   if (e.round.rules.mode === "word") return song3DWordRestMs(why, e.screenReader);
   if (why === "opening") return SONG3D_OPENING_MS;
@@ -448,7 +454,8 @@ function rotate(e: Song3DEngine, out: Out): Song3DEngine {
   switch (s.kind) {
     case "rest": {
       // The rest plays the song it was leading into. The opening keeps its 2.4 s, so the start line is never talked over.
-      const ms = restMs(x, "again");
+      // With a screen reader on, a turn during a level's next-song rest restarts the full 2.4 s joined lead (re-saying "Song N of M done. Listen, N notes").
+      const ms = x.screenReader && s.why === "rest" && x.round.rules.mode === "level" ? restMs(x, "rest") : restMs(x, "again");
       const until = s.why === "opening" ? Math.max(s.until, x.now + ms) : x.now + ms;
       const step = slower(s.slower);
       // A turn the very moment a rest began changes no timing, so it sends no second rest; mid-guide it still

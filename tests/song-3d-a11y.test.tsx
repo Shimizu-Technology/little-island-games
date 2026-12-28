@@ -226,15 +226,21 @@ function expectedLeadMs(words: string): number {
   return joined ? SONG3D_READER_JOINED_REST_MS : SONG3D_READER_REST_MS;
 }
 
+/** Short feedback cues exempt from the note lead-time rule (lead ruling: speech never covers a note; these are short feedback sounds). */
+const EXEMPT_FEEDBACK_SOUNDS: ReadonlySet<string> = new Set(['song3d-wave', 'song3d-sweep', 'song3d-hum', 'song3d-hmm']);
+const isChildTapNote = (s: BoardSound) => s.haptic && s.key.startsWith('song3d-voice-');
+
 /**
- * B2 invariant: with a screen reader on, every board-played sound that starts after an announcement
- * (excluding the child's own tap note and the slip's 230 ms "hmm", per lead ruling) starts at least
- * 1,800 ms later, or 2,400 ms later for a joined two-part line.
+ * B2 invariant (compared strictly by time `s.t >= ann.t`, never by sequence number):
+ * With a screen reader on, every non-exempt sound the board plays at or after an announcement
+ * starts at least 1,800 ms later, or 2,400 ms later for a joined two-part line.
+ * Only `EXEMPT_FEEDBACK_SOUNDS` (`song3d-wave`, `song3d-sweep`, `song3d-hum`, `song3d-hmm`) and
+ * the child's own tap notes are exempt.
  */
 function expectBoardLeadTimes(sounds: readonly BoardSound[]) {
-  const boardSounds = sounds.filter(s => !(s.haptic && s.key.startsWith('song3d-voice-')) && s.key !== 'song3d-hmm');
+  const boardNotes = sounds.filter(s => !EXEMPT_FEEDBACK_SOUNDS.has(s.key) && !isChildTapNote(s));
   for (const ann of a11y.announced) {
-    const next = boardSounds.find(s => s.seq > ann.seq);
+    const next = boardNotes.find(s => s.t >= ann.t);
     if (!next) continue;
     const need = expectedLeadMs(ann.words);
     expect(
@@ -245,7 +251,7 @@ function expectBoardLeadTimes(sounds: readonly BoardSound[]) {
 }
 
 describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
-  it('finishes W1-1 through screen-reader buttons and Replay only, asserting every announcement in order with zero speech during playback, no shared timestamps (B1), and B2 lead times', async () => {
+  it('finishes W1-1 through screen-reader buttons and Replay only at a child\'s pace, asserting every announcement in order with zero speech during playback, no shared timestamps (B1), and time-based B2 lead times', async () => {
     a11y.enabled = true;
     await mountReal({ level: W11, seed: 0 });
     expect(has('song3d-touch')).toBe(false);
@@ -257,19 +263,19 @@ describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
     expect(song1).toHaveLength(2);
     expect(spoken()).toEqual(['Listen, 2 notes', 'Your turn']);
 
-    // Use Replay button (after hearing "Your turn"): announces "Listen, 2 notes", waits 1.8 s, plays quietly, then "Your turn".
-    await pass(200);
+    // Use Replay button at child's pace (350 ms): announces "Listen, 2 notes", waits 1.8 s, plays quietly, then "Your turn".
+    await pass(350);
     pressButton('replay');
     expect(spoken().at(-1)).toBe('Listen, 2 notes');
     const replayed = await watchQuietPlayback();
     expect(replayed).toEqual(song1);
     expect(spoken()).toEqual(['Listen, 2 notes', 'Your turn', 'Listen, 2 notes', 'Your turn']);
 
-    // Tap Song 1 through screen-reader shell buttons only; last tap coalesces wave + rest into ONE joined line (B1).
-    await pass(1800);
+    // Tap Song 1 at child's pace (350 ms between taps); last tap coalesces wave + rest into ONE joined line (B1).
+    await pass(350);
     for (const s of song1) {
       pressReaderShell(s);
-      await pass(250);
+      await pass(350);
     }
     expect(spoken()).toEqual([
       'Listen, 2 notes',
@@ -279,13 +285,13 @@ describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
       'Song 1 of 2 done. Listen, 3 notes',
     ]);
 
-    // Song 2 (last song): waits 2.4 s after the joined line, plays quietly, "Your turn", then finish by screen-reader buttons.
+    // Song 2 (last song): waits 2.4 s after the joined line, plays quietly, "Your turn", then finish at child's pace.
     const song2 = await watchQuietPlayback();
     expect(song2).toHaveLength(3);
-    await pass(1800);
+    await pass(350);
     for (const s of song2) {
       pressReaderShell(s);
-      await pass(250);
+      await pass(350);
     }
     // Wait through the 1.2 s calm ending until the result opens.
     await pass(1300);
@@ -308,20 +314,20 @@ describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
     expect(mounted!.results[0][0]).toMatchObject({ cleared: true, stars: 3, outcome: 'cleared', facts: { replays: 1 } });
   });
 
-  it('announces slips, the guide ("Let\'s play it together" + "Next: <shell name>" before each tap), and 1-star result in order with B1 and B2 invariants', async () => {
+  it('announces slips, the guide ("Let\'s play it together" + "Next: <shell name>" before each tap), and 1-star result at a child\'s pace with B1 and time-based B2 invariants', async () => {
     a11y.enabled = true;
     await mountReal({ level: W11, seed: 0 });
     const song1 = await watchQuietPlayback();
 
-    // First slip -> "Not that one. Listen again." (1.8 s lead before right-shell show).
-    await pass(1800);
+    // First slip at child's pace (400 ms) -> "Not that one. Listen again." (1.8 s lead before right-shell show).
+    await pass(400);
     pressReaderShell((song1[0] + 1) % 3);
     expect(spoken().at(-1)).toBe('Not that one. Listen again.');
     await watchQuietPlayback();
     expect(spoken().at(-1)).toBe('Your turn');
 
-    // Second slip -> "Not that one. Listen again.", slower replay, then guide starts.
-    await pass(1800);
+    // Second slip at child's pace (400 ms) -> "Not that one. Listen again.", slower replay, then guide starts.
+    await pass(400);
     pressReaderShell((song1[0] + 1) % 3);
     expect(spoken().at(-1)).toBe('Not that one. Listen again.');
     await watchQuietPlayback();
@@ -329,29 +335,28 @@ describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
 
     // Wrong tap while guided does nothing and does not repeat announcement.
     const countBeforeWrong = a11y.announced.length;
-    await pass(500);
+    await pass(350);
     pressReaderShell((song1[0] + 1) % 3);
-    await pass(200);
+    await pass(350);
     expect(a11y.announced.length).toBe(countBeforeWrong);
 
-    // First right guided tap announces the next shell's name.
-    await pass(1800);
+    // First right guided tap at child's pace announces the next shell's name.
     pressReaderShell(song1[0]);
     expect(spoken().at(-1)).toBe(`Next: ${SONG3D_SHELLS[song1[1]].shell}`);
-    await pass(1800);
+    await pass(400);
 
     // Second right guided tap finishes Song 1 with one joined line (B1) and 2.4 s lead before Song 2 (B2).
     pressReaderShell(song1[1]);
-    await pass(250);
+    await pass(350);
     expect(spoken().at(-1)).toBe('Song 1 of 2 done. Listen, 3 notes');
 
-    // Song 2 starts unguided ("Your turn") and finishes with 1 star (singular!).
+    // Song 2 starts unguided ("Your turn") and finishes at child's pace with 1 star (singular!).
     const song2 = await watchQuietPlayback();
     expect(spoken().at(-1)).toBe('Your turn');
-    await pass(1800);
+    await pass(400);
     for (const s of song2) {
       pressReaderShell(s);
-      await pass(250);
+      await pass(350);
     }
     await pass(1300);
     expect(spoken().at(-1)).toBe('A song worth sharing, 1 star');
@@ -400,27 +405,27 @@ describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
 });
 
 describe('Free Play VoiceOver announcements', () => {
-  it('announces "2 hearts left", singular "1 heart left", and "So close!" when out of hearts, with B1 and B2 invariants', async () => {
+  it('announces "2 hearts left", singular "1 heart left", and "So close!" when out of hearts at a child\'s pace, with B1 and time-based B2 invariants', async () => {
     a11y.enabled = true;
     await mountReal({ level: 'endless', seed: 5 });
     expect(spoken()).toEqual(['Listen, 2 notes']);
 
-    // Slip 1 (3 -> 2 hearts): joined two-part line -> 2.4 s before right-shell show.
+    // Slip 1 (3 -> 2 hearts) at child's pace (400 ms): joined two-part line -> 2.4 s before right-shell show.
     let song = await watchQuietPlayback();
-    await pass(1800);
+    await pass(400);
     pressReaderShell((song[0] + 1) % 4);
     expect(spoken().at(-1)).toBe('Not that one. 2 hearts left. Listen again.');
 
     // Slip 2 (2 -> 1 heart: singular "1 heart left", never "1 hearts left"): joined two-part line -> 2.4 s before right-shell show.
     song = await watchQuietPlayback();
-    await pass(1800);
+    await pass(400);
     pressReaderShell((song[0] + 1) % 4);
     expect(spoken().at(-1)).toBe('Not that one. 1 heart left. Listen again.');
     expect(spoken().some(s => s.includes('1 hearts left'))).toBe(false);
 
     // Slip 3 (1 -> 0 hearts -> 1.8 s before right-shell show -> calm ending -> "So close!")
     song = await watchQuietPlayback();
-    await pass(1800);
+    await pass(400);
     pressReaderShell((song[0] + 1) % 4);
     expect(spoken().at(-1)).toBe('Not that one.');
     await pass(5000);
@@ -497,6 +502,84 @@ describe('B2 screen-reader rest and slip lead timings vs screen-reader-off invar
     expect(runEngine(song3DRules('endless'), true)).toEqual({ replayMs: 1800, rotateMs: 1800, showMs: 2400, nextRestMs: 1800 });
     expect(joinAnnouncements(['Song 1 of 2 done', 'Listen, 3 notes'])).toBe('Song 1 of 2 done. Listen, 3 notes');
     expect(SONG3D_CLEARED_TITLE).toBe('A song worth sharing');
+  });
+
+  it('S1 (turn during a level next-song rest): with screen reader on, a turn 100 ms after Song 1 finishes restarts the 2.4 s lead and re-says the joined line; with reader off, turn stays 1.0 s', async () => {
+    a11y.enabled = true;
+    await mountReal({ level: W11, seed: 0 });
+    const song1 = await watchQuietPlayback();
+    await pass(350);
+    pressReaderShell(song1[0]);
+    await pass(350);
+    const tapAt = Date.now();
+    pressReaderShell(song1[1]);
+    expect(spoken().at(-1)).toBe('Song 1 of 2 done. Listen, 3 notes');
+
+    // Screen turns 100 ms into Song 2's 2.4 s joined rest.
+    await pass(100);
+    const turnAt = Date.now();
+    mounted!.update({ width: 759, height: 393 });
+    // Re-says the joined line so iOS never loses "Song 1 of 2 done".
+    expect(spoken().at(-1)).toBe('Song 1 of 2 done. Listen, 3 notes');
+    const song2 = await watchQuietPlayback();
+    expect(song2).toHaveLength(3);
+    const song2First = mounted!.sounds.find(s => s.t >= turnAt && !EXEMPT_FEEDBACK_SOUNDS.has(s.key) && !isChildTapNote(s))!;
+    // Full 2.4 s from the turn (2.5 s after the tap).
+    expect(song2First.t - turnAt).toBe(2400);
+    expect(song2First.t - tapAt).toBe(2500);
+    expectNoSharedTimestamps();
+    expectBoardLeadTimes(mounted!.sounds);
+
+    // With screen reader off, a turn 100 ms after Song 1 finishes still gives the original 1.0 s rest from the turn.
+    let e = createSong3DEngine(song3DRules(W11), 913419405, { screenReader: false });
+    e = song3DReduce(e, { type: 'step', ms: 3600 }).engine;
+    for (let i = 0; i < e.round.pattern.length; i++) {
+      const s = e.round.pattern[i];
+      e = song3DReduce(e, { type: 'down', touches: [{ id: 50 + i, shell: s }] }).engine;
+      e = song3DReduce(e, { type: 'up', ids: [50 + i] }).engine;
+      if (e.stage.kind === 'turn') e = song3DReduce(e, { type: 'step', ms: 60 }).engine;
+    }
+    e = song3DReduce(e, { type: 'step', ms: 100 }).engine;
+    const offTurnAt = e.now;
+    const turned = song3DReduce(e, { type: 'rotate' });
+    expect(turned.events.filter(ev => ev.kind === 'rest')).toEqual([{ kind: 'rest', at: offTurnAt, ms: 1000 }]);
+    expect(turned.engine.stage).toMatchObject({ kind: 'rest', until: offTurnAt + 1000 });
+  });
+
+  it('N1 (late timer + Replay in one apply): batches sync() and input reduce so one announcement posts and Replay waits 1.8 s', async () => {
+    const audio = await fakeAudio({ sound: true, feel: () => {} });
+    // Manual clock whose `now()` jumps past the end of playback without firing the scheduled turn timer first.
+    let now = 0;
+    const timers = new Map<number, { at: number; fn: () => void }>();
+    let nextId = 1;
+    const clock = {
+      now: () => now,
+      later: (fn: () => void, ms: number) => { const id = nextId++; timers.set(id, { at: now + ms, fn }); return id; },
+      cancel: (id: unknown) => { timers.delete(id as number); },
+    };
+    const posted: { t: number; words: string }[] = [];
+    const run = new Song3DRun(
+      song3DRules(W11),
+      913419405,
+      { screenReader: true },
+      audio.tone,
+      { onAnnounce: words => { posted.push({ t: now, words }); } },
+      clock,
+    );
+    run.setActive(true);
+    expect(posted).toEqual([{ t: 0, words: 'Listen, 2 notes' }]);
+
+    // Jump clock to 3,600 ms (exact end of Song 1 playback) WITHOUT running the turn timer yet, then press Replay.
+    now = 3600;
+    run.apply({ type: 'replay' });
+    // Only ONE announcement at t=3600 ("Listen, 2 notes"), never two calls ("Your turn" + "Listen, 2 notes") at 3600.
+    expect(posted).toEqual([
+      { t: 0, words: 'Listen, 2 notes' },
+      { t: 3600, words: 'Listen, 2 notes' },
+    ]);
+    // Replay waits the full 1.8 s lead (starts at 5,400 ms).
+    expect(run.engine.stage).toMatchObject({ kind: 'rest', until: 5400, why: 'replay' });
+    run.dispose();
   });
 });
 

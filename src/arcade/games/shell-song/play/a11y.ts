@@ -11,8 +11,10 @@
  * - Free Play's "2 hearts left" / "1 heart left" and "So close!";
  * - the result's title and stars ("A song worth sharing, 2 stars"), never doubled with "Song N of M done".
  *
- * Follows the `announcementBetween` pattern of Beach Ball and Tall Order: one transition produces at most
- * one spoken line, so VoiceOver never drops an earlier announcement in the same tick.
+ * Follows the `announcementBetween` pattern of Beach Ball and Tall Order: each engine reduce produces at most
+ * one spoken line, and `Song3DRun.batch` coalesces synchronous multi-reduce bursts (such as a screen-reader
+ * tap's `down` + `up` or a late timer's `sync` + input) via `coalesceAnnouncements` so VoiceOver never drops
+ * an earlier line posted in the same tick.
  */
 import { song3DGuided, song3DStars, type Song3DEngine, type Song3DEvent } from '../song/engine';
 import { SONG3D_SHELLS } from '../song/shells';
@@ -35,6 +37,25 @@ export function joinAnnouncements(lines: readonly string[]): string {
     out += /[.!?]$/.test(out) ? ` ${line}` : `. ${line}`;
   }
   return out;
+}
+
+/**
+ * Coalesces lines produced during one synchronous burst (`Song3DRun.batch`): drops a superseded "Your turn"
+ * immediately followed by a "Listen," line (e.g. a late turn timer flushed right before Replay), and joins
+ * every other pair into one spoken announcement.
+ */
+export function coalesceAnnouncements(lines: readonly string[]): string {
+  const kept: string[] = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (kept.length > 0 && kept[kept.length - 1] === SONG3D_YOUR_TURN && line.startsWith('Listen,')) {
+      kept[kept.length - 1] = line;
+    } else {
+      kept.push(line);
+    }
+  }
+  return joinAnnouncements(kept);
 }
 
 /** "Listen, 4 notes" before a song, "Listen, 3 sounds" in Sound a Word, or a part's note count. */
@@ -122,7 +143,14 @@ export function announcementBetween(
   const enteredRest =
     (after.stage.kind === 'rest' && (before.stage.kind !== 'rest' || restEvent !== undefined))
     || (restEvent !== undefined && after.stage.kind === 'parts' && after.stage.play !== null && after.now < after.stage.play.start);
-  if (enteredRest) lines.push(song3DListenLine(after));
+  if (enteredRest) {
+    // A turn during a level's next-song rest restarts the 2.4 s joined lead and re-says "Song N of M done. Listen, N notes"
+    // so the new line never drops the song-done part on iOS.
+    if (!waveEvent && before.stage.kind === 'rest' && after.stage.kind === 'rest' && after.stage.why === 'rest' && after.round.rules.mode === 'level' && after.round.song > 0) {
+      lines.push(song3DSongDoneLine(Math.min(after.round.song, after.round.rules.units.length), after.round.rules.units.length));
+    }
+    lines.push(song3DListenLine(after));
+  }
 
   if (cueEvent) {
     lines.push(cueEvent.text);

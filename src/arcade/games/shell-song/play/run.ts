@@ -31,7 +31,7 @@ import type { Song3DRules } from "../song/generator";
 import { SONG3D_PARTS_FROM } from "../song/timing";
 import type { Song3DChoreography, Song3DShellLook } from "../scene/shore";
 import type { Song3DScreen } from "./layout";
-import { announcementBetween, joinAnnouncements, song3DListenLine } from "./a11y";
+import { announcementBetween, coalesceAnnouncements, song3DListenLine } from "./a11y";
 import { SONG3D_SWEEP_START_OFFSET_MS, SONG3D_VOICE_TONES } from "./tones";
 
 /** A note's handle, as `ArcadeTone.hold` returns it. */
@@ -202,8 +202,10 @@ export class Song3DRun {
   /** One input, at the engine's now. Touches and buttons before the clock starts, or while frozen, do nothing. */
   apply(input: Song3DInput) {
     if (input.type !== "pause" && input.type !== "resume" && input.type !== "helper" && input.type !== "rotate" && input.type !== "screen-reader" && !this.running) return;
-    this.sync();
-    this.reduce(input);
+    this.batch(() => {
+      this.sync();
+      this.reduce(input);
+    });
     this.schedule();
   }
 
@@ -221,7 +223,7 @@ export class Song3DRun {
     } finally {
       this.batchDepth--;
       if (this.batchDepth === 0 && this.pendingLines.length > 0) {
-        const words = joinAnnouncements(this.pendingLines);
+        const words = coalesceAnnouncements(this.pendingLines);
         this.pendingLines = [];
         if (words) this.events.onAnnounce?.(words);
       }
