@@ -8,7 +8,7 @@ import { Text } from '../../../../components/Text';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { useNunitoLoaded } from '../../../../ui/fonts';
 import type { ArcadeTone } from '../../../audio';
-import type { ArcadeFixedResult } from '../../../plays';
+import type { ArcadeBoardProps, ArcadeFixedResult } from '../../../plays';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeLevel, ArcadeResult } from '../../../types';
 import { song3DLevel, song3DRules } from '../song/levels3d';
@@ -25,6 +25,8 @@ import { Song3DFrameClock, type Song3DShownFrames } from './meter';
 import { realClock, Song3DRun, type Song3DClock, type Song3DHud } from './run';
 import { Song3DSurface } from './Surface';
 import type { Song3DInput } from '../song/engine';
+import { WordPictureCards } from './WordPictureCards';
+import { song3DWordRound } from './wordPictures';
 
 export type Song3DBoardProps = {
   readonly level: ArcadeLevel | 'endless';
@@ -38,6 +40,7 @@ export type Song3DBoardProps = {
   readonly onResult: (result: ArcadeResult, helped?: boolean) => void;
   readonly onEnd?: (fixed: ArcadeFixedResult) => void;
   readonly onTone: ArcadeTone;
+  readonly onSay?: ArcadeBoardProps['onSay'];
   /** The arena, inside the safe areas: the GL view fills it, under the 48 pt "controls" bar too. */
   readonly width: number;
   readonly height: number;
@@ -78,21 +81,24 @@ const LABEL_OF = (b: Song3DButton) => SONG3D_BUTTON_LABELS[b];
  *
  * Loaded lazily through `Round3D.tsx` -> `RoundBoard.tsx` when `SONG_3D` enables a world (`choose.ts` stays empty).
  */
-export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, width, height, listenOnly = false, onPause, measureFrames = false, clock = realClock }: Song3DBoardProps) {
+export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, onSay, width, height, listenOnly = false, onPause, measureFrames = false, clock = realClock }: Song3DBoardProps) {
   const reduced = useReducedMotion();
   const reader = useScreenReader();
   const { fontScale } = useWindowDimensions();
   const look = useActiveIslanderLook();
   const [islanderLook] = useState(look);
   const [run] = useState(() => {
-    if (level !== 'endless' && level.world === 'learn') throw new RangeError("Sound a Word's 3D board is its own (SS1.20)");
     const l = level === 'endless' ? 'endless' : song3DLevel(level.id);
-    const rules = song3DRules(l);
     const served = l === 'endless' ? songScoredSeed('endless', seed) : songScoredSeed({ seeds: provedSong.levels[l.id] ?? [] }, seed);
-    return new Song3DRun(rules, served, { helper, listenOnly }, onTone, {}, clock);
+    if (l !== 'endless' && l.world === 'learn') {
+      return Song3DRun.fromEngine(song3DWordRound(l.index, served, { helper, screenReader: reader }), onTone, {}, clock);
+    }
+    return new Song3DRun(song3DRules(l), served, { helper, listenOnly }, onTone, {}, clock);
   });
   const [hud, setHud] = useState<Song3DHud>(() => run.hud());
-  const shells = run.engine.round.rules.shells;
+  const rules = run.engine.round.rules;
+  const shells = rules.shells;
+  const word = rules.mode === 'word' ? rules.word : undefined;
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -120,8 +126,8 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
       onEnd: fixed => onEnd?.(fixed),
       onResult: fixed => onResult(fixed.result, fixed.helped),
       onAnnounce: reader ? announce : undefined,
-    });
-  }, [run, onTone, onEnd, onResult, reader]);
+    }, onSay);
+  }, [run, onTone, onSay, onEnd, onResult, reader]);
   useEffect(() => () => run.dispose(), [run]);
   // Helper is switched on the Pause sheet, before the round resumes, so this runs before `active` below.
   useEffect(() => { run.apply({ type: 'helper', on: helper }); }, [run, helper]);
@@ -189,7 +195,7 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   // A screen reader switched on or off: a held note ends as a lift, and the surface and the buttons swap at once.
   // The run starts with no reader, so one already on when the board mounts is told to it at once (review 1, NIT-1).
   const readerWas = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (readerWas.current === reader) return;
     readerWas.current = reader;
     const lost = song3DGestureCancelAll(fingers.current);
@@ -221,17 +227,17 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   }, [run]);
 
   const press = useCallback((b: Song3DButton) => {
-    const input: Song3DInput = b === 'replay' ? { type: 'replay' } : b === 'in-parts' ? { type: 'parts-open' } : b === 'this-part' ? { type: 'parts-play' }
-      : b === 'next-part' ? { type: 'parts-next' } : b === 'whole-song' ? { type: 'parts-close' } : { type: 'finish' };
-    run.apply(input);
+    run.apply(BUTTON_INPUT[b]);
   }, [run]);
+  const pickPicture = useCallback((choice: string) => run.apply({ type: 'picture', word: choice }), [run]);
   const enabled = useCallback((b: Song3DButton) => {
+    if (b === 'hear-word' || b === 'show-picture') return active && ready && hud.screen === 'picture' && !hud.over;
     if (b === 'replay') return hud.canReplay;
     if (b === 'in-parts') return hud.canParts;
     if (b === 'finish') return hud.canFinish;
     if (b === 'whole-song') return hud.screen === 'parts-open';
     return hud.screen === 'parts-open' && !hud.partPlaying;
-  }, [hud]);
+  }, [active, hud, ready]);
 
   const playing = active && ready && !hud.over;
   const activeRef = useRef(active && ready);
@@ -249,23 +255,26 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const read = useCallback((): Song3DStageFrame => {
     const f = run.frame();
     // Under Reduce Motion the Islander's reach is dropped; every light, the dots and the guide's ring stay exact.
-    return { layout, ...f, reach: reduced ? null : f.reach, reducedMotion: reduced, atmosphere, islanderLook, outfit, seatNearShells: true };
-  }, [layout, run, reduced, atmosphere, islanderLook, outfit]);
+    return { layout, ...f, reach: reduced ? null : f.reach, reducedMotion: reduced, atmosphere, islanderLook, outfit, seatNearShells: !word, letters: word };
+  }, [layout, run, reduced, atmosphere, islanderLook, outfit, word]);
   const dots = song3DDotRects(layout, hud.dots.count);
   const line = song3DHudRect(layout);
+  const picture = layout.picture && hud.picture && word
+    ? <WordPictureCards pictures={layout.picture.pictures} state={hud.picture} word={word} pick={pickPicture} active={playing}/>
+    : null;
 
   return <View style={styles.fill} onLayout={onLayout} testID="song3d-board">
     <View style={[styles.fill, !ready && styles.measuring]} pointerEvents={ready ? 'auto' : 'none'} accessibilityElementsHidden={!ready} importantForAccessibility={ready ? 'auto' : 'no-hide-descendants'}>
       {measuredLayout && <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick} onFirstDraw={onFirstDraw}/>}
-      {reader
-        ? <Song3DReaderShells areas={layout.shells.map(s => s.area)} play={readerPlay}/>
-        : <View testID="song3d-field" style={at(field)}><Song3DSurface active={playing} onTouch={onTouch} onLost={onLost}/></View>}
-      <View testID="song3d-dots" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={at(layout.middle)}>
+      {picture ?? (reader
+        ? <Song3DReaderShells areas={layout.shells.map(s => s.area)} play={readerPlay} word={word}/>
+        : <View testID="song3d-field" style={at(field)}><Song3DSurface active={playing} onTouch={onTouch} onLost={onLost}/></View>)}
+      {picture === null && <View testID="song3d-dots" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={at(layout.middle)}>
         {dots.map((d, i) => <View key={i} testID={`song3d-dot-${i}`}
           style={[songDotStyles.dot, at({ ...d, x: d.x - layout.middle.x, y: d.y - layout.middle.y }),
             i < hud.dots.filled && songDotStyles.filled, hud.dots.guide === i && songDotStyles.guide, hud.dots.lit === i && songDotStyles.lit]}/>)}
-      </View>
-      <HudLine hud={hud} line={line} font={font}/>
+      </View>}
+      <HudLine hud={hud} line={line} font={font} letters={picture && word ? word.split('').join(' · ') : undefined}/>
       <Song3DButtons buttons={buttons} enabled={enabled} press={press} idle={hud.idle} font={font} ready={ready}/>
     </View>
     <Song3DMeasurer onMeasure={onMeasure} font={font} fontKey={fontKey}/>
@@ -273,12 +282,15 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
 }
 
 /** The HUD line: the song count or "Part 1 of 3"; in Free Play the hearts on the left and the score on the right. */
-function HudLine({ hud, line, font }: { hud: Song3DHud; line: { x: number; y: number; width: number; height: number }; font: TextStyle }) {
+function HudLine({ hud, line, font, letters }: { hud: Song3DHud; line: { x: number; y: number; width: number; height: number }; font: TextStyle; letters?: string }) {
   return <View testID="song3d-hud" pointerEvents="none" style={[at(line), styles.hud]}>
     {hud.hearts ? <View testID="song3d-hearts" accessible accessibilityLabel={`${hud.hearts.left} of ${hud.hearts.max} hearts`} style={styles.hearts}>
       {Array.from({ length: hud.hearts.max }, (_, i) => <Heart key={i} full={i < hud.hearts!.left}/>)}
     </View> : null}
-    {hud.line ? <View style={styles.centre}><Text testID="song3d-hud-line" numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} style={[styles.line, font]}>{hud.line}</Text></View> : null}
+    {hud.line ? <View style={[styles.centre, letters && styles.pictureLine]}>
+      {letters && <Text testID="song3d-letter-tiles" numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} style={[styles.line, font, styles.tiles]}>{letters}</Text>}
+      <Text testID="song3d-hud-line" numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} style={[styles.line, font]}>{hud.line}</Text>
+    </View> : null}
     {hud.hearts ? <Text testID="song3d-score" numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} accessibilityLabel={`Score ${hud.score}`} style={[styles.line, font, styles.score]}>{String(hud.score)}</Text> : null}
   </View>;
 }
@@ -294,12 +306,19 @@ function Heart({ full }: { full: boolean }) {
 }
 
 const shadow: TextStyle = { textShadowColor: 'rgba(16,47,57,.9)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } };
+const BUTTON_INPUT: Record<Song3DButton, Song3DInput> = {
+  replay: { type: 'replay' }, 'in-parts': { type: 'parts-open' }, 'this-part': { type: 'parts-play' },
+  'next-part': { type: 'parts-next' }, 'whole-song': { type: 'parts-close' }, finish: { type: 'finish' },
+  'hear-word': { type: 'hear-word' }, 'show-picture': { type: 'show' },
+};
 const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
   measuring: { opacity: 0 },
   hud: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: SONG3D_HUD_LINE },
   hearts: { flexDirection: 'row', alignItems: 'center' },
   centre: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  pictureLine: { flexDirection: 'row', gap: 16 },
+  tiles: { letterSpacing: 2, fontVariant: ['tabular-nums'] },
   line: { color: '#FFF8E8', ...shadow },
   score: { marginLeft: 'auto', fontVariant: ['tabular-nums'] },
 };

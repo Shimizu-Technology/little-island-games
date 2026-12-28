@@ -5,7 +5,7 @@
  * these rectangles, and the layout view test checks the drawn ones.
  */
 import {
-  SONG3D_BUTTON_HEIGHT, SONG3D_DOT, SONG3D_DOTS_PER_ROW, SONG3D_DOT_GAP, SONG3D_GAP, song3DButtonWidth,
+  SONG3D_BUTTON_HEIGHT, SONG3D_DOT, SONG3D_DOTS_PER_ROW, SONG3D_DOT_GAP, SONG3D_GAP, SONG3D_MARGIN, SONG3D_SIDE_LINES, SONG3D_WRAP_EXTRA, song3DButtonWidth,
   type Song3DButton, type Song3DLayout, type Song3DMeasure, type Song3DRect,
 } from "./layout";
 
@@ -21,20 +21,32 @@ export const SONG3D_LABEL_PADDING = 12;
 export const SONG3D_REPLAY_ICON = 20;
 export const SONG3D_REPLAY_ICON_GAP = 6;
 
-export type Song3DPlacedButton = { readonly button: Song3DButton; readonly rect: Song3DRect };
+export type Song3DPlacedButton = { readonly button: Song3DButton; readonly rect: Song3DRect; readonly label?: string; readonly wrap?: boolean };
 
 /** The band's buttons: each row centred in the arena, 52 pt tall, 8 pt apart, 8 pt in from the band's top. */
 export function song3DButtonRects(layout: Song3DLayout, measure: Song3DMeasure = song3DButtonWidth): Song3DPlacedButton[] {
+  const picture = layout.picture;
+  if (picture?.kind === "side") return picture.buttons.map((button, i) => ({
+    ...button, label: SONG3D_SIDE_LINES.slice(2 * i, 2 * i + 2).join("\n"), wrap: true,
+  }));
+  const band = picture?.band ?? layout.controls;
+  const rows = picture?.rows ?? layout.buttonRows;
+  const room = layout.arena.width - 2 * SONG3D_MARGIN;
   const out: Song3DPlacedButton[] = [];
-  layout.buttonRows.forEach((row, r) => {
-    const widths = row.map(b => measure(b, layout.text.scale));
+  let y = band.y + SONG3D_GAP;
+  rows.forEach(row => {
+    const widths = row.map(b => Math.min(room, measure(b, layout.text.scale)));
     const total = widths.reduce((a, w) => a + w, 0) + SONG3D_GAP * (row.length - 1);
     let x = layout.arena.x + (layout.arena.width - total) / 2;
-    const y = layout.controls.y + SONG3D_GAP + r * (SONG3D_BUTTON_HEIGHT + SONG3D_GAP);
+    let rowHeight = SONG3D_BUTTON_HEIGHT;
     row.forEach((button, i) => {
-      out.push({ button, rect: rect(x, y, widths[i], SONG3D_BUTTON_HEIGHT) });
+      const wrap = !!picture?.wrapped.includes(button);
+      const height = SONG3D_BUTTON_HEIGHT + (wrap ? SONG3D_WRAP_EXTRA : 0);
+      out.push({ button, rect: rect(x, y, widths[i], height), ...(wrap ? { wrap } : {}) });
       x += widths[i] + SONG3D_GAP;
+      rowHeight = Math.max(rowHeight, height);
     });
+    y += rowHeight + SONG3D_GAP;
   });
   return out;
 }

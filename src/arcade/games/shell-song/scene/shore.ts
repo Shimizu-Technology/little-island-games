@@ -30,6 +30,7 @@ import { addLights, disposeScene } from '../../../kit3d/scene';
 import type { Song3DLayout, Song3DRect } from '../play/layout';
 import { buildSeatedIslander, poseSeatedIslander, type SeatedIslander } from './islander3d';
 import { buildMina, measureMinaBounds, poseMina, type MinaLocalBounds, type MinaModel, type MinaPose } from './mina3d';
+import { sandLetterGeometry } from './sandLetters';
 import {
   COS_PITCH,
   GUIDE_RING_LIGHT,
@@ -122,6 +123,8 @@ export type Song3DStageFrame<Layout extends Song3DShoreLayout = Song3DLayout> = 
   readonly layout: Layout;
   /** Each shell's light, by slot; a missing shell is unlit. */
   readonly shells?: readonly (Song3DShellLook | undefined)[];
+  /** Lowercase sound marks by shell slot in Sound a Word. */
+  readonly letters?: string;
   /** Seconds since the post-song wave began, or null. */
   readonly wave?: number | null;
   /** The shore's own clock in seconds (surf and weather). Frozen automatically during `rest` and `playback`. */
@@ -937,7 +940,7 @@ export class ShoreWorld {
   }
 
   /** Put each shell's drawn middle on its touch area's centre, and draw its picture and shadow. */
-  private layoutShells(layout: Song3DShoreLayout, f: ShoreFraming): void {
+  private layoutShells(layout: Song3DShoreLayout, f: ShoreFraming, letters?: string): void {
     const D = layout.size, ink = SHORE_INK_PT / D;
     if (Math.abs(ink - this.shellInk) > 1e-9) {
       this.shellInk = ink;
@@ -949,10 +952,10 @@ export class ShoreWorld {
     // leaves less sand below the shell, so the pictures shrink to fit there and never run into a shell; they
     // all share the size the tightest shell leaves, so no picture reads as bigger or more important.
     const footOf = (slot: number) => f.shells[slot].area.y + f.shells[slot].area.height - SYMBOL_FOOT * D;
-    const symbolSize = Math.min(SYMBOL_SIZE * D, ...f.shells.map((spot, slot) => {
+    const symbolSize = Math.min((letters ? 0.34 : SYMBOL_SIZE) * D, ...f.shells.map((spot, slot) => {
       // The picture's middle sits half its size above the foot, and its ridge stands 0.5 pt up, nearer the shell on screen.
       const shellFoot = spot.centre[1] + this.inkFoot[slot] * D;
-      return (footOf(slot) - shellFoot - SYMBOL_GAP * D - SAND_LAYERS[0].y * COS_PITCH) / (0.5 + SYMBOL_TOP[slot]);
+      return (footOf(slot) - shellFoot - SYMBOL_GAP * D - SAND_LAYERS[0].y * COS_PITCH) / (0.5 + (letters ? 0.47 : SYMBOL_TOP[slot]));
     }));
     this.shells.forEach((s, slot) => {
       const spot = f.shells[slot];
@@ -973,7 +976,7 @@ export class ShoreWorld {
       const size = symbolSize, symbolY = footOf(slot) - size / 2;
       const sym = shellOf(slot).symbol;
       for (const { y, hex, grow } of SAND_LAYERS) {
-        const g = symbolGeometry(sym, size, y, hex, grow);
+        const g = letters?.[slot] ? sandLetterGeometry(letters[slot], size, y, hex, grow) : symbolGeometry(sym, size, y, hex, grow);
         g.translate(cx, 0, sandZ(symbolY));
         marks.push(g);
       }
@@ -994,7 +997,7 @@ export class ShoreWorld {
     if (frame.outfit) this.setOutfit(frame.outfit);
 
     const lk = lookKey(atmosphere);
-    const bk = backdropKey(layout, frame.seatNearShells), sk = shellsKey(layout);
+    const bk = backdropKey(layout, frame.seatNearShells), sk = `${shellsKey(layout)}|${frame.letters ?? ''}`;
     const reseat = bk !== this.backdropAt || (frame.seatNearShells && sk !== this.shellsAt);
     if (bk !== this.backdropAt || sk !== this.shellsAt) {
       this.layoutNow = layout;
@@ -1008,7 +1011,7 @@ export class ShoreWorld {
       this.layoutScenery(f);
     }
     if (reseat) this.placeCharacters(f);
-    if (sk !== this.shellsAt) { this.shellsAt = sk; this.layoutShells(layout, f); }
+    if (sk !== this.shellsAt) { this.shellsAt = sk; this.layoutShells(layout, f, frame.letters); }
     if (lk !== this.lookAt) { this.lookAt = lk; this.applyLook(resolveShoreLook(atmosphere)); }
 
     // During the 1.0 s rest and song playback, freeze the shore clock and accumulate paused time so

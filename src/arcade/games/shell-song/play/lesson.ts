@@ -1,5 +1,8 @@
 import type { ArcadeTone } from '../../../audio';
-import { SONG3D_MIN_NOTE_MS, SONG3D_READER_REST_MS } from '../song/timing';
+import type { ArcadeBoardProps } from '../../../plays';
+import type { Song3DEngine } from '../song/engine';
+import type { Song3DWordState } from '../song/soundWord';
+import { SONG3D_MIN_NOTE_MS, SONG3D_READER_REST_MS, SONG3D_WORD_PACE } from '../song/timing';
 import { SONG3D_YOUR_TURN } from './a11y';
 import { realClock, Song3DRun, type Song3DClock, type Song3DDots } from './run';
 
@@ -18,10 +21,13 @@ type LessonView = {
   resting: (resting: boolean) => void;
   reader: () => boolean;
   announce: (line: string) => void;
+  picture?: (state: Song3DWordState | null, pointing: number | null) => void;
 };
 
-/** A repeating world lesson. The runner owns every note, light and result. */
-export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3DClock = realClock) {
+type WordLesson = { readonly engine: () => Song3DEngine; readonly say: ArcadeBoardProps['onSay'] };
+
+/** A repeating lesson. The runner owns every note, light and result. */
+export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3DClock = realClock, word?: WordLesson) {
   let timer: unknown;
   let tapping = false;
   let shoreClock = 0;
@@ -30,7 +36,8 @@ export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3D
   }
 
   function newRun(): Song3DRun {
-    return new Song3DRun(RULES, SEED, {}, tone, {
+    const next = word ? Song3DRun.fromEngine(word.engine(), tone, {}, clock) : new Song3DRun(RULES, SEED, {}, tone, {}, clock);
+    next.configure(tone, {
       onHud: ({ dots }) => {
         view.dots(dots);
         if (run.engine.stage.kind !== 'turn' || tapping) return;
@@ -56,11 +63,13 @@ export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3D
           shoreClock += run.frame().clock;
           tapping = false;
           run = newRun();
+          view.picture?.(null, null);
           view.resting(false);
           run.setActive(true);
         }, LOOP_REST_MS);
       },
-    }, clock);
+    }, word?.say);
+    return next;
   }
   let run = newRun();
 
@@ -69,6 +78,17 @@ export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3D
     run.apply({ type: 'down', touches: [{ id: 1, shell: pattern[cursor] }] });
     later(() => {
       run.apply({ type: 'up', ids: [1] });
+      const picture = run.engine.word;
+      const rules = run.engine.round.rules;
+      if (run.engine.stage.kind === 'picture' && picture && rules.mode === 'word') {
+        view.tap(null);
+        view.picture?.(picture, null);
+        later(() => {
+          view.picture?.(picture, picture.choices.indexOf(rules.word));
+          later(() => run.apply({ type: 'picture', word: rules.word }), HAND_LEAD_MS);
+        }, SONG3D_WORD_PACE.lit);
+        return;
+      }
       if (run.engine.stage.kind !== 'turn') {
         later(() => view.tap(null), HAND_TAIL_MS);
         return;

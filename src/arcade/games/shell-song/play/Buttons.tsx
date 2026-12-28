@@ -42,7 +42,7 @@ export type Song3DButtonsProps = {
  */
 export const Song3DButtons = memo(function Song3DButtons({ buttons, enabled, press, idle, font, ready }: Song3DButtonsProps) {
   return <>
-    {buttons.map(({ button, rect }) => {
+    {buttons.map(({ button, rect, label, wrap }) => {
       const on = enabled(button), glow = idle && button === 'replay';
       return <React.Fragment key={button}>
         {/* A soft, still glow: the same under Reduce Motion. */}
@@ -52,7 +52,7 @@ export const Song3DButtons = memo(function Song3DButtons({ buttons, enabled, pre
           accessibilityState={{ disabled: !on }} disabled={!on} {...TIMING} onPress={() => press(button)}
           style={({ pressed }) => [at(rect), styles.button, glow && styles.glowing, pressed && on && styles.pressed, !on && styles.off]}>
           {button === 'replay' ? <View testID="song3d-replay-icon" style={styles.icon}><ReplayIcon/></View> : null}
-          <Text testID={`song3d-label-${button}`} numberOfLines={1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} style={[styles.label, font, !ready && styles.pending]}>{SONG3D_BUTTON_LABELS[button]}</Text>
+          <Text testID={`song3d-label-${button}`} numberOfLines={wrap ? 2 : 1} maxFontSizeMultiplier={SONG3D_TEXT_CAP} style={[styles.label, font, wrap && styles.wrap, !ready && styles.pending]}>{label ?? SONG3D_BUTTON_LABELS[button]}</Text>
         </Pressable>
       </React.Fragment>;
     })}
@@ -72,6 +72,7 @@ export type Song3DReaderShellsProps = {
   readonly areas: readonly Song3DRect[];
   /** One activation: the shell plays once, for 180 ms, as a tap does. */
   readonly play: (slot: number) => void;
+  readonly word?: string;
 };
 
 /** "Shell 1 of 6, striped turban, diamond". */
@@ -82,9 +83,9 @@ export const song3DShellLabel = (slot: number, count: number) => `Shell ${slot +
  * which VoiceOver and TalkBack activate as any button. The gesture surface is unmounted meanwhile, so nothing is ever
  * layered over it.
  */
-export const Song3DReaderShells = memo(function Song3DReaderShells({ areas, play }: Song3DReaderShellsProps) {
+export const Song3DReaderShells = memo(function Song3DReaderShells({ areas, play, word }: Song3DReaderShellsProps) {
   return <>
-    {areas.map((r, slot) => <Pressable key={slot} testID={`song3d-reader-shell-${slot}`} accessibilityRole="button" accessibilityLabel={song3DShellLabel(slot, areas.length)}
+    {areas.map((r, slot) => <Pressable key={slot} testID={`song3d-reader-shell-${slot}`} accessibilityRole="button" accessibilityLabel={word?.[slot] ?? song3DShellLabel(slot, areas.length)}
       onPress={() => play(slot)} style={at(r)}/>)}
   </>;
 });
@@ -137,6 +138,7 @@ const styles: Record<string, ViewStyle & TextStyle> = {
   glow: { borderRadius: 29, backgroundColor: 'rgba(255,214,90,.55)' },
   icon: { width: SONG3D_REPLAY_ICON, height: SONG3D_REPLAY_ICON, marginRight: SONG3D_REPLAY_ICON_GAP },
   label: { color: INK },
+  wrap: { flexShrink: 1, textAlign: 'center' },
   pending: { opacity: 0 },
   // Wide on purpose: on the web a one-line Text is capped at its parent's width (max-width 100%), so a narrow box
   // would measure every label as 0 and the band would draw bare icons.
