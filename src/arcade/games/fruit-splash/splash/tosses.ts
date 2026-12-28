@@ -25,9 +25,9 @@
  */
 import { nextRandom } from '../../../types';
 import { flown, objectAt, type PlannedObject, type SplashObject } from './arc';
-import { CLUSTER_WIDTH, reaches, room } from './checks';
+import { CLUSTER_WIDTH, PUFFER_FREE_TICKS, PUFFER_ROOM, reaches, room } from './checks';
 import { roundTosses, type SplashLevel } from './levels';
-import { APEX, BAND_HALF, CLUSTER_TICKS, FIRST_TOSS_TICKS, HELPER_SIZE, SIDEWAYS, SIZE, TICKS_PER_SECOND } from './tuning';
+import { APEX, BAND_HALF, CLUSTER_TICKS, CUT_MARGIN, FIRST_TOSS_TICKS, HELPER_SIZE, PUFFER_SIZE, SIDEWAYS, SIZE, THREE_FRUIT_SIZE, TICKS_PER_SECOND } from './tuning';
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 /** How many island fruit the views can draw. */
@@ -205,14 +205,203 @@ function planRound(level: SplashLevel, seed: number): Toss[] {
   return out;
 }
 
+// ---- World 2 on: rounds with sleepy puffer fish (splash p2.01) ----
+
+/** How one toss of a round with puffer fish is drawn: one fruit, two, or one fruit and a puffer fish. */
+export type TossShape = 1 | 2 | 'puffer';
+/** The room the planner keeps past a puffer fish's 0.08 H, so the arcs' rounding never matters. */
+const PUFFER_SPARE = 0.005;
+/** A puffer fish sits this much further from its toss's fruit at most, past its room: drawn from the seed. */
+const PUFFER_EXTRA = 0.04;
+/** Whole rounds drawn again before a seed gives up; no served seed comes close. */
+const ROUND_ATTEMPTS = 32;
+/** Draws of a round's shapes before `roundShapes` gives up: World 2's recipes take a few at most. */
+export const SHAPE_DRAWS = 256;
+
+const isPuffer = (o: { readonly kind: string }) => o.kind === 'puffer';
+
+/**
+ * Which tosses of a round carry two objects, and which of those carry a puffer fish: the two-object tosses (pairs and
+ * puffer tosses alike) never come two in a row, as World 1's pairs never do, so each has room beside the toss before;
+ * a puffer fish comes only in a toss that leaves 10 s or more into the round.
+ */
+export function roundShapes(rng: number, n: number, tossTicks: number, pairs: number, puffers: number): { rng: number; shapes: TossShape[] } {
+  const wide = pairs + puffers;
+  if (wide > mostPairs(n)) throw new Error(`${wide} two-object tosses in ${n} need two in a row`);
+  for (let draw = 0; draw < SHAPE_DRAWS; draw++) {
+    // `wide` places of the n − wide + 1 a round with none in a row has, each moved on by the ones before it.
+    const slots = Array.from({ length: n - wide + 1 }, (_, i) => i);
+    for (let i = slots.length - 1; i > 0; i--) {
+      let v: number;
+      [rng, v] = nextRandom(rng);
+      const j = Math.floor(v * (i + 1));
+      [slots[i], slots[j]] = [slots[j], slots[i]];
+    }
+    const at = slots.slice(0, wide).sort((a, b) => a - b).map((c, j) => c + j);
+    const late = at.filter(i => FIRST_TOSS_TICKS + i * tossTicks >= PUFFER_FREE_TICKS);
+    if (late.length < puffers) continue;
+    for (let i = late.length - 1; i > 0; i--) {
+      let v: number;
+      [rng, v] = nextRandom(rng);
+      const j = Math.floor(v * (i + 1));
+      [late[i], late[j]] = [late[j], late[i]];
+    }
+    const puffed = new Set(late.slice(0, puffers)), paired = new Set(at);
+    return { rng, shapes: Array.from({ length: n }, (_, i): TossShape => (puffed.has(i) ? 'puffer' : paired.has(i) ? 2 : 1)) };
+  }
+  throw new Error(`${SHAPE_DRAWS} draws put fewer than ${puffers} two-object tosses after the first ${PUFFER_FREE_TICKS} ticks`);
+}
+
+/**
+ * A toss of one fruit and a puffer fish, at x = 0: the fruit no more than 0.235 H across (spec: a fruit above that
+ * never comes beside a puffer fish), the puffer fish leaving within 0.15 s after it with the same sideways speed, so
+ * the two stay the same distance apart sideways all the way, at least 0.08 H between their cut circles. Helper's toss
+ * flies the fruit alone (arc.ts), so the puffer fish's band is checked without Helper only.
+ */
+function drawPufferShape(rng: number, firstId: number, tick: number): { rng: number; shape: Shape | null } {
+  const d = drawShape(rng, firstId, tick, 1);
+  rng = d.rng;
+  let u: number, side: number, late: number, extra: number;
+  [rng, u] = nextRandom(rng);
+  [rng, side] = nextRandom(rng);
+  [rng, late] = nextRandom(rng);
+  [rng, extra] = nextRandom(rng);
+  if (!d.shape || 2 * d.shape.at0[0].r > THREE_FRUIT_SIZE) return { rng, shape: null };
+  const fruit = d.shape.at0[0], r = PUFFER_SIZE / 2, offset = Math.round(late * CLUSTER_TICKS);
+  const apart = fruit.r + r + 2 * CUT_MARGIN + PUFFER_ROOM + PUFFER_SPARE + extra * PUFFER_EXTRA;
+  const puffer: PlannedObject = { id: firstId + 1, kind: 'puffer', look: 0, launch: tick + offset, x0: fruit.x0 + (side < 0.5 ? -1 : 1) * apart + (fruit.vx * offset) / TICKS_PER_SECOND, vx: fruit.vx, u, r };
+  const o = flown(puffer, false, 0), end = o.x0 + (o.vx * (o.land - o.launch)) / TICKS_PER_SECOND;
+  const lo = Math.max(d.shape.lo, -BAND_HALF + r - Math.min(o.x0, end)), hi = Math.min(d.shape.hi, BAND_HALF - r - Math.max(o.x0, end));
+  return { rng, shape: lo <= hi ? { at0: [fruit, puffer], lo, hi, pick: d.shape.pick } : null };
+}
+
+/** How an object can fly: a fruit with Helper and without, a puffer fish only without (Helper's toss has none). */
+const variants = (o: PlannedObject) => (isPuffer(o) ? [flown(o, false, 0)] : [flown(o, false, 0), flown(o, true, 0)]);
+
+/** Rules out the places where `o`, moved sideways, would come within `reach` of `p`'s centre on any tick they share. */
+function ruleOut(o: SplashObject, p: SplashObject, reach: number, out: [number, number][]) {
+  for (let t = Math.max(o.launch, p.launch); t < Math.min(o.land, p.land); t++) {
+    const a = objectAt(o, t), b = objectAt(p, t), dy = a.y - b.y;
+    if (Math.abs(dy) >= reach) continue;
+    const w = Math.sqrt(reach * reach - dy * dy), c = b.x - a.x;
+    out.push([c - w, c + w]);
+  }
+}
+
+/**
+ * The places, as a shape at x = 0 would sit, where some body would come too close to a body of `before`: fruit as
+ * World 1's planner keeps them (`BUMP_CLEAR` apart on the plain arcs at Helper's size), and a puffer fish 0.08 H
+ * between its cut circle and every other object's, with either toss flown either way. Sorted by where each starts.
+ * Moving `before` sideways by x moves every one of them by x.
+ */
+function blocked(at0: readonly PlannedObject[], before: readonly PlannedObject[]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const o of at0) for (const p of before) {
+    ruleOut(flown(o, false, 0), flown(p, false, 0), HELPER_SIZE * (o.r + p.r) + BUMP_CLEAR, out);
+    if (!isPuffer(o) && !isPuffer(p)) continue;
+    for (const a of variants(o)) for (const b of variants(p)) ruleOut(a, b, a.r + b.r + 2 * CUT_MARGIN + PUFFER_ROOM + PUFFER_SPARE, out);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+/** The stretches of [lo, hi] free of every blocked stretch, each moved by `shift`, a hair inside each edge. */
+function freeOf(lo: number, hi: number, blocks: readonly [number, number][], shift = 0): [number, number][] {
+  const free: [number, number][] = [];
+  let from = lo;
+  for (const [a, b] of blocks) {
+    if (a + shift > from) free.push([from, Math.min(a + shift, hi)]);
+    from = Math.max(from, b + shift);
+    if (from >= hi) break;
+  }
+  if (from <= hi) free.push([from, hi]);
+  return free.map(([a, b]): [number, number] => [a + 1e-6, b - 1e-6]).filter(([a, b]) => b >= a);
+}
+
+/** The places in the shape's [lo, hi] where every body keeps clear of the toss before (`blocked`). */
+const freeBeside = (s: Shape, before: readonly PlannedObject[]) => freeOf(s.lo, s.hi, blocked(s.at0, before));
+
+/** The placed toss keeps clear of the toss before, measured on every tick: the bump room, and each puffer fish's room. */
+function clearBeside(here: readonly PlannedObject[], before: readonly PlannedObject[]): boolean {
+  for (const o of here) for (const p of before) {
+    if (room(flown(o, false, 0), flown(p, false, 0), 0, HELPER_SIZE) < BUMP_CLEAR) return false;
+    if ((isPuffer(o) || isPuffer(p)) && variants(o).some(a => variants(p).some(b => room(a, b, CUT_MARGIN) < PUFFER_ROOM))) return false;
+  }
+  return true;
+}
+
+/** A stand-in for the next toss, to keep it somewhere to go: as World 1's, or the biggest fruit a puffer fish may sit beside, with one. */
+function standIn(tick: number, shape: TossShape): Shape {
+  if (shape !== 'puffer') return nextOne(tick, shape === 2);
+  const r = THREE_FRUIT_SIZE / 2, p = PUFFER_SIZE / 2, apart = r + p + 2 * CUT_MARGIN + PUFFER_ROOM + PUFFER_SPARE;
+  const at0: PlannedObject[] = [
+    { id: -2, kind: 'fruit', look: 0, launch: tick, x0: 0, vx: 0, u: 0.5, r },
+    { id: -1, kind: 'puffer', look: 0, launch: tick, x0: apart, vx: 0, u: 0.5, r: p },
+  ];
+  return { at0, lo: -BAND_HALF + HELPER_SIZE * r, hi: BAND_HALF - p - apart, pick: 0.5 };
+}
+
+/**
+ * Every toss of a level's round with puffer fish (World 2 on), from `seed`. The round's shape comes first
+ * (`roundShapes`): which tosses carry two fruit and which one fruit and a puffer fish, exactly the recipe's. Then each
+ * toss is drawn and placed as World 1's are, beside the toss before and leaving the next somewhere to go, with each
+ * puffer fish kept 0.08 H from every cut circle in the air, either toss flown either way. A toss with nowhere to go
+ * sends the planner back to draw the toss before it again, and a round that still has nowhere to go is drawn again.
+ */
+function planPufferRound(level: SplashLevel, seed: number): Toss[] {
+  const recipe = level.recipe, n = roundTosses(recipe.tossTicks);
+  let rng = seed >>> 0;
+  for (let attempt = 0; attempt < ROUND_ATTEMPTS; attempt++) {
+    const drawn = roundShapes(rng, n, recipe.tossTicks, recipe.pairs, recipe.puffers ?? 0), shapes = drawn.shapes;
+    rng = drawn.rng;
+    const out: Toss[] = [];
+    let id = 0, backs = 0, ok = true;
+    for (let i = 0; i < n; ) {
+      const tick = FIRST_TOSS_TICKS + i * recipe.tossTicks, before = i ? out[i - 1].objects : [], shape = shapes[i];
+      const next = i + 1 < n ? standIn(tick + recipe.tossTicks, shapes[i + 1]) : null;
+      let here: PlannedObject[] | null = null;
+      for (let k = 0; k < REDRAWS && !here; k++) {
+        const d = shape === 'puffer' ? drawPufferShape(rng, id, tick) : drawShape(rng, id, tick, shape);
+        rng = d.rng;
+        if (!d.shape || (shape === 2 && !pairReaches(d.shape.at0))) continue;
+        const free = freeBeside(d.shape, before);
+        // Where the next toss could not go beside this one at x = 0; at each place tried they move with it.
+        const ahead = next && free.length ? blocked(next.at0, d.shape.at0) : null;
+        for (const x of free.length ? places(free, d.shape.pick) : []) {
+          const p = placed(d.shape, x);
+          if ((!next || freeOf(next.lo, next.hi, ahead!, x).length) && clearBeside(p, before)) {
+            here = p;
+            break;
+          }
+        }
+      }
+      if (!here) {
+        if (!i || ++backs > REDRAWS) {
+          ok = false;
+          break;
+        }
+        id -= out.pop()!.objects.length;
+        i--;
+        continue;
+      }
+      id += here.length;
+      out.push({ tick, objects: here });
+      i++;
+    }
+    if (ok) return out;
+  }
+  throw new Error(`${level.id} seed ${seed}: no round fits`);
+}
+
 const plans = new Map<string, readonly Toss[]>();
+/** Plans kept: a round in play needs one, and a test over every served seed of a world (64) needs them all. */
+const KEPT_PLANS = 96;
 /** The plan for a level's round from `seed`, kept for the few rounds in play or under test. */
 export function roundPlan(level: SplashLevel, seed: number): readonly Toss[] {
   const key = `${level.id} ${seed >>> 0}`;
   let plan = plans.get(key);
   if (!plan) {
-    plan = planRound(level, seed);
-    if (plans.size >= 32) plans.delete(plans.keys().next().value!);
+    plan = level.recipe.puffers ? planPufferRound(level, seed) : planRound(level, seed);
+    if (plans.size >= KEPT_PLANS) plans.delete(plans.keys().next().value!);
     plans.set(key, plan);
   }
   return plan;

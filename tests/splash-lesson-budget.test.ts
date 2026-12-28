@@ -12,7 +12,7 @@ import { defaultLook } from '../src/islander/look';
 import { lessonBox, WIDE_LESSON } from '../src/arcade/lessonBox';
 import { LagoonWorld } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
 import { splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
-import { FREE_PLAY_LESSON, lessonAt, lessonLength, SplashLessonRound, WORLD_1_LESSON } from '../src/arcade/games/fruit-splash/play/lesson';
+import { FREE_PLAY_LESSON, lessonAt, lessonLength, SplashLessonRound, WORLD_1_LESSON, WORLD_2_LESSON } from '../src/arcade/games/fruit-splash/play/lesson';
 import { splashLessonView } from '../src/arcade/games/fruit-splash/play/lessonLayout';
 import { TrailMemory } from '../src/arcade/games/fruit-splash/play/trail';
 import { TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
@@ -30,7 +30,7 @@ const SCREENS = [
 ] as const;
 
 describe('the lesson\'s drawing budget', () => {
-  it.each([WORLD_1_LESSON, FREE_PLAY_LESSON])('$name: every frame of a whole showing stays within 120 draw calls and 120,000 triangles', script => {
+  it.each([WORLD_1_LESSON, WORLD_2_LESSON, FREE_PLAY_LESSON])('$name: every frame of a whole showing stays within 120 draw calls and 120,000 triangles', script => {
     let draws = 0, triangles = 0;
     for (const screen of SCREENS) {
       const box = lessonBox({ width: screen.width, height: screen.height, insets: { top: screen.top, bottom: screen.bottom }, fontScale: 1 }, WIDE_LESSON);

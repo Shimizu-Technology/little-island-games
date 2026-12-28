@@ -21,6 +21,9 @@
  *
  * splash p1.18: "Show me" plays a real round on the 3D lagoon (play/lesson.ts, a served seed played by scripted swipes):
  * World 1's lesson, or Free Play's, which also leaves a puffer fish alone. The words are final (words.ts).
+ *
+ * splash p2.01: from World 2 on, "Show me" plays World 2's lesson, which leaves a puffer fish alone, with Free Play's words
+ * that say so. World 2's levels stay off the map until Phase 2 opens (levels.ts `PHASE_TWO_OPEN`).
  */
 import React, { Suspense } from 'react';
 import { lockSideways } from '../../../hold';
@@ -54,8 +57,8 @@ export function splashPlay(): ArcadePlay {
     level: splashLevel,
     speech: () => SPLASH_SPEECH,
     clearedTitle: SPLASH_CLEARED,
-    teachingDetail: (_learning, _together, level) => (level === 'endless' ? SPLASH_FREE_TEACHING : SPLASH_TEACHING),
-    // "Show me" plays a real round on the 3D lagoon: World 1's lesson, or Free Play's with a puffer fish left alone.
+    teachingDetail: (_learning, _together, level) => (level === 'endless' || (level && level.world !== 'w1') ? SPLASH_FREE_TEACHING : SPLASH_TEACHING),
+    // "Show me" plays a real round on the 3D lagoon: World 1's lesson, or World 2's or Free Play's with a puffer fish left alone.
     Teach: p => <LazySplashLesson level={p.level} outfit={p.outfit} active={p.active}/>,
     goal: level => splashGoal(level),
     helperDetail: SPLASH_HELPER,

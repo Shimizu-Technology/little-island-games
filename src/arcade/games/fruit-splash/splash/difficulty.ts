@@ -12,10 +12,21 @@
  *
  * Helper's rows read the same served seeds flown Helper's way: the same pace and objects per toss (Helper changes how
  * fruit fly, never how many come or when), a weaker pull, and never fewer seconds in the air.
+ *
+ * splash p2.01: World 2's rows, and the rest beat at W2-1, go in the game's own Phase 2 table (`splashPhaseTwoTable`,
+ * World 1's rows then World 2's) and notes (`splashPhaseTwoBeats`), checked by its own test with the shared check, until
+ * splash p2.09 folds them into the live table. From World 2 on a toss that brings a puffer fish without Helper brings
+ * the fruit alone with it, so Helper's objects per toss are fewer there, never more.
+ *
+ * The puffer share is judged world by world (`scope: "world"`), as Crab Crossing's longest hazard run is: every World 2
+ * round has the same 3 puffer fish, while its objects rise from 38 to 49, so the share falls a little level by level
+ * though nothing gets easier. Whole objects can't keep it rising: 3 of 38 is 7.9%, and the next level's 40 objects
+ * would need 4 of them, 10%, after which every level would need exactly one in ten. Each world's hardest share must
+ * still never fall below the world before's. World 1's rows are 0 either way.
  */
-import type { GameTable, HelperRow, LevelRow } from '../../../boundaries';
+import type { EasingNote, GameTable, HelperRow, LevelRow, MetricSpec } from '../../../boundaries';
 import { tossFlown } from './arc';
-import { splashLevels } from './levels';
+import { splashLevels, worldTwoLevels } from './levels';
 import { roundPlan } from './tosses';
 import { TICKS_PER_SECOND } from './tuning';
 
@@ -57,16 +68,28 @@ export function helperRows(level: Level): HelperRow[] {
   ];
 }
 
-export function splashWorldOneTable(): GameTable {
-  return {
-    game: 'fruit-splash',
-    metrics: [
-      { id: 'pace', label: 'Time between tosses', harder: 'down', kind: 'spawn', unit: 's' },
-      { id: 'perToss', label: 'Objects per toss', harder: 'up', kind: 'workload' },
-      { id: 'pull', label: 'Pull on whole fruit', harder: 'up', kind: 'reaction', unit: 'H/s²' },
-      { id: 'puffers', label: 'Puffer fish share', harder: 'up', kind: 'hazard' },
-    ],
-    rows: splashLevels.map(levelRow),
-    helper: splashLevels.flatMap(helperRows),
-  };
-}
+const METRICS: readonly MetricSpec[] = [
+  { id: 'pace', label: 'Time between tosses', harder: 'down', kind: 'spawn', unit: 's' },
+  { id: 'perToss', label: 'Objects per toss', harder: 'up', kind: 'workload' },
+  { id: 'pull', label: 'Pull on whole fruit', harder: 'up', kind: 'reaction', unit: 'H/s²' },
+  { id: 'puffers', label: 'Puffer fish share', harder: 'up', kind: 'hazard', scope: 'world' },
+];
+
+const tableOf = (levels: readonly Level[]): GameTable => ({ game: 'fruit-splash', metrics: METRICS, rows: levels.map(levelRow), helper: levels.flatMap(helperRows) });
+
+/** The table the game ships with Phase 1: World 1's rows. */
+export const splashWorldOneTable = (): GameTable => tableOf(splashLevels.filter(l => l.world === 'w1'));
+/** Phase 2's table so far: World 1's rows, then World 2's, kept beside the game until splash p2.09. */
+export const splashPhaseTwoTable = (): GameTable => tableOf([...splashLevels.filter(l => l.world === 'w1'), ...worldTwoLevels]);
+
+/** W2-1 eases as the puffer fish arrives (spec: "What makes each world different", the rest beats). */
+const W2_REASON = 'World 2 opens on the sleepy puffer fish, so its first level tosses a little slower and a little lighter than W1-8 while a child learns to look before they swipe.';
+/**
+ * The rest beat at W2-1, in the game's own Phase 2 notes: 10% slower tosses (2.0 s to 2.2 s) and the spec's 6.7% fewer
+ * objects (1.5 to 1.4 a toss; 1.41 in whole objects, 6.2%), each bound just above its exact share. The objects note sits
+ * beside the pace note, at the same step.
+ */
+export const splashPhaseTwoBeats: readonly EasingNote[] = [
+  { game: 'fruit-splash', level: 'w2-1', metric: 'pace', upTo: 10.1, restBeat: { teaches: 'the sleepy puffer fish', reason: W2_REASON } },
+  { game: 'fruit-splash', level: 'w2-1', metric: 'perToss', upTo: 6.7, restBeat: { teaches: 'the sleepy puffer fish', reason: W2_REASON, with: 'pace' } },
+];

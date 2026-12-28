@@ -12,7 +12,8 @@
  * - Fruit one finger slices in one swipe, each within 0.3 s of the one before, form a chain (chains.ts); a chain of 2
  *   or more is a big splash, its bonus paid when it closes. Every finger, up to four, adds to the one score.
  * - A sliced puffer fish takes away 3 points on the tick it is cut, the score never below 0, and the round goes on.
- *   It neither breaks a chain nor counts in it.
+ *   It neither breaks a chain nor counts in it. Puffer fish come in Free Play and, from World 2 on, in a level's plan
+ *   (splash p2.01); World 2's levels are known to the rules before Phase 2 lists them (levels.ts `knownSplashLevel`).
  * - A level tosses for 60 s; the round ends when the last fruit is down, always cleared, with at least 1 star.
  * - Free Play has no clock: it tosses its proved stretches (stretches.ts) one after another, each drawn from its
  *   step's library with a seeded pick, until Finish. Finish closes every open chain, then the result is fixed.
@@ -28,9 +29,9 @@ import { objectAt, tossFlown, type SplashObject } from './arc';
 import { segmentHits, type Point } from './cut';
 import { cloneHands, emptyHands, MAX_IGNORED, MAX_TRACE, releaseAll, restTick, touchDown, touchMove, touchUp, type Hands, type Stroke } from './fingers';
 import { closeChains, joinChain, type BigSplash, type Chain } from './chains';
-import { roundTosses, splashLevel, splashLevels, type SplashLevel } from './levels';
+import { isKnownSplashLevel, knownSplashLevel, roundTosses, type SplashLevel } from './levels';
 import { freeTossed, librarySeeds, pickStretch, stepOf, stretchOf, stretchTicks } from './stretches';
-import { roundPlan } from './tosses';
+import { roundPlan, type Toss } from './tosses';
 import {
   APEX, BAND_HALF, CHAIN_TICKS, CLUSTER_TICKS, COUNT_TICKS, CUT_MARGIN, EVENT_TICKS, FIRST_TOSS_TICKS, HELPER_APEX, HELPER_PULL, HELPER_SIZE, MAX_FINGERS,
   MAX_STEP_SECONDS, PUFFER_COST, PUFFER_SIZE, PULL, ROUND_TICKS, SIDEWAYS, SIZE, STRETCH_TICKS, TICK_SLACK, TICKS_PER_SECOND,
@@ -292,6 +293,13 @@ export function freeToss(stretch: number, seed: number, index: number, helper: b
   return tossFlown(planned, helper, toss).map((o, j) => ({ ...o, id: firstId + j }) as SplashObject);
 }
 
+/**
+ * A level's toss `index` as it flies, ids from `firstId`: Helper's toss leaves its puffer fish out, so the ids are
+ * counted from what flies, as Free Play's are. A World 1 plan has no puffer fish, so its ids are the plan's own.
+ */
+export const levelToss = (plan: readonly Toss[], index: number, helper: boolean, firstId: number): SplashObject[] =>
+  tossFlown(plan[index].objects, helper, index).map((o, j) => ({ ...o, id: firstId + j }) as SplashObject);
+
 function tick(s: SplashState) {
   s.tick++;
   if (s.nextToss >= 0 && s.tick >= s.nextToss) {
@@ -311,7 +319,7 @@ function tick(s: SplashState) {
       }
       s.nextToss = freeNextTick(s.free);
     } else {
-      s.toss = tossFlown(roundPlan(splashLevel(s.level as LevelId), s.seed)[s.tossed].objects, s.helper, s.tossed);
+      s.toss = levelToss(roundPlan(knownSplashLevel(s.level as LevelId), s.seed), s.tossed, s.helper, s.nextId);
       s.nextToss += s.tossTicks;
       if (s.nextToss > ROUND_TICKS) s.nextToss = -1;
     }
@@ -362,7 +370,7 @@ export function splashStep(s: SplashState, input: SplashInput, dt: number): Spla
 }
 
 const starsFor = (level: LevelId, score: number) => {
-  const [two, three] = splashLevel(level).targets;
+  const [two, three] = knownSplashLevel(level).targets;
   return (score >= three ? 3 : score >= two ? 2 : 1) as 1 | 2 | 3;
 };
 
@@ -520,14 +528,14 @@ function freeBack(f: FreePlace, back: number): { stretch: number; seed: number; 
 
 export function validSplash(v: unknown): v is SplashState {
   if (!exact(v, ['v', 'level', 'seed', 'helper', 'helped', 'phase', 'hold', 'count', 'tick', 'carry', 'rng', 'free', 'nextToss', 'tossTicks', 'tossed', 'toss', 'nextId', 'objects', 'hands', 'chains', 'score', 'sliced', 'puffed', 'lost', 'missed', 'bonus', 'bigSplashes', 'events'])) return false;
-  if (v.v !== 1 || !(v.level === 'endless' || (validLevelId(v.level) && splashLevels.some(l => l.id === v.level)))) return false;
+  if (v.v !== 1 || !(v.level === 'endless' || (validLevelId(v.level) && isKnownSplashLevel(v.level)))) return false;
   if (!int(v.seed, 0, 0xffffffff) || !int(v.rng, 0, 0xffffffff) || !bool(v.helper) || !bool(v.helped) || (v.helper && !v.helped)) return false;
   if (v.phase !== 'play' && v.phase !== 'done') return false;
   if (v.hold !== 'none' && v.hold !== 'paused' && v.hold !== 'tap' && v.hold !== 'count') return false;
   if (!int(v.count, 0, COUNT_TICKS) || (v.hold === 'count') !== (v.count > 0)) return false;
   if (!int(v.tick, 0, MAX_TICK) || !num(v.carry, 0, 1 / TICKS_PER_SECOND)) return false;
   const tick = v.tick as number, endless = v.level === 'endless';
-  const recipe = endless ? null : splashLevel(v.level as LevelId).recipe, tossTicks = recipe ? recipe.tossTicks : 0;
+  const recipe = endless ? null : knownSplashLevel(v.level as LevelId).recipe, tossTicks = recipe ? recipe.tossTicks : 0;
   if (v.tossTicks !== tossTicks || !int(v.nextId, 0, MAX_TICK) || !int(v.tossed, 0, MAX_TICK)) return false;
   const tossed = v.tossed as number, nextId = v.nextId as number, last = recipe ? roundTosses(tossTicks) : Infinity;
   // Free Play's place in its stretches, the tick its next toss leaves and the tosses before it; a level has none.
@@ -537,9 +545,16 @@ export function validSplash(v: unknown): v is SplashState {
   if (recipe && v.nextToss !== -1 && v.nextToss !== FIRST_TOSS_TICKS + tossed * tossTicks) return false;
   if (v.nextToss !== -1 && !(int(v.nextToss, tick + 1, MAX_TICK) && (endless || (v.nextToss as number) <= ROUND_TICKS))) return false;
   // A level's two-fruit tosses, exactly: never more, and never fewer than the tosses left can still bring. Free Play's
-  // tosses bring one or two objects each.
+  // tosses bring one or two objects each. A level with puffer fish counts them from its plan: each toss so far brought
+  // its pair, and each puffer fish came unless Helper left it out.
   const extra = nextId - tossed, pairs = recipe ? recipe.pairs : tossed;
-  if (!int(extra, 0, pairs) || (recipe && pairs - extra > last - tossed)) return false;
+  if (recipe?.puffers) {
+    const done = roundPlan(knownSplashLevel(v.level as LevelId), v.seed as number).slice(0, tossed);
+    const paired = done.filter(t => t.objects.length === 2 && !t.objects.some(o => o.kind === 'puffer')).length, puffs = done.length - paired - done.filter(t => t.objects.length === 1).length;
+    if (!int(extra, paired, paired + puffs) || !int(v.puffed, 0, extra - paired)) return false;
+    // Without Helper every puffer fish comes with its toss.
+    if (!v.helped && extra !== paired + puffs) return false;
+  } else if (!int(extra, 0, pairs) || (recipe && pairs - extra > last - tossed)) return false;
   if (!Array.isArray(v.objects) || v.objects.length > MAX_OBJECTS || !v.objects.every(o => validObject(o, tick))) return false;
   const objects = v.objects as SplashObject[];
   // Fruit in the air in launch order, oldest toss first, from the latest two tosses at most.
@@ -556,10 +571,14 @@ export function validSplash(v: unknown): v is SplashState {
   const older = objects.filter(o => o.toss === tossed - 2);
   if (older.some(o => helperArc(o) !== helperArc(older[0]))) return false;
   if (!endless && tossed > 0) {
-    const plan = roundPlan(splashLevel(v.level as LevelId), v.seed as number), toss = v.toss as SplashObject[];
-    if (!samePlan(toss, tossFlown(plan[tossed - 1].objects, helperArc(toss[0]), tossed - 1))) return false;
-    // Each fruit is its plan's in the variant it flies, so a mixed toss is refused by the rule above alone.
-    if (older.some(o => { const p = tossFlown(plan[tossed - 2].objects, helperArc(o), tossed - 2).find(q => q.id === o.id); return !p || !sameArc(o, p); })) return false;
+    const plan = roundPlan(knownSplashLevel(v.level as LevelId), v.seed as number), toss = v.toss as SplashObject[];
+    if (!samePlan(toss, levelToss(plan, tossed - 1, helperArc(toss[0]), nextId - toss.length))) return false;
+    // Each fruit is its plan's in the variant it flies, so a mixed toss is refused by the rule above alone. Its ids end
+    // where the latest toss's begin.
+    if (older.length) {
+      const flownBefore = levelToss(plan, tossed - 2, helperArc(older[0]), 0), first = nextId - toss.length - flownBefore.length;
+      if (older.some(o => { const p = flownBefore.find(q => q.id + first === o.id); return !p || !sameArc(o, { ...p, id: o.id }); })) return false;
+    }
   }
   // Free Play's latest toss is its stretch's, as flown; so is the one before, any of it still in the air.
   if (free && latest) {
@@ -577,8 +596,8 @@ export function validSplash(v: unknown): v is SplashState {
   const waiting = (v.toss as SplashObject[]).filter(o => o.launch > tick).length;
   if (!validHands(v.hands, tick, v.hold !== 'none')) return false;
   if (!int(v.sliced, 0, MAX_TICK) || !int(v.puffed, 0, MAX_TICK) || !int(v.lost, 0, PUFFER_COST * (v.puffed as number)) || !int(v.missed, 0, MAX_TICK) || !int(v.bonus, 0, MAX_TICK) || !int(v.bigSplashes, 0, MAX_TICK)) return false;
-  // Puffer fish come only in Free Play (World 1 has none).
-  if (!endless && (v.puffed !== 0 || [...objects, ...(v.toss as SplashObject[])].some(o => o.kind === 'puffer'))) return false;
+  // Puffer fish come only in Free Play and in a level whose plan has them (World 1 has none).
+  if (!endless && !recipe!.puffers && (v.puffed !== 0 || [...objects, ...(v.toss as SplashObject[])].some(o => o.kind === 'puffer'))) return false;
   const open = openChainFruit(v.chains, v.hands as Hands, tick);
   if (open < 0) return false;
   // Every big splash paid at least 2, and its fruit and the open chains' together are no more than the fruit sliced;
