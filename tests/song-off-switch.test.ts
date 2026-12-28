@@ -127,9 +127,10 @@ describe('withSong3D with a mixed switch decides by level', () => {
   const Board = () => null as never;
   const entry = { levels: songLevels, level: songLevel, speech: () => 'x', clearedTitle: 'y', learningSkill: () => null, Board } as unknown as ArcadePlay;
 
-  it('keeps every field it doesn\'t swap, and swaps exactly the named SS1.08/SS1.15/SS1.16 fields (stand-in and real plays.tsx entry)', () => {
+  it('swaps exactly the named fields and preserves the rest (stand-in and real plays.tsx entry)', () => {
     const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'helperDetailInFreePlay',
-      'heroWithIslander', 'level', 'levels', 'onMap', 'ownWeather', 'quietDuringPlay'] as const;
+      'heroWithIslander', 'level', 'levels', 'onMap', 'ownWeather', 'quietDuringPlay',
+      'Teach', 'ownLesson', 'speech', 'startSpeech', 'teachingDetail'] as const;
     for (const base of [entry, arcadePlays['shell-song']]) {
       const mixed = withSong3D(base, { on: new Set(['w1', 'endless']) });
       const m = mixed as unknown as Record<string, unknown>, e = base as unknown as Record<string, unknown>;

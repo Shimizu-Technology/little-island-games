@@ -102,7 +102,7 @@ describe('(a) with SONG_3D empty, today\'s exact 2D entry unchanged (real withSo
 });
 
 describe('(b) every swapped field decides by level (mixed switch)', () => {
-  it('World 1 on and every other world off: Board, levels, level, goal, Helper, header, weather, Pause, quiet, pictures', () => {
+  it('World 1 on and every other world off: board, cards, controls, lesson and speech', () => {
     const { entry, drawn, Board3D, Pause3D } = parts();
     const mixed = withSong3D(entry, { on: new Set(['w1']), Board3D, Pause3D });
     const helper = mixed.helperDetail as (learning: boolean, at?: ArcadeLevel | 'endless') => string;
@@ -115,6 +115,11 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
       expect(mixed.ownWeather!(level), id).toBe(on);
       expect(mixed.quietDuringPlay!(level), id).toBe(on);
       expect(mixed.heroWithIslander!(level === 'endless' ? level : level.world), id).toBe(on);
+      const learning = level !== 'endless' && level.world === 'learn';
+      const speech2D = entry.speech(learning, false, level);
+      expect(mixed.ownLesson?.(level), id).toBe(on);
+      expect(mixed.speech(learning, false, level), id).toBe(on ? 'arcade-song-intro-3d' : speech2D);
+      expect(mixed.startSpeech?.(learning, false, level), id).toBe(on ? 'arcade-song-start-3d' : speech2D);
       const pause = pauseOf(mixed, level);
       expect(pause?.type ?? null, id).toBe(on ? Pause3D : null);
       if (level === 'endless') {
@@ -143,7 +148,7 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
     expect(mixed.helperDetailInFreePlay).toBe(true);
     expect(helper(false)).toBe(SONG2D_HELPER_DEFAULT);
     // Unswapped fields stay exact.
-    for (const k of ['speech', 'clearedTitle', 'learningSkill'] as const) expect(mixed[k], k).toBe(entry[k]);
+    for (const k of ['clearedTitle', 'learningSkill'] as const) expect(mixed[k], k).toBe(entry[k]);
     expect(mixed.clearedTitle).toBe('A song worth sharing');
   });
 
