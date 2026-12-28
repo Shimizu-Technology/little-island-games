@@ -44,12 +44,15 @@ describe('the 3D Shell Song foundation', () => {
     for (const e of edgesOf('.', file)) expect(e.to, `${file} -> ${e.spec}`).toBeDefined();
   });
 
-  it('no app file outside the unwired Shell 3D set imports it yet, but the difficulty table', () => {
+  it('no app file outside the unwired Shell 3D set imports it yet, but the difficulty table and the gated entry wrapper', () => {
     // Only a file that names a `song/` path can import one; the rest are read but not parsed.
     const users = appFiles('.').filter(f => !UNWIRED(f) && /song\//.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to?.startsWith(`${DIR}/`)));
     // SS1.08: the difficulty table reads a switched-on level's rows from the 3D level table and its step from the 3D clock.
-    expect(users).toEqual(['src/arcade/boundaries.ts']);
+    // SS1.16: the entry wrapper reads only `song3DLevel` from the 3D level table, gated behind `SONG_3D`.
+    expect(users.sort()).toEqual(['src/arcade/boundaries.ts', 'src/arcade/games/shell-song/play/entry.tsx']);
     const reads = edgesOf('.', 'src/arcade/boundaries.ts').filter(e => e.to?.startsWith(`${DIR}/`)).map(e => [e.to!, e.bindings.map(b => b.imported).sort()] as const).sort(([a], [b]) => a.localeCompare(b));
     expect(reads).toEqual([[`${DIR}/levels3d.ts`, ['song3DLevel', 'song3DRules']], [`${DIR}/timing.ts`, ['song3DPace']]]);
+    const entryReads = edgesOf('.', 'src/arcade/games/shell-song/play/entry.tsx').filter(e => e.to?.startsWith(`${DIR}/`)).map(e => [e.to!, e.bindings.map(b => b.imported).sort()] as const);
+    expect(entryReads).toEqual([[`${DIR}/levels3d.ts`, ['song3DLevel']]]);
   });
 });

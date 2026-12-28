@@ -20,6 +20,7 @@ import { Song3DButtons, Song3DMeasurer, Song3DReaderShells, song3DLabelFont } fr
 import { SONG3D_NO_FINGERS, song3DGesture, song3DGestureCancelAll, type Song3DFingers, type Song3DRawTouch } from './gesture';
 import { handleSong3DKey, Song3DKeyPresses } from './keys';
 import { SONG3D_BUTTON_LABELS, SONG3D_TEXT_CAP, song3DLayout, song3DLineWidth, type Song3DButton, type Song3DMeasureLine } from './layout';
+import { Song3DFrameClock, type Song3DShownFrames } from './meter';
 import { realClock, Song3DRun, type Song3DClock, type Song3DHud } from './run';
 import { Song3DSurface } from './Surface';
 import type { Song3DInput } from '../song/engine';
@@ -43,6 +44,11 @@ export type Song3DBoardProps = {
   readonly listenOnly?: boolean;
   /** Opens the Pause sheet, as the header's Pause button does: the web's P key. */
   readonly onPause?: () => void;
+  /**
+   * Feeds the frame meter (Little Island Dev only, `showSong3DFrameMeter`). Left out, the board keeps no frame clock
+   * and never reads the frames shown on screen, so a family build never calls `getPresentedFrames`.
+   */
+  readonly measureFrames?: boolean;
   /** The round's clock; tests pass a fake one. */
   readonly clock?: Song3DClock;
 };
@@ -70,9 +76,9 @@ const NOTHING_MEASURED: Readonly<Record<string, number>> = {};
  * - A turn of the screen, or a new window size, redraws the layout and sends the engine its turn rule. Pause and the
  *   background freeze the round where it is.
  *
- * No app file imports this yet: the 3D switch (`choose.ts`) stays empty.
+ * Loaded lazily through `Round3D.tsx` -> `RoundBoard.tsx` when `SONG_3D` enables a world (`choose.ts` stays empty).
  */
-export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, width, height, listenOnly = false, onPause, clock = realClock }: Song3DBoardProps) {
+export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, width, height, listenOnly = false, onPause, measureFrames = false, clock = realClock }: Song3DBoardProps) {
   const reduced = useReducedMotion();
   const reader = useScreenReader();
   const { fontScale } = useWindowDimensions();
@@ -215,6 +221,18 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
     return hud.screen === 'parts-open' && !hud.partPlaying;
   }, [hud]);
 
+  const activeRef = useRef(active);
+  useLayoutEffect(() => { activeRef.current = active; }, [active]);
+  const overRef = useRef(hud.over);
+  useLayoutEffect(() => { overRef.current = hud.over; }, [hud.over]);
+  const frameClockMs = useRef(0);
+  const [meter] = useState(() => (measureFrames ? new Song3DFrameClock() : null));
+  const onStageTick = useMemo(() => (meter ? (dt: number, shown?: Song3DShownFrames) => {
+    const ms = Number.isFinite(dt) && dt > 0 ? dt * 1000 : 0;
+    frameClockMs.current += ms;
+    meter.frame(shown?.() ?? frameClockMs.current, activeRef.current && !overRef.current);
+  } : undefined), [meter]);
+
   const read = useCallback((): Song3DStageFrame => {
     const f = run.frame();
     // Under Reduce Motion the Islander's reach is dropped; every light, the dots and the guide's ring stay exact.
@@ -225,7 +243,7 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const line = song3DHudRect(layout);
 
   return <View style={styles.fill} testID="song3d-board">
-    <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit}/>
+    <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick}/>
     {reader
       ? <Song3DReaderShells areas={layout.shells.map(s => s.area)} play={readerPlay}/>
       : <View testID="song3d-field" style={at(field)}><Song3DSurface active={playing} onTouch={onTouch} onLost={onLost}/></View>}
