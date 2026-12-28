@@ -801,4 +801,50 @@ describe("RB1.20 reading Worlds 2–6", () => {
     await frames(30);
     expect(host("reef3d-first-drop")).toHaveLength(0);
   });
+
+  it("says fits nearby on the rock itself when Helper redirects a Polyp", async () => {
+    const id = "w4-1";
+    const reef = helped(craft(id, [], [polyp(), polyp(1), polyp(3)]));
+    await mount({ level: reef3DLevel(id)!, savedReef: reef as never, helper: true });
+    await iosDoubleTap(coral(0));
+    await frames(1);
+    heard();
+
+    expect(await iosDoubleTap(space(2, 2))).toBe("reader tap");
+    await frames(1);
+    expect(heard()).toEqual(["say: fits nearby"]);
+    expect(labelOf(space(2, 2))).toBe("Row 3, column 3, rock, fits nearby");
+    expect(labelOf(space(3, 2))).toBe("Row 4, column 3, empty, landing light");
+    expect(saves).toHaveLength(1);
+
+    await iosDoubleTap(space(2, 2));
+    await frames(1);
+    expect(heard()).toEqual(["say: Placed"]);
+    expect(saves).toHaveLength(2);
+    expect([last().moves, last().board[26], last().board[18], last().hearts]).toEqual([1, 1, ROCK_VALUE, 5]);
+  });
+
+  it("distinguishes a Fan's off-diagonal rock anchor from its empty mirror", async () => {
+    const id = "w5-4";
+    const reef = craft(id, [], [{ ...polyp(), shape: 11 }, polyp(1), polyp(3)]);
+    await mount({ level: reef3DLevel(id)!, savedReef: reef as never });
+    await iosDoubleTap(coral(0));
+    await frames(1);
+    heard();
+
+    // Both footprints fit. Only the first has a rock beneath its gap corner.
+    const labels = [], announcements = [];
+    for (const [row, col] of [[3, 2], [2, 3]] as const) {
+      await iosDoubleTap(space(row, col));
+      await frames(1);
+      labels.push(labelOf(space(row, col)));
+      announcements.push(...heard());
+    }
+    expect(labels).toEqual([
+      "Row 4, column 3, rock, fits around it",
+      "Row 3, column 4, empty, fits here",
+    ]);
+    expect(announcements).toEqual(["say: fits around it", "say: fits here"]);
+    expect(saves).toHaveLength(1);
+  });
 });
