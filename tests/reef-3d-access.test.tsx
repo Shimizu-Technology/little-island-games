@@ -174,6 +174,35 @@ describe("RB1.16 the tray and the reef, read as buttons", () => {
 describe("RB1.16 the reader's tray and reef come and go with the screen reader (review 1 on #673)", () => {
   const readerTurns = (on: boolean) => act(async () => { hoisted.reader = on; for (const f of [...hoisted.readerListeners]) f(on); });
   const spaces = () => root!.root.findAll(n => typeof n.type === "string" && /^reef3d-reader-space-\d+$/.test(String(n.props.testID)));
+  it("drops a Move's waiting focus when the reader turns off under Pause: a later reader session never hears it (review 2 on #673)", async () => {
+    const p = { level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never };
+    await mount(p);
+    await iosDoubleTap(coral(0));
+    await frames(1);
+    await iosDoubleTap(space(3, 3));
+    await frames(1);
+    heard();
+    // The Move lands as Pause opens: its focus move to space 28 waits in the queue.
+    const el = await element({ ...p, active: false });
+    await act(async () => { space(3, 3).props.onAccessibilityAction({ nativeEvent: { actionName: "right" } }); root!.update(el); });
+    await frames(10);
+    expect(heard(), "under Pause").toEqual([]);
+    // The reader turns off under Pause, play comes back for 30 frames, then the reader turns on again.
+    await readerTurns(false);
+    await rerender({ ...p, active: true });
+    await frames(30);
+    expect(heard(), "reader off").toEqual([]);
+    await readerTurns(true);
+    for (let i = 0; i < 40; i++) await frames(1);
+    const fresh = heard();
+    expect(fresh, "the new reader session").not.toContain("focus: reef3d-reader-space-28");
+    expect(fresh).toEqual([]);
+    // A reader that stays on still hears what it does now, after the lead.
+    await iosDoubleTap(coral(1));
+    await frames(1);
+    expect(heard()).toEqual(["say: Polyp chosen"]);
+  });
+
   it("draws them when VoiceOver turns on mid-round, takes them away when it turns off, and stops listening once the board goes", async () => {
     hoisted.reader = false;
     await mount({ level: "endless" as never, savedReef: craft("endless", [9], [polyp(), BOOT, polyp(1)]) as never });

@@ -257,6 +257,8 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     feelNow.current = { active, haptics, reduced };
     readerNow.current = reader;
     speech.current.hold(!active);
+    // A reader turned off takes its waiting lines and focus move with it.
+    if (!reader) speech.current.clear();
   }, [active, haptics, reduced, reader]);
   // What waits is delivered after the board has drawn: the focus move first (its button drawn with its latest label),
   // then the line. The lines stay in the queue until that moment, which asks the queue again, so a Pause committed in

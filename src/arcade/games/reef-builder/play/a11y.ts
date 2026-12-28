@@ -189,6 +189,15 @@ export class Reef3DReaderQueue {
     this.focusTo = to;
   }
 
+  /**
+   * The screen reader turned off (review 2 on #673): what was waiting for it goes, so a later reader session never
+   * hears a line or a focus move from before. The hold and the lead stay as they are.
+   */
+  clear(): void {
+    this.lines = [];
+    this.focusTo = null;
+  }
+
   /** The round turned inactive (true) or came back (false: the lead starts). */
   hold(held: boolean): void {
     if (held === this.held) return;
