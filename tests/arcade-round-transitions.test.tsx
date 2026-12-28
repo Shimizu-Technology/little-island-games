@@ -49,6 +49,11 @@ const rt = vi.hoisted(() => ({
   said: 0,
   stopped: 0,
   lesson: [] as boolean[],
+  /** The tones heard (through the arcade audio's gate), the keys that reached the lesson, and the tones the lesson and board were handed. */
+  tones: [] as string[],
+  lessonKeys: 0,
+  lessonTone: null as null | ((key: string) => void),
+  boardTone: null as null | ((key: string) => void),
   /** On the web: the page elements of the screen's views, by test ID, and the browser's modal they sit in. */
   dom: false,
   nodes: {} as Record<string, FakeNode>,
@@ -120,7 +125,8 @@ vi.mock('../src/arcade/TreasureArt', () => ({ ChestArt: () => null }));
 vi.mock('../src/arcade/Art', () => ({ ArcadeIsland: () => null, StarDisplay: () => null }));
 vi.mock('../src/arcade/Chest', () => ({ TreasureChest: () => null }));
 vi.mock('../src/arcade/Collection', () => ({ OutfitCloset: () => null, StickerBook: () => null }));
-vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: () => ({ say() { rt.said++; }, tone() {} }) }));
+// The arcade audio's gate (audio.ts): no tone while the screen is paused or in the background, or while a sheet is open.
+vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: (_game: unknown, _settings: unknown, _music: unknown, active: boolean, sheetOpen = false) => ({ say() { rt.said++; }, tone(key: string) { if (active && !sheetOpen) rt.tones.push(key); } }) }));
 vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
 vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => rt.foreground }));
 vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <button onClick={() => onLevel('w1-1')}>Choose w1-1</button> }));
@@ -145,6 +151,7 @@ vi.mock('../src/arcade/plays', async importOriginal => {
   const { GLStage } = await import('../src/arcade/kit3d/GLStage');
   const { FirstFrameWait } = await import('../src/arcade/kit3d/firstFrame');
   function TestBoard(props: ArcadeBoardProps) {
+    rt.boardTone = props.onTone;
     rt.active.push(props.active);
     const ask = props.firstFrame;
     useLayoutEffect(() => {
@@ -166,8 +173,17 @@ vi.mock('../src/arcade/plays', async importOriginal => {
         ? createElement(Suspense, { fallback: rt.kind === 'lazy' ? createElement(FirstFrameWait) : null }, createElement(rt.Lazy as React.ComponentType)) : null,
       createElement('PressableScale', { testID: 'board-control', accessibilityLabel: 'Board control', onPress: () => {} }));
   }
-  // The Show me lesson: draws nothing, and says whether it plays.
-  function TestLesson({ active }: { active: boolean }) { rt.lesson.push(active); return null; }
+  // The Show me lesson: draws nothing, says whether it plays, and takes its keys on the window as the 3D lessons do.
+  function TestLesson({ active, onTone }: { active: boolean; onTone: (key: string) => void }) {
+    rt.lesson.push(active); rt.lessonTone = onTone;
+    useEffect(() => {
+      if (rt.os !== 'web' || !active) return;
+      const key = () => { rt.lessonKeys++; };
+      window.addEventListener('keydown', key);
+      return () => window.removeEventListener('keydown', key);
+    }, [active]);
+    return null;
+  }
   const crossing = actual.arcadePlays['crab-crossing'];
   return { ...actual, arcadePlays: { ...actual.arcadePlays, 'crab-crossing': { ...crossing, Board: TestBoard, Teach: TestLesson, ownLesson: undefined, PauseExtra: undefined, Scene: undefined, onMap: undefined } } };
 });
@@ -231,11 +247,33 @@ async function playFromSheet() {
   await act(async () => { pressButton('Teach play'); });
 }
 
+/**
+ * The window as a browser runs it for a key pressed on the page (the event's target is the page, below the window):
+ * the window's capturing listeners first, then its bubbling ones, unless one stops the event.
+ */
+function pageWindow() {
+  const listeners: { type: string; run: (event: Event) => void; capture: boolean }[] = [];
+  return {
+    addEventListener: (type: string, run: (event: Event) => void, capture?: boolean) => { listeners.push({ type, run, capture: !!capture }); },
+    removeEventListener: (type: string, run: (event: Event) => void, capture?: boolean) => {
+      const at = listeners.findIndex(l => l.type === type && l.run === run && l.capture === !!capture);
+      if (at >= 0) listeners.splice(at, 1);
+    },
+    /** Returns whether the browser's own action (Tab moving the focus) was kept from happening. */
+    press(type: string, key = 'ArrowLeft') {
+      let stopped = false, prevented = false;
+      const event = { type, key, preventDefault: () => { prevented = true; }, stopPropagation: () => { stopped = true; }, stopImmediatePropagation: () => { stopped = true; } } as unknown as Event;
+      for (const capture of [true, false]) for (const l of listeners.filter(l => l.type === type && l.capture === capture)) { if (stopped) return prevented; l.run(event); }
+      return prevented;
+    },
+  };
+}
+
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, stopped: 0, lesson: [], dom: false, nodes: {} });
+  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, stopped: 0, lesson: [], tones: [], lessonKeys: 0, lessonTone: null, boardTone: null, dom: false, nodes: {} });
   dialog.attrs.clear();
 });
 afterEach(async () => {
@@ -407,27 +445,6 @@ describe('a board that never asks (every 2D board) shows at once, as before', ()
 });
 
 describe('on the web, while the cover is up', () => {
-  /**
-   * The window as a browser runs it for a key pressed on the page (the event's target is the page, below the window):
-   * the window's capturing listeners first, then its bubbling ones, unless one stops the event.
-   */
-  function pageWindow() {
-    const listeners: { type: string; run: (event: Event) => void; capture: boolean }[] = [];
-    return {
-      addEventListener: (type: string, run: (event: Event) => void, capture?: boolean) => { listeners.push({ type, run, capture: !!capture }); },
-      removeEventListener: (type: string, run: (event: Event) => void, capture?: boolean) => {
-        const at = listeners.findIndex(l => l.type === type && l.run === run && l.capture === !!capture);
-        if (at >= 0) listeners.splice(at, 1);
-      },
-      /** Returns whether the browser's own action (Tab moving the focus) was kept from happening. */
-      press(type: string, key = 'ArrowLeft') {
-        let stopped = false, prevented = false;
-        const event = { type, key, preventDefault: () => { prevented = true; }, stopPropagation: () => { stopped = true; }, stopImmediatePropagation: () => { stopped = true; } } as unknown as Event;
-        for (const capture of [true, false]) for (const l of listeners.filter(l => l.type === type && l.capture === capture)) { if (stopped) return prevented; l.run(event); }
-        return prevented;
-      },
-    };
-  }
   it('no key reaches the round (every board listens on the window), and every key does once it shows', async () => {
     rt.os = 'web';
     const page = pageWindow();
@@ -501,7 +518,7 @@ describe('nothing reaches a round while it is held', () => {
     expect(hiddenFromReader(all('board-control')[0])).toBe(false);
   });
 
-  it('the held Show me sheet: a still picture whose Close, backdrop, "Hear how to play" and "I\'m ready" do nothing, its lesson stopped', async () => {
+  it('the held Show me sheet: its lesson keeps moving, and its Close, backdrop, "Hear how to play" and "I\'m ready" do nothing', async () => {
     rt.kind = 'gl';
     await openCard(false);
     await act(async () => { buttonText('Show me & play')!.props.onPress(); });
@@ -512,9 +529,9 @@ describe('nothing reaches a round while it is held', () => {
     await act(async () => { pressButton('Teach play'); });
     const board = boards()[0], contexts = rt.creates.length, said = rt.said;
     expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
-    // Held: the lesson has stopped, the sheet is still handed the lesson itself, and a cover over the whole sheet takes
-    // every touch.
-    expect(rt.lesson.at(-1)).toBe(false);
+    // Held: the lesson keeps moving (its picture never goes), the sheet is still handed the lesson itself, and a cover
+    // over the whole sheet takes every touch.
+    expect(rt.lesson.at(-1)).toBe(true);
     expect(sheets()[0].props.children.type).toBe(PlayTeaching);
     const hold = all('arcade-show-me-hold')[0];
     expect([hold.props.onStartShouldSetResponder(), hold.props.onResponderTerminationRequest(), hold.props.accessibilityElementsHidden]).toEqual([true, false, true]);
@@ -535,6 +552,49 @@ describe('nothing reaches a round while it is held', () => {
     await frame();
     expect(sheets()).toHaveLength(0);
     expect(all('arcade-show-me-hold')).toHaveLength(0);
+  });
+
+  it('the held lesson is heard by no one: its tones, and the board\'s, wait until the round shows', async () => {
+    rt.kind = 'gl';
+    await playFromSheet();
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    expect(rt.lesson.at(-1)).toBe(true);
+    // The lesson still moves, and a moving lesson sounds: while it is held, no tone of its own nor of the board plays.
+    await act(async () => { rt.lessonTone!('lesson-tone'); rt.boardTone!('board-tone'); });
+    expect(rt.tones).toEqual([]);
+    // The round shows and the sheet closes: the board's tones play again.
+    await act(async () => { rt.creates.at(-1)!(context); });
+    await frame();
+    await frame();
+    expect(sheets()).toHaveLength(0);
+    await act(async () => { rt.boardTone!('board-tone'); });
+    expect(rt.tones).toEqual(['board-tone']);
+  });
+
+  it('nothing a child does over the held lesson reaches it: touches stay with the cover over the sheet, and on the web keys too', async () => {
+    rt.os = 'web'; rt.dom = true;
+    const page = pageWindow();
+    vi.stubGlobal('window', page);
+    rt.kind = 'prop';
+    await openCard(false);
+    await act(async () => { buttonText('Show me & play')!.props.onPress(); });
+    // Before the round starts the lesson is the child's: a key reaches it.
+    page.press('keydown');
+    expect(rt.lessonKeys).toBe(1);
+    await act(async () => { pressButton('Teach play'); });
+    // Held: the lesson still moves, but a touch anywhere on the sheet is the cover's, and it never lets one go.
+    expect(rt.lesson.at(-1)).toBe(true);
+    const hold = all('arcade-show-me-hold')[0];
+    expect([hold.props.onStartShouldSetResponder(), hold.props.onMoveShouldSetResponder(), hold.props.onResponderTerminationRequest()]).toEqual([true, true, false]);
+    expect(flat(hold.props.style)).toMatchObject({ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 101 });
+    // On the web its modal takes no pointer, and a key reaches neither the lesson nor the round.
+    expect([dialog.attrs.get('inert'), dialog.attrs.get('aria-hidden')]).toEqual(['', 'true']);
+    expect(page.press('keydown')).toBe(true);
+    expect([rt.lessonKeys, rt.keys]).toEqual([1, 0]);
+    await act(async () => { rt.done!(); });
+    expect(sheets()).toHaveLength(0);
+    page.press('keydown');
+    expect(rt.keys).toBe(1);
   });
 
   it('going to the background under the held Show me sheet: only that sheet is up, and Pause opens once the round shows', async () => {
