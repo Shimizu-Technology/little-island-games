@@ -330,7 +330,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   function closeChest() { setSheet(null); setChestOffer(null); }
   // A game may pause its music loop while a round of a level plays (`quietDuringPlay`); the map and cards keep it.
   const quiet = playing && !!level && !!play.quietDuringPlay?.(level);
-  const active = foreground && playing && !paused && !sheet && !finishError, sound = useArcadeAudio(game.id, store.save.settings, store.save.arcade?.music ?? false, foreground && !paused, !!sheet, quiet);
+  const active = foreground && playing && !paused && !sheet && !finishError, sound = useArcadeAudio(game.id, store.save.settings, store.save.arcade?.music ?? false, foreground && !paused, !!sheet, quiet, level);
   useEffect(() => { markArcadePlaying(active); return () => markArcadePlaying(false); }, [active]);
   const { arcade, reefRecordRemove } = store;
   // The round's own Helper while a device-kept round plays (R11), and the learner's otherwise, as before.
