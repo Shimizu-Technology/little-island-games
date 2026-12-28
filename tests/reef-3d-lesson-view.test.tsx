@@ -23,6 +23,7 @@ const app = vi.hoisted(() => ({
   reader: false,
   worlds: [] as { scenes: ReefSceneFrame[]; renders: number; disposed: boolean; rendered: ReefSceneFrame | null }[],
   said: [] as { line: string; at: number; still?: string; drawn?: { renders: number; beat: string } }[],
+  playSound: vi.fn(),
   now: (): number => 0,
   /** Which still the picture shows as a line is said, when a test asks. */
   stillAt: undefined as undefined | (() => string),
@@ -59,6 +60,10 @@ vi.mock("react-native", () => {
   };
 });
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path" }));
+vi.mock("expo-audio", () => ({
+  createAudioPlayer: () => ({ play: app.playSound }),
+  useAudioPlayer: () => ({ play: app.playSound }),
+}));
 vi.mock("react-native-safe-area-context", async () => ({ SafeAreaInsetsContext: (await import("react")).createContext(null) }));
 vi.mock("../src/components/motion", () => ({ nativeDriver: true, useReducedMotion: () => app.reduced }));
 vi.mock("../src/islander/active", async () => { const { defaultLook } = await import("../src/islander/look"); return { useActiveIslanderLook: () => defaultLook }; });
@@ -84,6 +89,7 @@ beforeEach(() => {
   app.gl = null; app.reduced = false; app.reader = false; app.worlds = []; app.said = []; app.now = () => 0; app.holdFades = false; app.fades = [];
   app.stillAt = undefined; app.drawnAt = undefined; app.window = { width: 393, height: 852, fontScale: 1 };
   onTone.mockClear();
+  app.playSound.mockClear();
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -484,6 +490,33 @@ describe("held over a starting round", () => {
     await run(5000);
     expect(app.said.length).toBeGreaterThan(0);
     expect(onTone).not.toHaveBeenCalled();
+  });
+
+  it("keeps held Make Ten drawing and keeping time without announcements or direct sound", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("Audio", class {
+      play() { app.playSound(); return Promise.resolve(); }
+    });
+    app.reader = true;
+    app.holdFades = true;
+    const clock = { t: 0 };
+    app.now = () => clock.t;
+    app.drawnAt = drawnNow;
+    const makeTenLesson = (held: boolean) => <ReefLesson learning together={false} goal="Make ten. Let the fish swim free." onTone={onTone} active held={held} level={reefLevel("learn-1")}/>;
+    await act(async () => { root = TestRenderer.create(makeTenLesson(true)); });
+
+    await readerTo(clock, 5000, () => true);
+    expect(app.said).toEqual([]);
+    expect(app.playSound).not.toHaveBeenCalled();
+    expect(stillNow()).toBe("reef-lesson-still-1");
+    expect(drawnNow()).toMatchObject({ beat: "light" });
+    expect(lastScene().held?.value).toBe(6);
+
+    await act(async () => { root!.update(makeTenLesson(false)); });
+    await readerTo(clock, 9000, () => true);
+    expect(app.said).toHaveLength(1);
+    expect(app.said[0]).toMatchObject({ line: "Six beside four makes ten. The row glows.", drawn: { beat: "glow" } });
+    expect(app.playSound).not.toHaveBeenCalled();
   });
 });
 
