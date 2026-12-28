@@ -100,8 +100,8 @@ export class LagoonWorld implements SplashWorld {
   readonly wholeInk: MeshBasicMaterial;
   /**
    * The same pair, see-through, for whole objects fading out in the round's end beat (endBeat.ts, splash p1.24). Every
-   * object fading on one frame fades by the same share (under Reduce Motion with the halves, otherwise over the same
-   * window before the cap), so one pair serves them all.
+   * object fading on one frame fades by the same share (`endFade`: from the beat's start under Reduce Motion, otherwise
+   * over the same window before the cap), so one pair serves them all.
    */
   readonly fadeLit: MeshLambertMaterial;
   readonly fadeInk: MeshBasicMaterial;

@@ -84,15 +84,15 @@ export type SplashFrame = {
  * swipe's trail play out,
  * anything still in the air (Free Play's Finish) falls on along its arc into the water with a missed fruit's ring, and
  * Flip leaps once. An object that would still be in the air near the beat's cap fades out where it is (endBeat.ts,
- * splash p1.24). Under Reduce Motion the halves and anything still in the air stay where they are and fade out over the
- * beat.
+ * splash p1.24). Under Reduce Motion the halves and anything still in the air stay where they are and fade out (the
+ * objects a little sooner, so they are gone before the card).
  */
 export function splashFrame(s: SplashState, view: SplashView, clock: number, reduced: boolean, lifted: readonly FrameTrail[] = [], atmosphere?: Atmosphere, afterEnd?: number): SplashFrame {
   const after = s.phase === 'done' ? Math.max(0, afterEnd ?? 0) : 0, later = after * TICKS_PER_SECOND;
   // Oldest toss first; within a toss, in launch order (the state keeps both already, and the sort keeps them so).
   // Through the end beat, an object still in the air falls on along its arc and goes once it is down in the water.
-  // Under Reduce Motion it holds where the round left it instead, and fades out with the halves. Near the beat's cap,
-  // one that would still be up fades out where it is (endBeat.ts).
+  // Under Reduce Motion it holds where the round left it instead, and fades out there. Near the beat's cap, one that
+  // would still be up fades out where it is (endBeat.ts, `endFade`).
   const ending = s.phase === 'done' && after > 0, moved = reduced ? 0 : later;
   const splashes: { x: number; age: number; size?: number }[] = [];
   const objects: FrameObject[] = [];

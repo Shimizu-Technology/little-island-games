@@ -12,8 +12,9 @@
  * lagoon rests `END_REST_SECONDS`, then the card, all within `END_CAP_SECONDS` of Finish. An object that would still be
  * in the air at `END_CLEAR_SECONDS` (a toss that had just left the water) fades out where it is over the
  * `END_FADE_SECONDS` before, with a small ring if it is at the waterline, so no fruit is ever drawn on the frame before
- * the card. Under Reduce Motion every object in the air holds where it is and fades out with the halves, over the same
- * shorter beat. A level round ends only once its last fruit is down, so its beat is unchanged.
+ * the card. Under Reduce Motion every object in the air holds where it is and fades out over the shorter beat's first
+ * `END_REDUCED_FADE_SECONDS`, so it too is gone, and the lagoon rests, before the card. A level round ends only once its
+ * last fruit is down, so its beat is unchanged.
  */
 import type { SplashState } from '../splash/engine';
 import { TICKS_PER_SECOND } from '../splash/tuning';
@@ -29,6 +30,8 @@ export const END_CAP_SECONDS = 1.5;
 export const END_CLEAR_SECONDS = END_CAP_SECONDS - END_REST_SECONDS;
 /** How long an object still in the air near the cap takes to fade out, ending at `END_CLEAR_SECONDS`. */
 export const END_FADE_SECONDS = 0.25;
+/** Under Reduce Motion, how long an object still in the air takes to fade out where it is: the beat less the rest. */
+export const END_REDUCED_FADE_SECONDS = END_BEAT_REDUCED_SECONDS - END_REST_SECONDS;
 
 /** Seconds after the round's end until the last object still in the air is back in the water: 0 with none. */
 export function landsAfterEnd(s: Pick<SplashState, 'objects' | 'tick'>): number {
@@ -49,11 +52,11 @@ export function endBeatSeconds(reduced: boolean, s?: Pick<SplashState, 'objects'
 
 /**
  * How much of an object still in the air shows, `after` seconds into the beat, 1 to 0. Under Reduce Motion it fades
- * where it is over the beat, as the halves do; otherwise it is whole unless it would still be in the air at
- * `END_CLEAR_SECONDS`, when it fades out over the `END_FADE_SECONDS` before.
+ * where it is, as the halves do, over `END_REDUCED_FADE_SECONDS`; otherwise it is whole unless it would still be in the
+ * air at `END_CLEAR_SECONDS`, when it fades out over the `END_FADE_SECONDS` before.
  */
 export function endFade(o: { readonly land: number }, s: Pick<SplashState, 'tick'>, after: number, reduced: boolean): number {
-  if (reduced) return Math.max(0, 1 - after / END_BEAT_REDUCED_SECONDS);
+  if (reduced) return Math.max(0, 1 - after / END_REDUCED_FADE_SECONDS);
   if ((o.land - s.tick) / TICKS_PER_SECOND <= END_CLEAR_SECONDS) return 1;
   return Math.min(1, Math.max(0, (END_CLEAR_SECONDS - after) / END_FADE_SECONDS));
 }
