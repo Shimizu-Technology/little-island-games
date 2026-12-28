@@ -1046,11 +1046,13 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     for (const row of SONG3D_WINDOWS) {
       const wordLayout = layoutOf(row, 3, 'word');
       const picLayout = layoutOf(row, 3, 'picture');
-      world.update(frameOf(wordLayout, { phase: 'turn', reducedMotion: true }));
+      // Sound a Word keeps its lesson framing across the transition, separate from the scored board.
+      const lesson = { reducedMotion: true, seatNearShells: false } as const;
+      world.update(frameOf(wordLayout, { ...lesson, phase: 'turn' }));
       const islWord = projectedExtents(world, world.islander.rig.root);
       const minaWord = projectedExtents(world, world.mina.root);
 
-      world.update(frameOf(picLayout, { phase: 'picture', reducedMotion: true }));
+      world.update(frameOf(picLayout, { ...lesson, phase: 'picture' }));
       const islPic = projectedExtents(world, world.islander.rig.root);
       const minaPic = projectedExtents(world, world.mina.root);
       // Picture screen replaces the shell field: shells, rings, sand symbols and shell shadows stay hidden.
