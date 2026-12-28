@@ -106,3 +106,111 @@ m.stop_if_unknown([i for i in d['items'] if i[1] in d['only']],d['records'],d['r
     expect(stopped).toContain("tmp.replace(receipt)");
   });
 });
+
+describe("the public audio receipt keeps the sections the voice generator doesn't write", () => {
+  const receiptText = (previous: string, written: Record<string, unknown>) => JSON.parse(execFileSync("python3", ["-c", `
+import importlib.util,json,sys
+sys.dont_write_bytecode=True
+spec=importlib.util.spec_from_file_location('speech','scripts/generate-neural-audio.py')
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+d=json.load(sys.stdin)
+try: print(json.dumps({'out':m.public_receipt_text(d['previous'],d['written'])}))
+except ValueError as e: print(json.dumps({'error':str(e)}))
+`], { input: JSON.stringify({ previous, written }), encoding: "utf8", timeout: 30000 })) as { out?: string; error?: string };
+  const written = { provenance: "new", sha256: { "arcade/clear.wav": "b".repeat(64) }, speechReceipt: { keysPerVoice: 2 } };
+  // The generator's own sections, as it writes them, at the receipt's top level.
+  const own = `  "provenance": "new",
+  "sha256": {
+    "arcade/clear.wav": "${"b".repeat(64)}"
+  },
+  "speechReceipt": {
+    "keysPerVoice": 2
+  }`;
+  // Written the way Python wouldn't write them (é unescaped, 1e-7, 1.50), so only a byte-for-byte copy passes.
+  const notes = `{
+    "note": "café tones",
+    "tiny": 1e-7
+  }`;
+  const sources = `{
+    "arcade/reef-sfx/chime-1.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "parameters": {
+        "seconds": 1.50,
+        "notes": [
+          {
+            "hz": 415.3,
+            "at": 0
+          }
+        ]
+      }
+    }
+  }`;
+  const receipt = (provenance: string, hash: string, keys: number) => `{
+  "provenance": "${provenance}",
+  "sha256": {
+    "arcade/clear.wav": "${hash}"
+  },
+  "notes": ${notes},
+  "speechReceipt": {
+    "keysPerVoice": ${keys}
+  },
+  "sources": ${sources}
+}
+`;
+
+  it("replaces only its own sections and copies every other one, in place, byte for byte", () => {
+    const { out } = receiptText(receipt("old", "a".repeat(64), 1), written);
+    expect(out).toContain(`  "notes": ${notes},\n`);
+    expect(out).toContain(`  "sources": ${sources}\n}\n`);
+    expect(out).toBe(receipt("new", "b".repeat(64), 2));
+    expect(Object.keys(JSON.parse(out!))).toEqual(["provenance", "sha256", "notes", "speechReceipt", "sources"]);
+  });
+
+  it("writes its own sections into an empty or missing receipt", () => {
+    expect(receiptText("", written).out).toBe(`{\n${own}\n}\n`);
+    expect(receiptText("{}", written).out).toBe(`{\n${own}\n}\n`);
+    expect(receiptText(" {\n}\n", written).out).toBe(`{\n${own}\n}\n`);
+  });
+
+  it("adds its own sections after a receipt that has only sources, with a comma between", () => {
+    expect(receiptText(`{\n  "sources": ${sources}\n}\n`, written).out).toBe(`{\n  "sources": ${sources},\n${own}\n}\n`);
+  });
+
+  it("isn't fooled by braces, quotes or look-alike keys inside the sections it keeps", () => {
+    // Kept first, before its own sections; strings with braces, escaped quotes and a fake section,
+    // and nested keys with the generator's own names, which it must leave alone.
+    const tricky = `{
+    "text": "} { \\"quoted\\" ,\\n  \\"sources\\": {} }",
+    "provenance": "nested, not the top-level one",
+    "sha256": {
+      "speechReceipt": "nested too"
+    },
+    "sources": {}
+  }`;
+    const previous = `{\n  "tricky": ${tricky},\n  "provenance": "old",\n  "sources": ${sources}\n}\n`;
+    const { out } = receiptText(previous, written);
+    expect(out).toBe(`{\n  "tricky": ${tricky},\n  "provenance": "new",\n  "sources": ${sources},\n  "sha256": {\n    "arcade/clear.wav": "${"b".repeat(64)}"\n  },\n  "speechReceipt": {\n    "keysPerVoice": 2\n  }\n}\n`);
+    expect(JSON.parse(out!).tricky).toEqual(JSON.parse(tricky));
+  });
+
+  it("copies the keys it keeps as written, not re-escaped", () => {
+    const previous = `{\n  "café": 1,\n  "a\\/b": 2,\n  "provenance": "old"\n}\n`;
+    expect(receiptText(previous, { provenance: "new" }).out).toBe(`{\n  "café": 1,\n  "a\\/b": 2,\n  "provenance": "new"\n}\n`);
+  });
+
+  it("refuses a receipt with text after its closing brace", () => {
+    expect(receiptText(`{\n  "sources": {}\n}\nleft over`, written).error).toMatch(/text after its closing/);
+    expect(receiptText("{}x", written).error).toMatch(/text after its closing/);
+    expect(receiptText(`{\n  "sources": {}\n}\n\n  \n`, written).out).toBe(`{\n  "sources": {},\n${own}\n}\n`);
+  });
+
+  it("refuses a receipt that has a section more than once", () => {
+    expect(receiptText(`{\n  "provenance": "a",\n  "provenance": "b"\n}\n`, written).error).toMatch(/'provenance' more than once/);
+    expect(receiptText(`{\n  "sources": {},\n  "sources": {}\n}\n`, written).error).toMatch(/'sources' more than once/);
+  });
+
+  it("writes the receipt through that function", () => {
+    const main = readFileSync("scripts/generate-neural-audio.py", "utf8").split("def main():")[1];
+    expect(main).toContain("public.write_text(public_receipt_text(previous_text, {");
+  });
+});
