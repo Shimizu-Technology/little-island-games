@@ -319,8 +319,9 @@ async function realWordRound(learner: string, lit: readonly number[]) {
 }
 
 function saveWithStableIds(save: Save, round?: string): Save {
-  const raw = JSON.stringify({ ...save, saveRevision: undefined });
-  return JSON.parse(round ? raw.split(round).join('tested-round') : raw) as Save;
+  const raw = JSON.stringify(save);
+  const revision = save.saveRevision ? raw.split(save.saveRevision).join('tested-revision') : raw;
+  return JSON.parse(round ? revision.split(round).join('tested-round') : revision) as Save;
 }
 
 /** Compare the persisted changes even when they occur outside Shell Song's own save keys. */
