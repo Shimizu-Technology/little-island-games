@@ -235,19 +235,19 @@ describe("Reduce Motion's fades when the sheet closes", () => {
   });
 });
 
-describe("Reduce Motion's fades when the picture is reframed", () => {
-  /** Steps the reader's clock 100 ms at a time to `until`: fades finish after the fade's time, as real ones do, and a GL
-   * frame is drawn each step unless `drawsAt` (the time) says the surface is still waiting to draw. */
-  async function readerTo(clock: { t: number }, until: number, drawsAt: (t: number) => boolean, each?: (t: number) => Promise<void>) {
-    while (clock.t < until) {
-      clock.t += 100;
-      await act(async () => { vi.advanceTimersByTime(100); });
-      const ended = app.fades.filter((f) => clock.t - f.at >= 300);
-      if (ended.length) await act(async () => { for (const f of ended) { app.fades.splice(app.fades.indexOf(f), 1); f.done({ finished: true }); } });
-      await each?.(clock.t);
-      if (app.gl?.active && drawsAt(clock.t)) await frames(1);
-    }
+/** Steps the reader's clock, finishing fades and drawing only when the surface gives a frame. */
+async function readerTo(clock: { t: number }, until: number, drawsAt: (t: number) => boolean, each?: (t: number) => Promise<void>) {
+  while (clock.t < until) {
+    clock.t += 100;
+    await act(async () => { vi.advanceTimersByTime(100); });
+    const ended = app.fades.filter((f) => clock.t - f.at >= 300);
+    if (ended.length) await act(async () => { for (const f of ended) { app.fades.splice(app.fades.indexOf(f), 1); f.done({ finished: true }); } });
+    await each?.(clock.t);
+    if (app.gl?.active && drawsAt(clock.t)) await frames(1);
   }
+}
+
+describe("Reduce Motion's fades when the picture is reframed", () => {
   const stills = reefLessonStills(REEF_WORLD_LESSON);
   /** Each line said once, in order, each only once the lagoon has drawn its own pose, a lead or more apart. */
   function expectLinesWithTheirDrawnPoses() {

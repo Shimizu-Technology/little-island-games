@@ -37,7 +37,7 @@ export const REEF3D_TEN_SPEECH = "arcade-reef-ten-3d";
 /**
  * The world intro's words under the "Show me" lesson, so a child who can't hear it (a clip not yet recorded, the sound
  * off) reads the same: `arcade-reef-intro-3d` in scripts/arcade-speech.json word for word
- * (tests/reef-3d-speech-lines.test.tsx compares them). Make Ten's comes with its own lesson (RB1.21).
+ * (tests/reef-3d-speech-lines.test.tsx compares them).
  */
 export const REEF3D_INTRO_WORDS = "Help your Islander build a reef. Drag a coral to a spot. Or tap a coral, tap a spot to see the light, and tap again. Full rows and columns set fish free. Take your time.";
 export const REEF3D_TEN_WORDS = "These corals have numbers. Help your Islander put six beside four. Watch the total. A line that makes ten clears, and the fish swims free.";

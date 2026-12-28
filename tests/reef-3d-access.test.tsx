@@ -157,7 +157,7 @@ it("Make Ten confirms a refusal twice and finishes by reader taps, with the runn
   expect(last().pastTen).toBe(1);
   await iosDoubleTap(coral(1));
   heard();
-  await iosDoubleTap(space(2, 0));
+  await iosDoubleTap(space(2, 2));
   await frames(1);
   expect(heard().join(" ")).toContain("row 3 adds up to 7");
   await placeBy(0, 7, 1);

@@ -98,7 +98,7 @@ import {
   type Reef3DRunStep,
 } from "./run";
 import { ReefSurface } from "./Surface";
-import { ReefTotals, type ReefTotalsReading } from "./ReefTotals";
+import { ReefTotals, reefTotalBoxes, type ReefTotalsReading } from "./ReefTotals";
 import { reefLiftInside, type ReefPressStart, type ReefTouchKind } from "./touchSurface";
 
 export const SHOW_A_FIT = "Show a fit";
@@ -159,6 +159,7 @@ type Hud = {
   readonly readerView: ReaderView | null;
   readonly aimCells: readonly { readonly row: number; readonly col: number }[] | null;
   readonly totals: ReefTotalsReading | null;
+  readonly totalBoxes: ReturnType<typeof reefTotalBoxes> | null;
 };
 
 function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = false): Hud {
@@ -198,6 +199,7 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = fal
         return `${sum - value} + ${value} = ${sum}`;
       }).join(" · ") : ""]
       : null,
+    totalBoxes: frame && preview && preview.kind !== "blocked" ? reefTotalBoxes(frame, preview.row, preview.col, held) : null,
   };
 }
 /** The hud with the reader's labels and the keyboard's outline made for it, from the same run. */
@@ -211,6 +213,10 @@ function accessKey(run: Reef3DBoardRun): string {
 /** The same hud: every field but the two made from `access` and `reader`, which follow them. */
 const sameHud = (a: Hud, b: Hud) => (Object.keys(a) as (keyof Hud)[]).every((k) => {
   if (k === "totals") return a.totals === b.totals || !!a.totals?.every((value, i) => b.totals?.[i] === value);
+  if (k === "totalBoxes") return a.totalBoxes === b.totalBoxes || (a.totalBoxes && b.totalBoxes && (["row", "col"] as const).every((axis) => {
+    const prev = a.totalBoxes![axis], next = b.totalBoxes![axis];
+    return prev.x === next.x && prev.y === next.y && prev.width === next.width && prev.height === next.height;
+  }));
   return k === "readerView" || k === "aimCells" || a[k] === b[k];
 });
 
@@ -616,7 +622,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         </View> : null}
         {idlePose ? <IdlePrompt pose={idlePose} origin={frame.origin}/> : null}
         <FxLabels labels={labels} frame={frame} font={font}/>
-        {mode === "make-ten" ? <ReefTotals frame={frame} totals={hud.totals} pipLine={pipLine} held={reef3DHeldRect(run.current, frame)}/> : null}
+        {mode === "make-ten" ? <ReefTotals frame={frame} totals={hud.totals} pipLine={pipLine} boxes={hud.totalBoxes}/> : null}
         {aimCells ? <View testID="reef3d-key-spot" pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
           {aimCells.map((c) => {
             // A dark edge with a light dash inside it, so the outline reads on pale day sand and on night's (review 1).

@@ -17,9 +17,7 @@
  * 3. The hand moves it over the bottom row's gap: the landing light fills the gap and the whole row glows.
  * 4. The hand lets go: the coral drops in, the row clears, and the fish swims free.
  *
- * Which lesson a level gets is `reefLessonFor(mode)`. The worlds and Free Play have this one; Make Ten's lesson (a 6
- * going beside the 4) is RB1.21's, which adds a "make-ten" script in the same shape. Until then a Make Ten level keeps
- * the screen's own lesson.
+ * The worlds and Free Play share a script. Make Ten uses the same gesture and timing with a six dropping beside four.
  *
  * Reduce Motion and a screen reader play the lesson as four still poses with fades between (`reefLessonStills`); a
  * screen reader also hears each step, each at least `REEF_LESSON_READER_LEAD_MS` after the last. The lesson makes no

@@ -11,7 +11,7 @@
  *   - `Board`: the 3D board (`Board3D`, play/Round3D.tsx) or the 2D board;
  *   - `levels` and `level`: a 3D level carries the 3D level table's star goals ("Clear N lines", "Need one tide at
  *     most", "Need no tide") under the same id, world and name;
- *   - `helperDetail` and `helperDetailInFreePlay`: the 3D Helper lines for World levels and Free Play (play/words.ts);
+ *   - `helperDetail` and `helperDetailInFreePlay`: the 3D Helper lines for worlds, Make Ten and Free Play (play/words.ts);
  *     a 2D level keeps today's line, and 2D Free Play keeps the screen's own line word for word;
  *   - `headerMode`: the 48 pt "controls" bar the 3D board frames under;
  *   - `ownWeather`: the lagoon draws the Home sky and weather itself;
@@ -20,12 +20,9 @@
  *   - `heroWithIslander` (RB1.15, issue #589): true only for the worlds that play 3D;
  *   - `speech` (RB1.17, issue #591): a level that plays 3D hears the 3D intro (`arcade-reef-intro-3d`, or
  *     `arcade-reef-ten-3d` in Make Ten); a 2D level, and the screen's calls with no level, keep today's key;
- *   - `Teach`, `ownLesson` and `teachingDetail` (RB1.17): a level that plays 3D and has a 3D lesson (a world or Free
- *     Play) shows Reef Builder's own real-engine lesson (play/ShowMe.tsx) with the world intro's words under it
- *     (`REEF3D_INTRO_WORDS`); every other level keeps the screen's own lesson (`Teaching.tsx`), word for word. Which
- *     kinds have a lesson is decided here from the level alone, so nothing of the lesson loads with the arcade: its
- *     table (play/lessonModes.ts) loads with the lesson, and tests/reef-3d-lesson-wiring.test.ts holds the two to the
- *     same answer for every level;
+ *   - `Teach`, `ownLesson` and `teachingDetail`: a 3D level shows Reef Builder's real-engine lesson and its matching
+ *     intro words. Its script and scene load with the lesson, and tests/reef-3d-lesson-wiring.test.ts keeps the entry
+ *     and lesson table in agreement for every level;
  *   - `savedRound.plays3D`.
  * - **(c)** Nothing runs when this module loads.
  * - **(d)** Only existing `ArcadePlay` fields plus `savedRound`: no `edgeToEdge` and no `lockUpright`.

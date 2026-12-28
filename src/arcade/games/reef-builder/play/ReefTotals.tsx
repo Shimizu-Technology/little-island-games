@@ -18,15 +18,21 @@ export function reefTotalBoxes(frame: Reef3DBoardFrame, row: number, col: number
   const bottom = board.y + board.height;
   const colBox = { x: board.x + (col + 0.5) * space - 10, y: bottom, width: 20, height: Math.min(14, Math.max(12, tray.y - bottom)) };
   const colAbove = { ...colBox, y: board.y - colBox.height };
-  const aboveClear = [frame.showFit, frame.finish, frame.islander, frame.pip, frame.scoreLine.rect].every((r) => !r || !reef3DOverlaps(r, colAbove));
+  const afterTray = { ...colBox, y: tray.y + tray.height + 2 };
+  const clear = (r: Reef3DRect) => r.y + r.height <= arena.height &&
+    [held, frame.showFit, frame.finish, frame.scoreLine.rect, tray].every((other) => !other || !reef3DOverlaps(other, r));
   return {
     row: held && reef3DOverlaps(rowBox, held) ? rowLeft : rowBox,
-    col: held && reef3DOverlaps(colBox, held) && aboveClear ? colAbove : colBox,
+    col: [colBox, colAbove, afterTray].find(clear) ?? colBox,
   };
 }
 
-export function ReefTotals({ frame, totals, pipLine, held }: { frame: Reef3DBoardFrame; totals: ReefTotalsReading | null; pipLine: string; held: Reef3DRect | null }) {
-  const boxes = totals && reefTotalBoxes(frame, totals[0], totals[1], held);
+export function ReefTotals({ frame, totals, pipLine, boxes }: {
+  frame: Reef3DBoardFrame;
+  totals: ReefTotalsReading | null;
+  pipLine: string;
+  boxes: ReturnType<typeof reefTotalBoxes> | null;
+}) {
   const { rect, score } = frame.scoreLine;
   const badgeLeft = score.x + score.width + 8;
   const equations = totals?.[4] ? totals[4].split(" · ") : [];

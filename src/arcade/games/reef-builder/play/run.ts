@@ -172,7 +172,7 @@ function engine(run: Reef3DBoardRun, input: Reef3DRuntimeInput, events: Reef3DEv
   }
   const swapped = out.events.some((e) => e.kind === "tray-swap") && input.type === "place";
   const swappedOut = swapped ? run.runtime.round.pieces.map((piece, slot) => slot === input.slot ? null : piece)
-    : out.state.timeline.trayBud ? run.swappedOut : null;
+    : out.state.timeline.trayBud && !out.events.some((e) => e.kind === "place") ? run.swappedOut : null;
   let next: Reef3DBoardRun = { ...run, runtime: out.state, floats, swappedOut };
   // A new tray, a drop, a tide or a Helper switch takes the glow down: the next tap on "Show a fit" shows the new plan.
   if (out.events.some((e) => e.kind === "place" || e.kind === "helper-changed" || e.kind === "tray-swap" || e.kind === "tide-hold-start" || e.kind === "past-ten-refused")) {
