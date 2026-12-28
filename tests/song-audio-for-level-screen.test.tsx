@@ -4,7 +4,7 @@
  */
 import React, { createContext, useEffect, useRef } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays, type ArcadeBoardProps, type ArcadePlay } from "../src/arcade/plays";
