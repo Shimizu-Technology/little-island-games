@@ -45,6 +45,21 @@ const app = vi.hoisted(() => ({
   meter: true,
   weatherDraws: 0,
   nowMs: 0,
+  reduced: false,
+  lessonPlayers: 0,
+  lessonDisposed: 0,
+  shoresDisposed: 0,
+}));
+
+await vi.hoisted(async () => {
+  const { default: Module } = await import('node:module');
+  (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions['.wav'] = (m, path) => { m.exports = path; };
+});
+vi.mock('expo-audio', () => ({
+  createAudioPlayer: () => {
+    app.lessonPlayers++;
+    return { play() {}, pause() {}, remove() { app.lessonDisposed++; }, seekTo: async () => {}, addListener: () => ({ remove() {} }) };
+  },
 }));
 
 vi.mock('../src/state/storage', async () => ({ storage: (await import('./helpers/reef-family-disk')).familyStorage }));
@@ -58,7 +73,7 @@ vi.mock('../src/arcade/games/shell-song/scene/shore', async importOriginal => {
   class FakeShore {
     update(frame: Song3DStageFrame) { app.lastFrame = frame; }
     render() {}
-    dispose() {}
+    dispose() { app.shoresDisposed++; }
     setIslanderLook() {}
     setOutfit() {}
   }
@@ -111,7 +126,7 @@ vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { 
 vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: app.meter } }; } } }));
 vi.mock('expo-haptics', () => ({ selectionAsync: async () => {}, impactAsync: async () => {}, notificationAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock('../src/components/Audio', async () => ({ AudioPreferences: (await import('react')).createContext({}) }));
-vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => false }));
+vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => app.reduced }));
 vi.mock('../src/components/Settings', () => ({ Settings: () => null }));
 vi.mock('../src/components/SaveStatus', () => ({ SaveStatus: () => null }));
 vi.mock('../src/components/Recovery', () => ({ Recovery: () => null }));
@@ -309,7 +324,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'], now: new Date('2026-12-28T10:00:00Z') });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('__DEV__', false);
-  Object.assign(app, { game: 'shell-song', foreground: null, actions: [], tones: [], gl: null, lastFrame: null, meter: true, weatherDraws: 0 });
+  Object.assign(app, { game: 'shell-song', foreground: null, actions: [], tones: [], gl: null, lastFrame: null, meter: true, weatherDraws: 0, reduced: false, lessonPlayers: 0, lessonDisposed: 0, shoresDisposed: 0 });
   resetSong3DTally();
   family.reset(fixture(NOW));
 });
@@ -322,6 +337,52 @@ afterEach(async () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
+
+describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
+  async function openShoreLesson() {
+    await launch();
+    await pickLevel('w1-1');
+    await press(/Show me & play|How to play · show me/);
+    for (let i = 0; i < 40 && !hosts('song3d-lesson').length; i++) { await flush(); await tick(10); }
+    expect(hosts('song3d-lesson')).toHaveLength(1);
+  }
+
+  it('shows its own shore lesson, then frees the stage and all lesson voices on close', async () => {
+    const save = JSON.parse(fixture(NOW)) as Save;
+    family.reset(JSON.stringify({ ...save, settings: { ...save.settings, sound: true, effects: true } }));
+    await openShoreLesson();
+    expect(screenText()).toContain('On the beach, Mina sings first.');
+    expect(hosts('song3d-lesson-dot')).toHaveLength(2);
+    for (let i = 0; i < 90 && !hosts('song3d-lesson-dot-lit').length; i++) await tick(40);
+    expect(hosts('song3d-lesson-dot-lit')).toHaveLength(1);
+    expect(stageFrame().phase).toBe('playback');
+    expect(stageFrame().shells?.filter(shell => shell?.light === 'lit')).toHaveLength(1);
+    for (let i = 0; i < 90 && !hosts('song3d-lesson-hand').length; i++) await tick(40);
+    expect(hosts('song3d-lesson-hand')).toHaveLength(1);
+    expect(hosts('song3d-lesson-dot-filled')).toHaveLength(1);
+    expect(app.lessonPlayers).toBeGreaterThan(0);
+    await press(/^Close Show me$/i);
+    expect(hosts('song3d-lesson')).toHaveLength(0);
+    expect(app.shoresDisposed).toBe(1);
+    expect(app.lessonDisposed).toBe(app.lessonPlayers);
+    const players = app.lessonPlayers;
+    await tick(5000);
+    expect(app.lessonPlayers).toBe(players);
+  });
+
+  it('keeps the lights and tap-back under Reduce Motion without drawing the moving hand', async () => {
+    app.reduced = true;
+    await openShoreLesson();
+    await tick(2850);
+    expect(stageFrame().reducedMotion).toBe(true);
+    expect(hosts('song3d-lesson-dot-lit')).toHaveLength(1);
+    for (let i = 0; i < 90 && !hosts('song3d-lesson-dot-filled').length; i++) await tick(40);
+    expect(hosts('song3d-lesson-dot-filled')).toHaveLength(1);
+    expect(hosts('song3d-lesson-hand')).toHaveLength(0);
+    await tick(2000);
+    expect(hosts('song3d-lesson-dot-filled')).toHaveLength(2);
+  });
+});
 
 describe('SS1.16 World 1 and Free Play on the real screen and real 3D board', () => {
   it('serves only proved World 1 seeds (verified on played notes), raw entropy in Free Play, uses controls bar + ownWeather + 3D copy + #222958 background, fills #666\'s measured arena, and leaves W2 on 2D', async () => {

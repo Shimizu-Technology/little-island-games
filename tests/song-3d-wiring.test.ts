@@ -202,7 +202,7 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
 describe('(c) zero import side effects and light loading from plays.tsx', () => {
   it('the entry, 3D round wrappers, Pause part and pure modules declare only imports, types, functions, classes and constants', () => {
     const declaration = /^(import |export type |type |export const [\w$]+(?::[^=]+)? = |const [\w$]+(?::[^=]+)? = |let [\w$]+(?::[^=]+)? = |export function |function |export class |class |export \{ )/;
-    for (const file of ['entry.tsx', 'Round3D.tsx', 'RoundBoard.tsx', 'PauseExtra.tsx', 'PauseMeter.tsx', 'words.ts', 'meter.ts', 'choose.ts']) {
+    for (const file of ['entry.tsx', 'Round3D.tsx', 'RoundBoard.tsx', 'PauseExtra.tsx', 'PauseMeter.tsx', 'words.ts', 'meter.ts', 'choose.ts', 'dare.ts']) {
       const src = readFileSync(`${PLAY}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       const top = src.split('\n').filter(l => l.length && !/^\s/.test(l) && !/^[})\]]/.test(l));
       for (const line of top) expect(line, `${file}: ${line}`).toMatch(declaration);
@@ -249,10 +249,10 @@ describe('(c) zero import side effects and light loading from plays.tsx', () => 
     return seen;
   };
 
-  it('Round3D.tsx non-type AST edges are exactly static react plus dynamic import() calls to ./RoundBoard and ./PauseExtra', () => {
+  it('Round3D.tsx loads React eagerly and the board, Pause part and lesson lazily', () => {
     const { staticSpecs: eager, dynamicSpecs: lazy } = runtimeEdgeKinds(`${PLAY}/Round3D.tsx`);
     expect(eager.sort()).toEqual(['react']);
-    expect(lazy.sort()).toEqual(['./PauseExtra', './RoundBoard']);
+    expect(lazy.sort()).toEqual(['./PauseExtra', './RoundBoard', './ShowMe']);
     const loaded = [...loadedWith(`${PLAY}/Round3D.tsx`)].map(f => path.normalize(f));
     expect(loaded).toEqual([path.normalize(`${PLAY}/Round3D.tsx`)]);
   });
@@ -264,7 +264,7 @@ describe('(c) zero import side effects and light loading from plays.tsx', () => 
     for (const f of loaded) {
       // `levels3d.ts` takes only `songWords` from `engine.ts` (already statically imported by `plays.tsx`);
       // no Store, storage, UI kit, scene, GL stage, 3D board, Pause part or proved seeds load at import.
-      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/(?:Store|storage|profiles|validation|reefRecord)|src\/components\/|\/scene\/|GLStage|proved\.ts$|shell-song\/play\/(?:RoundBoard|Board3D|PauseExtra|PauseMeter|Buttons|Surface[\w.]*|run|a11y|keys|band|layout|gesture|touch)\.tsx?$/);
+      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/(?:Store|storage|profiles|validation|reefRecord)|src\/components\/|\/scene\/|GLStage|proved\.ts$|shell-song\/play\/(?:RoundBoard|Board3D|PauseExtra|PauseMeter|Buttons|ShowMe|lesson|Surface[\w.]*|run|a11y|keys|band|layout|gesture|touch)\.tsx?$/);
       for (const spec of staticSpecs(f)) expect(spec, `${f} imports ${spec}`).not.toMatch(/^(?:three|expo-gl|expo-constants|react-native)(?:\/|$)/);
     }
   });
@@ -279,6 +279,7 @@ describe('(d) only existing ArcadePlay fields, no holds and never "hidden"', () 
     const allowed = [
       'Board', 'levels', 'level', 'goal', 'headerMode', 'ownWeather',
       'PauseExtra', 'onMap', 'helperDetail', 'helperDetailInFreePlay', 'quietDuringPlay', 'heroWithIslander',
+      'Teach', 'ownLesson', 'teachingDetail', 'speech', 'startSpeech',
     ];
     for (const on of [new Set<'w1' | 'endless'>(['w1', 'endless']), new Set<'w1'>(['w1']), new Set<never>()]) {
       const wrapped = withSong3D(entry, { on, Board3D, Pause3D });
@@ -333,6 +334,7 @@ describe('SS1.16 review 2 NIT-B: the listen-only rule against the dare table', (
     const w16 = daresFor('shell-song', 'w1-6')[0];
     expect(isSong3DListenOnlyDare({ ...w16, value: 1 })).toBe(false);
     expect(isSong3DListenOnlyDare({ ...w16, at: 'least' })).toBe(false);
+    expect(isSong3DListenOnlyDare({ ...w16, fact: 'fish' })).toBe(false);
     expect(isSong3DListenOnlyDare(undefined)).toBe(false);
   });
 });
