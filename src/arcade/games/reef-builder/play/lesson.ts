@@ -301,6 +301,8 @@ export const REEF_LESSON_STILL_MS = 2200;
 export const REEF_LESSON_FADE_MS = 300;
 /** With a screen reader, each still holds this long, longer than the lead, so a line is never cut short. */
 export const REEF_LESSON_READER_STILL_MS = 2600;
+/** A still's step that comes within this much of its planned time (ms: a frame or two of drawing) keeps to the plan. */
+export const REEF_LESSON_FRAME_SLACK_MS = 100;
 
 export type ReefLessonStill = {
   readonly beat: Exclude<ReefLessonBeat, "ready">;

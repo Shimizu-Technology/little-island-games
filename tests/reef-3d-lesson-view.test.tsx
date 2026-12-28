@@ -74,7 +74,7 @@ vi.mock("../src/arcade/games/reef-builder/three/LagoonWorld", () => ({
 }));
 
 const { ReefLesson } = await import("../src/arcade/games/reef-builder/play/ShowMe");
-const { REEF_LESSON_LINES, REEF_LESSON_READER_LEAD_MS, REEF_WORLD_LESSON, reefLessonStills } = await import("../src/arcade/games/reef-builder/play/lesson");
+const { REEF_LESSON_FADE_MS, REEF_LESSON_LINES, REEF_LESSON_READER_LEAD_MS, REEF_LESSON_STILL_MS, REEF_WORLD_LESSON, reefLessonSchedule, reefLessonStills } = await import("../src/arcade/games/reef-builder/play/lesson");
 const { reefLevel } = await import("../src/arcade/games/reef-builder/engine");
 
 let root: TestRenderer.ReactTestRenderer | undefined;
@@ -386,6 +386,75 @@ describe("Reduce Motion's fades when the picture is reframed", () => {
     expect(app.said[1]!.drawn).toEqual({ renders: 1, beat: "light" });
     expectLinesWithTheirDrawnPoses();
     expect(stillNow()).toBe(`reef-lesson-still-${stills.length - 1}`);
+  });
+  it("the wall clock set back as the light draws, then a rotation: its line is said once, with its own drawn pose", async () => {
+    const clock = await readerOn();
+    // A line said while the lagoon it was drawn on has gone (and the new one not yet drawn) shows as "gone".
+    app.stillAt = () => (app.worlds.at(-1)?.disposed ? "gone" : stillNow());
+    // At 4.7 s the light's still draws as the device clock is set back 1.7 s; at 4.8 s the phone turns, and the
+    // sideways surface gives no frame until 6.0 s. A clock change neither holds a line back nor lets one through early:
+    // the light's line comes on the step after its draw (4.8 s, before the turn), not 1.7 s late on a lagoon that has gone.
+    await readerTo(clock, 30_000, (t) => t < 4800 || t >= 6000, async (t) => {
+      if (t === 4700) vi.setSystemTime(Date.now() - 1700);
+      if (t === 4800) await turn();
+    });
+    expect(app.said[1]!.at).toBe(4800);
+    expect(app.said[1]!.drawn?.beat).toBe("light");
+    expectLinesWithTheirDrawnPoses();
+    expect(stillNow()).toBe(`reef-lesson-still-${stills.length - 1}`);
+  });
+});
+
+describe("the stills' timetable on a steady surface", () => {
+  /** A 50 Hz surface: each tick the clock moves 20 ms, the GL frame draws, and only then does a fade that has run its
+   * time report finishing, so each new pose draws a frame after its fade (the latency a real surface has). */
+  async function paced(clock: { t: number }, until: number, each: (t: number) => void) {
+    while (clock.t < until) {
+      clock.t += 20;
+      await act(async () => { vi.advanceTimersByTime(20); });
+      if (app.gl?.active) await frames(1, 0.02);
+      const ended = app.fades.filter((f) => clock.t - f.at >= 300);
+      if (ended.length) await act(async () => { for (const f of ended) { app.fades.splice(app.fades.indexOf(f), 1); f.done({ finished: true }); } });
+      each(clock.t);
+    }
+  }
+  async function start(reader: boolean) {
+    vi.useFakeTimers();
+    app.reader = reader;
+    app.reduced = !reader;
+    app.holdFades = true;
+    const clock = { t: 0 };
+    app.now = () => clock.t;
+    app.drawnAt = drawnNow;
+    await mount();
+    await act(async () => { await Promise.resolve(); });
+    return clock;
+  }
+
+  it("with a screen reader: each line within a frame of its planned time, the last as on time as the first", async () => {
+    const clock = await start(true);
+    await paced(clock, 14_000, () => {});
+    const planned = reefLessonSchedule(REEF_WORLD_LESSON, true).map((s) => s.start);
+    expect(app.said).toHaveLength(planned.length);
+    app.said.forEach((s, i) => expect(Math.abs(s.at - planned[i]!), s.line).toBeLessThanOrEqual(20));
+  });
+
+  it("under Reduce Motion: each still drawn within a frame of its planned time, loop after loop", async () => {
+    const clock = await start(false);
+    const schedule = reefLessonSchedule(REEF_WORLD_LESSON, false);
+    const loop = schedule.at(-1)!.start + REEF_LESSON_STILL_MS + REEF_LESSON_FADE_MS;
+    // When each pose is first drawn: a new beat on a lagoon's rendered scene.
+    const drawn: number[] = [];
+    let last = "";
+    await paced(clock, loop * 3 + 100, (t) => {
+      const w = app.worlds.at(-1);
+      const now = `${app.worlds.length}:${beatOf(w?.rendered ?? null)}`;
+      if (w?.rendered && now !== last) drawn.push(t);
+      last = now;
+    });
+    const planned = [0, 1, 2].flatMap((k) => schedule.map((s) => k * loop + s.start));
+    expect(drawn.length).toBeGreaterThanOrEqual(planned.length);
+    planned.forEach((p, i) => expect(Math.abs(drawn[i]! - p), `pose ${i}`).toBeLessThanOrEqual(40));
   });
 });
 
