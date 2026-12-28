@@ -182,14 +182,20 @@ describe('existing sound banks and beds with the Shell and Reef switches empty',
 
   it.each(arcadeIds)('%s loads at map mount and keeps the same voices and bed on card open', async game => {
     if (game !== 'shell-song') return expectStableBank(game);
+    const registry = '../src/arcade/gameSounds';
+    const registryWithTestGame = await import('../src/arcade/gameSounds');
     vi.resetModules();
     const choose = '../src/arcade/games/shell-song/play/choose';
     vi.doMock(choose, () => ({ SONG_3D: new Set() }));
+    vi.doUnmock(registry);
     try {
+      const { gameSounds: offTable } = await import('../src/arcade/gameSounds');
+      expect(offTable['shell-song']).toBeUndefined();
       const { useArcadeAudio: useOffAudio } = await import('../src/arcade/audio');
       await expectStableBank(game, useOffAudio);
     } finally {
       vi.doUnmock(choose);
+      vi.doMock(registry, () => registryWithTestGame);
       vi.resetModules();
     }
   });
