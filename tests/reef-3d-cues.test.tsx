@@ -18,7 +18,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import TestRenderer, { act } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultLook } from "../src/islander/look";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import type { ReefBoard3DProps } from "../src/arcade/games/reef-builder/play/Board3D";
@@ -249,6 +249,9 @@ beforeEach(() => {
 afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("RB1.14 the real board's cues and haptics", () => {
+  // The haptic helper loads the app's feel() lazily on its first use; load it once here, so each test's vibrations
+  // settle within that test.
+  beforeAll(async () => { await reef3DVibrate("tap"); });
   it("plays each moment's cue with no haptic through the player, and vibrates the app's own rows itself; a bad drop gives nothing at all", async () => {
     await mount();
     await frames(20);
