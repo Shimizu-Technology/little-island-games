@@ -86,7 +86,7 @@ export type ReefLessonView = {
  * Islander and Pip behind its far rim; then the sky kept over their heads, the water left of the reef, between the reef
  * and the tray and right of the tray; how wide a tray slot is (spaces); and the water under the drop for the hand.
  */
-export const REEF_LESSON_COMPACT = { arena: { width: 360, height: 636 }, sky: 10, left: 36, gap: 20, right: 30, slot: 2, hand: 32 } as const;
+export const REEF_LESSON_COMPACT = { arena: { width: 360, height: 636 }, sky: 24, left: 36, gap: 20, right: 30, slot: 2, hand: 30 } as const;
 
 const moved = (r: Reef3DRect, dx: number, dy: number): Reef3DRect => ({ x: r.x - dx, y: r.y - dy, width: r.width, height: r.height });
 

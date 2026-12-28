@@ -37,7 +37,7 @@ const BOTTOM = [56, 57, 58, 59, 60, 61, 62, 63];
  * The picture on an iPhone and both iPads, and on a small phone upright, with the words under the goal. The small
  * phone's is short, so it is the compact scene (`reefLessonCompactFrame`).
  */
-const SIZES = [{ width: 317, height: 364, compact: false }, { width: 484, height: 440, compact: false }, { width: 484, height: 407, compact: false }, { width: 244, height: 183, compact: true }];
+const SIZES = [{ width: 317, height: 364, compact: false }, { width: 484, height: 440, compact: false }, { width: 484, height: 407, compact: false }, { width: 244, height: 187, compact: true }];
 /** The screens whose picture is short: a phone held sideways, a small phone upright, and the iPhone at its largest text. */
 const SHORT: readonly (readonly [number, number, number])[] = [[852, 393, 1], [667, 375, 1], [320, 568, 1], [375, 667, 1], [393, 852, 2]];
 /** The screens the look stills are made on (pt), a small phone both ways, and the iPhone at the largest text size. */
