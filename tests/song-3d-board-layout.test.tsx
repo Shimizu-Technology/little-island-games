@@ -11,6 +11,7 @@
  * checked here at the layout seam with the same real measurement, as the lead note asks.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WebGLRenderer } from 'three';
 import { useLayoutEffect } from 'react';
 import { act } from 'react-test-renderer';
 import { wait } from './helpers/song-3d-audio';
@@ -18,9 +19,12 @@ import { hostsById, inside, measureArena, measureText, mountBoard, overlaps, rec
 import { nunitoWidth } from './helpers/nunito';
 import { SONG3D_SHELL_COUNTS, SONG3D_TEXT_SIZES, SONG3D_WINDOWS, type Song3DWindowRow } from './helpers/song-3d-windows';
 import type { Song3DLayout, Song3DRect } from '../src/arcade/games/shell-song/play/layout';
-import type { Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
+import type { Stage3DProps } from '../src/arcade/games/shell-song/scene/Stage3D';
 
-const stage = vi.hoisted(() => ({ ready: true, last: null as null | { layout: Song3DLayout; read: () => Song3DStageFrame; onFirstDraw: () => void } }));
+type BoardStageProps = Omit<Stage3DProps, 'layout'> & { layout: Song3DLayout };
+const stage = vi.hoisted(() => ({
+  ready: true, real: false, last: null as BoardStageProps | null, createContext: undefined as (() => void) | undefined,
+}));
 vi.mock('react-native', async () => (await import('./helpers/song-3d-mounted')).reactNative);
 vi.mock('react-native-svg', async () => (await import('./helpers/song-3d-mounted')).svg);
 vi.mock('../src/components/Text', async () => (await import('./helpers/song-3d-mounted')).text);
@@ -30,13 +34,24 @@ vi.mock('../src/islander/active', async () => (await import('./helpers/song-3d-m
 vi.mock('../src/ui/fonts', async () => (await import('./helpers/song-3d-mounted')).fonts);
 vi.mock('expo-haptics', async () => (await import('./helpers/song-3d-mounted')).haptics);
 vi.mock('../src/components/feel', async original => (await import('./helpers/song-3d-mounted')).feelModule(original as () => Promise<object>));
-vi.mock('../src/arcade/games/shell-song/scene/Stage3D', () => ({
-  Stage3D: (p: NonNullable<typeof stage.last>) => {
-    stage.last = p;
-    useLayoutEffect(() => { if (stage.ready) p.onFirstDraw(); }, [p.onFirstDraw]);
+vi.mock('../src/arcade/kit3d/GLStage', () => ({
+  GLStage: (props: NonNullable<typeof runtime.gl> & { onContextCreate?: () => void }) => {
+    runtime.gl = props;
+    stage.createContext = props.onContextCreate;
     return null;
   },
 }));
+vi.mock('../src/arcade/games/shell-song/scene/Stage3D', async importOriginal => {
+  const { Stage3D } = await importOriginal<typeof import('../src/arcade/games/shell-song/scene/Stage3D')>();
+  return {
+    Stage3D: (props: BoardStageProps) => {
+      stage.last = props;
+      const { onFirstDraw } = props;
+      useLayoutEffect(() => { if (!stage.real && stage.ready) onFirstDraw?.(); }, [onFirstDraw]);
+      return stage.real ? <Stage3D {...props}/> : null;
+    },
+  };
+});
 vi.mock('../src/arcade/games/shell-song/play/Surface', () => import('../src/arcade/games/shell-song/play/Surface.web'));
 
 const { song3DLevel } = await import('../src/arcade/games/shell-song/song/levels3d');
@@ -52,7 +67,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   Object.assign(runtime, { os: 'web', reader: false, reduced: false, fontScale: 1, nunito: true, felt: [], gl: null });
   stage.ready = true;
+  stage.real = false;
   stage.last = null;
+  stage.createContext = undefined;
 });
 let board: Mounted | null = null;
 afterEach(() => { board?.unmount(); board = null; vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -291,8 +308,7 @@ describe('the labels and the font they are drawn in', () => {
     runtime.fontScale = 1.3;
     runtime.nunito = false;
     board = await mountBoard({ level: 'endless', seed: 11, ...arenaOf(row) });
-    expect(labels().length).toBeGreaterThan(0);
-    for (const id of labels()) expect(opacity(id), `${id} before any measurement`).toBe(0);
+    expect(labels()).toEqual([]);
     measureText(board.tree, false, 0.9);
     for (const id of labels()) expect(opacity(id), `${id} measured in the system font`).toBe(1);
     await freePlayAtSeven();
@@ -311,7 +327,7 @@ describe('the labels and the font they are drawn in', () => {
     act(() => {
       for (const n of all(/^song3d-measure-/)) n.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 0 } } });
     });
-    for (const id of labels()) expect(opacity(id), `${id} after a 0-wide pass`).toBe(0);
+    expect(labels()).toEqual([]);
     measureText(board.tree);
     for (const id of labels()) expect(opacity(id), `${id} measured`).toBe(1);
     expect(checkDrawn('568×320 after a 0-wide pass 1.3×', 1.3).faults).toEqual([]);
@@ -332,14 +348,123 @@ it('starts the opening clock after the measured shore draws, without a rotate on
     expect(board.audio.calls).toEqual([]);
     measureText(board.tree, false, 1, false);
     expect(stage.last!.layout.window).toEqual({ width, height });
-    await wait(2500);
+    await wait(1900);
     expect(board.audio.calls).toEqual([]);
-    act(() => stage.last!.onFirstDraw());
+    act(() => stage.last!.onFirstDraw!());
     const readyAt = Date.now();
     await wait(2399);
     expect(board.audio.calls).toEqual([]);
     await wait(1);
     expect(board.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(readyAt + 2400);
+    expect(apply).not.toHaveBeenCalledWith({ type: 'rotate' });
+  } finally {
+    apply.mockRestore();
+  }
+});
+
+it('waits through the first iOS presentation report before showing controls or starting Song 1', async () => {
+  runtime.os = 'ios';
+  stage.real = true;
+  let presented = 0;
+  const getPresentedFrames = vi.fn(() => ({ presented, times: [] }));
+  vi.stubGlobal('expo', { modules: { ExpoGL: { getFramesDrawn: () => 2, getPresentedFrames } } });
+  await mount(song3DLevel('w1-1'), SONG3D_WINDOWS.find(row => row.width === 390)!, 1);
+  const renderer = { render() {}, getContext: () => ({ contextId: 7 }) } as unknown as WebGLRenderer;
+  const draw = () => act(() => runtime.gl!.onFrame(renderer, 390, 763, 1 / 60));
+  act(() => stage.createContext!());
+  draw();
+  draw();
+  await act(async () => { await wait(3999); });
+  expect(all('song3d-hud')).toEqual([]);
+  expect(all('song3d-button-replay')).toEqual([]);
+  expect(stage.last!.read().clock).toBe(0);
+  expect(board!.audio.calls).toEqual([]);
+
+  await wait(1);
+  // Expo has handed one full frame to the native layer, but the recording still shows the shared beach.
+  presented = 1;
+  draw();
+  await wait(950);
+  expect(all('song3d-hud')).toEqual([]);
+  expect(all('song3d-button-replay')).toEqual([]);
+  expect(stage.last!.read().clock).toBe(0);
+  expect(board!.audio.calls).toEqual([]);
+
+  presented = 2;
+  const readyAt = Date.now();
+  draw();
+  expect(all('song3d-hud')).toHaveLength(1);
+  expect(all('song3d-button-replay')).toHaveLength(1);
+  expect(getPresentedFrames.mock.calls).toEqual([[7], [7], [7], [7]]);
+  draw();
+  expect(getPresentedFrames).toHaveBeenCalledTimes(4);
+  await wait(2399);
+  expect(board!.audio.calls).toEqual([]);
+  await wait(1);
+  expect(board!.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(readyAt + 2400);
+});
+
+it('keeps Finish and the reader shells out of reach before presentation', async () => {
+  stage.ready = false;
+  runtime.reader = true;
+  await mount('endless', SONG3D_WINDOWS.find(row => row.width === 390)!, 1);
+  expect(all(/^song3d-(button-|reader-shell-)/)).toHaveLength(0);
+  expect(board!.ends).toEqual([]);
+  act(() => stage.last!.onFirstDraw!());
+  const [finish] = all('song3d-button-finish');
+  expect(finish.props.disabled).toBe(false);
+  expect(all(/^song3d-reader-shell-/)).toHaveLength(4);
+  act(() => finish.props.onPress());
+  expect(board!.ends).toHaveLength(1);
+});
+
+it('opens a measured board after 2 s when the shore has no GL context', async () => {
+  stage.ready = false;
+  const row = SONG3D_WINDOWS.find(row => row.width === 390)!;
+  board = await mountBoard({ level: song3DLevel('w1-1'), ...arenaOf(row) });
+  await wait(2500);
+  expect(all('song3d-button-replay')).toEqual([]);
+  measureText(board.tree);
+  const measuredAt = Date.now();
+  await wait(1999);
+  expect(all('song3d-button-replay')).toEqual([]);
+  await act(async () => { await wait(1); });
+  expect(all('song3d-button-replay')).toHaveLength(1);
+  await wait(2400);
+  expect(board.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(measuredAt + 4400);
+});
+
+it('opens the measured board at 10 s if a GL context never presents', async () => {
+  stage.real = true;
+  const row = SONG3D_WINDOWS.find(row => row.width === 390)!;
+  await mount(song3DLevel('w1-1'), row, 1);
+  const measuredAt = Date.now();
+  act(() => stage.createContext!());
+  await act(async () => { await wait(9999); });
+  expect(all('song3d-hud')).toHaveLength(0);
+  expect(all('song3d-button-replay')).toHaveLength(0);
+  expect(board!.audio.calls).toEqual([]);
+  await act(async () => { await wait(1); });
+  expect(all('song3d-hud')).toHaveLength(1);
+  expect(all('song3d-button-replay')).toHaveLength(1);
+  await wait(2400);
+  expect(board!.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(measuredAt + 12400);
+});
+
+it('uses a second measured arena before the first draw without rotating the round', async () => {
+  const apply = vi.spyOn(Song3DRun.prototype, 'apply');
+  stage.ready = false;
+  const row = SONG3D_WINDOWS.find(row => row.width === 390)!;
+  const { width, height } = arenaOf(row);
+  try {
+    await mount(song3DLevel('w1-1'), row, 1);
+    expect(stage.last!.layout.window).toEqual({ width, height });
+    measureArena(tree(), { width, height: height + 37 });
+    expect(stage.last!.layout.window).toEqual({ width, height: height + 37 });
+    expect(all('song3d-hud')).toEqual([]);
+    expect(apply).not.toHaveBeenCalledWith({ type: 'rotate' });
+    act(() => stage.last!.onFirstDraw!());
+    expect(all('song3d-hud')).toHaveLength(1);
     expect(apply).not.toHaveBeenCalledWith({ type: 'rotate' });
   } finally {
     apply.mockRestore();

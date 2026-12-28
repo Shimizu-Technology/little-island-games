@@ -221,7 +221,8 @@ async function startRound(level: 'w1-1' | 'endless') {
   await wait(SHEET_MS);
   expect(byTestID('song3d-board')).toHaveLength(1);
   measureText(root!);
-  act(() => drawOpeningShore(gl.stage!.onFrame));
+  // The hub releases the cover on a microtask after the board hands it off.
+  await act(async () => { drawOpeningShore(gl.stage!.onFrame); });
   // The "controls" bar has no title and shows Map + Pause.
   expect(byTestID('arcade-header-middle')).toHaveLength(1);
 }
