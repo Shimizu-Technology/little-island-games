@@ -50,6 +50,7 @@ const app = vi.hoisted(() => ({
   nowMs: 0,
   reduced: false,
   reader: false,
+  nativeSheetExit: false,
   announcements: [] as { text: string; at: number }[],
   window: { width: 393, height: 852, fontScale: 1 },
   speech: [] as { key: string; played: boolean }[],
@@ -118,7 +119,13 @@ vi.mock('../src/islander/active', async () => { const { defaultLook } = await im
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => true }));
 vi.mock('react-native', () => {
-  class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} interpolate() { return this; } }
+  class Value {
+    timer?: ReturnType<typeof setTimeout>;
+    constructor(public value: number) {}
+    setValue(v: number) { this.value = v; }
+    stopAnimation() { clearTimeout(this.timer); }
+    interpolate() { return this; }
+  }
   return {
     View: 'View', Image: 'Image', Text: 'Text', TextInput: 'TextInput', ScrollView: 'ScrollView', Switch: 'Switch',
     Pressable: 'Pressable', Modal: 'Modal', KeyboardAvoidingView: 'KeyboardAvoidingView',
@@ -127,10 +134,17 @@ vi.mock('react-native', () => {
     AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(app.reader), addEventListener: () => ({ remove() {} }), sendAccessibilityEvent: () => {}, announceForAccessibility: (text: string) => app.announcements.push({ text, at: Date.now() }) },
     StyleSheet: { create: (s: object) => s, absoluteFill: {}, flatten: (s: unknown) => (Array.isArray(s) ? Object.assign({}, ...s.flat(9).filter(Boolean)) : s) },
     PanResponder: { create: () => ({ panHandlers: {} }) },
-    Platform: { get OS() { return app.reader ? 'ios' : 'web'; }, select: (o: Record<string, unknown>) => o.web ?? o.ios ?? o.default },
+    Platform: { get OS() { return app.reader || app.nativeSheetExit ? 'ios' : 'web'; }, select: (o: Record<string, unknown>) => o.web ?? o.ios ?? o.default },
     Animated: {
       createAnimatedComponent: (c: unknown) => c, View: 'AnimatedView', Value,
-      timing: () => ({ start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }) }),
+      timing: (value: Value, { toValue, duration }: { toValue: number; duration: number }) => ({
+        start(cb?: (r: { finished: boolean }) => void) {
+          value.stopAnimation();
+          if (app.nativeSheetExit && toValue === 0 && duration === 180) {
+            value.timer = setTimeout(() => cb?.({ finished: true }), duration);
+          } else cb?.({ finished: true });
+        },
+      }),
       spring: () => ({ start: () => {} }),
     },
     useWindowDimensions: () => app.window,
@@ -365,7 +379,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'], now: new Date('2026-12-28T10:00:00Z') });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('__DEV__', false);
-  Object.assign(app, { game: 'shell-song', foreground: null, actions: [], tones: [], gl: null, holdGL: false, releaseGL: null, lastFrame: null, meter: true, weatherDraws: 0, reduced: false, reader: false, announcements: [], window: { width: 393, height: 852, fontScale: 1 }, speech: [], lessonPlayers: 0, lessonPlays: 0, lessonPlaying: 0, lessonDisposed: 0, shoresDisposed: 0 });
+  Object.assign(app, { game: 'shell-song', foreground: null, actions: [], tones: [], gl: null, holdGL: false, releaseGL: null, lastFrame: null, meter: true, weatherDraws: 0, reduced: false, reader: false, nativeSheetExit: false, announcements: [], window: { width: 393, height: 852, fontScale: 1 }, speech: [], lessonPlayers: 0, lessonPlays: 0, lessonPlaying: 0, lessonDisposed: 0, shoresDisposed: 0 });
   resetSong3DTally();
   family.reset(fixture(NOW));
 });
@@ -386,6 +400,24 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
     await press(/Show me & play|How to play · show me/);
     for (let i = 0; i < 40 && !hosts('song3d-lesson').length; i++) { await flush(); await tick(10); }
     expect(hosts('song3d-lesson')).toHaveLength(1);
+  }
+
+  function lessonBoxStyle() {
+    const boxes = hosts('song3d-lesson');
+    expect(boxes, 'the lesson box stays mounted while the sheet leaves').toHaveLength(1);
+    return boxes[0].props.style;
+  }
+
+  async function expectFullHeightExit(openStyle: ReturnType<typeof lessonBoxStyle>) {
+    expect(openStyle).toMatchObject({ width: 317, height: 216, borderRadius: 16, backgroundColor: '#9FDCEA' });
+    expect(lessonBoxStyle()).toEqual(openStyle);
+    expect(hosts('song3d-lesson-stage-box')).toHaveLength(0);
+    expect(hosts('sheet-over-game')).toHaveLength(1);
+    await tick(159);
+    expect(lessonBoxStyle()).toEqual(openStyle);
+    await tick(1);
+    expect(hosts('song3d-lesson')).toHaveLength(0);
+    expect(hosts('sheet-over-game')).toHaveLength(0);
   }
 
   async function showLesson(held: boolean) {
@@ -441,7 +473,9 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
 
   it('keeps the starting lesson drawing through the hold without affecting the round or its save', async () => {
     app.holdGL = true;
+    app.nativeSheetExit = true;
     await openShoreLesson();
+    const openStyle = lessonBoxStyle();
     for (let i = 0; i < 100 && !hosts('song3d-lesson-dot-lit').length; i++) await tick(40);
     expect(hosts('song3d-lesson-dot-lit')).toHaveLength(1);
     const lessonFrame = (): Song3DStageFrame => root!.root.findByType(SongLesson)
@@ -469,7 +503,8 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
 
     await act(async () => { app.releaseGL!(); });
     await tick(20);
-    expect(hosts('song3d-lesson')).toHaveLength(0);
+    expect(app.shoresDisposed).toBe(1);
+    await expectFullHeightExit(openStyle);
     expect(app.actions).toHaveLength(actionsAtHold);
     expect(store().save).toEqual(saveAtHold);
     expect(family.writes).toHaveLength(writesAtHold);
@@ -477,9 +512,11 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
   });
 
   it('shows its own shore lesson, then frees the stage and all lesson voices on close', async () => {
+    app.nativeSheetExit = true;
     const save = JSON.parse(fixture(NOW)) as Save;
     family.reset(JSON.stringify({ ...save, settings: { ...save.settings, sound: true, effects: true } }));
     await openShoreLesson();
+    const openStyle = lessonBoxStyle();
     const intro = 'On the beach, Mina sings first. Watch the shells light up, then tap them in order. Miss one? Listen again.';
     expect(screenText()).toContain(intro);
     app.speech = [];
@@ -504,9 +541,9 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
     expect(hosts('song3d-lesson-rest')).toHaveLength(1);
     expect(app.lessonPlayers).toBeGreaterThan(0);
     await press(/^Close Show me$/i);
-    expect(hosts('song3d-lesson')).toHaveLength(0);
     expect(app.shoresDisposed).toBe(1);
     expect(app.lessonDisposed).toBe(app.lessonPlayers);
+    await expectFullHeightExit(openStyle);
     const players = app.lessonPlayers;
     const plays = app.lessonPlays;
     await tick(6500);
