@@ -44,6 +44,8 @@ export function reefTotalChips(frame: Reef3DBoardFrame, totals: ReefTotalsReadin
   if (messageWidth <= besideScore.width) return [...totalChips, ...place(messages, besideScore)];
   if (rows.sums && messageWidth <= rows.sums.width) return [...totalChips, ...place(messages, rows.sums)];
   // The current aim's totals keep their row. After the aim goes home, two long Pip lines can each take a row.
+  // numberRowsFor (layout.ts) reserves a sums row whenever the widest pair can't sit beside the score, so the
+  // two branches below never drop a label today; they only guard against that budget falling out of step.
   if (totals) return totalChips;
   if (messageWidth <= rows.totals.width) return place(messages, rows.totals);
   return rows.sums ? [...place(messages.slice(0, 1), rows.totals), ...place(messages.slice(1), rows.sums)] : [];
