@@ -106,9 +106,11 @@ const CODES: Record<string, string> = { 1: "Digit1", 2: "Digit2", 3: "Digit3", E
 /** The mouse: pointer events on the real web surface, at the surface's own points (it sits at the page's top-left). */
 function surface(): ReactTestInstance { return root!.root.find(n => n.type === "div" && n.props["data-testid"] === "reef-touch"); }
 const target = { getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {} };
-async function mouse(kind: "down" | "move" | "up" | "cancel", _id: number, x: number, y: number) {
-  const handler = { down: "onPointerDown", move: "onPointerMove", up: "onPointerUp", cancel: "onPointerCancel" }[kind];
-  await act(async () => { surface().props[handler]({ pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y, currentTarget: target, preventDefault() {} }); });
+const HANDLERS = { down: "onPointerDown", move: "onPointerMove", up: "onPointerUp", cancel: "onPointerCancel" } as const;
+const pointer = (id: number, x: number, y: number) => ({ pointerId: id, pointerType: id === 1 ? "mouse" : "touch", button: 0, clientX: x, clientY: y, currentTarget: target, preventDefault() {} });
+/** A pointer event with its own `pointerId` (`id`), so a second pointer is a different one (review 1 on #673). */
+async function mouse(kind: "down" | "move" | "up" | "cancel", id: number, x: number, y: number) {
+  await act(async () => { surface().props[HANDLERS[kind]](pointer(id, x, y)); });
 }
 /** The light's spaces as the lagoon was last asked to draw them. */
 const lit = () => [...(hoisted.scene?.landing ?? [])].sort((a, b) => a - b);
@@ -343,6 +345,73 @@ describe("RB1.16 the mouse", () => {
     await frames(60);
     expect(hoisted.scene?.held).toBeNull();
     expect(tones).toEqual(["reef3d-pick"]);
+  });
+
+  it("lets only the pointer that lifted the coral move, drop or cancel it: another pointer's move, release and cancel do nothing", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });
+    const round = last(), frame = boardFrameOf(W, H, round), { down, at } = fingerPath(frame, round, 0, 2, 5), far = fingerPath(frame, round, 0, 6, 1).at;
+    await mouse("down", 1, down.x, down.y);
+    await mouse("move", 1, at.x, at.y);
+    await frames(1);
+    const held = { ...hoisted.scene!.held! };
+    expect(lit()).toEqual([2 * 8 + 5]);
+    // A second pointer, on the reef elsewhere: its press, move, release and cancel are not the owner's.
+    await mouse("down", 2, far.x, far.y);
+    await mouse("move", 2, far.x, far.y);
+    await frames(1);
+    expect(hoisted.scene?.held, "held where the owner left it").toEqual(held);
+    expect(lit()).toEqual([2 * 8 + 5]);
+    await mouse("up", 2, far.x, far.y);
+    await mouse("cancel", 2, 0, 0);
+    await frames(1);
+    expect(saves).toHaveLength(1);
+    expect(hoisted.scene?.held).toEqual(held);
+    expect(lit()).toEqual([2 * 8 + 5]);
+    // The owner still drops it where its light shows.
+    await mouse("up", 1, at.x, at.y);
+    await frames(1);
+    expect(saves).toHaveLength(2);
+    expect(last().board[2 * 8 + 5]).toBeGreaterThan(0);
+    expect(last().board[6 * 8 + 1]).toBe(0);
+  });
+
+  it("floats the coral home with nothing placed when its own pointer is cancelled", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });
+    const round = last(), frame = boardFrameOf(W, H, round), { down, at } = fingerPath(frame, round, 0, 2, 5);
+    await mouse("down", 1, down.x, down.y);
+    await mouse("move", 1, at.x, at.y);
+    await frames(1);
+    expect(lit()).toEqual([2 * 8 + 5]);
+    await mouse("cancel", 1, 0, 0);
+    await frames(1);
+    expect(lit()).toEqual([]);
+    await mouse("up", 1, at.x, at.y);
+    await frames(60);
+    expect(saves).toHaveLength(1);
+    expect(hoisted.scene?.held).toBeNull();
+    expect(last().board[2 * 8 + 5]).toBe(0);
+  });
+
+  it("places nothing from the owner's release landing as Pause opens: the coral floats home", async () => {
+    const p = { level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never };
+    await mount(p);
+    const round = last(), frame = boardFrameOf(W, H, round), { down, at } = fingerPath(frame, round, 0, 2, 5);
+    await mouse("down", 1, down.x, down.y);
+    await mouse("move", 1, at.x, at.y);
+    await frames(1);
+    expect(lit()).toEqual([2 * 8 + 5]);
+    // The release was already on its way, through the surface's handler from before Pause.
+    const up = surface().props.onPointerUp;
+    hoisted.windowAction = () => up(pointer(1, at.x, at.y));
+    await rerender({ ...p, active: false });
+    expect(hoisted.windowAction).toBeNull();
+    await frames(5);
+    expect(saves).toHaveLength(1);
+    await rerender({ ...p, active: true });
+    await frames(60);
+    expect(saves).toHaveLength(1);
+    expect(hoisted.scene?.held).toBeNull();
+    expect(last().board[2 * 8 + 5]).toBe(0);
   });
 });
 
