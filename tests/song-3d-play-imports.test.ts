@@ -48,7 +48,7 @@ describe('SS1.12 / SS1.16: the 3D board stays lazily wired behind an empty SONG_
   it('has only the lazy round and lesson as users of the board modules', () => {
     const names = /Board3D|Buttons|Surface|a11y|band|keys|run|touch/;
     const users = appFiles('.').filter(f => !SONG3D_BOARD_FILES.includes(f) && names.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && SONG3D_BOARD_FILES.includes(e.to)));
-    expect(users.sort()).toEqual([`${DIR}/RoundBoard.tsx`, `${DIR}/lesson.ts`]);
+    expect(users.sort()).toEqual([`${DIR}/RoundBoard.tsx`, ...LESSON]);
     expect(edgesOf('.', `${DIR}/RoundBoard.tsx`).filter(e => e.to !== undefined && SONG3D_BOARD_FILES.includes(e.to)).map(e => e.to)).toEqual([`${DIR}/Board3D.tsx`]);
     // Round3D.tsx has no static dependency on the board, the Pause part or the lesson.
     const tree = ts.createSourceFile(`${DIR}/Round3D.tsx`, readFileSync(`${DIR}/Round3D.tsx`, 'utf8'), ts.ScriptTarget.Latest, true);
