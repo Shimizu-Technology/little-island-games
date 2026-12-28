@@ -106,3 +106,58 @@ m.stop_if_unknown([i for i in d['items'] if i[1] in d['only']],d['records'],d['r
     expect(stopped).toContain("tmp.replace(receipt)");
   });
 });
+
+describe("the public audio receipt keeps the sections the voice generator doesn't write", () => {
+  // Written the way Python wouldn't write them (é unescaped, 1e-7, 1.50), so only a byte-for-byte copy passes.
+  const notes = `{
+    "note": "café tones",
+    "tiny": 1e-7
+  }`;
+  const sources = `{
+    "arcade/reef-sfx/chime-1.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "parameters": {
+        "seconds": 1.50,
+        "notes": [
+          {
+            "hz": 415.3,
+            "at": 0
+          }
+        ]
+      }
+    }
+  }`;
+  const receipt = (provenance: string, hash: string, keys: number) => `{
+  "provenance": "${provenance}",
+  "sha256": {
+    "arcade/clear.wav": "${hash}"
+  },
+  "notes": ${notes},
+  "speechReceipt": {
+    "keysPerVoice": ${keys}
+  },
+  "sources": ${sources}
+}
+`;
+
+  it("replaces only its own sections and copies every other one, in place, byte for byte", () => {
+    const written = { provenance: "new", sha256: { "arcade/clear.wav": "b".repeat(64) }, speechReceipt: { keysPerVoice: 2 } };
+    const out = execFileSync("python3", ["-c", `
+import importlib.util,json,sys
+sys.dont_write_bytecode=True
+spec=importlib.util.spec_from_file_location('speech','scripts/generate-neural-audio.py')
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+d=json.load(sys.stdin)
+sys.stdout.write(m.public_receipt_text(d['previous'],d['written']))
+`], { input: JSON.stringify({ previous: receipt("old", "a".repeat(64), 1), written }), encoding: "utf8", timeout: 30000 });
+    expect(out).toContain(`  "notes": ${notes},\n`);
+    expect(out).toContain(`  "sources": ${sources}\n}\n`);
+    expect(out).toBe(receipt("new", "b".repeat(64), 2));
+    expect(Object.keys(JSON.parse(out))).toEqual(["provenance", "sha256", "notes", "speechReceipt", "sources"]);
+  });
+
+  it("writes the receipt through that function", () => {
+    const main = readFileSync("scripts/generate-neural-audio.py", "utf8").split("def main():")[1];
+    expect(main).toContain("public.write_text(public_receipt_text(previous_text, {");
+  });
+});
