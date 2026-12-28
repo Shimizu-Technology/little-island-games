@@ -83,8 +83,14 @@ export const REEF_WORLD_LESSON = {
   times: { down: 700, light: 1900, glow: 3200, drop: 4300, end: 6300 },
 } as const satisfies ReefLessonScript;
 
-/** The script for each kind of level that has a lesson (lessonModes.ts's `REEF_LESSON_MODES`); RB1.21 adds "make-ten". */
-const REEF_LESSONS = { world: REEF_WORLD_LESSON, free: REEF_WORLD_LESSON } as Readonly<Partial<Record<Reef3DLayoutMode, ReefLessonScript>>>;
+export const REEF_TEN_LESSON = {
+  ...REEF_WORLD_LESSON,
+  level: "learn-1",
+  extra: [],
+  target: { row: 7, col: 1 },
+} as const satisfies ReefLessonScript;
+
+const REEF_LESSONS: Readonly<Record<Reef3DLayoutMode, ReefLessonScript>> = { world: REEF_WORLD_LESSON, free: REEF_WORLD_LESSON, "make-ten": REEF_TEN_LESSON };
 /** The lesson a level of this kind gets, or null while it keeps the screen's own lesson. */
 export const reefLessonFor = (mode: Reef3DLayoutMode): ReefLessonScript | null => (REEF_LESSON_MODES.has(mode) ? REEF_LESSONS[mode] ?? null : null);
 
@@ -277,6 +283,13 @@ export const REEF_LESSON_LINES = {
 } as const satisfies Readonly<Record<Exclude<ReefLessonBeat, "ready">, string>>;
 /** The whole lesson in one line, the picture's label. */
 export const REEF_LESSON_LABEL = "Your Islander and Pip behind the reef. A hand lifts a coral from the tray, a light shows where it will land, the row glows, and the drop clears it so a fish swims free.";
+export const REEF_TEN_LESSON_LABEL = "Your Islander and Pip behind the reef. Six drops beside four and makes ten. The row clears, and a fish swims free.";
+const REEF_TEN_LESSON_LINES = {
+  lift: "A hand lifts the six.",
+  light: "A light on the reef shows where it will land.",
+  glow: "Six beside four makes ten. The row glows.",
+  clear: "Six drops beside four. The row clears, and a fish swims free.",
+} as const;
 
 /** The finished lesson rests this long before it fades and starts again (ms). */
 export const REEF_LESSON_REST_MS = 1200;
@@ -329,5 +342,6 @@ export function reefLessonStills(lesson: ReefLessonScript): readonly ReefLessonS
 export function reefLessonSchedule(lesson: ReefLessonScript, reader: boolean): readonly (ReefLessonStill & { readonly start: number; readonly line: string | null })[] {
   const hold = reader ? REEF_LESSON_READER_STILL_MS : REEF_LESSON_STILL_MS;
   const first = reader ? REEF_LESSON_READER_LEAD_MS : 0;
-  return reefLessonStills(lesson).map((still, i) => ({ ...still, start: first + i * (hold + REEF_LESSON_FADE_MS), line: reader ? REEF_LESSON_LINES[still.beat] : null }));
+  const lines = lesson.level.startsWith("learn-") ? REEF_TEN_LESSON_LINES : REEF_LESSON_LINES;
+  return reefLessonStills(lesson).map((still, i) => ({ ...still, start: first + i * (hold + REEF_LESSON_FADE_MS), line: reader ? lines[still.beat] : null }));
 }

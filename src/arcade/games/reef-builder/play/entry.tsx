@@ -39,7 +39,7 @@ import { REEF_3D } from './choose';
 import type { ArcadeTeachProps } from '../../../PlayTeaching';
 import { reef3DLevel } from './levels3d';
 import { resetReef3DTally } from './meter';
-import { REEF2D_HELPER_FREE_PLAY, REEF3D_HELPER_FREE_PLAY, REEF3D_HELPER_WORLDS, REEF3D_INTRO_SPEECH, REEF3D_INTRO_WORDS, REEF3D_TEN_SPEECH } from './words';
+import { REEF2D_HELPER_FREE_PLAY, REEF3D_HELPER_FREE_PLAY, REEF3D_HELPER_TEN, REEF3D_HELPER_WORLDS, REEF3D_INTRO_SPEECH, REEF3D_INTRO_WORDS, REEF3D_TEN_SPEECH, REEF3D_TEN_WORDS } from './words';
 
 export type Reef3DSwitch = ReadonlySet<WorldId | 'endless'>;
 export type Reef3DOptions = {
@@ -70,10 +70,8 @@ export function withReef3D(entry: Omit<ArcadePlay, 'savedRound'>, { on = REEF_3D
   const helper2D = (learning: boolean, at?: ArcadeLevel | 'endless') =>
     typeof entry.helperDetail === 'function' ? entry.helperDetail(learning, at) : entry.helperDetail ?? '';
   const Extra = entry.PauseExtra, Extra3D = Pause3D ?? Extra;
-  // A Make Ten level: its own intro, and (until RB1.21) the screen's own lesson.
   const makeTen = (at: ArcadeLevel | 'endless') => at !== 'endless' && at.world === 'learn';
-  // The 3D lesson only where the level plays 3D and has one: the worlds and Free Play. Make Ten's comes with RB1.21.
-  const ownLesson = (at: ArcadeLevel | 'endless') => !!Teach3D && plays3D(at) && !makeTen(at);
+  const ownLesson = (at: ArcadeLevel | 'endless') => !!Teach3D && plays3D(at);
   return {
     ...entry,
     speech: (learning, together, at) => (at !== undefined && plays3D(at) ? (makeTen(at) ? REEF3D_TEN_SPEECH : REEF3D_INTRO_SPEECH) : entry.speech(learning, together, at)),
@@ -81,15 +79,14 @@ export function withReef3D(entry: Omit<ArcadePlay, 'savedRound'>, { on = REEF_3D
       Teach: Teach3D,
       ownLesson,
       teachingDetail: (learning: boolean, together: boolean, at?: ArcadeLevel | 'endless') =>
-        (at !== undefined && ownLesson(at) ? REEF3D_INTRO_WORDS : entry.teachingDetail?.(learning, together, at) ?? ''),
+        (at !== undefined && ownLesson(at) ? (makeTen(at) ? REEF3D_TEN_WORDS : REEF3D_INTRO_WORDS) : entry.teachingDetail?.(learning, together, at) ?? ''),
     } : {}),
     levels: entry.levels.map(l => (plays3D(l) ? reef3DLevel(l.id) ?? l : l)),
     level,
     Board: (p: ArcadeBoardProps) => (plays3D(p.level) ? board3D(p) : entry.Board(p)),
-    // Make Ten's own 3D Helper line comes with its 3D board (RB1.21); until then it keeps today's.
     helperDetail: (learning, at) => !at ? helper2D(learning)
       : at === 'endless' ? (plays3D(at) ? REEF3D_HELPER_FREE_PLAY : REEF2D_HELPER_FREE_PLAY)
-        : plays3D(at) && at.world !== 'learn' ? REEF3D_HELPER_WORLDS : helper2D(learning, at),
+        : plays3D(at) ? (makeTen(at) ? REEF3D_HELPER_TEN : REEF3D_HELPER_WORLDS) : helper2D(learning, at),
     helperDetailInFreePlay: true,
     headerMode: (at, view) => (plays3D(at) ? 'controls' : entry.headerMode?.(at, view)),
     ownWeather: at => plays3D(at) || !!entry.ownWeather?.(at),

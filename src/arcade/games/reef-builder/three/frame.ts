@@ -45,8 +45,8 @@ export type ReefCelebration = {
   readonly swimOpacity: number;
   /** Clean Reef: `t` of the way through its 1.2 s; `still` under Reduce Motion (a still glow, still ripples). */
   readonly clean: { readonly t: number; readonly still: boolean } | null;
-  /** The tide's coral rolling off its three rows: where each is and how big (0..1), at `opacity`. */
-  readonly tide: { readonly coral: readonly (ReefFxSpace & ReefFxPoint & { readonly size: number })[]; readonly opacity: number } | null;
+  /** The tide's coral rolling off its rows: where each is and how big (0..1), at `opacity`. */
+  readonly tide: { readonly coral: readonly (ReefFxSpace & ReefFxPoint & { readonly size: number; readonly value?: number })[]; readonly opacity: number } | null;
   /** The out-of-hearts settle: the water stills. */
   readonly calm: boolean;
   readonly islander: { readonly kind: "cheer" | "wave" | "hopeful"; readonly t: number; readonly size: 1 | 2 | 3; readonly still: boolean } | null;

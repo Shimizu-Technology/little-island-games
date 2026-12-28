@@ -54,7 +54,7 @@ import type { ArcadeResult } from "../../../types";
 import { LagoonWorld } from "../three/LagoonWorld";
 import { reef3DBoardFrame, reef3DGoalText, reef3DNumber, reef3DOverlaps, REEF3D_HEART_GAP, REEF3D_HEART_SIZE, type Reef3DBoardFrame } from "./band";
 import { CORALS } from "./corals";
-import { reef3DDisplay, reef3DResult, streakDisplayCount, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
+import { makeTenPastTenAt, reef3DDisplay, reef3DResult, reef3DSkillAssisted, streakDisplayCount, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
 import { reef3DPassedBest } from "./best";
 import { reef3DTrayCoralRect } from "./gesture";
 import { createReef3DIdle, reef3DIdleMove, reef3DIdlePose, reef3DIdleShowing, reef3DIdleStep, reef3DIdleTouched, REEF3D_IDLE_MS, type Reef3DIdleMove, type Reef3DIdlePose } from "./idle";
@@ -85,6 +85,7 @@ import {
   reef3DFitGlowing,
   reef3DHeldRect,
   reef3DHintDue,
+  reef3DNumberPreview,
   reef3DPause,
   reef3DPlanHint,
   reef3DResume,
@@ -97,6 +98,7 @@ import {
   type Reef3DRunStep,
 } from "./run";
 import { ReefSurface } from "./Surface";
+import { ReefTotals, type ReefTotalsReading } from "./ReefTotals";
 import { reefLiftInside, type ReefPressStart, type ReefTouchKind } from "./touchSurface";
 
 export const SHOW_A_FIT = "Show a fit";
@@ -156,6 +158,7 @@ type Hud = {
   /** Made from the run only when the hud changes (`withAccess`): the reader's labels, and the keyboard's outline. */
   readonly readerView: ReaderView | null;
   readonly aimCells: readonly { readonly row: number; readonly col: number }[] | null;
+  readonly totals: ReefTotalsReading | null;
 };
 
 function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = false): Hud {
@@ -165,6 +168,7 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = fal
   // A Helper switch off in Pause can end the round before its ending starts (round over, ending on Resume): hide it then too.
   const heartsOut = round.status === "over" || ((stage.kind === "ending" || stage.kind === "ended") && stage.reason === "over");
   const held = frame ? reef3DHeldRect(run, frame) : null;
+  const preview = reef3DNumberPreview(run);
   const aside: string[] = [];
   if (held && frame) {
     const parts: [string, Reef3DRect | null][] = [["icon", frame.scoreLine.icon], ["goal", frame.scoreLine.goal], ["score", frame.scoreLine.score], ["hearts", frame.scoreLine.hearts], ["badge", frame.badge?.rect ?? null], ["fit", frame.showFit], ["finish", frame.finish]];
@@ -188,6 +192,12 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = fal
     reader,
     readerView: null,
     aimCells: null,
+    totals: preview && preview.kind !== "blocked"
+      ? [preview.row, preview.col, preview.rowSum.sum, preview.colSum.sum, preview.kind === "past-ten" ? preview.overLines.map(({ sum }) => {
+        const value = run.runtime.round.pieces[run.gesture.drag?.slot ?? run.gesture.selectedSlot ?? -1]?.value ?? 0;
+        return `${sum - value} + ${value} = ${sum}`;
+      }).join(" · ") : ""]
+      : null,
   };
 }
 /** The hud with the reader's labels and the keyboard's outline made for it, from the same run. */
@@ -199,7 +209,10 @@ function accessKey(run: Reef3DBoardRun): string {
   return [reef3DHintKey(run.runtime), d.dimmed.join(""), d.washingRows.join(","), run.runtime.timeline.stage.kind, g.selectedSlot ?? "-", aim ? `${aim.row}.${aim.col}` : "-", g.tapTarget && !g.drag ? g.tapTarget.cells.map((c) => c.row * 8 + c.col).join(",") : "-"].join("|");
 }
 /** The same hud: every field but the two made from `access` and `reader`, which follow them. */
-const sameHud = (a: Hud, b: Hud) => (Object.keys(a) as (keyof Hud)[]).every((k) => k === "readerView" || k === "aimCells" || a[k] === b[k]);
+const sameHud = (a: Hud, b: Hud) => (Object.keys(a) as (keyof Hud)[]).every((k) => {
+  if (k === "totals") return a.totals === b.totals || !!a.totals?.every((value, i) => b.totals?.[i] === value);
+  return k === "readerView" || k === "aimCells" || a[k] === b[k];
+});
 
 export function ReefBoard3D(props: ReefBoard3DProps) {
   const { level, seed, helper, active, width, height, outfit, atmosphere, onResult, onEnd } = props;
@@ -281,10 +294,20 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const fx = useRef<Reef3DFx>(createReef3DFx());
   const streaks = mode !== "make-ten";
   const clockMs = useRef(0);
+  const [pipLine, setPipLine] = useState("");
+  const pipLineUntil = useRef(0);
   // The play time at which Pip's cheer last sounded, so a same-frame "passed best" never sounds it again.
   const pipAt = useRef<number | null>(null);
   const handle = useCallback((events: readonly Reef3DEvent[], before: Reef3DRuntime) => {
     if (events.length) {
+      const refused = events.find((e) => e.kind === "past-ten-refused");
+      if (refused) {
+        setPipLine(refused.overLines.map((line) => `That makes ${line.sum}.`).join(" "));
+        pipLineUntil.current = run.current.runtime.timeline.playTimeMs + 1500;
+      } else if (events.some((e) => e.kind === "place" || e.kind === "pick" || e.kind === "past-ten-preview")) {
+        pipLineUntil.current = 0;
+        setPipLine("");
+      }
       fx.current = reef3DFxOn(fx.current, before, events, { streaks });
       const now = feelNow.current;
       if (now.active) {
@@ -303,10 +326,10 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     }
     for (const e of events) {
       if (e.kind === "ending-start") {
-        callbacks.current.onEnd?.({ result: e.result, helped: run.current.runtime.round.helped });
+        callbacks.current.onEnd?.({ result: e.result, helped: reef3DSkillAssisted(run.current.runtime.round) });
       } else if (e.kind === "result-ready") {
         const result: ArcadeResult = e.result;
-        callbacks.current.onResult(result, run.current.runtime.round.helped);
+        callbacks.current.onResult(result, reef3DSkillAssisted(run.current.runtime.round));
       } else if (e.kind === "place" && hinting && !hintFrom.current) {
         hintFrom.current = true;
         setHintDone(true);
@@ -345,8 +368,8 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     if (rt.timeline.stage.kind === "ended") {
       const result = reef3DResult(rt.round);
       if (result) {
-        callbacks.current.onEnd?.({ result, helped: rt.round.helped });
-        callbacks.current.onResult(result, rt.round.helped);
+        callbacks.current.onEnd?.({ result, helped: reef3DSkillAssisted(rt.round) });
+        callbacks.current.onResult(result, reef3DSkillAssisted(rt.round));
       }
     }
   }, [sendRound, refused]);
@@ -407,6 +430,10 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     const before = run.current.runtime;
     const stepped = reef3DStep(run.current, f.layout, ms);
     run.current = stepped.run;
+    if (pipLineUntil.current && run.current.runtime.timeline.playTimeMs >= pipLineUntil.current) {
+      pipLineUntil.current = 0;
+      setPipLine("");
+    }
     handle(stepped.events, before);
     sendRound();
     meter?.frame(shown?.() ?? clockMs.current, live.current && run.current.runtime.round.status === "playing");
@@ -464,12 +491,17 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const readerSpace = useCallback((row: number, col: number) => {
     if (!feelNow.current.active) return;
     const cur = run.current, slot = cur.gesture.selectedSlot;
-    if (slot === null || cur.gesture.drag || !cur.runtime.round.pieces[slot]) {
+    const piece = slot === null ? null : cur.runtime.round.pieces[slot];
+    if (slot === null || cur.gesture.drag || !piece) {
       speech.current.say(REEF3D_CHOOSE_FIRST);
       speak();
       return;
     }
     stirred();
+    if (makeTenPastTenAt(cur.runtime.round, piece, row, col)) {
+      apply(reef3DPlaceAimed(reef3DAim(cur, row, col), frameRef.current.layout, "voiceover"));
+      return;
+    }
     const aim = reef3DAimOf(cur), t = cur.gesture.tapTarget;
     const onLight = (aim !== null && aim.row === row && aim.col === col) || (t !== null && t.slot === slot && t.cells.some((c) => c.row === row && c.col === col));
     // A second double tap on the spot or its light places the coral; a first one shows the light and says if it fits.
@@ -584,6 +616,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         </View> : null}
         {idlePose ? <IdlePrompt pose={idlePose} origin={frame.origin}/> : null}
         <FxLabels labels={labels} frame={frame} font={font}/>
+        {mode === "make-ten" ? <ReefTotals frame={frame} totals={hud.totals} pipLine={pipLine} held={reef3DHeldRect(run.current, frame)}/> : null}
         {aimCells ? <View testID="reef3d-key-spot" pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
           {aimCells.map((c) => {
             // A dark edge with a light dash inside it, so the outline reads on pale day sand and on night's (review 1).

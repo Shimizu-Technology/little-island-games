@@ -21,6 +21,8 @@ import type { Reef3DBoardFrame } from "./band";
 import { BOARD_SIZE, CORALS } from "./corals";
 import {
   isReef3DInputLocked,
+  makeTenPastTenAt,
+  previewMakeTenHover,
   previewReef3DPlacement,
   reduceReef3DRuntime,
   reef3DDisplay,
@@ -28,6 +30,7 @@ import {
   type Reef3DEvent,
   type Reef3DRuntime,
   type Reef3DRuntimeInput,
+  type MakeTenHoverPreview,
 } from "./engine3d";
 import {
   createReef3DGestureState,
@@ -43,6 +46,7 @@ import {
 } from "./gesture";
 import { showReef3DFit, type Reef3DFitHint } from "./hint";
 import type { Reef3DLayout, Reef3DRect } from "./layout";
+import type { Reef3DTrayPiece } from "./state";
 
 /** A coral floating home: where it was drawn (screen points, full size) when it let go. */
 export type Reef3DFloat = { readonly slot: number; readonly from: Reef3DRect };
@@ -63,6 +67,7 @@ export type Reef3DBoardRun = {
   /** True from a tap on "Show a fit" until the next drop, tray or Helper change: the glow is up (or comes up the frame its plan lands). */
   readonly fitShown: boolean;
   readonly floats: readonly Reef3DFloat[];
+  readonly swappedOut: readonly (Reef3DTrayPiece | null)[] | null;
   /**
    * The keyboard's and the screen reader's spot for the chosen coral (RB1.16): its top-left space, kept even where the
    * coral can't land (the landing light shows only where it can). Set by `reef3DAim`; any touch lets go of it.
@@ -80,7 +85,7 @@ export type Reef3DRunStep = {
 };
 
 export function createReef3DBoardRun(runtime: Reef3DRuntime): Reef3DBoardRun {
-  return { runtime, gesture: createReef3DGestureState(), carryMs: 0, hint: null, fitShown: false, floats: [], aim: null };
+  return { runtime, gesture: createReef3DGestureState(), carryMs: 0, hint: null, fitShown: false, floats: [], swappedOut: null, aim: null };
 }
 
 /** True while the round takes no new touch: a tide, an ending, Pause, or a round no longer in play. */
@@ -165,7 +170,10 @@ function engine(run: Reef3DBoardRun, input: Reef3DRuntimeInput, events: Reef3DEv
     floats = floats.filter((f) => f.slot !== e.slot);
     if (e.kind === "float-home-start" && from) floats = [...floats, { slot: e.slot, from }];
   }
-  let next: Reef3DBoardRun = { ...run, runtime: out.state, floats };
+  const swapped = out.events.some((e) => e.kind === "tray-swap") && input.type === "place";
+  const swappedOut = swapped ? run.runtime.round.pieces.map((piece, slot) => slot === input.slot ? null : piece)
+    : out.state.timeline.trayBud ? run.swappedOut : null;
+  let next: Reef3DBoardRun = { ...run, runtime: out.state, floats, swappedOut };
   // A new tray, a drop, a tide or a Helper switch takes the glow down: the next tap on "Show a fit" shows the new plan.
   if (out.events.some((e) => e.kind === "place" || e.kind === "helper-changed" || e.kind === "tray-swap" || e.kind === "tide-hold-start" || e.kind === "past-ten-refused")) {
     next = { ...next, fitShown: false };
@@ -185,6 +193,18 @@ function sendGestureInput(run: Reef3DBoardRun, input: Reef3DGestureEngineInput |
   return next;
 }
 
+function clearPastTenPreview(run: Reef3DBoardRun): Reef3DBoardRun {
+  const { runtime } = run;
+  if (!runtime.timeline.pastTenPreview) return run;
+  return { ...run, runtime: { ...runtime, timeline: { ...runtime.timeline, pastTenPreview: null } } };
+}
+
+/** Where a refused number starts its float home, at full size over the reef. */
+function pastTenRect(layout: Reef3DLayout, row: number, col: number): Reef3DRect {
+  const { board, space } = layout;
+  return { x: board.x + col * space, y: board.y + row * space, width: space, height: space };
+}
+
 /** One touch from the surface, in screen points. */
 export function reef3DTouch(run: Reef3DBoardRun, layout: Reef3DLayout, event: Reef3DTouchEvent): Reef3DRunStep {
   const events: Reef3DEvent[] = [];
@@ -195,7 +215,18 @@ export function reef3DTouch(run: Reef3DBoardRun, layout: Reef3DLayout, event: Re
   // A touch takes over from the keyboard's and the reader's spot.
   let next: Reef3DBoardRun = { ...run, gesture: step.state, aim: event.kind === "down" && step.state !== run.gesture ? null : run.aim };
   // A coral let go without landing floats home from where it was drawn.
-  next = sendGestureInput(next, step.engineInput, events, before?.pose.rect);
+  const input = step.engineInput;
+  const tap = input?.type === "place" && input.mode === "tap";
+  const from = before?.pose.rect ?? (tap ? pastTenRect(layout, input.row, input.col) : undefined);
+  next = sendGestureInput(next, input, events, from);
+  const preview = events.find((e) => e.kind === "past-ten-preview");
+  if (preview) {
+    next = { ...next, aim: { slot: preview.slot, row: preview.row, col: preview.col } };
+  } else if (events.some((e) => e.kind === "past-ten-refused")) {
+    next = reef3DPutBack(next);
+  } else if (run.gesture.boardTap && event.kind === "up") {
+    next = clearPastTenPreview(next);
+  }
   if (step.outcome === "placed" || step.outcome === "tap-preview") next = { ...next, fitShown: false };
   next = letGoIfLeft(next, layout, events);
   return { run: next, events, outcome: step.outcome };
@@ -209,7 +240,7 @@ export function reef3DCancel(run: Reef3DBoardRun, layout: Reef3DLayout, reason: 
   const events: Reef3DEvent[] = [];
   const before = run.gesture.drag;
   const step = reduceReef3DGesture(run.gesture, layout, run.runtime.round, { kind: "external-cancel", reason });
-  let next: Reef3DBoardRun = { ...run, gesture: step.state };
+  let next: Reef3DBoardRun = { ...clearPastTenPreview(run), gesture: step.state };
   if (run.runtime.timeline.drag !== null) next = engine(next, { type: "cancel-drag" }, events, before?.pose.rect);
   return { run: next, events, outcome: step.outcome };
 }
@@ -279,13 +310,13 @@ export function reef3DAimOf(run: Reef3DBoardRun): Reef3DAim | null {
 export function reef3DChoose(run: Reef3DBoardRun, slot: number): Reef3DBoardRun {
   if (!reef3DAccessOpen(run) || !run.runtime.round.pieces[slot]) return run;
   if (run.gesture.selectedSlot === slot) return run;
-  return { ...run, fitShown: false, aim: null, gesture: { ...run.gesture, selectedSlot: slot, tapTarget: null, boardTap: null } };
+  return { ...clearPastTenPreview(run), fitShown: false, aim: null, gesture: { ...run.gesture, selectedSlot: slot, tapTarget: null, boardTap: null } };
 }
 
 /** Puts the chosen coral back: nothing chosen, no landing light (`Escape`). */
 export function reef3DPutBack(run: Reef3DBoardRun): Reef3DBoardRun {
   if (run.gesture.selectedSlot === null && run.gesture.tapTarget === null && run.aim === null) return run;
-  return { ...run, fitShown: false, aim: null, gesture: { ...run.gesture, selectedSlot: null, tapTarget: null, boardTap: null } };
+  return { ...clearPastTenPreview(run), fitShown: false, aim: null, gesture: { ...run.gesture, selectedSlot: null, tapTarget: null, boardTap: null } };
 }
 
 /**
@@ -301,8 +332,10 @@ export function reef3DAim(run: Reef3DBoardRun, row: number, col: number, keepOn 
   const r = keepOn ? clamp(Math.round(row), 0, BOARD_SIZE - coral.rows) : clamp(Math.round(row), 0, BOARD_SIZE - 1);
   const c = keepOn ? clamp(Math.round(col), 0, BOARD_SIZE - coral.cols) : clamp(Math.round(col), 0, BOARD_SIZE - 1);
   const landing = reef3DResolveLanding(round, piece, r, c);
+  const pending = run.runtime.timeline.pastTenPreview;
+  const same = pending?.slot === slot && pending.row === r && pending.col === c;
   return {
-    ...run,
+    ...(same ? run : clearPastTenPreview(run)),
     fitShown: false,
     aim: { slot, row: r, col: c },
     gesture: { ...run.gesture, boardTap: null, tapTarget: landing ? { ...landing, slot, anchorRow: r, anchorCol: c } : null },
@@ -386,12 +419,16 @@ export function reef3DFreshAim(run: Reef3DBoardRun): Reef3DBoardRun {
  */
 export function reef3DPlaceAimed(run: Reef3DBoardRun, layout: Reef3DLayout, mode: "keyboard" | "voiceover"): Reef3DRunStep {
   const events: Reef3DEvent[] = [];
-  const t = run.gesture.tapTarget, slot = run.gesture.selectedSlot;
-  if (!reef3DAccessOpen(run) || slot === null || !t || t.slot !== slot) return { run, events, outcome: "ignored" };
+  const t = run.gesture.tapTarget, at = reef3DAimOf(run);
+  if (!reef3DAccessOpen(run) || !at) return { run, events, outcome: "ignored" };
   if (!reef3DAimFresh(run)) return { run: reef3DFreshAim(run), events, outcome: "ignored" };
-  let next = engine({ ...run, aim: null, fitShown: false, gesture: { ...run.gesture, selectedSlot: null, tapTarget: null, boardTap: null } }, { type: "place", slot, row: t.row, col: t.col, mode }, events);
-  // A drop the engine refused (a Make Ten past-ten first confirm) keeps the coral chosen and its light where it was.
-  if (!events.some((e) => e.kind === "place")) next = { ...next, aim: run.aim, gesture: { ...next.gesture, selectedSlot: slot, tapTarget: t } };
+  const { round } = run.runtime, piece = round.pieces[at.slot];
+  const refused = !t && piece && makeTenPastTenAt(round, piece, at.row, at.col);
+  if (!t && !refused) return { run, events, outcome: "ignored" };
+  const spot = t ?? at;
+  let next = engine(run, { type: "place", slot: at.slot, row: spot.row, col: spot.col, mode }, events,
+    refused ? pastTenRect(layout, at.row, at.col) : undefined);
+  if (events.some((e) => e.kind === "place" || e.kind === "past-ten-refused")) next = reef3DPutBack(next);
   next = letGoIfLeft(next, layout, events);
   return { run: next, events, outcome: events.some((e) => e.kind === "place") ? "placed" : "ignored" };
 }
@@ -434,6 +471,18 @@ export function reef3DLandingOf(run: Reef3DBoardRun): { readonly slot: number; r
   return null;
 }
 
+/** Running totals and any sum bubbles at the current Make Ten aim or active drag. */
+export function reef3DNumberPreview(run: Reef3DBoardRun): MakeTenHoverPreview | null {
+  const { round } = run.runtime, drag = run.gesture.drag;
+  if (round.rules.targetSum === undefined) return null;
+  if (drag) {
+    const piece = round.pieces[drag.slot];
+    return drag.dragActivated && piece ? previewMakeTenHover(round, piece, drag.pose.fractionalRow, drag.pose.fractionalCol, drag.helper) : null;
+  }
+  const aim = reef3DAimOf(run), piece = aim && round.pieces[aim.slot];
+  return aim && piece ? previewMakeTenHover(round, piece, aim.row, aim.col) : null;
+}
+
 /** A coral floating home this frame: its full-size top-left and scale, sliding to its slot and shrinking to the tray's scale. */
 export function reef3DFloatPose(run: Reef3DBoardRun, layout: Reef3DLayout, slot: number): { left: number; top: number; scale: number; t: number } | null {
   const anim = run.runtime.timeline.floatHomes.find((f) => f.slot === slot);
@@ -462,8 +511,18 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
   }
 
   const bud = runtime.timeline.trayBud;
-  const budScale = bud ? REEF3D_BUD_FROM + (1 - REEF3D_BUD_FROM) * easeOut(clamp(1 - bud.remainingMs / bud.durationMs, 0, 1)) : 1;
+  const budProgress = bud ? clamp(1 - bud.remainingMs / bud.durationMs, 0, 1) : 1;
+  const swapping = bud && run.swappedOut && !options.reducedMotion && !gesture.drag && gesture.selectedSlot === null;
+  const arriving = swapping ? Math.max(0, (budProgress - 0.45) / 0.55) : budProgress;
+  const budScale = REEF3D_BUD_FROM + (1 - REEF3D_BUD_FROM) * easeOut(arriving);
   const tray: (ReefTraySlot | null)[] = display.pieces.map((piece, i) => {
+    if (swapping && budProgress < 0.45) {
+      const old = run.swappedOut?.[i], slot = frame.slots[i];
+      if (!old || !slot) return null;
+      const t = budProgress / 0.45;
+      return { shape: old.shape, color: old.color, value: old.value, scale: 1 - 0.85 * t,
+        at: { x: slot.x + slot.width / 2, y: slot.y + slot.height * (0.5 - 0.3 * t) } };
+    }
     if (!piece || i === dragSlot) return null;
     const base: ReefTraySlot = { shape: piece.shape, color: piece.color, ...(makeTen ? { value: piece.value } : {}), ...(display.dimmed[i] ? { dim: true } : {}) };
     const float = reef3DFloatPose(run, layout, i);

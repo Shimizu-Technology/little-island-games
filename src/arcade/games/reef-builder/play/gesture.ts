@@ -8,7 +8,7 @@
  * and forgiving-drop resolution to RB1.05's `resolveDropSpot` (never copied).
  */
 import { BOARD_SIZE, CORALS, type CoralShape } from "./corals";
-import { resolveDropSpot, type Reef3DRuntimeInput } from "./engine3d";
+import { makeTenPastTenAt, resolveDropSpot, type Reef3DRuntimeInput } from "./engine3d";
 import type { Reef3DLayout, Reef3DRect } from "./layout";
 import type { Reef3DState } from "./state";
 
@@ -346,7 +346,7 @@ function isOnTapTarget(target: Reef3DTapTarget, cell: Reef3DGridCell): boolean {
  *   above the finger, keeping the sideways grab offset and following 1:1 with zero smoothing.
  * - Strict 8 pt dead zone with no time limit: movement `< 8 pt` never shows a landing light and
  *   lifting `< 8 pt` floats the coral home and leaves it selected (counts as a tap).
- * - Drag drop (`>= 8 pt`): lifting with a landing light emits `{ type: "place", slot, row, col }`
+ * - Drag drop (`>= 8 pt`): lifting with a landing light or over a past-ten space emits `{ type: "place", slot, row, col, mode: "drag" }`
  *   with fractional coordinates so RB1.05's `resolveDropSpot` settles the exact same spot (including
  *   forgiven drops); lifting with no landing light emits `{ type: "cancel-drag" }` (silent float home).
  * - Two-tap placement: tapping a tray coral selects it; first tap on a board space shows the landing
@@ -536,7 +536,8 @@ export function reduceReef3DGesture(
       d.helper,
     );
 
-    if (landing !== null) {
+    const pastTen = !landing && makeTenPastTenAt(boardState, piece, pose.fractionalRow, pose.fractionalCol);
+    if (landing || pastTen) {
       return {
         state: {
           activeFinger: null,
@@ -552,7 +553,7 @@ export function reduceReef3DGesture(
           col: pose.fractionalCol,
           mode: "drag",
         },
-        outcome: "placed",
+        outcome: landing ? "placed" : "float-home",
       };
     }
 
@@ -590,6 +591,13 @@ export function reduceReef3DGesture(
     }
 
     const tappedCell: Reef3DGridCell = { row: t.row, col: t.col };
+    if (makeTenPastTenAt(boardState, piece, t.row, t.col)) {
+      return {
+        state: { ...gesture, activeFinger: null, boardTap: null, tapTarget: null },
+        engineInput: { type: "place", slot, row: t.row, col: t.col, mode: "tap" },
+        outcome: "tap-preview",
+      };
+    }
 
     // Second tap on the same space or on the showing glow -> place the selected coral!
     if (

@@ -35,6 +35,7 @@ import {
   REEF_LESSON_LABEL,
   REEF_LESSON_READER_LEAD_MS,
   REEF_LESSON_STILL_MS,
+  REEF_TEN_LESSON_LABEL,
   ReefLessonRound,
   reefLessonFor,
   reefLessonSchedule,
@@ -46,7 +47,7 @@ import {
 } from "./lesson";
 import { reefLessonModeOf } from "./lessonModes";
 import { reefLessonBox, reefLessonView } from "./lessonView";
-import { REEF3D_INTRO_WORDS } from "./words";
+import { REEF3D_INTRO_WORDS, REEF3D_TEN_WORDS } from "./words";
 
 const INK = "#24414A";
 const PAPER = "#FFFDF8";
@@ -90,9 +91,9 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
   const stills = reduced || reader;
   const { width: screenW, height: screenH, fontScale } = useWindowDimensions();
   const safe = useContext(SafeAreaInsetsContext) ?? ZERO;
-  // The sheet shows the world intro's words under the goal (entry.tsx `teachingDetail`): the picture leaves them room.
-  const box = useMemo(() => reefLessonBox({ width: screenW, height: screenH, insets: { top: safe.top, bottom: safe.bottom }, fontScale: fontScale ?? 1, goal, detail: REEF3D_INTRO_WORDS }),
-    [screenW, screenH, safe.top, safe.bottom, fontScale, goal]);
+  const detail = mode === "make-ten" ? REEF3D_TEN_WORDS : REEF3D_INTRO_WORDS;
+  const box = useMemo(() => reefLessonBox({ width: screenW, height: screenH, insets: { top: safe.top, bottom: safe.bottom }, fontScale: fontScale ?? 1, goal, detail }),
+    [screenW, screenH, safe.top, safe.bottom, fontScale, goal, detail]);
   const view = useMemo(() => reefLessonView(box.width, box.height, mode, box.compact), [box.width, box.height, box.compact, mode]);
   // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every render.
   const islander = useActiveIslanderLook();
@@ -258,7 +259,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
   // Scaled about its middle: placed so its top-left, past the cut bar, is the picture's (or centred in it).
   const left = view.offset.x + (arena.width * (k - 1)) / 2, top = view.offset.y - view.crop * k + (arena.height * (k - 1)) / 2;
   const { pointer, from, link } = marks;
-  return <View testID="reef-lesson" accessible accessibilityRole="image" accessibilityLabel={REEF_LESSON_LABEL}
+  return <View testID="reef-lesson" accessible accessibilityRole="image" accessibilityLabel={mode === "make-ten" ? REEF_TEN_LESSON_LABEL : REEF_LESSON_LABEL}
     style={{ width: box.width, height: box.height, borderRadius: 20, overflow: "hidden", backgroundColor: "#BFE6F2", alignSelf: "center" }}>
     {active ? <View pointerEvents="none" testID="reef-lesson-arena" style={{ position: "absolute", left, top, width: arena.width, height: arena.height, transform: [{ scale: k }] }}>
       <GLStage onFrame={frame} active={stills ? drawing : true} testID="reef-lesson-gl"/>

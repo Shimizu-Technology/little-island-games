@@ -8,6 +8,7 @@
 
 /** Helper on a World 1–6 level card and in its Pause sheet. */
 export const REEF3D_HELPER_WORLDS = "Five hearts, Show a fit and a kinder drop. Same stars.";
+export const REEF3D_HELPER_TEN = "Show a fit finds a number that makes ten. Same stars.";
 /** Helper on the Free Play card and in its Pause sheet (`helperDetailInFreePlay`). */
 export const REEF3D_HELPER_FREE_PLAY = "Five hearts, Show a fit and a kinder drop. No level stars in Free Play.";
 /**
@@ -39,3 +40,4 @@ export const REEF3D_TEN_SPEECH = "arcade-reef-ten-3d";
  * (tests/reef-3d-speech-lines.test.tsx compares them). Make Ten's comes with its own lesson (RB1.21).
  */
 export const REEF3D_INTRO_WORDS = "Help your Islander build a reef. Drag a coral to a spot. Or tap a coral, tap a spot to see the light, and tap again. Full rows and columns set fish free. Take your time.";
+export const REEF3D_TEN_WORDS = "These corals have numbers. Help your Islander put six beside four. Watch the total. A line that makes ten clears, and the fish swims free.";
