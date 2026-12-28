@@ -47,7 +47,14 @@ const switchOn = (...worlds: string[]) => { song3D.on.clear(); for (const w of w
 // plays.tsx's own Shell Song entry, wrapped with the test's switch.
 vi.mock("../src/arcade/games/shell-song/play/entry", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/shell-song/play/entry")>();
-  return { ...real, withSong3D: (entry: Parameters<typeof real.withSong3D>[0]) => real.withSong3D(entry, { on: song3D.on as never }) };
+  return {
+    ...real,
+    withSong3D: (entry: Parameters<typeof real.withSong3D>[0]) => real.withSong3D(entry, {
+      on: song3D.on as never,
+      Board3D: (props: unknown) => React.createElement("mock-song-3d", props as Record<string, unknown>),
+      Pause3D: () => null,
+    }),
+  };
 });
 vi.mock("../src/arcade/games/shell-song/View", () => ({ SongBoard: (props: Record<string, unknown>) => React.createElement("mock-song-2d", props) }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));
@@ -216,13 +223,13 @@ const skipLesson = async () => {
   if (lesson.length) await act(async () => { lesson[0].props.onTouchEnd(); });
 };
 const pauseSheet = () => root!.root.findAll(n => n.props.testID === "sheet-over-game" && n.props.pointerEvents === "auto" && textOf(n).includes("Your game is paused"));
-/** Starts the level on the open card and returns the board it plays: today's 2D board, the only one so far. */
+/** Starts the level on the open card and returns the board it plays (3D for switched-on worlds, 2D otherwise). */
 async function start() {
   const dock = root!.root.findByProps({ testID: "arcade-start-dock" });
   await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });
   await skipLesson();
   await act(async () => { await new Promise(r => setTimeout(r, 0)); });
-  const boards = root!.root.findAll(n => String(n.type) === "mock-song-2d");
+  const boards = root!.root.findAll(n => String(n.type) === "mock-song-2d" || String(n.type) === "mock-song-3d");
   expect(boards).toHaveLength(1);
   return boards[0];
 }
@@ -288,9 +295,9 @@ describe("heroWithIslander", () => {
     const worlds = [...song.worlds.map(w => w.id), "endless" as const];
     expect(worlds).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     for (const w of worlds) expect(play.heroWithIslander?.(w), w).toBe((ON as readonly string[]).includes(w));
-    // Another switch: only its own worlds.
+    // Another switch: only its own worlds (Sound a Word stays wholly 2D until SS1.20).
     switchOn("w3", "learn");
-    for (const w of worlds) expect(play.heroWithIslander?.(w), w).toBe(w === "w3" || w === "learn");
+    for (const w of worlds) expect(play.heroWithIslander?.(w), w).toBe(w === "w3");
     // With every world off, no world shows the Islander.
     switchOn();
     for (const w of worlds) expect(play.heroWithIslander?.(w), w).toBe(false);

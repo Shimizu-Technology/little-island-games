@@ -370,6 +370,8 @@ describe("RB1.13 a World 1 and a Free Play round on the real board", () => {
     await startRound();
     await drop(STAR);
     await press(/^Pause$/);
+    // The Pause part loads lazily on the first Pause: wait for it, as for the meter below.
+    await waitFor(() => shown("reef3d-pause-place").length === 1, 2_000);
     const place = shown("reef3d-pause-place");
     expect(place).toHaveLength(1);
     const world = (await import("../src/arcade/registry")).reefWorlds.find(w => w.id === "w1")!.name;

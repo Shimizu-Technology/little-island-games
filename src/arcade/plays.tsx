@@ -117,6 +117,8 @@ export type ArcadeBoardProps = {
   onPause?: () => void;
   /** Crab Crossing's on-screen arrows (the app setting the Pause sheet switches); shown unless set off. */
   arrows?: boolean;
+  /** The dare chosen for this round, when one applies (undefined with no dare, Free Play, two-player or young-child mode). */
+  dare?: import("./dares").ArcadeDare;
 };
 /**
  * How the shared header shows over a round. "overlay" is the see-through header over the board, with the

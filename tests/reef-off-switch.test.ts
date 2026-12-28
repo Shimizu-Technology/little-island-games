@@ -12,6 +12,10 @@
  *
  * RB1.10 (issue #584) wires `src/arcade/boundaries.ts` to read Reef Builder's rows by `REEF_3D` stage: with the switch
  * empty, Reef Builder's difficulty table stays byte-identical to today's 2D rows.
+ *
+ * RB1.14 (issue #588) lets `src/arcade/gameSounds.ts` read the switch for one gate: Reef Builder's own island cues and
+ * lagoon wash register only with a world on. With the switch empty the arcade has no Reef entry there, so the 2D reef
+ * plays today's clips and today's shared loop (tests/reef-3d-sounds.test.tsx pins both, byte for byte).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -41,7 +45,7 @@ function round(level: ReefState['level'], seed: number) {
 const PLAYED = 'a6336a85d38be6e28d3fcb47d595b12ee51d4597e88254883556b9fdbdceda07';
 
 describe('the Reef Builder off switch, empty', () => {
-  it('switches nothing on, and only Reef Builder\'s entry wrapper and the boundary table read it', () => {
+  it('switches nothing on, and only Reef Builder\'s entry wrapper, the boundary table and the sound gate read it', () => {
     expect(REEF_3D).toBeInstanceOf(Set);
     expect(REEF_3D.size).toBe(0);
     for (const id of [...new Set(reefLevels.map(l => l.world)), 'endless' as const]) expect(REEF_3D.has(id), id).toBe(false);
@@ -49,8 +53,13 @@ describe('the Reef Builder off switch, empty', () => {
     const readers = walk('src').filter(f => /\.(tsx?|mjs)$/.test(f) && (/reef-builder\/play\/choose/.test(readFileSync(f, 'utf8')) || (f.startsWith(reef) && /\.\/(play\/)?choose['"]/.test(readFileSync(f, 'utf8'))))).sort();
     expect(readers).toEqual([
       join('src', 'arcade', 'boundaries.ts'),
+      join('src', 'arcade', 'gameSounds.ts'),
       join('src', 'arcade', 'games', 'reef-builder', 'play', 'entry.tsx'),
     ]);
+    // The sound gate: Reef's entry is spread in only while a world is on, and nothing else there reads the switch.
+    const sounds = readFileSync('src/arcade/gameSounds.ts', 'utf8');
+    expect(sounds.match(/REEF_3D/g)).toHaveLength(2);
+    expect(sounds).toContain('...(REEF_3D.size ? { "reef-builder": reefGameSounds } : {}),');
     // The shared screen never reads the switch or any Reef module: it has only `savedRound`.
     expect(readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8')).not.toMatch(/games\/reef-builder|REEF_3D|withReef3D/);
     // With REEF_3D empty, Reef Builder's difficulty table stays byte-identical to today's 2D rows.
