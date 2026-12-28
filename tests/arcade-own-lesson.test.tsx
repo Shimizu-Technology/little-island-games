@@ -249,5 +249,5 @@ describe("ownLesson opt-in on the real arcade screen", () => {
       expect(checked).toBe(lessonCount([WORLD_ONE_FIRST_ID], worldOneFirstMarks()));
       expect(checked).not.toBe(lessonCount([WORLD_ONE_FIRST_ID], gameMarks));
     } finally { restore(); }
-  }, 60_000);
+  });
 });
