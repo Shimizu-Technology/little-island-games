@@ -35,7 +35,7 @@ export function song3DButtonRects(layout: Song3DLayout, measure: Song3DMeasure =
   const out: Song3DPlacedButton[] = [];
   let y = band.y + SONG3D_GAP;
   rows.forEach(row => {
-    const widths = row.map(b => Math.min(room, measure(b, layout.text.scale)));
+    const widths = row.map(b => picture ? Math.min(room, measure(b, layout.text.scale)) : measure(b, layout.text.scale));
     const total = widths.reduce((a, w) => a + w, 0) + SONG3D_GAP * (row.length - 1);
     let x = layout.arena.x + (layout.arena.width - total) / 2;
     let rowHeight = SONG3D_BUTTON_HEIGHT;

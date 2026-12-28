@@ -145,6 +145,7 @@ function ShoreLesson({ outfit, wordLevel, say, waitForIntro }: Pick<ArcadeTeachP
     layout, reducedMotion: reduced, reach: null, islanderLook, outfit, letters: word,
   }), [layout, reduced, islanderLook, outfit, word]);
   const tapped = picture?.pointing != null ? layout.picture?.pictures[picture.pointing] : hand === null ? undefined : layout.shells[hand]?.area;
+  const handTop = tapped ? tapped.y + tapped.height / 2 + 0.3 * layout.size - 2 : 0;
 
   return <View testID="song3d-lesson" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={{ width, height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#9FDCEA' }}>
@@ -156,7 +157,7 @@ function ShoreLesson({ outfit, wordLevel, say, waitForIntro }: Pick<ArcadeTeachP
         style={[songDotStyles.dot, i < dots.filled && songDotStyles.filled, dots.lit === i && songDotStyles.lit]}/>)}
     </View>}
     {tapped && !reduced ? <View testID="song3d-lesson-hand" style={{
-      position: 'absolute', left: tapped.x + tapped.width / 2 - 10, top: Math.min(height - HAND_HEIGHT, tapped.y + tapped.height / 2 + 0.3 * layout.size - 2),
+      position: 'absolute', left: tapped.x + tapped.width / 2 - 10, top: pictureOpen ? Math.min(height - HAND_HEIGHT, handTop) : handTop,
     }}>
       <Svg width={HAND_WIDTH} height={HAND_HEIGHT} viewBox="0 0 24 25">
         <Path d="M8 15V4a2 2 0 0 1 4 0v7a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v6c0 4-3 6-6 6h-2a6 6 0 0 1-5-3l-4-6a2 2 0 0 1 3-2z" fill="#FFF5DE" stroke="#173D4A" strokeWidth={1.5}/>
