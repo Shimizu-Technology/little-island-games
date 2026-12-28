@@ -43,7 +43,18 @@ const INK = "#24414A";
 const PAPER = "#FFFDF8";
 const ZERO = { top: 0, bottom: 0, left: 0, right: 0 } as const;
 
-type Showing = { round: ReefLessonRound; world: LagoonWorld; clock: number; rest: number; covered: boolean };
+/** One showing of the lesson on its own lagoon: the round, how long it has played and rested, and whether it is covered. */
+class Showing {
+  clock = 0;
+  rest = 0;
+  covered = false;
+  constructor(readonly round: ReefLessonRound, readonly world: LagoonWorld) {}
+  /** Plays on by `dt` seconds. */
+  play(dt: number) { this.round.advance(dt * 1000); this.clock += dt; }
+  /** Rests by `dt` seconds after the lesson is done, and says how long it has rested. */
+  wait(dt: number) { this.rest += dt; return this.rest; }
+  cover() { this.covered = true; }
+}
 type Finger = { x: number; y: number } | null;
 
 /** The kind of level the lesson is for: Free Play when the screen gives none. */
@@ -104,7 +115,10 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
     if (!stills || !active) return;
     const schedule = reefLessonSchedule(lesson, reader);
     const timers: ReturnType<typeof setTimeout>[] = [];
-    showStill(0);
+    // The first still: the surface's refs at once, so no frame draws another; the screen's state on the next tick.
+    stillNow.current = 0;
+    drawNow.current = true;
+    timers.push(setTimeout(() => showStill(0), 0));
     schedule.forEach((s, i) => {
       if (i > 0) timers.push(setTimeout(() => fade(1, () => { showStill(i); fade(0); }), s.start - REEF_LESSON_FADE_MS));
       if (s.line) {
@@ -130,7 +144,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
 
   const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
     let s = showing.current;
-    const fresh = () => ({ round: new ReefLessonRound(lesson, view.frame), world: new LagoonWorld(look, { outfit }), clock: 0, rest: 0, covered: false });
+    const fresh = () => new Showing(new ReefLessonRound(lesson, view.frame), new LagoonWorld(look, { outfit }));
     if (!s) s = showing.current = fresh();
     if (stills) {
       const want = reefLessonStills(lesson)[stillNow.current]!;
@@ -141,18 +155,17 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
       }
       s.round.seek(want.at);
     } else if (s.round.done) {
-      s.rest += dt;
-      if (!s.covered && s.rest >= REEF_LESSON_REST) {
-        s.covered = true;
+      const rested = s.wait(dt);
+      if (!s.covered && rested >= REEF_LESSON_REST) {
+        s.cover();
         fade(1);
-      } else if (s.covered && s.rest >= REEF_LESSON_REST + REEF_LESSON_FADE_MS / 1000) {
+      } else if (s.covered && rested >= REEF_LESSON_REST + REEF_LESSON_FADE_MS / 1000) {
         s.world.dispose();
         s = showing.current = fresh();
         fade(0);
       }
     } else {
-      s.round.advance(dt * 1000);
-      s.clock += dt;
+      s.play(dt);
     }
     s.world.update(s.round.scene(s.clock, stills, outfit));
     s.world.render(renderer);
