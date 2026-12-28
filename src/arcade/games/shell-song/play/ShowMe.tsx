@@ -57,17 +57,19 @@ export function SongLesson({ active = true, outfit, level }: ArcadeTeachProps) {
 }
 
 function WordLesson({ outfit, level }: { outfit: ArcadeTeachProps['outfit']; level: Exclude<ArcadeTeachProps['level'], 'endless' | undefined> }) {
-  const { sound } = useStore().save.settings;
+  const { sound, narration } = useStore().save.settings;
+  const [waitForIntro] = useState(() => sound && narration !== false);
   const voice = useSoundControls(sound);
   const live = useRef(voice);
   useLayoutEffect(() => { live.current = voice; }, [voice]);
   const [say] = useState(() => Object.assign((key: string) => live.current.play(key), { stop: () => live.current.stop() }));
-  return <ShoreLesson outfit={outfit} wordLevel={level} say={say}/>;
+  return <ShoreLesson outfit={outfit} wordLevel={level} say={say} waitForIntro={waitForIntro}/>;
 }
 
-function ShoreLesson({ outfit, wordLevel, say }: Pick<ArcadeTeachProps, 'outfit'> & {
+function ShoreLesson({ outfit, wordLevel, say, waitForIntro }: Pick<ArcadeTeachProps, 'outfit'> & {
   wordLevel?: Exclude<ArcadeTeachProps['level'], 'endless' | undefined>;
   say?: ArcadeBoardProps['onSay'];
+  waitForIntro?: boolean;
 }) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -112,7 +114,7 @@ function ShoreLesson({ outfit, wordLevel, say }: Pick<ArcadeTeachProps, 'outfit'
       picture: (state, pointing) => setPicture(state ? { state, pointing } : null),
     }, realClock, wordLevel && say ? {
       engine: () => song3DWordRound(wordLevel.index, songScoredSeed({ seeds: provedSong.levels[wordLevel.id] ?? [] }, 0), { screenReader: readerNow.current }),
-      say,
+      say, waitForIntro,
     } : undefined);
     if (soundNow.current) {
       for (const shell of showing.run.engine.round.pattern) poolFor(song3DVoice(shell));
@@ -125,7 +127,7 @@ function ShoreLesson({ outfit, wordLevel, say }: Pick<ArcadeTeachProps, 'outfit'
       for (const pool of bank.values()) pool.dispose();
       bank.clear();
     };
-  }, [wordLevel, say]);
+  }, [wordLevel, say, waitForIntro]);
 
   const availableWidth = Math.max(100, (windowWidth >= 600 ? Math.min(560, windowWidth - 48) : windowWidth) - 76);
   const usableHeight = windowHeight - insets.top - insets.bottom;

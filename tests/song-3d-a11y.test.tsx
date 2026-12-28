@@ -92,6 +92,7 @@ const { SONG3D_SHELLS } = await import('../src/arcade/games/shell-song/song/shel
 const { createSong3DEngine, song3DReduce } = await import('../src/arcade/games/shell-song/song/engine');
 const { createSong3DWordEngine } = await import('../src/arcade/games/shell-song/song/soundWord');
 const { SONG3D_READER_JOINED_REST_MS, SONG3D_READER_REST_MS } = await import('../src/arcade/games/shell-song/song/timing');
+const { songGameSounds } = await import('../src/arcade/games/shell-song/play/tones');
 
 const W11 = song3DLevel('w1-1');
 const W31 = song3DLevel('w3-1');
@@ -108,6 +109,7 @@ type MountedBoard = {
   sounds: BoardSound[];
   ends: ArcadeFixedResult[];
   results: [ArcadeResult, boolean | undefined][];
+  narration: { t: number; seq: number; key?: string; kind: 'play' | 'stop' }[];
   update(next: Partial<Props>): void;
   unmount(): void;
 };
@@ -128,8 +130,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mountReal(p: Partial<Props> & { level: ArcadeLevel | 'endless' }) {
-  const audio = await fakeAudio({ sound: true, feel: k => { runtime.felt.push(k); } });
+async function mountReal(p: Partial<Props> & { level: ArcadeLevel | 'endless' }, settings = { sound: true, effects: true, voices: true, automatic: false }) {
+  const audio = await fakeAudio({ sound: settings.sound, effects: settings.effects, feel: k => { runtime.felt.push(k); } });
+  const narration: MountedBoard['narration'] = [];
+  const say = Object.assign((key: string, automatic = false) => {
+    if (!settings.sound || !settings.voices || (automatic && !settings.automatic)) return false;
+    narration.push({ t: Date.now(), seq: a11y.nextSeq(), key, kind: 'play' });
+    return true;
+  }, { stop: () => narration.push({ t: Date.now(), seq: a11y.nextSeq(), kind: 'stop' }) });
   const sounds: BoardSound[] = [];
   const origTone = audio.tone;
   const wrappedTone = Object.assign(
@@ -157,6 +165,7 @@ async function mountReal(p: Partial<Props> & { level: ArcadeLevel | 'endless' })
       {...props}
       outfit="island"
       onTone={wrappedTone}
+      onSay={say}
       onEnd={f => { ends.push(f); }}
       onResult={(r, h) => { results.push([r, h]); }}
       clock={fakeClock}
@@ -169,7 +178,7 @@ async function mountReal(p: Partial<Props> & { level: ArcadeLevel | 'endless' })
   });
   measureText(tree);
   mounted = {
-    tree, audio, sounds, ends, results,
+    tree, audio, sounds, ends, results, narration,
     update(next) {
       props = { ...props, ...next };
       audio.setActive(props.active);
@@ -189,6 +198,123 @@ function frame(): Song3DStageFrame {
 const lit = () => frame().shells?.findIndex(s => s?.light === 'lit') ?? -1;
 const phase = () => frame().phase;
 const pass = (ms: number) => act(async () => { await wait(ms); });
+
+describe('SS1.20 on the mounted board', () => {
+  const tap = (slot: number) => act(() => one(`song3d-reader-shell-${slot}`).props.onPress());
+  const word = LEARN1.word!;
+  const phoneme = (slot: number) => `arcade-phoneme-${word[slot]}`;
+
+  it.each([false, true])('speaks on request regardless of automatic narration (%s) and finishes by reader taps', async automatic => {
+    a11y.enabled = true;
+    const board = await mountReal({ level: LEARN1 }, { sound: true, effects: true, voices: true, automatic });
+    const started = Date.now();
+    await pass(2399);
+    expect(board.narration).toEqual([]);
+    await pass(1);
+    expect(lit()).toBe(0);
+    expect(board.narration.at(-1)).toMatchObject({ key: phoneme(0), t: started + 2400 });
+    await pass(1899);
+    expect(lit()).toBe(0);
+    await pass(1);
+    expect(lit()).toBe(-1);
+    await pass(1299);
+    expect(board.narration).toHaveLength(1);
+    await pass(1 + 2 * 3200);
+    expect(board.narration.filter(e => e.kind === 'play').map(e => e.key)).toEqual([0, 1, 2].map(phoneme));
+    expect(board.narration[1]).toMatchObject({ kind: 'stop', t: started + 5600 });
+    expect(lit()).toBe(-1);
+    expect(has('song3d-hearts')).toBe(false);
+    expect(has('song3d-replay-glow')).toBe(false);
+    expect([0, 1, 2].map(slot => one(`song3d-reader-shell-${slot}`).props.accessibilityLabel)).toEqual(word.split(''));
+    expect(spoken()).toEqual(['Listen, 3 sounds', 'Your turn']);
+
+    const tapped = Date.now();
+    tap(2);
+    expect(board.narration.at(-1)).toMatchObject({ key: phoneme(2), t: tapped });
+    expect(runtime.felt).toEqual(['tap']);
+    expect(songGameSounds.tones['song3d-say-tap']).toBeUndefined();
+    expect(board.audio.log.find(e => e.key === 'song3d-say-tap')).toBeUndefined();
+    await pass(149);
+    expect(board.narration.at(-1)?.kind).toBe('play');
+    await pass(1);
+    expect(board.narration.at(-1)).toMatchObject({ kind: 'stop', t: tapped + 150 });
+    await pass(80);
+    expect(board.audio.calls.at(-1)).toMatchObject({ key: 'song3d-hmm', t: tapped + 230 });
+    await pass(250);
+    expect(board.narration.at(-1)).toMatchObject({ key: phoneme(0), t: tapped + 480 });
+    await pass(1899);
+    expect(spoken()).toEqual(['Listen, 3 sounds', 'Your turn']);
+    await pass(1);
+    expect(spoken()).toEqual(['Listen, 3 sounds', 'Your turn', `Next: ${word[0]}`]);
+    expect(a11y.announced.at(-1)).toMatchObject({ t: tapped + 2380 });
+    expect(board.narration.at(-1)?.seq).toBeLessThan(a11y.announced.at(-1)!.seq);
+
+    for (const slot of [0, 1, 2]) { tap(slot); await pass(310); }
+    expect(one('song3d-button-hear-word').props.accessibilityLabel).toBe('Hear the blended word');
+    expect(one('song3d-button-show-picture').props.accessibilityLabel).toBe('Help · show the picture');
+    const pics = hostsById(board.tree, /^song3d-picture-\d$/);
+    expect(pics).toHaveLength(3);
+    const picture = pics.find(n => n.props.accessibilityLabel === song3DPictureLabel(word));
+    expect(picture).toBeDefined();
+    act(() => picture!.props.onPress());
+    await pass(1200);
+    expect(board.results).toEqual([[expect.objectContaining({ stars: 3, score: 130 }), false]]);
+    for (const line of a11y.announced) {
+      const previousAudio = board.narration.filter(e => e.seq < line.seq).at(-1);
+      expect(previousAudio?.kind).not.toBe('play');
+    }
+  });
+
+  it.each([
+    { sound: false, effects: true, voices: true, automatic: false },
+    { sound: true, effects: true, voices: false, automatic: false },
+    { sound: true, effects: false, voices: true, automatic: false },
+  ])('gates audio and tap haptics for %o', async settings => {
+    a11y.enabled = true;
+    const board = await mountReal({ level: LEARN1 }, settings);
+    await pass(12_000);
+    const at = Date.now();
+    tap(2);
+    await pass(150);
+    expect(runtime.felt).toEqual(settings.sound && settings.effects ? ['tap'] : []);
+    expect(board.narration.some(e => e.kind === 'play')).toBe(settings.sound && settings.voices);
+    if (!settings.voices) {
+      expect(board.audio.calls).toContainEqual({ key: 'song3d-voice-2', t: at, via: 'hold', haptic: true });
+      expect(board.audio.releases).toContainEqual({ key: 'song3d-voice-2', t: at + 150, fade: 80 });
+    }
+    if (!settings.sound || !settings.effects) expect(board.audio.log).toEqual([]);
+    await pass(2230);
+    expect(a11y.announced.at(-1)).toMatchObject({ t: at + 2380, words: `Next: ${word[0]}` });
+    if (!settings.voices) expect(board.audio.releases).toContainEqual({ key: 'song3d-voice-0', t: at + 2300, fade: 80 });
+  });
+
+  it('samples the late reader value at the start of each Replay rest', async () => {
+    const late = a11y.deferInitial();
+    const board = await mountReal({ level: LEARN1 });
+    const started = Date.now();
+    await pass(100);
+    await act(async () => { late.resolve(true); });
+    expect(spoken()).toEqual(['Listen, 3 sounds']);
+    await pass(11900);
+    expect(board.narration[0]).toMatchObject({ t: started + 2400 });
+    const startReplay = Date.now();
+    act(() => one('song3d-button-replay').props.onPress());
+    await pass(100);
+    act(() => a11y.emit(false));
+    await pass(1699);
+    expect(phase()).toBe('rest');
+    await pass(1 + 9600);
+    expect(board.narration).toContainEqual(expect.objectContaining({ t: startReplay + 1800, key: phoneme(0) }));
+    const replayWithoutReader = Date.now();
+    act(() => one('song3d-button-replay').props.onPress());
+    await pass(100);
+    act(() => a11y.emit(true));
+    await pass(399);
+    expect(phase()).toBe('rest');
+    await pass(1);
+    expect(board.narration).toContainEqual(expect.objectContaining({ t: replayWithoutReader + 500, key: phoneme(0) }));
+  });
+});
 
 /** Watches playback, asserting ZERO VoiceOver announcements fire while Mina is playing. */
 async function watchQuietPlayback(): Promise<number[]> {
@@ -665,28 +791,6 @@ describe('Lead notes (a) and (b) and Sound a Word rest-reading rule at the a11y/
     await wait(1200);
     expect(spoken().at(-1)).toBe('A song worth sharing, 3 stars');
     run.dispose();
-  });
-
-  it('Song3DBoard still refuses learn levels until SS1.20', async () => {
-    const audio = await fakeAudio({ sound: true, feel: () => {} });
-    expect(() => {
-      act(() => {
-        create(
-          <Song3DBoard
-            level={LEARN1}
-            seed={0}
-            helper={false}
-            active
-            outfit="island"
-            onTone={audio.tone}
-            onResult={() => {}}
-            width={PHONE.width}
-            height={PHONE.height}
-            clock={fakeClock}
-          />,
-        );
-      });
-    }).toThrow(RangeError);
   });
 
   it('rest-reading rule: flipping screen-reader during a Sound a Word rest keeps the running rest length and applies the new value on the next rest', async () => {

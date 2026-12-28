@@ -31,7 +31,7 @@ import {
 } from "../song/engine";
 import type { Song3DRules } from "../song/generator";
 import { song3DWordNextGlow, type Song3DWordState } from "../song/soundWord";
-import { SONG3D_PARTS_FROM, SONG3D_READER_REST_MS } from "../song/timing";
+import { SONG3D_PARTS_FROM, SONG3D_READER_REST_MS, SONG3D_WORD_PACE } from "../song/timing";
 import type { Song3DChoreography, Song3DShellLook } from "../scene/shore";
 import type { Song3DScreen } from "./layout";
 import { announcementBetween, coalesceAnnouncements, song3DListenLine } from "./a11y";
@@ -131,6 +131,7 @@ export class Song3DRun {
   private timer: unknown = null;
   /** The win sweep's own timer, when it starts after the ending (`SONG3D_SWEEP_START_OFFSET_MS` > 0). */
   private sweepTimer: unknown = null;
+  private promptFadeTimer: unknown = null;
   /** The note sounding (or fading) and its handle. */
   private note: { shell: number; handle: Song3DNoteHandle | undefined } | null = null;
   private dotLit: number | null = null;
@@ -224,6 +225,7 @@ export class Song3DRun {
   dispose() {
     this.cancelTimer();
     this.cancelSweep();
+    this.cancelPromptFade();
     this.stopNarration();
     this.running = false;
   }
@@ -261,7 +263,14 @@ export class Song3DRun {
   }
 
   private release(fade = SONG3D_CROSSFADE_MS) {
+    this.cancelPromptFade();
     this.note?.handle?.release(fade);
+  }
+
+  private cancelPromptFade() {
+    if (this.promptFadeTimer === null) return;
+    this.clock.cancel(this.promptFadeTimer);
+    this.promptFadeTimer = null;
   }
 
   private stopNarration() {
@@ -284,12 +293,22 @@ export class Song3DRun {
         // The glow is read from the engine on the next GL frame; the sound starts here, in the same tick.
         const rules = this.engine.round.rules;
         const tapped = ev.by === "child";
+        // A tap can arrive in the same batch as a late turn timer. The sound takes that slot.
+        if (rules.mode === "word") this.pendingLines = [];
         const spoken = rules.mode === "word" && this.speak(`arcade-phoneme-${rules.word[ev.shell]}`);
         if (spoken && tapped) this.tone("song3d-say-tap", true);
         const handle = spoken ? undefined : this.tone.hold
           ? this.tone.hold(song3DVoice(ev.shell), { haptic: tapped })
           : (this.tone(song3DVoice(ev.shell), tapped), undefined);
         this.note = { shell: ev.shell, handle };
+        if (handle && rules.mode === "word" && this.engine.stage.kind === "prompt" && !tapped) {
+          // The prompted sound has no dark interval before the reader's cue.
+          this.promptFadeTimer = this.clock.later(() => {
+            this.promptFadeTimer = null;
+            handle.release(SONG3D_CROSSFADE_MS);
+            this.note = { shell: ev.shell, handle: undefined };
+          }, SONG3D_WORD_PACE.lit - SONG3D_CROSSFADE_MS);
+        }
         this.litSince = ev.at;
         this.dotLit = ev.by === "song" ? ev.dot : null;
         if (ev.by === "child") this.reach = { slot: ev.shell, at: ev.at };
@@ -319,6 +338,7 @@ export class Song3DRun {
       case "stop":
         // Pause: the pools are disabled and every voice is cut; the handle is simply forgotten.
         this.note = null;
+        this.cancelPromptFade();
         this.dotLit = null;
         this.stopNarration();
         break;

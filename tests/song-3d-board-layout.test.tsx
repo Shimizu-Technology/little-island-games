@@ -43,6 +43,7 @@ const { song3DLevel } = await import('../src/arcade/games/shell-song/song/levels
 const { SONG3D_BUTTON_LABELS, SONG3D_SIDE_LINES, song3DLayout, song3DLineHeight } = await import('../src/arcade/games/shell-song/play/layout');
 const { SONG3D_HEART, SONG3D_HEART_GAP } = await import('../src/arcade/games/shell-song/play/Board3D');
 const { Song3DRun } = await import('../src/arcade/games/shell-song/play/run');
+const { song3DWordAt } = await import('../src/arcade/games/shell-song/play/wordPictures');
 
 const LEVEL_OF: Record<number, string> = { 3: 'w1-1', 4: 'w2-1', 5: 'w3-1', 6: 'w3-5' };
 const ExtraBold = (text: string, scale: number) => nunitoWidth(text, 15 * Math.min(scale, 1.3), '800ExtraBold');
@@ -262,6 +263,91 @@ describe('Sound a Word\'s picture screen layout on 568×320 with real measuremen
     const p = l.picture!;
     if (p.kind !== 'side') throw new Error('side layout');
     expect(p.region.height).toBe(l.touch + 8 + 128);
+  });
+});
+
+describe('rendered Sound a Word pictures and controls', () => {
+  const word = song3DWordAt(1);
+  const pass = (ms: number) => act(async () => { await wait(ms); });
+  async function reachPictures() {
+    await pass(12000);
+    for (const slot of [0, 1, 2]) {
+      act(() => all(`song3d-reader-shell-${slot}`)[0].props.onPress());
+      await pass(300);
+    }
+  }
+
+  it('fits the pictures and HUD on all supported windows, measuring the four compact layouts in real text', async () => {
+    runtime.reader = true;
+    for (const row of SONG3D_WINDOWS) for (const scale of SONG3D_TEXT_SIZES) {
+      await mount(song3DLevel('learn-1'), row, scale);
+      const initial = stage.last!.layout;
+      await reachPictures();
+      const layout = stage.last!.layout;
+      const picture = layout.picture!;
+      expect(picture.kind, row.name).toBe(layout.rows === 1 ? 'side' : 'stacked');
+      expect(layout.scene, row.name).toEqual(initial.scene);
+      expect(layout.scene.height, row.name).toBeGreaterThanOrEqual(64);
+      expect([layout.size, layout.touch], row.name).toEqual([initial.size, initial.touch]);
+      const cards = all(/^song3d-picture-\d$/).map(rectOf), controls = all(/^song3d-button-/).map(rectOf);
+      expect(cards).toHaveLength(3);
+      expect(controls).toHaveLength(2);
+      for (const card of cards) {
+        expect(card.width, row.name).toBeGreaterThanOrEqual(88);
+        expect(card.height).toBe(card.width);
+      }
+      for (const [i, r] of [...cards, ...controls].entries()) {
+        expect(inside(r, layout.arena)).toBe(true);
+        expect(overlaps(r, layout.scene)).toBe(false);
+        for (const rest of [...cards, ...controls].slice(i + 1)) expect(overlaps(r, rest)).toBe(false);
+      }
+      const labels = all(/^song3d-label-/);
+      for (const [i, label] of labels.entries()) {
+        const lines = textOf(label).split('\n');
+        if (picture.kind === 'side') expect(lines).toHaveLength(2);
+        for (const t of lines) expect(ExtraBold(t, scale) + 24).toBeLessThanOrEqual(controls[i].width);
+      }
+      const hud = rectOf(all('song3d-hud')[0]);
+      const tiles = textOf(all('song3d-letter-tiles')[0]);
+      expect(tiles).toBe(word.split('').join(' · '));
+      expect(ExtraBold(tiles, scale) + tiles.length * 2 + 16 + ExtraBold('Which picture?', scale)).toBeLessThanOrEqual(hud.width);
+      expect(all(/^song3d-dot-/)).toHaveLength(0);
+      if (row.width === 320 && row.height === 568) expect(cards[0].width).toBe(93);
+      if (row.width === 568 && row.height === 320) expect(layout.scene.height).toBe(67);
+      board!.unmount();
+      board = null;
+    }
+  });
+
+  it('fades a wrong picture, keeps it faded on turn and lets the keyboard choose a remaining picture', async () => {
+    runtime.reader = true;
+    const keys = new EventTarget();
+    vi.stubGlobal('window', keys);
+    const portrait = SONG3D_WINDOWS.find(r => r.width === 320)!;
+    await mount(song3DLevel('learn-1'), portrait, 1.3);
+    await reachPictures();
+    const cards = () => all(/^song3d-picture-\d$/);
+    const wrong = cards().findIndex(p => p.props.accessibilityLabel !== `Word picture: ${word}`);
+    act(() => cards()[wrong].props.onPress());
+    expect(styleOf(cards()[wrong]).opacity).toBeLessThan(1);
+    expect(textOf(all('song3d-hud-line')[0])).toBe('Hear it again.');
+    expect(cards().some(n => n.props.accessibilityState.selected)).toBe(false);
+    const eventsBeforeTurn = board!.audio.calls.length;
+    board!.update({ width: 568, height: 320 });
+    expect(stage.last!.layout.picture?.kind).toBe('side');
+    expect(styleOf(cards()[wrong]).opacity).toBeLessThan(1);
+    expect(textOf(all('song3d-hud-line')[0])).toBe('Hear it again.');
+    await pass(12000);
+    expect(board!.audio.calls).toHaveLength(eventsBeforeTurn);
+
+    act(() => all('song3d-button-show-picture')[0].props.onPress());
+    expect(textOf(all('song3d-hud-line')[0])).toBe(`Blend it: ${word}.`);
+    const right = cards().findIndex(p => p.props.accessibilityState.selected);
+    expect(cards()[right].props.accessibilityLabel).toBe(`Word picture: ${word}`);
+    const key = String(right + 1);
+    act(() => keys.dispatchEvent(Object.assign(new Event('keydown'), { key, code: `Digit${key}` })));
+    await pass(1200);
+    expect(board!.results).toEqual([[expect.objectContaining({ stars: 3 }), true]]);
   });
 });
 

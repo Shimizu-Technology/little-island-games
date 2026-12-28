@@ -149,10 +149,10 @@ describe('withSong3D with a mixed switch decides by level', () => {
 
   it.each([
     [['w1', 'endless'], ['w1'], true],
-    [['w2', 'learn'], ['w2'], false],
+    [['w2', 'learn'], ['w2', 'learn'], false],
     [['endless'], [], true],
     [['w6'], ['w6'], false],
-  ] as const)('with %j on, a round is quiet only in %j and Free Play (%s) (learn stays wholly 2D until SS1.20)', (on, quiet, free) => {
+  ] as const)('with %j on, a round is quiet only in %j and Free Play (%s)', (on, quiet, free) => {
     const mixed = withSong3D(entry, { on: new Set(on) });
     for (const level of songLevels) expect(mixed.quietDuringPlay!(level), level.id).toBe((quiet as readonly string[]).includes(level.world));
     expect(mixed.quietDuringPlay!('endless')).toBe(free);
@@ -204,9 +204,9 @@ describe('SS1.15: heroWithIslander decides by world', () => {
     [['endless']],
     [['w6']],
     [['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']],
-  ] as const)('with %j on, is true for exactly those non-learn worlds (learn stays wholly 2D until SS1.20)', on => {
+  ] as const)('with %j on, is true for exactly those worlds', on => {
     const mixed = withSong3D(entry, { on: new Set(on) });
-    for (const w of WORLDS) expect(mixed.heroWithIslander!(w), w).toBe((on as readonly string[]).includes(w) && w !== 'learn');
+    for (const w of WORLDS) expect(mixed.heroWithIslander!(w), w).toBe((on as readonly string[]).includes(w));
     // It agrees with quietDuringPlay: a world shows the Islander with Mina exactly when its rounds play 3D.
     for (const level of songLevels) expect(mixed.heroWithIslander!(level.world), level.id).toBe(mixed.quietDuringPlay!(level));
     expect(mixed.heroWithIslander!('endless')).toBe(mixed.quietDuringPlay!('endless'));
@@ -222,6 +222,30 @@ describe('SS1.15: heroWithIslander decides by world', () => {
     // plays.tsx gives Shell Song no heroWithIslander of its own: only the wrapper does.
     const plays = readFileSync('src/arcade/plays.tsx', 'utf8'), at = plays.indexOf('"shell-song": withSong3D({');
     expect(plays.slice(at, plays.indexOf('"canoe-cargo"', at))).not.toMatch(/heroWithIslander|islanderAlone/);
+  });
+});
+
+describe('SS1.20 Sound a Word stays off at the checkpoint', () => {
+  const old = arcadePlays['shell-song'];
+  const learn = songLevel('learn-3');
+
+  it('keeps the exact entry with an empty switch and keeps the 2D word goals at the checkpoint', () => {
+    expect(withSong3D(old, { on: new Set() })).toBe(old);
+    const checkpoint = withSong3D(old, { on: new Set(['w1', 'endless']) });
+    expect(checkpoint.level(learn.id)).toBe(learn);
+    expect(checkpoint.ownLesson?.(learn)).toBe(false);
+    expect(checkpoint.speech(true, false, learn)).toBe('arcade-song-word');
+  });
+
+  it('uses the reading goals and Helper line only for a switched-on learning level', () => {
+    const enabled = withSong3D(old, { on: new Set(['learn']) });
+    expect(enabled.level(learn.id).goals).toEqual(['Hear the three sounds', 'Tap them in order', "Pick the word's picture"]);
+    expect(enabled.ownLesson?.(learn)).toBe(true);
+    expect(enabled.speech(true, false, learn)).toBe('arcade-song-word-3d');
+    expect(enabled.startSpeech?.(true, false, learn)).toBe('arcade-song-word-start-3d');
+    expect(enabled.helperDetail).toBeTypeOf('function');
+    if (typeof enabled.helperDetail === 'function') expect(enabled.helperDetail(true, learn)).toBe('The next shell glows. Same stars.');
+    expect(enabled.learningSkill(learn)).toEqual(old.learningSkill(learn));
   });
 });
 

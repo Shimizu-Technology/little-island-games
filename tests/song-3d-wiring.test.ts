@@ -200,22 +200,22 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
     expect(helper(false, songLevel('w2-1'))).toBe(SONG2D_HELPER_DEFAULT);
   });
 
-  it('Sound a Word stays wholly today\'s 2D until SS1.20 even if learn is in the switch (single plays3D predicate)', () => {
+  it('uses one switch for every Sound a Word field', () => {
     const { entry, drawn, Board3D, Pause3D } = parts();
     const mixed = withSong3D(entry, { on: new Set(['w2', 'learn']), Board3D, Pause3D });
     const helper = mixed.helperDetail as (learning: boolean, at?: ArcadeLevel | 'endless') => string;
     const learn1 = songLevel('learn-1');
     mixed.Board({ level: learn1 } as unknown as ArcadeBoardProps);
-    expect(drawn.at(-1)).toBe('2d:learn-1');
-    expect(mixed.headerMode!(learn1, { width: 393, height: 852, players: 1 })).toBeUndefined();
-    expect(mixed.ownWeather!(learn1)).toBe(false);
-    expect(mixed.quietDuringPlay!(learn1)).toBe(false);
-    expect(mixed.heroWithIslander!('learn')).toBe(false);
-    expect(pauseOf(mixed, learn1)).toBeNull();
-    expect(mixed.level('learn-1')).toBe(learn1);
-    expect(mixed.levels.find(l => l.id === 'learn-1')).toBe(learn1);
-    expect(mixed.goal!(learn1, false)).toBe('2d-learn-goal');
-    expect(helper(true, learn1)).toBe(SONG2D_HELPER_DEFAULT);
+    expect(drawn.at(-1)).toBe('3d:learn-1');
+    expect(mixed.headerMode!(learn1, { width: 393, height: 852, players: 1 })).toBe('controls');
+    expect(mixed.ownWeather!(learn1)).toBe(true);
+    expect(mixed.quietDuringPlay!(learn1)).toBe(true);
+    expect(mixed.heroWithIslander!('learn')).toBe(true);
+    expect(pauseOf(mixed, learn1)).not.toBeNull();
+    expect(mixed.level('learn-1')).toBe(song3DLevel('learn-1'));
+    expect(mixed.levels.find(l => l.id === 'learn-1')).toBe(song3DLevel('learn-1'));
+    expect(mixed.goal!(learn1, false)).toBe('Hear the sounds. Find their picture.');
+    expect(helper(true, learn1)).toBe('The next shell glows. Same stars.');
     // Meanwhile w2-1 plays 3D, and `levels` is cached across reads for the same switch.
     mixed.Board({ level: songLevel('w2-1') } as unknown as ArcadeBoardProps);
     expect(drawn.at(-1)).toBe('3d:w2-1');
@@ -305,7 +305,7 @@ describe('(c) zero import side effects and light loading from plays.tsx', () => 
     for (const f of loaded) {
       // `levels3d.ts` takes only `songWords` from `engine.ts` (already statically imported by `plays.tsx`);
       // no Store, storage, UI kit, scene, GL stage, 3D board, Pause part or proved seeds load at import.
-      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/(?:Store|storage|profiles|validation|reefRecord)|src\/components\/|\/scene\/|GLStage|proved\.ts$|shell-song\/play\/(?:RoundBoard|Board3D|PauseExtra|PauseMeter|Buttons|ShowMe|lesson|Surface[\w.]*|run|a11y|keys|band|layout|gesture|touch)\.tsx?$/);
+      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/(?:Store|storage|profiles|validation|reefRecord)|src\/components\/|\/scene\/|GLStage|proved\.ts$|shell-song\/play\/(?:RoundBoard|Board3D|PauseExtra|PauseMeter|Buttons|ShowMe|lesson|Surface[\w.]*|run|a11y|keys|band|layout|gesture|touch|WordPictureCards|wordPictures)\.tsx?$/);
       for (const spec of staticSpecs(f)) expect(spec, `${f} imports ${spec}`).not.toMatch(/^(?:three|expo-gl|expo-constants|react-native)(?:\/|$)/);
     }
   });

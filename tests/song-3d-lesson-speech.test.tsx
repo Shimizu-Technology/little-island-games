@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ import {
   SONG3D_SPEECH, SONG3D_START_SPEECH, SONG3D_WORD_SPEECH, SONG3D_WORD_START_SPEECH, SONG3D_WORD_TEACHING,
 } from '../src/arcade/games/shell-song/play/words';
 import { SONG3D_OPENING_MS } from '../src/arcade/games/shell-song/song/timing';
+import { SONG3D_WORD_INTRO_MS } from '../src/arcade/games/shell-song/play/lesson';
 
 await vi.hoisted(async () => {
   const { default: Module } = await import('node:module');
@@ -77,7 +78,7 @@ describe('Shell Song 3D level speech', () => {
     expect(SONG_3D.size === 0 || KEYS.every(key => !UNRECORDED.has(key))).toBe(true);
   });
 
-  it('selects the 3D keys only for switched worlds and Free Play, keeping the Sound a Word board and keys 2D', () => {
+  it('selects the 3D keys only for switched worlds, Free Play and Sound a Word', () => {
     const play = mixed();
     expect(play.Teach).toBeTypeOf('function');
     for (const level of [w1, 'endless'] as const) {
@@ -85,13 +86,32 @@ describe('Shell Song 3D level speech', () => {
       expect(play.speech(false, false, level)).toBe('arcade-song-intro-3d');
       expect(play.startSpeech?.(false, false, level)).toBe('arcade-song-start-3d');
     }
-    for (const [level, learning, key] of [[w2, false, 'arcade-song-intro'], [word, true, 'arcade-song-word'], [undefined, true, 'arcade-song-word']] as const) {
+    expect(play.ownLesson?.(word)).toBe(true);
+    expect(play.speech(true, false, word)).toBe('arcade-song-word-3d');
+    expect(play.startSpeech?.(true, false, word)).toBe('arcade-song-word-start-3d');
+    for (const [level, learning, key] of [[w2, false, 'arcade-song-intro'], [undefined, true, 'arcade-song-word']] as const) {
       if (level) expect(play.ownLesson?.(level)).toBe(false);
       expect(play.speech(learning, false, level)).toBe(key);
       expect(play.startSpeech?.(learning, false, level)).toBe(key);
     }
     expect([SONG3D_SPEECH, SONG3D_START_SPEECH, SONG3D_WORD_SPEECH, SONG3D_WORD_START_SPEECH]).toEqual(KEYS);
     expect(SONG3D_WORD_TEACHING).toBe(lines['arcade-song-word-3d']);
+  });
+
+  it('keeps every phoneme recording below 1,900 ms in both voices', () => {
+    const voices = ['', 'calm/'];
+    for (const voice of voices) expect(clipSeconds(`${voice}${SONG3D_WORD_SPEECH}.m4a`) * 1000).toBeLessThan(SONG3D_WORD_INTRO_MS);
+    const clips = voices.map(prefix => readdirSync(new URL(`../assets/audio/${prefix}`, import.meta.url))
+      .filter(name => /^arcade-phoneme-[a-z]\.m4a$/.test(name)).sort());
+    expect(clips[0]).toHaveLength(14);
+    expect(clips[1]).toEqual(clips[0]);
+    const durations = voices.flatMap((prefix, i) => clips[i].map(name => {
+      const duration = clipSeconds(prefix + name) * 1000;
+      expect(duration, prefix + name).toBeGreaterThan(0);
+      expect(duration, prefix + name).toBeLessThan(1900);
+      return duration;
+    }));
+    console.log(`Phoneme clips: ${durations.length}, ${Math.min(...durations)}–${Math.max(...durations)} ms`);
   });
 
   it('shows the lesson words and sends the four recorded keys to the speech player on the 3D path', async () => {

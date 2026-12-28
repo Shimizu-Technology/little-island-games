@@ -49,6 +49,6 @@ export const songGameSounds: GameSounds = {
   fast: SONG3D_VOICE_TONES,
   forLevel: level => {
     const world = level === 'endless' ? level : level.world;
-    return SONG_3D.has(world) && world !== 'learn';
+    return SONG_3D.has(world);
   },
 };

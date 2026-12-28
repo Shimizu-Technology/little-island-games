@@ -36,7 +36,7 @@ export const reactNative = {
   AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(false), addEventListener: () => ({ remove() {} }), announceForAccessibility: () => {} },
   StyleSheet: { flatten: (s: unknown) => flatten(s) },
 };
-export const svg = { default: 'Svg', Path: 'Path', G: 'G', Circle: 'Circle' };
+export const svg = { default: 'Svg', Path: 'Path', G: 'G', Circle: 'Circle', Ellipse: 'Ellipse', Line: 'Line', Polygon: 'Polygon', Rect: 'Rect' };
 export const text = { Text: 'Text' };
 export const motion = { useReducedMotion: () => runtime.reduced };
 export const screenReader = { useScreenReader: () => runtime.reader, announce: () => {} };

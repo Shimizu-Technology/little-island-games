@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { playSongLesson } from '../src/arcade/games/shell-song/play/lesson';
 import { SONG3D_FADE_MS, SONG3D_READER_REST_MS } from '../src/arcade/games/shell-song/song/timing';
+import { song3DWordAt, song3DWordRound } from '../src/arcade/games/shell-song/play/wordPictures';
 
 afterEach(() => vi.useRealTimers());
 
@@ -75,6 +76,29 @@ it('rests for two seconds, loops the same song, and cancels a pending loop on cl
     vi.advanceTimersByTime(6500);
     expect(lesson.run).toBe(restingRun);
     expect(tone).not.toHaveBeenCalled();
+  } finally {
+    lesson.close();
+  }
+});
+
+it('shows the real learning round from its three sounds through the correct picture', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const word = song3DWordAt(1);
+  const say = Object.assign(vi.fn(() => true), { stop: vi.fn() });
+  const hand = vi.fn(), pictures = vi.fn(), resting = vi.fn();
+  const lesson = playSongLesson(() => {}, {
+    dots: () => {}, tap: hand, picture: pictures, resting, reader: () => false, announce: () => {},
+  }, undefined, { engine: () => song3DWordRound(1, 17), say });
+  try {
+    vi.advanceTimersByTime(15_000);
+    expect(lesson.run.engine.stage.kind).toBe('picture');
+    expect(pictures).toHaveBeenCalledWith(expect.objectContaining({ choices: expect.arrayContaining([word]) }), null);
+    expect(hand.mock.calls).toEqual([[0], [1], [2], [null]]);
+    expect(say.mock.calls).toEqual([...word, ...word].map(letter => [`arcade-phoneme-${letter}`]));
+    vi.advanceTimersByTime(2800);
+    expect(pictures.mock.lastCall?.[0].choices[pictures.mock.lastCall?.[1]]).toBe(word);
+    expect(lesson.run.engine.round).toMatchObject({ phase: 'cleared', score: 130, helped: false });
+    expect(resting).toHaveBeenCalledExactlyOnceWith(true);
   } finally {
     lesson.close();
   }

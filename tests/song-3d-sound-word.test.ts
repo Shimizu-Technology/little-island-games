@@ -316,7 +316,7 @@ describe('picture screen: wrong picks, hear-word, show, score and stars', () => 
     expect(song3DResult(done)).toEqual({ cleared: true, outcome: 'cleared', stars: 3, score: 130, helped: true, facts: { replays: 0 } });
   });
 
-  it('show is the only input that highlights the right picture and shows "Blend it: <word>."; a wrong pick after show sets HUD "Hear it again." while keeping the highlight', () => {
+  it('lets the child show the picture again after a wrong pick clears the hint', () => {
     const turn = toTurn(createSong3DWordEngine(WORD, POOL, SEED));
     expect(song3DReduce(turn, SHOW).engine).toBe(turn);
     const pic = tapAllSounds(turn);
@@ -334,13 +334,17 @@ describe('picture screen: wrong picks, hear-word, show, score and stars', () => 
     expect(song3DWordFaded(r.engine)).toEqual([w1]);
     expect(validSong3DState(r.engine.round)).toBe(true);
 
-    // A wrong pick after show sets HUD to "Hear it again." while keeping the right-picture highlight.
     const wrongAfterShow = song3DReduce(r.engine, pick(w2));
     expect(wrongAfterShow.events).toEqual([{ kind: 'picture-fade', at: r.engine.now, word: w2 }]);
     expect(song3DWordHud(wrongAfterShow.engine)).toBe(SONG3D_WORD_HUD_AGAIN);
-    expect(song3DWordHighlighted(wrongAfterShow.engine)).toBe(WORD);
+    expect(song3DWordHighlighted(wrongAfterShow.engine)).toBeNull();
     expect(song3DWordFaded(wrongAfterShow.engine)).toEqual([w1, w2]);
     expect(validSong3DState(wrongAfterShow.engine.round)).toBe(true);
+    const shownAgain = song3DReduce(wrongAfterShow.engine, SHOW);
+    expect(shownAgain.events).toEqual([{ kind: 'show', at: wrongAfterShow.engine.now, word: WORD }]);
+    expect(song3DWordHud(shownAgain.engine)).toBe(`Blend it: ${WORD}.`);
+    expect(song3DWordHighlighted(shownAgain.engine)).toBe(WORD);
+    expect(shownAgain.engine.round.helped).toBe(true);
   });
 
   it('finishing with no help awards 3 stars, score 130, and helped: false', () => {
@@ -440,14 +444,14 @@ describe('turning the screen, Pause, and Helper in Sound a Word', () => {
     expect(of(done.events, 'cue')).toEqual([{ kind: 'cue', at: showing.now + 1900, text: 'Next: z', shell: 0 }]);
   });
 
-  it('switching Helper from Pause in Sound a Word keeps shortFrom null, latches helped, and never shortens the word', () => {
+  it('switching Helper from Pause lights the next shell without changing the word or hint credit', () => {
     const turn = toTurn(createSong3DWordEngine(WORD, POOL, SEED));
     const on = run(turn, [PAUSE, helperTo(true), RESUME]).engine;
-    expect(on.round).toMatchObject({ helper: true, shortFrom: null, helped: true, pattern: [0, 1, 2] });
+    expect(on.round).toMatchObject({ helper: true, shortFrom: null, helped: false, pattern: [0, 1, 2] });
     expect(song3DWordNextGlow(on)).toBe(0);
     expect(validSong3DState(on.round)).toBe(true);
     const off = run(on, [PAUSE, helperTo(false), RESUME]).engine;
-    expect(off.round).toMatchObject({ helper: false, shortFrom: null, helped: true, pattern: [0, 1, 2] });
+    expect(off.round).toMatchObject({ helper: false, shortFrom: null, helped: false, pattern: [0, 1, 2] });
     expect(song3DWordNextGlow(off)).toBeNull();
     expect(validSong3DState(off.round)).toBe(true);
   });
@@ -503,7 +507,7 @@ describe('screen-reader rest lengths (read strictly at rest start)', () => {
       const play2 = run(createSong3DWordEngine(WORD, POOL, SEED, { screenReader: sr }), [step(2500)]).engine;
       const res2 = run(play2, [PAUSE, helperTo(true), RESUME]);
       expect(of(res2.events, 'rest')).toEqual([{ kind: 'rest', at: 2500, ms: expectedMs }]);
-      expect(res2.engine.round).toMatchObject({ helper: true, shortFrom: null, helped: true });
+      expect(res2.engine.round).toMatchObject({ helper: true, shortFrom: null, helped: false });
       const onset2 = run(res2.engine, [step(expectedMs)]);
       expect(of(onset2.events, 'onset')).toEqual([{ kind: 'onset', at: 2500 + expectedMs, shell: 0, by: 'song', dot: 0 }]);
 

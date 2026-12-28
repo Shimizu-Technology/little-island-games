@@ -15,12 +15,15 @@ import { gpuResourcesOf, type ShoreWorld as ShoreWorldClass, type Song3DStageFra
 import { song3DLevel } from '../src/arcade/games/shell-song/song/levels3d';
 import type { OutfitId } from '../src/arcade/progress';
 import type { Atmosphere } from '../src/atmosphere/palette';
-import { measureText, rectOf } from './helpers/song-3d-mounted';
+import { hostsById, measureText, rectOf } from './helpers/song-3d-mounted';
+import { song3DWordAt, song3DWordRound } from '../src/arcade/games/shell-song/play/wordPictures';
+import { provedSong, songScoredSeed } from '../src/arcade/games/shell-song/song/proved';
 
 type Resource = BufferGeometry | Material | Texture;
 const gpu = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
   worlds: [] as ShoreWorldClass[],
+  reader: false,
 }));
 
 vi.mock('react-native', () => ({
@@ -30,10 +33,10 @@ vi.mock('react-native', () => ({
   Platform: { OS: 'web', select: (o: Record<string, unknown>) => o.web ?? o.default },
   useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
 }));
-vi.mock('react-native-svg', () => ({ default: 'Svg', Path: 'Path', Circle: 'Circle' }));
+vi.mock('react-native-svg', async () => (await import('./helpers/song-3d-mounted')).svg);
 vi.mock('../src/components/Text', () => ({ Text: 'Text' }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
-vi.mock('../src/components/screenReader', () => ({ announce() {}, useScreenReader: () => false }));
+vi.mock('../src/components/screenReader', () => ({ announce() {}, useScreenReader: () => gpu.reader }));
 vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => defaultLook }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => true }));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { gpu.gl = p; return null; } }));
@@ -66,7 +69,54 @@ let root: TestRenderer.ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  gpu.gl = null; gpu.worlds = []; live.clear(); seen.clear();
+  gpu.gl = null; gpu.worlds = []; gpu.reader = false; live.clear(); seen.clear();
+});
+
+it('keeps the GPU budget and disposes letter meshes and the picture shore over ten learning rounds', async () => {
+  const { Song3DBoard } = await import('../src/arcade/games/shell-song/play/Board3D');
+  gpu.reader = true;
+  let mostCalls = 0, mostTriangles = 0;
+  for (let round = 0; round < 10; round++) {
+    const index = round % 8 + 1;
+    const level = song3DLevel(`learn-${index}` as const);
+    const width = round % 2 === 0 ? 320 : 1180, height = round % 2 === 0 ? 548 : 820;
+    await act(async () => {
+      root = TestRenderer.create(<Song3DBoard level={level} width={width} height={height} active helper={false} seed={round}
+        onResult={() => {}} onTone={noopTone} outfit="starlight" atmosphere={SKIES[round % SKIES.length]}/>);
+    });
+    measureText(root!);
+    const frame = () => act(async () => {
+      gpu.gl!.onFrame(renderer, width, height, 1 / 60);
+      gpu.gl!.onFrame(renderer, width, height, 1 / 60);
+      const stats = gpu.worlds.at(-1)!.measureFrameStats();
+      expect(stats.drawCalls).toBeLessThanOrEqual(120);
+      expect(stats.triangles).toBeLessThanOrEqual(120_000);
+      mostCalls = Math.max(mostCalls, stats.drawCalls);
+      mostTriangles = Math.max(mostTriangles, stats.triangles);
+    });
+    await frame();
+    await act(async () => vi.advanceTimersByTimeAsync(2500));
+    await frame();
+    await act(async () => vi.advanceTimersByTimeAsync(9500));
+    for (const slot of [0, 1, 2]) {
+      await act(async () => hostsById(root!, `song3d-reader-shell-${slot}`)[0].props.onPress());
+      await act(async () => vi.advanceTimersByTimeAsync(310));
+    }
+    await frame();
+    const pictures = hostsById(root!, /^song3d-picture-\d$/);
+    expect(pictures).toHaveLength(3);
+    const served = songScoredSeed({ seeds: provedSong.levels[level.id]! }, round);
+    const expected = song3DWordRound(index, served).word!.choices;
+    expect(pictures.map(node => node.props.accessibilityLabel)).toEqual(expected.map(choice => `Word picture: ${choice}`));
+    const correct = pictures.find(node => node.props.accessibilityLabel === `Word picture: ${song3DWordAt(index)}`);
+    expect(correct).toBeDefined();
+    await act(async () => correct!.props.onPress());
+    await act(async () => vi.advanceTimersByTimeAsync(1200));
+    await act(async () => root!.unmount());
+    root = undefined;
+    expect(live.size).toBe(0);
+  }
+  console.log('ten learning rounds: peak draw calls', mostCalls, 'peak triangles', mostTriangles, 'zero live resources after each');
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
