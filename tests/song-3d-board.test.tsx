@@ -189,6 +189,89 @@ describe('with a screen reader on, the shells are buttons and the surface is gon
     const switched = await run(true);
     expect(switched).toEqual(plain);
   });
+
+  it('handles a reader hook that resolves true shortly after mount and flips mid-rest without changing rest length or mounting both', async () => {
+    const run = async (flipMidRest: boolean) => {
+      runtime.reader = false;
+      const m = await mount();
+      const mountedAt = Date.now();
+      const both = () => has('song3d-touch') && hostsById(tree(), /^song3d-reader-shell-/).length > 0;
+      const flip = (on: boolean) => { runtime.reader = on; act(() => m.update({})); expect(both()).toBe(false); };
+      expect(has('song3d-touch')).toBe(true);
+      expect(has('song3d-reader-shell-0')).toBe(false);
+      // Hook resolves true 40 ms into the 2.4 s opening rest: swaps immediately, opening rest still finishes at exact 2,400 ms.
+      await pass(40);
+      if (flipMidRest) {
+        flip(true);
+        expect(has('song3d-touch')).toBe(false);
+        expect(hostsById(tree(), /^song3d-reader-shell-/)).toHaveLength(3);
+      }
+      const song1 = await watchSong();
+      // N1: absolute time of Song 1's first note must be exactly 2,400 ms after mount.
+      const firstNote = m.audio.calls.find(c => c.key.startsWith('song3d-voice-'))!;
+      expect(firstNote.t - mountedAt).toBe(2400);
+
+      let restStart = 0;
+      for (let i = 0; i < song1.length; i++) {
+        const s = song1[i];
+        if (runtime.reader) {
+          act(() => one(`song3d-reader-shell-${s}`).props.onPress());
+          if (i === song1.length - 1) restStart = Date.now();
+          await pass(300);
+        } else {
+          const [x, y] = centre(s);
+          pointer('down', pid, x, y);
+          pointer('up', pid++, x, y);
+          if (i === song1.length - 1) restStart = Date.now();
+          await pass(300);
+        }
+      }
+      // Now inside the rest before Song 2 (2,400 ms when started with reader on, 1,000 ms with reader off):
+      // flipping reader off mid-rest must not shorten the running 2,400 ms rest.
+      if (flipMidRest) {
+        await pass(200);
+        flip(false);
+        expect(has('song3d-touch')).toBe(true);
+        expect(has('song3d-reader-shell-0')).toBe(false);
+      }
+      const song2 = await watchSong();
+      expect(song2).toHaveLength(3);
+      const song2First = m.audio.calls.find(c => c.t > restStart && !c.haptic && c.key.startsWith('song3d-voice-'))!;
+      const restLen = song2First.t - restStart;
+      // Next Replay starts with reader off -> uses 500 ms.
+      const replayAt = Date.now();
+      act(() => one('song3d-button-replay').props.onPress());
+      await watchSong();
+      const replayFirst = m.audio.calls.find(c => c.t > replayAt && !c.haptic && c.key.startsWith('song3d-voice-'))!;
+      const replayLen = replayFirst.t - replayAt;
+      m.unmount(); board = null;
+      return { openingLen: firstNote.t - mountedAt, restLen, replayLen };
+    };
+    const plain = await run(false);
+    const flipped = await run(true);
+    expect(plain).toEqual({ openingLen: 2400, restLen: 1000, replayLen: 500 });
+    expect(flipped).toEqual({ openingLen: 2400, restLen: 2400, replayLen: 500 });
+  });
+
+  it('switching the reader on mid-hold ends the held note as a lift and swaps to buttons without replaying', async () => {
+    runtime.reader = false;
+    await mount();
+    const song = await watchSong();
+    const [x, y] = centre(song[0]);
+    const downAt = Date.now();
+    pointer('down', 99, x, y);
+    await pass(250);
+    // Flip reader on while the finger is still down.
+    const flipAt = Date.now();
+    runtime.reader = true;
+    act(() => board!.update({}));
+    expect(has('song3d-touch')).toBe(false);
+    expect(hostsById(tree(), /^song3d-reader-shell-/)).toHaveLength(3);
+    // The held note was released at the flip, and the turn continues without replaying Song 1.
+    expect(board!.audio.releases.some(r => r.t === flipAt && r.key === `song3d-voice-${song[0]}`)).toBe(true);
+    expect(phase()).toBe('turn');
+    expect(voiceCalls(downAt)).toHaveLength(1);
+  });
 });
 
 describe('the idle prompt (SS1.03)', () => {

@@ -42,7 +42,7 @@ describe('SS1.12: the 3D board stays unwired', () => {
   });
 
   it('is imported by no app file (every import, require and re-export, however its path is written)', () => {
-    const names = /Board3D|Buttons|Surface|band|run|touch/;
+    const names = /Board3D|Buttons|Surface|a11y|band|keys|run|touch/;
     const users = appFiles('.').filter(f => !SONG3D_BOARD_FILES.includes(f) && names.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && SONG3D_BOARD_FILES.includes(e.to)));
     expect(users).toEqual([]);
     // The switch stays empty and the entry doesn't name the board.
