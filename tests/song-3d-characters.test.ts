@@ -1097,34 +1097,55 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     }
   });
 
-  it.each([3, 4])('fits both figures beside %i shells on the sideways phone through the real poses', count => {
-    const world = theWorld();
-    world.setIslanderLook(defaultLook);
-    world.setOutfit('island');
-    const layout = song3DLayout(852, 393, { top: 0, bottom: 0, left: 0, right: 0 }, 1, count, 'world');
-    world.update(frameOf(layout, { seatNearShells: false }));
-    const models = [world.islander.rig.root, world.mina.root] as const;
-    const before = models.map(model => projectedExtents(world, model));
-    const dots = dotsRectOf(layout);
-    for (const phase of ['rest', 'playback', 'turn', 'slip', 'cheer'] as const) {
-      world.update(frameOf(layout, { phase, cheerTime: 0.11, reach: phase === 'turn' ? { slot: 0 } : null }));
-      const f = world.framing!;
-      const pairs = [inFlank(projectedExtents(world, models[0]), f, 'left'), inFlank(projectedExtents(world, models[1]), f, 'right')];
-      expect(pairs, phase).toEqual([true, true]);
-      const [isl, mina] = models.map(model => projectedExtents(world, model));
-      expect(overlapsBox(isl, mina)).toBe(false);
-      [isl, mina].forEach((box, i) => {
-        if (phase === 'rest' || phase === 'playback') expect(box.maxY - box.minY, phase).toBeGreaterThan(before[i].maxY - before[i].minY);
-        expect(overlapsRect(box, dots)).toBe(false);
-        expect(overlapsRect(box, layout.controls)).toBe(false);
-        for (const shell of layout.shells) {
-          expect(overlapsRect(box, shell.area)).toBe(false);
-          expect(overlapsRect(box, shell.hit)).toBe(false);
+  const sidewaysWindows = [
+    { name: '852×393 web', width: 852, height: 393, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
+    { name: '852×393 iPhone', width: 852, height: 393, insets: { top: 0, bottom: 21, left: 59, right: 59 } },
+    SONG3D_WINDOWS.find(row => row.width === 844 && row.height === 390)!,
+  ];
+  it.each([
+    ...sidewaysWindows.flatMap(window => [3, 4].map(count => ({ ...window, count }))),
+    { ...sidewaysWindows[1], count: 6 },
+  ])(
+    'fits both figures beside or above $count shells on $name through the real poses',
+    ({ width, height, insets, count }) => {
+      const world = theWorld();
+      world.setIslanderLook(defaultLook);
+      world.setOutfit('island');
+      const layout = song3DLayout(width, height, insets, 1, count, 'world');
+      world.update(frameOf(layout, { phase: 'rest', seatNearShells: false }));
+      const models = [world.islander.rig.root, world.mina.root] as const;
+      const drawnHeight = (box: Box) => box.maxY - box.minY;
+      const before = models.map(model => drawnHeight(projectedExtents(world, model)));
+      const dots = dotsRectOf(layout);
+      let usesFlanks = false;
+      for (const phase of ['rest', 'playback', 'turn', 'slip', 'cheer'] as const) {
+        world.update(frameOf(layout, { phase, cheerTime: 0.11, reach: phase === 'turn' ? { slot: 0 } : null }));
+        const f = world.framing!;
+        const [isl, mina] = models.map(model => projectedExtents(world, model));
+        const pairs = [inFlank(isl, f, 'left'), inFlank(mina, f, 'right')];
+        if (phase === 'rest') {
+          usesFlanks = pairs[0];
+          if (width === 852) expect(usesFlanks).toBe(count < 6);
+          const gain = usesFlanks ? 1.1 : 1.08;
+          expect(drawnHeight(isl)).toBeGreaterThanOrEqual(gain * before[0] - 1e-6);
+          expect(drawnHeight(mina)).toBeGreaterThanOrEqual(gain * before[1] - 1e-6);
+          if (usesFlanks) expect(drawnHeight(mina)).toBeLessThanOrEqual(0.8 * drawnHeight(isl) + 1e-6);
         }
-        for (const palm of palmBoxes(world)) expect(overlapsBox(box, palm)).toBe(false);
-      });
-    }
-  });
+        expect(pairs, phase).toEqual([usesFlanks, usesFlanks]);
+        expect(overlapsBox(isl, mina)).toBe(false);
+        for (const box of [isl, mina]) {
+          if (!usesFlanks) expect(insideRect(box, seatBounds(layout, f))).toBe(true);
+          expect(overlapsRect(box, dots)).toBe(false);
+          expect(overlapsRect(box, layout.controls)).toBe(false);
+          for (const shell of layout.shells) {
+            expect(overlapsRect(box, shell.area)).toBe(false);
+            expect(overlapsRect(box, shell.hit)).toBe(false);
+          }
+          for (const palm of palmBoxes(world)) expect(overlapsBox(box, palm)).toBe(false);
+        }
+      }
+    },
+  );
 
   it('sizes the Islander around 135–145 pt on the 393×852 upright phone (Mina ~0.65×) with zero palm overlap across all 17 rows', () => {
     const world = theWorld();

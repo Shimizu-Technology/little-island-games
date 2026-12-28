@@ -46,8 +46,8 @@ export type Song3DBoardProps = {
   /** Opens the Pause sheet, as the header's Pause button does: the web's P key. */
   readonly onPause?: () => void;
   /**
-   * Feeds the frame meter (Little Island Dev only, `showSong3DFrameMeter`). Left out, the board keeps no frame clock
-   * and never reads the frames shown on screen, so a family build never calls `getPresentedFrames`.
+   * Feeds the frame meter (Little Island Dev only, `showSong3DFrameMeter`). Family builds only read the iOS
+   * presentation count at opening, until the shore is shown.
    */
   readonly measureFrames?: boolean;
   /** The round's clock; tests pass a fake one. */
@@ -55,6 +55,7 @@ export type Song3DBoardProps = {
 };
 
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
+const FIRST_SHORE_TIMEOUT_MS = 2000;
 /** On Resume with a screen reader on, wait past ArcadeScreen's focus-to-Pause call before announcing (spec:927). */
 export const SONG3D_RESUME_LEAD_MS = 300;
 const at = (r: { x: number; y: number; width: number; height: number }): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
@@ -111,6 +112,12 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const [firstDrawn, setFirstDrawn] = useState(false);
   const onFirstDraw = useCallback(() => setFirstDrawn(true), []);
   const ready = measuredLayout && firstDrawn;
+  useEffect(() => {
+    if (!measuredLayout || firstDrawn) return;
+    // Keep a missing GL surface from holding the round indefinitely.
+    const timer = clock.later(onFirstDraw, FIRST_SHORE_TIMEOUT_MS);
+    return () => clock.cancel(timer);
+  }, [clock, firstDrawn, measuredLayout, onFirstDraw]);
 
   // The round tells the shared screen its result once, as it is fixed, and once more when the card may open.
   // Screen-reader announcements run only while a screen reader is active.
@@ -255,8 +262,8 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const line = song3DHudRect(layout);
 
   return <View style={styles.fill} onLayout={onLayout} testID="song3d-board">
-    <View style={[styles.fill, !ready && styles.measuring]} pointerEvents={ready ? 'auto' : 'none'} accessibilityElementsHidden={!ready} importantForAccessibility={ready ? 'auto' : 'no-hide-descendants'}>
-      {measuredLayout && <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick} onFirstDraw={onFirstDraw}/>}
+    {measuredLayout && <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick} onFirstDraw={firstDrawn ? undefined : onFirstDraw}/>}
+    {ready && <>
       {reader
         ? <Song3DReaderShells areas={layout.shells.map(s => s.area)} play={readerPlay}/>
         : <View testID="song3d-field" style={at(field)}><Song3DSurface active={playing} onTouch={onTouch} onLost={onLost}/></View>}
@@ -267,7 +274,7 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
       </View>
       <HudLine hud={hud} line={line} font={font}/>
       <Song3DButtons buttons={buttons} enabled={enabled} press={press} idle={hud.idle} font={font} ready={ready}/>
-    </View>
+    </>}
     <Song3DMeasurer onMeasure={onMeasure} font={font} fontKey={fontKey}/>
   </View>;
 }
@@ -296,7 +303,6 @@ function Heart({ full }: { full: boolean }) {
 const shadow: TextStyle = { textShadowColor: 'rgba(16,47,57,.9)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } };
 const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
-  measuring: { opacity: 0 },
   hud: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: SONG3D_HUD_LINE },
   hearts: { flexDirection: 'row', alignItems: 'center' },
   centre: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },

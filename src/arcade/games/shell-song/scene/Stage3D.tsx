@@ -4,7 +4,7 @@ import type { WebGLRenderer } from 'three';
 import type { IslanderLook } from '../../../../islander/look';
 import type { OutfitId } from '../../../progress';
 import { GLStage } from '../../../kit3d/GLStage';
-import type { ShownFrames } from '../../../kit3d/shownFrames';
+import type { ReadPresented, ShownFrames } from '../../../kit3d/shownFrames';
 import { ShoreWorld, type Song3DShoreLayout, type Song3DStageFrame } from './shore';
 
 export type Stage3DProps = {
@@ -23,14 +23,15 @@ export type Stage3DProps = {
   readonly outfit?: OutfitId;
   /** Optional per-frame callback for the test-build frame meter (dt in seconds, plus shown-frame reader when present). */
   readonly onTick?: (dt: number, shown?: ShownFrames) => void;
-  /** Called once after the first shore frame has drawn. */
+  /** Called once when the first shore frame has reached the display surface. */
   readonly onFirstDraw?: () => void;
   readonly testID?: string;
 };
 
-const readDrawn = Platform.OS === 'ios'
-  ? (globalThis as { expo?: { modules?: { ExpoGL?: { getFramesDrawn?: (id: number) => number | null } } } }).expo?.modules?.ExpoGL?.getFramesDrawn
-  : undefined;
+type ExpoGLFrames = {
+  getPresentedFrames?: ReadPresented;
+  getFramesDrawn?: (contextId: number) => number | null;
+};
 
 /**
  * The 3D Shell Song shore, shells, child's seated Islander and 3D Mina, drawn into one opaque GL view
@@ -48,16 +49,22 @@ export function Stage3D({ layout, read, active, islanderLook, outfit, onTick, on
   const tickRef = useRef(onTick);
   useLayoutEffect(() => { tickRef.current = onTick; }, [onTick]);
   const firstDraw = useRef(onFirstDraw);
+  useLayoutEffect(() => { firstDraw.current = onFirstDraw; }, [onFirstDraw]);
   const submitted = useRef(false);
   const onFrame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: ShownFrames) => {
     tickRef.current?.(dt, shown);
     world.update(reader.current());
     world.render(renderer);
     if (firstDraw.current) {
-      // On iOS a GL frame can be queued well before it draws. The patched draw counter is independent of the meter.
-      // With no counter, two render callbacks let the first frame reach the surface before the board opens.
-      const drawn = readDrawn?.((renderer.getContext() as WebGLRenderingContext & { contextId: number }).contextId);
-      if (drawn == null ? submitted.current : drawn > 0) {
+      // The iOS GL queue can finish drawing before the display link hands the picture to the screen.
+      const native = Platform.OS === 'ios'
+        ? (globalThis as { expo?: { modules?: { ExpoGL?: ExpoGLFrames } } }).expo?.modules?.ExpoGL
+        : undefined;
+      const readPresented = native?.getPresentedFrames;
+      const presented = readPresented
+        ? (readPresented((renderer.getContext() as WebGLRenderingContext & { contextId: number }).contextId)?.presented ?? 0) > 0
+        : !native?.getFramesDrawn && submitted.current;
+      if (presented) {
         firstDraw.current();
         firstDraw.current = undefined;
       }
