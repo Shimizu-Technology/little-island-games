@@ -5,7 +5,8 @@
  * Pure functions from the engine's state transitions and events to the exact spoken line:
  * - "Listen, N notes" before each song, and "Listen, 3 sounds" in Sound a Word;
  * - nothing during playback (or while Sound a Word's right-shell prompt is speaking);
- * - "Your turn"; "Song 2 of 4 done"; "Not that one. Listen again.";
+ * - "Your turn"; "Song 2 of 4 done", joined with the next song's line ("Song 2 of 4 done. Listen, 4 notes");
+ *   "Not that one. Listen again.";
  * - "Let's play it together" and "Next: <shell name>" before each guided tap;
  * - Sound a Word's "Next: <letter>" after the lit shell ends (never doubled with "Your turn");
  * - Free Play's "2 hearts left" / "1 heart left" and "So close!";
@@ -41,7 +42,8 @@ export function joinAnnouncements(lines: readonly string[]): string {
 
 /**
  * Coalesces lines produced during one synchronous burst (`Song3DRun.batch`): drops a superseded "Your turn"
- * immediately followed by a "Listen," line (e.g. a late turn timer flushed right before Replay), and joins
+ * whenever any line follows it in the same burst (a late turn timer flushed right before Replay, or before a
+ * wrong tap's "Not that one. Listen again."), so the child hears what happened, within its lead time, and joins
  * every other pair into one spoken announcement.
  */
 export function coalesceAnnouncements(lines: readonly string[]): string {
@@ -49,7 +51,7 @@ export function coalesceAnnouncements(lines: readonly string[]): string {
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
-    if (kept.length > 0 && kept[kept.length - 1] === SONG3D_YOUR_TURN && line.startsWith('Listen,')) {
+    if (kept.length > 0 && kept[kept.length - 1] === SONG3D_YOUR_TURN) {
       kept[kept.length - 1] = line;
     } else {
       kept.push(line);

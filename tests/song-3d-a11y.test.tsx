@@ -401,6 +401,7 @@ describe('VoiceOver end-to-end play by accessibility taps alone (W1-1)', () => {
     expect(spoken().some(s => s.includes('Song 4 of 4 done'))).toBe(false);
     expect(spoken().at(-1)).toBe('A song worth sharing, 2 stars');
     expectNoSharedTimestamps();
+    expectBoardLeadTimes(mounted!.sounds);
   });
 });
 
@@ -584,6 +585,17 @@ describe('B2 screen-reader rest and slip lead timings vs screen-reader-off invar
 });
 
 describe('Lead notes (a) and (b) and Sound a Word rest-reading rule at the a11y/run level', () => {
+  it('review 3 nit 1: a superseded "Your turn" is dropped whenever any line follows it in the same burst', async () => {
+    const { coalesceAnnouncements } = await import('../src/arcade/games/shell-song/play/a11y');
+    // A late turn timer flushed right before a wrong tap: the child hears only what happened.
+    expect(coalesceAnnouncements(['Your turn', 'Not that one. Listen again.'])).toBe('Not that one. Listen again.');
+    // ...and right before Replay (N1).
+    expect(coalesceAnnouncements(['Your turn', 'Listen, 3 notes'])).toBe('Listen, 3 notes');
+    // "Your turn" on its own, or last in a burst, is kept.
+    expect(coalesceAnnouncements(['Your turn'])).toBe('Your turn');
+    expect(coalesceAnnouncements(['Listen, 3 notes', 'Your turn'])).toMatch(/Your turn$/);
+  });
+
   it('Lead note (a): suppresses "Song N of M done" when wave and end(cleared) arrive in the same batch', () => {
     const base = createSong3DEngine(song3DRules(W11), 913419405);
     const cleared = { ...base, round: { ...base.round, song: 1, phase: 'cleared' as const }, stage: { kind: 'ended' as const } };
