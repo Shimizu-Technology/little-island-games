@@ -539,6 +539,50 @@ describe("held over a starting round", () => {
     expect(app.said.length).toBeGreaterThan(0);
     expect(onTone).not.toHaveBeenCalled();
   });
+  it("held part way through: the next line is dropped, never said late, and the lines after it come in their own turn", async () => {
+    vi.useFakeTimers();
+    app.reader = true;
+    app.holdFades = true;
+    const clock = { t: 0 };
+    app.now = () => clock.t;
+    app.stillAt = stillNow;
+    app.drawnAt = drawnNow;
+    await mount();
+    await act(async () => { await Promise.resolve(); });
+    // The reader's clock, 100 ms a step: fades finish after the fade's time, and a GL frame draws each step.
+    const run = async (until: number, each?: (t: number) => Promise<void>) => {
+      while (clock.t < until) {
+        clock.t += 100;
+        await act(async () => { vi.advanceTimersByTime(100); });
+        const ended = app.fades.filter((f) => clock.t - f.at >= 300);
+        if (ended.length) await act(async () => { for (const f of ended) { app.fades.splice(app.fades.indexOf(f), 1); f.done({ finished: true }); } });
+        await each?.(clock.t);
+        if (app.gl?.active) await frames(1);
+      }
+    };
+    const stills = reefLessonStills(REEF_WORLD_LESSON);
+    const line = (i: number) => REEF_LESSON_LINES[stills[i]!.beat];
+    // The first line is said; at 3.0 s, before the light's is due, the sheet is held over a starting round.
+    await run(3000);
+    expect(app.said.map((s) => s.line)).toEqual([line(0)]);
+    await act(async () => { root!.update(lessonOf(true, true)); });
+    // Held: the light's still is drawn in its turn, and its line is not said.
+    await run(7000, async (t) => {
+      if (t === 5000) expect(drawnNow().beat).toBe("light");
+    });
+    expect(app.said.map((s) => s.line)).toEqual([line(0)]);
+    // Let go (as the screen does, by leaving the key out): nothing is said at once, the dropped line never comes, and
+    // the next lines are said in their own turn, each with its own pose.
+    await act(async () => { root!.update(lessonOf(true)); });
+    await run(7100);
+    expect(app.said).toHaveLength(1);
+    await run(14_000);
+    expect(app.said.map((s) => s.line)).toEqual([line(0), line(2), line(3)]);
+    expect(app.said.map((s) => s.drawn?.beat)).toEqual([stills[0]!.beat, stills[2]!.beat, stills[3]!.beat]);
+    expect(app.said[1]!.at).toBeGreaterThanOrEqual(7600);
+    expect(app.said[1]!.at).toBeLessThanOrEqual(7800);
+    expect(app.said[2]!.at - app.said[1]!.at).toBeGreaterThanOrEqual(2900);
+  });
 
   it("keeps held Make Ten drawing and keeping time without announcements or direct sound", async () => {
     vi.useFakeTimers();

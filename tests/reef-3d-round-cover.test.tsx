@@ -1,18 +1,30 @@
 /**
  * The hub's round cover (#675) for Reef Builder 3D: while a 3D round's code loads, its Suspense fallback asks the screen
- * to keep the view the round started from (`FirstFrameWait`), so the first round never shows a bare frame. The store and
- * board stand in, and draw no GL surface, so the only hold asked for is the fallback's.
+ * to keep the view the round started from (`FirstFrameWait`), so the first round never shows a bare frame. The round
+ * loads in two steps (the store's reads, then the board inside them), each held back here by its own gate. The board
+ * stands in for the real one: as the real board's GL surface does, it asks for its own hold as it first commits and lets
+ * go once its first frame is sent.
  */
-import React from "react";
+import React, { useContext, useLayoutEffect } from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const gate = vi.hoisted(() => ({ open: null as null | (() => void) }));
+const gate = vi.hoisted(() => ({ store: null as null | (() => void), board: null as null | (() => void), frame: null as null | (() => void) }));
 vi.mock("../src/arcade/games/reef-builder/play/RoundStore", async () => {
-  await new Promise<void>((resolve) => { gate.open = resolve; });
+  await new Promise<void>((resolve) => { gate.store = resolve; });
   return { ReefRoundStore: ({ board }: { board: (reads: object) => React.ReactNode }) => <>{board({})}</> };
 });
-vi.mock("../src/arcade/games/reef-builder/play/Board3D", () => ({ ReefBoard3D: () => "board" }));
+vi.mock("../src/arcade/games/reef-builder/play/Board3D", async () => {
+  await new Promise<void>((resolve) => { gate.board = resolve; });
+  const { FirstFrame } = await import("../src/arcade/kit3d/firstFrame");
+  return {
+    ReefBoard3D: function Board() {
+      const hold = useContext(FirstFrame);
+      useLayoutEffect(() => { gate.frame = hold ? hold() : null; }, [hold]);
+      return "board";
+    },
+  };
+});
 
 const { FirstFrame } = await import("../src/arcade/kit3d/firstFrame");
 const { reef3DRound } = await import("../src/arcade/games/reef-builder/play/Round3D");
@@ -20,20 +32,39 @@ const { reef3DRound } = await import("../src/arcade/games/reef-builder/play/Roun
 beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
-it("holds the round's first picture while its 3D code loads, and lets go as the board takes over", async () => {
-  const released = vi.fn();
-  const hold = vi.fn(() => released);
+it("holds the round's first picture through both loads, and hands the hold to the board until its first frame", async () => {
+  // The screen's view of it: how many holds are out, and the fewest there ever were once the round began.
+  let holding = 0, fewest = Infinity;
+  const hold = vi.fn(() => {
+    holding++;
+    let done = false;
+    return () => { if (!done) { done = true; holding--; } };
+  });
+  const watch = () => { fewest = Math.min(fewest, holding); };
   const round = { level: "endless", seed: 7 } as unknown as Parameters<typeof reef3DRound>[0];
   let root!: TestRenderer.ReactTestRenderer;
   await act(async () => { root = TestRenderer.create(<FirstFrame.Provider value={hold}>{reef3DRound(round)}</FirstFrame.Provider>); });
-  // The code is still loading: the fallback has asked the screen to wait, and nothing is drawn.
+  // The store's reads are still loading: the fallback has asked the screen to wait, and nothing is drawn.
   expect(hold).toHaveBeenCalledTimes(1);
-  expect(released).not.toHaveBeenCalled();
+  expect(holding).toBe(1);
   expect(root.toJSON()).toBeNull();
-  await vi.waitFor(() => expect(gate.open).not.toBeNull());
-  await act(async () => { gate.open!(); await new Promise((r) => setTimeout(r, 0)); });
-  // The board replaced the fallback: the fallback's hold has gone (the board's own GL surface asks for its own).
+  watch();
+  // The reads load; the board's code is still to come: the fallback still holds.
+  await vi.waitFor(() => expect(gate.store).not.toBeNull());
+  await act(async () => { gate.store!(); await new Promise((r) => setTimeout(r, 0)); });
+  expect(root.toJSON()).toBeNull();
+  expect(holding).toBe(1);
+  watch();
+  // The board loads and commits: in that same commit the fallback lets go and the board asks, so a hold is out still.
+  await vi.waitFor(() => expect(gate.board).not.toBeNull());
+  await act(async () => { gate.board!(); await new Promise((r) => setTimeout(r, 0)); });
   await vi.waitFor(() => expect(root.toJSON()).toBe("board"));
-  expect(released).toHaveBeenCalledTimes(1);
+  expect(hold).toHaveBeenCalledTimes(2);
+  expect(holding).toBe(1);
+  watch();
+  expect(fewest).toBe(1);
+  // The board's first frame is sent: the round shows.
+  await act(async () => { gate.frame!(); });
+  expect(holding).toBe(0);
   await act(async () => { root.unmount(); });
 });

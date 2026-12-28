@@ -170,9 +170,12 @@ describe("(c) plays.tsx loads the 3D round light", () => {
     expect(loaded).toContain(path.normalize(`${PLAY}/proved.ts`));
     // The one kit3d file it loads is the round cover's first-frame wait (#675), which loads only React.
     expect(loaded).toContain(path.normalize("src/arcade/kit3d/firstFrame.ts"));
-    expect(packagesOf("src/arcade/kit3d/firstFrame.ts")).toEqual(["react"]);
+    // Every edge it loads with is the React package: no app file, no other package, no side-effect import.
+    expect(reefRuntimeEdges("src/arcade/kit3d/firstFrame.ts").filter((e) => e.eager).map((e) => ({ spec: e.spec, to: e.to }))).toEqual([{ spec: "react", to: undefined }]);
+    const firstFrame = path.normalize("src/arcade/kit3d/firstFrame.ts");
     for (const f of loaded) {
-      expect(f, `Round3D.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|ReefTotals|Surface[\w.]*)\.tsx$|kit3d\/(?!firstFrame\.ts$)|\/three\//);
+      if (f === firstFrame) continue;
+      expect(f, `Round3D.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|ReefTotals|Surface[\w.]*)\.tsx$|kit3d|\/three\//);
     }
     // Each drawn part is one edge, and that edge is an `import()` React.lazy waits on.
     for (const lazy of ["RoundStore", "Board3D", "PauseExtra", "ShowMe"]) {
