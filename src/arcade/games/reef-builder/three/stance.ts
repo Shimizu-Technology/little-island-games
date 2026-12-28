@@ -15,11 +15,19 @@ export const FACE_CAMERA_YAW = Math.PI;
 /** Where the rim crosses the Islander's body, in rig metres (just under the shoulders, which sit at about 1.24). */
 export const RIM_ON_BODY = 1.21;
 
+/**
+ * RB1.14's moods (play/celebrate.ts): a cheer on a clear (`size` 1, 2 for 2 or more lines, 3 for a Clean Reef and the
+ * win), a wave in the tide, and a hopeful look through the out-of-hearts ending. `t` runs 0..1 through it. `still`
+ * (Reduce Motion) holds each as one pose: nothing bounces, waves or shakes.
+ */
+export type ReefIslanderMood = { readonly kind: 'cheer' | 'wave' | 'hopeful'; readonly t: number; readonly size: 1 | 2 | 3; readonly still: boolean };
+
 export type ReefIslanderPose = {
   /** The landing light's column, screen left (-1) to right (+1): the eyes and lean follow it. */
   readonly look?: number;
   readonly clock: number;
   readonly reducedMotion: boolean;
+  readonly mood?: ReefIslanderMood;
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -49,4 +57,38 @@ export function poseReefIslander(rig: IslanderRig, input: ReefIslanderPose): voi
   rig.armR.rotation.set(0.45 + breathe, 0, 0.32);
   rig.foreR.rotation.set(2.32, 0, -0.12);
   for (const leg of [rig.thighL, rig.shinL, rig.thighR, rig.shinR]) leg.rotation.set(0, 0, 0);
+  if (input.mood) poseMood(rig, input.mood, input.clock);
+}
+
+/**
+ * A mood over the rest pose. The hands rise no higher than the head, so the Islander keeps inside the band's room
+ * under the score line, measured at rest (LagoonWorld `prepareRig`).
+ */
+function poseMood(rig: IslanderRig, mood: ReefIslanderMood, clock: number): void {
+  const t = clamp(mood.t, 0, 1);
+  // How far into the mood: up quickly, held, then back down at its end; a still pose holds it fully.
+  const amount = mood.still ? 1 : Math.min(1, t / 0.18, (1 - t) / 0.22);
+  if (mood.kind === 'cheer') {
+    const k = amount * (0.55 + 0.225 * (mood.size - 1));
+    // Both arms swing out and up, forearms opening: a happy "yay" with hands at about head height.
+    rig.armL.rotation.set(0.45 - 0.5 * k, 0, -0.32 - 1.25 * k);
+    rig.foreL.rotation.set(2.32 - 1.3 * k, 0, 0.12);
+    rig.armR.rotation.set(0.45 - 0.5 * k, 0, 0.32 + 1.25 * k);
+    rig.foreR.rotation.set(2.32 - 1.3 * k, 0, -0.12);
+    // A small happy bounce (bigger cheers bounce a little more), never under Reduce Motion.
+    const bounce = mood.still ? 0 : Math.abs(Math.sin(Math.PI * t * (1 + mood.size))) * 0.025 * mood.size * amount;
+    rig.body.position.set(0, bounce, 0);
+    rig.head.rotation.x -= 0.12 * k;
+  } else if (mood.kind === 'wave') {
+    // The right hand rises and waves the tide in; the left stays at the rim.
+    rig.armR.rotation.set(0.2, 0, 0.32 + 1.5 * amount);
+    const wave = mood.still ? 0 : Math.sin(clock * 9) * 0.35 * amount;
+    rig.foreR.rotation.set(2.32 - 1.6 * amount, 0, -0.12 + wave);
+  } else {
+    // Hopeful: chin up a little, hands together at the rim, a small soft tilt of the head.
+    rig.head.rotation.x -= 0.16 * amount;
+    rig.head.rotation.z += 0.08 * amount;
+    rig.armL.rotation.z += 0.12 * amount;
+    rig.armR.rotation.z -= 0.12 * amount;
+  }
 }

@@ -25,7 +25,7 @@ import { addLights } from '../../../kit3d/scene';
 import { CORALS, CORAL_COLORS, ROCK_VALUE } from '../play/corals';
 import { finish, finishOutlined, makeBatch, makeInkedBatch, push, pushOutlined, reset, resetOutlined, type Batch, type OutlinedBatch } from './batches';
 import { disposeLagoon } from './dispose';
-import type { ReefCoralPiece, ReefSceneFrame, ReefTraySlot } from './frame';
+import type { ReefCelebration, ReefCoralPiece, ReefSceneFrame, ReefTraySlot } from './frame';
 import { PARTICLE, REEF_ACTORS, resolveReefLook, type ResolvedReefLook } from './look';
 import {
   CORAL_Z,
@@ -55,7 +55,12 @@ import {
   SHADOW_OFFSET,
   schoolFishGeometry,
   bandRailGeometry,
+  bubbleGeometry,
+  clearLightGeometry,
+  rippleGeometry,
+  sandPuffGeometry,
   skyGeometry,
+  sparkleGeometry,
   TOP_Z,
   topDiscGeometry,
   trappedFishGeometry,
@@ -68,7 +73,7 @@ import {
 } from './pieces';
 import { FRAME_INK_PT, frameReachPt, frameTopY, POLE_RADIUS_PT, poleRadiusPt, railOffsetPt, railTopY, reefReachPt, RIM_GAP_PT, SLIM_POLE_RADIUS_PT } from './frameReach';
 import { buildPip, type PipModel } from './pip';
-import { hiddenBelowRim, poseReefIslander, RIM_ON_BODY } from './stance';
+import { hiddenBelowRim, poseReefIslander, RIM_ON_BODY, type ReefIslanderMood } from './stance';
 import {
   applyReefCamera,
   cellToWorld,
@@ -100,7 +105,14 @@ export const LAGOON_POOLS = {
   landing: MAX_CELLS, preview: SPACES,
   trayCells: 3 * MAX_CELLS, trayBridges: 3 * MAX_BRIDGES, trayHubs: 3 * MAX_HUBS,
   school: 14, wild: 10, weather: 56,
+  // RB1.14's celebrations: six bubbles a tray slot, four grains a settled space, a light and a sparkle a space, every
+  // trapped fish swimming at once, the tide's coral, and the Clean Reef's sunlight ripples.
+  bubbles: 3 * 6, puffs: MAX_CELLS * 4 * 2, lights: SPACES, sparkles: SPACES, swimming: SPACES, tide: SPACES, ripples: 8,
 } as const;
+/** The bubbles rising from an empty tray slot: how many, and their size (spaces). */
+const SLOT_BUBBLES = 6, BUBBLE_SIZE = 0.55;
+/** How far (pt) Pip may rise above its line in a loop or a cheer: never past the room under the score line. */
+const PIP_HOP_PT = 10;
 
 // The frame's reach on screen: one pure helper, shared with the layout tests.
 export { FRAME_INK_PT, frameReachPt, frameTopY, POLE_RADIUS_PT, poleRadiusPt, railOffsetPt, railTopY, reefReachPt, RIM_GAP_PT, SLIM_POLE_RADIUS_PT };
@@ -193,6 +205,16 @@ export class LagoonWorld {
   private readonly landingMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.88, depthWrite: false });
   private readonly haloMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false });
   private readonly openMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 1 });
+  /** RB1.14: the slot bubbles, the sand puff, a clear's light and sparkle, fish swimming off, the tide's coral and ripples. */
+  private readonly bubbleMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false });
+  private readonly puffMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false });
+  private readonly lightMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false });
+  private readonly sparkleMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false });
+  private readonly swimLit = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 1 });
+  private readonly swimInk: MeshBasicMaterial;
+  private readonly tideLit = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 1 });
+  private readonly tideInk: MeshBasicMaterial;
+  private readonly rippleMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false });
 
   /** Geometries this world built and still holds (freed on replace and on dispose). */
   private readonly owned = new Set<BufferGeometry>();
@@ -226,6 +248,16 @@ export class LagoonWorld {
   private readonly school: OutlinedBatch;
   private readonly wild: readonly OutlinedBatch[];
   private readonly weather: Batch;
+  private readonly bubbles: Batch;
+  private readonly puffs: Batch;
+  private readonly lights: Batch;
+  private readonly sparkles: Batch;
+  private readonly swimming: OutlinedBatch;
+  /** The tide's coral, one pool per colour, see-through as it fades. */
+  private readonly tideCoral: readonly OutlinedBatch[];
+  private readonly ripples: Batch;
+  /** What the celebrations drew this frame, for tests. */
+  private celebrationNow: ReefCelebration | null = null;
   private readonly islanderHolder = new Group();
   private readonly pipHolder = new Group();
   /** The coral ink width (spaces) the outlines are built for: capped in points, so it follows the screen. */
@@ -239,6 +271,8 @@ export class LagoonWorld {
     this.ambient = lights.find(l => l.isAmbientLight) as unknown as AmbientLight;
     this.sun = lights.find(l => l.isDirectionalLight) as unknown as DirectionalLight;
     this.dimInk = new MeshBasicMaterial({ color: `#${m.ink.color.getHexString()}`, side: BackSide, transparent: true, opacity: DIM_OPACITY });
+    this.swimInk = new MeshBasicMaterial({ color: `#${m.ink.color.getHexString()}`, side: BackSide, transparent: true, opacity: 1 });
+    this.tideInk = new MeshBasicMaterial({ color: `#${m.ink.color.getHexString()}`, side: BackSide, transparent: true, opacity: 1 });
     this.outfitNow = options.outfit ?? 'island';
     this.lookNow = resolveReefLook(options.atmosphere ?? defaultAtmosphere);
     this.layoutNow = reefStageLayout(393, 852, { top: 59, bottom: 34, left: 0, right: 0 });
@@ -314,6 +348,15 @@ export class LagoonWorld {
       return makeInkedBatch(`wild.${i}`, this.scene, w.lit, w.ink, m.lit, m.ink, LAGOON_POOLS.wild);
     });
     this.weather = makeBatch('weather', this.scene, placeholder(), m.glow, LAGOON_POOLS.weather);
+    this.bubbles = makeBatch('fx.bubbles', this.scene, own(bubbleGeometry()), this.bubbleMat, LAGOON_POOLS.bubbles, 6);
+    this.puffs = makeBatch('fx.puffs', this.scene, own(sandPuffGeometry()), this.puffMat, LAGOON_POOLS.puffs, 2);
+    this.lights = makeBatch('fx.lights', this.scene, own(clearLightGeometry()), this.lightMat, LAGOON_POOLS.lights, 6);
+    this.sparkles = makeBatch('fx.sparkles', this.scene, own(sparkleGeometry()), this.sparkleMat, LAGOON_POOLS.sparkles, 2);
+    const swim = inked(trappedFishGeometry(), PROP_INK);
+    this.swimming = makeInkedBatch('fx.swimming', this.scene, swim.lit, swim.ink, this.swimLit, this.swimInk, LAGOON_POOLS.swimming);
+    this.tideCoral = cells.map((g, c) => makeInkedBatch(`fx.tide.${CORAL_COLORS[c]}`, this.scene, g, inks.board.cell, this.tideLit, this.tideInk, LAGOON_POOLS.tide));
+    for (const b of [this.swimming, ...this.tideCoral]) { b.lit.mesh.renderOrder = 4; b.ink.mesh.renderOrder = 4; }
+    this.ripples = makeBatch('fx.ripples', this.scene, own(rippleGeometry()), this.rippleMat, LAGOON_POOLS.ripples, -1);
 
     this.rig = buildIslander(look, { face: true, materials: m });
     this.islanderHolder.add(this.rig.root);
@@ -334,6 +377,8 @@ export class LagoonWorld {
   get outfit(): OutfitId { return this.outfitNow; }
   /** Where the characters stand for this framing, for tests. */
   get standing(): Readonly<Stand> { return this.stand; }
+  /** The celebrations drawn on the last update (play/celebrate.ts), for tests. */
+  get celebration(): ReefCelebration | null { return this.celebrationNow; }
   /** The lagoon's far edge (world z) and the depth the weather falls at. */
   get depths() { return { horizon: this.horizonZ, weather: this.weatherZ, islander: this.stand.islanderZ }; }
 
@@ -451,7 +496,7 @@ export class LagoonWorld {
     if (ink === this.coralInk) return;
     this.coralInk = ink;
     const parts = ['cell', 'bridge', 'hub'] as const;
-    const reef = (part: CoralPart) => [...(part === 'cell' ? this.board : []), ...this.held.map(c => c[part])];
+    const reef = (part: CoralPart) => [...(part === 'cell' ? [...this.board, ...this.tideCoral] : []), ...this.held.map(c => c[part])];
     const tray = (part: CoralPart) => [...this.tray, ...this.trayDim].map(c => c[part]);
     for (const part of parts) {
       for (const [width, pools] of [[ink, reef(part)], [ink / TRAY_SCALE, tray(part)]] as const) {
@@ -523,12 +568,19 @@ export class LagoonWorld {
 
   private horizonZFor(f: ReefStageLayout): number { return waterDepthAt(f, this.horizonY(f), WATER_Y); }
 
-  /** Pip at `at` (0..1) along its line this frame, bobbing gently unless motion is reduced. */
-  private placePip(at: number, clock: number, still: boolean): void {
+  /**
+   * Pip at `at` (0..1) along its line this frame, bobbing gently unless motion is reduced. A loop is a barrel roll with
+   * a small hop and a cheer a hop with its nose up; a nuzzle tips Pip toward the Islander. The hop never rises past the
+   * room under the score line, so Pip stays inside the band. Under Reduce Motion each is a still cheer pose.
+   */
+  private placePip(at: number, clock: number, still: boolean, mood: ReefCelebration['pip'] = null): void {
     const f = this.layoutNow, st = this.stand.pip, s = st.scale;
     const bob = still ? 0 : Math.sin(clock * 2.1) * 1.2;
     const cx = f.pipFrom + clamp(at, 0, 1) * (f.pipTo - f.pipFrom);
-    const bottom = st.bottomY - Math.max(0, bob);
+    const room = Math.max(0, st.bottomY - st.height - this.stand.standTop - 2);
+    const arc = mood && !mood.still && mood.kind !== 'nuzzle' ? Math.sin(Math.PI * clamp(mood.t, 0, 1)) : 0;
+    const hop = Math.min(room, PIP_HOP_PT * (mood?.kind === 'loop' ? 1 : 0.6)) * arc;
+    const bottom = st.bottomY - Math.max(0, mood ? 0 : bob) - hop;
     // Pip floats on the lagoon: at rest its lowest point sits a hair above the surface, so the opaque water
     // never slices through its body (the bob lifts it, never sinks it).
     const z = waterDepthAt(f, st.bottomY + PIP_FLOAT_PT, WATER_Y);
@@ -537,7 +589,12 @@ export class LagoonWorld {
     const [x, y] = screenToWorld(f, rootX, bottom + this.pip.minY * s * f.cell * COS_PITCH, z);
     this.pipHolder.position.set(x, y, z);
     this.pipHolder.scale.setScalar(s);
-    this.pip.body.rotation.set(0, 0, still ? 0 : Math.sin(clock * 3.3) * 0.04);
+    if (!mood) this.pip.body.rotation.set(0, 0, still ? 0 : Math.sin(clock * 3.3) * 0.04);
+    else if (mood.kind === 'nuzzle') this.pip.body.rotation.set(0, 0, mood.still ? 0.12 : 0.12 * Math.sin(Math.PI * clamp(mood.t, 0, 1)) + 0.04 * Math.sin(clock * 3));
+    // Pip's nose (-x) tips up for a cheer; a loop rolls Pip once around its own length.
+    else if (mood.still) this.pip.body.rotation.set(0, 0, -0.22);
+    else if (mood.kind === 'loop') { const t = clamp(mood.t, 0, 1); this.pip.body.rotation.set(Math.PI * 2 * t * t * (3 - 2 * t), 0, -0.22 * arc); }
+    else this.pip.body.rotation.set(0, 0, -0.22 * arc);
   }
 
   /** Clumps of wild reef on the lagoon outside the frame, the tray and the band. */
@@ -601,10 +658,17 @@ export class LagoonWorld {
     this.drawGlows(frame);
     for (const b of [this.tops, this.topsDim, ...this.digits, ...this.digitsDim]) finish(b);
 
-    poseReefIslander(this.rig, { look: frame.islander?.look, clock: frame.clock, reducedMotion: frame.reducedMotion });
+    const fx = frame.celebration ?? null;
+    this.celebrationNow = fx;
+    const mood: ReefIslanderMood | undefined = fx?.islander ?? undefined;
+    poseReefIslander(this.rig, { look: frame.islander?.look, clock: frame.clock, reducedMotion: frame.reducedMotion, ...(mood ? { mood } : {}) });
     const drift = frame.reducedMotion ? 0 : 0.5 - 0.5 * Math.cos(frame.clock * 0.35);
-    this.placePip(frame.pip?.at ?? drift, frame.clock, frame.reducedMotion);
-    this.drawSchool(frame.school ?? null, frame.clock, frame.reducedMotion);
+    // As the reef settles out of hearts, Pip swims over to nuzzle the Islander, and the water stills.
+    const nuzzle = fx?.pip?.kind === 'nuzzle' ? fx.pip : null;
+    const at = frame.pip?.at ?? drift;
+    this.placePip(nuzzle ? (nuzzle.still ? 0 : at * (1 - nuzzle.t * nuzzle.t * (3 - 2 * nuzzle.t))) : at, frame.clock, frame.reducedMotion || !!fx?.calm, fx?.pip ?? null);
+    this.drawSchool(frame.school ?? null, frame.clock, frame.reducedMotion || !!fx?.clean?.still);
+    this.drawCelebration(frame, fx);
     this.updateWeather(frame.clock, frame.reducedMotion);
   }
 
@@ -637,6 +701,13 @@ export class LagoonWorld {
         const [fx, fy, fz] = cellToWorld(row, col, FISH_Z);
         pushOutlined(this.fish, fx + 0.06, fy - 0.16 * ROW_STRETCH, fz, 0, 0, 0.08, 0.9, 0.9 * ROW_STRETCH, 0.9);
       }
+    }
+    // A just-cleared line's coral stays on its spaces for its 120 ms glow (unless a new coral already landed there).
+    for (const g of frame.celebration?.glowing ?? []) {
+      if (g.space < 0 || g.space >= SPACES || (frame.board[g.space] ?? 0) > 0) continue;
+      const [cx, cy, cz] = cellToWorld(spaceRow(g.space), spaceCol(g.space), CORAL_Z);
+      pushOutlined(this.board[clamp(Math.round(g.color), 0, COLOURS - 1)], cx, cy, cz, 0, 0, 0, 1, ROW_STRETCH, 1);
+      this.pushShadow(spaceRow(g.space), spaceCol(g.space));
     }
     for (const b of [this.sand, this.sandAlt, this.shadows]) finish(b);
     for (const b of this.board) finishOutlined(b);
@@ -740,6 +811,14 @@ export class LagoonWorld {
         push(this.openPolyps, ox, oy, oz, 0, 0, 0, 1, ROW_STRETCH, 1);
       }
     }
+    // The clear's glow: the gold halo behind each glowing coral, full bright.
+    const glowing = frame.celebration?.glowing ?? [];
+    if (glowing.length && !(preview && preview.glow > 0)) { this.haloMat.opacity = 0.8; }
+    for (const g of glowing) {
+      if (g.space < 0 || g.space >= SPACES || (frame.board[g.space] ?? 0) > 0) continue;
+      const [hx, hy, hz] = cellToWorld(spaceRow(g.space), spaceCol(g.space), HALO_Z);
+      push(this.halo, hx, hy, hz, 0, 0, 0, 1, ROW_STRETCH, 1);
+    }
     finish(this.landing); finish(this.halo); finish(this.openPolyps);
   }
 
@@ -762,12 +841,102 @@ export class LagoonWorld {
     finishOutlined(this.school);
   }
 
+  /**
+   * RB1.14's celebrations (play/celebrate.ts): the empty slot's bubbles, the sand puff, a clear's lifted light and its
+   * sparkle, fish swimming free or off with the tide, the tide's coral rolling away and the Clean Reef's sunlight
+   * ripples. All of it draws only what the frame says; nothing here keeps time of its own.
+   */
+  private drawCelebration(frame: ReefSceneFrame, fx: ReefCelebration | null): void {
+    for (const b of [this.bubbles, this.puffs, this.lights, this.sparkles, this.ripples]) reset(b);
+    resetOutlined(this.swimming);
+    for (const b of this.tideCoral) resetOutlined(b);
+    if (fx) {
+      const f = this.layoutNow, z = this.trayZ(f), slotW = f.tray.width / 3;
+      // Bubbles: a ring of small bubbles rising from the empty slot, widening and shrinking away over 270 ms.
+      for (const b of fx.bubbles) {
+        const t = clamp(b.t, 0, 1), cx = f.tray.x + slotW * (b.slot + 0.5), cy = f.tray.y + f.tray.height / 2;
+        const r = f.cell * (0.25 + 0.35 * t), size = BUBBLE_SIZE * (1 - 0.7 * t) * (0.7 + 0.3 * Math.min(1, t * 4));
+        for (let i = 0; i < SLOT_BUBBLES; i++) {
+          const ang = (i / SLOT_BUBBLES) * Math.PI * 2 + 0.4;
+          const [x, y] = screenToWorld(f, cx + Math.cos(ang) * r, cy + Math.sin(ang) * r * 0.7 - f.cell * 0.6 * t, z + 0.5);
+          push(this.bubbles, x, y, z + 0.5, 0, 0, 0, size * (0.8 + 0.4 * hash01(i + 3)));
+        }
+      }
+      // The sand puff: four soft grains spreading from each corner of a settled space, low on the sand.
+      for (const p of fx.puffs) {
+        const t = clamp(p.t, 0, 1), row = spaceRow(p.space), col = spaceCol(p.space), out = 0.36 + 0.2 * t, size = 1.3 * (1 - t);
+        for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+          const [x, y, zz] = cellToWorld(row + dy * out, col + dx * out, 0.08 + 0.1 * t);
+          push(this.puffs, x, y, zz, 0, 0, 0, size);
+        }
+      }
+      // The clear's soft light, lifted off the reef and drifting out over the rim (fading in place under Reduce Motion).
+      this.lightMat.opacity = 0.9 * clamp(fx.lightOpacity, 0, 1);
+      for (const l of fx.lights) {
+        const [x, y, zz] = cellToWorld(l.row - 0.25 * l.lift, l.col, CORAL_Z + 0.5 * l.lift);
+        // Past the rim the light fades as it goes out over the wild reef.
+        const over = Math.max(0, l.col < 0 ? -l.col : l.col - (REEF_COLS - 1));
+        const size = l.size * Math.max(0, 1 - over / 3);
+        if (size > 0.02) push(this.lights, x, y, zz, 0, 0, 0, size * 1.1, size * 1.1 * ROW_STRETCH, 1);
+      }
+      for (const sp of fx.sparkles) {
+        if (sp.space < 0 || sp.space >= SPACES) continue;
+        const [x, y, zz] = cellToWorld(spaceRow(sp.space), spaceCol(sp.space), LANDING_Z + 0.02);
+        const size = Math.sqrt(clamp(sp.opacity, 0, 1));
+        if (size > 0.02) push(this.sparkles, x, y, zz, 0, 0, 0, size, size * ROW_STRETCH, 1);
+      }
+      // Fish swimming free over the rim, or off with the tide, unharmed; each faces the way it swims.
+      this.swimLit.opacity = this.swimInk.opacity = clamp(fx.swimOpacity, 0, 1);
+      for (const s of fx.swimming) {
+        const [x, y, zz] = cellToWorld(s.row, s.col, FISH_Z);
+        pushOutlined(this.swimming, x, y - 0.16 * ROW_STRETCH, zz, 0, s.heading < 0 ? Math.PI : 0, 0.08, 0.9, 0.9 * ROW_STRETCH, 0.9);
+      }
+      // The tide's coral, rolling off its three rows (or fading where it was under Reduce Motion).
+      if (fx.tide) {
+        this.tideLit.opacity = this.tideInk.opacity = clamp(fx.tide.opacity, 0, 1);
+        for (const c of fx.tide.coral) {
+          const [x, y, zz] = cellToWorld(c.row, c.col, CORAL_Z);
+          const k = clamp(c.size, 0.05, 1);
+          pushOutlined(this.tideCoral[clamp(Math.round(c.color), 0, COLOURS - 1)], x, y, zz, 0, 0, -(c.col - spaceCol(c.space)) * 0.6, k, k * ROW_STRETCH, k);
+        }
+      }
+      // Sunlight ripples on the open lagoon beside and below the frame for the Clean Reef's 1.2 s (still under Reduce Motion).
+      if (fx.clean) this.drawRipples(fx.clean.t, fx.clean.still);
+    }
+    for (const b of [this.bubbles, this.puffs, this.lights, this.sparkles, this.ripples]) finish(b);
+    finishOutlined(this.swimming);
+    for (const b of this.tideCoral) finishOutlined(b);
+  }
+
+  /** The Clean Reef's sunlight ripples: rings widening on the lagoon outside the frame, the tray and the band. */
+  private drawRipples(t: number, still: boolean): void {
+    const f = this.layoutNow, k = clamp(t, 0, 1);
+    this.rippleMat.opacity = 0.65 * (still ? Math.min(1, Math.min(k, 1 - k) / 0.15) : Math.sin(Math.PI * k));
+    const pad = railOffsetPt(f) + poleRadiusPt(f) + FRAME_INK_PT + 4;
+    const spots: [number, number][] = [
+      [f.board.x - pad * 0.5, f.board.y + f.board.height * 0.3], [f.board.x + f.board.width + pad * 0.5, f.board.y + f.board.height * 0.6],
+      [f.board.x - pad * 0.5, f.board.y + f.board.height * 0.85], [f.board.x + f.board.width + pad * 0.5, f.board.y + f.board.height * 0.15],
+      [f.tray.x + f.tray.width * 0.2, f.tray.y + f.tray.height + 10], [f.tray.x + f.tray.width * 0.8, f.tray.y + f.tray.height + 10],
+    ];
+    for (let i = 0; i < spots.length; i++) {
+      const [sx, sy] = spots[i]!;
+      if (sx < 0 || sx > f.width || sy < 0 || sy > f.height) continue;
+      const z = waterDepthAt(f, sy, WATER_Y);
+      if (!(z > this.horizonZFor(f) + 2)) continue;
+      const [x] = screenToWorld(f, sx, sy, z);
+      const grow = still ? 0.75 : 0.35 + 0.65 * clamp(k * 1.2 - (i % 3) * 0.08, 0, 1);
+      const r = (0.9 + 0.3 * hash01(i + 11)) * grow;
+      push(this.ripples, x, WATER_Y + 0.01, z, 0, 0, 0, r, 1, r);
+    }
+  }
+
   private updateWeather(clock: number, still: boolean): void {
     reset(this.weather);
     const weather = this.lookNow.weather;
     // The weather falls into the far lagoon, behind the Islander and Pip: it never crosses a face or the reef.
     this.weatherZ = Math.max(this.horizonZ + 1, Math.min(this.stand.islanderZ, this.pipHolder.position.z) - 2);
-    if (weather.form !== PARTICLE.none) {
+    // Under Reduce Motion rain, snow and leaves are taken away; fireflies stay, holding still.
+    if (weather.form !== PARTICLE.none && !(still && weather.form !== PARTICLE.spark)) {
       const p = reefCameraPose(this.layoutNow), w = p.right - p.left, h = p.top - p.bottom, z = this.weatherZ;
       const t = still ? 0 : clock;
       for (let i = 0; i < LAGOON_POOLS.weather; i++) {
@@ -809,7 +978,7 @@ export class LagoonWorld {
     const m = this.materials;
     return {
       geometries: [...this.owned],
-      materials: [this.dimLit, this.dimInk, this.dimGlow, this.landingMat, this.haloMat, this.openMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
+      materials: [this.dimLit, this.dimInk, this.dimGlow, this.landingMat, this.haloMat, this.openMat, this.bubbleMat, this.puffMat, this.lightMat, this.sparkleMat, this.swimLit, this.swimInk, this.tideLit, this.tideInk, this.rippleMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
     };
   }
 

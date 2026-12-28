@@ -4,16 +4,21 @@ import { splashGameSounds } from "./games/fruit-splash/play/tones";
 import { orderGameSounds } from "./games/tall-order/play/tones";
 import { SONG_3D } from "./games/shell-song/play/choose";
 import { songGameSounds } from "./games/shell-song/play/tones";
+import { REEF_3D } from "./games/reef-builder/play/choose";
+import { reefGameSounds } from "./games/reef-builder/play/sounds";
 
 /**
  * A game's own sound clips. `tones` maps each cue to a loader, called only when that game opens, so no other game
  * loads its clips. A cue in `fast` gets four voices, as a tap that comes again and again; one in `paired` gets two,
  * as two cues that can sound together; every other cue gets one. A cue is in at most one of the two lists.
+ * `music`, when a game gives one, is its own music bed: the arcade player plays it in place of the shared loop, at the
+ * same volume and under the same rules (the screen active, no sheet open, Music and Sound on).
  */
 export type GameSounds = {
   tones: Readonly<Record<string, () => AudioSource>>;
   fast?: readonly string[];
   paired?: readonly string[];
+  music?: () => AudioSource;
 };
 
 /**
@@ -28,4 +33,5 @@ export const gameSounds: Partial<Record<ArcadeId, GameSounds>> = {
   "fruit-splash": splashGameSounds,
   "tall-order": orderGameSounds,
   ...(SONG_3D.size ? { "shell-song": songGameSounds } : {}),
+  ...(REEF_3D.size ? { "reef-builder": reefGameSounds } : {}),
 };
