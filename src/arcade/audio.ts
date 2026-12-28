@@ -7,7 +7,7 @@ import { createVoicePool, type VoiceHandle } from "./voicePool";
 import { UNRECORDED } from "./unrecorded";
 import { arcadeFeel, feel } from "../components/feel";
 import type { Settings } from "../state/validation";
-import type { ArcadeId } from "./types";
+import type { ArcadeId, ArcadeLevel } from "./types";
 import { BEACH_CLIPS, beachPaired, beachTone } from "./games/beach-ball/play/sounds";
 import { gameSounds } from "./gameSounds";
 const tones: Record<string, AudioSource> = {
@@ -154,9 +154,11 @@ export type ArcadeTone = ((key: string, haptic?: boolean) => void) & { play?: (k
    */
   hold?: (key: string, options?: ArcadeAudioOptions) => VoiceHandle | undefined };
 /** `quiet` pauses the music loop while it is true (`ArcadePlay.quietDuringPlay`); it never starts the loop. */
-export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolean, active: boolean, sheetOpen = false, quiet = false) {
+export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolean, active: boolean, sheetOpen = false, quiet = false, level?: ArcadeLevel | "endless" | null) {
   const effects = useRef<Record<string, ReturnType<typeof createVoicePool>>>({});
   const reduced = useReducedMotion();
+  const sounds = gameSounds[game];
+  const wants3D = !sounds?.forLevel || (level != null && sounds.forLevel(level));
   useEffect(() => {
     const sources: Record<string, AudioSource> = {};
     // Shared teaching/star-reveal callers use shell-0..4; only Shell Song uses shell-5.
@@ -169,7 +171,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       : game === 'beach-ball' ? beach3DTones
       : game === 'canoe-cargo' ? cargo3DTones : {};
     // A newer game brings its own clips through gameSounds.ts, merged after today's games' own.
-    const own = gameSounds[game];
+    const own = wants3D ? gameSounds[game] : undefined;
     for (const [key, source] of Object.entries({ ...gameTones, ...own?.tones })) sources[key] = source();
     if (game === 'crab-crossing' || game === 'lagoon-run') {
       comboSources.forEach((source, i) => { sources[`combo-${i}`] = source; });
@@ -185,9 +187,9 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     }
     effects.current = bank;
     return () => { effects.current = {}; for (const pool of Object.values(bank)) pool.dispose(); };
-  }, [game]);
+  }, [game, wants3D]);
   // A game's own music bed (gameSounds.ts `music`) plays in place of the shared loop, so only one bed ever plays.
-  const bed = useMemo(() => gameSounds[game]?.music?.(), [game]);
+  const bed = useMemo(() => wants3D ? gameSounds[game]?.music?.() : undefined, [game, wants3D]);
   const loop = useAudioPlayer(bed ?? (game === 'shell-song' ? musicSources.song : musicSources.reef));
   const speech = useSoundControls(settings.sound && active);
   useEffect(() => {
@@ -199,7 +201,7 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
   useEffect(() => {
     const enabled = active && !sheetOpen && settings.sound && settings.effects !== false;
     for (const pool of Object.values(effects.current)) pool.setEnabled(enabled);
-  }, [game, settings.sound, settings.effects, active, sheetOpen]);
+  }, [game, wants3D, settings.sound, settings.effects, active, sheetOpen]);
   // `hold` and `play` are one path: the same gate, the same haptic and the same pool. `play` drops the handle.
   const hold = useCallback((key: string, options: ArcadeAudioOptions = {}): VoiceHandle | undefined => {
     if (!active || sheetOpen || !settings.sound || settings.effects === false) return;
