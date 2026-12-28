@@ -258,7 +258,7 @@ describe('SS1.20 on the mounted board', () => {
     expect(picture).toBeDefined();
     act(() => picture!.props.onPress());
     await pass(1200);
-    expect(board.results).toEqual([[expect.objectContaining({ stars: 3, score: 130 }), false]]);
+    expect(board.results).toEqual([[expect.objectContaining({ stars: 3, score: 130, detail: '1 song · 0 slips' }), false]]);
     for (const line of a11y.announced) {
       const previousAudio = board.narration.filter(e => e.seq < line.seq).at(-1);
       expect(previousAudio?.kind).not.toBe('play');

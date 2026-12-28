@@ -94,7 +94,7 @@ export type Song3DRunEvents = {
 /** The shared screen's card line for a 3D round. */
 export function song3DDetail(e: Song3DEngine): string {
   const r = e.round;
-  const songs = r.phase === "cleared" && r.rules.mode === "level" ? r.rules.units.length : r.song;
+  const songs = r.phase === "cleared" && r.rules.mode !== "free" ? r.rules.units.length : r.song;
   return `${songs} song${songs === 1 ? "" : "s"} · ${r.slips} slip${r.slips === 1 ? "" : "s"}`;
 }
 
