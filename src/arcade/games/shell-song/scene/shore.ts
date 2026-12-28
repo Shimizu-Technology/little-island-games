@@ -135,7 +135,7 @@ export type Song3DStageFrame<Layout extends Song3DShoreLayout = Song3DLayout> = 
   readonly outfit?: OutfitId;
   /** Whose turn it is and what the characters are doing (`turn` when left out). */
   readonly phase?: Song3DChoreography;
-  /** World and Free Play rounds can use spare portrait scene space to sit nearer the shells. */
+  /** World and Free Play rounds can use spare scene space or the flanks to sit nearer the shells. */
   readonly seatNearShells?: boolean;
   /** Seconds into Mina's cheer (used only in `cheer` when `!reducedMotion`). */
   readonly cheerTime?: number;
@@ -285,7 +285,7 @@ export type ShoreFraming = {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** The stage's framing for a layout. The backdrop depends only on the window (never on the shell count or screen). */
+/** Frame the shore and find the safe seating bands around the shell and controls areas. */
 export function shoreFraming(layout: Song3DShoreLayout, seatNearShells = false): ShoreFraming {
   const arena = layout.arena, sceneTop = layout.scene.y, sceneH = layout.tableScene;
   const sceneBottom = sceneTop + sceneH, barBottom = sceneTop - 8;
