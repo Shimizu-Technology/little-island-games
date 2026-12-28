@@ -36,6 +36,7 @@ const KEYS = ['arcade-song-intro-3d', 'arcade-song-start-3d', 'arcade-song-word-
 const BASE: ArcadePlay = {
   levels: songLevels, level: songLevel, clearedTitle: 'A song worth sharing',
   speech: learning => learning ? 'arcade-song-word' : 'arcade-song-intro',
+  learningSkill: () => null,
   Board: () => <></>,
 };
 const w1 = songLevel('w1-1'), w2 = songLevel('w2-1'), word = songLevel('learn-1');
