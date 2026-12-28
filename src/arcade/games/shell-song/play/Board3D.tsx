@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import { useReducedMotion } from '../../../../components/motion';
-import { useScreenReader } from '../../../../components/screenReader';
+import { announce, useScreenReader } from '../../../../components/screenReader';
 import { Text } from '../../../../components/Text';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { useNunitoLoaded } from '../../../../ui/fonts';
@@ -18,6 +18,7 @@ import type { Song3DStageFrame } from '../scene/shore';
 import { song3DButtonRects, song3DDotRects, song3DHudRect, song3DMeasured, SONG3D_HUD_LINE } from './band';
 import { Song3DButtons, Song3DMeasurer, Song3DReaderShells, song3DLabelFont } from './Buttons';
 import { SONG3D_NO_FINGERS, song3DGesture, song3DGestureCancelAll, type Song3DFingers, type Song3DRawTouch } from './gesture';
+import { handleSong3DKey, Song3DKeyPresses } from './keys';
 import { SONG3D_BUTTON_LABELS, SONG3D_TEXT_CAP, song3DLayout, song3DLineWidth, type Song3DButton, type Song3DMeasureLine } from './layout';
 import { realClock, Song3DRun, type Song3DClock, type Song3DHud } from './run';
 import { Song3DSurface } from './Surface';
@@ -40,11 +41,15 @@ export type Song3DBoardProps = {
   readonly height: number;
   /** A listen-only dare is chosen: the idle glow stays off. */
   readonly listenOnly?: boolean;
+  /** Opens the Pause sheet, as the header's Pause button does: the web's P key. */
+  readonly onPause?: () => void;
   /** The round's clock; tests pass a fake one. */
   readonly clock?: Song3DClock;
 };
 
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
+/** On Resume with a screen reader on, wait past ArcadeScreen's focus-to-Pause call before announcing (spec:927). */
+export const SONG3D_RESUME_LEAD_MS = 300;
 const at = (r: { x: number; y: number; width: number; height: number }): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
 const LABEL_OF = (b: Song3DButton) => SONG3D_BUTTON_LABELS[b];
 const NOTHING_MEASURED: Readonly<Record<string, number>> = {};
@@ -67,7 +72,7 @@ const NOTHING_MEASURED: Readonly<Record<string, number>> = {};
  *
  * No app file imports this yet: the 3D switch (`choose.ts`) stays empty.
  */
-export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, width, height, listenOnly = false, clock = realClock }: Song3DBoardProps) {
+export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, width, height, listenOnly = false, onPause, clock = realClock }: Song3DBoardProps) {
   const reduced = useReducedMotion();
   const reader = useScreenReader();
   const { fontScale } = useWindowDimensions();
@@ -84,17 +89,40 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const shells = run.engine.round.rules.shells;
 
   // The round tells the shared screen its result once, as it is fixed, and once more when the card may open.
+  // Screen-reader announcements run only while a screen reader is active.
   useLayoutEffect(() => {
     run.configure(onTone, {
       onHud: setHud,
       onEnd: fixed => onEnd?.(fixed),
       onResult: fixed => onResult(fixed.result, fixed.helped),
+      onAnnounce: reader ? announce : undefined,
     });
-  }, [run, onTone, onEnd, onResult]);
+  }, [run, onTone, onEnd, onResult, reader]);
   useEffect(() => () => run.dispose(), [run]);
   // Helper is switched on the Pause sheet, before the round resumes, so this runs before `active` below.
   useEffect(() => { run.apply({ type: 'helper', on: helper }); }, [run, helper]);
-  useEffect(() => { run.setActive(active); }, [run, active]);
+  // On Resume with a screen reader on, wait SONG3D_RESUME_LEAD_MS so ArcadeScreen sends focus to Pause before the
+  // next announcement fires (spec:927), and the 1.8 s rest starts cleanly after that announcement.
+  const readerNow = useRef(reader);
+  useLayoutEffect(() => { readerNow.current = reader; }, [reader]);
+  const wasInactive = useRef(false);
+  useEffect(() => {
+    if (!active) {
+      wasInactive.current = true;
+      run.setActive(false);
+      return;
+    }
+    if (!wasInactive.current || !readerNow.current) {
+      wasInactive.current = false;
+      run.setActive(true);
+      return;
+    }
+    const timer = clock.later(() => {
+      wasInactive.current = false;
+      run.setActive(true);
+    }, SONG3D_RESUME_LEAD_MS);
+    return () => { clock.cancel(timer); };
+  }, [run, active, clock]);
 
   // Real measurement of every label at 1×, kept for each font: the system font draws until Nunito loads.
   const nunito = useNunitoLoaded();
@@ -109,6 +137,26 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const buttons = useMemo(() => song3DButtonRects(layout, measure), [layout, measure]);
   const ready = buttons.every(b => measured[LABEL_OF(b.button)] !== undefined);
 
+  // Held web keys (keys.ts): released on pause, screen turn, blur or unmount so no note sticks.
+  const [keys] = useState(() => new Song3DKeyPresses());
+  const pauseRef = useRef(onPause);
+  useLayoutEffect(() => { pauseRef.current = onPause; }, [onPause]);
+  useEffect(() => { if (!active) keys.releaseAll(run); }, [active, keys, run]);
+  useEffect(() => () => keys.releaseAll(run), [keys, run]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !active || typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => { handleSong3DKey(run, keys, pauseRef.current, e); };
+    const onBlur = () => { keys.releaseAll(run); };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKey);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [active, keys, run]);
+
   // A turn of the screen or a new window size: every shell moves, so the song plays again (engine's turn rule).
   const fingers = useRef<Song3DFingers>(SONG3D_NO_FINGERS);
   const size = useRef({ width, height });
@@ -116,8 +164,9 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
     if (size.current.width === width && size.current.height === height) return;
     size.current = { width, height };
     fingers.current = SONG3D_NO_FINGERS;
+    keys.releaseAll(run);
     run.apply({ type: 'rotate' });
-  }, [run, width, height]);
+  }, [run, keys, width, height]);
 
   // A screen reader switched on or off: a held note ends as a lift, and the surface and the buttons swap at once.
   // The run starts with no reader, so one already on when the board mounts is told to it at once (review 1, NIT-1).
@@ -145,10 +194,12 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
     if (step.input) run.apply(step.input);
   }, [run]);
   const readerPlay = useCallback((slot: number) => {
-    // One activation is one tap: down and up at once, so it sounds its 180 ms.
+    // One activation is one tap: down and up at once, so it sounds its 180 ms, coalescing any lines into one call.
     const id = -1 - slot;
-    run.apply({ type: 'down', touches: [{ id, shell: slot }] });
-    run.apply({ type: 'up', ids: [id] });
+    run.batch(() => {
+      run.apply({ type: 'down', touches: [{ id, shell: slot }] });
+      run.apply({ type: 'up', ids: [id] });
+    });
   }, [run]);
 
   const press = useCallback((b: Song3DButton) => {
