@@ -97,14 +97,18 @@ describe('SS1.17 level speech while clips wait for switch-on', () => {
   });
 
   it('budgets each start line at most 2 seconds, with the first song fixed at 2.4 seconds', () => {
-    // Six spoken syllables per second plus a tenth of a second at the comma.
+    // Measured against both voices for "Pack the gaps. Send the canoes!", "The sound at the start
+    // of cat.", "Match the target sum. Send two canoes!" and "Toss at the answer that matches.
+    // Take your time." Budget 3.5 syllables/s plus 250 ms of tail.
     const starts = [
-      { key: 'arcade-song-start-3d', text: 'Listen to Mina, then play it back', syllables: 9 },
-      { key: 'arcade-song-word-start-3d', text: 'Listen to the sounds, then tap them in order', syllables: 11 },
+      { key: 'arcade-song-start-3d', text: 'Listen, then play it back' },
+      { key: 'arcade-song-word-start-3d', text: 'Listen, then tap them back' },
     ] as const;
-    for (const { key, text, syllables } of starts) {
+    for (const { key, text } of starts) {
+      // Vowel groups give the spoken syllables for these fixed words, including both in "listen".
+      const syllables = (lines[key].match(/[aeiouy]+/gi) ?? []).length;
+      expect(syllables * 1000 / 3.5 + 250, lines[key]).toBeLessThanOrEqual(2000);
       expect(lines[key]).toBe(text);
-      expect(syllables * 1000 / 6 + 100).toBeLessThanOrEqual(2000);
     }
     expect(SONG3D_OPENING_MS).toBe(2400);
   });

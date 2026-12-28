@@ -12,6 +12,7 @@ import type { ArcadeTeachProps } from '../../../PlayTeaching';
 import { createVoicePool } from '../../../voicePool';
 import { Stage3D } from '../scene/Stage3D';
 import type { Song3DShoreLayout, Song3DStageFrame } from '../scene/shore';
+import { songDotStyles } from './dots';
 import { playSongLesson } from './lesson';
 import { song3DVoice, type Song3DDots } from './run';
 import { songGameSounds } from './tones';
@@ -23,7 +24,7 @@ const HAND_HEIGHT = 25;
 function lessonLayout(width: number, height: number): Song3DShoreLayout {
   const size = Math.floor(Math.min(82, height * 0.27, width * 0.19));
   const touch = Math.round(size * 1.25);
-  const fieldTop = height - HAND_HEIGHT - touch;
+  const fieldTop = height - touch;
   const sceneTop = 22;
   const tableScene = fieldTop - sceneTop - 6;
   const spacing = size * 1.35;
@@ -52,7 +53,7 @@ function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
   const { sound, effects } = useStore().save.settings;
   const [dots, setDots] = useState(INITIAL_DOTS);
   const [hand, setHand] = useState<number | null>(null);
-  const [done, setDone] = useState(false);
+  const [resting, setResting] = useState(false);
   const session = useRef<ReturnType<typeof playSongLesson> | null>(null);
   const readerNow = useRef(reader);
   const soundNow = useRef(sound && effects !== false);
@@ -81,7 +82,7 @@ function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
     const hold: NonNullable<ArcadeTone['hold']> = key => soundNow.current ? poolFor(key)?.play() : undefined;
     const tone = Object.assign((key: string) => { hold(key); }, { hold });
     const showing = playSongLesson(tone, {
-      dots: setDots, tap: setHand, done: () => setDone(true),
+      dots: setDots, tap: setHand, resting: setResting,
       reader: () => readerNow.current, announce,
     });
     if (soundNow.current) {
@@ -97,25 +98,30 @@ function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
     };
   }, []);
 
-  const width = Math.max(100, (windowWidth >= 600 ? Math.min(560, windowWidth - 48) : windowWidth) - 76);
-  const height = Math.max(132, Math.min(300, Math.round(width * 0.68), windowHeight - insets.top - insets.bottom - 300));
+  const availableWidth = Math.max(100, (windowWidth >= 600 ? Math.min(560, windowWidth - 48) : windowWidth) - 76);
+  const usableHeight = windowHeight - insets.top - insets.bottom;
+  const compactSideways = windowWidth > windowHeight && usableHeight < 500;
+  const height = compactSideways
+    ? Math.max(150, Math.min(180, usableHeight - 213))
+    : Math.max(132, Math.min(300, Math.round(availableWidth * 0.68), usableHeight - 300));
+  const width = compactSideways ? Math.min(availableWidth, Math.round(height * 1.9)) : availableWidth;
   const layout = useMemo(() => lessonLayout(width, height), [width, height]);
   const read = useCallback((): Song3DStageFrame<Song3DShoreLayout> => ({
     clock: 0, phase: 'rest',
-    ...session.current?.run.frame(),
+    ...session.current?.frame(),
     layout, reducedMotion: reduced, reach: null, islanderLook, outfit,
   }), [layout, reduced, islanderLook, outfit]);
   const tapped = hand === null ? undefined : layout.shells[hand]?.area;
 
   return <View testID="song3d-lesson" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={{ width, height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#9FDCEA' }}>
-    <Stage3D layout={layout} read={read} active={!done} outfit={outfit} islanderLook={islanderLook} testID="song3d-lesson-stage"/>
-    <View style={{ position: 'absolute', top: 8, alignSelf: 'center', flexDirection: 'row', gap: 6 }}>
+    <Stage3D layout={layout} read={read} active={!resting} outfit={outfit} islanderLook={islanderLook} testID="song3d-lesson-stage"/>
+    <View testID={resting ? 'song3d-lesson-rest' : 'song3d-lesson-dots'} style={{ position: 'absolute', top: 8, alignSelf: 'center', flexDirection: 'row', gap: 5 }}>
       {Array.from({ length: dots.count }, (_, i) => <View key={i} testID={dots.lit === i ? 'song3d-lesson-dot-lit' : i < dots.filled ? 'song3d-lesson-dot-filled' : 'song3d-lesson-dot'}
-        style={{ width: 11, height: 11, borderRadius: 6, borderColor: '#173D4A', borderWidth: 1, backgroundColor: dots.lit === i ? '#FFD65A' : i < dots.filled ? '#FFF8E8' : '#79B6C3' }}/>)}
+        style={[songDotStyles.dot, i < dots.filled && songDotStyles.filled, dots.lit === i && songDotStyles.lit]}/>)}
     </View>
     {tapped && !reduced ? <View testID="song3d-lesson-hand" style={{
-      position: 'absolute', left: tapped.x + (tapped.width - HAND_WIDTH) / 2, top: tapped.y + tapped.height,
+      position: 'absolute', left: tapped.x + tapped.width / 2 - 10, top: tapped.y + tapped.height / 2 + 0.3 * layout.size - 2,
     }}>
       <Svg width={HAND_WIDTH} height={HAND_HEIGHT} viewBox="0 0 24 25">
         <Path d="M8 15V4a2 2 0 0 1 4 0v7a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v6c0 4-3 6-6 6h-2a6 6 0 0 1-5-3l-4-6a2 2 0 0 1 3-2z" fill="#FFF5DE" stroke="#173D4A" strokeWidth={1.5}/>

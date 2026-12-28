@@ -32,13 +32,13 @@ describe('the 3D Shell Song layout and touch math', () => {
   it('no app file imports either yet (siblings in play/ are parsed whatever their import path looks like)', () => {
     // SS1.10's unwired stage reads the layout; it is itself imported by no app file yet (tests/song-3d-scene.test.ts).
     const unwired = (f: string) => f.startsWith('src/arcade/games/shell-song/scene/');
-    const users = appFiles('.').filter(f => !MINE.includes(f) && !unwired(f) && !SONG3D_BOARD_FILES.includes(f) && !LESSON.includes(f) && (f.startsWith(`${DIR}/`) || /play\/(layout|gesture)/.test(readFileSync(f, 'utf8'))) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
+    const users = appFiles('.').filter(f => !MINE.includes(f) && !unwired(f) && !SONG3D_BOARD_FILES.includes(f) && (f.startsWith(`${DIR}/`) || /play\/(layout|gesture)/.test(readFileSync(f, 'utf8'))) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
     expect(users).toEqual([]);
   });
 });
 
 describe('SS1.12 / SS1.16: the 3D board stays lazily wired behind an empty SONG_3D', () => {
-  const WIRING = [`${DIR}/PauseExtra.tsx`, `${DIR}/dare.ts`, `${DIR}/PauseMeter.tsx`, `${DIR}/Round3D.tsx`, `${DIR}/RoundBoard.tsx`, `${DIR}/meter.ts`, `${DIR}/words.ts`];
+  const WIRING = [`${DIR}/PauseExtra.tsx`, `${DIR}/dare.ts`, `${DIR}/dots.ts`, `${DIR}/PauseMeter.tsx`, `${DIR}/Round3D.tsx`, `${DIR}/RoundBoard.tsx`, `${DIR}/meter.ts`, `${DIR}/words.ts`];
 
   it('has exactly its own files in play/, beside the layout, the touch math, the entry, the switch, the tones and the SS1.16 wiring', () => {
     const files = readdirSync(DIR).map(n => `${DIR}/${n}`).sort();
@@ -49,7 +49,10 @@ describe('SS1.12 / SS1.16: the 3D board stays lazily wired behind an empty SONG_
     const names = /Board3D|Buttons|Surface|a11y|band|keys|run|touch/;
     const users = appFiles('.').filter(f => !SONG3D_BOARD_FILES.includes(f) && names.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && SONG3D_BOARD_FILES.includes(e.to)));
     expect(users.sort()).toEqual([`${DIR}/RoundBoard.tsx`, ...LESSON]);
-    expect(edgesOf('.', `${DIR}/RoundBoard.tsx`).filter(e => e.to !== undefined && SONG3D_BOARD_FILES.includes(e.to)).map(e => e.to)).toEqual([`${DIR}/Board3D.tsx`]);
+    const boardEdges = (file: string) => edgesOf('.', `${DIR}/${file}`).flatMap(e => e.to && SONG3D_BOARD_FILES.includes(e.to) ? [e.to] : []).sort();
+    expect(boardEdges('RoundBoard.tsx')).toEqual([`${DIR}/Board3D.tsx`]);
+    expect(boardEdges('ShowMe.tsx')).toEqual([`${DIR}/run.ts`]);
+    expect(boardEdges('lesson.ts')).toEqual([`${DIR}/a11y.ts`, `${DIR}/run.ts`]);
     // Round3D.tsx has no static dependency on the board, the Pause part or the lesson.
     const tree = ts.createSourceFile(`${DIR}/Round3D.tsx`, readFileSync(`${DIR}/Round3D.tsx`, 'utf8'), ts.ScriptTarget.Latest, true);
     const eager: string[] = [], lazy: string[] = [];

@@ -34,6 +34,7 @@ import type { ArcadeAction } from '../src/arcade/progress';
 import type { Save } from '../src/state/validation';
 import type { Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
 import type { SongView } from './helpers/song-saves-view';
+import { UNRECORDED } from '../src/arcade/unrecorded';
 
 const app = vi.hoisted(() => ({
   game: 'shell-song' as string,
@@ -46,7 +47,10 @@ const app = vi.hoisted(() => ({
   weatherDraws: 0,
   nowMs: 0,
   reduced: false,
+  window: { width: 393, height: 852, fontScale: 1 },
+  speech: [] as { key: string; played: boolean }[],
   lessonPlayers: 0,
+  lessonPlays: 0,
   lessonDisposed: 0,
   shoresDisposed: 0,
 }));
@@ -58,7 +62,7 @@ await vi.hoisted(async () => {
 vi.mock('expo-audio', () => ({
   createAudioPlayer: () => {
     app.lessonPlayers++;
-    return { play() {}, pause() {}, remove() { app.lessonDisposed++; }, seekTo: async () => {}, addListener: () => ({ remove() {} }) };
+    return { play() { app.lessonPlays++; }, pause() {}, remove() { app.lessonDisposed++; }, seekTo: async () => {}, addListener: () => ({ remove() {} }) };
   },
 }));
 
@@ -100,7 +104,7 @@ vi.mock('react-native', () => {
       timing: () => ({ start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }) }),
       spring: () => ({ start: () => {} }),
     },
-    useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
+    useWindowDimensions: () => app.window,
     AppState: { addEventListener: () => ({ remove() {} }) },
   };
 });
@@ -147,7 +151,11 @@ vi.mock('../src/arcade/audio', () => ({
       (key: string) => { app.tones.push({ key, at: Date.now() }); },
       { hold: (key: string) => { app.tones.push({ key, at: Date.now() }); return { release() {} }; } },
     );
-    return { say: () => true, tone };
+    return { say: (key: string) => {
+      const played = !UNRECORDED.has(key);
+      app.speech.push({ key, played });
+      return played;
+    }, tone };
   },
 }));
 vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
@@ -327,7 +335,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'], now: new Date('2026-12-28T10:00:00Z') });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('__DEV__', false);
-  Object.assign(app, { game: 'shell-song', foreground: null, actions: [], tones: [], gl: null, lastFrame: null, meter: true, weatherDraws: 0, reduced: false, lessonPlayers: 0, lessonDisposed: 0, shoresDisposed: 0 });
+  Object.assign(app, { game: 'shell-song', foreground: null, actions: [], tones: [], gl: null, lastFrame: null, meter: true, weatherDraws: 0, reduced: false, window: { width: 393, height: 852, fontScale: 1 }, speech: [], lessonPlayers: 0, lessonPlays: 0, lessonDisposed: 0, shoresDisposed: 0 });
   resetSong3DTally();
   family.reset(fixture(NOW));
 });
@@ -354,23 +362,45 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
     const save = JSON.parse(fixture(NOW)) as Save;
     family.reset(JSON.stringify({ ...save, settings: { ...save.settings, sound: true, effects: true } }));
     await openShoreLesson();
-    expect(screenText()).toContain('On the beach, Mina sings first.');
+    const intro = 'On the beach, Mina sings first. Watch the shells light up, then tap them in order. Miss one? Listen again.';
+    expect(screenText()).toContain(intro);
+    app.speech = [];
+    await press(/^Hear how to play$/);
+    expect(app.speech).toEqual([{ key: 'arcade-song-intro-3d', played: false }]);
+    expect(screenText()).toContain(intro);
     expect(hosts('song3d-lesson-dot')).toHaveLength(2);
     for (let i = 0; i < 90 && !hosts('song3d-lesson-dot-lit').length; i++) await tick(40);
     expect(hosts('song3d-lesson-dot-lit')).toHaveLength(1);
     expect(stageFrame().phase).toBe('playback');
     expect(stageFrame().shells?.filter(shell => shell?.light === 'lit')).toHaveLength(1);
-    for (let i = 0; i < 90 && !hosts('song3d-lesson-hand').length; i++) await tick(40);
-    expect(hosts('song3d-lesson-hand')).toHaveLength(1);
+    for (let i = 0; i < 90 && !hosts('song3d-lesson-dot-filled').length; i++) await tick(40);
+    const hand = hosts('song3d-lesson-hand');
+    expect(hand).toHaveLength(1);
     expect(hosts('song3d-lesson-dot-filled')).toHaveLength(1);
+    const { layout, shells } = stageFrame();
+    const tapped = layout.shells[shells!.findIndex(shell => shell?.light === 'lit')].area;
+    const { left, top } = hand[0].props.style;
+    expect(left + 10).toBeCloseTo(tapped.x + tapped.width / 2);
+    expect(top + 2).toBeCloseTo(tapped.y + tapped.height / 2 + 0.3 * layout.size);
+    for (let i = 0; i < 90 && !hosts('song3d-lesson-rest').length; i++) await tick(40);
+    expect(hosts('song3d-lesson-rest')).toHaveLength(1);
     expect(app.lessonPlayers).toBeGreaterThan(0);
     await press(/^Close Show me$/i);
     expect(hosts('song3d-lesson')).toHaveLength(0);
     expect(app.shoresDisposed).toBe(1);
     expect(app.lessonDisposed).toBe(app.lessonPlayers);
     const players = app.lessonPlayers;
-    await tick(5000);
+    const plays = app.lessonPlays;
+    await tick(6500);
     expect(app.lessonPlayers).toBe(players);
+    expect(app.lessonPlays).toBe(plays);
+  });
+
+  it('uses a taller, narrower lesson on a sideways phone', async () => {
+    app.window = { width: 852, height: 393, fontScale: 1 };
+    await openShoreLesson();
+    expect(stageFrame().layout.arena).toEqual({ x: 0, y: 0, width: 342, height: 180 });
+    expect(stageFrame().layout.tableScene).toBe(92);
   });
 
   it('keeps the lights and tap-back under Reduce Motion without drawing the moving hand', async () => {
@@ -384,6 +414,12 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
     expect(hosts('song3d-lesson-hand')).toHaveLength(0);
     await tick(2000);
     expect(hosts('song3d-lesson-dot-filled')).toHaveLength(2);
+    expect(hosts('song3d-lesson-rest')).toHaveLength(1);
+    await tick(2000);
+    expect(hosts('song3d-lesson-dot')).toHaveLength(2);
+    for (let i = 0; i < 75 && !hosts('song3d-lesson-dot-lit').length; i++) await tick(40);
+    expect(hosts('song3d-lesson-dot-lit')).toHaveLength(1);
+    expect(hosts('song3d-lesson-hand')).toHaveLength(0);
   });
 });
 

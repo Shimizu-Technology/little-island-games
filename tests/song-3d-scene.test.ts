@@ -175,6 +175,18 @@ function drawnShellLuminance(world: ShoreWorld, slot: number): number {
 }
 
 describe('Shell Song 3D: the fixed shore camera', () => {
+  it('rebuilds the backdrop when only the arena changes', () => {
+    const world = theWorld();
+    const layout = layoutOf(IPHONE);
+    world.update(frameOf(layout));
+    const sky = named(world, 'sky').geometry;
+    const arena = { ...layout.arena, width: layout.arena.width + 40 };
+    world.update(frameOf({ ...layout, arena }));
+    expect(world.camera.right).toBe(arena.x + arena.width);
+    expect(world.framing?.arena).toEqual(arena);
+    expect(named(world, 'sky').geometry).not.toBe(sky);
+  });
+
   it('is orthographic, 45° down, framed on the arena (so the GL view covers it all, under the bar too), and never moves, zooms or shakes', () => {
     const world = theWorld();
     expect(world.camera).toBeInstanceOf(OrthographicCamera);

@@ -29,5 +29,5 @@ export const SONG3D_SPEECH = 'arcade-song-intro-3d';
 export const SONG3D_START_SPEECH = 'arcade-song-start-3d';
 export const SONG3D_WORD_SPEECH = 'arcade-song-word-3d';
 export const SONG3D_WORD_START_SPEECH = 'arcade-song-word-start-3d';
-export const SONG3D_TEACHING = 'On the beach, Mina sings first. Watch the dots, then tap the shells in order. Miss one? Listen again. Follow the light for help.';
+export const SONG3D_TEACHING = 'On the beach, Mina sings first. Watch the shells light up, then tap them in order. Miss one? Listen again.';
 export const SONG3D_WORD_TEACHING = 'Listen to the sounds. Tap them in order, then put them together and pick the picture. Take your time.';
