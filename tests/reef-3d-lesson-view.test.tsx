@@ -354,18 +354,38 @@ describe("Reduce Motion's fades when the picture is reframed", () => {
     expectLinesWithTheirDrawnPoses();
   });
 
-  it("a line held back by the lead, then a rotation while it waits: it is said only once its pose is drawn again", async () => {
+  it("a late first line, then a rotation while its still holds: the next still keeps its full hold, and its line waits for its own pose", async () => {
     const clock = await readerOn();
-    // A slow first draw (4.6 s) holds the first line to 4.6 s; the light's line, due at 4.7 s, must then wait for the
-    // lead, to 6.4 s. At 5.0 s the phone turns and the sideways surface gives no frame until 7.0 s.
+    // A slow first draw (4.6 s) holds the first line to 4.6 s. Each still holds its full time after its line, so the
+    // light's still now shows at 4.6 + 2.9 = 7.5 s, not at the old timetable's 4.7 s. At 5.0 s the phone turns, and the
+    // sideways surface gives no frame until 7.0 s.
     const draws = (t: number) => (t >= 4600 && t < 5000) || t >= 7000;
     await readerTo(clock, 30_000, draws, async (t) => {
       if (t === 5000) await turn();
-      if (t === 6900) expect(app.said.map((s) => s.at)).toEqual([4600]);
+      if (t === 7400) {
+        expect(stillNow()).toBe("reef-lesson-still-0");
+        expect(app.said.map((s) => s.at)).toEqual([4600]);
+      }
     });
-    expect(app.said.map((s) => s.at).slice(0, 2)).toEqual([4600, 7000]);
+    expect(app.said.map((s) => s.at).slice(0, 2)).toEqual([4600, 7600]);
+    expect(app.said[1]!.drawn?.beat).toBe("light");
+    expectLinesWithTheirDrawnPoses();
+  });
+  it("a rotation, then a surface that draws nothing until past the next still's time: the light's line is not skipped, and every step comes in order", async () => {
+    const clock = await readerOn();
+    // At 4.4 s, part way into the fade to the light, the phone turns, and the sideways surface gives no frame until
+    // 8.0 s: past the time the old timetable moved on to the third still. The lesson waits for the light's pose.
+    await readerTo(clock, 30_000, (t) => t < 4400 || t >= 8000, async (t) => {
+      if (t === 4400) await turn();
+      if (t === 7900) {
+        expect(stillNow()).toBe("reef-lesson-still-1");
+        expect(app.said.map((s) => s.line)).toEqual([REEF_LESSON_LINES[stills[0]!.beat]]);
+      }
+    });
+    expect(app.said[1]!.at).toBe(8000);
     expect(app.said[1]!.drawn).toEqual({ renders: 1, beat: "light" });
     expectLinesWithTheirDrawnPoses();
+    expect(stillNow()).toBe(`reef-lesson-still-${stills.length - 1}`);
   });
 });
 
