@@ -17,8 +17,9 @@
  * copied).
  */
 import { headerLines } from "../../../roundHeaderFit";
-import { BOARD_SIZE, MAX_CORAL_COLS, MAX_CORAL_ROWS, TRAY_SIZE } from "./corals";
+import { BOARD_SIZE, MAX_CORAL_COLS, TRAY_SIZE } from "./corals";
 import { REEF_3D_MAX_STREAK } from "./state";
+import { reef3DSidewaysSlotHeight, reef3DSidewaysTrayScale } from "./traySize";
 
 export type Reef3DRect = {
   readonly x: number;
@@ -88,15 +89,10 @@ export const REEF3D_TRAY_SCALE = 0.45;
 export const REEF3D_TRAY_SCALE_MIN = 0.3;
 export const REEF3D_TRAY_SLOT_HEIGHT_SPACES = 1.9;
 /**
- * A phone held sideways (lead decision, 28 Dec, amending "Sideways"): at 0.45 of a space its tray corals are too small
- * for a child to tell apart and grab, so there the tray coral's cell grows to 0.7 of a board space, inside its slot
- * with an 8 pt margin on every side. A sideways window counts as a phone when it is at most 500 pt tall (every phone's
- * short side; the smallest iPad's is 744). The slot grows to hold the tallest coral (3 rows) at 0.7 with its margins,
- * never past the band's 104 pt and the 12 pt gap above it. Upright windows and iPads keep 0.45 and 1.9 spaces.
+ * A phone held sideways (lead decision, 28 Dec, amending "Sideways"): its tray slot and coral scale come from
+ * play/traySize.ts, the one place the rule lives (the lagoon's framing calls it too).
  */
-export const REEF3D_SIDEWAYS_PHONE_MAX_HEIGHT = 500;
-export const REEF3D_SIDEWAYS_PHONE_TRAY_SCALE = 0.7;
-export const REEF3D_TRAY_MARGIN = 8;
+export { REEF3D_SIDEWAYS_PHONE_MAX_HEIGHT, REEF3D_SIDEWAYS_PHONE_TRAY_SCALE, REEF3D_TRAY_MARGIN, reef3DSidewaysPhone } from "./traySize";
 /** Widest coral at tray scale: 4 spaces × 0.45 = 1.8 c. */
 export const REEF3D_TRAY_SLOT_MIN_WIDTH_SPACES = MAX_CORAL_COLS * REEF3D_TRAY_SCALE;
 export const REEF3D_UPRIGHT_BOTTOM_SPARE = 8;
@@ -489,31 +485,6 @@ export type Reef3DLayoutCandidate = {
   readonly spareBelowTray: number;
 };
 
-/** True for a sideways window at most 500 pt tall: a phone held sideways (or a window as short as one). */
-export const reef3DSidewaysPhone = (height: number) => height <= REEF3D_SIDEWAYS_PHONE_MAX_HEIGHT;
-
-/**
- * A sideways tray slot's height: 1.9 spaces, or on a sideways phone tall enough for the tallest coral at 0.7 of a
- * space with 8 pt above and below it, kept below the band's 104 pt and the 12 pt gap (`column` is the right column's
- * height from the band's top to the tray's bottom).
- */
-export function reef3DSidewaysSlotHeight(height: number, c: number, column: number): number {
-  const base = REEF3D_TRAY_SLOT_HEIGHT_SPACES * c;
-  if (!reef3DSidewaysPhone(height)) return base;
-  const wanted = MAX_CORAL_ROWS * REEF3D_SIDEWAYS_PHONE_TRAY_SCALE * c + 2 * REEF3D_TRAY_MARGIN;
-  return Math.max(base, Math.min(wanted, column - REEF3D_BAND_MAX - REEF3D_GAP));
-}
-
-/**
- * The tray coral's scale on a sideways phone: 0.7 of a space, or less where the widest (4 across) or tallest (3 rows)
- * coral would not keep 8 pt to every side of its slot, and never below the usual 0.45.
- */
-export function reef3DSidewaysPhoneTrayScale(c: number, slotWidth: number, slotHeight: number): number {
-  if (!(c > 0)) return REEF3D_TRAY_SCALE;
-  const across = (slotWidth - 2 * REEF3D_TRAY_MARGIN) / (MAX_CORAL_COLS * c);
-  const down = (slotHeight - 2 * REEF3D_TRAY_MARGIN) / (MAX_CORAL_ROWS * c);
-  return Math.max(REEF3D_TRAY_SCALE, Math.min(REEF3D_SIDEWAYS_PHONE_TRAY_SCALE, across, down));
-}
 
 function solveUprightCandidate(
   width: number,
@@ -627,7 +598,8 @@ function solveSidewaysCandidate(
   const colX = boardX + boardSize + REEF3D_SIDEWAYS_GAP;
   const colWidth = arena.width - REEF3D_SIDEWAYS_CHROME - boardSize;
   const trayBottom = height - insets.bottom - REEF3D_GAP;
-  const slotHeight = reef3DSidewaysSlotHeight(height, safeC, trayBottom - boardTop);
+  // The slot never reaches past the band's 104 pt and the 12 pt gap above it.
+  const slotHeight = reef3DSidewaysSlotHeight(height, safeC, REEF3D_TRAY_SLOT_HEIGHT_SPACES * safeC, trayBottom - boardTop - REEF3D_BAND_MAX - REEF3D_GAP);
   const trayTop = trayBottom - slotHeight;
   const trayCentreY = trayTop + slotHeight / 2;
 
@@ -798,8 +770,8 @@ export function reef3DLayout(
 
   const trayScale = fallback
     ? clamp(chosen.slotWidth / (MAX_CORAL_COLS * chosen.space), REEF3D_TRAY_SCALE_MIN, REEF3D_TRAY_SCALE)
-    : chosen.orientation === "sideways" && reef3DSidewaysPhone(height)
-      ? reef3DSidewaysPhoneTrayScale(chosen.space, chosen.slotWidth, chosen.slotHeight)
+    : chosen.orientation === "sideways"
+      ? reef3DSidewaysTrayScale(height, chosen.space, chosen.slotWidth, chosen.slotHeight, REEF3D_TRAY_SCALE)
       : REEF3D_TRAY_SCALE;
 
   const defaults = REEF3D_WIDEST_SCORE_TEXT[mode];

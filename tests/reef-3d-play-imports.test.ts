@@ -28,6 +28,8 @@ const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   [LAYOUT]: [
     `${DIR}/corals.ts`,
     `${DIR}/state.ts`,
+    // RB1.16's sideways tray rule, shared with the lagoon's framing (three/view.ts).
+    `${DIR}/traySize.ts`,
     "src/arcade/roundHeaderFit.ts",
   ],
   [GESTURE]: [

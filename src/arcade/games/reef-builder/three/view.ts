@@ -1,5 +1,6 @@
 import type { OrthographicCamera } from 'three';
 import { BOARD_SIZE } from '../play/corals';
+import { reef3DSidewaysSlotHeight, reef3DSidewaysTrayScale } from '../play/traySize';
 
 /**
  * Reef Builder's fixed Little Lagoon camera and the stage's screen framing (spec-reef-builder.md,
@@ -40,14 +41,6 @@ export const TRAY_GAP_PT = 12;
 /** A tray slot is 1.9 spaces tall, and tray corals are drawn at 0.45 of a space. */
 export const TRAY_SLOT_SPACES = 1.9;
 export const TRAY_SCALE = 0.45;
-/**
- * On a phone held sideways (a sideways window at most 500 pt tall) tray corals are drawn at up to 0.7 of a space, with
- * 8 pt to every side of their slot, and the slot grows to hold the tallest coral so (lead decision, 28 Dec).
- */
-export const SIDEWAYS_PHONE_MAX_H = 500;
-export const SIDEWAYS_PHONE_TRAY_SCALE = 0.7;
-export const TRAY_MARGIN_PT = 8;
-const TALLEST_CORAL = 3, WIDEST_CORAL = 4;
 /** The band's two buttons (Show a fit on the left, Finish on the right), their inset and gap. */
 export const BAND_BUTTON_PT = 44;
 export const BAND_INSET_PT = 12;
@@ -123,14 +116,11 @@ function sideways(W: number, H: number, insets: ReefInsets): ReefStageLayout | n
   const colX = board.x + board.width + 24, colW = insets.left + arenaW - 16 - colX;
   if (colW < 320) return null;
   const band = rect(colX, T + 12, colW, BAND_MAX_PT);
-  const phone = H <= SIDEWAYS_PHONE_MAX_H, bottom = H - insets.bottom - 12;
-  const slotH = phone
-    ? Math.max(TRAY_SLOT_SPACES * c, Math.min(TALLEST_CORAL * SIDEWAYS_PHONE_TRAY_SCALE * c + 2 * TRAY_MARGIN_PT, bottom - (T + 12) - BAND_MAX_PT - 12))
-    : TRAY_SLOT_SPACES * c;
+  // A phone held sideways draws its tray corals bigger (lead decision, 28 Dec): the rule is play/traySize.ts's.
+  const bottom = H - insets.bottom - 12;
+  const slotH = reef3DSidewaysSlotHeight(H, c, TRAY_SLOT_SPACES * c, bottom - (T + 12) - BAND_MAX_PT - 12);
   const tray = rect(colX, bottom - slotH, colW, slotH);
-  const trayScale = phone
-    ? Math.max(TRAY_SCALE, Math.min(SIDEWAYS_PHONE_TRAY_SCALE, (colW / 3 - 2 * TRAY_MARGIN_PT) / (WIDEST_CORAL * c), (slotH - 2 * TRAY_MARGIN_PT) / (TALLEST_CORAL * c)))
-    : TRAY_SCALE;
+  const trayScale = reef3DSidewaysTrayScale(H, c, colW / 3, slotH, TRAY_SCALE);
   return { width: W, height: H, insets, orientation: 'sideways', cell: c, board, band, tray, trayScale, ...bandSpots(band) };
 }
 
