@@ -379,6 +379,10 @@ describe("which levels have it", () => {
     // tests/reef-3d-lesson-wiring.test.ts.
     for (const mode of ["world", "free", "make-ten"] as const) expect(REEF_LESSON_MODES.has(mode), mode).toBe(reefLessonFor(mode) !== null);
   });
+  it("takes the reader lines from the lesson's script", () => {
+    const lesson = { ...REEF_TEN_LESSON, lines: { ...REEF_TEN_LESSON.lines, lift: REEF_WORLD_LESSON.lines.clear } };
+    expect(reefLessonSchedule(lesson, true).map(({ beat, line }) => line === lesson.lines[beat])).toEqual([true, true, true, true]);
+  });
   it("Make Ten lifts 6, shows it beside 4 and clears the line with the real engine", () => {
     const lesson = REEF_TEN_LESSON;
     const frame = reefLessonView(317, 364, "make-ten").frame;

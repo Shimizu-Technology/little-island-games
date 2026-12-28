@@ -570,6 +570,10 @@ describe("Make Ten on the web", () => {
       await tap(board.x + cell * 1.5, board.y + cell * 7.5);
       expect(host("reef3d-pip-total")).toHaveLength(1);
       expect(last().pastTen).toBe(1);
+      await press("1");
+      await press("ArrowUp");
+      expect(host("reef3d-row-total")).toHaveLength(1);
+      expect(host("reef3d-pip-total")).toHaveLength(0);
       await playOut(drop, () => last().status === "cleared", 12);
       await frames(75);
       expect(result).toHaveBeenCalledWith(expect.objectContaining({ stars: 3 }), true);

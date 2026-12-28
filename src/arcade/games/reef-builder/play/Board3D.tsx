@@ -294,19 +294,22 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const fx = useRef<Reef3DFx>(createReef3DFx());
   const streaks = mode !== "make-ten";
   const clockMs = useRef(0);
-  const [pipLine, setPipLine] = useState("");
-  const pipLineUntil = useRef(0);
+  const [pipNotice, setPipNotice] = useState<{ readonly space: number; readonly until: number; readonly lines: readonly string[] } | null>(null);
+  const noticeNow = useRef(pipNotice);
+  const updateNotice = useCallback((notice: typeof pipNotice) => {
+    noticeNow.current = notice;
+    setPipNotice(notice);
+  }, []);
   // The play time at which Pip's cheer last sounded, so a same-frame "passed best" never sounds it again.
   const pipAt = useRef<number | null>(null);
   const handle = useCallback((events: readonly Reef3DEvent[], before: Reef3DRuntime) => {
     if (events.length) {
       const refused = events.find((e) => e.kind === "past-ten-refused");
       if (refused) {
-        setPipLine(refused.overLines.map((line) => `That makes ${line.sum}.`).join(" "));
-        pipLineUntil.current = run.current.runtime.timeline.playTimeMs + 1500;
+        updateNotice({ space: refused.space, until: run.current.runtime.timeline.playTimeMs + 1500,
+          lines: [...new Set(refused.overLines.map((line) => `That makes ${line.sum}.`))] });
       } else if (events.some((e) => e.kind === "place" || e.kind === "pick" || e.kind === "past-ten-preview")) {
-        pipLineUntil.current = 0;
-        setPipLine("");
+        updateNotice(null);
       }
       fx.current = reef3DFxOn(fx.current, before, events, { streaks });
       const now = feelNow.current;
@@ -336,7 +339,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         callbacks.current.onFirstDrop?.();
       }
     }
-  }, [hinting, streaks]);
+  }, [hinting, streaks, updateNotice]);
   // The device record: the round's state as it opens and after every change of the round itself (a drop, a refused
   // drop past ten, a Helper switch, Finish). Frame steps change only the timeline, so they send nothing.
   const sent = useRef<Reef3DState | null>(null);
@@ -380,12 +383,15 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     const before = run.current.runtime;
     run.current = step.run;
     handle(step.events, before);
+    const notice = noticeNow.current;
+    const aim = notice && reef3DNumberPreview(step.run);
+    if (notice && aim && aim.space !== notice.space) updateNotice(null);
     sendRound();
     const next = hudOf(step.run, frameRef.current, readerNow.current);
     setHud((prev) => (sameHud(prev, next) ? prev : withAccess(next, step.run)));
     setFloating(step.run.runtime.timeline.floatHomes.length > 0);
     speak();
-  }, [handle, sendRound, speak]);
+  }, [handle, sendRound, speak, updateNotice]);
 
   // Pause, a sheet and the background: the drag goes home and the reef freezes. Coming back plays on at once. A board
   // that opens inactive (under a sheet, or in the background) opens frozen: the runtime starts playing, so it pauses.
@@ -430,10 +436,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     const before = run.current.runtime;
     const stepped = reef3DStep(run.current, f.layout, ms);
     run.current = stepped.run;
-    if (pipLineUntil.current && run.current.runtime.timeline.playTimeMs >= pipLineUntil.current) {
-      pipLineUntil.current = 0;
-      setPipLine("");
-    }
+    if (noticeNow.current && run.current.runtime.timeline.playTimeMs >= noticeNow.current.until) updateNotice(null);
     handle(stepped.events, before);
     sendRound();
     meter?.frame(shown?.() ?? clockMs.current, live.current && run.current.runtime.round.status === "playing");
@@ -616,7 +619,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         </View> : null}
         {idlePose ? <IdlePrompt pose={idlePose} origin={frame.origin}/> : null}
         <FxLabels labels={labels} frame={frame} font={font}/>
-        {mode === "make-ten" ? <ReefTotals frame={frame} totals={hud.totals} pipLine={pipLine}/> : null}
+        {mode === "make-ten" ? <ReefTotals frame={frame} totals={hud.totals} pipLines={pipNotice?.lines ?? []} font={font}/> : null}
         {aimCells ? <View testID="reef3d-key-spot" pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
           {aimCells.map((c) => {
             // A dark edge with a light dash inside it, so the outline reads on pale day sand and on night's (review 1).

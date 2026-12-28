@@ -40,7 +40,7 @@ vi.mock("expo-haptics", () => ({ impactAsync: async () => {}, notificationAsync:
 
 const { useArcadeAudio } = await import("../src/arcade/audio");
 const { UNRECORDED } = await import("../src/arcade/unrecorded");
-const { REEF3D_INTRO_SPEECH, REEF3D_INTRO_WORDS, REEF3D_TEN_SPEECH } = await import("../src/arcade/games/reef-builder/play/words");
+const { REEF3D_INTRO_SPEECH, REEF3D_INTRO_WORDS, REEF3D_TEN_SPEECH, REEF3D_TEN_WORDS } = await import("../src/arcade/games/reef-builder/play/words");
 const { withReef3D } = await import("../src/arcade/games/reef-builder/play/entry");
 const { reefLevel, reefLevels } = await import("../src/arcade/games/reef-builder/engine");
 const { REEF_3D } = await import("../src/arcade/games/reef-builder/play/choose");
@@ -87,6 +87,10 @@ describe("the two 3D lines", () => {
 
   it("the world line is what the Show me sheet shows under the goal, word for word", () => {
     expect(REEF3D_INTRO_WORDS).toBe(lines[REEF3D_INTRO_SPEECH]);
+  });
+
+  it("the Make Ten Show me words match the line for its recording", () => {
+    expect(REEF3D_TEN_WORDS === lines[REEF3D_TEN_SPEECH], REEF3D_TEN_SPEECH).toBe(true);
   });
 
   it("wait for their recordings: listed in unrecorded.ts, with no recording, clip or voice row claimed", () => {

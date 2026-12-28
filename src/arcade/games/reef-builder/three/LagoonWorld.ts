@@ -225,6 +225,7 @@ export class LagoonWorld {
   private readonly swimInk: MeshBasicMaterial;
   private readonly tideLit = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 1 });
   private readonly tideInk: MeshBasicMaterial;
+  private readonly tideFace = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   private readonly rippleMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false });
 
   /** Geometries this world built and still holds (freed on replace and on dispose). */
@@ -251,6 +252,8 @@ export class LagoonWorld {
   private readonly tops: Batch;
   /** Numerals 1..9, one pool each (index 0 is the 1). */
   private readonly digits: readonly Batch[];
+  private readonly tideTops: Batch;
+  private readonly tideDigits: readonly Batch[];
   private readonly landing: Batch;
   private readonly halo: Batch;
   private readonly openPolyps: Batch;
@@ -347,6 +350,8 @@ export class LagoonWorld {
     this.tops = makeBatch('tops', this.scene, top, m.glow, LAGOON_POOLS.tops);
     const digitGeos = Array.from({ length: 9 }, (_, i) => own(digitGeometry(i + 1)));
     this.digits = digitGeos.map((g, i) => makeBatch(`digits.${i + 1}`, this.scene, g, m.glow, LAGOON_POOLS.tops));
+    this.tideTops = makeBatch('fx.tide.tops', this.scene, top, this.tideFace, LAGOON_POOLS.tide, 1);
+    this.tideDigits = digitGeos.map((g, i) => makeBatch(`fx.tide.digits.${i + 1}`, this.scene, g, this.tideFace, LAGOON_POOLS.tide, 2));
     this.landing = makeBatch('landing', this.scene, own(landingGlowGeometry()), this.landingMat, LAGOON_POOLS.landing, 1);
     this.halo = makeBatch('preview.halo', this.scene, own(previewHaloGeometry()), this.haloMat, LAGOON_POOLS.preview, 1);
     this.openPolyps = makeBatch('preview.polyps', this.scene, own(openPolypsGeometry()), this.openMat, LAGOON_POOLS.preview, 2);
@@ -684,7 +689,7 @@ export class LagoonWorld {
     this.placePip(nuzzle ? (nuzzle.still ? 0 : at * (1 - nuzzle.t * nuzzle.t * (3 - 2 * nuzzle.t))) : at, frame.clock, frame.reducedMotion || !!fx?.calm, fx?.pip ?? null);
     this.drawSchool(frame.school ?? null, frame.clock, frame.reducedMotion || !!fx?.clean?.still);
     this.drawCelebration(frame, fx);
-    for (const b of [this.tops, ...this.digits]) finish(b);
+    for (const b of [this.tops, ...this.digits, this.tideTops, ...this.tideDigits]) finish(b);
     this.updateWeather(frame.clock, frame.reducedMotion);
   }
 
@@ -696,6 +701,8 @@ export class LagoonWorld {
     resetOutlined(this.fish);
     reset(this.tops);
     for (const d of this.digits) reset(d);
+    reset(this.tideTops);
+    for (const d of this.tideDigits) reset(d);
     const rocks = new Set(frame.rocks ?? []), fish = new Set(frame.fish ?? []);
     for (let s = 0; s < SPACES; s++) {
       const row = spaceRow(s), col = spaceCol(s), [x, y] = cellToWorld(row, col);
@@ -739,11 +746,11 @@ export class LagoonWorld {
   }
 
   /** A Make Ten top and its numeral, centred on a mound at (x, y, z) of scale `s`. */
-  private pushTop(x: number, y: number, z: number, value: number, s: number): void {
+  private pushTop(x: number, y: number, z: number, value: number, s: number, fading = false): void {
     const n = clamp(Math.round(value), 1, 9);
     const lift = (d: number) => y + (d * s * SIN_PITCH) / COS_PITCH;
-    push(this.tops, x, lift(TOP_Z), z + TOP_Z * s, 0, 0, 0, s, s * ROW_STRETCH, s);
-    push(this.digits[n - 1], x, lift(DIGIT_Z), z + DIGIT_Z * s, 0, 0, 0, s, s * ROW_STRETCH, s);
+    push(fading ? this.tideTops : this.tops, x, lift(TOP_Z), z + TOP_Z * s, 0, 0, 0, s, s * ROW_STRETCH, s);
+    push((fading ? this.tideDigits : this.digits)[n - 1], x, lift(DIGIT_Z), z + DIGIT_Z * s, 0, 0, 0, s, s * ROW_STRETCH, s);
   }
 
   /**
@@ -775,7 +782,7 @@ export class LagoonWorld {
   /** Depth the tray is drawn at: just in front of the lagoon's surface where the camera sees the tray's bottom. */
   private trayZ(f: ReefStageLayout): number { return waterDepthAt(f, f.tray.y + f.tray.height, WATER_Y) + 1.5; }
 
-  /** The tray's three slots: each coral at the layout's tray scale (0.45, or 0.7 on a sideways phone), centred in its slot; a coral that fits nowhere at 0.45 opacity. */
+  /** The tray's three slots: each coral centred at the layout's tray scale, with coral that fits nowhere dimmed. */
   private drawTray(tray: readonly (ReefTraySlot | null)[], f: ReefStageLayout): void {
     this.clusterReset(this.tray);
     this.clusterReset(this.trayDim);
@@ -913,7 +920,7 @@ export class LagoonWorld {
       // The tide's coral, rolling off its rows (or fading where it was under Reduce Motion). Each shrinks to
       // nothing as it reaches the rim's inner edge, so no coral is drawn over the bamboo or cut off by the screen.
       if (fx.tide) {
-        this.tideLit.opacity = this.tideInk.opacity = clamp(fx.tide.opacity, 0, 1);
+        this.tideFace.opacity = this.tideLit.opacity = this.tideInk.opacity = clamp(fx.tide.opacity, 0, 1);
         for (const c of fx.tide.coral) {
           const pool = this.tideCoral[clamp(Math.round(c.color), 0, COLOURS - 1)]!, foot = coralFootprint(pool);
           const [x, y, zz] = cellToWorld(c.row, c.col, CORAL_Z), turn = -(c.col - spaceCol(c.space)) * 0.6;
@@ -922,7 +929,7 @@ export class LagoonWorld {
           const k = Math.min(clamp(c.size, 0, 1), (REEF_COLS / 2 - Math.abs(x)) / half);
           if (k > 0.02) {
             pushOutlined(pool, x, y, zz, 0, 0, turn, k, k * ROW_STRETCH, k);
-            if (c.value !== undefined) this.pushTop(x, y, zz, c.value, k * fx.tide.opacity);
+            if (c.value !== undefined) this.pushTop(x, y, zz, c.value, frame.reducedMotion ? k : k * fx.tide.opacity, frame.reducedMotion);
           }
         }
       }
@@ -1041,7 +1048,7 @@ export class LagoonWorld {
     const m = this.materials;
     return {
       geometries: [...this.owned],
-      materials: [this.dimLit, this.dimInk, this.landingMat, this.haloMat, this.openMat, this.bubbleMat, this.puffMat, this.lightMat, this.sparkleMat, this.swimLit, this.swimInk, this.tideLit, this.tideInk, this.rippleMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
+      materials: [this.dimLit, this.dimInk, this.landingMat, this.haloMat, this.openMat, this.bubbleMat, this.puffMat, this.lightMat, this.sparkleMat, this.swimLit, this.swimInk, this.tideLit, this.tideInk, this.tideFace, this.rippleMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
     };
   }
 

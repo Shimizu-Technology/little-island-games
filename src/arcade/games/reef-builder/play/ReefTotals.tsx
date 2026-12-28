@@ -1,43 +1,68 @@
 import React from "react";
 import { Text, View } from "react-native";
 import type { Reef3DBoardFrame } from "./band";
-import type { Reef3DRect } from "./layout";
+import { reef3DTextWidthWithMargin, type Reef3DRect } from "./layout";
 
 export type ReefTotalsReading = readonly [row: number, col: number, rowSum: number, colSum: number, bubbles: string];
 
 const INK = "#24414A";
 const WATER = "#E2F7F4";
 const SUM = "#D5F0F5";
+export const REEF_TOTAL_PADDING = 8;
+const CHIP_GAP = 4;
 const box = (r: Reef3DRect) => ({ position: "absolute" as const, left: r.x, top: r.y, width: r.width, height: r.height });
 
-/** Reserve the right end of the lower band for the totals, above the rim on an upright screen. */
-export function reefTotalBoxes(frame: Reef3DBoardFrame) {
-  const scoreLine = frame.scoreLine.rect;
-  const spot = { x: frame.band.x + frame.band.width - 88, y: scoreLine.y + scoreLine.height + 3, width: 76, height: 16 };
-  return { row: spot, col: { ...spot, y: spot.y + spot.height + 2 } };
+type ChipKind = "row-total" | "col-total" | "past-ten-bubble" | "pip-total";
+type ChipLabel = { readonly kind: ChipKind; readonly label: string };
+
+export function reefTotalChips(frame: Reef3DBoardFrame, totals: ReefTotalsReading | null, pipLines: readonly string[]) {
+  const rows = frame.numberRows;
+  if (!rows) return [];
+  const { rect, score, fontSize, lineHeight } = frame.scoreLine;
+  const widthOf = ({ label }: ChipLabel) => Math.ceil(reef3DTextWidthWithMargin(label, fontSize)) + 2 * REEF_TOTAL_PADDING;
+  const widthOfRow = (chips: readonly ChipLabel[]) => chips.reduce((sum, chip) => sum + widthOf(chip), 0) + CHIP_GAP * Math.max(0, chips.length - 1);
+  const place = (chips: readonly ChipLabel[], row: Reef3DRect) => {
+    const height = Math.min(row.height, lineHeight + 2);
+    let x = row.x + row.width - widthOfRow(chips);
+    return chips.map((chip) => {
+      const width = widthOf(chip);
+      const rect = { x, y: row.y + (row.height - height) / 2, width, height };
+      x += width + CHIP_GAP;
+      return { ...chip, rect };
+    });
+  };
+
+  const totalLabels: ChipLabel[] = totals ? [
+    { kind: "row-total", label: `Row ${totals[0] + 1} · ${totals[2]}` },
+    { kind: "col-total", label: `Column ${totals[1] + 1} · ${totals[3]}` },
+  ] : [];
+  const messages: ChipLabel[] = totals?.[4]
+    ? totals[4].split(" · ").map((label) => ({ kind: "past-ten-bubble", label }))
+    : pipLines.map((label) => ({ kind: "pip-total", label }));
+  const besideScore = { ...rect, x: score.x + score.width + 8, width: rect.x + rect.width - score.x - score.width - 8 };
+  const totalChips = place(totalLabels, rows.totals);
+  if (widthOfRow(messages) <= besideScore.width) return [...totalChips, ...place(messages, besideScore)];
+  if (widthOfRow(messages) <= rows.sums.width) return [...totalChips, ...place(messages, rows.sums)];
+  // Two Pip sentences can be wider than the smallest band. They appear after the aim and its totals have gone home.
+  return [...place(messages.slice(0, 1), rows.totals), ...place(messages.slice(1), rows.sums)];
 }
 
-export function ReefTotals({ frame, totals, pipLine }: {
+export function ReefTotals({ frame, totals, pipLines, font }: {
   frame: Reef3DBoardFrame;
   totals: ReefTotalsReading | null;
-  pipLine: string;
+  pipLines: readonly string[];
+  font: boolean;
 }) {
-  const boxes = reefTotalBoxes(frame);
-  const { rect, score } = frame.scoreLine;
-  const badgeLeft = score.x + score.width + 8;
-  const equations = totals?.[4] ? totals[4].split(" · ") : [];
-  const messages = equations.length ? equations : pipLine ? [pipLine] : [];
   return (
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={box({ x: 0, y: 0, ...frame.arena })}>
-      {totals ? (["row", "col"] as const).map((axis) => {
-        const r = boxes[axis];
-        const [row, col, rowSum, colSum] = totals;
-        const label = axis === "row" ? `Row ${row + 1} · ${rowSum}` : `Column ${col + 1} · ${colSum}`;
-        return <Text key={axis} testID={`reef3d-${axis}-total`} allowFontScaling={false} style={{ ...box(r), color: INK, backgroundColor: WATER, fontWeight: "800", fontSize: 11, lineHeight: r.height, borderRadius: r.height / 2, textAlign: "center" }}>{label}</Text>;
-      }) : null}
-      {messages.length ? <View style={{ position: "absolute", left: badgeLeft, top: rect.y, width: rect.x + rect.width - badgeLeft, height: rect.height, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 3 }}>
-        {messages.map((message, i) => <Text key={i} testID={equations.length ? "reef3d-past-ten-bubble" : "reef3d-pip-total"} allowFontScaling={false} style={{ color: INK, backgroundColor: SUM, paddingHorizontal: 6, borderRadius: 12, fontSize: 12, lineHeight: 20, fontWeight: "800" }}>{message}</Text>)}
-      </View> : null}
+      {reefTotalChips(frame, totals, pipLines).map(({ kind, label, rect }, i) =>
+        <Text key={`${kind}-${i}`} testID={`reef3d-${kind}`} allowFontScaling={false} numberOfLines={1}
+          style={{ ...box(rect), color: INK, backgroundColor: kind === "row-total" || kind === "col-total" ? WATER : SUM,
+            ...(font ? { fontFamily: "Nunito_800ExtraBold", fontWeight: "normal" } : { fontWeight: "800" }),
+            fontSize: frame.scoreLine.fontSize, lineHeight: rect.height, includeFontPadding: false,
+            paddingHorizontal: REEF_TOTAL_PADDING, borderRadius: rect.height / 2, textAlign: "center" }}>
+          {label}
+        </Text>)}
     </View>
   );
 }
