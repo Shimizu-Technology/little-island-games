@@ -726,7 +726,8 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
     for (const timeOfDay of timesOfDay) {
       for (const weather of weatherKinds) {
         const atmosphere: Atmosphere = { timeOfDay, weather };
-        world.update(frame(IPHONE, { atmosphere, ...fullReef(), makeTen: false }));
+        // With motion on: Reduce Motion takes Home's rain, snow and leaves away (RB1.14, tests/reef-3d-celebrations.test.ts).
+        world.update(frame(IPHONE, { atmosphere, ...fullReef(), makeTen: false, reducedMotion: false }));
         expect(world.currentLook).toEqual(resolveReefLook(atmosphere));
         expect(w.weather.mesh.visible, `${timeOfDay} ${weather}`).toBe(weather !== 'clear');
         skies.add(world.currentLook.skyTop);
