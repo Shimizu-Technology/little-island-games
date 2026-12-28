@@ -92,6 +92,12 @@ export type Reef3DSidewaysRow = {
   readonly trayTop: number;
   readonly trayBottom: number;
   readonly bottomRowFinger: number;
+  /**
+   * Tray coral scale (share of a space). Lead decision, 28 Dec, amending the spec's sideways rows: on a phone held
+   * sideways (a sideways window at most 500 pt tall) it is 0.7, and the slot is 3 × 0.7 c + 16 pt tall (the tallest
+   * coral with 8 pt above and below). Every other sideways row keeps 0.45 and 1.9 spaces.
+   */
+  readonly trayScale: number;
 };
 
 export type Reef3DPickupClearanceRow = {
@@ -344,9 +350,10 @@ export const REEF3D_SIDEWAYS_ROWS: readonly Reef3DSidewaysRow[] = [
     bandTop: 60.0,
     bandBottom: 164.0,
     slotWidth: 175.3,
-    slotHeight: 62.2,
-    trayTop: 315.8,
+    slotHeight: 84.8, // spec 62.2 (1.9 c) before the 28 Dec amendment
+    trayTop: 293.2, // spec 315.8
     trayBottom: 378.0,
+    trayScale: 0.7,
     bottomRowFinger: 378.0,
   },
   {
@@ -366,9 +373,10 @@ export const REEF3D_SIDEWAYS_ROWS: readonly Reef3DSidewaysRow[] = [
     bandTop: 60.0,
     bandBottom: 164.0,
     slotWidth: 106.7,
-    slotHeight: 45.6,
-    trayTop: 262.4,
+    slotHeight: 66.4, // spec 45.6 (1.9 c) before the 28 Dec amendment
+    trayTop: 241.6, // spec 262.4
     trayBottom: 308.0,
+    trayScale: 0.7,
     bottomRowFinger: 308.0,
   },
   {
@@ -388,9 +396,10 @@ export const REEF3D_SIDEWAYS_ROWS: readonly Reef3DSidewaysRow[] = [
     bandTop: 60.0,
     bandBottom: 164.0,
     slotWidth: 121.3,
-    slotHeight: 58.7,
-    trayTop: 304.3,
+    slotHeight: 80.8, // spec 58.7 (1.9 c) before the 28 Dec amendment
+    trayTop: 282.2, // spec 304.3
     trayBottom: 363.0,
+    trayScale: 0.7,
     bottomRowFinger: 363.0,
   },
   {
@@ -410,9 +419,10 @@ export const REEF3D_SIDEWAYS_ROWS: readonly Reef3DSidewaysRow[] = [
     bandTop: 60.0,
     bandBottom: 164.0,
     slotWidth: 151.0,
-    slotHeight: 57.2,
-    trayTop: 299.8,
+    slotHeight: 79.3, // spec 57.2 (1.9 c) before the 28 Dec amendment
+    trayTop: 277.7, // spec 299.8
     trayBottom: 357.0,
+    trayScale: 0.7,
     bottomRowFinger: 357.0,
   },
   {
@@ -432,9 +442,10 @@ export const REEF3D_SIDEWAYS_ROWS: readonly Reef3DSidewaysRow[] = [
     bandTop: 60.0,
     bandBottom: 164.0,
     slotWidth: 159.0,
-    slotHeight: 66.7,
-    trayTop: 330.3,
+    slotHeight: 89.8, // spec 66.7 (1.9 c) before the 28 Dec amendment
+    trayTop: 307.2, // spec 330.3
     trayBottom: 397.0,
+    trayScale: 0.7,
     bottomRowFinger: 397.0,
   },
   {
@@ -457,6 +468,7 @@ export const REEF3D_SIDEWAYS_ROWS: readonly Reef3DSidewaysRow[] = [
     slotHeight: 128.1,
     trayTop: 559.9,
     trayBottom: 688.0,
+    trayScale: 0.45,
     bottomRowFinger: 661.0,
   },
   {
@@ -479,6 +491,7 @@ export const REEF3D_SIDEWAYS_ROWS: readonly Reef3DSidewaysRow[] = [
     slotHeight: 131.4,
     trayTop: 624.6,
     trayBottom: 756.0,
+    trayScale: 0.45,
     bottomRowFinger: 700.7,
   },
   {
@@ -501,6 +514,7 @@ export const REEF3D_SIDEWAYS_ROWS: readonly Reef3DSidewaysRow[] = [
     slotHeight: 139.0,
     trayTop: 659.0,
     trayBottom: 798.0,
+    trayScale: 0.45,
     bottomRowFinger: 736.4,
   },
   {
@@ -523,6 +537,7 @@ export const REEF3D_SIDEWAYS_ROWS: readonly Reef3DSidewaysRow[] = [
     slotHeight: 152.5,
     trayTop: 655.5,
     trayBottom: 808.0,
+    trayScale: 0.45,
     bottomRowFinger: 774.4,
   },
   {
@@ -545,6 +560,7 @@ export const REEF3D_SIDEWAYS_ROWS: readonly Reef3DSidewaysRow[] = [
     slotHeight: 133.6,
     trayTop: 578.4,
     trayBottom: 712.0,
+    trayScale: 0.45,
     bottomRowFinger: 712.0,
   },
   {
@@ -567,6 +583,7 @@ export const REEF3D_SIDEWAYS_ROWS: readonly Reef3DSidewaysRow[] = [
     slotHeight: 156.2,
     trayTop: 631.8,
     trayBottom: 788.0,
+    trayScale: 0.45,
     bottomRowFinger: 788.0,
   },
 ];

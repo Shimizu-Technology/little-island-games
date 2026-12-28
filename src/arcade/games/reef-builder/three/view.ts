@@ -1,5 +1,6 @@
 import type { OrthographicCamera } from 'three';
 import { BOARD_SIZE } from '../play/corals';
+import { reef3DSidewaysSlotHeight, reef3DSidewaysTrayScale } from '../play/traySize';
 
 /**
  * Reef Builder's fixed Little Lagoon camera and the stage's screen framing (spec-reef-builder.md,
@@ -69,6 +70,8 @@ export type ReefStageLayout = {
   readonly band: Rect;
   /** The tray's three equal slots. */
   readonly tray: Rect;
+  /** Tray corals' size as a share of a space: 0.45 when left out (0.7 on a sideways phone). */
+  readonly trayScale?: number;
   /** The Islander's head-and-shoulders spot centre (x, pt). */
   readonly islanderX: number;
   /** Pip swims between these two x positions (pt), its centre always inside them. */
@@ -113,9 +116,12 @@ function sideways(W: number, H: number, insets: ReefInsets): ReefStageLayout | n
   const colX = board.x + board.width + 24, colW = insets.left + arenaW - 16 - colX;
   if (colW < 320) return null;
   const band = rect(colX, T + 12, colW, BAND_MAX_PT);
-  const slotH = TRAY_SLOT_SPACES * c;
-  const tray = rect(colX, H - insets.bottom - 12 - slotH, colW, slotH);
-  return { width: W, height: H, insets, orientation: 'sideways', cell: c, board, band, tray, ...bandSpots(band) };
+  // A phone held sideways draws its tray corals bigger (lead decision, 28 Dec): the rule is play/traySize.ts's.
+  const bottom = H - insets.bottom - 12;
+  const slotH = reef3DSidewaysSlotHeight(H, c, TRAY_SLOT_SPACES * c, bottom - (T + 12) - BAND_MAX_PT - 12);
+  const tray = rect(colX, bottom - slotH, colW, slotH);
+  const trayScale = reef3DSidewaysTrayScale(H, c, colW / 3, slotH, TRAY_SCALE);
+  return { width: W, height: H, insets, orientation: 'sideways', cell: c, board, band, tray, trayScale, ...bandSpots(band) };
 }
 
 /**
