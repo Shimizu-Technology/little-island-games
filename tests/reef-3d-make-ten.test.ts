@@ -163,7 +163,8 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
     // RB1.13's screen-facing wiring (the 3D round, its store reads, the Pause part and the frame meter) is pinned by
     // tests/reef-3d-core-rules-part2.test.ts and tests/reef-3d-wiring.test.ts; its other modules stay pure and are checked here.
     const board = ["Board3D.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
-    const screenWiring = ["Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts"];
+    // RB1.17's Show me picture (ShowMe.tsx) is screen-facing too; its round, framing and modes stay pure and are checked here.
+    const screenWiring = ["Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];
     const wiring = new Set(["choose.ts", "entry.tsx", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     const forbidden = [

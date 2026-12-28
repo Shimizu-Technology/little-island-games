@@ -230,7 +230,9 @@ describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
     // RoundStore.tsx, the store reads, lazily), the Pause sheet part (PauseExtra.tsx, PauseMeter.tsx) and the frame meter (meter.ts, which reads the GL
     // stage's shown-frame times). Its idle prompt, first-time hint, Free Play best, words and resume stay pure and are checked here.
     const board = ["Board3D.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
-    const screenWiring = ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts"];
+    // RB1.17 (issue #591) adds the Show me lesson's picture (ShowMe.tsx: React, the GL stage, its stills' timers), loaded
+    // only by Round3D.tsx's lazy import; its round, framing and modes (lesson.ts, lessonView.ts, lessonModes.ts) stay pure.
+    const screenWiring = ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];
     const wiring = new Set(["choose.ts", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     expect(playFiles.map((f) => path.basename(f))).toEqual(expect.arrayContaining(["engine3d.ts", "dealer.ts"]));
