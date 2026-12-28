@@ -292,15 +292,15 @@ describe("RB1.16 the first-drop hint and the keyboard (review 1 on #673)", () =>
 });
 
 describe("RB1.16 the play surface's keyboard focus ring (review 1 on #673)", () => {
-  it("shows a two-tone ring while the keyboard has the play surface, none for a click's focus, and none once it leaves", async () => {
+  it("shows a two-tone ring (dark edge, light inside) while the keyboard has the play surface, none for a click's focus, and none once it leaves", async () => {
     await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });
     const ring = () => surface().props.style.boxShadow;
     expect(ring()).toBeUndefined();
     expect(surface().props.style.outline).toBe("none");
     await act(async () => { surface().props.onFocus({ currentTarget: { matches: (sel: string) => sel === ":focus-visible" } }); });
     expect(ring()).toBe(REEF3D_FOCUS_RING);
-    expect(REEF3D_FOCUS_RING).toContain(REEF3D_SPOT_EDGE);
-    expect(REEF3D_FOCUS_RING).toContain(REEF3D_SPOT_DASH);
+    // Dark at the edge (the first shadow, drawn on top), light inside it.
+    expect(REEF3D_FOCUS_RING).toBe(`inset 0 0 0 3px ${REEF3D_SPOT_EDGE}, inset 0 0 0 6px ${REEF3D_SPOT_DASH}`);
     await act(async () => { surface().props.onBlur({}); });
     expect(ring()).toBeUndefined();
     // A click's focus (not :focus-visible): no ring.
