@@ -7,6 +7,8 @@ import { wordWidth } from '../src/components/wordFit';
 import { arcadeGames } from '../src/arcade/registry';
 import { emptyArcadeLearner } from '../src/arcade/progress';
 import { allCrossingLevels, crossingLevel } from '../src/arcade/games/crab-crossing/crossing/levels';
+// The arcade screen reads Reduce Motion and the screen reader for its result card's entrance.
+vi.mock('../src/components/screenReader', () => ({ useScreenReader: () => false, announce() {} }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
 const viewport=vi.hoisted(()=>({width:393,height:852,fontScale:3.12}));
 const db=vi.hoisted(()=>({raw:null as string|null}));
