@@ -51,6 +51,29 @@ function round(level: ReefState['level'], seed: number) {
 /** Every 2D round below, state by state, at 87da8bdd. */
 const PLAYED = 'a6336a85d38be6e28d3fcb47d595b12ee51d4597e88254883556b9fdbdceda07';
 
+describe('Make Ten copy and lesson follow the learn switch', () => {
+  it('changes only the switched-on Make Ten cards', () => {
+    const level = reefLevel('learn-1');
+    const parts = { Board3D: () => null as never, Teach3D: () => null as never };
+    const before = 'Show a fit points to a place that works. Same stars.';
+    const entry = { levels: reefLevels, level: reefLevel, helperDetail: before } as unknown as Omit<ArcadePlay, 'savedRound'>;
+    const shipped = withReef3D(entry, parts);
+    expect(shipped.helperDetail).toBe(before);
+    expect(shipped.ownLesson).toBeUndefined();
+    expect(shipped.level('learn-1')).toBe(level);
+    const otherWorld = withReef3D(entry, { ...parts, on: new Set(['w1']) });
+    expect(otherWorld.helperDetail).toEqual(expect.any(Function));
+    if (typeof otherWorld.helperDetail !== 'function') throw new Error('Expected a Helper detail function');
+    expect(otherWorld.helperDetail(true, level)).toBe(before);
+    expect(otherWorld.ownLesson?.(level)).toBe(false);
+    const on = withReef3D(entry, { ...parts, on: new Set(['learn']) });
+    if (typeof on.helperDetail !== 'function') throw new Error('Expected a Helper detail function');
+    expect(on.helperDetail(true, level)).toBe('Show a fit finds a number that makes ten. Same stars.');
+    expect(on.ownLesson?.(level)).toBe(true);
+    expect(on.level('learn-1').goals[2]).toBe('Finish for 3 stars');
+  });
+});
+
 describe('the Reef Builder off switch, empty', () => {
   it('switches nothing on, and only Reef Builder\'s entry wrapper, the boundary table and the sound gate read it', () => {
     expect(REEF_3D).toBeInstanceOf(Set);

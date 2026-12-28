@@ -22,7 +22,7 @@ const MINE = [LAYOUT, GESTURE] as const;
  * play/Round3D.tsx's lazy import (`tests/reef-3d-board-imports.test.ts`). RB1.16's accessible tray and reef
  * (ReaderReef.tsx, issue #590) reads the layout's rectangle type.
  */
-const BOARD = new Set([`${DIR}/Board3D.tsx`, `${DIR}/band.ts`, `${DIR}/run.ts`, `${DIR}/idle.ts`, `${DIR}/ReaderReef.tsx`]);
+const BOARD = new Set([`${DIR}/Board3D.tsx`, `${DIR}/band.ts`, `${DIR}/run.ts`, `${DIR}/idle.ts`, `${DIR}/ReaderReef.tsx`, `${DIR}/ReefTotals.tsx`]);
 /**
  * RB1.17's Show me lesson (issue #591) plays the board's own run on a lesson reef, so its round frames the board with
  * layout.ts and steers it with gesture.ts; its picture and modes name the layout's modes as a type. The lesson is reached

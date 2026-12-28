@@ -370,6 +370,23 @@ describe("Reduce Motion's fades when the picture is reframed", () => {
 });
 
 describe("a screen reader", () => {
+  it("Make Ten waits for the drawn number pose before announcing it", async () => {
+    vi.useFakeTimers();
+    app.reader = true;
+    app.holdFades = true;
+    const clock = { t: 0 };
+    app.now = () => clock.t;
+    app.drawnAt = drawnNow;
+    await act(async () => {
+      root = TestRenderer.create(<ReefLesson learning together={false} goal="Make ten. Let the fish swim free." onTone={onTone} active level={reefLevel("learn-1")}/>);
+    });
+    await readerTo(clock, 2400, () => false);
+    expect(app.said).toEqual([]);
+    await readerTo(clock, 2500, () => true);
+    expect(app.said[0]).toMatchObject({ line: "A hand lifts the six.", drawn: { beat: "lift" } });
+    expect(lastScene().held?.value).toBe(6);
+  });
+
   it("hears each step once, in order, the first a lead after opening and each next a lead or more after the last", async () => {
     vi.useFakeTimers();
     app.reader = true;

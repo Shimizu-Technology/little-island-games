@@ -24,11 +24,13 @@ import {
 import { reef3DGrabOffsetX, reef3DTrayCoralRect } from "../src/arcade/games/reef-builder/play/gesture";
 import type { Reef3DLayout } from "../src/arcade/games/reef-builder/play/layout";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
+import { reefTotalBoxes } from "../src/arcade/games/reef-builder/play/ReefTotals";
 import {
   createReef3DBoardRun,
   reef3DCancel,
   reef3DFitGlowing,
   reef3DHintDue,
+  reef3DNumberPreview,
   reef3DNeedsHint,
   reef3DPause,
   reef3DPlanHint,
@@ -99,6 +101,59 @@ const touch = (run: Reef3DBoardRun, L: Reef3DLayout, kind: "down" | "move" | "up
   reef3DTouch(run, L, { kind, fingerId, x, y }).run;
 const scene = (run: Reef3DBoardRun, frame: Reef3DBoardFrame, clock = 0) => reef3DSceneFrame(run, frame, { clock, reducedMotion: false });
 const step = (run: Reef3DBoardRun, frame: Reef3DBoardFrame, ms: number) => reef3DStep(run, frame.layout, ms).run;
+
+describe("RB1.21 the numbered board", () => {
+  it.each([[320, 568], [852, 393]])("keeps both totals beside the board at %d × %d", (width, height) => {
+    const frame = reef3DBoardFrame({ width, height, mode: "make-ten", helper: true, streak: 0, textScale: 1.3, scoreText: "0", goalText: "0/2" });
+    const overlaps = (a: typeof frame.board, b: typeof frame.board) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const rects = reefTotalBoxes(frame, r, c, null);
+      for (const box of Object.values(rects)) {
+        for (const other of [frame.board, frame.showFit, frame.finish, frame.tray]) if (other) expect(overlaps(box, other)).toBe(false);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        expect(box.y + box.height).toBeLessThanOrEqual(height);
+      }
+    }
+  });
+
+  it("refuses an open space past ten with Helper, redirects from an occupied space and glows an exact ten", () => {
+    const frame = reef3DBoardFrame({ ...IPHONE, mode: "make-ten", helper: true, streak: 0, textScale: 1, scoreText: "0", goalText: "0/2" });
+    const start = createReef3DRuntime("learn-1", 9, true);
+    const round = { ...start.round, pieces: [{ ...piece(0), value: 7 }, { ...piece(0, 1), value: 6 }, { ...piece(0, 2), value: 1 }] };
+    let run = createReef3DBoardRun({ ...start, round });
+    const { down, at } = fingerFor(frame, run, 0, 7, 1);
+    run = touch(run, frame.layout, "down", down.x, down.y);
+    run = touch(run, frame.layout, "move", at.x, at.y);
+    expect(reef3DNumberPreview(run)).toMatchObject({ kind: "past-ten", row: 7, col: 1 });
+    expect(scene(run, frame).landing).toEqual([]);
+    run = touch(run, frame.layout, "up", at.x, at.y);
+    expect(run.runtime.round).toMatchObject({ pastTen: 1, moves: 0 });
+    expect(run.floats).toHaveLength(1);
+    const occupied = fingerFor(frame, run, 0, 7, 0);
+    run = touch(run, frame.layout, "down", occupied.down.x, occupied.down.y);
+    run = touch(run, frame.layout, "move", occupied.at.x, occupied.at.y);
+    expect(reef3DNumberPreview(run)).toMatchObject({ kind: "fit", row: 6, col: 1, forgiven: true });
+    run = reef3DTouch(run, frame.layout, { kind: "cancel", fingerId: 1 }).run;
+    run = reef3DShowFit(run);
+    expect(run.hint?.fit?.preview.clear.count).toBeGreaterThan(0);
+    expect(reef3DFitGlowing(run)).toBe(true);
+  });
+
+  it("draws the old numbers leaving the tray, then the fitting replacements", () => {
+    const frame = reef3DBoardFrame({ ...IPHONE, mode: "make-ten", helper: false, streak: 0, textScale: 1, scoreText: "0", goalText: "0/3" });
+    const start = createReef3DRuntime("learn-3", 77, false);
+    const round = { ...start.round, board: Array.from({ length: 64 }, (_, s) => s % 9 === 0 ? 7 : 0),
+      appearance: Array.from({ length: 64 }, (_, s) => s % 9 === 0 ? s % 4 : -1), fish: [],
+      pieces: [2, 8, 9].map((value, i) => ({ ...piece(0, i), value })) };
+    let run = createReef3DBoardRun({ ...start, round });
+    run = reef3DSend(run, frame.layout, { type: "place", slot: 0, row: 0, col: 1 }).run;
+    run = step(run, frame, 40);
+    expect(scene(run, frame).tray?.map(p => p?.value)).toEqual([undefined, 8, 9]);
+    run = step(run, frame, 120);
+    expect(scene(run, frame).tray?.map(p => p?.value)).toEqual(run.runtime.round.pieces.map(p => p?.value));
+    expect(run.runtime.round).toMatchObject({ helped: false, tides: 0, pastTen: 0 });
+  });
+});
 
 describe("RB1.12 touch controls on the board run", () => {
   const frame = frameFor(false), L = frame.layout;

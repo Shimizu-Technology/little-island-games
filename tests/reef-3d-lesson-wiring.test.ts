@@ -38,7 +38,7 @@ vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 
 const { arcadePlays } = await import("../src/arcade/plays");
 const { REEF_3D } = await import("../src/arcade/games/reef-builder/play/choose");
-const { REEF3D_INTRO_WORDS } = await import("../src/arcade/games/reef-builder/play/words");
+const { REEF3D_INTRO_WORDS, REEF3D_TEN_WORDS } = await import("../src/arcade/games/reef-builder/play/words");
 const { REEF_LESSON_MODES, reefLessonModeOf } = await import("../src/arcade/games/reef-builder/play/lessonModes");
 const { reefLessonFor } = await import("../src/arcade/games/reef-builder/play/lesson");
 
@@ -106,24 +106,25 @@ describe("(b) speech decides by level", () => {
 });
 
 describe("(b) the lesson decides by level", () => {
-  it("a 3D world level and 3D Free Play show Reef Builder's own lesson; a 2D level and Make Ten keep the screen's", () => {
+  it("3D world levels, Make Ten and Free Play show Reef Builder's own lesson", () => {
     const mixed = wrapped(["w1", "learn", "endless"]);
     expect(mixed.Teach).toBe(Teach3D);
     for (const level of all) {
-      const own = level === "endless" || level.world === "w1";
+      const own = level === "endless" || level.world === "w1" || learnOf(level);
       expect(mixed.ownLesson!(level), idOf(level)).toBe(own);
     }
     const free2D = wrapped(["w2"]);
     expect(free2D.ownLesson!("endless")).toBe(false);
     expect(free2D.ownLesson!(reefLevel("w2-5"))).toBe(true);
     expect(free2D.ownLesson!(reefLevel("w1-5"))).toBe(false);
+    expect(free2D.ownLesson!(reefLevel("learn-1"))).toBe(false);
   });
 
   it("the own lesson shows the world intro's words under it; every other level keeps the screen's (none for Reef)", () => {
     const mixed = wrapped(["w1", "learn", "endless"]);
     for (const level of all) for (const [learning, together] of ways) {
-      const own = level === "endless" || level.world === "w1";
-      expect(mixed.teachingDetail!(learning, together, level), `${idOf(level)} ${learning},${together}`).toBe(own ? REEF3D_INTRO_WORDS : "");
+      const text = learnOf(level) ? REEF3D_TEN_WORDS : level === "endless" || level.world === "w1" ? REEF3D_INTRO_WORDS : "";
+      expect(mixed.teachingDetail!(learning, together, level), `${idOf(level)} ${learning},${together}`).toBe(text);
     }
     expect(mixed.teachingDetail!(false, false)).toBe("");
     // An entry with words of its own keeps them wherever the own lesson isn't shown.

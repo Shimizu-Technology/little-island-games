@@ -185,8 +185,8 @@ const store = () => seen.store!;
 const labelled = {
   createNodeMock: (el: ReactElement) => new Proxy({ label: (el.props as { accessibilityLabel?: string }).accessibilityLabel }, { get: (t, k) => (k === "label" ? t.label : k === "then" ? undefined : () => {}) }),
 };
-async function launch(options?: typeof labelled) {
-  arcadePlays["reef-builder"] = checkpoint();
+async function launch(options?: typeof labelled, learn = false) {
+  arcadePlays["reef-builder"] = learn ? withReef3D(BASE, { on: new Set(["learn"]), ...reef3DParts }) : checkpoint();
   seen.store = undefined;
   await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe)), options); });
   await waitFor(() => !!seen.store?.ready);
@@ -879,5 +879,60 @@ describe("RB1.16 VoiceOver on the shared screen: Pause is read first when the sh
     expect(app.heard).toEqual(["focus: Pause", `say: Helper on, ${hearts} hearts left`]);
     await seconds(1);
     expect(app.heard).toHaveLength(2);
+  });
+});
+
+describe("RB1.21 Make Ten credit through the device record and family save", () => {
+  it.each([
+    { kind: "clean resume", refuse: false, reopen: false, tide: false, helper: false, assisted: false },
+    { kind: "first refusal after resume", refuse: true, reopen: false, tide: false, helper: false, assisted: true },
+    { kind: "quit immediately after a refusal", refuse: true, reopen: true, tide: false, helper: false, assisted: true },
+    { kind: "two-row tide", refuse: false, reopen: false, tide: true, helper: false, assisted: false },
+    { kind: "Helper", refuse: false, reopen: false, tide: false, helper: true, assisted: true },
+  ])("keeps three stars and records the correct credit after $kind", async ({ refuse, reopen, tide, helper, assisted }) => {
+    const who = "family", save = validation.emptySave(), id = "learn-1", round = "make-ten-resume";
+    const fresh = createReef3D(id, provedReef.levels[id][0], helper);
+    const polyp = (value: number, color: number) => ({ shape: 0, value, color, source: "dealt" as const });
+    const start: Reef3DState = tide ? {
+      ...fresh, board: Array.from({ length: 64 }, (_, s) => s === 63 ? 0 : 1),
+      appearance: Array.from({ length: 64 }, (_, s) => s === 63 ? -1 : s % 4),
+      pieces: [polyp(1, 0), polyp(7, 1), polyp(6, 2)], fish: [], moves: 63, lines: 1, score: 630,
+    } : { ...fresh, pieces: [polyp(6, 0), polyp(7, 1), polyp(1, 2)] };
+    expect(validReef3DState(start)).toBe(true);
+    family.reset(JSON.stringify(save));
+    put(record(who, start, { round }, save));
+    const resume = async () => {
+      await launch(undefined, true);
+      await press(/Continue saved Reef Builder round/);
+      await boardUp();
+    };
+    await resume();
+    expect(roundOf(who).pastTen).toBe(0);
+    expect(shown("reef3d-hearts")).toHaveLength(0);
+    expect(shown("reef3d-badge")).toHaveLength(0);
+    if (refuse) {
+      await drop(who, { slot: 1, row: 7, col: 1 });
+      expect(roundOf(who)).toMatchObject({ pastTen: 1, moves: 0, helped: false });
+      await waitFor(() => JSON.parse(recordOnDisk(who)!).state.pastTen === 1);
+      if (reopen) {
+        await close();
+        await resume();
+        expect(roundOf(who).pastTen).toBe(1);
+      }
+    }
+    if (tide) {
+      await drop(who, { slot: 0, row: 7, col: 7 });
+      expect(roundOf(who)).toMatchObject({ tides: 1, helped: false, pastTen: 0 });
+      await seconds(2);
+    }
+    for (let i = 0; i < 12 && roundOf(who).status === "playing"; i++) await drop(who);
+    expect(roundOf(who).status).toBe("cleared");
+    await seconds(1.4);
+    await waitFor(() => resultCard() && !store().saving && recordOnDisk(who) === undefined);
+    expect(finishes(round)).toEqual([expect.objectContaining({ level: id, stars: 3 })]);
+    expect(onDisk().arcade?.people[who]?.games["reef-builder"]?.stars[id]).toBe(3);
+    const learner = onDisk().learning?.people.find((p) => p.id === who);
+    const credit = Object.entries(learner?.notes ?? {}).find(([key]) => key.endsWith(":num.make-ten"))?.[1];
+    expect(credit).toMatchObject({ independent: assisted ? 0 : 1, helped: assisted ? 1 : 0 });
   });
 });
