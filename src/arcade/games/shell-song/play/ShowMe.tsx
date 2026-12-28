@@ -10,7 +10,6 @@ import { useActiveIslanderLook } from '../../../../islander/active';
 import { useStore } from '../../../../state/Store';
 import type { ArcadeTone } from '../../../audio';
 import type { ArcadeTeachProps } from '../../../PlayTeaching';
-import type { ArcadeBoardProps } from '../../../plays';
 import { createVoicePool } from '../../../voicePool';
 import { Stage3D } from '../scene/Stage3D';
 import type { Song3DShoreLayout, Song3DStageFrame } from '../scene/shore';
@@ -60,17 +59,12 @@ function WordLesson({ outfit, level }: { outfit: ArcadeTeachProps['outfit']; lev
   const { sound, narration } = useStore().save.settings;
   const [waitForIntro] = useState(() => sound && narration !== false);
   const voice = useSoundControls(sound);
-  const live = useRef(voice);
-  useLayoutEffect(() => { live.current = voice; }, [voice]);
-  const play = useCallback((key: string) => live.current.play(key), []);
-  const stop = useCallback(() => live.current.stop(), []);
-  const say = useMemo(() => Object.assign((key: string) => play(key), { stop }), [play, stop]);
-  return <ShoreLesson outfit={outfit} wordLevel={level} say={say} waitForIntro={waitForIntro}/>;
+  return <ShoreLesson outfit={outfit} wordLevel={level} voice={voice} waitForIntro={waitForIntro}/>;
 }
 
-function ShoreLesson({ outfit, wordLevel, say, waitForIntro }: Pick<ArcadeTeachProps, 'outfit'> & {
+function ShoreLesson({ outfit, wordLevel, voice, waitForIntro }: Pick<ArcadeTeachProps, 'outfit'> & {
   wordLevel?: Exclude<ArcadeTeachProps['level'], 'endless' | undefined>;
-  say?: ArcadeBoardProps['onSay'];
+  voice?: Pick<ReturnType<typeof useSoundControls>, 'play' | 'stop'>;
   waitForIntro?: boolean;
 }) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -85,10 +79,12 @@ function ShoreLesson({ outfit, wordLevel, say, waitForIntro }: Pick<ArcadeTeachP
   const [picture, setPicture] = useState<{ state: Song3DWordState; pointing: number | null } | null>(null);
   const session = useRef<ReturnType<typeof playSongLesson> | null>(null);
   const readerNow = useRef(reader);
+  const voiceNow = useRef(voice);
   const soundNow = useRef(sound && effects !== false);
   const pools = useRef(new Map<string, ReturnType<typeof createVoicePool>>());
   const enabled = sound && effects !== false;
   useLayoutEffect(() => { readerNow.current = reader; }, [reader]);
+  useLayoutEffect(() => { voiceNow.current = voice; }, [voice]);
   useLayoutEffect(() => {
     soundNow.current = enabled;
     for (const pool of pools.current.values()) pool.setEnabled(enabled);
@@ -110,11 +106,12 @@ function ShoreLesson({ outfit, wordLevel, say, waitForIntro }: Pick<ArcadeTeachP
     };
     const hold: NonNullable<ArcadeTone['hold']> = key => soundNow.current ? poolFor(key)?.play() : undefined;
     const tone = Object.assign((key: string) => { hold(key); }, { hold });
+    const say = Object.assign((key: string) => voiceNow.current?.play(key) ?? false, { stop: () => voiceNow.current?.stop() });
     const showing = playSongLesson(tone, {
       dots: setDots, tap: setHand, resting: setResting,
       reader: () => readerNow.current, announce,
       picture: (state, pointing) => setPicture(state ? { state, pointing } : null),
-    }, realClock, wordLevel && say ? {
+    }, realClock, wordLevel ? {
       engine: () => song3DWordRound(wordLevel.index, songScoredSeed({ seeds: provedSong.levels[wordLevel.id] ?? [] }, 0), { screenReader: readerNow.current }),
       say, waitForIntro,
     } : undefined);
@@ -129,7 +126,7 @@ function ShoreLesson({ outfit, wordLevel, say, waitForIntro }: Pick<ArcadeTeachP
       for (const pool of bank.values()) pool.dispose();
       bank.clear();
     };
-  }, [wordLevel, say, waitForIntro]);
+  }, [wordLevel, waitForIntro]);
 
   const availableWidth = Math.max(100, (windowWidth >= 600 ? Math.min(560, windowWidth - 48) : windowWidth) - 76);
   const usableHeight = windowHeight - insets.top - insets.bottom;
