@@ -142,7 +142,9 @@ vi.mock('../src/arcade/kit3d/GLStage', () => ({
   },
 }));
 
-// Stand-in play row using the real 3D Shell Song board and the "controls" bar (SS1.16 will wire this for real).
+// Keep the stand-in's shared lesson so these rows can drive sheet focus without loading the shore lesson.
+vi.mock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
+// Stand-in play row using the real 3D Shell Song board and the "controls" bar.
 vi.mock('../src/arcade/plays', async importOriginal => {
   const real = await importOriginal<typeof import('../src/arcade/plays')>();
   const { Song3DBoard } = await import('../src/arcade/games/shell-song/play/Board3D');

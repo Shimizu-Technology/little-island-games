@@ -72,15 +72,15 @@ No easings.
 
 | Level | Shells ▲ | Longest phrase, independent units ▲ | Phrases ▲ | Note length at start (ms) ▼ | Note length at its hardest (ms) ▼ |
 |---|---:|---:|---:|---:|---:|
-| w1-1 | 3 | 4 | 3 | 620 | 600 |
-| w1-2 | 3 | 4 | 3 | 610 | 590 |
-| w1-3 | 3 | 4 | 3 | 600 | 580 |
-| w1-4 | 3 | 5 | 3 | 590 | 570 |
-| w1-5 | 3 | 5 | 3 | 580 | 560 |
-| w1-6 | 3 | 6 | 4 | 570 | 540 |
-| w1-7 | 3 | 7 | 4 | 560 | 530 |
-| w1-8 | 3 | 7 | 4 | 550 | 520 |
-| w2-1 | 4 | 6 ↓ | 4 | 540 | 510 |
+| w1-1 | 3 | 3 | 2 | 600 | 600 |
+| w1-2 | 3 | 3 | 2 | 600 | 600 |
+| w1-3 | 3 | 3 | 2 | 600 | 600 |
+| w1-4 | 3 | 3 | 2 | 600 | 600 |
+| w1-5 | 3 | 4 | 3 | 600 | 600 |
+| w1-6 | 3 | 4 | 3 | 600 | 600 |
+| w1-7 | 3 | 4 | 3 | 600 | 600 |
+| w1-8 | 3 | 4 | 3 | 600 | 600 |
+| w2-1 | 4 | 6 | 4 | 540 | 510 |
 | w2-2 | 4 | 6 | 4 | 530 | 500 |
 | w2-3 | 4 | 6 | 4 | 520 | 490 |
 | w2-4 | 4 | 7 | 4 | 510 | 480 |
@@ -131,7 +131,6 @@ No easings.
 
 **Easings**
 
-- w1-8 → w2-1, Longest phrase, independent units: 7 → 6. Rest beat, teaches a fourth shell. The new voice is easier to learn on a phrase one unit shorter. Reviewed up to 14.3%.
 - w2-8 → w3-1, Longest phrase, independent units: 8 → 7. Rest beat, teaches a fifth shell. The new voice is easier to learn on a phrase one unit shorter. Reviewed up to 12.5%.
 - w3-8 → w4-1, Longest phrase, independent units: 9 → 7. Rest beat, teaches new phrases. Each round is a new phrase instead of a growing song, so the longest starts two units shorter. Reviewed up to 22.3%.
 - w4-8 → w5-1, Longest phrase, independent units: 9 → 8. Rest beat, teaches paired echoes. Each unit is now a pair of taps, so the longest phrase starts one unit shorter. Reviewed up to 11.2%.

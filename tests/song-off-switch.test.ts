@@ -20,6 +20,7 @@ import { SongBoard } from '../src/arcade/games/shell-song/View';
 import { arcadePlays, type ArcadeBoardProps, type ArcadePlay } from '../src/arcade/plays';
 import type { ArcadeLevel, LevelId } from '../src/arcade/types';
 
+vi.mock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -200,7 +201,7 @@ describe('SS1.15: heroWithIslander decides by world', () => {
 describe('the wrapper and the switch run nothing when they load', () => {
   it.each([
     ['src/arcade/games/shell-song/play/entry.tsx', /^(import |export type |export function withSong3D\()/],
-    ['src/arcade/games/shell-song/play/choose.ts', /^(import type |export const SONG_3D: ReadonlySet<WorldId \| 'endless'> = new Set\(\);$)/],
+    ['src/arcade/games/shell-song/play/choose.ts', /^(import type |export const SONG_3D: ReadonlySet<WorldId \| 'endless'> = new Set\(\['w1', 'endless'\]\);$)/],
   ])('%s holds only imports, types and declarations at its top level', (file, allowed) => {
     const src = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const top = src.split('\n').filter(l => l.length && !/^\s/.test(l) && !l.startsWith('}'));

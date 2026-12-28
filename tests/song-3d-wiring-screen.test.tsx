@@ -1,8 +1,8 @@
 /**
  * SS1.16 (issue #615): World 1 and Free Play 3D Shell Song board wired into the real `ArcadeGameScreen` and `Store`,
- * with a test-supplied `SONG_3D = new Set(["w1", "endless"])` (while exported `SONG_3D` stays empty).
+ * with the Phase 1 switch. The mixed-world dare row supplies its own switch.
  *
- * Uses the real `withSong3D(PRODUCTION, { on: new Set(['w1', 'endless']) })`, real `song3DRound`, real `SongRoundBoard`,
+ * Uses the production entry, real `song3DRound`, real `SongRoundBoard`,
  * real `Song3DBoard`, real `SongPauseExtra`, real `SongPauseMeter`, real `Surface.web`, real `ArcadeGameScreen` and
  * real `StoreProvider`. Only the GL stage renderer stands in (`GLStage`), forwarding `onFrame(renderer, w, h, dt, shown)`
  * so the real frame meter and real board choreography run.
@@ -47,6 +47,8 @@ const app = vi.hoisted(() => ({
   weatherDraws: 0,
   nowMs: 0,
   reduced: false,
+  reader: false,
+  announcements: [] as { text: string; at: number }[],
   window: { width: 393, height: 852, fontScale: 1 },
   speech: [] as { key: string; played: boolean }[],
   lessonPlayers: 0,
@@ -95,10 +97,10 @@ vi.mock('react-native', () => {
     Pressable: 'Pressable', Modal: 'Modal', KeyboardAvoidingView: 'KeyboardAvoidingView',
     Keyboard: { dismiss: () => {} },
     BackHandler: { addEventListener: () => ({ remove: () => {} }) },
-    AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(false), addEventListener: () => ({ remove() {} }), sendAccessibilityEvent: () => {}, announceForAccessibility: () => {} },
+    AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(app.reader), addEventListener: () => ({ remove() {} }), sendAccessibilityEvent: () => {}, announceForAccessibility: (text: string) => app.announcements.push({ text, at: Date.now() }) },
     StyleSheet: { create: (s: object) => s, absoluteFill: {}, flatten: (s: unknown) => (Array.isArray(s) ? Object.assign({}, ...s.flat(9).filter(Boolean)) : s) },
     PanResponder: { create: () => ({ panHandlers: {} }) },
-    Platform: { OS: 'web', select: (o: Record<string, unknown>) => o.web ?? o.ios ?? o.default },
+    Platform: { get OS() { return app.reader ? 'ios' : 'web'; }, select: (o: Record<string, unknown>) => o.web ?? o.ios ?? o.default },
     Animated: {
       createAnimatedComponent: (c: unknown) => c, View: 'AnimatedView', Value,
       timing: () => ({ start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }) }),
@@ -215,8 +217,8 @@ const storeReady = () => Boolean(seen.store?.ready);
 const tick = (ms = 20) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 
-async function launch(worlds: readonly ('w1' | 'w3' | 'endless')[] = ['w1', 'endless']) {
-  arcadePlays['shell-song'] = withSong3D(PRODUCTION, { on: new Set(worlds) });
+async function launch(worlds?: readonly ('w1' | 'w3' | 'endless')[]) {
+  arcadePlays['shell-song'] = worlds ? withSong3D(PRODUCTION, { on: new Set(worlds) }) : PRODUCTION;
   seen.store = undefined;
   await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
   for (let i = 0; i < 40 && !storeReady(); i++) { await flush(); await tick(10); }
@@ -335,7 +337,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'], now: new Date('2026-12-28T10:00:00Z') });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('__DEV__', false);
-  Object.assign(app, { game: 'shell-song', foreground: null, actions: [], tones: [], gl: null, lastFrame: null, meter: true, weatherDraws: 0, reduced: false, window: { width: 393, height: 852, fontScale: 1 }, speech: [], lessonPlayers: 0, lessonPlays: 0, lessonDisposed: 0, shoresDisposed: 0 });
+  Object.assign(app, { game: 'shell-song', foreground: null, actions: [], tones: [], gl: null, lastFrame: null, meter: true, weatherDraws: 0, reduced: false, reader: false, announcements: [], window: { width: 393, height: 852, fontScale: 1 }, speech: [], lessonPlayers: 0, lessonPlays: 0, lessonDisposed: 0, shoresDisposed: 0 });
   resetSong3DTally();
   family.reset(fixture(NOW));
 });
@@ -366,7 +368,7 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
     expect(screenText()).toContain(intro);
     app.speech = [];
     await press(/^Hear how to play$/);
-    expect(app.speech).toEqual([{ key: 'arcade-song-intro-3d', played: false }]);
+    expect(app.speech).toEqual([{ key: 'arcade-song-intro-3d', played: true }]);
     expect(screenText()).toContain(intro);
     expect(hosts('song3d-lesson-dot')).toHaveLength(2);
     for (let i = 0; i < 90 && !hosts('song3d-lesson-dot-lit').length; i++) await tick(40);
@@ -424,6 +426,26 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
 });
 
 describe('SS1.16 World 1 and Free Play on the real screen and real 3D board', () => {
+  it.each(['w1-1', 'endless'] as const)('routes the reader to the shell buttons and spaces out played notes on %s', async level => {
+    app.reader = true;
+    await launch();
+    if (level === 'endless') await pickFreePlay();
+    else await pickLevel(level);
+    await startRound();
+    expect(hosts('song3d-field')).toHaveLength(0);
+    const shells = [0, 1, 2].map(slot => hosts(`song3d-reader-shell-${slot}`)[0]);
+    expect(shells.map(shell => shell.props.accessibilityRole)).toEqual(['button', 'button', 'button']);
+    const notes = await watchSong();
+    const listen = app.announcements.find(line => /^Listen/.test(line.text));
+    const firstNote = app.tones.find(tone => tone.key.startsWith('song3d-voice-'));
+    expect(listen).toBeDefined();
+    expect(firstNote).toBeDefined();
+    expect(firstNote!.at - listen!.at).toBeGreaterThanOrEqual(1800);
+    expect(app.announcements.filter(line => line.text === 'Your turn')).toHaveLength(1);
+    await act(async () => { shells[notes[0]].props.onPress(); });
+    expect(hosts('song3d-dot-0')[0].props.style).toContainEqual({ backgroundColor: '#FFF8E8' });
+  });
+
   it('serves only proved World 1 seeds (verified on played notes), raw entropy in Free Play, uses controls bar + ownWeather + 3D copy + #222958 background, fills #666\'s measured arena, and leaves W2 on 2D', async () => {
     await launch();
     // Safe-area gutter background in src/app/arcade.tsx stays #222958 untouched.

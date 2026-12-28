@@ -102,7 +102,7 @@ function registrationIssues(table: Partial<Record<ArcadeId, GameSounds>>): strin
  */
 const TODAY_NINE: Partial<Record<ArcadeId, { voices: number; sha256: string }>> = {
   'reef-builder': { voices: 10, sha256: 'd3493b141ddc8eafc37288101aaea41eca29adb405aac93a89d9c23b528fc0c4' },
-  'shell-song': { voices: 29, sha256: 'e8ee7e20e07545911939c36cb593c66202775e77214f87966a8e9b15a32f0f05' },
+  'shell-song': { voices: 57, sha256: '57da33e182243be04e1ecc3d220153014d01da6499853d02b39839eac5c32df2' },
   'rail-parade': { voices: 21, sha256: 'd6d3f651d630fec368fb3f6ab65563fae41a6ea1f151f1352a6d189019a4b006' },
   'crab-crossing': { voices: 34, sha256: 'bb82a297eaa609a76592636c09dbb53738e4600a5ef293912d09f7c0f6f1b4c4' },
   'palm-patrol': { voices: 25, sha256: 'ae5133f00816fd4cbb9de827ee41928060dcfe5adf9d8347be7562c30c6cf2bc' },
@@ -197,10 +197,8 @@ describe('Shell Song 3D gated gameSounds snapshot and audio.ts tone-table stabil
   });
 
   it('with SONG_3D empty, omits shell-song from gameSounds; with SONG_3D on, lists exactly the ten new clips by name and file', async () => {
-    expect(SONG_3D.size).toBe(0);
-    const { gameSounds: offTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
-    expect(offTable['shell-song']).toBeUndefined();
-    expect(Object.keys(offTable).sort()).toEqual(['fruit-splash', 'tall-order']);
+    expect([...SONG_3D]).toEqual(['w1', 'endless']);
+    const { gameSounds: onTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
 
     const root = process.cwd();
     const resolveFiles = (entry: GameSounds) => ({
@@ -215,9 +213,11 @@ describe('Shell Song 3D gated gameSounds snapshot and audio.ts tone-table stabil
     });
 
     vi.resetModules();
-    vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set(['w1']) }));
+    vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
     try {
-      const { gameSounds: onTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
+      const { gameSounds: offTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
+      expect(offTable['shell-song']).toBeUndefined();
+      expect(Object.keys(offTable).sort()).toEqual(['fruit-splash', 'tall-order']);
       expect(onTable['shell-song']).toBeDefined();
       expect(Object.keys(onTable).sort()).toEqual(['fruit-splash', 'shell-song', 'tall-order']);
       expect(resolveFiles(onTable['shell-song']!)).toEqual(SHELL_SONG_3D_SNAPSHOT);

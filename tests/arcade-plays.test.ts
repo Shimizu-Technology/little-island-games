@@ -138,6 +138,7 @@ describe("one play table for the arcade", () => {
     const { BeachLessonLazy } = await import("../src/arcade/games/beach-ball/play/entry");
     const { CargoLesson3D } = await import("../src/arcade/games/canoe-cargo/play/entry");
     const { PalmLesson3D } = await import("../src/arcade/games/palm-patrol/play/entry");
+    const { song3DLesson } = await import("../src/arcade/games/shell-song/play/Round3D");
     const teach = (id: PlayableArcadeId, learning: boolean) => {
       const Teach = arcadePlays[id].Teach;
       if (!Teach) return null;
@@ -169,7 +170,14 @@ describe("one play table for the arcade", () => {
       const lesson = cargo.props.children as { type: unknown; props: Record<string, unknown> };
       expect(lesson.type).toBe(CargoLesson3D);
       expect(lesson.props).toEqual({ learning, sum: undefined, outfit: "sunhat", active: true, goal: "Goal" });
-      for (const id of ["reef-builder", "shell-song"] as const) expect(teach(id, learning), id).toBeNull();
+      const song = teach("shell-song", learning)!;
+      expect(arcadePlays["shell-song"].Teach).toBe(song3DLesson);
+      expect(song.type).toBe(Suspense);
+      expect(song.props.fallback).toBeNull();
+      expect((song.props.children as { props: object }).props).toEqual({
+        learning, together: false, goal: "Goal", onTone: expect.any(Function), outfit: "sunhat", active: true,
+      });
+      expect(teach("reef-builder", learning)).toBeNull();
     }
     // The intro keeps its keys; the new words replace the clips in place (tests/arcade-unrecorded.test.tsx).
     const crab = arcadePlays["crab-crossing"];

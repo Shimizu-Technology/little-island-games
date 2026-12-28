@@ -75,8 +75,8 @@ function parts() {
 }
 
 describe('(a) with SONG_3D empty, today\'s exact 2D entry unchanged (real withSong3D, no stubs)', () => {
-  it('plays.tsx gives withSong3D f3fa34e3\'s exact 2D entry, byte for byte, and SONG_3D stays empty', () => {
-    expect(SONG_3D.size).toBe(0);
+  it('plays.tsx gives withSong3D f3fa34e3\'s exact 2D entry, byte for byte, and Phase 1 enables only World 1 and Free Play', () => {
+    expect([...SONG_3D]).toEqual(['w1', 'endless']);
     const plays = readFileSync('src/arcade/plays.tsx', 'utf8');
     const at = plays.indexOf('"shell-song": withSong3D({');
     const end = plays.indexOf('}),\n  "canoe-cargo"', at);
@@ -86,12 +86,10 @@ describe('(a) with SONG_3D empty, today\'s exact 2D entry unchanged (real withSo
     expect(createHash('sha256').update(text).digest('hex')).toBe(ENTRY_AT_F3FA34E3);
   });
 
-  it('returns the exact same object reference with identical keys and values, with default or explicit empty switch', () => {
+  it('returns the exact same object reference with identical keys and values, with an explicit empty switch', () => {
     const { entry, Board3D, Pause3D } = parts();
     for (const wrapped of [
-      withSong3D(entry),
       withSong3D(entry, { on: new Set() }),
-      withSong3D(entry, { Board3D, Pause3D }),
       withSong3D(entry, { on: new Set(), Board3D, Pause3D }),
     ]) {
       expect(wrapped).toBe(entry);

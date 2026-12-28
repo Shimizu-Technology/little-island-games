@@ -1,7 +1,7 @@
 /**
  * Shell Song's shared audio (#600) through the real `useArcadeAudio`: `cue.hold`, `say.stop`, the loop's `quiet`, and
- * the `song3d-*` haptic rows. Nothing here is switched on: no game sets `quietDuringPlay`, Shell Song registers no new
- * clip, and with nothing set every game sounds and feels exactly as before.
+ * the `song3d-*` haptic rows. Shell Song registers its 3D clips at the checkpoint. The empty-switch row
+ * exercises the audio hook with the same haptic and no 3D clip.
  *
  * The family's settings always win. `hold` passes the same Sound and effects gate and the same `feel()` call as
  * `cue.play`; `quiet` can only pause the loop, never start it; `say.stop` only cuts off a line already playing.
@@ -70,10 +70,10 @@ type Audio = ReturnType<typeof useArcadeAudio>;
 let tree: ReactTestRenderer | undefined;
 /** The hook's latest result, as the screen would hold it. */
 const probe = { audio: undefined as unknown as Audio };
-type Args = { game?: ArcadeId; settings?: Settings; music?: boolean; active?: boolean; sheetOpen?: boolean; quiet?: boolean };
+type Args = { game?: ArcadeId; settings?: Settings; music?: boolean; active?: boolean; sheetOpen?: boolean; quiet?: boolean; useAudio?: typeof useArcadeAudio };
 /** The hook as the screen calls it. Leaving `quiet` out calls it with five arguments, as the screen did before. */
-function Probe({ game = 'shell-song', settings = on, music = true, active = true, sheetOpen = false, quiet }: Args) {
-  const audio = useArcadeAudio(game, settings, music, active, sheetOpen, ...(quiet === undefined ? [] as const : [quiet] as const));
+function Probe({ game = 'shell-song', settings = on, music = true, active = true, sheetOpen = false, quiet, useAudio = useArcadeAudio }: Args) {
+  const audio = useAudio(game, settings, music, active, sheetOpen, ...(quiet === undefined ? [] as const : [quiet] as const));
   useLayoutEffect(() => { probe.audio = audio; });
   return null;
 }
@@ -138,8 +138,8 @@ describe('song3d-say-tap: a haptic with no clip', () => {
     for (const file of ['src/arcade/audio.ts', 'src/arcade/gameSounds.ts']) {
       expect(readFileSync(file, 'utf8').includes('song3d'), file).toBe(false);
     }
-    // With SONG_3D empty, gameSounds registers no Shell Song clip, so nothing new loads.
-    expect(gameSounds['shell-song']).toBeUndefined();
+    expect(gameSounds['shell-song']).toBeDefined();
+    expect(gameSounds['shell-song']!.tones).not.toHaveProperty(key);
   });
 });
 
@@ -197,11 +197,32 @@ describe('cue.hold', () => {
     probe.audio.tone.hold!('shell-1', { haptic: false });
     expect(felt()).toEqual([]);
     expect(played()).toHaveLength(1);
-    // A song3d- key has its own row (no clip yet, so it sounds nothing and gives no handle).
     reset();
-    expect(probe.audio.tone.hold!('song3d-hmm')).toBeUndefined();
+    expect(probe.audio.tone.hold!('song3d-hmm', { haptic: false })).toBeDefined();
+    expect(felt()).toEqual([]);
+    expect(played()).toEqual([expect.stringMatching(/song-sfx\/hmm\.wav$/)]);
+    reset();
+    expect(probe.audio.tone.hold!('song3d-hmm')).toBeDefined();
     expect(felt()).toEqual(['soft']);
-    expect(played()).toEqual([]);
+  });
+
+  it('with the Shell Song switch empty, keeps the haptic and has no sound or hold handle', async () => {
+    vi.resetModules();
+    const choose = '../src/arcade/games/shell-song/play/choose';
+    vi.doMock(choose, () => ({ SONG_3D: new Set() }));
+    try {
+      const { gameSounds: offTable } = await import('../src/arcade/gameSounds');
+      expect(offTable['shell-song']).toBeUndefined();
+      const { useArcadeAudio: useOffAudio } = await import('../src/arcade/audio');
+      await mount({ useAudio: useOffAudio });
+      reset();
+      expect(probe.audio.tone.hold!('song3d-hmm')).toBeUndefined();
+      expect(felt()).toEqual(['soft']);
+      expect(played()).toEqual([]);
+    } finally {
+      vi.doUnmock(choose);
+      vi.resetModules();
+    }
   });
 
   it('returns nothing and does nothing with Sound off, effects off, a sheet open or the round paused', async () => {

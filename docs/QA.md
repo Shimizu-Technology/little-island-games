@@ -494,3 +494,15 @@ How launch, the error boundaries and save status behave is described in [PROFILE
 | Fast Refresh or a development double effect | The same Store keeps accepted changes, its queue and ownership, reads storage once, and never writes stale settings over a newer save | Component tests through the real React Refresh runtime and a replayed effect (`launch-followups-refresh`, `launch-followups`). Development only; not run in Metro on a device |
 
 Still open: the launch-log ring is best effort; reopening restores one screen, not the whole stack; a Store-failure restart can't wait for a write still draining.
+
+## Shell Song: Phase 1 checkpoint (SS1.18)
+
+World 1 and Free Play use the 3D shore. Worlds 2–6 and Sound a Word use the 2D game.
+
+| Check | Status |
+| --- | --- |
+| VoiceOver through World 1 and Free Play, including the announcement order when Show me opens | Not checked on a device |
+| Held-note feel on a real device | Not checked on a device |
+| Touch-to-light, touch-to-sound and light-to-sound | Unmeasured |
+| Device frame rate | Unmeasured |
+| Bluetooth headphones | Unmeasured |
