@@ -913,7 +913,7 @@ describe('SS1.19 real-screen world twists and saves with the test switch', () =>
     for (const line of [goal, 'Finish with 1 slip or fewer', 'Finish with no slips', 'Shorter, slower songs and a longer look at the right shell. Same stars.']) {
       expect(screenText(), id).toContain(line);
     }
-    if (id === 'w5-8') expect(screenText()).toContain('Songs that repeat · 8');
+    if (id === 'w5-8') expect(screenText()).toContain('Songs that repeat\u00a0·\u00a08');
     await flip(/^Helper$/, helper);
     if (dare) await flip(new RegExp(`^Dare: ${dare}`), true);
     app.weatherDraws = 0;

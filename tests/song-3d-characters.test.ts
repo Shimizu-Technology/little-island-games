@@ -1097,32 +1097,40 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     }
   });
 
-  it.each([3, 4])('fits both figures beside %i shells on the sideways phone through the real poses', count => {
+  it.each(SONG3D_SHELL_COUNTS)('fits both figures around %i shells on sideways phones through the real poses', count => {
     const world = theWorld();
     world.setIslanderLook(defaultLook);
     world.setOutfit('island');
-    const layout = song3DLayout(852, 393, { top: 0, bottom: 0, left: 0, right: 0 }, 1, count, 'world');
-    world.update(frameOf(layout, { seatNearShells: false }));
+    const phone = song3DLayout(852, 393, { top: 0, bottom: 0, left: 0, right: 0 }, 1, count, 'world');
+    const sideways = SONG3D_WINDOWS.filter(row => row.rows === 1 && row.name.startsWith('Phone sideways'));
+    const layouts = count >= 5 ? [phone, ...sideways.map(row => layoutOf(row, count))] : [phone];
     const models = [world.islander.rig.root, world.mina.root] as const;
-    const before = models.map(model => projectedExtents(world, model));
-    const dots = dotsRectOf(layout);
-    for (const phase of ['rest', 'playback', 'turn', 'slip', 'cheer'] as const) {
-      world.update(frameOf(layout, { phase, cheerTime: 0.11, reach: phase === 'turn' ? { slot: 0 } : null }));
-      const f = world.framing!;
-      const pairs = [inFlank(projectedExtents(world, models[0]), f, 'left'), inFlank(projectedExtents(world, models[1]), f, 'right')];
-      expect(pairs, phase).toEqual([true, true]);
-      const [isl, mina] = models.map(model => projectedExtents(world, model));
-      expect(overlapsBox(isl, mina)).toBe(false);
-      [isl, mina].forEach((box, i) => {
-        if (phase === 'rest' || phase === 'playback') expect(box.maxY - box.minY, phase).toBeGreaterThan(before[i].maxY - before[i].minY);
-        expect(overlapsRect(box, dots)).toBe(false);
-        expect(overlapsRect(box, layout.controls)).toBe(false);
-        for (const shell of layout.shells) {
-          expect(overlapsRect(box, shell.area)).toBe(false);
-          expect(overlapsRect(box, shell.hit)).toBe(false);
-        }
-        for (const palm of palmBoxes(world)) expect(overlapsBox(box, palm)).toBe(false);
-      });
+    for (const layout of layouts) {
+      world.update(frameOf(layout, { seatNearShells: false }));
+      const before = models.map(model => projectedExtents(world, model));
+      const dots = dotsRectOf(layout);
+      for (const phase of ['rest', 'playback', 'turn', 'slip', 'cheer'] as const) {
+        const context = `${layout.window.width}×${layout.window.height}, ${phase}`;
+        world.update(frameOf(layout, { phase, cheerTime: 0.11, reach: phase === 'turn' ? { slot: 0 } : null }));
+        const f = world.framing!;
+        const [isl, mina] = models.map(model => projectedExtents(world, model));
+        const inFlanks = [inFlank(isl, f, 'left'), inFlank(mina, f, 'right')];
+        if (layout === phone) expect(inFlanks, context).toEqual([count <= 4, count <= 4]);
+        expect(overlapsBox(isl, mina), context).toBe(false);
+        [isl, mina].forEach((box, i) => {
+          expect(inFlanks[i] || insideRect(box, seatBounds(layout, f)), context).toBe(true);
+          if (inFlanks[i] && (phase === 'rest' || phase === 'playback')) {
+            expect(box.maxY - box.minY, context).toBeGreaterThan(before[i].maxY - before[i].minY);
+          }
+          expect(overlapsRect(box, dots), context).toBe(false);
+          expect(overlapsRect(box, layout.controls), context).toBe(false);
+          for (const shell of layout.shells) {
+            expect(overlapsRect(box, shell.area), context).toBe(false);
+            expect(overlapsRect(box, shell.hit), context).toBe(false);
+          }
+          for (const palm of palmBoxes(world)) expect(overlapsBox(box, palm), context).toBe(false);
+        });
+      }
     }
   });
 

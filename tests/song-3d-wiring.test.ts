@@ -119,7 +119,7 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
             : on === 'w5' ? `Echo ${flat.index === 8 ? 4 : 3} songs that repeat`
               : `Repeat ${on === 'w6' && flat.index > 4 ? 5 : 4} growing songs`;
         expect(level.goals, flat.id).toEqual([goal, 'Finish with 1 slip or fewer', 'Finish with no slips']);
-        expect(level.name, flat.id).toBe(on === 'w5' ? `Songs that repeat · ${flat.index}` : flat.name);
+        expect(level.name, flat.id).toBe(on === 'w5' ? `Songs that repeat\u00a0·\u00a0${flat.index}` : flat.name);
         expect(level.world, flat.id).toBe(flat.world);
         expect(helper(false, level), flat.id).toBe('Shorter, slower songs and a longer look at the right shell. Same stars.');
         expect(mixed.startSpeech?.(false, false, level), flat.id).toBe('arcade-song-start-3d');
