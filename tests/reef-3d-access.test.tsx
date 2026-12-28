@@ -136,6 +136,46 @@ beforeEach(() => {
 });
 afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.unstubAllGlobals(); });
 
+it("Make Ten confirms a refusal twice and finishes by reader taps, with the running totals and result read", async () => {
+  const level = reef3DLevel("learn-1")!;
+  const opening = createReef3D(level.id, 9, false);
+  const saved = { ...opening, pieces: [{ ...polyp(), value: 6 }, { ...polyp(1), value: 7 }, { ...polyp(2), value: 1 }] };
+  await mount({ level, savedReef: saved });
+  for (let i = 0; i < 64; i++) expect(space(Math.floor(i / 8), i % 8).props.onAccessibilityTap).toBeTypeOf("function");
+  for (const slot of [0, 1, 2]) expect(coral(slot).props.onAccessibilityTap).toBeTypeOf("function");
+  await iosDoubleTap(coral(1));
+  heard();
+  await iosDoubleTap(space(7, 1));
+  await frames(1);
+  expect(heard()).toContain("say: 4 plus 7 makes 11, too many");
+  expect(last().pastTen).toBe(0);
+  const bubble = host("reef3d-past-ten-bubble")[0]!;
+  expect(bubble.children).toEqual(["4 + 7 = 11"]);
+  expect(bubble.props.style).toMatchObject({ color: "#24414A", backgroundColor: "#D5F0F5" });
+  await iosDoubleTap(space(7, 1));
+  expect(last()).toMatchObject({ pastTen: 1, helped: false, moves: 0, hearts: 0 });
+  expect(host("reef3d-pip-total")[0]?.children).toEqual(["That makes 11."]);
+  await placeBy(1, 7, 1);
+  expect(last().pastTen).toBe(1);
+  await iosDoubleTap(coral(1));
+  heard();
+  await iosDoubleTap(space(2, 2));
+  await frames(1);
+  expect(heard().join(" ")).toContain("row 3 adds up to 7");
+  await placeBy(0, 7, 1);
+  for (let i = 0; i < 12 && last().status === "playing"; i++) {
+    const m = showReef3DFit(last())!;
+    await placeBy(m.slot, m.row, m.col);
+    await frames(40);
+  }
+  await frames(75);
+  expect(last().status).toBe("cleared");
+  const lines = heard().join(" ");
+  expect(lines).toContain("A fish swims free");
+  expect(lines).toContain("A happier little reef, 3 stars");
+  expect(ends[0]).toMatchObject({ result: { stars: 3 }, helped: true });
+});
+
 describe("RB1.16 the tray and the reef, read as buttons", () => {
   it("reads each tray coral by number, name, size and fit, and each space by row, column and what it holds", async () => {
     await mount({ level: "endless" as never, savedReef: craft("endless", [0, 9], [polyp(), BOOT, polyp(1)], { fish: [9] }) as never });

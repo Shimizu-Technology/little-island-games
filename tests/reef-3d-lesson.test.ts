@@ -16,6 +16,7 @@ import {
   REEF_LESSON_LINES,
   REEF_LESSON_READER_LEAD_MS,
   REEF_WORLD_LESSON,
+  REEF_TEN_LESSON,
   ReefLessonRound,
   reefLessonFinger,
   reefLessonFor,
@@ -370,12 +371,27 @@ describe("a screen reader", () => {
 });
 
 describe("which levels have it", () => {
-  it("the worlds and Free Play; Make Ten keeps the screen's lesson until RB1.21 brings its own", () => {
+  it("the worlds, Free Play and Make Ten each have a script", () => {
     expect(reefLessonFor("world")).toBe(REEF_WORLD_LESSON);
     expect(reefLessonFor("free")).toBe(REEF_WORLD_LESSON);
-    expect(reefLessonFor("make-ten")).toBeNull();
+    expect(reefLessonFor("make-ten")).toBe(REEF_TEN_LESSON);
     // The lesson's table of kinds (lessonModes.ts) and its scripts agree; the entry's own answer is held to the table in
     // tests/reef-3d-lesson-wiring.test.ts.
     for (const mode of ["world", "free", "make-ten"] as const) expect(REEF_LESSON_MODES.has(mode), mode).toBe(reefLessonFor(mode) !== null);
+  });
+  it("takes the reader lines from the lesson's script", () => {
+    const lesson = { ...REEF_TEN_LESSON, lines: { ...REEF_TEN_LESSON.lines, lift: REEF_WORLD_LESSON.lines.clear } };
+    expect(reefLessonSchedule(lesson, true).map(({ beat, line }) => line === lesson.lines[beat])).toEqual([true, true, true, true]);
+  });
+  it("Make Ten lifts 6, shows it beside 4 and clears the line with the real engine", () => {
+    const lesson = REEF_TEN_LESSON;
+    const frame = reefLessonView(317, 364, "make-ten").frame;
+    const round = new ReefLessonRound(lesson, frame);
+    expect(round.run.runtime.round.board[56]).toBe(4);
+    round.seek(lesson.times.glow + 100);
+    expect(round.scene(0, false)).toMatchObject({ held: { value: 6 }, landing: [57], preview: { spaces: [56, 57] } });
+    round.seek(lesson.times.drop + 200);
+    expect(round.run.runtime.round).toMatchObject({ lines: 1, rescued: 1, pastTen: 0, helped: false });
+    expect(round.run.runtime.round.board.slice(56, 58)).toEqual([0, 0]);
   });
 });

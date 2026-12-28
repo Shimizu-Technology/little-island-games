@@ -235,7 +235,8 @@ export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced:
         opacity,
         coral: [...washed].map((space) => {
           const row = rowOf(space), col = colOf(space);
-          return { space, color: Math.max(0, snap.preAppearance[space] ?? 0), row, col: reduced ? col : col + rollTo * BOARD_SIZE * roll, size: reduced ? 1 : 1 - 0.4 * roll };
+          return { space, color: Math.max(0, snap.preAppearance[space] ?? 0), row, col: reduced ? col : col + rollTo * BOARD_SIZE * roll, size: reduced ? 1 : 1 - 0.4 * roll,
+            value: runtime.round.rules.targetSum === undefined ? undefined : snap.preBoard[space] };
         }),
       };
       for (const f of snap.washedFish) {

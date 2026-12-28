@@ -83,9 +83,9 @@ type Cluster = { cell: Outlined; bridge: Outlined; hub: Outlined };
 type Internals = {
   sky: Mesh; lagoon: Mesh; islets: Mesh; waterLines: Mesh; frameLit: Mesh; frameInk: Mesh; railLit: Mesh; railInk: Mesh;
   sand: Batch; sandAlt: Batch; shadows: Batch; board: Outlined[]; tray: Cluster[]; trayDim: Cluster[]; held: Cluster[];
-  stones: Outlined; fish: Outlined; tops: Batch; topsDim: Batch; digits: Batch[]; digitsDim: Batch[];
+  stones: Outlined; fish: Outlined; tops: Batch; digits: Batch[];
   landing: Batch; halo: Batch; openPolyps: Batch; school: Outlined; wild: Outlined[]; weather: Batch;
-  landingMat: MeshBasicMaterial; dimLit: Material & { opacity: number }; dimInk: Material & { opacity: number }; dimGlow: Material & { opacity: number };
+  landingMat: MeshBasicMaterial; dimLit: Material & { opacity: number }; dimInk: Material & { opacity: number };
   islanderHolder: Object3D; pipHolder: Object3D;
 };
 const inside = (w: LagoonWorld) => w as unknown as Internals;
@@ -702,7 +702,6 @@ describe('Reef Builder 3D: coral on the grid, batched by colour', () => {
     // A dimmed coral keeps its outline, at the same 0.45 opacity as its body and numbers.
     expect(w.dimLit.opacity).toBe(DIM_OPACITY);
     expect(w.dimInk.opacity).toBe(DIM_OPACITY);
-    expect(w.dimGlow.opacity).toBe(DIM_OPACITY);
     expect(DIM_OPACITY).toBe(0.45);
     world.dispose();
   });
@@ -713,7 +712,7 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
     const world = new LagoonWorld(defaultLook);
     const w = inside(world);
     const ink = () => rgb(`#${world.materials.ink.color.getHexString()}`);
-    const topTones = facingTones(w.tops.mesh.geometry), digitTone = facingTones(w.digits[7].mesh.geometry)[0].rgb;
+    const topTones = facingTones(w.tops.mesh.geometry);
     const disc = topTones.find(t => t.hex === REEF_ACTORS.top.toLowerCase())!;
     expect(disc).toBeDefined();
     // The tones the meshes really carry: the sand squares' faces (seen from straight above) and each coral's body.
@@ -750,16 +749,21 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
           note(`${timeOfDay}/${weather} ${CORAL_COLORS[i]} on outline`, c);
           expect(c, `${tone} on its outline at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
         });
-        // The tops and numerals are self-lit, so the sky never dims them.
-        const n = contrast(digitTone, disc.rgb);
-        note(`${timeOfDay}/${weather} number on top`, n);
-        expect(n).toBeGreaterThanOrEqual(4.5);
+        // Draw all nine numerals in the current sky. Even the dimmed tray polyp has a self-lit face.
+        world.update(frame(IPHONE, { atmosphere, ...fullReef(), board: Array.from({ length: 64 }, (_, i) => i % 9 + 1),
+          makeTen: true, tray: [{ shape: POLYP_INDEX, color: 1, value: 3, dim: true }] }));
+        for (const [index, d] of w.digits.entries()) {
+          const n = contrast(facingTones(d.mesh.geometry)[0].rgb, disc.rgb);
+          note(`${timeOfDay}/${weather} number on top`, n);
+          expect(d.mesh.count).toBeGreaterThan(0);
+          expect(n, `${index + 1} at ${timeOfDay}/${weather}`).toBeGreaterThanOrEqual(4.5);
+        }
       }
     }
     // The tops and numerals use the self-lit material (not dimmed by night or rain).
     expect(w.tops.mesh.material).toBe(world.materials.glow);
     for (const d of w.digits) expect(d.mesh.material).toBe(world.materials.glow);
-    expect(hexOf(digitTone)).toBe(REEF_ACTORS.digit.toLowerCase());
+    expect(hexOf(facingTones(w.digits[7].mesh.geometry)[0].rgb)).toBe(REEF_ACTORS.digit.toLowerCase());
     expect(skies.size).toBeGreaterThanOrEqual(timesOfDay.length);
     // The outline's two tones stand apart from each other, so the dash reads on its own edge.
     expect(contrast(rgb(REEF3D_SPOT_EDGE), rgb(REEF3D_SPOT_DASH))).toBeGreaterThanOrEqual(4.5);
@@ -803,9 +807,12 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
     world.update(frame(IPHONE, { ...reef, fish: [3, 18, 40] }));
     expect(w.fish.lit.mesh.count).toBe(3 - 1 + 0);
     expect(w.tops.mesh.count).toBe(0);
-    world.update(frame(IPHONE, { board: Array.from({ length: 64 }, (_, s) => (s < 9 ? s + 1 : 0)), appearance: Array.from({ length: 64 }, (_, s) => (s < 9 ? s % 4 : -1)), makeTen: true }));
+    world.update(frame(IPHONE, { board: Array.from({ length: 64 }, (_, s) => (s < 9 ? s + 1 : 0)), appearance: Array.from({ length: 64 }, (_, s) => (s < 9 ? s % 4 : -1)), makeTen: true, fish: [3] }));
     expect(w.tops.mesh.count).toBe(9);
     expect(w.digits.map(d => d.mesh.count)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(w.fish.lit.mesh.count).toBe(1);
+    const stripe = drawnBox(world, w.fish.ink.mesh, 0), four = drawnBox(world, w.digits[3].mesh, 0);
+    expect(stripe.minY).toBeGreaterThan(four.maxY);
     // Nine different numerals.
     const shapes = new Set(w.digits.map(d => Array.from(d.mesh.geometry.getAttribute('position').array.slice(0, 60)).map(v => v.toFixed(3)).join()));
     expect(shapes.size).toBe(9);
@@ -913,7 +920,6 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
       // The dimmed slot is drawn with the 0.45 materials, outline included.
       expect(w.trayDim[1].cell.lit.mesh.material).toBe(w.dimLit);
       expect(w.trayDim[1].cell.ink.mesh.material).toBe(w.dimInk);
-      expect(w.topsDim.mesh.count).toBe(0);
       // The numbered slot shows its value on every polyp of the coral.
       expect(w.tops.mesh.count).toBe(CORALS[12].size);
       // In hand: full size, in front of everything else in the scene.
@@ -1166,7 +1172,7 @@ describe('Reef Builder 3D: budget and disposal', () => {
         const world = new LagoonWorld(look, { outfit, atmosphere });
         for (const d of DEVICES) {
           for (const [label, reef] of reefs) {
-            // Make Ten deals only the Polyp, each with its number (the dimmed one draws the dim digit batch).
+            // Make Ten deals only the Polyp, with a number on every piece, even the dimmed tray piece.
             const tray: ReefTraySlot[] = 'makeTen' in reef
               ? [{ shape: POLYP_INDEX, color: 0, value: 7 }, { shape: POLYP_INDEX, color: 1, dim: true, value: 3 }, { shape: POLYP_INDEX, color: 2, value: 9 }]
               : [{ shape: 13, color: 0 }, { shape: 13, color: 1, dim: true }, { shape: 12, color: 2 }];
@@ -1179,7 +1185,7 @@ describe('Reef Builder 3D: budget and disposal', () => {
             }));
             if ('makeTen' in reef) {
               expect(inside(world).digits.every(b => b.mesh.count > 0), 'all nine numerals').toBe(true);
-              expect(inside(world).digitsDim.some(b => b.mesh.count > 0), 'a dimmed numeral').toBe(true);
+              expect(inside(world).digits[2].mesh.count, 'the dimmed 3 shares the visible numeral batch').toBeGreaterThan(makeTen.board.filter(v => v === 3).length);
             }
             const st = world.measureFrameStats();
             const at = `${d.label} ${label} ${atmosphere.weather} ${outfit}`;

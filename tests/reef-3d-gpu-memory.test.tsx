@@ -61,12 +61,12 @@ const touch = async (kind: "down" | "move" | "up" | "cancel", id: number, x: num
   await act(async () => { s.props.onTouch(kind, id, x, y); });
 };
 
-it("frees each round's lagoon when the round goes: live GPU resources don't grow over 10 rounds in a row", async () => {
+it.each(["worlds and Free Play", "Make Ten"])("frees GPU resources over ten rounds of %s", async (mode) => {
   const { ReefBoard3D } = await import("../src/arcade/games/reef-builder/play/Board3D");
   const after: number[] = [], during: number[] = [];
   for (let round = 0; round < 10; round++) {
     saves.length = 0;
-    const level = round % 2 ? "endless" : (reef3DLevel("w1-1")! as ArcadeLevel);
+    const level = mode === "Make Ten" ? reef3DLevel("learn-8")! : round % 2 ? "endless" : (reef3DLevel("w1-1")! as ArcadeLevel);
     const props = {
       level, seed: 100 + round, helper: round % 3 === 0, active: true, width: W, height: H, outfit: (["island", "sunhat", "explorer", "starlight"] as const)[round % 4],
       onResult: () => {}, onEnd: () => {}, onSaveReef: (s: unknown) => { saves.push(s as Reef3DState); },

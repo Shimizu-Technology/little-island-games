@@ -38,7 +38,7 @@ export const BAND_MIN_PT = 76;
 export const BAND_MAX_PT = 104;
 /** Gap between the board and the tray (upright). */
 export const TRAY_GAP_PT = 12;
-/** A tray slot is 1.9 spaces tall, and tray corals are drawn at 0.45 of a space. */
+/** A tray slot is usually 1.9 spaces tall, with 0.45 as the default scale for its coral. */
 export const TRAY_SLOT_SPACES = 1.9;
 export const TRAY_SCALE = 0.45;
 /** The band's two buttons (Show a fit on the left, Finish on the right), their inset and gap. */
@@ -70,7 +70,7 @@ export type ReefStageLayout = {
   readonly band: Rect;
   /** The tray's three equal slots. */
   readonly tray: Rect;
-  /** Tray corals' size as a share of a space: 0.45 when left out (0.7 on a sideways phone). */
+  /** The layout's tray scale: 0.45 by default, up to 0.7 on a sideways phone, or 0.8 in Make Ten. */
   readonly trayScale?: number;
   /** The Islander's head-and-shoulders spot centre (x, pt). */
   readonly islanderX: number;

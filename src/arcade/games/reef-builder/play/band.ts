@@ -26,9 +26,14 @@ import {
   REEF3D_BADGE_SHELL_GAP,
   REEF3D_BADGE_SHELL_SIZE,
   REEF3D_BUTTON_SIZE,
+  REEF3D_GOAL_ICON,
+  REEF3D_GOAL_ICON_GAP,
   REEF3D_LOWER_GAP,
+  REEF3D_MAKE_TEN_SCORE_PAD,
+  REEF3D_NUMBER_ROW_HEIGHT,
   REEF3D_PIP_WIDTH,
   REEF3D_SCORE_FONT_SIZE,
+  REEF3D_SCORE_GAP,
   REEF3D_SCORE_LINE_HEIGHT,
   type Reef3DInsets,
   type Reef3DLayout,
@@ -39,10 +44,6 @@ import {
 /** The smallest arena the board frames: a window smaller than this is framed at this size and clipped. */
 export const REEF3D_MIN_ARENA = { width: 320, height: 320 } as const;
 
-/** Score line, left to right (spec "The score line"): a 20 pt goal icon, 4 pt, the goal; 8 pt; the score; the hearts. */
-export const REEF3D_GOAL_ICON = 20;
-export const REEF3D_GOAL_ICON_GAP = 4;
-export const REEF3D_SCORE_GAP = 8;
 export const REEF3D_HEART_SIZE = 16;
 export const REEF3D_HEART_GAP = 2;
 /** The score line's budget always holds five hearts (88 pt), so a Helper switch mid-round never moves it. */
@@ -65,6 +66,7 @@ export type Reef3DBoardInput = {
   /** The goal and score as drawn ("12/15", "1,240"): the score line's text size is fitted to them. */
   readonly goalText: string;
   readonly scoreText: string;
+  readonly numberFeedback?: boolean;
 };
 
 export type Reef3DScoreLineBoxes = {
@@ -103,6 +105,7 @@ export type Reef3DBoardFrame = {
   readonly tray: Reef3DRect;
   readonly slots: readonly Reef3DRect[];
   readonly scoreLine: Reef3DScoreLineBoxes;
+  readonly numberRows: { readonly totals: Reef3DRect; readonly sums: Reef3DRect | null } | null;
   readonly showFit: Reef3DRect | null;
   readonly finish: Reef3DRect | null;
   readonly islander: Reef3DRect;
@@ -119,6 +122,7 @@ function layoutFor(screenW: number, screenH: number, insets: Reef3DInsets, input
     return reef3DLayout(screenW, screenH, insets, input.textScale, input.mode, input.helper, input.streak, {
       goalText: input.goalText,
       scoreText: input.scoreText,
+      numberFeedback: input.numberFeedback,
     });
   } catch (error) {
     if (error instanceof RangeError) return null;
@@ -147,7 +151,7 @@ export function reef3DBoardFrame(input: Reef3DBoardInput): Reef3DBoardFrame {
     clamped = true;
     const w = Math.max(arenaW, REEF3D_MIN_ARENA.width), h = Math.max(arenaH, REEF3D_MIN_ARENA.height);
     layout = layoutFor(w + insets.left + insets.right, h + insets.top + insets.bottom, insets, input)
-      ?? reef3DLayout(REEF3D_MIN_ARENA.width, REEF3D_MIN_ARENA.height, ZERO, 1, input.mode, input.helper, input.streak);
+      ?? reef3DLayout(REEF3D_MIN_ARENA.width, REEF3D_MIN_ARENA.height, ZERO, 1, input.mode, input.helper, input.streak, { numberFeedback: input.numberFeedback });
   }
   const ox = layout.insets.left, oy = layout.insets.top;
   const at = (r: Reef3DRect) => shift(r, ox, oy);
@@ -155,7 +159,8 @@ export function reef3DBoardFrame(input: Reef3DBoardInput): Reef3DBoardFrame {
   // The score line (spec "The score line"): goal left, the score 8 pt after the goal group, the hearts right.
   const sl = layout.band.scoreLine, slRect = at(layout.band.scoreLineRect);
   const scale = sl.multiplier, fontSize = REEF3D_SCORE_FONT_SIZE * scale;
-  const goalW = reef3DTextWidthWithMargin(input.goalText, fontSize), scoreW = reef3DTextWidthWithMargin(input.scoreText, fontSize);
+  const goalW = reef3DTextWidthWithMargin(input.goalText, fontSize);
+  const scoreW = reef3DTextWidthWithMargin(input.scoreText, fontSize) + (input.mode === "make-ten" ? REEF3D_MAKE_TEN_SCORE_PAD : 0);
   const mid = slRect.y + REEF3D_SCORE_LINE_HEIGHT / 2;
   const icon = { x: slRect.x, y: mid - REEF3D_GOAL_ICON / 2, width: REEF3D_GOAL_ICON, height: REEF3D_GOAL_ICON };
   const goal = { x: icon.x + REEF3D_GOAL_ICON + REEF3D_GOAL_ICON_GAP, y: slRect.y, width: goalW, height: REEF3D_SCORE_LINE_HEIGHT };
@@ -173,6 +178,8 @@ export function reef3DBoardFrame(input: Reef3DBoardInput): Reef3DBoardFrame {
   }
 
   const board = at(layout.board), band = at(layout.band.rect), tray = at(layout.tray.rect);
+  const totals = { x: slRect.x - 6, y: slRect.y + slRect.height, width: slRect.width + 12, height: REEF3D_NUMBER_ROW_HEIGHT };
+  const numberRows = layout.band.numberRows ? { totals, sums: layout.band.numberRows === 2 ? { ...totals, y: totals.y + totals.height } : null } : null;
   const islander = at(lower.islander), pip = at(lower.pip);
   // Pip swims from its resting spot beside the Islander toward the band's right end, behind the badge and short of
   // Finish (spec "The streak badge": Pip swims behind the badge, never over it).
@@ -203,6 +210,7 @@ export function reef3DBoardFrame(input: Reef3DBoardInput): Reef3DBoardFrame {
     tray,
     slots: layout.tray.slots.map(at),
     scoreLine: { scale, fontSize, lineHeight: sl.lineHeight, rect: slRect, icon, goal, score, hearts },
+    numberRows,
     showFit: lower.showFit ? at(lower.showFit) : null,
     finish: lower.finish ? at(lower.finish) : null,
     islander,

@@ -533,3 +533,82 @@ describe("RB1.16 World 1 and Free Play, end to end on the web", () => {
     expect(ends).toHaveLength(1);
   });
 });
+
+describe("Make Ten on the web", () => {
+  it("shows one equation and both totals when a nine passes ten in two directions", async () => {
+    const level = reef3DLevel("learn-1")!;
+    const opening = createReef3D(level.id, 9, false);
+    const board = Array.from({ length: 64 }, (_, space) => space === 7 || space === 56 ? 9 : 0);
+    const saved = { ...opening, board, appearance: board.map((value) => value ? 0 : -1),
+      pieces: [{ ...polyp(), value: 9 }, { ...polyp(1), value: 6 }, { ...polyp(2), value: 1 }] };
+    await mount({ level, savedReef: saved });
+    const frame = boardFrameOf(W, H, last());
+    const slot = frame.slots[0]!, space = frame.layout.space;
+    await mouse("down", 1, slot.x + slot.width / 2, slot.y + slot.height / 2);
+    await mouse("move", 1, frame.board.x + space * 7.5, frame.board.y + space * 8 + frame.layout.lift);
+    expect(host("reef3d-past-ten-bubble").map((bubble) => bubble.children)).toEqual([["9 + 9 = 18"]]);
+    expect(host("reef3d-row-total")[0]?.children).toEqual(["Row 8 · 18"]);
+    expect(host("reef3d-col-total")[0]?.children).toEqual(["Column 8 · 18"]);
+  });
+
+  it("shows both equations, row first, when the row and the column pass ten with different sums", async () => {
+    const level = reef3DLevel("learn-1")!;
+    const opening = createReef3D(level.id, 9, false);
+    const board = Array.from({ length: 64 }, (_, space) => space === 56 ? 4 : space === 7 ? 6 : 0);
+    const saved = { ...opening, board, appearance: board.map((value) => value ? 0 : -1),
+      pieces: [{ ...polyp(), value: 7 }, { ...polyp(1), value: 6 }, { ...polyp(2), value: 1 }] };
+    await mount({ level, savedReef: saved });
+    const frame = boardFrameOf(W, H, last());
+    const slot = frame.slots[0]!, space = frame.layout.space;
+    await mouse("down", 1, slot.x + slot.width / 2, slot.y + slot.height / 2);
+    await mouse("move", 1, frame.board.x + space * 7.5, frame.board.y + space * 8 + frame.layout.lift);
+    expect(host("reef3d-past-ten-bubble").map((bubble) => bubble.children)).toEqual([["4 + 7 = 11"], ["6 + 7 = 13"]]);
+    expect(host("reef3d-row-total")[0]?.children).toEqual(["Row 8 · 11"]);
+    expect(host("reef3d-col-total")[0]?.children).toEqual(["Column 8 · 13"]);
+  });
+
+  for (const [how, drop] of [["keys", keyDrop], ["mouse", mouseDrop]] as const) {
+    it(`refuses past ten and finishes for three stars by ${how}`, async () => {
+      const level = reef3DLevel("learn-1")!;
+      const opening = createReef3D(level.id, 9, false);
+      const saved = { ...opening, pieces: [{ ...polyp(), value: 6 }, { ...polyp(1), value: 7 }, { ...polyp(2), value: 1 }] };
+      const result = vi.fn();
+      await mount({ level, savedReef: saved, onResult: result });
+      const pastTen = { slot: 1, row: 7, col: 1 };
+      if (how === "keys") {
+        await press("2");
+        for (const key of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowLeft"]) await press(key);
+        expect(lit()).toEqual([]);
+        expect(host("reef3d-key-spot")).toHaveLength(1);
+        await press("Enter");
+        expect(host("reef3d-past-ten-bubble")[0]?.children).toEqual(["4 + 7 = 11"]);
+        expect(last().pastTen).toBe(0);
+        await press("Enter");
+      } else {
+        await mouseDrop(pastTen);
+      }
+      expect(last()).toMatchObject({ pastTen: 1, moves: 0, helped: false });
+      const tonesBefore = tones.length;
+      await mouseDrop(pastTen);
+      expect(last().pastTen).toBe(1);
+      expect(tones.slice(tonesBefore)).toEqual(["reef3d-pick"]);
+      // Repeat as two pointer taps in the same round. The pair is already counted.
+      const frame = boardFrameOf(W, H, last());
+      const slot = frame.slots[1], board = frame.board, cell = frame.layout.space;
+      const tap = async (x: number, y: number) => { await mouse("down", 1, x, y); await mouse("up", 1, x, y); };
+      await tap(slot.x + slot.width / 2, slot.y + slot.height / 2);
+      await tap(board.x + cell * 1.5, board.y + cell * 7.5);
+      expect(host("reef3d-past-ten-bubble")).toHaveLength(1);
+      await tap(board.x + cell * 1.5, board.y + cell * 7.5);
+      expect(host("reef3d-pip-total")).toHaveLength(1);
+      expect(last().pastTen).toBe(1);
+      await press("1");
+      await press("ArrowUp");
+      expect(host("reef3d-row-total")).toHaveLength(1);
+      expect(host("reef3d-pip-total")).toHaveLength(0);
+      await playOut(drop, () => last().status === "cleared", 12);
+      await frames(75);
+      expect(result).toHaveBeenCalledWith(expect.objectContaining({ stars: 3 }), true);
+    });
+  }
+});

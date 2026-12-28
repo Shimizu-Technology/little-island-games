@@ -14,8 +14,9 @@
  * - nothing moves under Pause, and the frame stays within 120 draw calls with everything at once.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Matrix4, Vector3, type InstancedMesh } from "three";
+import { Matrix4, Vector3, type InstancedMesh, type MeshBasicMaterial } from "three";
 import { worldToScreen } from "../src/arcade/games/reef-builder/three/view";
+import { createReef3D } from "../src/arcade/games/reef-builder/play/engine3d";
 import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
 import { craft, colCells, fxRun, inside, islanderPose, onScreen, onScreenAt, pipOnScreen, polyp, positions, preTide, rowCells, type FxRun } from "./helpers/reef-3d-fx";
 
@@ -621,4 +622,57 @@ describe("RB1.14 the frame budget with every celebration at once", () => {
       expect(st.triangles, s.label).toBeLessThanOrEqual(120_000);
     }
   });
+});
+
+it("draws the numbered two-row tide within the frame budget without awarding help", () => {
+  const round = createReef3D("learn-1", 19, false);
+  for (const { w, h } of SIZES) {
+    const r = play({
+      ...round, board: Array.from({ length: 64 }, (_, s) => s === 63 ? 0 : 1),
+      appearance: Array.from({ length: 64 }, (_, s) => s === 63 ? -1 : s % 4),
+      fish: [], pieces: [polyp(), { ...polyp(1), value: 7 }, { ...polyp(2), value: 9 }],
+      moves: 63, score: 630,
+    }, { width: w, height: h, atmosphere: { timeOfDay: "night", weather: "rain" } });
+    r.send({ type: "pick", slot: 0 });
+    r.send({ type: "place", slot: 0, row: 7, col: 7, mode: "drag" });
+    r.send({ type: "step", ms: 850 });
+    const fx = r.draw();
+    expect(fx.tide?.coral).toHaveLength(16);
+    expect(fx.tide?.coral.every(c => c.value === 1)).toBe(true);
+    expect(r.runtime.round).toMatchObject({ tides: 1, helped: false, hearts: 0, pastTen: 0 });
+    const { drawCalls, triangles } = r.world.measureFrameStats();
+    expect(drawCalls).toBeLessThanOrEqual(120);
+    expect(triangles).toBeLessThanOrEqual(120_000);
+  }
+});
+
+it("fades both the face and numeral of the numbered tide in place under Reduce Motion", () => {
+  const round = createReef3D("learn-1", 19, false);
+  const r = play({
+    ...round, board: Array.from({ length: 64 }, (_, s) => s === 63 ? 0 : 1),
+    appearance: Array.from({ length: 64 }, (_, s) => s === 63 ? -1 : s % 4),
+    fish: [], pieces: [polyp(), { ...polyp(1), value: 7 }, { ...polyp(2), value: 9 }],
+    moves: 63, score: 630,
+  }, { reduced: true });
+  const at = placeAt(r, 0, 7, 7);
+  until(r, at, 610);
+  const tops = r.world.scene.getObjectByName("fx.tide.tops") as InstancedMesh;
+  const digits = r.world.scene.getObjectByName("fx.tide.digits.1") as InstancedMesh;
+  const matrices = [tops, digits].map((mesh) => {
+    expect(mesh.count).toBe(16);
+    return mesh.instanceMatrix.array.slice(0, mesh.count * 16);
+  });
+  const firstOpacity = (digits.material as MeshBasicMaterial).opacity;
+  until(r, at, 800);
+  expect((digits.material as MeshBasicMaterial).opacity).toBeLessThan(firstOpacity);
+  expect((digits.material as MeshBasicMaterial).opacity).toBeGreaterThan(0);
+  expect(tops.material).toBe(digits.material);
+  for (const [i, mesh] of [tops, digits].entries()) {
+    expect(mesh.count).toBe(16);
+    expect(mesh.instanceMatrix.array.slice(0, mesh.count * 16)).toEqual(matrices[i]);
+  }
+  expect(r.world.measureFrameStats().drawCalls).toBeLessThanOrEqual(120);
+  until(r, at, 920);
+  expect(tops.count).toBe(0);
+  expect(digits.count).toBe(0);
 });

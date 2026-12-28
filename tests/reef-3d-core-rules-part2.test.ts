@@ -231,7 +231,7 @@ describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
     // stage's shown-frame times). Its idle prompt, first-time hint, Free Play best, words and resume stay pure and are checked here.
     // RB1.16 (issue #590) adds one board view file, the accessible tray and reef (ReaderReef.tsx, React views); its reader
     // words (a11y.ts) and web keys (keys.ts) stay pure and are checked here.
-    const board = ["Board3D.tsx", "ReaderReef.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
+    const board = ["Board3D.tsx", "ReaderReef.tsx", "ReefTotals.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
     // RB1.17 (issue #591) adds the Show me lesson's picture (ShowMe.tsx: React, the GL stage, its stills' timers), loaded
     // only by Round3D.tsx's lazy import; its round, framing and modes (lesson.ts, lessonView.ts, lessonModes.ts) stay pure.
     const screenWiring = ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];

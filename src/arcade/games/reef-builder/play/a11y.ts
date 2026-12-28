@@ -14,7 +14,7 @@
  *   so the shared screen's move to Pause is read first. Its only time is the board's frame clock.
  */
 import { BOARD_SIZE, CORALS, ROCK_VALUE } from "./corals";
-import { previewReef3DPlacement, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
+import { previewMakeTenHover, previewReef3DPlacement, type MakeTenLineSum, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
 import type { Reef3DState, Reef3DTrayPiece } from "./state";
 
 /** The result card's titles, as the shared screen shows them (`plays.tsx` `clearedTitle`, and its own two). */
@@ -89,13 +89,19 @@ function clearsLine(rows: number, cols: number): string {
  */
 export function reef3DFitLine(round: Reef3DState, slot: number, row: number, col: number): string {
   const piece = round.pieces[slot];
+  const ten = piece && previewMakeTenHover(round, piece, row, col);
+  if (ten?.kind === "past-ten") return ten.overLines.map(reef3DPastTenLine).join(". ");
   const placed = piece ? previewReef3DPlacement(round, piece, row, col) : null;
   if (!placed) return "doesn't fit here";
   const parts = [placed.forgiven ? "fits nearby" : "fits here"];
   if (placed.clear.count > 0) parts.push(clearsLine(placed.clear.rows.length, placed.clear.cols.length));
   if (placed.cleanReef) parts.push("Clean Reef");
+  if (ten?.kind === "fit") parts.push(reef3DTotalLine(ten.rowSum), reef3DTotalLine(ten.colSum));
   return parts.join(", ");
 }
+
+export const reef3DPastTenLine = (line: MakeTenLineSum) => `${line.values.join(" plus ")} makes ${line.sum}, too many`;
+const reef3DTotalLine = (line: MakeTenLineSum) => `${line.axis === "row" ? "row" : "column"} ${line.index + 1} adds up to ${line.sum}`;
 
 /** "Boot chosen". */
 export const reef3DChosenLine = (piece: Pick<Reef3DTrayPiece, "shape">) => `${reef3DCoralName(piece.shape)} chosen`;
@@ -138,6 +144,8 @@ export function reef3DEventLines(after: Reef3DRuntime, events: readonly Reef3DEv
   const clear = events.find((e): e is Extract<Reef3DEvent, { kind: "clear-start" }> => e.kind === "clear-start");
   const ending = events.find((e): e is Extract<Reef3DEvent, { kind: "ending-start" }> => e.kind === "ending-start");
   const tide = events.some((e) => e.kind === "tide-hold-start");
+  const pastTen = events.find((e) => e.kind === "past-ten-preview" || e.kind === "past-ten-refused");
+  if (pastTen) lines.push(...pastTen.overLines.map(reef3DPastTenLine));
   if (place) {
     if (clear) {
       const rows = clear.rows.length, cols = clear.cols.length;
@@ -151,8 +159,12 @@ export function reef3DEventLines(after: Reef3DRuntime, events: readonly Reef3DEv
     }
     if (options.streaks && clear && place.streak >= 2) lines.push(`streak ${place.streak}`);
     if (options.streaks && place.cleanReef) lines.push("Clean Reef!");
-    if (tide) lines.push("No coral fits", `A tide washes the reef, ${reef3DHeartsLeft(after.round.hearts)}`);
+    if (tide) {
+      if (after.round.rules.targetSum !== undefined) lines.push("A tide washes two rows");
+      else lines.push("No coral fits", `A tide washes the reef, ${reef3DHeartsLeft(after.round.hearts)}`);
+    }
   }
+  if (events.some((e) => e.kind === "tray-swap")) lines.push("New numbers fit the reef");
   const helper = events.find((e): e is Extract<Reef3DEvent, { kind: "helper-changed" }> => e.kind === "helper-changed");
   if (helper && after.round.rules.hearts > 0) lines.push(`${helper.enabled ? "Helper on" : "Helper off"}, ${reef3DHeartsLeft(helper.hearts)}`);
   if (ending) {

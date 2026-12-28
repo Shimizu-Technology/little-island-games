@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultLook } from "../src/islander/look";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import type { ReefSceneFrame } from "../src/arcade/games/reef-builder/three/frame";
-import { reef3DBoardFrame, type Reef3DBoardFrame } from "../src/arcade/games/reef-builder/play/band";
+import { reef3DBoardFrame, reef3DOverlaps, type Reef3DBoardFrame } from "../src/arcade/games/reef-builder/play/band";
 import { BOARD_CELLS, CORALS } from "../src/arcade/games/reef-builder/play/corals";
 import {
   createReef3DRuntime,
@@ -22,13 +22,15 @@ import {
   type Reef3DRuntime,
 } from "../src/arcade/games/reef-builder/play/engine3d";
 import { reef3DGrabOffsetX, reef3DTrayCoralRect } from "../src/arcade/games/reef-builder/play/gesture";
-import type { Reef3DLayout } from "../src/arcade/games/reef-builder/play/layout";
+import { REEF3D_CHIP_PADDING, reef3DTextWidthWithMargin, type Reef3DLayout } from "../src/arcade/games/reef-builder/play/layout";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
+import { ReefTotals, reefTotalChips, type ReefTotalsReading } from "../src/arcade/games/reef-builder/play/ReefTotals";
 import {
   createReef3DBoardRun,
   reef3DCancel,
   reef3DFitGlowing,
   reef3DHintDue,
+  reef3DNumberPreview,
   reef3DNeedsHint,
   reef3DPause,
   reef3DPlanHint,
@@ -99,6 +101,88 @@ const touch = (run: Reef3DBoardRun, L: Reef3DLayout, kind: "down" | "move" | "up
   reef3DTouch(run, L, { kind, fingerId, x, y }).run;
 const scene = (run: Reef3DBoardRun, frame: Reef3DBoardFrame, clock = 0) => reef3DSceneFrame(run, frame, { clock, reducedMotion: false });
 const step = (run: Reef3DBoardRun, frame: Reef3DBoardFrame, ms: number) => reef3DStep(run, frame.layout, ms).run;
+
+describe("RB1.21 the numbered board", () => {
+  it.each([[320, 568], [393, 852], [852, 393], [1280, 800]])("fits the widest totals, sums and Pip lines at %d × %d", async (width, height) => {
+    for (const textScale of [1, 1.3]) {
+      const frame = reef3DBoardFrame({ width, height, mode: "make-ten", helper: true, streak: 0, textScale, scoreText: "99,999,999", goalText: "0/2" });
+      const reading = [8, 8, 18, 18, "9 + 9 = 18 · 8 + 9 = 17"] as const;
+      const pip = ["That makes 17.", "That makes 18."];
+      const totals = ["Row 9 · 18", "Column 9 · 18"];
+      const cases: { reading: ReefTotalsReading | null; pipLines: readonly string[]; labels: readonly string[] }[] = [
+        { reading, pipLines: [], labels: [...totals, "9 + 9 = 18", "8 + 9 = 17"] },
+        { reading: null, pipLines: pip, labels: pip },
+        { reading: [8, 8, 18, 18, ""], pipLines: pip, labels: width === 320 && textScale === 1.3 ? totals : [...totals, ...pip] },
+      ];
+      expect(frame.scoreLine.fontSize).toBe(15 * textScale);
+      for (const { reading, pipLines, labels } of cases) {
+        const chips = reefTotalChips(frame, reading, pipLines);
+        expect(chips.map((chip) => chip.label)).toEqual(labels);
+        let mounted: TestRenderer.ReactTestRenderer | undefined;
+        await act(async () => { mounted = TestRenderer.create(<ReefTotals frame={frame} totals={reading} pipLines={pipLines} font/>); });
+        try {
+          for (const [i, { label, kind, rect }] of chips.entries()) {
+            const obstacles = [frame.board, frame.tray, frame.showFit, frame.finish, frame.islander, frame.pip,
+              frame.scoreLine.icon, frame.scoreLine.goal, frame.scoreLine.score, ...chips.slice(0, i).map(c => c.rect)];
+            for (const other of obstacles) if (other) expect(reef3DOverlaps(rect, other), label).toBe(false);
+            expect(rect.x).toBeGreaterThanOrEqual(0);
+            expect(rect.y).toBeGreaterThanOrEqual(48);
+            expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+            expect(rect.y + rect.height).toBeLessThanOrEqual(height);
+            // The two operators have the digit advance in the same font. An inflated width adds visible padding.
+            const measure = label.replace(/[+=]/g, "0");
+            expect(rect.width).toBe(Math.ceil(reef3DTextWidthWithMargin(measure, frame.scoreLine.fontSize)) + 2 * REEF3D_CHIP_PADDING);
+            expect(rect.height).toBeGreaterThanOrEqual(frame.scoreLine.lineHeight);
+            const text = mounted!.root.findAll((node) => typeof node.type === "string" && node.props.testID === `reef3d-${kind}`)
+              .find((node) => node.children[0] === label)!;
+            expect(text.props.numberOfLines).toBe(1);
+            expect(text.props.style).toMatchObject({ fontSize: 15 * textScale, paddingHorizontal: 8, width: rect.width, height: rect.height });
+          }
+        } finally {
+          await act(async () => { mounted!.unmount(); });
+        }
+      }
+    }
+  });
+
+  it("refuses an open space past ten with Helper, redirects from an occupied space and glows an exact ten", () => {
+    const frame = reef3DBoardFrame({ ...IPHONE, mode: "make-ten", helper: true, streak: 0, textScale: 1, scoreText: "0", goalText: "0/2" });
+    const start = createReef3DRuntime("learn-1", 9, true);
+    const round = { ...start.round, pieces: [{ ...piece(0), value: 7 }, { ...piece(0, 1), value: 6 }, { ...piece(0, 2), value: 1 }] };
+    let run = createReef3DBoardRun({ ...start, round });
+    const { down, at } = fingerFor(frame, run, 0, 7, 1);
+    run = touch(run, frame.layout, "down", down.x, down.y);
+    run = touch(run, frame.layout, "move", at.x, at.y);
+    expect(reef3DNumberPreview(run)).toMatchObject({ kind: "past-ten", row: 7, col: 1 });
+    expect(scene(run, frame).landing).toEqual([]);
+    run = touch(run, frame.layout, "up", at.x, at.y);
+    expect(run.runtime.round).toMatchObject({ pastTen: 1, moves: 0 });
+    expect(run.floats).toHaveLength(1);
+    const occupied = fingerFor(frame, run, 0, 7, 0);
+    run = touch(run, frame.layout, "down", occupied.down.x, occupied.down.y);
+    run = touch(run, frame.layout, "move", occupied.at.x, occupied.at.y);
+    expect(reef3DNumberPreview(run)).toMatchObject({ kind: "fit", row: 6, col: 1, forgiven: true });
+    run = reef3DTouch(run, frame.layout, { kind: "cancel", fingerId: 1 }).run;
+    run = reef3DShowFit(run);
+    expect(run.hint?.fit?.preview.clear.count).toBeGreaterThan(0);
+    expect(reef3DFitGlowing(run)).toBe(true);
+  });
+
+  it("draws the old numbers leaving the tray, then the fitting replacements", () => {
+    const frame = reef3DBoardFrame({ ...IPHONE, mode: "make-ten", helper: false, streak: 0, textScale: 1, scoreText: "0", goalText: "0/3" });
+    const start = createReef3DRuntime("learn-3", 77, false);
+    const round = { ...start.round, board: Array.from({ length: 64 }, (_, s) => s % 9 === 0 ? 7 : 0),
+      appearance: Array.from({ length: 64 }, (_, s) => s % 9 === 0 ? s % 4 : -1), fish: [],
+      pieces: [2, 8, 9].map((value, i) => ({ ...piece(0, i), value })) };
+    let run = createReef3DBoardRun({ ...start, round });
+    run = reef3DSend(run, frame.layout, { type: "place", slot: 0, row: 0, col: 1 }).run;
+    run = step(run, frame, 40);
+    expect(scene(run, frame).tray?.map(p => p?.value)).toEqual([undefined, 8, 9]);
+    run = step(run, frame, 120);
+    expect(scene(run, frame).tray?.map(p => p?.value)).toEqual(run.runtime.round.pieces.map(p => p?.value));
+    expect(run.runtime.round).toMatchObject({ helped: false, tides: 0, pastTen: 0 });
+  });
+});
 
 describe("RB1.12 touch controls on the board run", () => {
   const frame = frameFor(false), L = frame.layout;

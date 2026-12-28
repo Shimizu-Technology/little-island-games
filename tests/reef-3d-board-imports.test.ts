@@ -33,6 +33,7 @@ const REEF3D_BOARD_FILES = [
   `${DIR}/a11y.ts`,
   `${DIR}/keys.ts`,
   `${DIR}/ReaderReef.tsx`,
+  `${DIR}/ReefTotals.tsx`,
 ] as const;
 const BOARD = new Set<string>(REEF3D_BOARD_FILES);
 const REEF = "src/arcade/games/reef-builder/";

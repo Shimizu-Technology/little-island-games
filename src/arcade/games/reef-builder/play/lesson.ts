@@ -17,9 +17,7 @@
  * 3. The hand moves it over the bottom row's gap: the landing light fills the gap and the whole row glows.
  * 4. The hand lets go: the coral drops in, the row clears, and the fish swims free.
  *
- * Which lesson a level gets is `reefLessonFor(mode)`. The worlds and Free Play have this one; Make Ten's lesson (a 6
- * going beside the 4) is RB1.21's, which adds a "make-ten" script in the same shape. Until then a Make Ten level keeps
- * the screen's own lesson.
+ * The worlds and Free Play share a script. Make Ten uses the same gesture and timing with a six dropping beside four.
  *
  * Reduce Motion and a screen reader play the lesson as four still poses with fades between (`reefLessonStills`); a
  * screen reader also hears each step, each at least `REEF_LESSON_READER_LEAD_MS` after the last. The lesson makes no
@@ -43,9 +41,28 @@ export type ReefLessonSpot = { readonly row: number; readonly col: number };
 /** What the lesson shows at a moment, read from the round's own state (`reefLessonBeat`). */
 export type ReefLessonBeat = "ready" | "lift" | "light" | "glow" | "clear";
 
+/** The lesson's steps as a screen reader hears them, one for each still. */
+export const REEF_LESSON_LINES = {
+  lift: "A hand lifts a coral from the tray.",
+  light: "A light on the reef shows where it will land.",
+  glow: "Over the gap, the whole row glows.",
+  clear: "The coral drops in. The row clears, and a fish swims free.",
+} as const satisfies Readonly<Record<Exclude<ReefLessonBeat, "ready">, string>>;
+/** The whole lesson in one line, the picture's label. */
+export const REEF_LESSON_LABEL = "Your Islander and Pip behind the reef. A hand lifts a coral from the tray, a light shows where it will land, the row glows, and the drop clears it so a fish swims free.";
+export const REEF_TEN_LESSON_LABEL = "Your Islander and Pip behind the reef. Six drops beside four and makes ten. The row clears, and a fish swims free.";
+const REEF_TEN_LESSON_LINES = {
+  lift: "A hand lifts the six.",
+  light: "A light on the reef shows where it will land.",
+  glow: "Six beside four makes ten. The row glows.",
+  clear: "Six drops beside four. The row clears, and a fish swims free.",
+} as const;
+
 export type ReefLessonScript = {
   /** The real level whose rules and opening tray the lesson reef plays. */
   readonly level: LevelId;
+  /** The reader line for each still, spoken after the pose is drawn. */
+  readonly lines: Readonly<Record<Exclude<ReefLessonBeat, "ready">, string>>;
   /** Coral spaces (8 · row + col) the lesson reef has besides the level's own opening coral. */
   readonly extra: readonly number[];
   /** The tray slot the hand lifts. */
@@ -76,6 +93,7 @@ export type ReefLessonScript = {
  */
 export const REEF_WORLD_LESSON = {
   level: "w1-1",
+  lines: REEF_LESSON_LINES,
   extra: [59, 60],
   slot: 0,
   aside: { row: 3, col: 1 },
@@ -83,8 +101,15 @@ export const REEF_WORLD_LESSON = {
   times: { down: 700, light: 1900, glow: 3200, drop: 4300, end: 6300 },
 } as const satisfies ReefLessonScript;
 
-/** The script for each kind of level that has a lesson (lessonModes.ts's `REEF_LESSON_MODES`); RB1.21 adds "make-ten". */
-const REEF_LESSONS = { world: REEF_WORLD_LESSON, free: REEF_WORLD_LESSON } as Readonly<Partial<Record<Reef3DLayoutMode, ReefLessonScript>>>;
+export const REEF_TEN_LESSON = {
+  ...REEF_WORLD_LESSON,
+  level: "learn-1",
+  lines: REEF_TEN_LESSON_LINES,
+  extra: [],
+  target: { row: 7, col: 1 },
+} as const satisfies ReefLessonScript;
+
+const REEF_LESSONS = { world: REEF_WORLD_LESSON, free: REEF_WORLD_LESSON, "make-ten": REEF_TEN_LESSON } as const satisfies Record<Reef3DLayoutMode, ReefLessonScript>;
 /** The lesson a level of this kind gets, or null while it keeps the screen's own lesson. */
 export const reefLessonFor = (mode: Reef3DLayoutMode): ReefLessonScript | null => (REEF_LESSON_MODES.has(mode) ? REEF_LESSONS[mode] ?? null : null);
 
@@ -122,7 +147,7 @@ export type ReefLessonCue = {
 
 /** The framing the lesson plays in, for an arena of `width × height` points (no safe insets: the sheet holds it). */
 export function reefLessonFrame(width: number, height: number, mode: Reef3DLayoutMode): Reef3DBoardFrame {
-  return reef3DBoardFrame({ width, height, textScale: 1, mode, helper: false, streak: 0, goalText: reef3DGoalText(0, 1), scoreText: reef3DNumber(0) });
+  return reef3DBoardFrame({ width, height, textScale: 1, mode, helper: false, streak: 0, goalText: reef3DGoalText(0, 1), scoreText: reef3DNumber(0), numberFeedback: false });
 }
 
 /**
@@ -268,16 +293,6 @@ export class ReefLessonRound {
   }
 }
 
-/** The lesson's steps as a screen reader hears them, one for each still. */
-export const REEF_LESSON_LINES = {
-  lift: "A hand lifts a coral from the tray.",
-  light: "A light on the reef shows where it will land.",
-  glow: "Over the gap, the whole row glows.",
-  clear: "The coral drops in. The row clears, and a fish swims free.",
-} as const satisfies Readonly<Record<Exclude<ReefLessonBeat, "ready">, string>>;
-/** The whole lesson in one line, the picture's label. */
-export const REEF_LESSON_LABEL = "Your Islander and Pip behind the reef. A hand lifts a coral from the tray, a light shows where it will land, the row glows, and the drop clears it so a fish swims free.";
-
 /** The finished lesson rests this long before it fades and starts again (ms). */
 export const REEF_LESSON_REST_MS = 1200;
 
@@ -331,5 +346,5 @@ export function reefLessonStills(lesson: ReefLessonScript): readonly ReefLessonS
 export function reefLessonSchedule(lesson: ReefLessonScript, reader: boolean): readonly (ReefLessonStill & { readonly start: number; readonly line: string | null })[] {
   const hold = reader ? REEF_LESSON_READER_STILL_MS : REEF_LESSON_STILL_MS;
   const first = reader ? REEF_LESSON_READER_LEAD_MS : 0;
-  return reefLessonStills(lesson).map((still, i) => ({ ...still, start: first + i * (hold + REEF_LESSON_FADE_MS), line: reader ? REEF_LESSON_LINES[still.beat] : null }));
+  return reefLessonStills(lesson).map((still, i) => ({ ...still, start: first + i * (hold + REEF_LESSON_FADE_MS), line: reader ? lesson.lines[still.beat] : null }));
 }

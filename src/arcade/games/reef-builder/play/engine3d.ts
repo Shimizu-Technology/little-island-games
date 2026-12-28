@@ -378,17 +378,12 @@ export type Reef3DTimeline = {
    */
   readonly pastTenPreview: MakeTenPastTenPreview | null;
   /**
-   * Make Ten at-most-once memory for the current tray, keyed by tray slot
-   * (`slot * BOARD_CELLS + space`), sorted ascending (so two equal numbers in different slots of
-   * the same tray each count once). Resets on every new tray (refill, silent swap, or Make Ten
+   * Make Ten at-most-once memory for the current tray, keyed by number and space
+   * (`value * BOARD_CELLS + space`). Resets on every new tray (refill, silent swap, or Make Ten
    * tide) so a new number from a later tray counts again (`spec:603`).
    *
-   * Accepted SF1 reading: this memory lives in the timeline beside the round and resets to empty
-   * on `resumeReef3DRuntime`, so repeating the same number on the same space after a resume can
-   * count again (departing from the letter of `spec:603`, "at most once in a round"). Every
-   * reader checks only `pastTen > 0` (skill credit `spec:616`, rollback latch `spec:699`), so
-   * nothing visible to the child, stars, credit, or the `v1` device record (`spec:670`) differs,
-   * and `state.ts` stays unchanged for saved records already on devices.
+   * Reopening from a saved round resets this memory. A repeat can raise the saved count,
+   * but it was already positive, so the stars, skill credit and rollback latch are identical.
    */
   readonly pastTenCounted: readonly number[];
 };
@@ -1023,6 +1018,8 @@ export function previewMakeTenHover(
     };
   }
 
+  const refused = makeTenPastTenAt(state, piece, row, col);
+  if (refused) return refused;
   const snapped = snapDropSpot(piece, row, col);
   if (!snapped) return null;
   if (snapped.row < 0 || snapped.row >= BOARD_SIZE || snapped.col < 0 || snapped.col >= BOARD_SIZE) {
@@ -1030,9 +1027,22 @@ export function previewMakeTenHover(
   }
 
   const space = snapped.row * BOARD_SIZE + snapped.col;
-  if (!isMakeTenSpaceOpen(state.board, state.rules.rocks, space)) {
-    return { kind: "blocked", row: snapped.row, col: snapped.col, space };
-  }
+  return { kind: "blocked", row: snapped.row, col: snapped.col, space };
+}
+
+/** An open polyp space where the offered number would take a line past ten. */
+export function makeTenPastTenAt(
+  state: Pick<Reef3DState, "board" | "rules">,
+  piece: Pick<Reef3DTrayPiece, "shape" | "value">,
+  row: number,
+  col: number,
+): Extract<MakeTenHoverPreview, { kind: "past-ten" }> | null {
+  const { targetSum, rocks } = state.rules;
+  if (targetSum === undefined || piece.shape !== POLYP_INDEX) return null;
+  const snapped = snapDropSpot(piece, row, col);
+  if (!snapped || snapped.row < 0 || snapped.row >= BOARD_SIZE || snapped.col < 0 || snapped.col >= BOARD_SIZE) return null;
+  const space = snapped.row * BOARD_SIZE + snapped.col;
+  if (!isMakeTenSpaceOpen(state.board, rocks, space)) return null;
 
   const rowSum = computeMakeTenLineSum(
     state.board,
@@ -1055,6 +1065,7 @@ export function previewMakeTenHover(
     piece.value,
   );
   const overLines = [rowSum, colSum].filter((line) => line.exceeds);
+  if (overLines.length === 0) return null;
 
   return {
     kind: "past-ten",
@@ -2331,7 +2342,7 @@ export function reduceReef3DRuntime(
             };
           }
 
-          const key = input.slot * BOARD_CELLS + hover.space;
+          const key = piece.value * BOARD_CELLS + hover.space;
           const alreadyCounted = timeline.pastTenCounted.includes(key);
           const nextPastTen = alreadyCounted
             ? round.pastTen

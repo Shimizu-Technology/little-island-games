@@ -25,6 +25,7 @@ import { addLearner, selectLearner } from "../src/learn/learners";
 import { withReef3D } from "../src/arcade/games/reef-builder/play/entry";
 import { reef3DParts } from "../src/arcade/games/reef-builder/play/Round3D";
 import { REEF_3D } from "../src/arcade/games/reef-builder/play/choose";
+import { REEF3D_TEN_WORDS } from "../src/arcade/games/reef-builder/play/words";
 
 await vi.hoisted(async () => {
   const { default: Module } = await import("node:module");
@@ -241,10 +242,10 @@ it("in the same build, a 2D World 2 level and Make Ten keep the screen's own les
   expect(Object.keys(seen.builtIn.at(-1)!).sort()).toEqual(["game", "learning", "onHear", "onPlay"]);
 });
 
-it("Make Ten switched on keeps the screen's own lesson until RB1.21 brings its own, and hears its 3D totals line", async () => {
+it("Make Ten switched on draws the number lesson with its 3D intro words", async () => {
   await mount(withReef3D(BASE, { on: new Set(["learn"]), ...reef3DParts }));
-  const drawn = await showMeOn("learn-1", "Discover");
-  expect(drawn).toEqual({ own: false, builtIn: true, said: ["arcade-reef-ten-3d"], played: [], words: [] });
+  const drawn = await showMeOn("learn-1", "Discover", true);
+  expect(drawn).toEqual({ own: true, builtIn: false, said: ["arcade-reef-ten-3d", "arcade-reef-ten-3d"], played: [], words: expect.arrayContaining([REEF3D_TEN_WORDS, "Hear how to play"]) });
 });
 
 it("with REEF_3D empty, as shipped: every world's level and Free Play show Teaching.tsx and hear today's intro", async () => {

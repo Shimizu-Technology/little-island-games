@@ -23,6 +23,7 @@ const app = vi.hoisted(() => ({
   reader: false,
   worlds: [] as { scenes: ReefSceneFrame[]; renders: number; disposed: boolean; rendered: ReefSceneFrame | null }[],
   said: [] as { line: string; at: number; still?: string; drawn?: { renders: number; beat: string } }[],
+  playSound: vi.fn(),
   now: (): number => 0,
   /** Which still the picture shows as a line is said, when a test asks. */
   stillAt: undefined as undefined | (() => string),
@@ -61,6 +62,11 @@ vi.mock("react-native", () => {
   };
 });
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path" }));
+vi.mock("expo-audio", () => ({
+  createAudioPlayer: () => ({ play: app.playSound }),
+  useAudioPlayer: () => ({ play: app.playSound }),
+}));
+vi.mock("expo-speech", () => ({ speak: app.playSound, stop: () => Promise.resolve() }));
 vi.mock("react-native-safe-area-context", async () => ({ SafeAreaInsetsContext: (await import("react")).createContext(null) }));
 vi.mock("../src/components/motion", () => ({ nativeDriver: true, useReducedMotion: () => app.reduced }));
 vi.mock("../src/islander/active", async () => { const { defaultLook } = await import("../src/islander/look"); return { useActiveIslanderLook: () => defaultLook }; });
@@ -86,6 +92,7 @@ beforeEach(() => {
   app.gl = null; app.reduced = false; app.reader = false; app.worlds = []; app.said = []; app.now = () => 0; app.holdFades = false; app.fades = [];
   app.stillAt = undefined; app.drawnAt = undefined; app.readerChanged = undefined; app.window = { width: 393, height: 852, fontScale: 1 };
   onTone.mockClear();
+  app.playSound.mockClear();
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -237,19 +244,19 @@ describe("Reduce Motion's fades when the sheet closes", () => {
   });
 });
 
-describe("Reduce Motion's fades when the picture is reframed", () => {
-  /** Steps the reader's clock 100 ms at a time to `until`: fades finish after the fade's time, as real ones do, and a GL
-   * frame is drawn each step unless `drawsAt` (the time) says the surface is still waiting to draw. */
-  async function readerTo(clock: { t: number }, until: number, drawsAt: (t: number) => boolean, each?: (t: number) => Promise<void>) {
-    while (clock.t < until) {
-      clock.t += 100;
-      await act(async () => { vi.advanceTimersByTime(100); });
-      const ended = app.fades.filter((f) => clock.t - f.at >= 300);
-      if (ended.length) await act(async () => { for (const f of ended) { app.fades.splice(app.fades.indexOf(f), 1); f.done({ finished: true }); } });
-      await each?.(clock.t);
-      if (app.gl?.active && drawsAt(clock.t)) await frames(1);
-    }
+/** Steps the reader's clock, finishing fades and drawing only when the surface gives a frame. */
+async function readerTo(clock: { t: number }, until: number, drawsAt: (t: number) => boolean, each?: (t: number) => Promise<void>) {
+  while (clock.t < until) {
+    clock.t += 100;
+    await act(async () => { vi.advanceTimersByTime(100); });
+    const ended = app.fades.filter((f) => clock.t - f.at >= 300);
+    if (ended.length) await act(async () => { for (const f of ended) { app.fades.splice(app.fades.indexOf(f), 1); f.done({ finished: true }); } });
+    await each?.(clock.t);
+    if (app.gl?.active && drawsAt(clock.t)) await frames(1);
   }
+}
+
+describe("Reduce Motion's fades when the picture is reframed", () => {
   const stills = reefLessonStills(REEF_WORLD_LESSON);
   /** Each line said once, in order, each only once the lagoon has drawn its own pose, a lead or more apart. */
   function expectLinesWithTheirDrawnPoses() {
@@ -708,9 +715,53 @@ describe("held over a starting round", () => {
     expect(app.said[1]!.at).toBeLessThanOrEqual(7800);
     expect(app.said[2]!.at - app.said[1]!.at).toBeGreaterThanOrEqual(2900);
   });
+
+  it("keeps held Make Ten drawing and keeping time without announcements or direct sound", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("Audio", class {
+      play() { app.playSound(); return Promise.resolve(); }
+    });
+    app.reader = true;
+    app.holdFades = true;
+    const clock = { t: 0 };
+    app.now = () => clock.t;
+    app.drawnAt = drawnNow;
+    const makeTenLesson = (held: boolean) => <ReefLesson learning together={false} goal="Make ten. Let the fish swim free." onTone={onTone} active held={held} level={reefLevel("learn-1")}/>;
+    await act(async () => { root = TestRenderer.create(makeTenLesson(true)); });
+
+    await readerTo(clock, 5000, () => true);
+    expect(app.said).toEqual([]);
+    expect(app.playSound).not.toHaveBeenCalled();
+    expect(stillNow()).toBe("reef-lesson-still-1");
+    expect(drawnNow()).toMatchObject({ beat: "light" });
+    expect(lastScene().held?.value).toBe(6);
+
+    await act(async () => { root!.update(makeTenLesson(false)); });
+    await readerTo(clock, 9000, () => true);
+    expect(app.said).toHaveLength(1);
+    expect(app.said[0]).toMatchObject({ line: "Six beside four makes ten. The row glows.", drawn: { beat: "glow" } });
+    expect(app.playSound).not.toHaveBeenCalled();
+  });
 });
 
 describe("a screen reader", () => {
+  it("Make Ten waits for the drawn number pose before announcing it", async () => {
+    vi.useFakeTimers();
+    app.reader = true;
+    app.holdFades = true;
+    const clock = { t: 0 };
+    app.now = () => clock.t;
+    app.drawnAt = drawnNow;
+    await act(async () => {
+      root = TestRenderer.create(<ReefLesson learning together={false} goal="Make ten. Let the fish swim free." onTone={onTone} active level={reefLevel("learn-1")}/>);
+    });
+    await readerTo(clock, 2400, () => false);
+    expect(app.said).toEqual([]);
+    await readerTo(clock, 2500, () => true);
+    expect(app.said[0]).toMatchObject({ line: "A hand lifts the six.", drawn: { beat: "lift" } });
+    expect(lastScene().held?.value).toBe(6);
+  });
+
   it("hears each step once, in order, the first a lead after opening and each next a lead or more after the last", async () => {
     vi.useFakeTimers();
     app.reader = true;

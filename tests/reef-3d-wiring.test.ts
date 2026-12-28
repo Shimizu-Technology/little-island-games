@@ -175,7 +175,7 @@ describe("(c) plays.tsx loads the 3D round light", () => {
     const firstFrame = path.normalize("src/arcade/kit3d/firstFrame.ts");
     for (const f of loaded) {
       if (f === firstFrame) continue;
-      expect(f, `Round3D.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|Surface[\w.]*)\.tsx$|kit3d|\/three\//);
+      expect(f, `Round3D.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|ReefTotals|Surface[\w.]*)\.tsx$|kit3d|\/three\//);
     }
     // Each drawn part is one edge, and that edge is an `import()` React.lazy waits on.
     for (const lazy of ["RoundStore", "Board3D", "PauseExtra", "ShowMe"]) {
@@ -192,7 +192,7 @@ describe("(c) plays.tsx loads the 3D round light", () => {
     const loaded = loadedWith(`${PLAY}/entry.tsx`);
     expect(loaded).toContain(path.normalize(`${PLAY}/choose.ts`));
     for (const f of loaded) {
-      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|\/three\/|GLStage|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|Surface[\w.]*)\.tsx$|reef-builder\/play\/(?:lesson|lessonView|lessonModes)\.ts$/);
+      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|\/three\/|GLStage|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|ReefTotals|Surface[\w.]*)\.tsx$|reef-builder\/play\/(?:lesson|lessonView|lessonModes)\.ts$/);
       // Packages are named, not resolved: none of the 3D ones is among what loads.
       for (const spec of packagesOf(f)) expect(spec, `${f} imports ${spec}`).not.toMatch(/^(?:three|expo-gl|expo-constants)(?:\/|$)/);
     }

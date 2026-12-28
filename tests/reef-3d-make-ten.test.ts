@@ -163,7 +163,7 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
     // RB1.13's screen-facing wiring (the 3D round, its store reads, the Pause part and the frame meter) is pinned by
     // tests/reef-3d-core-rules-part2.test.ts and tests/reef-3d-wiring.test.ts; its other modules stay pure and are checked here.
     // RB1.16 adds the accessible tray and reef (ReaderReef.tsx), a board view file.
-    const board = ["Board3D.tsx", "ReaderReef.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
+    const board = ["Board3D.tsx", "ReaderReef.tsx", "ReefTotals.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
     // RB1.17's Show me picture (ShowMe.tsx) is screen-facing too; its round, framing and modes stay pure and are checked here.
     const screenWiring = ["Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];
     const wiring = new Set(["choose.ts", "entry.tsx", ...screenWiring, ...board]);
@@ -501,11 +501,11 @@ describe("RB1.06 past-ten refusal, confirm-twice (R9) and at-most-once counting"
     expect(rt.round.pastTen).toBe(2);
     expect(drop3.events[0]).toMatchObject({ kind: "past-ten-refused", space: 58, counted: true, pastTen: 2 });
 
-    // Different piece in slot 1 (also value 7) on space (7, 1) -> counts once for slot 1
+    // The same number in a different slot still shares the tray's refusal at (7, 1).
     const drop4 = reduceReef3DRuntime(rt, { type: "place", slot: 1, row: 7, col: 1, mode: "drag" });
     rt = drop4.state;
-    expect(rt.round.pastTen).toBe(3);
-    expect(drop4.events[0]).toMatchObject({ kind: "past-ten-refused", slot: 1, counted: true, pastTen: 3 });
+    expect(rt.round.pastTen).toBe(2);
+    expect(drop4.events[0]).toMatchObject({ kind: "past-ten-refused", slot: 1, counted: false, pastTen: 2 });
 
     // Place all 3 pieces legally elsewhere so a fresh tray is dealt, then test a new number on (7, 1)
     rt = reduceReef3DRuntime(rt, { type: "place", slot: 0, row: 0, col: 1 }).state;
@@ -872,7 +872,7 @@ describe("RB1.06 silent number swap and no-open-space 2-row gentle tide", () => 
     // Count a past-ten refusal on slot 1 at (0, 1) before the swap (row 0 has 7 -> 7+8=15 > 10)
     rt = reduceReef3DRuntime(rt, { type: "place", slot: 1, row: 0, col: 1, mode: "drag" }).state;
     expect(rt.round.pastTen).toBe(2);
-    expect(rt.timeline.pastTenCounted).toContain(1 * BOARD_CELLS + 1);
+    expect(rt.timeline.pastTenCounted).toContain(8 * BOARD_CELLS + 1);
     // Before placing slot 0, slots 1 and 2 are dimmed
     expect(reef3DDisplay(rt).dimmed).toEqual([false, true, true]);
 

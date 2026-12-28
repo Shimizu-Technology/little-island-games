@@ -28,7 +28,7 @@ import {
 } from "../src/arcade/games/reef-builder/play/layout";
 import { CORALS } from "../src/arcade/games/reef-builder/play/corals";
 import { createReef3D } from "../src/arcade/games/reef-builder/play/engine3d";
-import { createReef3DGestureState, reduceReef3DGesture, reef3DTrayCoralRect } from "../src/arcade/games/reef-builder/play/gesture";
+import { createReef3DGestureState, reduceReef3DGesture, reef3DSlotAt, reef3DTrayCoralRect } from "../src/arcade/games/reef-builder/play/gesture";
 import {
   REEF3D_EVERY_WINDOW_ROWS,
   REEF3D_SIDEWAYS_ROWS,
@@ -50,6 +50,65 @@ function expectInside(inner: Reef3DRect, outer: Reef3DRect, label: string) {
   expect(right(inner), `${label} right`).toBeLessThanOrEqual(right(outer) + 1e-6);
   expect(bottom(inner), `${label} bottom`).toBeLessThanOrEqual(bottom(outer) + 1e-6);
 }
+
+it("centres the Make Ten disc at 0.8 of a space on every framed window and keeps the full slot tappable", () => {
+  for (const row of REEF3D_EVERY_WINDOW_ROWS) {
+    for (const text of REEF3D_TEXT_SIZES) {
+      const layout = reef3DLayout(row.width, row.height, row.insets, text, "make-ten", true, 0);
+      for (const [i, slot] of layout.tray.slots.entries()) {
+        const disc = reef3DTrayCoralRect(layout, i, CORALS[0]!);
+        const tag = `${row.name} ${text}× slot ${i}`;
+        expect(disc.width / layout.space, tag).toBeGreaterThanOrEqual(0.75);
+        expect(disc.width / layout.space, tag).toBeCloseTo(0.8);
+        expectInside(disc, slot, tag);
+        expect(disc.x + disc.width / 2, tag).toBeCloseTo(slot.x + slot.width / 2);
+        expect(disc.y + disc.height / 2, tag).toBeCloseTo(slot.y + slot.height / 2);
+        expect(reef3DSlotAt(layout, slot.x + 1, slot.y + 1), tag).toBe(i);
+      }
+    }
+  }
+});
+
+const MAKE_TEN_FRAMING: Readonly<Record<string, readonly [space: number, largeTextSpace: number, rows: number, largeTextRows: number]>> = {
+  "Smallest phone 320×568": [31.52, 31.52, 2, 2],
+  "Compact phone 375×667": [41.52, 41.52, 2, 2],
+  "Standard phone 390×844": [43.39, 43.39, 2, 2],
+  "Large phone 430×932": [47.84, 47.84, 2, 2],
+  "iPad mini 6 upright 744×1133": [82.77, 82.77, 1, 1],
+  "Web 700×900": [70.30, 70.30, 1, 1],
+  "Web 900×850": [65.25, 65.25, 1, 1],
+  "Web 900×800": [60.29, 60.29, 2, 2],
+  "iPad Split View 566×744": [50.10, 50.10, 1, 1],
+  "iPad Split View 755×744": [50.10, 50.10, 1, 1],
+  "Web 1000×700": [67.43, 67.43, 2, 2],
+  "iPad 1024×768": [69.14, 69.14, 2, 2],
+  "iPad 1080×810": [73.14, 73.14, 2, 2],
+  "Web 1180×820": [80.29, 80.29, 1, 2],
+  "iPad mini 6 sideways 1133×744": [70.32, 70.32, 1, 2],
+  "Desktop window 1280×800": [82.20, 82.20, 1, 1],
+  "Web 844×390": [32.75, 32.75, 1, 2],
+  "Phone sideways 568×320": [24.00, 24.00, 2, 2],
+  "Phone sideways 667×375": [30.88, 30.88, 2, 2],
+  "Phone sideways 844×390": [30.13, 30.13, 2, 2],
+  "Phone sideways 932×430": [35.13, 35.13, 1, 2],
+};
+
+it.each(REEF3D_EVERY_WINDOW_ROWS.map((row) => [row.name, row] as const))(
+  "%s pins Make Ten space and feedback rows with safe insets",
+  (name, row) => {
+    const [space, largeTextSpace, rows, largeTextRows] = MAKE_TEN_FRAMING[name]!;
+    for (const [i, scale] of REEF3D_TEXT_SIZES.entries()) {
+      const options = { goalText: "0/2", scoreText: "0" };
+      const opening = reef3DLayout(row.width, row.height, row.insets, scale, "make-ten", true, 0, options);
+      const fullScore = reef3DLayout(row.width, row.height, row.insets, scale, "make-ten", true, 0);
+      expect(Number(opening.space.toFixed(2))).toBe(i ? largeTextSpace : space);
+      expect(opening.band.numberRows).toBe(i ? largeTextRows : rows);
+      expect(fullScore.band.numberRows).toBe(opening.band.numberRows);
+      expect(fullScore.board).toEqual(opening.board);
+      expect(fullScore.tray).toEqual(opening.tray);
+    }
+  },
+);
 
 describe("Table 1: upright phones and iPad mini 6 upright (5 rows)", () => {
   it.each(REEF3D_UPRIGHT_PHONE_ROWS.map((row) => [row.name, row] as const))(
@@ -424,9 +483,9 @@ describe("Lower-band geometry, streak badge and zero overlap across every row at
             expect(l.bar.height, tag).toBe(48);
             expect(l.overlayTop, tag).toBe(48);
 
-            // Band height strictly inside [76, 104].
-            expect(l.band.rect.height, tag).toBeGreaterThanOrEqual(REEF3D_BAND_MIN - 1e-6);
-            expect(l.band.rect.height, tag).toBeLessThanOrEqual(REEF3D_BAND_MAX + 1e-6);
+            const extra = l.band.lower.rect.y - bottom(l.band.scoreLineRect);
+            expect(l.band.rect.height, tag).toBeGreaterThanOrEqual(REEF3D_BAND_MIN + extra - 1e-6);
+            expect(l.band.rect.height, tag).toBeLessThanOrEqual(REEF3D_BAND_MAX + extra + 1e-6);
 
             // Score line fits with zero wrap inside 28 pt band top.
             expect(l.band.scoreLine.fits, tag).toBe(true);
