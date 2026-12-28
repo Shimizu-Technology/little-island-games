@@ -231,31 +231,57 @@ describe('the arena when a round starts', () => {
 });
 
 /**
- * The shared header, one view up, the same way: the map and the start card draw the header view that an "overlay"
- * game's round keeps, so it has to be watched from its mount. Its height is the board's `overlayTop` in "overlay"
- * only (arcadeOverlayTop); the first guess is 62.
+ * The shared header, one view up, the same way. The map and the start card draw the header view that an "overlay"
+ * round would keep, and starting the round changes only its border and padding, which a ResizeObserver (content box)
+ * never reports. So the header the map measured must not stand in for the round's: each "overlay" round mounts a fresh
+ * header, which measures itself. Its height is the board's `overlayTop` in "overlay" only (arcadeOverlayTop); the
+ * first guess is 62. Here the map's header is 61 tall, and the round's is set before the round starts, with no resize.
  */
 describe('the header\'s height when a round starts', () => {
-  /** A header at the largest text, taller than the first guess. */
-  const TALL_HEADER = 104;
+  const header = (height: number) => page.sizes.set('arcade-header', { x: 0, y: 0, width: 390, height });
+  const headerMounts = () => page.mounts.filter(id => id === 'arcade-header').length;
   beforeEach(() => {
     Object.assign(viewport, { width: 390, height: 844, fontScale: 2 });
-    page.sizes.set('arcade-header', { x: 0, y: 0, width: 390, height: TALL_HEADER });
+    header(61);
   });
 
-  it('in an "overlay" game, the board frames from the measured header, not the first guess', async () => {
-    await open('crab-crossing');
-    await startRound('w1-1');
-    expect(host('arcade-header')).toHaveLength(1);
-    expect(lastOverlayTop()).toBe(TALL_HEADER);
-    // It can, because the header view is the map's own, kept for the round (mounted once), and watched from that mount.
-    expect(page.mounts.filter(id => id === 'arcade-header')).toHaveLength(1);
-    expect(page.watched.has('arcade-header')).toBe(true);
-    // A header that grows mid-round is read again.
-    await resize('arcade-header', { width: 390, height: 120 });
-    expect(lastOverlayTop()).toBe(120);
-    expect(boards.mounts).toBe(1);
-  });
+  for (const [id, playing] of [['crab-crossing', 104], ['lagoon-run', 119]] as const) {
+    it(`${id}: the round's own header mounts fresh and the board frames from its height (${playing}), not the map's`, async () => {
+      await open(id);
+      await act(async () => { press('Choose w1-1'); });
+      await settle();
+      const mapMounts = headerMounts();
+      // The round's header at the largest text (Lagoon Run's also reaches over its 47 pt top inset).
+      header(playing);
+      const start = buttonText('Show me & play') ?? buttonText('Let’s play');
+      await act(async () => { start!.props.onPress(); });
+      if (root!.root.findAllByType('button').some(n => n.children.includes('Teach play'))) await act(async () => { press('Teach play'); });
+      await settle();
+      expect(board()).toHaveLength(1);
+      expect(lastOverlayTop()).toBe(playing);
+      // It can, because the round's header is a fresh view, watched from its mount.
+      expect(headerMounts()).toBe(mapMounts + 1);
+      expect(page.watched.has('arcade-header')).toBe(true);
+      // A header that changes size mid-round (a turn changes its width) is read again, and is kept: focus on its
+      // Back or Pause button stays where it is.
+      await resize('arcade-header', { width: 844, height: 80 });
+      expect(lastOverlayTop()).toBe(80);
+      expect(headerMounts()).toBe(mapMounts + 1);
+      expect(boards.mounts).toBe(1);
+      // The round's end keeps the header too, so a closing sheet hands focus back to the same Back button.
+      await act(async () => { board()[0].props.onResult({ cleared: true, stars: 3, score: 420, detail: 'Cleared' }); });
+      await settle();
+      expect(board()).toHaveLength(0);
+      expect(headerMounts()).toBe(mapMounts + 1);
+      // The next round gets a fresh header again.
+      header(playing);
+      await act(async () => { buttonText('Play again')!.props.onPress(); });
+      if (root!.root.findAllByType('button').some(n => n.children.includes('Teach play'))) await act(async () => { press('Teach play'); });
+      await settle();
+      expect(headerMounts()).toBe(mapMounts + 2);
+      expect(lastOverlayTop()).toBe(playing);
+    });
+  }
 
   it('in a game that is not "overlay", the board\'s overlayTop is as before, whatever the header measures', async () => {
     // Shell Song keeps the header above the arena (no header mode): 0.

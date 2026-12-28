@@ -586,6 +586,14 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // Each game chooses its header for the round from its own play entry; before and after a round the header sits above.
   const headerMode = playing && level ? play.headerMode?.(level, { width, height, players: together ? 2 : 1, fontScale, topInset: insets.top }) : undefined;
   const overlaid = headerMode === "overlay", headerTextMax = 2;
+  // The header for the map and the start card is the view an "overlay" round would keep. On the web that view would
+  // never measure itself: react-native-web watches a view's size only from its mount, and only a view that had
+  // `onLayout` then, and starting the round changes only the header's border and padding, which its observer does not
+  // see either. So each time "overlay" begins, the header gets a new key and mounts fresh, and is measured. It keeps
+  // that key when the round ends, so the Back button a closing sheet hands focus back to stays the same view; nothing
+  // in the header holds focus as a round starts. A turn mid-round changes the header's width, which is measured.
+  const [overlayHeader, setOverlayHeader] = useState({ overlaid, count: overlaid ? 1 : 0 });
+  if (overlayHeader.overlaid !== overlaid) setOverlayHeader({ overlaid, count: overlayHeader.count + (overlaid ? 1 : 0) });
   const flightChrome = playing && game.id === "fruit-bat-flight";
   // A board that draws its own weather (the game's `ownWeather`) gets no shared 2D weather layer over it; Fruit Bat never has it.
   const ownWeather = flightChrome || (!!level && !!play.ownWeather?.(level));
@@ -905,12 +913,11 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         {pauseButton}
       </View>
     ) : headerMode === "hidden" ? null : (
-    // The header is measured always, from its mount: the map and start card draw this same view, and a round in an
-    // "overlay" game keeps it, so on the web (react-native-web watches a view's size only from its mount) a handler
-    // added only when a round starts would never run. Only "overlay" reads the height (arcadeOverlayTop).
+    // Each "overlay" round gets a freshly mounted header (`overlayHeader`), so it measures itself. See there.
     <View
+      key={`header-${overlayHeader.count}`}
       testID="arcade-header"
-      onLayout={event => { const next = Math.ceil(event.nativeEvent.layout.height); setHeaderHeight(previous => previous === next ? previous : next); }}
+      onLayout={overlaid ? event => { const next = Math.ceil(event.nativeEvent.layout.height); setHeaderHeight(previous => previous === next ? previous : next); } : undefined}
       style={[
         {
           paddingHorizontal: 14,
