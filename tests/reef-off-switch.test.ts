@@ -139,7 +139,8 @@ describe('the Reef Builder off switch, empty', () => {
     const access = /reef-builder\/play\/(a11y|keys|ReaderReef)['"]|\.\/(a11y|keys|ReaderReef)['"]/;
     const reef = join('src', 'arcade', 'games', 'reef-builder');
     const users = walk('src').filter(f => /\.(tsx?|mjs)$/.test(f) && (f.startsWith(reef) || /reef-builder/.test(readFileSync(f, 'utf8'))) && access.test(readFileSync(f, 'utf8'))).sort();
-    expect(users).toEqual([join(reef, 'play', 'Board3D.tsx')]);
+    // The 3D board, and its web surface for the keyboard focus ring's two tones (review 1 on #673).
+    expect(users).toEqual([join(reef, 'play', 'Board3D.tsx'), join(reef, 'play', 'Surface.web.tsx')]);
     // The 2D board's own files import nothing from the 3D play folder, so none of its labels or keys change.
     for (const f of ['View.tsx', 'engine.ts', 'geometry.ts', 'illustrated.ts']) expect(readFileSync(join(reef, f), 'utf8'), f).not.toMatch(/\.\/play\//);
   });
