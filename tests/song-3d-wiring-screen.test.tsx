@@ -415,7 +415,14 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
     expect(app.lessonPlays).toBe(0);
     expect(app.announcements).toEqual([]);
     await showLesson(false);
+    // The first note is still lit. Releasing the hold must not replay it or its reader line.
+    await tick(100);
+    expect(hosts('song3d-lesson-dot-lit')).toHaveLength(1);
     expect(app.lessonPlays).toBe(0);
+    expect(app.announcements).toEqual([]);
+    // A later note can play at its own scheduled time.
+    for (let i = 0; i < 25 && !app.lessonPlays; i++) await tick(40);
+    expect(app.lessonPlays).toBe(1);
     expect(app.announcements).toEqual([]);
   });
 
@@ -432,10 +439,18 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
     expect(app.announcements).toEqual(lines);
   });
 
-  it('keeps the starting lesson held through board measurement and the stage’s first picture', async () => {
+  it('keeps the starting lesson drawing through the hold without affecting the round or its save', async () => {
     app.holdGL = true;
     await openShoreLesson();
+    for (let i = 0; i < 100 && !hosts('song3d-lesson-dot-lit').length; i++) await tick(40);
+    expect(hosts('song3d-lesson-dot-lit')).toHaveLength(1);
+    const lessonFrame = (): Song3DStageFrame => root!.root.findByType(SongLesson)
+      .find(n => n.props.testID === 'song3d-lesson-stage' && typeof n.props.read === 'function').props.read();
+    const lessonClock = lessonFrame().clock;
+
     await press(/I.m ready/);
+    const saveAtHold = store().save, diskAtHold = family.raw;
+    const writesAtHold = family.writes.length, actionsAtHold = app.actions.length;
     for (let i = 0; i < 20 && !board3D().length; i++) { await flush(); await tick(5); }
     expect(board3D()).toHaveLength(1);
     expect(root!.root.findByType(SongLesson).props.held).toBe(true);
@@ -445,9 +460,20 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
     await flush();
     expect(app.releaseGL).toBeTypeOf('function');
     expect(root!.root.findByType(SongLesson).props.held).toBe(true);
+    await tick(80);
+    expect(root!.root.findByType(SongLesson).props.held).toBe(true);
+    expect(lessonFrame().clock).toBeGreaterThan(lessonClock);
+    const roundStage = board3D()[0].find(n => typeof n.props.read === 'function' && n.props.layout);
+    expect(roundStage.props.read()).toMatchObject({ clock: 0, phase: 'rest' });
+    expect(hosts('song3d-hud')).toHaveLength(0);
+
     await act(async () => { app.releaseGL!(); });
     await tick(20);
     expect(hosts('song3d-lesson')).toHaveLength(0);
+    expect(app.actions).toHaveLength(actionsAtHold);
+    expect(store().save).toEqual(saveAtHold);
+    expect(family.writes).toHaveLength(writesAtHold);
+    expect(family.raw).toBe(diskAtHold);
   });
 
   it('shows its own shore lesson, then frees the stage and all lesson voices on close', async () => {
