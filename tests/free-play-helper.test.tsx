@@ -27,6 +27,9 @@ import { BEACH_FREE_PLAY_HELPER } from '../src/arcade/games/beach-ball/play/card
 
 const screen = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1, insets: { top: 0, bottom: 0, left: 0, right: 0 } }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
+// The arcade screen reads Reduce Motion and the screen reader for its result card's entrance.
+vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: false, useReducedMotion: () => false }));
+vi.mock('../src/components/screenReader', () => ({ useScreenReader: () => false, announce() {} }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));

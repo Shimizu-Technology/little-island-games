@@ -164,8 +164,9 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
     // tests/reef-3d-core-rules-part2.test.ts and tests/reef-3d-wiring.test.ts; its other modules stay pure and are checked here.
     // RB1.16 adds the accessible tray and reef (ReaderReef.tsx), a board view file.
     const board = ["Board3D.tsx", "ReaderReef.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
+    // RB1.17's Show me picture (ShowMe.tsx) is screen-facing too; its round, framing and modes stay pure and are checked here.
     // RB1.19's whole.ts wires the registry details to the world switch.
-    const screenWiring = ["whole.ts", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts"];
+    const screenWiring = ["whole.ts", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];
     const wiring = new Set(["choose.ts", "entry.tsx", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     const forbidden = [

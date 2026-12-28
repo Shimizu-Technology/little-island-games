@@ -638,7 +638,7 @@ describe('gated gameSounds registration and shell-N isolation', () => {
     expect(registrationIssues(onTable)).toEqual([]);
 
     function Host({ game }: { game: ArcadeId }) {
-      useArcadeAudio(game, { sound: true, help: true }, false, true, false);
+      useArcadeAudio(game, { sound: true, help: true }, false, true, false, false, game === 'shell-song' ? song3DLevel('w1-1') : undefined);
       return null;
     }
 
