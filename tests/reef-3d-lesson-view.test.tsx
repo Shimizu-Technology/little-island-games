@@ -496,6 +496,53 @@ describe("the stills' timetable on a steady surface", () => {
     expect(ups).toContain(7300);
   });
 
+  it("held part way through, on a steady surface: every pose still draws within a frame of its plan, and only the unheld lines are said", async () => {
+    const clock = await start(true);
+    const stills = reefLessonStills(REEF_WORLD_LESSON);
+    const planned = reefLessonSchedule(REEF_WORLD_LESSON, true).map((s) => s.start);
+    // When each pose is first drawn.
+    const first = new Map<string, number>();
+    const record = (t: number) => { const b = beatOf(app.worlds.at(-1)?.rendered ?? null); if (b !== "none" && !first.has(b)) first.set(b, t); };
+    await paced(clock, 3000, record);
+    await act(async () => { root!.update(lessonOf(true, true)); });
+    await paced(clock, 7000, record);
+    await act(async () => { root!.update(lessonOf(true)); });
+    await paced(clock, 14_000, record);
+    // The first pose draws with the first frame (its line comes a lead later); each next one as its line is due.
+    expect(first.get(stills[0]!.beat)!).toBeLessThanOrEqual(20);
+    stills.slice(1).forEach((s, i) => expect(Math.abs(first.get(s.beat)! - planned[i + 1]!), s.beat).toBeLessThanOrEqual(20));
+    expect(app.said.map((s) => s.line)).toEqual([0, 2, 3].map((i) => REEF_LESSON_LINES[stills[i]!.beat]));
+  });
+
+  it("a rotation a frame before a fade, its new lagoon not yet drawn as the fade begins: the next still still gets its full hold", async () => {
+    const clock = await start(true);
+    const ups: number[] = [];
+    const seen = fadeUps(ups);
+    // The phone turns at 4.38 s, a frame before the fade to the light at 4.4 s, and the sideways surface draws from 4.78 s.
+    await paced(clock, 9000, async (t) => { seen(); if (t === 4380) await turnNow(); }, (t) => t < 4380 || t >= 4780);
+    expect(app.said[1]!.drawn?.beat).toBe("light");
+    const next = ups.find((at) => at > app.said[1]!.at)!;
+    expect(next - app.said[1]!.at).toBeGreaterThanOrEqual(2600);
+  });
+
+  it("under Reduce Motion, a rotation a frame before a loop's last fade: the next loop's first still gets its full hold", async () => {
+    const clock = await start(false);
+    const schedule = reefLessonSchedule(REEF_WORLD_LESSON, false);
+    const loop = schedule.at(-1)!.start + REEF_LESSON_STILL_MS + REEF_LESSON_FADE_MS;
+    const ups: number[] = [];
+    const seen = fadeUps(ups);
+    // The loop's fade up begins at 9.7 s; the phone turns at 9.68 s, and the sideways surface draws from 10.08 s.
+    let lifted = 0;
+    await paced(clock, loop + 2600, async (t) => {
+      seen();
+      if (t === loop - 320) await turnNow();
+      if (!lifted && t >= loop && app.worlds.at(-1)?.rendered && beatOf(app.worlds.at(-1)!.rendered) === "lift") lifted = t;
+    }, (t) => t < loop - 320 || t >= loop + 80);
+    expect(lifted).toBeGreaterThanOrEqual(loop + 80);
+    const next = ups.find((at) => at > lifted)!;
+    expect(next - lifted).toBeGreaterThanOrEqual(REEF_LESSON_STILL_MS);
+  });
+
   it("a rotation before the lagoon has drawn at all is no interruption: the first fade comes on time", async () => {
     const clock = await start(false);
     const ups: number[] = [];

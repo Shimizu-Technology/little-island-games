@@ -126,6 +126,8 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
   const loopDue = useRef<{ cycle: number; at: number; lagoon: number; lesson: ReefLessonScript } | null>(null);
   /** Counts the drawn lagoons discarded (a reframe, a new look, the background): a step whose lagoon went is interrupted. */
   const lagoons = useRef(0);
+  /** The count as of the last frame drawn: behind `lagoons` while a discarded lagoon's replacement has yet to draw. */
+  const drawnLagoon = useRef(0);
 
   // A new lesson, framing, look, outfit or motion setting, or coming back from inactive, starts a new showing on the
   // next drawn frame, and the old lagoon goes. A layout effect, so no frame draws the old showing in between.
@@ -200,11 +202,11 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
     loopDue.current = null;
     const ours = loop && loop.cycle === cycle && loop.lesson === lesson && !reader ? loop : null;
     let planned = ours && Math.abs(sheetAt - ours.at) <= REEF_LESSON_FRAME_SLACK_MS ? ours.at : sheetAt;
-    // A still is interrupted when a drawn lagoon is discarded (a reframe) between its fade beginning and its hold: then,
-    // however soon it draws again, it gets its full hold. `since[i]` is the count as still i's fade began (for the first
-    // still of a loop, as the loop's fade began). A reframe that a still's own hold has already outlasted costs the next
-    // still nothing.
-    const since: number[] = [ours ? ours.lagoon : lagoons.current];
+    // A still is interrupted when a drawn lagoon is discarded (a reframe) after the last frame drawn before its fade
+    // began, up to its hold: then, however soon it draws again, it gets its full hold. `since[i]` is the count as of that
+    // frame (for the first still of a loop, as the loop's fade began), so a reframe whose new lagoon has yet to draw as
+    // the fade begins counts too. A reframe that a still's own hold has already outlasted costs the next still nothing.
+    const since: number[] = [ours ? ours.lagoon : drawnLagoon.current];
     const hold = (i: number, ms: number) => {
       const at = monotonicNow();
       const late = at - planned;
@@ -231,12 +233,12 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
         if (next) {
           const wait = hold(i, next.start - REEF_LESSON_FADE_MS - s.start);
           planned += next.start - s.start;
-          timers.push(setTimeout(then(() => { since[i + 1] = lagoons.current; step(() => { showStill(i + 1); fade(0); at(i + 1); }); }), wait));
+          timers.push(setTimeout(then(() => { since[i + 1] = drawnLagoon.current; step(() => { showStill(i + 1); fade(0); at(i + 1); }); }), wait));
         } else if (!reader) {
           const wait = hold(i, REEF_LESSON_STILL_MS);
           const due = planned + REEF_LESSON_STILL_MS + REEF_LESSON_FADE_MS;
           timers.push(setTimeout(then(() => {
-            const lagoon = lagoons.current;
+            const lagoon = drawnLagoon.current;
             step(() => { loopDue.current = { cycle: cycle + 1, at: due, lagoon, lesson }; setCycle((n) => n + 1); });
           }), wait));
         }
@@ -302,6 +304,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
     }
     s.world.update(s.round.scene(s.clock, stills, outfit));
     s.world.render(renderer);
+    drawnLagoon.current = lagoons.current;
     // Drawn: a line waiting for this very pose may now be said.
     if (stills && drawnPose.current !== stillNow.current) {
       drawnPose.current = stillNow.current;
