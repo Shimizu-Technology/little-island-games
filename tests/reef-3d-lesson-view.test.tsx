@@ -77,7 +77,7 @@ vi.mock("../src/arcade/games/reef-builder/three/LagoonWorld", () => ({
 }));
 
 const { ReefLesson } = await import("../src/arcade/games/reef-builder/play/ShowMe");
-const { REEF_LESSON_FADE_MS, REEF_LESSON_LINES, REEF_LESSON_READER_LEAD_MS, REEF_LESSON_STILL_MS, REEF_WORLD_LESSON, reefLessonSchedule, reefLessonStills } = await import("../src/arcade/games/reef-builder/play/lesson");
+const { REEF_LESSON_FADE_MS, REEF_LESSON_LINES, REEF_LESSON_READER_LEAD_MS, REEF_LESSON_STILL_MS, REEF_WORLD_LESSON, reefLessonFor, reefLessonSchedule, reefLessonStills } = await import("../src/arcade/games/reef-builder/play/lesson");
 const { reefLevel } = await import("../src/arcade/games/reef-builder/engine");
 
 let root: TestRenderer.ReactTestRenderer | undefined;
@@ -651,12 +651,12 @@ describe("the stills' timetable on a steady surface", () => {
 });
 
 describe("held over a starting round", () => {
-  it("says no line while held, keeps drawing and keeps time, and speaks again once it is no longer held", async () => {
+  it.each(["w1-1", "w4-1"] as const)("%s says no line while held, keeps drawing and keeps time, and speaks again once it is no longer held", async (level) => {
     vi.useFakeTimers();
     app.reader = true;
     let t = 0;
     app.now = () => t;
-    await act(async () => { root = TestRenderer.create(lessonOf(true, true)); });
+    await act(async () => { root = TestRenderer.create(lessonOf(true, true, level)); });
     await act(async () => { await Promise.resolve(); });
     const run = async (ms: number) => {
       for (let i = 0; i < ms; i += 100) {
@@ -672,12 +672,12 @@ describe("held over a starting round", () => {
     expect(stillNow()).toBe("reef-lesson-still-1");
     expect(onTone).not.toHaveBeenCalled();
     // No longer held: the next still's line is said in its turn.
-    await act(async () => { root!.update(lessonOf(true)); });
+    await act(async () => { root!.update(lessonOf(true, undefined, level)); });
     await run(5000);
     expect(app.said.length).toBeGreaterThan(0);
     expect(onTone).not.toHaveBeenCalled();
   });
-  it("held part way through: the next line is dropped, never said late, and the lines after it come in their own turn", async () => {
+  it.each(["w1-1", "w4-1"] as const)("%s held part way through: the next line is dropped, never said late, and the lines after it come in their own turn", async (level) => {
     vi.useFakeTimers();
     app.reader = true;
     app.holdFades = true;
@@ -685,7 +685,7 @@ describe("held over a starting round", () => {
     app.now = () => clock.t;
     app.stillAt = stillNow;
     app.drawnAt = drawnNow;
-    await mount();
+    await mount(true, level);
     await act(async () => { await Promise.resolve(); });
     // The reader's clock, 100 ms a step: fades finish after the fade's time, and a GL frame draws each step.
     const run = async (until: number, each?: (t: number) => Promise<void>) => {
@@ -698,12 +698,14 @@ describe("held over a starting round", () => {
         if (app.gl?.active) await frames(1);
       }
     };
-    const stills = reefLessonStills(REEF_WORLD_LESSON);
-    const line = (i: number) => REEF_LESSON_LINES[stills[i]!.beat];
+    const lesson = reefLessonFor("world", reefLevel(level).world)!;
+    const stills = reefLessonStills(lesson);
+    const schedule = reefLessonSchedule(lesson, true);
+    const line = (i: number) => schedule[i]!.line;
     // The first line is said; at 3.0 s, before the light's is due, the sheet is held over a starting round.
     await run(3000);
     expect(app.said.map((s) => s.line)).toEqual([line(0)]);
-    await act(async () => { root!.update(lessonOf(true, true)); });
+    await act(async () => { root!.update(lessonOf(true, true, level)); });
     // Held: the light's still is drawn in its turn, and its line is not said.
     await run(7000, async (t) => {
       if (t === 5000) expect(drawnNow().beat).toBe("light");
@@ -711,7 +713,7 @@ describe("held over a starting round", () => {
     expect(app.said.map((s) => s.line)).toEqual([line(0)]);
     // Let go (as the screen does, by leaving the key out): nothing is said at once, the dropped line never comes, and
     // the next lines are said in their own turn, each with its own pose.
-    await act(async () => { root!.update(lessonOf(true)); });
+    await act(async () => { root!.update(lessonOf(true, undefined, level)); });
     await run(7100);
     expect(app.said).toHaveLength(1);
     await run(14_000);
