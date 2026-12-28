@@ -5,15 +5,18 @@
  * and Flip is under, within the cap (play/endBeat.ts). An object that would still be up at the cap (a toss that had
  * just left the water) fades out where it is, so no fruit is ever on the frame before the card. Under Reduce Motion
  * the objects fade where they are and Flip rests in the waves. The score, result and save stay as Finish left them: a
- * fruit left after Finish is not a miss.
+ * fruit or puffer fish left after Finish is not a miss and costs nothing. When the cap fade starts, everything it fades
+ * is well above the water, so it fades with no ring. Pausing holds the beat; the card still comes by the cap in play time.
  *
  * Planted faults (each fails a test here): the card at the old fixed time (`endBeatSeconds` ignoring what is in the
  * air); the cap fade removed (`endFade` always 1 outside Reduce Motion), so a just-tossed fruit is still drawn at the
- * card; objects still falling, or fading over the whole beat, under Reduce Motion.
+ * card; objects still falling, or fading over the whole beat, under Reduce Motion; the cap fade starting early enough to
+ * catch a toss at the waterline; a ring drawn for an object that faded; a puffer fish landing with no ring; the beat
+ * counting on while the board is paused.
  */
 import { describe, expect, it } from 'vitest';
 import { END_UNDER_SECONDS, UNDER_Y } from '../src/arcade/games/fruit-splash/play/dolphin';
-import { END_BEAT_REDUCED_SECONDS, END_BEAT_SECONDS, END_CAP_SECONDS, END_CLEAR_SECONDS, END_REST_SECONDS, endBeatSeconds, landsAfterEnd } from '../src/arcade/games/fruit-splash/play/endBeat';
+import { END_BEAT_REDUCED_SECONDS, END_BEAT_SECONDS, END_CAP_SECONDS, END_CLEAR_SECONDS, END_FADE_SECONDS, END_REST_SECONDS, endBeatSeconds, endFade, landsAfterEnd } from '../src/arcade/games/fruit-splash/play/endBeat';
 import { splashFrame, type SplashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { SplashRun, type SplashFixed } from '../src/arcade/games/fruit-splash/play/run';
 import { splashView } from '../src/arcade/games/fruit-splash/play/view';
@@ -28,15 +31,18 @@ const TICK = 1 / TICKS_PER_SECOND;
 const view = splashView(844, 390);
 
 type When = (s: SplashState) => boolean;
-const up = (s: SplashState, puffer: boolean) => (!puffer || s.objects.some(o => o.kind === 'puffer')) && s.objects.some(o => o.kind === 'fruit');
+const has = (kind: 'fruit' | 'puffer') => (s: SplashState) => s.objects.some(o => o.kind === kind);
+/** What must be up at Finish: a fruit and a puffer fish, a fruit, or a puffer fish. */
+const BOTH: When = s => has('fruit')(s) && has('puffer')(s), FRUIT = has('fruit'), PUFFER = has('puffer');
+const counts = (s: SplashState) => ({ score: s.score, sliced: s.sliced, missed: s.missed, puffed: s.puffed, bigSplashes: s.bigSplashes });
 
 /**
- * A Free Play round where Finish is tapped while a fruit (and, with `puffer`, a puffer fish) is up and `when` holds,
+ * A Free Play round where Finish is tapped while what `up` asks for is in the air and `when` holds,
  * with a pair of halves still gliding to the basket from a fruit sliced shortly before. A round is played through once
  * untouched; for a moment that fits, it is played again from a little earlier with one fruit sliced (one short swipe
  * across its middle), kept only if it sliced that fruit and the moment still fits.
  */
-function finishWith(when: When, reduced: boolean, puffer = true) {
+function finishWith(when: When, reduced: boolean, up: When = BOTH) {
   for (let seed = 1; seed < 12; seed++) {
     const plain = new SplashRun({ level: 'endless', seed, helper: false }), seen = new Map<number, SplashState>();
     plain.configure({ active: true, helper: false, onHud: noop, onEnd: noop, onDone: noop });
@@ -45,7 +51,7 @@ function finishWith(when: When, reduced: boolean, puffer = true) {
       const at = plain.state;
       seen.set(at.tick, at);
       // Moments are tried a tenth of a second apart, so the search stays short.
-      if (!up(at, puffer) || !when(at) || at.tick % (TICKS_PER_SECOND / 10)) { plain.step(TICK); continue; }
+      if (!up(at) || !when(at) || at.tick % (TICKS_PER_SECOND / 10)) { plain.step(TICK); continue; }
       for (let back = 0.8; back >= 0.2; back -= 0.1) {
         const from = seen.get(at.tick - Math.round(back * TICKS_PER_SECOND));
         if (!from) continue;
@@ -60,8 +66,8 @@ function finishWith(when: When, reduced: boolean, puffer = true) {
           run.touchUp(1);
           while (run.state.tick < at.tick) run.step(TICK);
           const s = run.state;
-          if (!s.events.some(e => e.kind === 'split' && e.id === target.id) || !up(s, puffer) || !when(s)) continue;
-          const before = { score: s.score, sliced: s.sliced, missed: s.missed, bigSplashes: s.bigSplashes };
+          if (!s.events.some(e => e.kind === 'split' && e.id === target.id) || !up(s) || !when(s)) continue;
+          const before = counts(s);
           run.finish();
           run.step(DT);
           expect(ends).toHaveLength(1);
@@ -75,10 +81,21 @@ function finishWith(when: When, reduced: boolean, puffer = true) {
 }
 
 /** The beat as the board draws it: the frame after each step, up to and including the one the card's entry starts on. */
-function playBeat(r: ReturnType<typeof finishWith>, reduced: boolean) {
+function playBeat(r: ReturnType<typeof finishWith>, reduced: boolean, pauseAt?: number) {
   const frames: { after: number; frame: SplashFrame }[] = [];
-  let doneAt = -1;
+  let doneAt = -1, paused = false;
   for (let f = 0; f < 300 && doneAt < 0; f++) {
+    // `pauseAt`: the board goes inactive (Pause) for a second at that point of the beat, then comes back.
+    if (pauseAt !== undefined && !paused && r.run.afterEnd >= pauseAt) {
+      paused = true;
+      const held = r.run.afterEnd, still = splashFrame(r.run.state, view, 60, reduced, [], undefined, held);
+      r.run.configure({ active: false, helper: false, reduced, onHud: noop, onEnd: f => r.ends.push(f), onDone: d => r.dones.push(d) });
+      for (let k = 0; k < 60; k++) r.run.step(0);
+      expect(r.dones, 'the card never opens while paused').toHaveLength(0);
+      expect(r.run.afterEnd).toBe(held);
+      expect(splashFrame(r.run.state, view, 60, reduced, [], undefined, r.run.afterEnd)).toEqual(still);
+      r.run.configure({ active: true, helper: false, reduced, onHud: noop, onEnd: f => r.ends.push(f), onDone: d => r.dones.push(d) });
+    }
     r.run.step(DT);
     if (r.dones.length) doneAt = frames.length;
     frames.push({ after: r.run.afterEnd, frame: splashFrame(r.run.state, view, 60 + f * DT, reduced, [], undefined, r.run.afterEnd) });
@@ -108,8 +125,10 @@ function neverVanishes(frames: { after: number; frame: SplashFrame }[], s: Splas
 describe('Free Play\'s Finish: the air clears before the card', () => {
   it('a toss that had just left the water: the cap is reached, and it fades out before the card', () => {
     // Finish while something is up that would still be in the air at the cap.
-    const r = finishWith(s => landsAfterEnd(s) > END_CLEAR_SECONDS + 0.1, false), s = r.finished;
+    // By construction something would still be up when the card opens, if the cap fade were not there.
+    const r = finishWith(s => landsAfterEnd(s) > END_CAP_SECONDS + 0.05, false), s = r.finished;
     expect(s.phase).toBe('done');
+    expect(landsAfterEnd(s)).toBeGreaterThan(END_CAP_SECONDS);
     const { frames, doneAt } = playBeat(r, false);
     expect(doneAt, 'the card never opened').toBeGreaterThan(0);
     // At Finish: a fruit, a puffer fish and a pair of halves are drawn in the air.
@@ -131,7 +150,7 @@ describe('Free Play\'s Finish: the air clears before the card', () => {
   });
 
   it('a fruit already falling: everything is down early, the lagoon rests, then the card, inside the cap', () => {
-    const r = finishWith(s => landsAfterEnd(s) < END_UNDER_SECONDS - 0.1, false, false), s = r.finished;
+    const r = finishWith(s => landsAfterEnd(s) < END_UNDER_SECONDS - 0.1, false, FRUIT), s = r.finished;
     const { frames, doneAt } = playBeat(r, false);
     expect(frames[0].frame.objects.some(o => o.kind === 'fruit')).toBe(true);
     expect(frames[0].frame.halves.length).toBeGreaterThanOrEqual(2);
@@ -148,7 +167,7 @@ describe('Free Play\'s Finish: the air clears before the card', () => {
   });
 
   it('a fruit landing after Flip is under but before the cap: the beat waits for it, then rests', () => {
-    const r = finishWith(s => landsAfterEnd(s) > END_UNDER_SECONDS + 0.05 && landsAfterEnd(s) < END_CLEAR_SECONDS - 0.05, false, false), s = r.finished;
+    const r = finishWith(s => landsAfterEnd(s) > END_UNDER_SECONDS + 0.05 && landsAfterEnd(s) < END_CLEAR_SECONDS - 0.05, false, FRUIT), s = r.finished;
     const { frames, doneAt } = playBeat(r, false);
     const wait = landsAfterEnd(s) + END_REST_SECONDS;
     expect(wait).toBeGreaterThan(END_BEAT_SECONDS);
@@ -161,7 +180,7 @@ describe('Free Play\'s Finish: the air clears before the card', () => {
   });
 
   it('the score, result and save stay as Finish left them: a fruit down after Finish is not a miss', () => {
-    const r = finishWith(s => landsAfterEnd(s) > END_CLEAR_SECONDS + 0.1, false);
+    const r = finishWith(s => landsAfterEnd(s) > END_CAP_SECONDS + 0.05, false);
     const fixed = r.ends[0].result;
     expect(fixed).toEqual(splashResult(r.finished));
     expect(fixed.score).toBe(r.before.score);
@@ -172,13 +191,13 @@ describe('Free Play\'s Finish: the air clears before the card', () => {
     expect(r.dones[0]).toBe(fixed);
     expect(r.ends).toHaveLength(1);
     const s = r.run.state;
-    expect({ score: s.score, sliced: s.sliced, missed: s.missed, bigSplashes: s.bigSplashes }).toEqual(r.before);
+    expect(counts(s)).toEqual(r.before);
     expect(s.tick).toBe(r.finished.tick);
     expect(s.objects).toEqual(r.finished.objects);
   });
 
   it('Reduce Motion: the objects fade where they are, Flip rests in the waves, and the air is clear before the card', () => {
-    const r = finishWith(s => landsAfterEnd(s) > END_CLEAR_SECONDS + 0.1, true), s = r.finished;
+    const r = finishWith(s => landsAfterEnd(s) > END_CAP_SECONDS + 0.05, true), s = r.finished;
     const { frames, doneAt } = playBeat(r, true);
     expect(doneAt).toBeGreaterThan(0);
     expect(frames[doneAt].after).toBeGreaterThanOrEqual(END_BEAT_REDUCED_SECONDS - 1e-9);
@@ -207,6 +226,76 @@ describe('Free Play\'s Finish: the air clears before the card', () => {
     expect(clear(frames[doneAt].frame, true)).toBe(true);
     neverVanishes(frames, s, true);
     expect(r.dones[0]).toBe(r.ends[0].result);
+  });
+
+  it('a puffer fish in the air at Finish goes into the water with its ring, is not counted and costs nothing', () => {
+    // A puffer fish due down inside the beat, before the cap fade: it lands as a missed one does.
+    const r = finishWith(s => s.objects.some(o => o.kind === 'puffer' && (o.land - s.tick) / TICKS_PER_SECOND < END_CLEAR_SECONDS - END_FADE_SECONDS), false, PUFFER), s = r.finished;
+    const puffer = s.objects.find(o => o.kind === 'puffer' && (o.land - s.tick) / TICKS_PER_SECOND < END_CLEAR_SECONDS - END_FADE_SECONDS)!;
+    const { frames, doneAt } = playBeat(r, false);
+    const shown = frames.filter(f => f.frame.objects.some(o => o.id === puffer.id));
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.every(f => f.frame.objects.find(o => o.id === puffer.id)!.fade === undefined)).toBe(true);
+    // It went in at its landing point, with a missed fruit's ring.
+    const x = objectAt(puffer, puffer.land).x;
+    expect(frames.some(f => f.frame.splashes.some(sp => Math.abs(sp.x - x) < 1e-9))).toBe(true);
+    neverVanishes(frames, s, false);
+    expect(clear(frames[doneAt - 1].frame, false)).toBe(true);
+    for (let k = 0; k < 60; k++) r.run.step(DT);
+    expect(counts(r.run.state)).toEqual(r.before);
+    expect(r.dones[0]).toBe(r.ends[0].result);
+    expect(r.dones[0].score).toBe(r.before.score);
+  });
+
+  it('Pause in the extended beat holds it, and the card still comes by its time in play', () => {
+    const r = finishWith(s => landsAfterEnd(s) > END_UNDER_SECONDS + 0.05 && landsAfterEnd(s) < END_CLEAR_SECONDS - 0.05, false, FRUIT), s = r.finished;
+    const wait = landsAfterEnd(s) + END_REST_SECONDS;
+    // Paused while the late fruit is still falling.
+    const { frames, doneAt } = playBeat(r, false, END_UNDER_SECONDS);
+    expect(frames[doneAt].after).toBeGreaterThanOrEqual(wait - 1e-9);
+    expect(frames[doneAt].after).toBeLessThanOrEqual(wait + DT);
+    expect(clear(frames[doneAt - 1].frame, false)).toBe(true);
+    neverVanishes(frames, s, false);
+    expect(r.dones[0]).toBe(r.ends[0].result);
+  });
+
+  it('Pause in the capped beat, mid-fade, holds it, and the card still comes at the cap in play time', () => {
+    const r = finishWith(s => landsAfterEnd(s) > END_CAP_SECONDS + 0.05, false), s = r.finished;
+    const { frames, doneAt } = playBeat(r, false, END_CLEAR_SECONDS - END_FADE_SECONDS / 2);
+    expect(frames[doneAt].after).toBeGreaterThanOrEqual(END_CAP_SECONDS - 1e-9);
+    expect(frames[doneAt].after).toBeLessThanOrEqual(END_CAP_SECONDS + DT);
+    expect(clear(frames[doneAt - 1].frame, false)).toBe(true);
+    neverVanishes(frames, s, false);
+    expect(counts(r.run.state)).toEqual(r.before);
+  });
+
+  it('when the cap fade starts, everything it fades is well above the water, so it fades with no ring', () => {
+    const from = END_CLEAR_SECONDS - END_FADE_SECONDS;
+    let checked = 0;
+    for (const helper of [false, true]) {
+      for (let seed = 1; seed <= 4; seed++) {
+        const run = new SplashRun({ level: 'endless', seed, helper });
+        run.configure({ active: true, helper, onHud: noop, onEnd: noop, onDone: noop });
+        for (let k = 0; k < 60 * TICKS_PER_SECOND; k++) {
+          const s = run.state;
+          if (s.tick % 12 === 0) {
+            const done = { ...s, phase: 'done' as const };
+            for (const o of s.objects.filter(o => endFade(o, s, from + 0.01, false) < 1)) {
+              checked++;
+              // Its whole body clear of the water from the fade's start.
+              expect(objectAt(o, s.tick + from * TICKS_PER_SECOND).y, `seed ${seed} tick ${s.tick} object ${o.id}`).toBeGreaterThan(2 * o.r);
+              // No ring where it is, through the fade: rings come only from objects that went in.
+              for (const after of [from, from + END_FADE_SECONDS / 2, END_CLEAR_SECONDS - 0.01]) {
+                const at = objectAt(o, s.tick + after * TICKS_PER_SECOND), f = splashFrame(done, view, 60, false, [], undefined, after);
+                expect(f.splashes.some(sp => Math.abs(sp.x - at.x) < 1e-9)).toBe(false);
+              }
+            }
+          }
+          run.step(TICK);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(50);
   });
 
   it('a level round has nothing in the air at its end, so its beat is unchanged', () => {

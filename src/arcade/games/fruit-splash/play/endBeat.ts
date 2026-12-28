@@ -11,8 +11,8 @@
  * and so the score, result and save, stay as Finish left them. The beat waits until the last of them is down, then the
  * lagoon rests `END_REST_SECONDS`, then the card, all within `END_CAP_SECONDS` of Finish. An object that would still be
  * in the air at `END_CLEAR_SECONDS` (a toss that had just left the water) fades out where it is over the
- * `END_FADE_SECONDS` before, with a small ring if it is at the waterline, so no fruit is ever drawn on the frame before
- * the card. Under Reduce Motion every object in the air holds where it is and fades out over the shorter beat's first
+ * `END_FADE_SECONDS` before, so no fruit is ever drawn on the frame before the card. When that fade starts, every such
+ * object is well above the water (any toss up that long has risen past its own size), so it needs no ring. Under Reduce Motion every object in the air holds where it is and fades out over the shorter beat's first
  * `END_REDUCED_FADE_SECONDS`, so it too is gone, and the lagoon rests, before the card. A level round ends only once its
  * last fruit is down, so its beat is unchanged.
  */

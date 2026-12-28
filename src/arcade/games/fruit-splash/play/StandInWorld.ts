@@ -125,7 +125,7 @@ export class StandInWorld implements SplashWorld {
       const s = f.splashes[i];
       m.visible = !!s;
       if (!s) return;
-      const grow = (0.05 + 0.15 * s.age) * (s.size ?? 1);
+      const grow = 0.05 + 0.15 * s.age;
       m.position.set(s.x, 0, DEPTH.water + 0.01);
       m.scale.set(grow, grow, 1);
       m.material.opacity = Math.max(0, 1 - s.age * 2);

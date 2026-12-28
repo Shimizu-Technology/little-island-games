@@ -9,7 +9,7 @@ import type { SplashState } from '../splash/engine';
 import { TICKS_PER_SECOND } from '../splash/tuning';
 import { weatherPieces, type SkyId, type WeatherId, type WeatherPiece } from '../three/sky';
 import { dolphinAt, type Dolphin } from './dolphin';
-import { END_BEAT_REDUCED_SECONDS, END_CLEAR_SECONDS, END_FADE_SECONDS, endFade } from './endBeat';
+import { END_BEAT_REDUCED_SECONDS, endFade } from './endBeat';
 import { halfAt, type Half } from './halves';
 import { TRAIL_SECONDS, TRAIL_SLOTS, trailPoints } from './trail';
 import { screenToLagoon, type SplashView } from './view';
@@ -54,8 +54,8 @@ export type SplashFrame = {
   readonly basket: { readonly x: number; readonly y: number };
   /** Where the Islander stands, in lagoon units: the feet's point and the place's size. Never over the band (view.ts). */
   readonly islander: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-  /** Missed fruit going back into the water, and those that land through the end beat. `size` is the ring's share of a full one (absent is 1): the small ring of an object fading out at the waterline. */
-  readonly splashes: readonly { readonly x: number; readonly age: number; readonly size?: number }[];
+  /** Missed fruit going back into the water, and those that land through the end beat. */
+  readonly splashes: readonly { readonly x: number; readonly age: number }[];
   /** Big splashes in the last second: how many fruit, where the last one was cut, and how long ago. Flip cheers them (splash p1.15). */
   readonly bigSplashes: readonly { readonly fruit: number; readonly x: number; readonly y: number; readonly age: number }[];
   /** Puffer fish sliced in the last `PUFF_SECONDS`, where each was cut: they puff up and roll back into the sea (splash p1.15). */
@@ -94,7 +94,7 @@ export function splashFrame(s: SplashState, view: SplashView, clock: number, red
   // Under Reduce Motion it holds where the round left it instead, and fades out there. Near the beat's cap, one that
   // would still be up fades out where it is (endBeat.ts, `endFade`).
   const ending = s.phase === 'done' && after > 0, moved = reduced ? 0 : later;
-  const splashes: { x: number; age: number; size?: number }[] = [];
+  const splashes: { x: number; age: number }[] = [];
   const objects: FrameObject[] = [];
   for (const o of [...s.objects].sort((a, b) => a.toss - b.toss || a.id - b.id)) {
     const fade = ending ? endFade(o, s, after, reduced) : 1;
@@ -102,9 +102,6 @@ export function splashFrame(s: SplashState, view: SplashView, clock: number, red
       const down = (later - (o.land - s.tick)) / TICKS_PER_SECOND;
       // Down in the water through the beat, as a missed fruit goes: its ring where it went in. Not a miss: the engine never sees it.
       if (down >= 0 && fade > 0 && down < SPLASH_SECONDS) splashes.push({ x: objectAt(o, o.land).x, age: down });
-      // Fading out near the cap with its body in the water: a small ring there as it goes.
-      const from = END_CLEAR_SECONDS - END_FADE_SECONDS, gone = after - from, at = objectAt(o, s.tick + from * TICKS_PER_SECOND);
-      if (fade < 1 && o.land - s.tick > from * TICKS_PER_SECOND && gone >= 0 && gone < SPLASH_SECONDS && at.y < o.r) splashes.push({ x: at.x, age: gone, size: 0.5 });
     }
     if (s.tick + moved >= o.land || fade <= 0) continue;
     const at = objectAt(o, s.tick + moved);

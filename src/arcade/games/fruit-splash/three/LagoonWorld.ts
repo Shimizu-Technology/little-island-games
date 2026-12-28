@@ -608,7 +608,7 @@ export class LagoonWorld implements SplashWorld {
     let n = 0;
     for (const s of f.splashes) {
       if (n >= WHOLE_SLOTS) break;
-      const grow = (0.08 + 0.3 * s.age) * (s.size ?? 1), at = atDepth(s.x, 0, DEPTH.whole);
+      const grow = 0.08 + 0.3 * s.age, at = atDepth(s.x, 0, DEPTH.whole);
       this.m.compose(this.v.set(at.x, at.y, at.z), this.q.identity(), this.s.set(grow * at.scale, grow * at.scale * (1 - s.age), 1));
       this.spray.setMatrixAt(n++, this.m);
     }
