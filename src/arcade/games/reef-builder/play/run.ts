@@ -42,7 +42,7 @@ import {
   type Reef3DTouchEvent,
 } from "./gesture";
 import { showReef3DFit, type Reef3DFitHint } from "./hint";
-import { REEF3D_TRAY_SCALE, type Reef3DLayout, type Reef3DRect } from "./layout";
+import type { Reef3DLayout, Reef3DRect } from "./layout";
 
 /** A coral floating home: where it was drawn (screen points, full size) when it let go. */
 export type Reef3DFloat = { readonly slot: number; readonly from: Reef3DRect };
@@ -63,7 +63,15 @@ export type Reef3DBoardRun = {
   /** True from a tap on "Show a fit" until the next drop, tray or Helper change: the glow is up (or comes up the frame its plan lands). */
   readonly fitShown: boolean;
   readonly floats: readonly Reef3DFloat[];
+  /**
+   * The keyboard's and the screen reader's spot for the chosen coral (RB1.16): its top-left space, kept even where the
+   * coral can't land (the landing light shows only where it can). Set by `reef3DAim`; any touch lets go of it.
+   */
+  readonly aim: Reef3DAim | null;
 };
+
+/** A chosen coral's top-left space as the keyboard or the screen reader moved it. */
+export type Reef3DAim = { readonly slot: number; readonly row: number; readonly col: number };
 
 export type Reef3DRunStep = {
   readonly run: Reef3DBoardRun;
@@ -72,7 +80,7 @@ export type Reef3DRunStep = {
 };
 
 export function createReef3DBoardRun(runtime: Reef3DRuntime): Reef3DBoardRun {
-  return { runtime, gesture: createReef3DGestureState(), carryMs: 0, hint: null, fitShown: false, floats: [] };
+  return { runtime, gesture: createReef3DGestureState(), carryMs: 0, hint: null, fitShown: false, floats: [], aim: null };
 }
 
 /** True while the round takes no new touch: a tide, an ending, Pause, or a round no longer in play. */
@@ -102,8 +110,10 @@ function applyFit(run: Reef3DBoardRun): Reef3DBoardRun {
   if (!piece) return run;
   const landing = reef3DResolveLanding(round, piece, fit.row, fit.col, false);
   if (!landing) return run;
+  // The spot and its light move together (review 1 on #673): an older keyboard or reader spot never confirms this light.
   return {
     ...run,
+    aim: { slot: fit.slot, row: fit.row, col: fit.col },
     gesture: { ...run.gesture, selectedSlot: fit.slot, tapTarget: { ...landing, slot: fit.slot, anchorRow: fit.row, anchorCol: fit.col } },
   };
 }
@@ -144,6 +154,8 @@ export function reef3DFitGlowing(run: Reef3DBoardRun): boolean {
   return run.fitShown && run.hint?.key === reef3DHintKey(run.runtime) && !!run.hint.fit;
 }
 
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
 function engine(run: Reef3DBoardRun, input: Reef3DRuntimeInput, events: Reef3DEvent[], from?: Reef3DRect): Reef3DBoardRun {
   const out = reduceReef3DRuntime(run.runtime, input);
   events.push(...out.events);
@@ -158,6 +170,8 @@ function engine(run: Reef3DBoardRun, input: Reef3DRuntimeInput, events: Reef3DEv
   if (out.events.some((e) => e.kind === "place" || e.kind === "helper-changed" || e.kind === "tray-swap" || e.kind === "tide-hold-start" || e.kind === "past-ten-refused")) {
     next = { ...next, fitShown: false };
   }
+  // A Helper switch changes where a spot lands (its forgiving drop): the light is worked out again from the spot.
+  if (out.events.some((e) => e.kind === "helper-changed")) next = reef3DFreshAim(next);
   return next;
 }
 
@@ -178,7 +192,8 @@ export function reef3DTouch(run: Reef3DBoardRun, layout: Reef3DLayout, event: Re
   if (event.kind === "down" && reef3DTouchLocked(run)) return { run, events, outcome: "ignored" };
   const before = run.gesture.drag;
   const step = reduceReef3DGesture(run.gesture, layout, run.runtime.round, event);
-  let next: Reef3DBoardRun = { ...run, gesture: step.state };
+  // A touch takes over from the keyboard's and the reader's spot.
+  let next: Reef3DBoardRun = { ...run, gesture: step.state, aim: event.kind === "down" && step.state !== run.gesture ? null : run.aim };
   // A coral let go without landing floats home from where it was drawn.
   next = sendGestureInput(next, step.engineInput, events, before?.pose.rect);
   if (step.outcome === "placed" || step.outcome === "tap-preview") next = { ...next, fitShown: false };
@@ -233,10 +248,152 @@ function letGoIfLeft(run: Reef3DBoardRun, layout: Reef3DLayout, events: Reef3DEv
     next = cancelled.run;
     events.push(...cancelled.events);
   }
-  if (next.gesture.selectedSlot !== null || next.gesture.tapTarget !== null) {
-    next = { ...next, gesture: { ...next.gesture, selectedSlot: null, tapTarget: null } };
+  if (next.gesture.selectedSlot !== null || next.gesture.tapTarget !== null || next.aim !== null) {
+    next = { ...next, gesture: { ...next.gesture, selectedSlot: null, tapTarget: null }, aim: null };
   }
   return next;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The keyboard and the screen reader (RB1.16, issue #590): the same choose, landing light and place as two taps.
+// ---------------------------------------------------------------------------------------------
+
+/** True when the keyboard and the reader may act: the round in play, nothing held by a finger, no tide or ending. */
+export function reef3DAccessOpen(run: Reef3DBoardRun): boolean {
+  return !reef3DTouchLocked(run) && run.gesture.activeFinger === null && run.gesture.drag === null;
+}
+
+/** The chosen coral's spot: the keyboard's or reader's aim, or else the two-tap light's first-tapped space. */
+export function reef3DAimOf(run: Reef3DBoardRun): Reef3DAim | null {
+  const g = run.gesture, slot = g.selectedSlot;
+  if (slot === null || g.drag) return null;
+  if (run.aim && run.aim.slot === slot) return run.aim;
+  if (g.tapTarget && g.tapTarget.slot === slot) return { slot, row: g.tapTarget.anchorRow, col: g.tapTarget.anchorCol };
+  return null;
+}
+
+/**
+ * Chooses the coral in tray `slot`, as a tap on it does (it rises with its soft ring); nothing lifts. Choosing the one
+ * already chosen keeps its spot. A slot with no coral, or a round that can't take a choice now, changes nothing.
+ */
+export function reef3DChoose(run: Reef3DBoardRun, slot: number): Reef3DBoardRun {
+  if (!reef3DAccessOpen(run) || !run.runtime.round.pieces[slot]) return run;
+  if (run.gesture.selectedSlot === slot) return run;
+  return { ...run, fitShown: false, aim: null, gesture: { ...run.gesture, selectedSlot: slot, tapTarget: null, boardTap: null } };
+}
+
+/** Puts the chosen coral back: nothing chosen, no landing light (`Escape`). */
+export function reef3DPutBack(run: Reef3DBoardRun): Reef3DBoardRun {
+  if (run.gesture.selectedSlot === null && run.gesture.tapTarget === null && run.aim === null) return run;
+  return { ...run, fitShown: false, aim: null, gesture: { ...run.gesture, selectedSlot: null, tapTarget: null, boardTap: null } };
+}
+
+/**
+ * Moves the chosen coral's spot to top-left (row, col) and shows the landing light there where it can land, as a first
+ * tap on that space does (Helper's forgiving drop included). Where it can't, the light goes and the spot stays, so the
+ * next move goes on from it. `keepOn` (the keyboard's and the custom actions' moves) keeps the whole coral on the reef.
+ */
+export function reef3DAim(run: Reef3DBoardRun, row: number, col: number, keepOn = false): Reef3DBoardRun {
+  const slot = run.gesture.selectedSlot, round = run.runtime.round;
+  const piece = slot === null ? null : round.pieces[slot];
+  const coral = piece ? CORALS[piece.shape] : undefined;
+  if (slot === null || !piece || !coral || !reef3DAccessOpen(run)) return run;
+  const r = keepOn ? clamp(Math.round(row), 0, BOARD_SIZE - coral.rows) : clamp(Math.round(row), 0, BOARD_SIZE - 1);
+  const c = keepOn ? clamp(Math.round(col), 0, BOARD_SIZE - coral.cols) : clamp(Math.round(col), 0, BOARD_SIZE - 1);
+  const landing = reef3DResolveLanding(round, piece, r, c);
+  return {
+    ...run,
+    fitShown: false,
+    aim: { slot, row: r, col: c },
+    gesture: { ...run.gesture, boardTap: null, tapTarget: landing ? { ...landing, slot, anchorRow: r, anchorCol: c } : null },
+  };
+}
+
+/** Moves the chosen coral's spot one space (the arrow keys, the reader's custom actions); from the reef's middle if it has none. */
+export function reef3DNudge(run: Reef3DBoardRun, dRow: number, dCol: number): Reef3DBoardRun {
+  const at = reef3DAimOf(run) ?? reef3DStartAim(run);
+  if (!at) return run;
+  return reef3DAim(run, at.row + dRow, at.col + dCol, true);
+}
+
+/**
+ * The reader's Move (its custom actions): the chosen coral's spot goes one space up, down, left or right on the reef's
+ * 8 by 8 spaces, as a double tap on that space would, so the reader lands on the space next to the one it was on
+ * (review 1 on #673). Off the reef's edge it stays (`edge`). The keyboard's arrows keep the whole coral on the reef
+ * instead (`reef3DNudge`).
+ */
+export function reef3DReaderMove(run: Reef3DBoardRun, dRow: number, dCol: number): { readonly run: Reef3DBoardRun; readonly edge: boolean } {
+  const at = reef3DAimOf(run) ?? reef3DStartAim(run);
+  if (!at || !reef3DAccessOpen(run)) return { run, edge: false };
+  const row = at.row + dRow, col = at.col + dCol;
+  if (row < 0 || row >= BOARD_SIZE || col < 0 || col >= BOARD_SIZE) return { run, edge: true };
+  return { run: reef3DAim(run, row, col), edge: false };
+}
+
+/**
+ * Where the keyboard's light starts for a newly chosen coral: the spot nearest the reef's middle where it can land
+ * (ties to the larger row, then the smaller column), or the middle itself when it fits nowhere.
+ */
+export function reef3DStartAim(run: Reef3DBoardRun): Reef3DAim | null {
+  const slot = run.gesture.selectedSlot, round = run.runtime.round;
+  const piece = slot === null ? null : round.pieces[slot];
+  const coral = piece ? CORALS[piece.shape] : undefined;
+  if (slot === null || !piece || !coral) return null;
+  const mid = { row: (BOARD_SIZE - coral.rows) / 2, col: (BOARD_SIZE - coral.cols) / 2 };
+  let best: Reef3DAim | null = null, bestD = Infinity;
+  for (let r = 0; r <= BOARD_SIZE - coral.rows; r++) {
+    for (let c = 0; c <= BOARD_SIZE - coral.cols; c++) {
+      const landing = reef3DResolveLanding(round, piece, r, c, false);
+      if (!landing || landing.row !== r || landing.col !== c) continue;
+      const d = (r - mid.row) ** 2 + (c - mid.col) ** 2;
+      if (d < bestD - 1e-9 || (Math.abs(d - bestD) <= 1e-9 && best && (r > best.row || (r === best.row && c < best.col)))) { best = { slot, row: r, col: c }; bestD = d; }
+    }
+  }
+  return best ?? { slot, row: Math.floor(mid.row), col: Math.floor(mid.col) };
+}
+
+/** Where the chosen coral's spot lands now, as the light it should show: null where it can't land. */
+function landingNow(run: Reef3DBoardRun, at: Reef3DAim): Reef3DBoardRun["gesture"]["tapTarget"] {
+  const piece = run.runtime.round.pieces[at.slot];
+  const landing = piece ? reef3DResolveLanding(run.runtime.round, piece, at.row, at.col) : null;
+  return landing ? { ...landing, slot: at.slot, anchorRow: at.row, anchorCol: at.col } : null;
+}
+
+/**
+ * True when the chosen coral's spot and its landing light still agree: the light is where the spot lands on the round
+ * as it is now. A Helper switch or another light (Show a fit) since the spot was set makes the pair stale.
+ */
+export function reef3DAimFresh(run: Reef3DBoardRun): boolean {
+  const at = reef3DAimOf(run), t = run.gesture.tapTarget;
+  if (!at) return t === null;
+  const now = landingNow(run, at);
+  if (!now || !t) return now === t;
+  return now.slot === t.slot && now.row === t.row && now.col === t.col && now.anchorRow === t.anchorRow && now.anchorCol === t.anchorCol;
+}
+
+/** Works the chosen coral's light out again from its spot, so the two are one pair (unchanged when they already are). */
+export function reef3DFreshAim(run: Reef3DBoardRun): Reef3DBoardRun {
+  const at = reef3DAimOf(run);
+  if (!at || reef3DAimFresh(run)) return run;
+  return { ...run, aim: at, gesture: { ...run.gesture, boardTap: null, tapTarget: landingNow(run, at) } };
+}
+
+/**
+ * Places the chosen coral where its landing light shows (`Enter`/`Space`, or the reader's second double tap), through
+ * the same engine drop as a tap's: "keyboard" and "voiceover" confirm twice on a Make Ten past-ten space, as a tap does.
+ * No light, nothing placed. A light that no longer matches its spot (`reef3DAimFresh`) places nothing either: the pair is
+ * worked out again, and the caller says the spot's line as it is now.
+ */
+export function reef3DPlaceAimed(run: Reef3DBoardRun, layout: Reef3DLayout, mode: "keyboard" | "voiceover"): Reef3DRunStep {
+  const events: Reef3DEvent[] = [];
+  const t = run.gesture.tapTarget, slot = run.gesture.selectedSlot;
+  if (!reef3DAccessOpen(run) || slot === null || !t || t.slot !== slot) return { run, events, outcome: "ignored" };
+  if (!reef3DAimFresh(run)) return { run: reef3DFreshAim(run), events, outcome: "ignored" };
+  let next = engine({ ...run, aim: null, fitShown: false, gesture: { ...run.gesture, selectedSlot: null, tapTarget: null, boardTap: null } }, { type: "place", slot, row: t.row, col: t.col, mode }, events);
+  // A drop the engine refused (a Make Ten past-ten first confirm) keeps the coral chosen and its light where it was.
+  if (!events.some((e) => e.kind === "place")) next = { ...next, aim: run.aim, gesture: { ...next.gesture, selectedSlot: slot, tapTarget: t } };
+  next = letGoIfLeft(next, layout, events);
+  return { run: next, events, outcome: events.some((e) => e.kind === "place") ? "placed" : "ignored" };
 }
 
 /** Advances the round by one frame's `ms`, then lets go of any touch if the round has left play. */
@@ -264,7 +421,6 @@ export type Reef3DSceneOptions = {
 };
 
 const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 /** A selected tray coral rises this far in its slot (spec "Tap to place"). */
 export const REEF3D_SELECTED_RISE = 5;
 /** The tray bud: all three new corals grow from this share of their size over 150 ms. */
@@ -278,7 +434,7 @@ export function reef3DLandingOf(run: Reef3DBoardRun): { readonly slot: number; r
   return null;
 }
 
-/** A coral floating home this frame: its full-size top-left and scale, sliding to its slot and shrinking to 0.45. */
+/** A coral floating home this frame: its full-size top-left and scale, sliding to its slot and shrinking to the tray's scale. */
 export function reef3DFloatPose(run: Reef3DBoardRun, layout: Reef3DLayout, slot: number): { left: number; top: number; scale: number; t: number } | null {
   const anim = run.runtime.timeline.floatHomes.find((f) => f.slot === slot);
   const float = run.floats.find((f) => f.slot === slot);
@@ -319,7 +475,7 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
         return null;
       }
       const cell = layout.space * float.scale;
-      return { ...base, at: { x: float.left - ox + (coral.cols * cell) / 2, y: float.top - oy + (coral.rows * cell) / 2 }, scale: float.scale / REEF3D_TRAY_SCALE };
+      return { ...base, at: { x: float.left - ox + (coral.cols * cell) / 2, y: float.top - oy + (coral.rows * cell) / 2 }, scale: float.scale / layout.tray.scale };
     }
     const selected = gesture.selectedSlot === i && !gesture.drag;
     if (selected && coral) {
