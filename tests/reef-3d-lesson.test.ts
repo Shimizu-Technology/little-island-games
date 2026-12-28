@@ -127,6 +127,22 @@ describe("one showing on the real engine", () => {
   });
 });
 
+describe("the picture in the sheet", () => {
+  const box = (width: number, height: number) => reefLessonBox({ width, height, insets: { top: 0, bottom: 0 }, fontScale: 1, goal: "Fill a line. Let the fish swim free." });
+  it("fits whole above the pinned start button on a phone held sideways, where the sheet scrolls to the goal", () => {
+    // Measured on the 852 × 393 look still: the picture starts 108 pt down, and the start button's footer at 302 pt.
+    expect(108 + box(852, 393).height).toBeLessThanOrEqual(302);
+    expect(box(852, 393).height).toBeGreaterThanOrEqual(150);
+    // A smaller phone sideways: the footer is as tall, 89 pt from the bottom.
+    expect(108 + box(667, 375).height).toBeLessThanOrEqual(375 - 89);
+  });
+  it("keeps its size where the goal and Hear fit under it", () => {
+    expect([box(393, 852), box(820, 1180), box(1180, 820), box(320, 568)]).toEqual([
+      { width: 317, height: 364 }, { width: 484, height: 440 }, { width: 484, height: 440 }, { width: 244, height: 214 },
+    ]);
+  });
+});
+
 describe("Reduce Motion", () => {
   it("every still holds: the same picture at any clock and on every redraw, with the fish fading where it was", () => {
     const round = new ReefLessonRound(REEF_WORLD_LESSON, reefLessonFrame(340, 440, "world"));

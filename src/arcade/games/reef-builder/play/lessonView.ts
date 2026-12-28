@@ -18,9 +18,14 @@ import { REEF3D_MIN_ARENA, type Reef3DBoardFrame } from "./band";
 import { reef3DTextWidthWithMargin, REEF3D_OVERLAY_TOP, type Reef3DLayoutMode } from "./layout";
 import { reefLessonFrame } from "./lesson";
 
-/** The tallest the picture is, and the shortest it stays readable at (pt). */
+/**
+ * The tallest the picture is, and the shortest it stays readable at (pt). Where the screen can't hold even that with
+ * the goal and "Hear how to play" (a phone held sideways), the sheet scrolls to them, and the picture is as tall as
+ * fits above the pinned start button, so the whole lesson shows before any scroll, though never under the floor.
+ */
 export const REEF_LESSON_MAX_H = 440;
 export const REEF_LESSON_MIN_H = 200;
+export const REEF_LESSON_FLOOR_H = 150;
 /** A tall picture is this many times its width where the screen has room: the upright reef with its band and tray. */
 export const REEF_LESSON_TALL = 1.15;
 
@@ -71,7 +76,10 @@ export function reefLessonBox(s: ReefLessonScreen): { width: number; height: num
   const rest = SHEET.above + SHEET.title + SHEET.paddings + SHEET.gaps + SHEET.below + goalLines * SHEET.heading.line * scale + button(scale);
   const room = s.height - s.insets.top - rest - footer;
   const tall = Math.min(REEF_LESSON_MAX_H, width * REEF_LESSON_TALL);
-  return { width, height: Math.floor(Math.max(REEF_LESSON_MIN_H, Math.min(tall, room))) };
+  if (room >= REEF_LESSON_MIN_H) return { width, height: Math.floor(Math.min(tall, room)) };
+  // The sheet scrolls: the picture starts under the title and the frame's top padding, and ends above the footer.
+  const above = s.height - s.insets.top - (SHEET.above + SHEET.title + SHEET.paddings) - footer;
+  return { width, height: Math.floor(Math.max(REEF_LESSON_FLOOR_H, Math.min(tall, REEF_LESSON_MIN_H, above))) };
 }
 
 /** The lesson's framing for a picture of `width × height`: the arena it draws, scaled to fit, its bar cut off. */
