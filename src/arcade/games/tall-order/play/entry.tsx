@@ -12,6 +12,7 @@ import { LazyOrderLesson } from './lessonEntry';
 import { resetOrderTally } from './meter';
 import { lockOrderUpright } from './upright';
 import { ORDER_3D } from './switch';
+import { FirstFrameWait } from '../../../kit3d/firstFrame';
 
 /**
  * The board loads the first time a round shows it, never with the arcade, so the play table loads no renderer, store
@@ -67,6 +68,6 @@ export const orderPlay: ArcadePlay = {
     const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? orderLevels[0];
     // A level plays only a seed the planning bot proved (order/proved.ts); Free Play gets its own proofs later.
     const seed = level === 'endless' ? p.seed : servedSeed(level, p.seed);
-    return <Suspense fallback={null}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} onTone={p.onTone} atmosphere={p.atmosphere} outfit={p.outfit}/></Suspense>;
+    return <Suspense fallback={<FirstFrameWait/>}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} onTone={p.onTone} atmosphere={p.atmosphere} outfit={p.outfit}/></Suspense>;
   },
 };
