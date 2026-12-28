@@ -2,7 +2,7 @@ import type { ArcadeGame } from '../../../types';
 import { SONG_3D } from './choose';
 
 const DETAILS_3D = {
-  w4: 'Play a new song each time.',
+  w4: 'Hear a new song each time.',
   w5: 'Hear the tune twice. Play it back twice.',
 } as const;
 

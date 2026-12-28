@@ -327,7 +327,7 @@ describe('SS1.19: the 48 world cards and map details follow their own switches',
       expect(shell.worlds.find(w => w.id === 'w5')?.detail).toBe('Answer a melody with alternating voices.');
       expect(JSON.stringify(await registry('w1', 'endless'))).toBe(JSON.stringify(empty));
 
-      const w4 = 'Play a new song each time.';
+      const w4 = 'Hear a new song each time.';
       const w5 = 'Hear the tune twice. Play it back twice.';
       const withDetails = (details: Partial<Record<WorldId, string>>) => empty.map(game => game.id !== 'shell-song' ? game : {
         ...game,

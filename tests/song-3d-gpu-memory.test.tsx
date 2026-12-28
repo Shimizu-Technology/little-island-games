@@ -93,6 +93,8 @@ it('keeps the touch areas, slot order and GPU budget across ten rounds, with zer
   for (const [round, id] of ROUNDS.entries()) {
     const portrait = round < 7;
     const width = portrait ? 320 : 852, height = portrait ? 568 - 20 : 393;
+    // H2 keeps D and T fixed for each window, independent of the number of shells.
+    const [expectedD, expectedT] = portrait ? [93, 95] : [131, 164];
     const level = id === 'endless' ? id : song3DLevel(id);
     const frames = (n: number) => act(async () => {
       for (let i = 0; i < n; i++) gpu.gl!.onFrame(renderer, width, height, 1 / 60);
@@ -128,8 +130,8 @@ it('keeps the touch areas, slot order and GPU budget across ten rounds, with zer
     expect(new Set(f.layout.shells.map(s => s.area.y)).size, id).toBe(portrait && SHELLS[round] > 3 ? 2 : 1);
     expect(f.layout.shells, id).toHaveLength(SHELLS[round]);
     for (const { area, hit } of f.layout.shells) {
-      expect(area.width, `${id} shell width`).toBeGreaterThanOrEqual(portrait ? 93 : 84);
-      expect(area.height, `${id} shell height`).toBeGreaterThanOrEqual(95);
+      expect(area.width, `${id} shell width at ${width}×${height}`).toBe(expectedD);
+      expect(area.height, `${id} shell height at ${width}×${height}`).toBe(expectedT);
       expect(hit.width, `${id} hit width`).toBeGreaterThanOrEqual(area.width);
       expect(hit.height, `${id} hit height`).toBeGreaterThanOrEqual(area.height);
     }
