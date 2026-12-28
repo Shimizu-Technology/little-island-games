@@ -44,7 +44,21 @@ const rt = vi.hoisted(() => ({
   reader: false,
   /** Where the screen sent the screen reader. */
   sent: [] as unknown[],
+  /** Whether the app is in the foreground, the lines spoken, the result entrances stopped, and the lesson's `active`. */
+  foreground: true,
+  said: 0,
+  stopped: 0,
+  lesson: [] as boolean[],
+  /** On the web: the page elements of the screen's views, by test ID, and the browser's modal they sit in. */
+  dom: false,
+  nodes: {} as Record<string, FakeNode>,
 }));
+type FakeNode = { attrs: Map<string, string>; setAttribute(name: string, value: string): void; removeAttribute(name: string): void; focus(): void; scrollTo(): void };
+const fakeNode = (): FakeNode => {
+  const attrs = new Map<string, string>();
+  return { attrs, setAttribute: (name, value) => { attrs.set(name, value); }, removeAttribute: name => { attrs.delete(name); }, focus() {}, scrollTo() {} };
+};
+const dialog = fakeNode();
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
@@ -60,7 +74,7 @@ vi.mock('react-native', () => {
     Animated: {
       View: 'AnimatedView', Value,
       // Lands at once; the test reads what it was asked for.
-      timing: (value: Value, config: { toValue: number; duration: number }) => ({ start: () => { rt.timings.push({ toValue: config.toValue, duration: config.duration }); value.setValue(config.toValue); } }),
+      timing: (value: Value, config: { toValue: number; duration: number }) => ({ start: () => { rt.timings.push({ toValue: config.toValue, duration: config.duration }); value.setValue(config.toValue); }, stop: () => { rt.stopped++; } }),
     },
     Platform: { get OS() { return rt.os; }, select: (o: Record<string, unknown>) => o[rt.os] ?? o.default },
     PixelRatio: { getPixelSizeForLayoutSize: (n: number) => n * 2 },
@@ -84,7 +98,7 @@ vi.mock('../src/atmosphere/AtmosphereHeader', () => ({ AtmosphereHeader: () => n
 vi.mock('../src/components/Audio', () => ({ AudioPreferences: createContext({}) }));
 vi.mock('../src/components/ui', async () => {
   const { createElement } = await import('react');
-  const Sheet = ({ visible, title, children }: { visible: boolean; title?: string; children: React.ReactNode }) => visible ? createElement('sheet', { title }, children) : null;
+  const Sheet = ({ visible, title, onClose, children }: { visible: boolean; title?: string; onClose: () => void; children: React.ReactNode }) => visible ? createElement('sheet', { title, onClose }, children) : null;
   return { Button: 'Button', Chip: 'Chip', Copy: 'Copy', Heading: 'Heading', IconButton: 'IconButton', PressableScale: 'PressableScale', ToggleRow: 'ToggleRow', styles: {}, Sheet };
 });
 vi.mock('../src/arcade/DareCard', () => ({ DareChoice: () => null, DareResult: () => null }));
@@ -94,8 +108,8 @@ vi.mock('../src/personalization/LearnerChip', () => ({ LearnerChip: () => null }
 vi.mock('../src/arcade/games/fruit-bat-flight/Art', () => ({ ShellMedal: () => null }));
 vi.mock('../src/arcade/FamilySetup', () => ({ FamilySetup: () => null }));
 vi.mock('../src/arcade/PlayScene', () => ({ PlayScene: () => null }));
-vi.mock('../src/arcade/PlayTeaching', () => ({ PlayTeaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
-vi.mock('../src/arcade/Teaching', () => ({ Teaching: ({ onPlay }: { onPlay: () => void }) => <button onClick={onPlay}>Teach play</button> }));
+vi.mock('../src/arcade/PlayTeaching', () => ({ PlayTeaching: ({ onPlay, onHear, children }: { onPlay: () => void; onHear: () => void; children: React.ReactNode }) => <>{children}<button onClick={onHear}>Teach hear</button><button onClick={onPlay}>Teach play</button></> }));
+vi.mock('../src/arcade/Teaching', () => ({ Teaching: ({ onPlay, onHear }: { onPlay: () => void; onHear: () => void }) => <><button onClick={onHear}>Teach hear</button><button onClick={onPlay}>Teach play</button></> }));
 vi.mock('../src/components/Settings', () => ({ Settings: () => null }));
 vi.mock('../src/components/SaveStatus', () => ({ SaveStatus: () => null }));
 vi.mock('../src/components/Icon', () => ({ Icon: () => null }));
@@ -106,9 +120,9 @@ vi.mock('../src/arcade/TreasureArt', () => ({ ChestArt: () => null }));
 vi.mock('../src/arcade/Art', () => ({ ArcadeIsland: () => null, StarDisplay: () => null }));
 vi.mock('../src/arcade/Chest', () => ({ TreasureChest: () => null }));
 vi.mock('../src/arcade/Collection', () => ({ OutfitCloset: () => null, StickerBook: () => null }));
-vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
+vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: () => ({ say() { rt.said++; }, tone() {} }) }));
 vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
-vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => true }));
+vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => rt.foreground }));
 vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <button onClick={() => onLevel('w1-1')}>Choose w1-1</button> }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -152,8 +166,10 @@ vi.mock('../src/arcade/plays', async importOriginal => {
         ? createElement(Suspense, { fallback: rt.kind === 'lazy' ? createElement(FirstFrameWait) : null }, createElement(rt.Lazy as React.ComponentType)) : null,
       createElement('PressableScale', { testID: 'board-control', accessibilityLabel: 'Board control', onPress: () => {} }));
   }
+  // The Show me lesson: draws nothing, and says whether it plays.
+  function TestLesson({ active }: { active: boolean }) { rt.lesson.push(active); return null; }
   const crossing = actual.arcadePlays['crab-crossing'];
-  return { ...actual, arcadePlays: { ...actual.arcadePlays, 'crab-crossing': { ...crossing, Board: TestBoard, Teach: undefined, ownLesson: undefined, PauseExtra: undefined, Scene: undefined, onMap: undefined } } };
+  return { ...actual, arcadePlays: { ...actual.arcadePlays, 'crab-crossing': { ...crossing, Board: TestBoard, Teach: TestLesson, ownLesson: undefined, PauseExtra: undefined, Scene: undefined, onMap: undefined } } };
 });
 
 const { ARCADE_FIRST_FRAME_LIMIT, ArcadeGameScreen, RESULT_ENTRANCE_MS, RESULT_FADE_MS, RESULT_RISE } = await import('../src/arcade/ArcadeScreen');
@@ -163,6 +179,8 @@ const { StoreProvider } = await import('../src/state/Store');
 const { emptySave } = await import('../src/state/validation');
 const { addLearner, selectLearner } = await import('../src/learn/learners');
 const { emptyArcade, emptyArcadeLearner, emptyGameProgress } = await import('../src/arcade/progress');
+const { Hero } = await import('../src/arcade/Juice');
+const { PlayTeaching } = await import('../src/arcade/PlayTeaching');
 
 const crab = arcadeGames.find(g => g.id === 'crab-crossing')!;
 const textOf = (n: ReactTestInstance): string => n.children.map(c => typeof c === 'string' ? c : textOf(c)).join('');
@@ -177,6 +195,11 @@ const buttonText = (text: string) => root!.root.findAll(n => String(n.type) === 
 const pressButton = (label: string) => root!.root.findAllByType('button').find(n => n.children.includes(label))!.props.onClick();
 /** One display frame, for every stage waiting on one. */
 const frame = () => act(async () => { for (const run of rt.raf.splice(0)) run(performance.now()); });
+const screen = () => <StoreProvider><ArcadeGameScreen game={crab}/></StoreProvider>;
+/** The app goes to the background (or comes back): the screen draws again with the new answer. */
+const toForeground = (on: boolean) => act(async () => { rt.foreground = on; root!.update(screen()); });
+/** Whether no screen reader reaches a view: it, or a view holding it, is hidden. */
+const hiddenFromReader = (node: ReactTestInstance | null): boolean => !!node && (node.props.accessibilityElementsHidden === true || hiddenFromReader(node.parent));
 const context = { drawingBufferWidth: 780, drawingBufferHeight: 1280, contextId: 1, endFrameEXP() {} };
 
 function saveWith(coached: boolean) {
@@ -186,7 +209,10 @@ function saveWith(coached: boolean) {
 }
 async function openCard(coached: boolean) {
   db.raw = saveWith(coached);
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={crab}/></StoreProvider>); });
+  // On the web the screen's views are page elements, and an open Show me sheet is the page's one modal.
+  const createNodeMock = (element: React.ReactElement) => { const node = fakeNode(), { testID } = element.props as { testID?: string }; if (testID) rt.nodes[testID] = node; return node; };
+  if (rt.dom) vi.stubGlobal('document', { querySelectorAll: (selector: string) => selector === '[role="dialog"]' && root?.root.findAll(n => n.props.title === 'Show me' && n.props.visible === true).length ? [dialog] : [] });
+  await act(async () => { root = TestRenderer.create(screen(), rt.dom ? { createNodeMock } : undefined); });
   await act(async () => { pressButton('Choose w1-1'); });
   expect(all('arcade-start-card')).toHaveLength(1);
   cardText = textOf(all('arcade-start-card')[0]);
@@ -209,7 +235,8 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [] });
+  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, stopped: 0, lesson: [], dom: false, nodes: {} });
+  dialog.attrs.clear();
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -243,8 +270,8 @@ describe('a round drawn on the shared GLStage keeps the start card up until its 
     expect(copy.props.pointerEvents).toBeUndefined();
     expect(copy.findAll(n => typeof n.type === 'string' && n.props.pointerEvents === 'none').length).toBeGreaterThan(0);
     expect(flat(copy.props.style)).toMatchObject({ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 30 });
-    // The round itself is not hidden from the screen reader (no sheet covers it), as before.
-    expect(underSheets().props.accessibilityElementsHidden).toBe(false);
+    // The round under it is hidden from screen readers until it shows.
+    expect(underSheets().props.accessibilityElementsHidden).toBe(true);
     // The GL context comes, and the stage draws its first frame: the cover stays for that frame to reach the screen.
     await act(async () => { rt.creates.at(-1)!(context); });
     await frame();
@@ -254,6 +281,7 @@ describe('a round drawn on the shared GLStage keeps the start card up until its 
     await frame();
     expect(cover()).toHaveLength(0);
     expect(boards()).toHaveLength(1);
+    expect(underSheets().props.accessibilityElementsHidden).toBe(false);
   });
 
   it('from the Show me sheet: the sheet stays up, over the start card, until the first frame, and only then sends the screen reader on', async () => {
@@ -391,10 +419,12 @@ describe('on the web, while the cover is up', () => {
         const at = listeners.findIndex(l => l.type === type && l.run === run && l.capture === !!capture);
         if (at >= 0) listeners.splice(at, 1);
       },
-      press(type: string) {
-        let stopped = false;
-        const event = { type, stopPropagation: () => { stopped = true; }, stopImmediatePropagation: () => { stopped = true; } } as unknown as Event;
-        for (const capture of [true, false]) for (const l of listeners.filter(l => l.type === type && l.capture === capture)) { if (stopped) return; l.run(event); }
+      /** Returns whether the browser's own action (Tab moving the focus) was kept from happening. */
+      press(type: string, key = 'ArrowLeft') {
+        let stopped = false, prevented = false;
+        const event = { type, key, preventDefault: () => { prevented = true; }, stopPropagation: () => { stopped = true; }, stopImmediatePropagation: () => { stopped = true; } } as unknown as Event;
+        for (const capture of [true, false]) for (const l of listeners.filter(l => l.type === type && l.capture === capture)) { if (stopped) return prevented; l.run(event); }
+        return prevented;
       },
     };
   }
@@ -412,6 +442,151 @@ describe('on the web, while the cover is up', () => {
     expect(cover()).toHaveLength(0);
     page.press('keydown');
     expect(rt.keys).toBe(1);
+  });
+
+  it('Tab reaches nothing: the round (header and arena) is inert and hidden, and the key moves no focus, until it shows', async () => {
+    rt.os = 'web'; rt.dom = true;
+    const page = pageWindow();
+    vi.stubGlobal('window', page);
+    rt.kind = 'prop';
+    await playFromCard();
+    const round = rt.nodes['arcade-under-sheets'];
+    expect(all('arcade-under-sheets')[0].findAll(n => n.props.testID === 'arcade-header').length).toBeGreaterThan(0);
+    expect(all('arcade-under-sheets')[0].findAll(n => n.props.testID === 'board-control').length).toBeGreaterThan(0);
+    expect([round.attrs.get('inert'), round.attrs.get('aria-hidden')]).toEqual(['', 'true']);
+    expect(page.press('keydown', 'Tab')).toBe(true);
+    expect(rt.keys).toBe(0);
+    await act(async () => { rt.done!(); });
+    expect([round.attrs.has('inert'), round.attrs.has('aria-hidden')]).toEqual([false, false]);
+    expect(page.press('keydown', 'Tab')).toBe(false);
+    expect(rt.keys).toBe(1);
+  });
+
+  it('the held Show me sheet\'s page (the browser\'s modal) is inert and hidden too, until the round shows', async () => {
+    rt.os = 'web'; rt.dom = true;
+    vi.stubGlobal('window', pageWindow());
+    rt.kind = 'prop';
+    await playFromSheet();
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    expect([dialog.attrs.get('inert'), dialog.attrs.get('aria-hidden')]).toEqual(['', 'true']);
+    expect(rt.nodes['arcade-under-sheets'].attrs.get('inert')).toBe('');
+    await act(async () => { rt.done!(); });
+    expect(sheets()).toHaveLength(0);
+    expect(dialog.attrs.size).toBe(0);
+  });
+});
+
+describe('nothing reaches a round while it is held', () => {
+  it('under the cover: a touch stays with the cover, and screen readers reach neither the round nor its header', async () => {
+    rt.kind = 'gl';
+    await playFromCard();
+    const copy = cover()[0];
+    // Every touch that comes down on the cover is the cover's, and it never lets one go to the round below.
+    expect(copy.props.onStartShouldSetResponder()).toBe(true);
+    expect(copy.props.onMoveShouldSetResponder()).toBe(true);
+    expect(copy.props.onResponderTerminationRequest()).toBe(false);
+    // An accessibility tap needs a control a screen reader can reach: the board's and the header's are hidden.
+    const control = all('board-control')[0], pauseButton = root!.root.findAll(n => n.props.accessibilityLabel === 'Pause' && typeof n.type === 'string')[0];
+    expect(hiddenFromReader(control)).toBe(true);
+    expect(pauseButton ? hiddenFromReader(pauseButton) : true).toBe(true);
+    expect(underSheets().props.importantForAccessibility).toBe('no-hide-descendants');
+    // The card's picture in the copy stands still: only the real card's plays.
+    const heroes = copy.findAll(n => n.type === Hero);
+    expect(heroes.length).toBeGreaterThan(0);
+    expect(heroes.every(n => n.props.active === false)).toBe(true);
+    await act(async () => { rt.creates.at(-1)!(context); });
+    await frame();
+    await frame();
+    expect(cover()).toHaveLength(0);
+    expect(hiddenFromReader(all('board-control')[0])).toBe(false);
+  });
+
+  it('the held Show me sheet: a still picture whose Close, backdrop, "Hear how to play" and "I\'m ready" do nothing, its lesson stopped', async () => {
+    rt.kind = 'gl';
+    await openCard(false);
+    await act(async () => { buttonText('Show me & play')!.props.onPress(); });
+    // Before the round starts the sheet is the child's: the lesson plays and "Hear how to play" speaks.
+    expect(rt.lesson.at(-1)).toBe(true);
+    await act(async () => { pressButton('Teach hear'); });
+    expect(rt.said).toBeGreaterThan(0);
+    await act(async () => { pressButton('Teach play'); });
+    const board = boards()[0], contexts = rt.creates.length, said = rt.said;
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    // Held: the lesson has stopped, the sheet is still handed the lesson itself, and a cover over the whole sheet takes
+    // every touch.
+    expect(rt.lesson.at(-1)).toBe(false);
+    expect(sheets()[0].props.children.type).toBe(PlayTeaching);
+    const hold = all('arcade-show-me-hold')[0];
+    expect([hold.props.onStartShouldSetResponder(), hold.props.onResponderTerminationRequest(), hold.props.accessibilityElementsHidden]).toEqual([true, false, true]);
+    expect(flat(hold.props.style)).toMatchObject({ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 101 });
+    // Close (its button, the backdrop, the swipe, Android's Back and a screen reader's escape all call it), Hear and
+    // Ready: nothing happens, not even a second round.
+    await act(async () => { sheets()[0].props.onClose(); });
+    await act(async () => { pressButton('Teach hear'); });
+    await act(async () => { pressButton('Teach play'); });
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    expect(rt.said).toBe(said);
+    expect(boards()).toEqual([board]);
+    expect(rt.creates).toHaveLength(contexts);
+    expect(cover()).toHaveLength(1);
+    // The round shows: the sheet closes, and the hold with it.
+    await act(async () => { rt.creates.at(-1)!(context); });
+    await frame();
+    await frame();
+    expect(sheets()).toHaveLength(0);
+    expect(all('arcade-show-me-hold')).toHaveLength(0);
+  });
+
+  it('going to the background under the held Show me sheet: only that sheet is up, and Pause opens once the round shows', async () => {
+    rt.kind = 'gl';
+    await playFromSheet();
+    await toForeground(false);
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    // The board is paused (inactive) and its stage still draws its first, still picture.
+    expect(rt.active.at(-1)).toBe(false);
+    await act(async () => { rt.creates.at(-1)!(context); });
+    await frame();
+    await frame();
+    expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
+    expect(cover()).toHaveLength(0);
+  });
+
+  it('going to the background under the cover: the cover goes, and only Pause is up', async () => {
+    rt.kind = 'gl';
+    await playFromCard();
+    expect(cover()).toHaveLength(1);
+    await toForeground(false);
+    expect(cover()).toHaveLength(0);
+    expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
+  });
+
+  it('the cover is the card as the child left it: its picture still, and Start in the words that were pressed', async () => {
+    rt.kind = 'gl';
+    await openCard(false);
+    expect(root!.root.findAll(n => n.type === Hero).map(n => n.props.active)).toContain(true);
+    await act(async () => { buttonText('Show me & play')!.props.onPress(); });
+    await act(async () => { pressButton('Teach play'); });
+    // Show me has marked the game shown (the real Start would now say "Let's play"), but the copy keeps its words.
+    const copy = cover()[0];
+    expect(textOf(copy)).toContain('Show me & play');
+    expect(textOf(copy)).not.toContain('Let’s play');
+    const heroes = copy.findAll(n => n.type === Hero);
+    expect(heroes.length).toBeGreaterThan(0);
+    expect(heroes.every(n => n.props.active === false)).toBe(true);
+  });
+
+  it('a round shown before the limit lets go of the limit\'s timer', async () => {
+    rt.kind = 'gl';
+    await openCard(true);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
+    const waiting = vi.getTimerCount();
+    expect(waiting).toBeGreaterThan(0);
+    await act(async () => { rt.creates.at(-1)!(context); });
+    await frame();
+    await frame();
+    expect(cover()).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(waiting - 1);
   });
 });
 
@@ -442,6 +617,14 @@ describe('the result card\'s entrance', () => {
     const style = flat(entrance()[0].props.style);
     expect(style.transform).toBeUndefined();
     expect(rt.timings).toEqual([{ toValue: 1, duration: RESULT_FADE_MS }]);
+  });
+
+  it('a card that goes before its entrance ends takes the animation with it', async () => {
+    await finish();
+    expect(rt.stopped).toBe(0);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    expect(rt.stopped).toBe(1);
   });
 
   it('with a screen reader running: shown at once, as before, so nothing is read before it can be seen', async () => {

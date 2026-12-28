@@ -33,7 +33,7 @@ const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({
-  View: 'View', Animated: { View: 'AnimatedView', Value: class { value: number; constructor(value: number) { this.value = value; } setValue(value: number) { this.value = value; } interpolate() { return this; } }, timing: (value: { setValue(next: number): void }, config: { toValue: number }) => ({ start: () => value.setValue(config.toValue) }) }, TextInput: 'TextInput', ScrollView: 'ScrollView',
+  View: 'View', Animated: { View: 'AnimatedView', Value: class { value: number; constructor(value: number) { this.value = value; } setValue(value: number) { this.value = value; } interpolate() { return this; } }, timing: (value: { setValue(next: number): void }, config: { toValue: number }) => ({ start: () => value.setValue(config.toValue), stop: () => {} }) }, TextInput: 'TextInput', ScrollView: 'ScrollView',
   useWindowDimensions: () => viewport,
   AppState: { addEventListener: () => ({ remove() {} }) },
   Platform: { OS: 'ios', isPad: false, select: (o: Record<string, unknown>) => o.ios ?? o.default },

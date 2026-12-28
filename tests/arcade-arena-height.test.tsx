@@ -132,7 +132,7 @@ vi.mock('react-native', async () => {
   return {
     View, TextInput: 'TextInput', ScrollView: 'ScrollView',
     // The result card's entrance (ArcadeScreen's ResultEntrance) lands at once.
-    Animated: { View: 'AnimatedView', Value: class { value: number; constructor(value: number) { this.value = value; } setValue(value: number) { this.value = value; } interpolate() { return this; } }, timing: (value: { setValue(next: number): void }, config: { toValue: number }) => ({ start: () => value.setValue(config.toValue) }) },
+    Animated: { View: 'AnimatedView', Value: class { value: number; constructor(value: number) { this.value = value; } setValue(value: number) { this.value = value; } interpolate() { return this; } }, timing: (value: { setValue(next: number): void }, config: { toValue: number }) => ({ start: () => value.setValue(config.toValue), stop: () => {} }) },
     useWindowDimensions: () => viewport,
     AppState: { addEventListener: () => ({ remove() {} }) },
     Platform: { get OS() { return page.native ? 'ios' : 'web'; }, select: (o: Record<string, unknown>) => (page.native ? o.ios ?? o.native : o.web) ?? o.default },
