@@ -149,7 +149,9 @@ it("Make Ten confirms a refusal twice and finishes by reader taps, with the runn
   await frames(1);
   expect(heard()).toContain("say: 4 plus 7 makes 11, too many");
   expect(last().pastTen).toBe(0);
-  expect(host("reef3d-past-ten-bubble")[0]?.children).toEqual(["4 + 7 = 11"]);
+  const bubble = host("reef3d-past-ten-bubble")[0]!;
+  expect(bubble.children).toEqual(["4 + 7 = 11"]);
+  expect(bubble.props.style).toMatchObject({ color: "#24414A", backgroundColor: "#D5F0F5" });
   await iosDoubleTap(space(7, 1));
   expect(last()).toMatchObject({ pastTen: 1, helped: false, moves: 0, hearts: 0 });
   expect(host("reef3d-pip-total")[0]?.children).toEqual(["That makes 11."]);
