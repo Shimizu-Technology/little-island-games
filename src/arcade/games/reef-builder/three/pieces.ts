@@ -222,7 +222,7 @@ export function coralInkGeometry(part: CoralPart, ink: number): BufferGeometry {
   return paint(new CircleGeometry(1, 64).scale(p.rx + ink, p.ry + ink, 1).rotateY(Math.PI).translate(0, 0, p.z), '#2E211B');
 }
 
-/** Model detail: full on the reef and in hand; `small` for the tray's 0.45-size corals, with fewer facets. */
+/** Model detail: full on the reef and in hand; `small` in the tray, with fewer facets at the layout's tray scale. */
 export type CoralDetail = 'full' | 'small';
 const DETAIL = { full: { mound: 20, rings: 6, part: 16, knob: 8 }, small: { mound: 12, rings: 4, part: 10, knob: 6 } } as const;
 

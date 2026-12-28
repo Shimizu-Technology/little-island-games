@@ -535,6 +535,22 @@ describe("RB1.16 World 1 and Free Play, end to end on the web", () => {
 });
 
 describe("Make Ten on the web", () => {
+  it("shows one equation and both totals when a nine passes ten in two directions", async () => {
+    const level = reef3DLevel("learn-1")!;
+    const opening = createReef3D(level.id, 9, false);
+    const board = Array.from({ length: 64 }, (_, space) => space === 7 || space === 56 ? 9 : 0);
+    const saved = { ...opening, board, appearance: board.map((value) => value ? 0 : -1),
+      pieces: [{ ...polyp(), value: 9 }, { ...polyp(1), value: 6 }, { ...polyp(2), value: 1 }] };
+    await mount({ level, savedReef: saved });
+    const frame = boardFrameOf(W, H, last());
+    const slot = frame.slots[0]!, space = frame.layout.space;
+    await mouse("down", 1, slot.x + slot.width / 2, slot.y + slot.height / 2);
+    await mouse("move", 1, frame.board.x + space * 7.5, frame.board.y + space * 8 + frame.layout.lift);
+    expect(host("reef3d-past-ten-bubble").map((bubble) => bubble.children)).toEqual([["9 + 9 = 18"]]);
+    expect(host("reef3d-row-total")[0]?.children).toEqual(["Row 8 · 18"]);
+    expect(host("reef3d-col-total")[0]?.children).toEqual(["Column 8 · 18"]);
+  });
+
   for (const [how, drop] of [["keys", keyDrop], ["mouse", mouseDrop]] as const) {
     it(`refuses past ten and finishes for three stars by ${how}`, async () => {
       const level = reef3DLevel("learn-1")!;

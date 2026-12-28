@@ -15,7 +15,7 @@ export type ReefTraySlot = ReefCoralPiece & {
   readonly dim?: boolean;
   /** Drawn centred here (pt) instead of its slot's centre: a selected coral risen in its slot, or one floating home. */
   readonly at?: { readonly x: number; readonly y: number };
-  /** Times the tray's 0.45 scale (1 when left out): the tray bud growing in, or a coral shrinking as it floats home. */
+  /** Times the layout's tray scale (1 when left out): the tray bud growing in, or a coral shrinking as it floats home. */
   readonly scale?: number;
 };
 

@@ -22,9 +22,9 @@ import {
   type Reef3DRuntime,
 } from "../src/arcade/games/reef-builder/play/engine3d";
 import { reef3DGrabOffsetX, reef3DTrayCoralRect } from "../src/arcade/games/reef-builder/play/gesture";
-import { reef3DTextWidthWithMargin, type Reef3DLayout } from "../src/arcade/games/reef-builder/play/layout";
+import { REEF3D_CHIP_PADDING, reef3DTextWidthWithMargin, type Reef3DLayout } from "../src/arcade/games/reef-builder/play/layout";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
-import { REEF_TOTAL_PADDING, ReefTotals, reefTotalChips } from "../src/arcade/games/reef-builder/play/ReefTotals";
+import { ReefTotals, reefTotalChips, type ReefTotalsReading } from "../src/arcade/games/reef-builder/play/ReefTotals";
 import {
   createReef3DBoardRun,
   reef3DCancel,
@@ -103,32 +103,44 @@ const scene = (run: Reef3DBoardRun, frame: Reef3DBoardFrame, clock = 0) => reef3
 const step = (run: Reef3DBoardRun, frame: Reef3DBoardFrame, ms: number) => reef3DStep(run, frame.layout, ms).run;
 
 describe("RB1.21 the numbered board", () => {
-  it.each([[320, 568], [393, 852], [852, 393], [1280, 800]])("fits the widest totals and sums at %d × %d", async (width, height) => {
+  it.each([[320, 568], [393, 852], [852, 393], [1280, 800]])("fits the widest totals, sums and Pip lines at %d × %d", async (width, height) => {
     for (const textScale of [1, 1.3]) {
       const frame = reef3DBoardFrame({ width, height, mode: "make-ten", helper: true, streak: 0, textScale, scoreText: "99,999,999", goalText: "0/2" });
-      const reading = [8, 8, 18, 18, "9 + 9 = 18 · 9 + 9 = 18"] as const;
-      const chips = reefTotalChips(frame, reading, []);
-      expect(chips.map((chip) => chip.label)).toEqual(["Row 9 · 18", "Column 9 · 18", "9 + 9 = 18", "9 + 9 = 18"]);
+      const reading = [8, 8, 18, 18, "9 + 9 = 18 · 8 + 9 = 17"] as const;
+      const pip = ["That makes 17.", "That makes 18."];
+      const totals = ["Row 9 · 18", "Column 9 · 18"];
+      const cases: { reading: ReefTotalsReading | null; pipLines: readonly string[]; labels: readonly string[] }[] = [
+        { reading, pipLines: [], labels: [...totals, "9 + 9 = 18", "8 + 9 = 17"] },
+        { reading: null, pipLines: pip, labels: pip },
+        { reading: [8, 8, 18, 18, ""], pipLines: pip, labels: width === 320 && textScale === 1.3 ? totals : [...totals, ...pip] },
+      ];
       expect(frame.scoreLine.fontSize).toBe(15 * textScale);
-      let mounted: TestRenderer.ReactTestRenderer | undefined;
-      await act(async () => { mounted = TestRenderer.create(<ReefTotals frame={frame} totals={reading} pipLines={[]} font/>); });
-      try {
-        for (const [i, { label, kind, rect }] of chips.entries()) {
-          const obstacles = [frame.board, frame.tray, frame.showFit, frame.finish, frame.islander, frame.pip,
-            frame.scoreLine.icon, frame.scoreLine.goal, frame.scoreLine.score, ...chips.slice(0, i).map(c => c.rect)];
-          for (const other of obstacles) if (other) expect(reef3DOverlaps(rect, other), label).toBe(false);
-          expect(rect.x).toBeGreaterThanOrEqual(0);
-          expect(rect.y).toBeGreaterThanOrEqual(48);
-          expect(rect.x + rect.width).toBeLessThanOrEqual(width);
-          expect(rect.y + rect.height).toBeLessThanOrEqual(height);
-          expect(rect.width - 2 * REEF_TOTAL_PADDING).toBeGreaterThanOrEqual(reef3DTextWidthWithMargin(label, frame.scoreLine.fontSize));
-          expect(rect.height).toBeGreaterThanOrEqual(frame.scoreLine.lineHeight);
-          const text = mounted!.root.findAll((node) => node.props.testID === `reef3d-${kind}`)[0]!;
-          expect(text.props.numberOfLines).toBe(1);
-          expect(text.props.style).toMatchObject({ fontSize: 15 * textScale, paddingHorizontal: 8, width: rect.width, height: rect.height });
+      for (const { reading, pipLines, labels } of cases) {
+        const chips = reefTotalChips(frame, reading, pipLines);
+        expect(chips.map((chip) => chip.label)).toEqual(labels);
+        let mounted: TestRenderer.ReactTestRenderer | undefined;
+        await act(async () => { mounted = TestRenderer.create(<ReefTotals frame={frame} totals={reading} pipLines={pipLines} font/>); });
+        try {
+          for (const [i, { label, kind, rect }] of chips.entries()) {
+            const obstacles = [frame.board, frame.tray, frame.showFit, frame.finish, frame.islander, frame.pip,
+              frame.scoreLine.icon, frame.scoreLine.goal, frame.scoreLine.score, ...chips.slice(0, i).map(c => c.rect)];
+            for (const other of obstacles) if (other) expect(reef3DOverlaps(rect, other), label).toBe(false);
+            expect(rect.x).toBeGreaterThanOrEqual(0);
+            expect(rect.y).toBeGreaterThanOrEqual(48);
+            expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+            expect(rect.y + rect.height).toBeLessThanOrEqual(height);
+            // The two operators have the digit advance in the same font. An inflated width adds visible padding.
+            const measure = label.replace(/[+=]/g, "0");
+            expect(rect.width).toBe(Math.ceil(reef3DTextWidthWithMargin(measure, frame.scoreLine.fontSize)) + 2 * REEF3D_CHIP_PADDING);
+            expect(rect.height).toBeGreaterThanOrEqual(frame.scoreLine.lineHeight);
+            const text = mounted!.root.findAll((node) => typeof node.type === "string" && node.props.testID === `reef3d-${kind}`)
+              .find((node) => node.children[0] === label)!;
+            expect(text.props.numberOfLines).toBe(1);
+            expect(text.props.style).toMatchObject({ fontSize: 15 * textScale, paddingHorizontal: 8, width: rect.width, height: rect.height });
+          }
+        } finally {
+          await act(async () => { mounted!.unmount(); });
         }
-      } finally {
-        await act(async () => { mounted!.unmount(); });
       }
     }
   });

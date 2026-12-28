@@ -14,7 +14,7 @@ import type { Reef3DState } from "./state";
 
 /** Strict movement threshold in points separating a tap (< 8 pt) from a drag (>= 8 pt). */
 export const REEF3D_DRAG_THRESHOLD_PT = 8;
-/** Picked-up coral scale relative to a board space (1.00×, lifted immediately from 0.45×). */
+/** Picked-up coral scale relative to a board space (1.00×, lifted immediately from the layout's tray scale). */
 export const REEF3D_PICKUP_SCALE = 1;
 
 export type Reef3DGestureBoardState = Pick<

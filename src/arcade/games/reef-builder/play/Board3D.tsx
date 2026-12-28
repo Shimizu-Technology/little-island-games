@@ -169,6 +169,10 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = fal
   const heartsOut = round.status === "over" || ((stage.kind === "ending" || stage.kind === "ended") && stage.reason === "over");
   const held = frame ? reef3DHeldRect(run, frame) : null;
   const preview = reef3DNumberPreview(run);
+  const bubbles = preview?.kind === "past-ten" ? [...new Set(preview.overLines.map(({ sum }) => {
+    const value = run.runtime.round.pieces[run.gesture.drag?.slot ?? run.gesture.selectedSlot ?? -1]?.value ?? 0;
+    return `${sum - value} + ${value} = ${sum}`;
+  }))].join(" · ") : "";
   const aside: string[] = [];
   if (held && frame) {
     const parts: [string, Reef3DRect | null][] = [["icon", frame.scoreLine.icon], ["goal", frame.scoreLine.goal], ["score", frame.scoreLine.score], ["hearts", frame.scoreLine.hearts], ["badge", frame.badge?.rect ?? null], ["fit", frame.showFit], ["finish", frame.finish]];
@@ -193,10 +197,7 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = fal
     readerView: null,
     aimCells: null,
     totals: preview && preview.kind !== "blocked"
-      ? [preview.row, preview.col, preview.rowSum.sum, preview.colSum.sum, preview.kind === "past-ten" ? preview.overLines.map(({ sum }) => {
-        const value = run.runtime.round.pieces[run.gesture.drag?.slot ?? run.gesture.selectedSlot ?? -1]?.value ?? 0;
-        return `${sum - value} + ${value} = ${sum}`;
-      }).join(" · ") : ""]
+      ? [preview.row, preview.col, preview.rowSum.sum, preview.colSum.sum, bubbles]
       : null,
   };
 }

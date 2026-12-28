@@ -1,15 +1,13 @@
 import React from "react";
 import { Text, View } from "react-native";
 import type { Reef3DBoardFrame } from "./band";
-import { reef3DTextWidthWithMargin, type Reef3DRect } from "./layout";
+import { REEF3D_CHIP_GAP, REEF3D_CHIP_PADDING, REEF3D_SCORE_FEEDBACK_GAP, reef3DChipWidth, type Reef3DRect } from "./layout";
 
 export type ReefTotalsReading = readonly [row: number, col: number, rowSum: number, colSum: number, bubbles: string];
 
 const INK = "#24414A";
 const WATER = "#E2F7F4";
 const SUM = "#D5F0F5";
-export const REEF_TOTAL_PADDING = 8;
-const CHIP_GAP = 4;
 const box = (r: Reef3DRect) => ({ position: "absolute" as const, left: r.x, top: r.y, width: r.width, height: r.height });
 
 type ChipKind = "row-total" | "col-total" | "past-ten-bubble" | "pip-total";
@@ -19,15 +17,15 @@ export function reefTotalChips(frame: Reef3DBoardFrame, totals: ReefTotalsReadin
   const rows = frame.numberRows;
   if (!rows) return [];
   const { rect, score, fontSize, lineHeight } = frame.scoreLine;
-  const widthOf = ({ label }: ChipLabel) => Math.ceil(reef3DTextWidthWithMargin(label, fontSize)) + 2 * REEF_TOTAL_PADDING;
-  const widthOfRow = (chips: readonly ChipLabel[]) => chips.reduce((sum, chip) => sum + widthOf(chip), 0) + CHIP_GAP * Math.max(0, chips.length - 1);
+  const widthOf = ({ label }: ChipLabel) => reef3DChipWidth(label, fontSize);
+  const widthOfRow = (chips: readonly ChipLabel[]) => chips.reduce((sum, chip) => sum + widthOf(chip), 0) + REEF3D_CHIP_GAP * Math.max(0, chips.length - 1);
   const place = (chips: readonly ChipLabel[], row: Reef3DRect) => {
     const height = Math.min(row.height, lineHeight + 2);
     let x = row.x + row.width - widthOfRow(chips);
     return chips.map((chip) => {
       const width = widthOf(chip);
       const rect = { x, y: row.y + (row.height - height) / 2, width, height };
-      x += width + CHIP_GAP;
+      x += width + REEF3D_CHIP_GAP;
       return { ...chip, rect };
     });
   };
@@ -39,12 +37,16 @@ export function reefTotalChips(frame: Reef3DBoardFrame, totals: ReefTotalsReadin
   const messages: ChipLabel[] = totals?.[4]
     ? totals[4].split(" · ").map((label) => ({ kind: "past-ten-bubble", label }))
     : pipLines.map((label) => ({ kind: "pip-total", label }));
-  const besideScore = { ...rect, x: score.x + score.width + 8, width: rect.x + rect.width - score.x - score.width - 8 };
+  const left = score.x + score.width + REEF3D_SCORE_FEEDBACK_GAP;
+  const besideScore = { ...rect, x: left, width: rect.x + rect.width - left };
   const totalChips = place(totalLabels, rows.totals);
-  if (widthOfRow(messages) <= besideScore.width) return [...totalChips, ...place(messages, besideScore)];
-  if (widthOfRow(messages) <= rows.sums.width) return [...totalChips, ...place(messages, rows.sums)];
-  // Two Pip sentences can be wider than the smallest band. They appear after the aim and its totals have gone home.
-  return [...place(messages.slice(0, 1), rows.totals), ...place(messages.slice(1), rows.sums)];
+  const messageWidth = widthOfRow(messages);
+  if (messageWidth <= besideScore.width) return [...totalChips, ...place(messages, besideScore)];
+  if (rows.sums && messageWidth <= rows.sums.width) return [...totalChips, ...place(messages, rows.sums)];
+  // The current aim's totals keep their row. After the aim goes home, two long Pip lines can each take a row.
+  if (totals) return totalChips;
+  if (messageWidth <= rows.totals.width) return place(messages, rows.totals);
+  return rows.sums ? [...place(messages.slice(0, 1), rows.totals), ...place(messages.slice(1), rows.sums)] : [];
 }
 
 export function ReefTotals({ frame, totals, pipLines, font }: {
@@ -60,7 +62,7 @@ export function ReefTotals({ frame, totals, pipLines, font }: {
           style={{ ...box(rect), color: INK, backgroundColor: kind === "row-total" || kind === "col-total" ? WATER : SUM,
             ...(font ? { fontFamily: "Nunito_800ExtraBold", fontWeight: "normal" } : { fontWeight: "800" }),
             fontSize: frame.scoreLine.fontSize, lineHeight: rect.height, includeFontPadding: false,
-            paddingHorizontal: REEF_TOTAL_PADDING, borderRadius: rect.height / 2, textAlign: "center" }}>
+            paddingHorizontal: REEF3D_CHIP_PADDING, borderRadius: rect.height / 2, textAlign: "center" }}>
           {label}
         </Text>)}
     </View>

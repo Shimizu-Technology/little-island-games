@@ -63,12 +63,19 @@ export const REEF3D_BAND_MIN = 86;
 export const REEF3D_BAND_MAX = 104;
 export const REEF3D_SCORE_LINE_HEIGHT = 28;
 export const REEF3D_SCORE_LINE_INSET = 12;
-/** Make Ten reserves two rows under its score for totals and any sums that don't fit alongside the score. */
+/** Make Ten reserves one row for totals and a second only if the widest feedback doesn't fit alongside the score. */
 export const REEF3D_NUMBER_ROW_HEIGHT = REEF3D_SCORE_LINE_HEIGHT + 4;
-/** The bodies sit against the reef's rim, with the Islander's hair projecting above the character strip. */
-export const REEF3D_NUMBER_BAND_HEIGHT = 2 * REEF3D_NUMBER_ROW_HEIGHT + 18;
+const REEF3D_NUMBER_ROW_CLEARANCE = 18;
+export const REEF3D_CHIP_PADDING = 8;
+export const REEF3D_CHIP_GAP = 4;
+/** Score line, left to right: the goal icon, its gap, the goal, a gap, the score, and the hearts or sum bubbles. */
+export const REEF3D_GOAL_ICON = 20;
+export const REEF3D_GOAL_ICON_GAP = 4;
+export const REEF3D_SCORE_GAP = 8;
+export const REEF3D_SCORE_FEEDBACK_GAP = 8;
+export const REEF3D_MAKE_TEN_SCORE_PAD = 6;
 /** Fixed icon, gaps and five hearts on the score line: 20 + 4 + 8 + 8 + 88 = 128 pt. */
-export const REEF3D_SCORE_LINE_FIXED = 128;
+export const REEF3D_SCORE_LINE_FIXED = REEF3D_GOAL_ICON + REEF3D_GOAL_ICON_GAP + REEF3D_SCORE_GAP + REEF3D_SCORE_FEEDBACK_GAP + 88;
 export const REEF3D_SCORE_FONT_SIZE = 15;
 export const REEF3D_BADGE_FONT_SIZE = 13;
 export const REEF3D_TEXT_SCALE_MIN = 1;
@@ -199,9 +206,30 @@ function charAdvanceOverMargin(ch: string): number {
  */
 export function reef3DTextWidthWithMargin(text: string, fontSize: number): number {
   let sum = 0;
-  for (const ch of text) sum += charAdvanceOverMargin(ch);
+  // In Nunito ExtraBold, + and = have the same 600/1000 em advance as the digits. The header table only lists digits.
+  for (const ch of text) sum += charAdvanceOverMargin(ch === "+" || ch === "=" ? "0" : ch);
   return sum * fontSize;
 }
+
+export function reef3DChipWidth(label: string, fontSize: number): number {
+  return Math.ceil(reef3DTextWidthWithMargin(label, fontSize)) + 2 * REEF3D_CHIP_PADDING;
+}
+
+type NumberRows = 0 | 1 | 2;
+
+function numberRowsFor(bandWidth: number, textScale: number | null): NumberRows {
+  if (textScale === null) return 0;
+  const fontSize = REEF3D_SCORE_FONT_SIZE * textScale;
+  const { goalText, scoreText } = REEF3D_WIDEST_SCORE_TEXT["make-ten"];
+  // Budget the widest score up front so scoring and aiming keep the same board and tray framing.
+  const scoreWidth = REEF3D_GOAL_ICON + REEF3D_GOAL_ICON_GAP + REEF3D_SCORE_GAP + REEF3D_MAKE_TEN_SCORE_PAD +
+    reef3DTextWidthWithMargin(goalText, fontSize) + reef3DTextWidthWithMargin(scoreText, fontSize);
+  const besideScore = bandWidth - 2 * REEF3D_SCORE_LINE_INSET - scoreWidth - REEF3D_SCORE_FEEDBACK_GAP;
+  const widest = Math.max(reef3DChipWidth("9 + 9 = 18", fontSize), reef3DChipWidth("That makes 18.", fontSize));
+  return 2 * widest + REEF3D_CHIP_GAP <= besideScore ? 1 : 2;
+}
+
+const numberBandHeight = (rows: NumberRows) => rows ? rows * REEF3D_NUMBER_ROW_HEIGHT + REEF3D_NUMBER_ROW_CLEARANCE : 0;
 
 // ---------------------------------------------------------------------------
 // Score-line budget (spec: "The score line")
@@ -482,6 +510,7 @@ export type Reef3DLayoutCandidate = {
   readonly checks: Reef3DCandidateChecks;
   readonly board: Reef3DRect;
   readonly band: Reef3DRect;
+  readonly numberRows: NumberRows;
   /** Right column rectangle for sideways layout; null for upright. */
   readonly rightColumn: Reef3DRect | null;
   readonly tray: Reef3DRect;
@@ -502,9 +531,11 @@ function solveUprightCandidate(
   insets: Reef3DInsets,
   arena: Reef3DRect,
   lift: number,
-  feedbackHeight: number,
+  feedbackScale: number | null,
 ): Reef3DLayoutCandidate {
   const barBottom = insets.top + REEF3D_OVERLAY_TOP;
+  const numberRows = numberRowsFor(arena.width, feedbackScale);
+  const feedbackHeight = numberBandHeight(numberRows);
   const cWidth = (REEF3D_UPRIGHT_BOARD_RATIO * arena.width) / BOARD_SIZE;
   // Exact arithmetic: `(H - safeBottom - T - 106) / 9.9` (the band's minimum, the 12 pt gap and the 8 pt
   // spare) written as `* 10 / 99` to avoid 9.9 binary rounding drift.
@@ -564,6 +595,7 @@ function solveUprightCandidate(
     checks,
     board,
     band,
+    numberRows,
     rightColumn: null,
     tray,
     trayCentreY,
@@ -583,7 +615,7 @@ function solveSidewaysCandidate(
   insets: Reef3DInsets,
   arena: Reef3DRect,
   lift: number,
-  feedbackHeight: number,
+  feedbackScale: number | null,
 ): Reef3DLayoutCandidate {
   const barBottom = insets.top + REEF3D_OVERLAY_TOP;
   const boardTop = barBottom + REEF3D_GAP;
@@ -610,6 +642,8 @@ function solveSidewaysCandidate(
 
   const colX = boardX + boardSize + REEF3D_SIDEWAYS_GAP;
   const colWidth = arena.width - REEF3D_SIDEWAYS_CHROME - boardSize;
+  const numberRows = numberRowsFor(colWidth, feedbackScale);
+  const feedbackHeight = numberBandHeight(numberRows);
   const trayBottom = height - insets.bottom - REEF3D_GAP;
   // The slot never reaches past the band and the 12 pt gap above it.
   const bandMax = REEF3D_BAND_MAX + feedbackHeight;
@@ -653,6 +687,7 @@ function solveSidewaysCandidate(
     checks,
     board,
     band,
+    numberRows,
     rightColumn,
     tray,
     trayCentreY,
@@ -697,6 +732,7 @@ export type Reef3DLayout = {
   readonly board: Reef3DRect;
   readonly band: {
     readonly rect: Reef3DRect;
+    readonly numberRows: NumberRows;
     readonly scoreLineRect: Reef3DRect;
     readonly scoreLine: Reef3DScoreLineBudget;
     readonly lower: Reef3DLowerBand;
@@ -708,7 +744,7 @@ export type Reef3DLayout = {
     readonly centreY: number;
     /** Tray centre as a share of whole screen height `H` (`centreY / height`). */
     readonly centreShare: number;
-    /** Tray coral scale relative to a board space (0.45 normally; 0.7 on a sideways phone; >= 0.30 in fallback). */
+    /** Tray scale: 0.8 in Make Ten, otherwise 0.45 normally, up to 0.7 on a sideways phone, or >= 0.30 in fallback. */
     readonly scale: number;
     readonly slotWidth: number;
     readonly slotHeight: number;
@@ -762,9 +798,9 @@ export function reef3DLayout(
   const bar = rect(arena.x, arena.y, arena.width, REEF3D_OVERLAY_TOP);
   const lift = reef3DLiftOffset(height);
 
-  const feedbackHeight = mode === "make-ten" && options.numberFeedback !== false ? REEF3D_NUMBER_BAND_HEIGHT : 0;
-  const upright = solveUprightCandidate(width, height, insets, arena, lift, feedbackHeight);
-  const sideways = solveSidewaysCandidate(width, height, insets, arena, lift, feedbackHeight);
+  const feedbackScale = mode === "make-ten" && options.numberFeedback !== false ? clampedTextScale : null;
+  const upright = solveUprightCandidate(width, height, insets, arena, lift, feedbackScale);
+  const sideways = solveSidewaysCandidate(width, height, insets, arena, lift, feedbackScale);
 
   let chosen: Reef3DLayoutCandidate;
   let fallback = false;
@@ -799,7 +835,7 @@ export function reef3DLayout(
     REEF3D_SCORE_LINE_HEIGHT,
   );
   const scoreLine = reef3DScoreLineBudget(scoreLineRect.width, clampedTextScale, goalText, scoreText);
-  const lower = buildLowerBand(chosen.band, clampedTextScale, mode, helper, streak, feedbackHeight);
+  const lower = buildLowerBand(chosen.band, clampedTextScale, mode, helper, streak, numberBandHeight(chosen.numberRows));
 
   return {
     window: { width, height },
@@ -819,6 +855,7 @@ export function reef3DLayout(
     board: chosen.board,
     band: {
       rect: chosen.band,
+      numberRows: chosen.numberRows,
       scoreLineRect,
       scoreLine,
       lower,
