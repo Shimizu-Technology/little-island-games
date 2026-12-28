@@ -190,7 +190,7 @@ async function lessonsOnScreen(game: ArcadeGame) {
         expect(inner.type, at).toBe(play.Teach);
         // The sheet is closed, so the lesson is not active.
         expect(plain(inner.props), at).toEqual({ learning, together, goal, outfit: "island", active: false, level });
-        expect(callbacks(inner.props), at).toEqual(["onTone"]);
+        expect(callbacks(inner.props), at).toEqual(["onSay", "onTone"]);
       } else {
         expect(lesson.type, at).toBe(Teaching);
         expect(plain(lesson.props), at).toEqual({ game, learning });
