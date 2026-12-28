@@ -15,7 +15,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
-import { craft, colCells, fxRun, inside, islanderPose, pipOnScreen, polyp, positions, rowCells, type FxRun } from "./helpers/reef-3d-fx";
+import { craft, colCells, fxRun, inside, islanderPose, onScreen, pipOnScreen, polyp, positions, rowCells, type FxRun } from "./helpers/reef-3d-fx";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, AccessibilityInfo: {} }));
 vi.mock("react-native-svg", () => ({ default: "svg", G: "g", Path: "path", Circle: "circle" }));
@@ -297,6 +297,36 @@ describe("RB1.14 Pip and the Islander stay in their places", () => {
           expect(p.right, where).toBeLessThan(band.x + band.width);
           expect(p.top, where).toBeGreaterThan(room.standTop);
           expect(p.bottom, where).toBeLessThan(band.y + band.height);
+        }
+      }
+    }
+  });
+});
+
+describe("RB1.14 the Islander's cheer and wave read from the front", () => {
+  it("raises the forearms upright, hands well above the rim, in the win cheer (both) and the wave (the right), inside the band's room, on every screen", () => {
+    for (const s of SIZES) {
+      for (const [label, make, slot, row, col, ms, hands] of [
+        ["win cheer", () => craft("w1-1", [...rowCells(3, 0, 6), 56], [polyp(), polyp(1), polyp(3)], { lines: 2 }), 0, 3, 7, [300, 600, 900], "both"],
+        ["tide wave", () => preTide(3), 0, 6, 6, [800, 1050, 1300], "right"],
+      ] as const) {
+        const r = play(make(), { width: s.w, height: s.h });
+        r.step(200);
+        const at = placeAt(r, slot, row, col);
+        for (const t of ms) {
+          until(r, at, t);
+          const rig = r.world.rig, band = r.world.layout.band, room = r.world.standing, where = `${s.label} ${label} ${t} ms`;
+          const head = onScreen(r.world, rig.head), whole = onScreen(r.world, rig.root);
+          // The forearms rise in the picture's plane, never lying along the rim: each raised forearm stands taller than
+          // it is wide on screen, its hand at least 0.3 of a head's height above the rim.
+          for (const fore of hands === "both" ? [rig.foreL, rig.foreR] : [rig.foreR]) {
+            const f = onScreen(r.world, fore);
+            expect(f.bottom - f.top, `${where}: forearm upright`).toBeGreaterThan(f.right - f.left);
+            expect(f.top, `${where}: hand above the rim`).toBeLessThan(room.rimY - 0.3 * (head.bottom - head.top));
+          }
+          expect(whole.top, where).toBeGreaterThan(room.standTop);
+          expect(whole.left, where).toBeGreaterThan(band.x);
+          expect(whole.right, where).toBeLessThan(band.x + band.width);
         }
       }
     }

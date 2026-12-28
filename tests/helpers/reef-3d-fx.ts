@@ -3,7 +3,7 @@
  * (play/celebrate.ts) drawn by the real lagoon (three/LagoonWorld.ts) through the real scene frame (play/run.ts).
  * Nothing here restates a timing: every frame is the runtime's own play time after `step`.
  */
-import { Matrix4, Vector3, type Mesh } from "three";
+import { Matrix4, Vector3, type Mesh, type Object3D } from "three";
 import { defaultLook } from "../../src/islander/look";
 import { BOARD_CELLS, ROCK_VALUE } from "../../src/arcade/games/reef-builder/play/corals";
 import { createReef3D, reduceReef3DRuntime, resumeReef3DRuntime, type Reef3DEvent, type Reef3DRuntime, type Reef3DRuntimeInput } from "../../src/arcade/games/reef-builder/play/engine3d";
@@ -90,12 +90,12 @@ export function fxRun(state: Reef3DState, options: { reduced?: boolean; width?: 
   return self;
 }
 
-/** Pip's drawn rectangle on screen (pt): every vertex of its model, ink included, as the camera draws it. */
-export function pipOnScreen(world: LagoonWorld) {
+/** A model's drawn rectangle on screen (pt): every visible vertex under `root`, ink included, as the camera draws it. */
+export function onScreen(world: LagoonWorld, root: Object3D) {
   world.scene.updateMatrixWorld(true);
   const f = world.layout, v = new Vector3();
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
-  world.pip.root.traverseVisible(o => {
+  root.traverseVisible(o => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
     const pos = mesh.geometry.getAttribute("position");
@@ -107,6 +107,9 @@ export function pipOnScreen(world: LagoonWorld) {
   });
   return { left, right, top, bottom };
 }
+
+/** Pip's drawn rectangle on screen (pt). */
+export const pipOnScreen = (world: LagoonWorld) => onScreen(world, world.pip.root);
 
 /** Every joint rotation and the body's position of the Islander's rig, as one comparable list. */
 export function islanderPose(world: LagoonWorld): number[] {

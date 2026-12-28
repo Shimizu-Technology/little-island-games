@@ -69,21 +69,23 @@ function poseMood(rig: IslanderRig, mood: ReefIslanderMood, clock: number): void
   // How far into the mood: up quickly, held, then back down at its end; a still pose holds it fully.
   const amount = mood.still ? 1 : Math.min(1, t / 0.18, (1 - t) / 0.22);
   if (mood.kind === 'cheer') {
-    const k = amount * (0.55 + 0.225 * (mood.size - 1));
-    // Both arms swing out and up, forearms opening: a happy "yay" with hands at about head height.
-    rig.armL.rotation.set(0.45 - 0.5 * k, 0, -0.32 - 1.25 * k);
-    rig.foreL.rotation.set(2.32 - 1.3 * k, 0, 0.12);
-    rig.armR.rotation.set(0.45 - 0.5 * k, 0, 0.32 + 1.25 * k);
-    rig.foreR.rotation.set(2.32 - 1.3 * k, 0, -0.12);
+    // Both arms open into a "yay": upper arms out to the side, forearms turned up in the picture's plane (never folded
+    // toward the camera, where they would lie along the rim), hands at about head height. Bigger cheers open wider.
+    const k = amount * (0.75 + 0.125 * (mood.size - 1));
+    rig.armL.rotation.set(0.45 - 0.3 * k, 0, -0.32 - 0.85 * k);
+    rig.foreL.rotation.set(2.32 - 2.07 * k, 0, 0.12 - 1.6 * k);
+    rig.armR.rotation.set(0.45 - 0.3 * k, 0, 0.32 + 0.85 * k);
+    rig.foreR.rotation.set(2.32 - 2.07 * k, 0, -0.12 + 1.6 * k);
     // A small happy bounce (bigger cheers bounce a little more), never under Reduce Motion.
     const bounce = mood.still ? 0 : Math.abs(Math.sin(Math.PI * t * (1 + mood.size))) * 0.025 * mood.size * amount;
     rig.body.position.set(0, bounce, 0);
     rig.head.rotation.x -= 0.12 * k;
   } else if (mood.kind === 'wave') {
-    // The right hand rises and waves the tide in; the left stays at the rim.
-    rig.armR.rotation.set(0.2, 0, 0.32 + 1.5 * amount);
+    // The right hand rises beside the head and waves the tide in (the forearm swings in the picture's plane); the left
+    // stays at the rim.
+    rig.armR.rotation.set(0.45 - 0.3 * amount, 0, 0.32 + 0.95 * amount);
     const wave = mood.still ? 0 : Math.sin(clock * 9) * 0.35 * amount;
-    rig.foreR.rotation.set(2.32 - 1.6 * amount, 0, -0.12 + wave);
+    rig.foreR.rotation.set(2.32 - 2.07 * amount, 0, -0.12 + 1.55 * amount + wave);
   } else {
     // Hopeful: chin up a little, hands together at the rim, a small soft tilt of the head.
     rig.head.rotation.x -= 0.16 * amount;
