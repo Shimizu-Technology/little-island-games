@@ -135,6 +135,8 @@ export type Song3DStageFrame<Layout extends Song3DShoreLayout = Song3DLayout> = 
   readonly outfit?: OutfitId;
   /** Whose turn it is and what the characters are doing (`turn` when left out). */
   readonly phase?: Song3DChoreography;
+  /** World and Free Play rounds can use spare portrait scene space to sit nearer the shells. */
+  readonly seatNearShells?: boolean;
   /** Seconds into Mina's cheer (used only in `cheer` when `!reducedMotion`). */
   readonly cheerTime?: number;
   /** Which shell the Islander is reaching toward on the child's turn (dropped under Reduce Motion and outside `turn`). */
@@ -276,13 +278,14 @@ export type ShoreFraming = {
   readonly oneRow: boolean;
   /** How wide the shore shows, in shell sizes. */
   readonly shoreWidth: number;
+  readonly seatAdvance: number;
   readonly shells: readonly ShoreShellSpot[];
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** The stage's framing for a layout. The backdrop depends only on the window (never on the shell count or screen). */
-export function shoreFraming(layout: Song3DShoreLayout): ShoreFraming {
+export function shoreFraming(layout: Song3DShoreLayout, seatNearShells = false): ShoreFraming {
   const arena = layout.arena, sceneTop = layout.scene.y, sceneH = layout.tableScene;
   const sceneBottom = sceneTop + sceneH, barBottom = sceneTop - 8;
   const rise = clamp(Math.round(0.2 * sceneH), 12, 64);
@@ -290,6 +293,11 @@ export function shoreFraming(layout: Song3DShoreLayout): ShoreFraming {
   const shore = Math.round(sceneBottom - clamp(0.36 * sceneH, 22, 150));
   const reefEdge = Math.round(horizon + 0.32 * (shore - horizon));
   const W = arena.width;
+  // Keep the characters at their fitted size. Only move their feet into spare scene space,
+  // leaving room for the front of the pose and the rings around the shells.
+  const seatAdvance = seatNearShells && W < arena.height
+    ? clamp(layout.scene.height - sceneH - 36, 0, Math.round(arena.height / 4))
+    : 0;
   const width = clamp(rise * 2.7, 36, 0.28 * W);
   const right = arena.x + Math.min(W - EDGE_PT - 4, 0.6 * W + width);
   const headland = { left: right - width, right, waterline: horizon + 3, rise };
@@ -308,7 +316,7 @@ export function shoreFraming(layout: Song3DShoreLayout): ShoreFraming {
   ];
   return {
     arena, barBottom, sceneTop, sceneBottom, horizon, reefEdge, shore, headland, palms,
-    oneRow: layout.rows === 1, shoreWidth: W / layout.size,
+    oneRow: layout.rows === 1, shoreWidth: W / layout.size, seatAdvance,
     shells: layout.shells.map(s => ({ area: s.area, centre: [s.area.x + s.area.width / 2, s.area.y + s.area.height / 2] as const })),
   };
 }
@@ -598,7 +606,8 @@ type ShellMeshes = {
 
 export type ShoreFrameStats = { drawCalls: number; triangles: number };
 
-const backdropKey = (l: Song3DShoreLayout) => [l.arena.x, l.arena.y, l.arena.width, l.arena.height, l.scene.y, l.tableScene, l.size, l.rows].join('|');
+const backdropKey = (l: Song3DShoreLayout, seatNearShells?: boolean) =>
+  [l.arena.x, l.arena.y, l.arena.width, l.arena.height, l.scene.y, l.tableScene, l.size, l.rows, seatNearShells ? l.scene.height : 0].join('|');
 const shellsKey = (l: Song3DShoreLayout) => [l.size, ...l.shells.map(s => `${s.area.x},${s.area.y},${s.area.width},${s.area.height}`)].join('|');
 const lookKey = (a: Atmosphere) => `${a.timeOfDay}|${a.weather}`;
 const islanderLookKey = (look: IslanderLook) => {
@@ -801,8 +810,8 @@ export class ShoreWorld {
   }
 
   /**
-   * Seat the child's Islander and 3D Mina side by side on the wet sand inside the fixed scene strip
-   * (`f.sceneTop..f.sceneBottom`), between the two palms. Fitting by their exact projected bounds
+   * Fit the child's Islander and 3D Mina side by side between the palms using the fixed scene strip.
+   * On a tall round, move both forward into the spare space above the shell field. Their projected bounds
    * across every pose guarantees neither character ever touches the bar, dots, palms, or any shell
    * or touch area on any of the 17 layout rows, and neither moves when Sound a Word opens its pictures.
    */
@@ -837,15 +846,16 @@ export class ShoreWorld {
     const arenaMid = f.arena.x + f.arena.width / 2;
     const pairLeft = clamp(arenaMid - pairW / 2, openLeft, Math.max(openLeft, openRight - pairW));
 
+    const feet = bottomY + f.seatAdvance;
     const islX = pairLeft - islScale * isl.minX;
-    const islZ = sandZ(bottomY - islScale * isl.maxY);
+    const islZ = sandZ(feet - islScale * isl.maxY);
     this.islanderHolder.position.set(islX, 0, islZ);
     this.islanderHolder.scale.setScalar(islScale);
     this.islanderCenterX = islX + islScale * isl.cx;
-    this.islanderCenterY = bottomY - islScale * (isl.maxY - isl.cy);
+    this.islanderCenterY = feet - islScale * (isl.maxY - isl.cy);
 
     const minaX = pairLeft + islScale * isl.width + gap - minaScale * mina.minX;
-    const minaZ = sandZ(bottomY - minaScale * mina.maxY);
+    const minaZ = sandZ(feet - minaScale * mina.maxY);
     this.minaHolder.position.set(minaX, 0, minaZ);
     this.minaHolder.scale.setScalar(minaScale);
   }
@@ -962,10 +972,10 @@ export class ShoreWorld {
     if (frame.outfit) this.setOutfit(frame.outfit);
 
     const lk = lookKey(atmosphere);
-    const bk = backdropKey(layout), sk = shellsKey(layout);
+    const bk = backdropKey(layout, frame.seatNearShells), sk = shellsKey(layout);
     if (bk !== this.backdropAt || sk !== this.shellsAt) {
       this.layoutNow = layout;
-      this.framingNow = shoreFraming(layout);
+      this.framingNow = shoreFraming(layout, frame.seatNearShells);
     }
     const f = this.framingNow!;
     if (bk !== this.backdropAt) {

@@ -237,7 +237,7 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const read = useCallback((): Song3DStageFrame => {
     const f = run.frame();
     // Under Reduce Motion the Islander's reach is dropped; every light, the dots and the guide's ring stay exact.
-    return { layout, ...f, reach: reduced ? null : f.reach, reducedMotion: reduced, atmosphere, islanderLook, outfit };
+    return { layout, ...f, reach: reduced ? null : f.reach, reducedMotion: reduced, atmosphere, islanderLook, outfit, seatNearShells: true };
   }, [layout, run, reduced, atmosphere, islanderLook, outfit]);
   const playing = active && !hud.over;
   const dots = song3DDotRects(layout, hud.dots.count);

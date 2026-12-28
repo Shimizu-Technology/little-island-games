@@ -1058,6 +1058,30 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     expect(faults).toEqual([]);
   });
 
+  it('uses spare portrait scene space to bring both round characters closer to the shells', () => {
+    const world = theWorld();
+    try {
+      const bounds = () => [world.islander.rig.root, world.mina.root].map(model => projectedExtents(world, model));
+      for (const [width, height] of [[393, 852], [820, 1180], [320, 568], [852, 393]]) {
+        const layout = song3DLayout(width, height, { top: 0, bottom: 0, left: 0, right: 0 }, 1, 3, 'world');
+        world.update(frameOf(layout, { reducedMotion: true }));
+        const before = bounds();
+        world.update(frameOf(layout, { reducedMotion: true, seatNearShells: true }));
+        const advance = world.framing!.seatAdvance;
+        if (width === 393) expect(advance).toBeGreaterThan(100);
+        if (width > height) expect(advance).toBe(0);
+        for (const [index, after] of bounds().entries()) {
+          const previous = before[index];
+          expect(after.maxY - previous.maxY).toBeCloseTo(advance, 3);
+          expect(after.minY - previous.minY).toBeCloseTo(advance, 3);
+          expect(after.maxY).toBeLessThan(layout.shells[0].area.y - 8);
+        }
+      }
+    } finally {
+      world.dispose();
+    }
+  });
+
   it('sizes the Islander around 135–145 pt on the 393×852 upright phone (Mina ~0.65×) with zero palm overlap across all 17 rows', () => {
     const world = theWorld();
     world.setIslanderLook(defaultLook);
