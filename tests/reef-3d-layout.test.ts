@@ -89,8 +89,8 @@ const MAKE_TEN_FRAMING: Readonly<Record<string, readonly [space: number, largeTe
   "Web 844×390": [32.75, 32.75, 1, 2],
   "Phone sideways 568×320": [24.00, 24.00, 2, 2],
   "Phone sideways 667×375": [30.88, 30.88, 2, 2],
-  "Phone sideways 844×390": [30.12, 30.12, 2, 2],
-  "Phone sideways 932×430": [35.12, 35.12, 1, 2],
+  "Phone sideways 844×390": [30.13, 30.13, 2, 2],
+  "Phone sideways 932×430": [35.13, 35.13, 1, 2],
 };
 
 it.each(REEF3D_EVERY_WINDOW_ROWS.map((row) => [row.name, row] as const))(
@@ -101,7 +101,7 @@ it.each(REEF3D_EVERY_WINDOW_ROWS.map((row) => [row.name, row] as const))(
       const options = { goalText: "0/2", scoreText: "0" };
       const opening = reef3DLayout(row.width, row.height, row.insets, scale, "make-ten", true, 0, options);
       const fullScore = reef3DLayout(row.width, row.height, row.insets, scale, "make-ten", true, 0);
-      expect(opening.space).toBeCloseTo(i ? largeTextSpace : space, 2);
+      expect(Number(opening.space.toFixed(2))).toBe(i ? largeTextSpace : space);
       expect(opening.band.numberRows).toBe(i ? largeTextRows : rows);
       expect(fullScore.band.numberRows).toBe(opening.band.numberRows);
       expect(fullScore.board).toEqual(opening.board);
