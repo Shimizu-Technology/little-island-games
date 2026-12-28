@@ -578,7 +578,8 @@ describe("RB1.12 the rendered board", () => {
       await frames(1);
       expect(lastScene().layout!.width).toBeGreaterThanOrEqual(320);
       const board = host("reef3d-board");
-      expect(board.props.style).toMatchObject({ width: w, height: h, overflow: "hidden" });
+      // RB1.13: the board fills its parent and clips there (it lays out from its own onLayout, the props only until then).
+      expect(board.props.style).toMatchObject({ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, overflow: "hidden" });
       await act(async () => { root!.unmount(); }); root = undefined;
     }
   });

@@ -66,7 +66,8 @@ describe('the Reef Builder off switch, empty', () => {
     expect(entry).toContain('initial={saved2D(p.savedReef) ?? createReef(');
     expect(plays).toContain('const saved2D = (saved: ArcadeSavedReef | undefined): ReefState | undefined => saved?.version === 2 ? saved : undefined;');
     expect(entry).toContain('onSave={p.onSaveReef}');
-    expect(entry).toMatch(/\}\),\n {2}"shell-song"/);
+    // Since RB1.13 the 3D parts follow the 2D entry (`reef3DParts`); with the switch empty they play nothing.
+    expect(entry).toMatch(/\}, reef3DParts\),\n {2}"shell-song"/);
     expect(plays).toContain('import { ReefBoard } from "./games/reef-builder/View";');
   });
   it('withReef3D with the switch empty keeps every field of the entry it is given and adds only savedRound, false everywhere', () => {

@@ -1,9 +1,9 @@
 /**
  * A greedy one-step chooser for Reef Builder 3D engine tests: the legal move that clears the most lines, then frees the
  * most fish, then scores the most, the first such in `legalReef3DMoves` order. It is a test bot only. Helper's
- * "Show a fit" uses the planning bot (`showReef3DFit` in play/hint.ts, RB1.08); this is the deprecated
- * `hintReef3DMove`'s exact rule, moved here when RB1.12 removed it from the engine, so the tests that drove rounds
- * with it (and the replay digest that hashes its choices) play exactly the same drops.
+ * "Show a fit" uses the planning bot (`showReef3DFit` in play/hint.ts, RB1.08); this is the engine's old one-step
+ * hint rule, kept here when RB1.12 took it out of the engine, so the tests that drove rounds with it (and the replay
+ * digest that hashes its choices) play exactly the same drops. The engine has no such export any more.
  */
 import {
   legalReef3DMoves,
