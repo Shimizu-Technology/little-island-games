@@ -506,3 +506,4 @@ World 1 and Free Play use the 3D shore. Worlds 2–6 and Sound a Word use the 2D
 | Touch-to-light, touch-to-sound and light-to-sound | Unmeasured |
 | Device frame rate | Unmeasured |
 | Bluetooth headphones | Unmeasured |
+| Family Try: a person listens to the four 3D lines in both voices | Pending family Try |
