@@ -16,7 +16,7 @@
  *   below the top kept fruit is one merged column. Every resource it replaces is freed, and `dispose` frees the rest.
  * - **The end view** (order p1.10; three/endView.ts) moves the camera down the tower and zooms it out, with the
  *   falling-fruit window off. It zooms out by stepping the camera back with play's own field of view (view.ts,
- *   `endPose`), the sand and sea grow to reach past the screen's edges (`sandGrowth`), and far out the tower's lower
+ *   `endPose`), the sand and sea grow (`sandGrowth`) and are fitted to the view (`fitEndBeach`), and far out the tower's lower
  *   kept fruit are drawn as the column's pieces (FAR_ZOOM, END_FULL) (order p1.19 rework). A tall tower's dip draws one mid-sky veil over the scene, never the scene twice. Rio
  *   stands on a rock beside the stand and the picnic's cloth lies on the sand, both only in the end view, outside the
  *   play envelope; then the Islander carries the tower off to the picnic.
@@ -34,7 +34,7 @@
  */
 import {
   BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Scene, Vector3,
-  type AmbientLight, type DirectionalLight, type HemisphereLight, type Material, type MeshLambertMaterial, type WebGLRenderer,
+  type AmbientLight, type BufferAttribute, type DirectionalLight, type HemisphereLight, type Material, type MeshLambertMaterial, type WebGLRenderer,
 } from 'three';
 import type { Atmosphere } from '../../../../home/atmosphere';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
@@ -48,7 +48,7 @@ import { bottomAt } from '../order/plan';
 import { KEPT_PIECES, pieceOffsets } from '../order/tower';
 import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TICKS_PER_SECOND, TRAY_WIDTH } from '../order/tuning';
 import {
-  cloudGeometry, COLUMN_RIBBON_COLOUR, COLUMN_RIBBON_SCALE, columnGeometry, columnPieceGeometry, crownsGeometry, FRUIT_COLOURS, SAND_FAR, SAND_NEAR, SAND_WIDE, fruitGeometry, fruitWidth, INK, PALMS, PICNIC_AT, picnicGeometry, ribbonGeometry, ribbonHeight, RIBBON_BELOW, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
+  cloudGeometry, COLUMN_RIBBON_COLOUR, COLUMN_RIBBON_SCALE, columnGeometry, columnPieceGeometry, crownsGeometry, endBeachTemplate, FRUIT_COLOURS, SAND_FAR, SAND_NEAR, SAND_WIDE, fruitGeometry, fruitWidth, INK, PALMS, PICNIC_AT, picnicGeometry, ribbonGeometry, ribbonHeight, RIBBON_BELOW, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
   ribbonSpan, SHADOW_Z, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry, type Palm,
 } from './pieces';
 import { entryScale, fallTurn, missAt, MissTracker, pieceTilts, SAND_DEPTH, SINK_SECONDS, topLift } from './alive';
@@ -135,6 +135,10 @@ export class StandWorld {
   readonly shadow: Mesh;
   readonly clouds: InstancedMesh;
   readonly sand: Mesh;
+  /** The play beach as built, and the end view's (the template and its vertices as built: u across the view, y, z). */
+  private readonly playBeach: BufferGeometry;
+  private readonly endBeach: BufferGeometry;
+  private readonly endBeachAt: Float32Array;
   readonly stand: Group = new Group();
   readonly palms: Group = new Group();
   /** Rio on a rock beside the stand, and the picnic: drawn only in the end view. */
@@ -215,7 +219,11 @@ export class StandWorld {
     const own = (g: BufferGeometry) => { this.fixedGeometries.push(g); return g; };
 
     // The beach: sand and sea, the stand, the palms, and the cloud sky above.
-    this.sand = new Mesh(own(sandGeometry()), this.sceneryLit);
+    // In the end view the beach is the end camera's own (order p1.22): the template refitted to its view each frame.
+    this.playBeach = own(sandGeometry());
+    this.endBeach = own(endBeachTemplate());
+    this.endBeachAt = Float32Array.from(this.endBeach.getAttribute('position').array as ArrayLike<number>);
+    this.sand = new Mesh(this.playBeach, this.sceneryLit);
     this.sand.renderOrder = -2;
     this.scene.add(this.sand);
     const standGeo = own(standGeometry()), standInk = own(inkShell(standGeo, INK));
@@ -467,7 +475,18 @@ export class StandWorld {
     const lift = end ? islanderPlace(pose, 0).y - this.ground : 0;
     this.sand.position.y = this.ground + lift;
     const grow = end ? sandGrowth(pose, this.sand.position.y) : 1;
-    this.sand.scale.set(grow, 1, grow);
+    // Play keeps the beach as built. The end view draws its own, fitted to the end camera's view at every depth, so no
+    // part of it lies far past the screen, where the iOS Simulator's GL dropped the triangles at the screen's bottom-left
+    // (order p1.22; the 40 H plane reached dozens of view widths out once the camera stepped back).
+    if (end) {
+      fitEndBeach(this.endBeach, this.endBeachAt, pose, grow);
+      this.sand.geometry = this.endBeach;
+      this.sand.scale.set(1, 1, grow);
+    } else {
+      this.sand.geometry = this.playBeach;
+      this.sand.scale.set(1, 1, 1);
+    }
+    this.sand.frustumCulled = !end;
     this.stand.position.set(this.standX, this.ground + lift, STAND_AT[1]);
     this.palms.position.y = lift;
     this.rio.visible = this.picnic.visible = end !== undefined;
@@ -553,12 +572,13 @@ export class StandWorld {
     const hop = ended ? null : bounceHop(bounced, s.tick);
     if (hop && bounced) put(bounced.kind, hop.x, hop.y, 0);
     // The falling fruit, straight down at the engine's places, swaying a little and upright by the catch line. Each
-    // grows in whole about its bottom as it comes through the window's edge, never cut by it. A Free Play round
-    // finished with fruit in the air leaves them out of its end view: only the tower goes to the picnic.
-    const line = catchLine(s.height), w = this.window;
-    if (!ended) for (const fr of s.fruit) {
-      const b = bottomAt(fr.from, fr.at, s.tick, fr.fall), grow = entryScale(w.normal.x * fr.x + w.normal.y * b + w.constant, w.normal.y, this.reach[fr.kind]);
-      if (grow > 0) put(fr.kind, fr.x, b + r * grow, 0, fallTurn(fr.n, s.tick, b - line, rm), grow);
+    // grows in whole about its bottom as it comes through the window's edge, never cut by it. A round finished with
+    // fruit in the air leaves them out of its end view: only the tower goes to the picnic. Each fades away where it
+    // was as the end begins (order p1.22, endFade), with no window: the end view has none.
+    const line = catchLine(s.height), w = this.window, fade = end ? endFade(end.t) : 1;
+    if (fade > 0) for (const fr of s.fruit) {
+      const b = bottomAt(fr.from, fr.at, s.tick, fr.fall), grow = ended ? 1 : entryScale(w.normal.x * fr.x + w.normal.y * b + w.constant, w.normal.y, this.reach[fr.kind]);
+      if (grow > 0) put(fr.kind, fr.x, b + r * grow, 0, fallTurn(fr.n, s.tick, b - line, rm), grow * fade);
     }
     // The missed fruit: each falls on from where the engine let go of it and lands in the sand behind the tray, then
     // lies there; the oldest, pushed out of the engine's kept twelve, sinks into the sand.
@@ -566,9 +586,16 @@ export class StandWorld {
     const sandY = this.sand.position.y, first = s.missed - s.sand.length;
     const restY = (kind: FruitKind) => sandY + (rm ? FRUIT_SIZE : fruitWidth(kind)) / 2 * 0.85;
     const lying = (x: number, lie: number) => (Math.PI / 2) * (x >= 0 ? 1 : -1) * lie;
+    // A miss still falling as the round ended fades away on its way down as the end begins (order p1.22): the end
+    // picture never holds a fruit in the air, however far it had to fall. The engine counted it missed already.
+    const began = end ? this.clock - end.t : 0;
     s.sand.forEach((fr, j) => {
       const flight = this.misses.flightOf(first + j);
       const at = flight ? missAt(flight, this.clock - flight.clock, restY(fr.kind), rm) : null;
+      if (end && flight && at && !missAt(flight, began - flight.clock, restY(fr.kind), rm).landed) {
+        if (fade > 0) put(fr.kind, fr.x, at.y, at.z, lying(fr.x, at.lie), fade);
+        return;
+      }
       if (at && at.landed) this.misses.landed(first + j);
       if (at && !at.landed) put(fr.kind, fr.x, at.y, at.z, lying(fr.x, at.lie));
       else put(fr.kind, fr.x, restY(fr.kind), SAND_DEPTH, lying(fr.x, rm ? 0 : 1));
@@ -753,12 +780,50 @@ export function cloudFloor(pose: CameraPose, ground: number, farZ: number): numb
   return Math.max(CLOUDS_FROM, pose.y + ((ground - pose.y) * (pose.z - z)) / (pose.z - farZ) + CLOUD_LOW * 1.4);
 }
 
+/** Fruit still in the air as the round ends fade away over this long, in seconds, as the end view begins (order p1.22). */
+export const END_FADE_SECONDS = 0.3;
+/**
+ * How much of a fruit still in the air as the round ended is drawn, `t` seconds into the end: from whole to none over
+ * END_FADE_SECONDS, easing in and out. Each fades by shrinking about its middle where it is, under Reduce Motion as well:
+ * the fruit share one solid material, and nothing travels.
+ */
+export function endFade(t: number): number {
+  const u = Math.min(1, Math.max(0, t / END_FADE_SECONDS));
+  return 1 - u * u * (3 - 2 * u);
+}
+
+/** The end view's beach reaches this far past each side of the view, as a share of the view's width there. */
+export const BEACH_EDGE = 0.02;
+
+/**
+ * Fits the end view's beach to the camera (order p1.22): each vertex of the template (pieces.ts, endBeachTemplate) goes
+ * to its depth as built times `grow` (the mesh's own z scale) and across the view's width at that depth, from just past
+ * its left side to just past its right (BEACH_EDGE). The camera looks straight along -z, so its sides are straight
+ * lines on the sand and the beach's sides follow them exactly: the sand reaches both sides of the screen at every depth,
+ * and its near edge (SAND_NEAR × grow) the screen's bottom edge, whatever the camera's height and sideways move.
+ */
+export function fitEndBeach(beach: BufferGeometry, at: Float32Array, pose: CameraPose, grow: number): void {
+  const p = beach.getAttribute('position') as BufferAttribute, out = p.array as Float32Array;
+  const halfWide = Math.tan((pose.fov * Math.PI) / 360) * pose.aspect;
+  for (let i = 0; i < at.length; i += 3) {
+    // The view's half-width at this depth: its distance in front of the camera (never behind it) times the slope.
+    const ahead = Math.max(pose.z - at[i + 2] * grow, pose.z * 0.05);
+    out[i] = pose.x + at[i] * 2 * halfWide * ahead * (1 + BEACH_EDGE);
+    out[i + 1] = at[i + 1];
+    out[i + 2] = at[i + 2];
+  }
+  p.needsUpdate = true;
+  beach.computeBoundingSphere();
+  beach.boundingBox = null;
+}
+
 /**
  * How much the sand and sea grow about the fruit plane's foot in a zoomed-out end view, so they reach past both of the
  * screen's sides and under its bottom edge (order p1.19 rework). The camera looks straight along -z from `pose`; the
  * sand lies at height `ground`. A ray through the screen's bottom edge meets the sand at a depth in front of the fruit
  * plane: the sand must reach that far toward the camera. Its far edge, the sea's, must be wider than the view there.
- * 1 in play and wherever the beach as built already reaches.
+ * 1 in play and wherever the beach as built already reaches. Since order p1.22 the end view's beach takes its sides
+ * from the view itself (`fitEndBeach`); the growth still sets its depths.
  */
 export function sandGrowth(pose: CameraPose, ground: number): number {
   const halfHigh = Math.tan((pose.fov * Math.PI) / 360) * pose.z, halfWide = halfHigh * pose.aspect;
