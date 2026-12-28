@@ -85,8 +85,9 @@ vi.mock('../src/components/screenReader', () => ({ useScreenReader: () => app.re
 vi.mock('../src/arcade/games/shell-song/play/Surface', () => ({ Song3DSurface: () => null }));
 vi.mock('../src/arcade/games/shell-song/scene/Stage3D', async () => {
   const { useLayoutEffect } = await import('react');
-  return { Stage3D: ({ onFirstDraw }: { onFirstDraw: () => void }) => {
-    useLayoutEffect(onFirstDraw, [onFirstDraw]);
+  // The board stops passing onFirstDraw once its first frame has drawn (#679's ready gate).
+  return { Stage3D: ({ onFirstDraw }: { onFirstDraw?: () => void }) => {
+    useLayoutEffect(() => { onFirstDraw?.(); }, [onFirstDraw]);
     return null;
   } };
 });
