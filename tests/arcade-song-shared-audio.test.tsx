@@ -14,6 +14,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
 import { arcadeIds, type ArcadeId } from '../src/arcade/types';
+import { songLevel } from '../src/arcade/games/shell-song/engine';
 import { UNRECORDED } from '../src/arcade/unrecorded';
 import { gameSounds } from '../src/arcade/gameSounds';
 import arcadeSpeech from '../scripts/arcade-speech.json';
@@ -70,10 +71,10 @@ type Audio = ReturnType<typeof useArcadeAudio>;
 let tree: ReactTestRenderer | undefined;
 /** The hook's latest result, as the screen would hold it. */
 const probe = { audio: undefined as unknown as Audio };
-type Args = { game?: ArcadeId; settings?: Settings; music?: boolean; active?: boolean; sheetOpen?: boolean; quiet?: boolean; useAudio?: typeof useArcadeAudio };
+type Args = { game?: ArcadeId; settings?: Settings; music?: boolean; active?: boolean; sheetOpen?: boolean; quiet?: boolean; level?: Parameters<typeof useArcadeAudio>[6]; useAudio?: typeof useArcadeAudio };
 /** The hook as the screen calls it. Leaving `quiet` out calls it with five arguments, as the screen did before. */
-function Probe({ game = 'shell-song', settings = on, music = true, active = true, sheetOpen = false, quiet, useAudio = useArcadeAudio }: Args) {
-  const audio = useAudio(game, settings, music, active, sheetOpen, ...(quiet === undefined ? [] as const : [quiet] as const));
+function Probe({ game = 'shell-song', settings = on, music = true, active = true, sheetOpen = false, quiet, level, useAudio = useArcadeAudio }: Args) {
+  const audio = useAudio(game, settings, music, active, sheetOpen, ...(level !== undefined ? [quiet, level] as const : quiet === undefined ? [] as const : [quiet] as const));
   useLayoutEffect(() => { probe.audio = audio; });
   return null;
 }
@@ -193,7 +194,7 @@ describe('cue.hold', () => {
   });
 
   it('honours haptic: false and the haptic rows, as cue.play does', async () => {
-    await mount(); reset();
+    await mount({ level: songLevel('w1-1') }); reset();
     probe.audio.tone.hold!('shell-1', { haptic: false });
     expect(felt()).toEqual([]);
     expect(played()).toHaveLength(1);
@@ -214,7 +215,7 @@ describe('cue.hold', () => {
       const { gameSounds: offTable } = await import('../src/arcade/gameSounds');
       expect(offTable['shell-song']).toBeUndefined();
       const { useArcadeAudio: useOffAudio } = await import('../src/arcade/audio');
-      await mount({ useAudio: useOffAudio });
+      await mount({ level: songLevel('w1-1'), useAudio: useOffAudio });
       reset();
       expect(probe.audio.tone.hold!('song3d-hmm')).toBeUndefined();
       expect(felt()).toEqual(['soft']);
