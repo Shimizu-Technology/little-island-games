@@ -1,23 +1,36 @@
 /**
- * Reef Builder's own entry wrapper (spec *Off switch and shared code*, issue #577). `"reef-builder": withReef3D({ … })`
- * in `plays.tsx` takes today's 2D entry and adds `savedRound`, which tells the shared screen which levels keep their
- * unfinished round in the device record instead of the family save.
+ * Reef Builder's own entry wrapper (spec *Off switch and shared code*, issues #577 and #587). `"reef-builder":
+ * withReef3D({ … }, { Board3D })` in `plays.tsx` takes today's 2D entry and adds `savedRound`, which tells the shared
+ * screen which levels keep their unfinished round in the device record instead of the family save.
  *
- * - With `REEF_3D` empty, every field but `savedRound` is the very value it was given, and `plays3D` is false for every
- *   level and Free Play, so the screen behaves exactly as today unless a learner holds a device record.
- * - Every swapped field (`Board`, `savedRound.plays3D` and `heroWithIslander`) decides by level: a world switched on
- *   plays the 3D board, one switched off plays the 2D board.
- * - `heroWithIslander` (RB1.15, issue #589) is given only when some world plays 3D, and is true only for those worlds:
- *   there the level card, map and Pause show the child's Islander with Pip, and the result Pip alone beside the
- *   shared Islander (`pip/pictures.tsx`). A 2D level keeps today's pictures.
- * - Nothing runs when this module loads.
- * - A level plays 3D only where its world is switched on and there is a 3D board to play it. Later tickets (RB1.13,
- *   RB1.15) pass the real board; until then only tests pass one.
+ * The four own-entry wrapper rules:
+ * - **(a)** With `REEF_3D` empty, every field but `savedRound` is the very value it was given, and `plays3D` is false
+ *   for every level and Free Play, so the screen behaves exactly as today unless a learner holds a device record.
+ * - **(b)** Every swapped field decides by level: a world switched on plays the 3D reef, one switched off plays the 2D
+ *   reef with today's value. The swapped fields (RB1.13, issue #587) are:
+ *   - `Board`: the 3D board (`Board3D`, play/Round3D.tsx) or the 2D board;
+ *   - `levels` and `level`: a 3D level carries the 3D level table's star goals ("Clear N lines", "Need one tide at
+ *     most", "Need no tide") under the same id, world and name;
+ *   - `helperDetail` and `helperDetailInFreePlay`: the 3D Helper lines for World levels and Free Play (play/words.ts);
+ *     a 2D level keeps today's line, and 2D Free Play keeps the screen's own line word for word;
+ *   - `headerMode`: the 48 pt "controls" bar the 3D board frames under;
+ *   - `ownWeather`: the lagoon draws the Home sky and weather itself;
+ *   - `PauseExtra`: the world and level name and Little Island Dev's frame meter (play/PauseExtra.tsx);
+ *   - `onMap`: the level map starts a new frame tally (play/meter.ts), which only 3D rounds count into;
+ *   - `heroWithIslander` (RB1.15, issue #589): true only for the worlds that play 3D;
+ *   - `savedRound.plays3D`.
+ * - **(c)** Nothing runs when this module loads.
+ * - **(d)** Only existing `ArcadePlay` fields plus `savedRound`: no `edgeToEdge` and no `lockUpright`.
+ *
+ * A level plays 3D only where its world is switched on and there is a 3D board to play it.
  */
 import type React from 'react';
 import type { ArcadeBoardProps, ArcadePlay } from '../../../plays';
-import type { ArcadeLevel, WorldId } from '../../../types';
+import type { ArcadeLevel, LevelId, WorldId } from '../../../types';
 import { REEF_3D } from './choose';
+import { reef3DLevel } from './levels3d';
+import { resetReef3DTally } from './meter';
+import { REEF2D_HELPER_FREE_PLAY, REEF3D_HELPER_FREE_PLAY, REEF3D_HELPER_WORLDS } from './words';
 
 export type Reef3DSwitch = ReadonlySet<WorldId | 'endless'>;
 export type Reef3DOptions = {
@@ -25,13 +38,45 @@ export type Reef3DOptions = {
   on?: Reef3DSwitch;
   /** The board for a 3D level. It is given the saved round through `savedReef` and converts a v2 one with `fromSavedReef` itself. */
   Board3D?: (props: ArcadeBoardProps) => React.ReactElement;
+  /**
+   * The Pause sheet's part for a 3D level (play/PauseExtra.tsx). `plays.tsx` passes it with the board, so this module
+   * never loads the screen's UI itself.
+   */
+  Pause3D?: React.ComponentType<{ level: ArcadeLevel | 'endless' }>;
 };
 
 const worldOf = (level: ArcadeLevel | 'endless') => (level === 'endless' ? 'endless' : level.world);
 
-export function withReef3D(entry: Omit<ArcadePlay, 'savedRound'>, { on = REEF_3D, Board3D }: Reef3DOptions = {}): ArcadePlay {
+export function withReef3D(entry: Omit<ArcadePlay, 'savedRound'>, { on = REEF_3D, Board3D, Pause3D }: Reef3DOptions = {}): ArcadePlay {
   const plays3D = (level: ArcadeLevel | 'endless') => !!Board3D && on.has(worldOf(level));
   const some3D = !!Board3D && on.size > 0;
-  const Board = some3D ? (p: ArcadeBoardProps) => (plays3D(p.level) ? Board3D(p) : entry.Board(p)) : entry.Board;
-  return { ...entry, Board, ...(some3D && { heroWithIslander: (world: ArcadeLevel['world'] | 'endless') => on.has(world) }), savedRound: { plays3D } };
+  if (!some3D) return { ...entry, savedRound: { plays3D } };
+  const board3D = Board3D!;
+  const level = (id: LevelId) => {
+    const flat = entry.level(id);
+    return plays3D(flat) ? reef3DLevel(id) ?? flat : flat;
+  };
+  const helper2D = (learning: boolean, at?: ArcadeLevel | 'endless') =>
+    typeof entry.helperDetail === 'function' ? entry.helperDetail(learning, at) : entry.helperDetail ?? '';
+  const Extra = entry.PauseExtra, Extra3D = Pause3D ?? Extra;
+  return {
+    ...entry,
+    levels: entry.levels.map(l => (plays3D(l) ? reef3DLevel(l.id) ?? l : l)),
+    level,
+    Board: (p: ArcadeBoardProps) => (plays3D(p.level) ? board3D(p) : entry.Board(p)),
+    // Make Ten's own 3D Helper line comes with its 3D board (RB1.21); until then it keeps today's.
+    helperDetail: (learning, at) => !at ? helper2D(learning)
+      : at === 'endless' ? (plays3D(at) ? REEF3D_HELPER_FREE_PLAY : REEF2D_HELPER_FREE_PLAY)
+        : plays3D(at) && at.world !== 'learn' ? REEF3D_HELPER_WORLDS : helper2D(learning, at),
+    helperDetailInFreePlay: true,
+    headerMode: (at, view) => (plays3D(at) ? 'controls' : entry.headerMode?.(at, view)),
+    ownWeather: at => plays3D(at) || !!entry.ownWeather?.(at),
+    PauseExtra: ({ level: at }) => {
+      const Shown = plays3D(at) ? Extra3D : Extra;
+      return Shown ? <Shown level={at}/> : null;
+    },
+    onMap: () => { resetReef3DTally(); entry.onMap?.(); },
+    heroWithIslander: (world: ArcadeLevel['world'] | 'endless') => on.has(world),
+    savedRound: { plays3D },
+  };
 }

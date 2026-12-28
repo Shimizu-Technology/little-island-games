@@ -62,6 +62,7 @@ import {
   type Reef3DRuntime,
   type Reef3DRuntimeInput,
 } from "../src/arcade/games/reef-builder/play/engine3d";
+import { edgesOf } from "./helpers/import-graph";
 import { greedyReef3DMove } from "./helpers/reef-greedy";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -159,8 +160,11 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
   it("keeps play/ engine files pure, unwired and REEF_3D empty, with skill num.make-ten preserved", () => {
     // RB1.12's board view files draw and take touches (React, the GL stage, gestures); tests/reef-3d-board-imports.test.ts
     // pins what they may import and that they read no clock or random. Its band.ts and run.ts stay pure and are checked here.
+    // RB1.13's screen-facing wiring (the 3D round, its store reads, the Pause part and the frame meter) is pinned by
+    // tests/reef-3d-core-rules-part2.test.ts and tests/reef-3d-wiring.test.ts; its other modules stay pure and are checked here.
     const board = ["Board3D.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
-    const wiring = new Set(["choose.ts", "entry.tsx", ...board]);
+    const screenWiring = ["Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts"];
+    const wiring = new Set(["choose.ts", "entry.tsx", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     const forbidden = [
       /from\s+["'][^"']*\/engine["']/,
@@ -186,6 +190,19 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
       const src = readFileSync(file, "utf8");
       for (const pattern of forbidden) {
         expect(src, `${path.basename(file)} matched ${pattern}`).not.toMatch(pattern);
+      }
+    }
+    // Every way a module can name another, read from its syntax (tests/helpers/import-graph.ts): a side-effect-only
+    // `import "…"`, an `import()` and a `require()` count as well as `import … from`.
+    const forbiddenSpecs = [
+      /\/engine$/, /\/View$/, /\/geometry$/, /\/illustrated$/, /choose$/, /ArcadeScreen$/, /progress$/, /plays$/, /registry$/,
+      /\/state\//, /kit3d/, /^(?:react|react-native|three|expo-)/,
+    ];
+    for (const file of playFiles) {
+      for (const edge of edgesOf(ROOT, path.relative(ROOT, file))) {
+        for (const pattern of forbiddenSpecs) {
+          expect(edge.spec, `${path.basename(file)} names "${edge.spec}" (${pattern})`).not.toMatch(pattern);
+        }
       }
     }
 

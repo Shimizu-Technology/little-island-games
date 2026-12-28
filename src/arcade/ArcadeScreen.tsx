@@ -586,6 +586,14 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // Each game chooses its header for the round from its own play entry; before and after a round the header sits above.
   const headerMode = playing && level ? play.headerMode?.(level, { width, height, players: together ? 2 : 1, fontScale, topInset: insets.top }) : undefined;
   const overlaid = headerMode === "overlay", headerTextMax = 2;
+  // The header for the map and the start card is the view an "overlay" round would keep. On the web that view would
+  // never measure itself: react-native-web watches a view's size only from its mount, and only a view that had
+  // `onLayout` then, and starting the round changes only the header's border and padding, which its observer does not
+  // see either. So each time "overlay" begins, the header gets a new key and mounts fresh, and is measured. It keeps
+  // that key when the round ends, so the Back button a closing sheet hands focus back to stays the same view; nothing
+  // in the header holds focus as a round starts. A turn mid-round changes the header's width, which is measured.
+  const [overlayHeader, setOverlayHeader] = useState({ overlaid, count: overlaid ? 1 : 0 });
+  if (overlayHeader.overlaid !== overlaid) setOverlayHeader({ overlaid, count: overlayHeader.count + (overlaid ? 1 : 0) });
   const flightChrome = playing && game.id === "fruit-bat-flight";
   // A board that draws its own weather (the game's `ownWeather`) gets no shared 2D weather layer over it; Fruit Bat never has it.
   const ownWeather = flightChrome || (!!level && !!play.ownWeather?.(level));
@@ -905,7 +913,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         {pauseButton}
       </View>
     ) : headerMode === "hidden" ? null : (
+    // Each "overlay" round gets a freshly mounted header (`overlayHeader`), so it measures itself. See there.
     <View
+      key={`header-${overlayHeader.count}`}
       testID="arcade-header"
       onLayout={overlaid ? event => { const next = Math.ceil(event.nativeEvent.layout.height); setHeaderHeight(previous => previous === next ? previous : next); } : undefined}
       style={[
@@ -970,11 +980,14 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     {!!finishError && !paused && <View style={{ padding: 12, gap: 8, backgroundColor: "#FFF5D8", borderBottomWidth: 1, borderBottomColor: SHELL_BORDER }}><Copy style={{ color: SHELL_INK }}>{finishError}</Copy><Button onPress={() => setPaused(true)}>{invalidResult ? 'Result options' : 'Save my result'}</Button></View>}
 
     {/* On the web the arena is the play surface for a board that has none of its own: focusable, but no tab stop. It is
-        named only when it takes the focus that way (playSurface.ts), so a board's own surface is never named twice. */}
-    {playing ? <View ref={arenaRef} testID="arcade-arena" {...web && { tabIndex: -1 as const }} style={[{ flex: 1, minHeight: 0, overflow: "hidden" }, web && { outlineWidth: 0 }]} onLayout={event => {
+        named only when it takes the focus that way (playSurface.ts), so a board's own surface is never named twice.
+        The arena and the start area have their own keys, so starting a round mounts a fresh arena instead of reusing
+        the start area's view. A reused view never measures itself on the web (react-native-web watches a view's size
+        only from its mount), so every board would keep the first guess at its height, 62 pt short. */}
+    {playing ? <View key="arena" ref={arenaRef} testID="arcade-arena" {...web && { tabIndex: -1 as const }} style={[{ flex: 1, minHeight: 0, overflow: "hidden" }, web && { outlineWidth: 0 }]} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setArena(previous => previous.width === width && previous.height === height ? previous : { width, height });
-    }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <View style={{ flex: 1, minHeight: 0 }}><View style={{ flex: 1, minHeight: 0 }}><ScrollView ref={scroll}
+    }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <View key="start" testID="arcade-start-area" style={{ flex: 1, minHeight: 0 }}><View style={{ flex: 1, minHeight: 0 }}><ScrollView ref={scroll}
       // Always reported, from the level map on: a scroll view reports its size only when it changes, which may be before the card opens.
       onLayout={(event: LayoutChangeEvent) => { startBox.current.view = event.nativeEvent.layout.height; measureMore(); }}
       onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => { startBox.current.y = event.nativeEvent.contentOffset.y; if (startBox.current.tracked) measureMore(); }}

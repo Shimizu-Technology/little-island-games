@@ -2,11 +2,15 @@
  * The 3D Shell Song layout and touch math stay pure and stay off (SS1.06): `play/layout.ts` names
  * nothing, `play/gesture.ts` names only the layout's types and the engine's input type, so neither
  * loads anything at run time or reaches a screen, store, renderer or the 2D game, and no app file
- * imports either of them yet.
+ * imports either of them yet, but SS1.12's board, which is itself imported by no app file yet.
+ *
+ * SS1.12 (issue #611): the board (`Board3D.tsx` and its runner, surfaces, buttons and band) reaches the 2D game only
+ * through `levels3d.ts`'s one `songWords` import, edits and names nothing of another game, and no app file imports it.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { appFiles, closure, edgesOf } from './helpers/import-graph';
+import { SONG3D_BOARD_FILES } from './helpers/song-3d-board-files';
 
 const DIR = 'src/arcade/games/shell-song/play';
 const MINE = [`${DIR}/layout.ts`, `${DIR}/gesture.ts`];
@@ -26,7 +30,36 @@ describe('the 3D Shell Song layout and touch math', () => {
   it('no app file imports either yet (siblings in play/ are parsed whatever their import path looks like)', () => {
     // SS1.10's unwired stage reads the layout; it is itself imported by no app file yet (tests/song-3d-scene.test.ts).
     const unwired = (f: string) => f.startsWith('src/arcade/games/shell-song/scene/');
-    const users = appFiles('.').filter(f => !MINE.includes(f) && !unwired(f) && (f.startsWith(`${DIR}/`) || /play\/(layout|gesture)/.test(readFileSync(f, 'utf8'))) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
+    const users = appFiles('.').filter(f => !MINE.includes(f) && !unwired(f) && !SONG3D_BOARD_FILES.includes(f) && (f.startsWith(`${DIR}/`) || /play\/(layout|gesture)/.test(readFileSync(f, 'utf8'))) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
     expect(users).toEqual([]);
+  });
+});
+
+describe('SS1.12: the 3D board stays unwired', () => {
+  it('has exactly its own files in play/, beside the layout, the touch math, the entry, the switch and the tones', () => {
+    const files = readdirSync(DIR).map(n => `${DIR}/${n}`).sort();
+    expect(files).toEqual([...MINE, ...SONG3D_BOARD_FILES, `${DIR}/choose.ts`, `${DIR}/entry.tsx`, `${DIR}/tones.ts`].sort());
+  });
+
+  it('is imported by no app file (every import, require and re-export, however its path is written)', () => {
+    const names = /Board3D|Buttons|Surface|a11y|band|keys|run|touch/;
+    const users = appFiles('.').filter(f => !SONG3D_BOARD_FILES.includes(f) && names.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && SONG3D_BOARD_FILES.includes(e.to)));
+    expect(users).toEqual([]);
+    // The switch stays empty and the entry doesn't name the board.
+    expect(readFileSync(`${DIR}/choose.ts`, 'utf8')).toContain('new Set()');
+    expect(edgesOf('.', `${DIR}/entry.tsx`).map(e => e.to).filter(t => t && SONG3D_BOARD_FILES.includes(t))).toEqual([]);
+  });
+
+  it('reaches the 2D game only through levels3d.ts\'s songWords, and names nothing of another game', () => {
+    const twoD = (f: string) => /^src\/arcade\/games\/shell-song\/(engine|View|illustrated)\.tsx?$|^src\/arcade\/games\/shell-song\/mina\//.test(f);
+    const loaded = closure('.', `${DIR}/Board3D.tsx`);
+    const into2D = loaded.flatMap(f => edgesOf('.', f).filter(e => e.to !== undefined && twoD(e.to) && !e.typeOnly).map(e => [e.from, e.to, e.bindings.map(b => b.imported)]));
+    expect(into2D).toEqual([['src/arcade/games/shell-song/song/levels3d.ts', 'src/arcade/games/shell-song/engine.ts', ['songWords']]]);
+    for (const file of SONG3D_BOARD_FILES) for (const e of edgesOf('.', file)) {
+      if (e.to === undefined) continue;
+      expect(twoD(e.to), `${file} -> ${e.to}`).toBe(false);
+      expect(/^src\/arcade\/games\/(?!shell-song\/)/.test(e.to), `${file} -> ${e.to}`).toBe(false);
+      expect(e.to.startsWith('src/arcade/kit3d/'), `${file} -> ${e.to}`).toBe(false);
+    }
   });
 });

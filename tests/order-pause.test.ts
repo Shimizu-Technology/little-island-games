@@ -75,8 +75,10 @@ describe('freezing', () => {
     expect(s.hold).toBe('none');
     s = send(s, { type: 'move', id: 2, x: -0.1 }, { type: 'move', id: 3, x: 0.1 }, { type: 'move', id: 1, x: 0.1 }, { type: 'up', id: 2 });
     expect(s.tray).toEqual({ x, finger: null, glide: false });
-    s = send(s, { type: 'down', id: 4, x: x + 0.02 });
-    expect(s.tray).toEqual({ x: x + 0.02, finger: { id: 4, x: x + 0.02 }, glide: false });
+    // A step toward the middle, so the tray's range never clips it (World 1's fruit land near its edges, order p1.19).
+    const to = x - Math.sign(x || 1) * 0.02;
+    s = send(s, { type: 'down', id: 4, x: to });
+    expect(s.tray).toEqual({ x: to, finger: { id: 4, x: to }, glide: false });
     // Planted fault, stale finger: a touch during the count that steers fails here.
   });
 

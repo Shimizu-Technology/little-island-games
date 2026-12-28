@@ -1,7 +1,10 @@
 /**
- * RB1.12 (issue #586): the 3D Reef board stays off. No app file imports it, from any folder, static or dynamic; it
- * imports nothing from the 2D game, the Reef switch or entry wiring, another game's folder or the store; and it reads
- * no clock and no unseeded randomness (the stage's frame clock is its only time).
+ * RB1.12 (issue #586): the 3D Reef board imports nothing from the 2D game, the Reef switch or entry wiring, another
+ * game's folder or the store, and reads no clock and no unseeded randomness (the stage's frame clock is its only time).
+ *
+ * RB1.13 (issue #587) wires it behind `REEF_3D`: the one app file that loads it is play/Round3D.tsx, and only through a
+ * lazy `import("./Board3D")`, so the lagoon and three load the first time a 3D round draws, never with the arcade. The
+ * board's idle prompt (idle.ts) is one of its files.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -17,6 +20,7 @@ const REEF3D_BOARD_FILES = [
   `${DIR}/Surface.tsx`,
   `${DIR}/Surface.native.tsx`,
   `${DIR}/Surface.web.tsx`,
+  `${DIR}/idle.ts`,
 ] as const;
 const BOARD = new Set<string>(REEF3D_BOARD_FILES);
 const REEF = "src/arcade/games/reef-builder/";
@@ -30,10 +34,15 @@ function reefClosure(entry: string): string[] {
   return [...seen];
 }
 
-describe("RB1.12 the 3D Reef board is unwired and imports only what it may", () => {
-  it("no app file outside the board imports any board module, from any folder, static or dynamic", () => {
+describe("RB1.12 the 3D Reef board imports only what it may, and RB1.13 loads it only lazily behind REEF_3D", () => {
+  it("only play/Round3D.tsx imports a board module, from any folder, static or dynamic, and only Board3D.tsx, lazily", () => {
     const users = appFiles(".").filter((f) => !BOARD.has(f) && edgesOf(".", f).some((e) => e.to !== undefined && BOARD.has(e.to)));
-    expect(users).toEqual([]);
+    expect(users).toEqual([`${DIR}/Round3D.tsx`]);
+    const edges = edgesOf(".", `${DIR}/Round3D.tsx`).filter((e) => e.to !== undefined && BOARD.has(e.to));
+    expect(edges.map((e) => e.to)).toEqual([`${DIR}/Board3D.tsx`]);
+    // The one edge is the lazy `import("./Board3D")`: no binding is imported statically.
+    expect(readFileSync(`${DIR}/Round3D.tsx`, "utf8")).toMatch(/React\.lazy\(\(\) => import\("\.\/Board3D"\)/);
+    expect(readFileSync(`${DIR}/Round3D.tsx`, "utf8")).not.toMatch(/from\s+["']\.\/Board3D["']/);
     expect(REEF_3D.size).toBe(0);
   });
 

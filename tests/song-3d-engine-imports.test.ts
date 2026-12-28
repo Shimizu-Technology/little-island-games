@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { appFiles, closure, edgesOf } from './helpers/import-graph';
+import { SONG3D_BOARD_FILES } from './helpers/song-3d-board-files';
 
 const DIR = 'src/arcade/games/shell-song/song';
 /** Each module and the only modules it may load at run time, with the names it takes from each. */
@@ -20,8 +21,9 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
     [`${DIR}/state.ts`]: ['SONG3D_COUNT_MAX', 'createSong3DState'],
     [`${DIR}/timing.ts`]: [
       'SONG3D_DOUBLE_CONTACT_MS', 'SONG3D_ENDING_MS', 'SONG3D_FADE_MS', 'SONG3D_GLOW_TAIL_MS', 'SONG3D_HMM_AT_MS', 'SONG3D_HMM_MS', 'SONG3D_HOLD_FALLBACK_MS',
-      'SONG3D_IDLE_MS', 'SONG3D_MIN_NOTE_MS', 'SONG3D_OPENING_MS', 'SONG3D_PARTS_FROM', 'SONG3D_PART_NOTES', 'SONG3D_REPLAY_MS', 'SONG3D_REST_MS',
-      'SONG3D_SHOW_AT_MS', 'SONG3D_SLIP_QUIET_MS', 'SONG3D_SLIP_RELEASE_MS', 'SONG3D_SLOWER_MS', 'SONG3D_SUSTAIN_MS', 'song3DPace', 'song3DShowMs',
+      'SONG3D_IDLE_MS', 'SONG3D_MIN_NOTE_MS', 'SONG3D_OPENING_MS', 'SONG3D_PARTS_FROM', 'SONG3D_PART_NOTES', 'SONG3D_READER_JOINED_REST_MS',
+      'SONG3D_READER_REST_MS', 'SONG3D_REPLAY_MS', 'SONG3D_REST_MS', 'SONG3D_SHOW_AT_MS', 'SONG3D_SLIP_QUIET_MS', 'SONG3D_SLIP_RELEASE_MS',
+      'SONG3D_SLOWER_MS', 'SONG3D_SUSTAIN_MS', 'song3DPace', 'song3DShowMs',
     ],
   },
 };
@@ -30,10 +32,10 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
 const TYPES: Record<string, string[]> = { [`${DIR}/timing.ts`]: [`${DIR}/generator.ts`] };
 /**
  * The unwired Shell 3D set, which may import one another until the board is wired: every `song/*`
- * module, `play/layout.ts` and `play/gesture.ts` (the lead's decision on PR #636). Every other app
- * file is still forbidden.
+ * module, `play/layout.ts` and `play/gesture.ts` (the lead's decision on PR #636), and SS1.12's unwired
+ * board files in `play/` (`tests/song-3d-play-imports.test.ts`). Every other app file is still forbidden.
  */
-const UNWIRED = (f: string) => f.startsWith(`${DIR}/`) || f === 'src/arcade/games/shell-song/play/layout.ts' || f === 'src/arcade/games/shell-song/play/gesture.ts';
+const UNWIRED = (f: string) => f.startsWith(`${DIR}/`) || f === 'src/arcade/games/shell-song/play/layout.ts' || f === 'src/arcade/games/shell-song/play/gesture.ts' || SONG3D_BOARD_FILES.includes(f);
 
 
 describe('the pure 3D Shell Song engine', () => {

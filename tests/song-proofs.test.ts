@@ -752,10 +752,19 @@ describe("proof module isolation and import boundaries", () => {
   const PROVED = `${DIR}/proved.ts`;
 
   /**
+   * The one app file that may import `proved.ts`: SS1.12's 3D board (issue #611), which serves proved seeds through
+   * `songScoredSeed` (spec: "Fairness and proved seeds"). SS1.07's rule that no app file imports it held until that
+   * serving was wired in. `proved.ts` is zero-import data, so the board pulls in nothing else through it. `prove.ts`
+   * stays forbidden to every app file, the board included.
+   */
+  const PROVED_IMPORTERS: readonly string[] = ["src/arcade/games/shell-song/play/Board3D.tsx"];
+
+  /**
    * Parses every app file (`src`, `content`, `modules`, including `song/`) that mentions `prove`
    * or a string escape (`\u` / `\x`), static or dynamic, through `edgesOf`. The pre-filter is
    * sound because every literal or escaped specifier resolving to `prove.ts` or `proved.ts`
-   * matches `/prove|\\[ux]/` and neither file is a directory index.
+   * matches `/prove|\\[ux]/` and neither file is a directory index. Returns every importer of
+   * `prove.ts`, and every importer of `proved.ts` but the allowed board.
    */
   const findProofImporters = (root: string): string[] =>
     appFiles(root).filter(
@@ -763,7 +772,7 @@ describe("proof module isolation and import boundaries", () => {
         f !== PROVE &&
         f !== PROVED &&
         /prove|\\[ux]/.test(readFileSync(join(root, f), "utf8")) &&
-        edgesOf(root, f).some((e) => e.to === PROVE || e.to === PROVED),
+        edgesOf(root, f).some((e) => e.to === PROVE || (e.to === PROVED && !PROVED_IMPORTERS.includes(f))),
     );
 
   it("prove.ts never imports provenance or the 2D game directly, and proved.ts has zero imports", () => {
@@ -778,21 +787,44 @@ describe("proof module isolation and import boundaries", () => {
     expect(loaded.filter((f) => f.includes("ArcadeScreen") || f.includes("Store") || f.includes("/scene/") || f.includes("/play/"))).toEqual([]);
   });
 
-  it("no app file anywhere in the repo (including song/) imports prove.ts or proved.ts, and probes in song/ and another folder are caught", () => {
+  it("no app file anywhere in the repo (including song/) imports prove.ts, only SS1.12's board imports proved.ts, and probes in song/, play/ and another game are caught", () => {
     expect(findProofImporters(".")).toEqual([]);
+    // The board's own import is the one allowed: it is real, and it reaches proved.ts and nothing in prove.ts.
+    const boardEdges = edgesOf(".", PROVED_IMPORTERS[0]);
+    expect(boardEdges.some((e) => e.to === PROVED)).toBe(true);
+    expect(boardEdges.some((e) => e.to === PROVE)).toBe(false);
 
-    // Verify the guard catches a dynamic import in song/, an escaped `\u0076` specifier in song/, and a static import in another folder.
+    // Verify the guard catches a dynamic import in song/, an escaped `\u0076` specifier in song/, a static import in
+    // another game's folder, a play/ file importing prove.ts (the board too), and a second play/ file importing proved.ts.
     const tmp = mkdtempSync(join(tmpdir(), "song-proof-import-probe-"));
     try {
+      const PLAY = "src/arcade/games/shell-song/play";
+      const OTHER = "src/arcade/games/probe-game";
       mkdirSync(join(tmp, DIR), { recursive: true });
-      mkdirSync(join(tmp, "src/arcade/games/shell-song/play"), { recursive: true });
+      mkdirSync(join(tmp, PLAY), { recursive: true });
+      mkdirSync(join(tmp, OTHER), { recursive: true });
       writeFileSync(join(tmp, PROVE), "export const p = 1;\n");
       writeFileSync(join(tmp, PROVED), "export const s = 2;\n");
       writeFileSync(join(tmp, `${DIR}/probe.ts`), 'export const load = () => import("./prove");\n');
       writeFileSync(join(tmp, `${DIR}/escaped-probe.ts`), 'export const load = () => import("./pro\\u0076e");\n');
-      writeFileSync(join(tmp, "src/arcade/games/shell-song/play/probe.ts"), 'import { s } from "../song/proved";\nexport const x = s;\n');
+      writeFileSync(join(tmp, `${OTHER}/probe.ts`), 'import { s } from "../shell-song/song/proved";\nexport const x = s;\n');
+      writeFileSync(join(tmp, `${PLAY}/Board3D.tsx`), 'import { s } from "../song/proved";\nimport { p } from "../song/prove";\nexport const x = s + p;\n');
+      writeFileSync(join(tmp, `${PLAY}/prove-probe.ts`), 'import { p } from "../song/prove";\nexport const x = p;\n');
+      writeFileSync(join(tmp, `${PLAY}/second-board.ts`), 'import { s } from "../song/proved";\nexport const x = s;\n');
       expect(findProofImporters(tmp)).toEqual([
-        "src/arcade/games/shell-song/play/probe.ts",
+        `${OTHER}/probe.ts`,
+        `${PLAY}/Board3D.tsx`,
+        `${PLAY}/prove-probe.ts`,
+        `${PLAY}/second-board.ts`,
+        `${DIR}/escaped-probe.ts`,
+        `${DIR}/probe.ts`,
+      ]);
+      // With prove.ts taken out of the board, its proved.ts import alone is allowed and every other probe is still caught.
+      writeFileSync(join(tmp, `${PLAY}/Board3D.tsx`), 'import { s } from "../song/proved";\nexport const x = s;\n');
+      expect(findProofImporters(tmp)).toEqual([
+        `${OTHER}/probe.ts`,
+        `${PLAY}/prove-probe.ts`,
+        `${PLAY}/second-board.ts`,
         `${DIR}/escaped-probe.ts`,
         `${DIR}/probe.ts`,
       ]);

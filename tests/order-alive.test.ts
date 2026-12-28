@@ -30,9 +30,9 @@ import { KEPT_PIECES, LEAN_CAP, LINK_CAP, SETTLE_TICKS } from '../src/arcade/gam
 import { FALL_SPEED, FRUIT_SIZE, STEP_HEIGHT, TICKS_PER_SECOND } from '../src/arcade/games/tall-order/order/tuning';
 import { orderFraming, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { CARD_FRUIT_COLOURS } from '../src/arcade/games/tall-order/play/cardLook';
-import { END_WORDS, TOWER_HALF, endWordsPlace } from '../src/arcade/games/tall-order/play/endWords';
+import { END_WORDS, TOWER_HALF, endFit, endWordsPlace } from '../src/arcade/games/tall-order/play/endWords';
 import { entryScale, fallTurn, MissTracker, pieceTilts, SAND_DEPTH, SETTLE_DROP, SETTLE_SINK, settleLift } from '../src/arcade/games/tall-order/three/alive';
-import { endZoom } from '../src/arcade/games/tall-order/three/endView';
+import { endZoom, FAR_ZOOM } from '../src/arcade/games/tall-order/three/endView';
 import { crownsGeometry, FRUIT_COLOURS, INK, trunksGeometry } from '../src/arcade/games/tall-order/three/pieces';
 import { inkShell } from '../src/arcade/games/tall-order/three/ink';
 import { FRUIT_SLOTS, StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
@@ -302,7 +302,7 @@ describe('4. the palms and the stand at the screen\'s edges', () => {
     const world = new StandWorld(defaultLook);
     for (const v of PHONES) {
       const f = framingOf(v), zoom = endZoom(0);
-      world.update({ state: roundAt(0), framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom, dip: 0, walk: 0, cheer: 0 } });
+      world.update({ state: roundAt(0), framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom, dip: 0, far: false, walk: 0, cheer: 0 } });
       world.scene.updateMatrixWorld(true);
       const [lo, hi] = across(world, f, (world.stand.children[0] as Mesh).geometry, world.stand.children[0].matrixWorld);
       expect(hi, v.label).toBeGreaterThan(Math.max(0, lo) + 0.15 * (hi - lo));
@@ -312,39 +312,50 @@ describe('4. the palms and the stand at the screen\'s edges', () => {
 });
 
 describe('5. the end\'s words stand clear of the tower', () => {
-  it('beside the tower at every height, width, text size and tray place, in the end view\'s last frame', () => {
+  it('on the beach: above the whole tower, on at most two lines, clear of the HUD, at every height, screen, text size and tray place', () => {
+    // order p1.19: the end frame zooms out to fit the whole tower under the words (play/endWords.ts, `endFit`), and keeps
+    // the tower in view across its walk to the picnic. Measured on the drawn tower, in the end frame, before and after the walk.
     const world = new StandWorld(defaultLook);
-    let least = Infinity, at = '';
-    let least320 = Infinity;
-    for (const v of [...PHONES, viewNamed('320 × 800 web view'), viewNamed('iPad mini upright'), viewNamed('iPad mini sideways')]) for (const fontScale of [1, 1.3, 3.12]) {
-      const f = orderFraming(v.w, v.h, { top: v.top, bottom: v.bottom, left: v.left ?? 0, right: v.right ?? 0 }, fontScale, true);
-      for (const n of [0, 9, 43, 90, 600]) for (const tray of [-0.12, 0, 0.12]) for (const lean of [-1, 1]) {
-        // The tower at its widest: its top leaning LEAN_CAP toward the words or away.
+    let least = Infinity, at = '', least320 = Infinity;
+    for (const v of ORDER_VIEWS) for (const fontScale of [1, 1.3, 3.12]) {
+      const inset = { top: v.top, bottom: v.bottom, left: v.left ?? 0, right: v.right ?? 0 };
+      const f = orderFraming(v.w, v.h, inset, fontScale, true);
+      for (const n of [0, 9, 43, 90, 200, 600]) for (const tray of [-0.12, 0, 0.12]) for (const lean of [-1, 1]) {
         const s = roundAt(tray, towerOf(n), false, { ribbons: n ? [n] : [] }), kept = s.bend.lean.length;
         const leans = s.bend.lean.map((_, i) => (i >= kept - 5 ? lean * LINK_CAP : 0));
-        const state = { ...s, bend: { ...s.bend, lean: leans } }, hH = n * STEP_HEIGHT, zoom = endZoom(hH);
-        world.update({ state, framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom, dip: 0, walk: 0, cheer: 0 } });
-        const ef: OrderFraming = { ...f, H: f.H / zoom };
-        const tower = shownFruit(world, ef).filter(d => d.at.z === 0).map(d => f.middle + d.minX * ef.H);
-        const towerLeft = tower.length ? Math.min(...tower) : f.middle + (tray - FRUIT_SIZE / 2) * ef.H;
-        const words = endWordsPlace(f, tray, zoom, { tall: `${n} fruit tall!`, picnic: 'Picnic time!' }, fontScale, 1.3, v.left ?? 0);
+        const state = { ...s, bend: { ...s.bend, lean: leans } }, hH = n * STEP_HEIGHT;
+        const words = { tall: `${n} fruit tall!`, picnic: 'Picnic time!' };
+        const fit = endFit(f, tray, hH, words, fontScale, 1.3, inset.left, inset.right);
         const tag = `${v.label}, text ${fontScale}, ${n} fruit, tray ${tray}, lean ${lean}`;
-        expect(words.x0, tag).toBeGreaterThanOrEqual(0);
-        expect(words.x1, tag).toBeLessThanOrEqual(towerLeft - 4);
-        // Every word of each line fits the column at its size, a bold letter at most END_WORDS.em of the size.
-        for (const [line, size] of [[`${n} fruit tall!`, words.tall], ['Picnic time!', words.picnic]] as const) {
-          const widest = Math.max(...line.split(' ').map(w => w.length)) * END_WORDS.em * size;
-          expect(widest, `${tag}: ${line}`).toBeLessThanOrEqual(words.x1 - words.x0 + 1e-9);
+        const ef: OrderFraming = { ...f, H: f.H / fit.zoom };
+        // The tower's top in the end frame (the drawn fruit at the top, or the merged column's top for a tall tower).
+        const topOnScreen = f.line - (hH + FRUIT_SIZE / 2) * ef.H;
+        expect(fit.bottom + END_WORDS.clear, tag).toBeLessThanOrEqual(topOnScreen + 1e-6);
+        for (const walk of [0, 1]) {
+          world.update({ state, framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom: fit.zoom, dip: 0, far: fit.zoom >= FAR_ZOOM, walk, cheer: 0 } });
+          const drawn = shownFruit(world, ef).filter(d => d.at.z === 0);
+          for (const d of drawn) {
+            const x0 = f.middle + d.minX * ef.H, x1 = f.middle + d.maxX * ef.H, y1 = f.line - (d.maxY - world.bottom) * ef.H;
+            expect(x0, `${tag}, walk ${walk}: left edge`).toBeGreaterThanOrEqual(inset.left);
+            expect(x1, `${tag}, walk ${walk}: right edge`).toBeLessThanOrEqual(v.w - inset.right);
+            expect(y1, `${tag}, walk ${walk}: under the words`).toBeGreaterThanOrEqual(fit.bottom);
+          }
         }
-        if (v.w === 320) least320 = Math.min(least320, words.tall);
-        else if (words.tall < least) { least = words.tall; at = tag; }
+        // Clear of the header, Back, Pause and the card; inside the screen.
+        expect(fit.top, tag).toBeGreaterThanOrEqual(Math.max(f.band.y1, f.back.y1, f.pause.y1, f.card.y1, f.fieldTop));
+        expect(fit.x0, tag).toBeGreaterThanOrEqual(inset.left);
+        expect(fit.x1, tag).toBeLessThanOrEqual(v.w - inset.right);
+        // Each line fits the screen's width whole at its size, so the words take two lines at most.
+        for (const [line, size] of [[words.tall, fit.tall], ['Picnic time!', fit.picnic]] as const) expect(line.length * END_WORDS.em * size, `${tag}: ${line}`).toBeLessThanOrEqual(fit.x1 - fit.x0 + 1e-9);
+        if (v.w === 320) least320 = Math.min(least320, fit.tall);
+        else if (fit.tall < least) { least = fit.tall; at = tag; }
       }
     }
     expect(least).toBeGreaterThanOrEqual(18);
     expect(least320).toBeGreaterThanOrEqual(16);
     console.log('end words: smallest "fruit tall" size', least.toFixed(1), 'pt at', at, '; at 320 × 800', least320.toFixed(1), 'pt');
     world.dispose();
-    // Planted fault: the old centred words (x0 0, x1 the screen's width) cross the tower and fail the x1 check.
+    // Planted fault: the end view's own zoom (endZoom: 1.75 H past 4 H) crops a 90-fruit tower's top: the under-the-words check fails.
   });
 
   it('on the stand-in board (no walk, zoom 1) they take the wider side and keep their size, down to 320 × 800', () => {
