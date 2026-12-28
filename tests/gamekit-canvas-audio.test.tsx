@@ -16,6 +16,7 @@ import { createVoicePool } from '../src/arcade/voicePool';
 import { arcadeFeel, feel } from '../src/components/feel';
 import { runAudioCues, runSounds } from '../src/arcade/games/lagoon-run/feedback';
 import { createRun, runTransition, runLevels } from '../src/arcade/games/lagoon-run/engine';
+import { songLevel } from '../src/arcade/games/shell-song/engine';
 
 // This file alone owns its WAV loader; no existing protected test helper is changed.
 await vi.hoisted(async () => {
@@ -236,8 +237,12 @@ describe('allocation-free particle and game-feel helpers', () => {
 });
 
 let audio: ReturnType<typeof useArcadeAudio>;
-function AudioHarness({ game = 'lagoon-run', preferences = settings, active = true, sheet = false }: { game?: Parameters<typeof useArcadeAudio>[0]; preferences?: Settings; active?: boolean; sheet?: boolean }) {
-  const value = useArcadeAudio(game, preferences, true, active, sheet);
+type AudioHarnessProps = {
+  game?: Parameters<typeof useArcadeAudio>[0]; preferences?: Settings; active?: boolean; sheet?: boolean;
+  level?: Parameters<typeof useArcadeAudio>[6]; useAudio?: typeof useArcadeAudio;
+};
+function AudioHarness({ game = 'lagoon-run', preferences = settings, active = true, sheet = false, level, useAudio = useArcadeAudio }: AudioHarnessProps) {
+  const value = useAudio(game, preferences, true, active, sheet, false, level);
   useEffect(() => { audio = value; });
   return null;
 }
@@ -268,6 +273,30 @@ describe('polyphonic arcade audio', () => {
     // Star reveal/teaching still have their single-voice shell cues outside Shell Song.
     const shell = mock.players.filter(p => String(p.source).endsWith('/arcade/shell-3.wav'));
     expect(shell).toHaveLength(game === 'shell-song' ? 4 : 1);
+  });
+  // Shell's map and 2D rounds use 29 voices and one loop. 3D adds six four-voice notes and four single cues.
+  it.each([
+    ['2D', songLevel('w2-1'), 30],
+    ['3D', songLevel('w1-1'), 58],
+  ] as const)('bounds eager Shell Song players for a %s round (including its loop)', async (_mode, level, expected) => {
+    await act(async () => { tree = create(<AudioHarness game="shell-song" level={level}/>); });
+    expect(mock.players.length + 1).toBe(expected);
+  });
+  it('bounds eager Shell Song players at 30 when both 3D switches are empty', async () => {
+    vi.resetModules();
+    const shellSwitch = '../src/arcade/games/shell-song/play/choose';
+    const reefSwitch = '../src/arcade/games/reef-builder/play/choose';
+    vi.doMock(shellSwitch, () => ({ SONG_3D: new Set() }));
+    vi.doMock(reefSwitch, () => ({ REEF_3D: new Set() }));
+    try {
+      const { useArcadeAudio: useOffAudio } = await import('../src/arcade/audio');
+      await act(async () => { tree = create(<AudioHarness game="shell-song" level={songLevel('w1-1')} useAudio={useOffAudio}/>); });
+      expect(mock.players.length + 1).toBe(30);
+    } finally {
+      vi.doUnmock(shellSwitch);
+      vi.doUnmock(reefSwitch);
+      vi.resetModules();
+    }
   });
   // Rail Parade's garden sounds have one voice each: 11 of them over the shared 11 (was 40 at four swoosh voices each).
   it('gives each of rail-parade\'s garden sounds one voice', async () => {

@@ -187,6 +187,7 @@ const { emptySave } = await import('../src/state/validation');
 const { addLearner, selectLearner } = await import('../src/learn/learners');
 const { SONG3D_CLEARED_TITLE, SONG3D_GAME_OVER_TITLE, SONG3D_STOPPED_TITLE } = await import('../src/arcade/games/shell-song/play/a11y');
 const { SONG3D_RESUME_LEAD_MS } = await import('../src/arcade/games/shell-song/play/Board3D');
+const { drawOpeningShore, measureText } = await import('./helpers/song-3d-mounted');
 
 const songGame = arcadeGames.find(g => g.id === 'shell-song')!;
 const SHEET_MS = 320;
@@ -219,6 +220,8 @@ async function startRound(level: 'w1-1' | 'endless') {
   await act(async () => { lesson.props.onPlay(); });
   await wait(SHEET_MS);
   expect(byTestID('song3d-board')).toHaveLength(1);
+  measureText(root!);
+  act(() => drawOpeningShore(gl.stage!.onFrame));
   // The "controls" bar has no title and shows Map + Pause.
   expect(byTestID('arcade-header-middle')).toHaveLength(1);
 }

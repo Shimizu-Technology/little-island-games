@@ -186,7 +186,7 @@ const h = React.createElement;
 const { act, create } = await import('react-test-renderer');
 const { family } = await import('./helpers/reef-family-disk');
 const { songView, learnerId, expectOnlyRises, SONG_DARES } = await import('./helpers/song-saves-view');
-const { measureText, rectOf } = await import('./helpers/song-3d-mounted');
+const { measureArena, measureText, rectOf } = await import('./helpers/song-3d-mounted');
 const Arcade = (await import('../src/app/arcade')).default;
 const { arcadeDare, daresFor } = await import('../src/arcade/dares');
 const { arcadePlays } = await import('../src/arcade/plays');
@@ -284,17 +284,18 @@ const board3D = () => root!.root.findAllByType(Song3DBoard);
 async function frames(n: number, dt = 1 / 60, shown?: () => number[] | undefined) {
   await act(async () => { for (let i = 0; i < n; i++) app.gl!.onFrame({} as never, 393, 852, app.gl!.active ? dt : 0, shown); });
 }
-async function boardUp() {
-  for (let i = 0; i < 40 && !(board3D().length === 1 && app.gl); i++) { await flush(); await tick(10); }
+async function boardUp(size?: { width: number; height: number }) {
+  for (let i = 0; i < 40 && board3D().length !== 1; i++) { await flush(); await tick(10); }
   expect(board3D(), 'real Song3DBoard mounted').toHaveLength(1);
+  if (size) measureArena(root!, size);
+  measureText(root!, false, 1, !size);
   expect(app.gl, 'GLStage mounted').not.toBeNull();
-  measureText(root!);
   await frames(2);
 }
-async function startRound() {
+async function startRound(size?: { width: number; height: number }) {
   await press(/Let.s play|Show me & play/);
   if (pressables(/I.m ready/).length) await press(/I.m ready/);
-  await boardUp();
+  await boardUp(size);
 }
 
 /** Reads the live stage frame from the mounted Stage3D (just as the real GL loop does). */
@@ -439,8 +440,9 @@ describe('SS1.16 World 1 and Free Play on the real screen and real 3D board', ()
     else await pickLevel(level);
     await startRound();
     expect(hosts('song3d-field')).toHaveLength(0);
-    const shells = [0, 1, 2].map(slot => hosts(`song3d-reader-shell-${slot}`)[0]);
-    expect(shells.map(shell => shell.props.accessibilityRole)).toEqual(['button', 'button', 'button']);
+    const count = level === 'endless' ? 4 : 3;
+    const shells = Array.from({ length: count }, (_, slot) => hosts(`song3d-reader-shell-${slot}`)[0]);
+    expect(shells.map(shell => shell.props.accessibilityRole)).toEqual(Array.from({ length: count }, () => 'button'));
     const notes = await watchSong();
     const listen = app.announcements.find(line => /^Listen/.test(line.text));
     const firstNote = app.tones.find(tone => tone.key.startsWith('song3d-voice-'));
@@ -476,14 +478,14 @@ describe('SS1.16 World 1 and Free Play on the real screen and real 3D board', ()
     for (const g of song3DLevel('w1-1').goals) expect(screenText()).toContain(g);
     expect(screenText()).toContain(SONG3D_HELPER_WORLDS);
     app.weatherDraws = 0;
-    await startRound();
+    await startRound({ width: 393, height: 852 });
     randSpy.mockRestore();
 
     // Header mode "controls": Back and Pause only, no title bar; ownWeather skips GlobalWeatherLayer.
     expect(hosts('arcade-header-middle')).toHaveLength(1);
     expect(app.weatherDraws).toBe(0);
 
-    // Arena height from ArcadeScreen's freshly mounted arena (#666): fills the full 852 pt without cutting the 2.4 s opening rest short.
+    // The board already fills its measured root. A later report from the shared arena does not replay the song.
     const arenaView = hosts('arcade-arena')[0];
     await act(async () => { arenaView.props.onLayout({ nativeEvent: { layout: { width: 393, height: 852 } } }); });
     expect(stageFrame().layout.arena).toEqual({ x: 0, y: 0, width: 393, height: 852 });
@@ -663,7 +665,8 @@ describe('SS1.16 onEnd save-once, win sweep inside 1.2 s, and fast Try again', (
     expect(playAgainBtn).toBeDefined();
     await act(async () => { playAgainBtn.props.onPress(); });
     expect(board3D(), 'fresh 3D board mounted synchronously in the same act as Play again').toHaveLength(1);
-    // Song 1 starts at 2.4 s from fresh mount.
+    await boardUp();
+    // Song 1 starts at 2.4 s from measurement.
     await tick(2300);
     expect(stageFrame().phase).toBe('rest');
     await tick(150);
@@ -727,6 +730,29 @@ describe('SS1.16 onEnd save-once, win sweep inside 1.2 s, and fast Try again', (
 });
 
 describe('SS1.16 real-board Phase 1 save scenarios (on SS1.09 fixtures, zero reshaping)', () => {
+  it('writes the same result as the previous rules after a real 3D round on the 3.0.0 save', async () => {
+    family.reset(fixture(OLD));
+    await launch();
+    await selectLearner('family');
+    const before = onDisk();
+    await pickLevel('w1-8');
+    await startRound();
+    for (let song = 0; song < 3; song++) {
+      const notes = await watchSong();
+      for (const note of notes) await tapShell(note);
+    }
+    await tick(1400);
+    expect(resultCard()).toBe(true);
+    expect(finishes()).toHaveLength(1);
+    const [finish] = finishes();
+    expect(finish).toMatchObject({ level: 'w1-8', stars: 3, score: 90, facts: { replays: 0 } });
+    const saved = onDisk();
+    expect(previous.validArcade(saved.arcade)).toBe(true);
+    expect(previous.migrateArcade(saved.arcade!)).toBe(saved.arcade);
+    expect(saved.arcade).toEqual(previous.arcadeTransition(before.arcade, 'family', finish));
+    expect(Object.keys(saved).sort()).toEqual(Object.keys(before).sort());
+  });
+
   it('(a) full-board Free Play round on the real 3D board: sixth name displaces lowest, lower score changes none, every learner equal or higher', async () => {
     const before = BEFORE()[NOW];
     const tide = learnerId(validation.parseSave(fixture(NOW)), 'Tide');

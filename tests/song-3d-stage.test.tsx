@@ -27,9 +27,10 @@ describe('Shell Song 3D: the stage', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const layout = song3DLayout(844, 390, { top: 0, bottom: 21, left: 47, right: 47 }, 1, 6, 'world');
     const update = vi.spyOn(ShoreWorld.prototype, 'update');
+    const firstDraw = vi.fn();
     let clock = 0;
     const read = (): Song3DStageFrame => ({ layout, clock, reducedMotion: false, shells: [{ light: 'guide', since: clock }] });
-    act(() => { tree = create(<Stage3D layout={layout} read={read} active/>); });
+    act(() => { tree = create(<Stage3D layout={layout} read={read} active onFirstDraw={firstDraw}/>); });
     const box = tree!.root.findByProps({ testID: 'song3d-stage-box' });
     expect(box.props.pointerEvents).toBe('none');
     expect(box.props.style).toEqual({ position: 'absolute', left: 0, top: 0, width: layout.arena.width, height: layout.arena.height });
@@ -41,6 +42,7 @@ describe('Shell Song 3D: the stage', () => {
     expect(update.mock.calls.map(c => (c[0] as Song3DStageFrame).clock)).toEqual([0.1, 0.5]);
     expect(render).toHaveBeenCalledTimes(2);
     expect(render.mock.calls[0][1]).toBeDefined();
+    expect(firstDraw).toHaveBeenCalledTimes(1);
   });
 
   it('frees its shore when it unmounts', () => {

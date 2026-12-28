@@ -246,10 +246,9 @@ describe('RB1.14 tone snapshots cover Reef Builder 3D\'s clips', () => {
   it('lists exactly Reef\'s gated clips, voices and bed by key and file with the switch on, and none with it empty', async () => {
     const off = (await load(false)).gameSounds;
     expect(off['reef-builder']).toBeUndefined();
-    expect(Object.keys(off).sort()).toEqual(['fruit-splash', 'tall-order']);
     const onTable = (await load(true)).gameSounds;
     const reef = onTable['reef-builder']!;
-    expect(Object.keys(onTable).sort()).toEqual(['fruit-splash', 'reef-builder', 'tall-order']);
+    expect(Object.keys(off).sort()).toEqual(Object.keys(onTable).filter(id => id !== 'reef-builder').sort());
     expect({
       tones: Object.fromEntries(Object.entries(reef.tones).map(([k, l]) => [k, rel(String(l()))])),
       fast: reef.fast, paired: reef.paired, music: rel(String(reef.music!())),

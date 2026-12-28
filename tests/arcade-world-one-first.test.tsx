@@ -18,7 +18,7 @@ import { arcadePlays } from '../src/arcade/plays';
 import { arcadeGames, arcadeShelfGames } from '../src/arcade/registry';
 import { emptySave } from '../src/state/validation';
 import { addLearner, selectLearner } from '../src/learn/learners';
-import type { ArcadeGame, ArcadeLevel } from '../src/arcade/types';
+import type { ArcadeGame, ArcadeLevel, LevelId } from '../src/arcade/types';
 import { dressWorldOneFirst, WORLD_ONE_FIRST_BOARD, WORLD_ONE_FIRST_ID } from './helpers/world-one-first';
 import { isWorldOneFirst } from './helpers/game-marks';
 import { orderOwnWeather } from '../src/arcade/games/tall-order/play/entry';
@@ -68,8 +68,8 @@ vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: () => ({ say() {}, tone(
 vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
 vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => true }));
 // The map is a button per level this test plays; tests/arcade-world-one-first-map.test.tsx draws the real one.
-vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <>
-  {['w1-1', 'w1-2', 'w1-8', 'w2-1', 'endless'].map(id => <button key={id} onClick={() => onLevel(id)}>{`Choose ${id}`}</button>)}
+vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ game, levels, onLevel }: { game: ArcadeGame; levels: readonly ArcadeLevel[]; onLevel: (id: string) => void }) => <>
+  {(game.id === 'shell-song' ? [...levels.map(level => level.id), 'endless'] : ['w1-1', 'w1-2', 'w1-8', 'w2-1', 'endless']).map(id => <button key={id} onClick={() => onLevel(id)}>{`Choose ${id}`}</button>)}
 </> }));
 // The real play table, with its boards and pictures stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -126,7 +126,7 @@ async function open(g: ArcadeGame) {
   await settle();
 }
 /** From the level map into a round of this level. */
-async function play(id: 'w1-1' | 'w1-2' | 'w1-8' | 'w2-1' | 'endless') {
+async function play(id: LevelId | 'endless') {
   await act(async () => { press(`Choose ${id}`); });
   const start = buttonText('Show me & play') ?? buttonText('Let’s play');
   await act(async () => { start!.props.onPress(); });
@@ -162,7 +162,7 @@ describe('own weather', () => {
   });
 
   it('every game today that is not Fruit Bat Flight or Tall Order still has the layer over its board, in a level and in Free Play', async () => {
-    for (const g of arcadeGames.filter(g => g.id !== 'fruit-bat-flight' && g.id !== 'tall-order')) {
+    for (const g of arcadeGames.filter(g => g.id !== 'fruit-bat-flight' && g.id !== 'tall-order' && !arcadePlays[g.id].ownWeather)) {
       expect(arcadePlays[g.id].ownWeather, g.id).toBeUndefined();
       await open(g);
       await play('w1-1');
@@ -174,6 +174,19 @@ describe('own weather', () => {
       root = undefined;
     }
   });
+});
+
+it('uses Shell Song’s own weather for World 1 and Free Play and the shared layer on a 2D level', async () => {
+  const shell = arcadePlays['shell-song'];
+  const flat = shell.levels.find(level => !shell.ownWeather?.(level));
+  expect(flat, 'Shell Song needs a 2D level for the shared weather probe').toBeDefined();
+  await open(game('shell-song'));
+  for (const id of ['w1-1', 'endless', flat!.id] as const) {
+    await play(id);
+    expect(weatherInArena(), id).toBe(id === flat!.id ? 1 : 0);
+    await clear();
+    await backToMap();
+  }
 });
 
 describe('Tall Order\'s weather', () => {
