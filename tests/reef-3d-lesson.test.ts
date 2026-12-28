@@ -259,6 +259,21 @@ describe("the hand and the coral it carries (review 1, S1)", () => {
     // And the lift is the board's own: the coral rides the layout's lift above the finger.
     expect(round.run.gesture.drag!.pose.bottomY).toBeCloseTo(press.y - f.layout.lift, 6);
   });
+  it("arrives 300 ms before the scripted 700 ms press, fading in over 150 ms (written out, not read from the lesson)", () => {
+    const round = new ReefLessonRound(REEF_WORLD_LESSON, frame());
+    expect(REEF_WORLD_LESSON.times.down).toBe(700);
+    round.seek(399);
+    expect(round.pointer).toBeNull();
+    round.seek(400);
+    expect(round.pointer?.opacity).toBe(0);
+    round.seek(475);
+    expect(round.pointer?.opacity).toBeCloseTo(0.5, 6);
+    round.seek(550);
+    expect(round.pointer?.opacity).toBe(1);
+    round.seek(699);
+    expect(round.pointer?.opacity).toBe(1);
+    expect(round.run.gesture.drag).toBeNull();
+  });
 
   it("while lifted, the coral's outline stays in its slot; all the carry, a quiet line joins fingertip and coral, clear of the landing light", () => {
     for (const [w, h, fontScale] of SCREENS) {

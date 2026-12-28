@@ -4,9 +4,6 @@
  * empty, it updates its own rows in the table below; when its plays.tsx entry imports a new module, it
  * adds a vi.mock line for that module. Canoe Cargo is the exception: its keys depend on the level (World or
  * Number Voyage), so tests/cargo-play.test.ts and tests/cargo-lesson-text.test.ts hold the keys it speaks.
- * Reef Builder's keys depend on the level too once its 3D switch is on (RB1.17): a 3D level hears
- * `arcade-reef-intro-3d` or `arcade-reef-ten-3d`. With `REEF_3D` empty, as it ships, its rows below are pinned by
- * value; tests/reef-3d-lesson-wiring.test.ts holds its 3D keys.
  * Fruit Bat Flight has only its 3D game since p1.13, and its keys follow the level (a flying world or Number Canopy),
  * so its own block below writes them out by value; tests/flight-ride-words.test.ts and tests/flight-first-lift.test.tsx
  * hold them too.

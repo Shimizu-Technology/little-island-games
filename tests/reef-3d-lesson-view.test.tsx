@@ -5,7 +5,8 @@
  *
  * - In motion: the hand comes to the coral, lifts, carries and drops it, the lesson loops on a fresh lagoon behind a
  *   cover that fades out and back in on the lesson's own frames, and it makes no sound.
- * - Reduce Motion's fades: closing the sheet part way through one cancels it and every still to come.
+ * - Reduce Motion's fades: closing the sheet part way through one cancels it and every still to come; a rotation part
+ *   way through one draws the next pose on the new framing, and a screen reader hears each line only with its own pose.
  * - Every 3D source goes when the sheet closes or the app leaves, and when the picture goes.
  * - Reduce Motion: four still poses with fades, each drawn once; nothing in a still moves.
  * - A screen reader: each step said once, in order, each at least the lead after the last.
@@ -21,11 +22,14 @@ const app = vi.hoisted(() => ({
   reduced: false,
   reader: false,
   worlds: [] as { scenes: ReefSceneFrame[]; renders: number; disposed: boolean }[],
-  said: [] as { line: string; at: number }[],
+  said: [] as { line: string; at: number; still?: string }[],
   now: (): number => 0,
+  /** Which still the picture shows as a line is said, when a test asks. */
+  stillAt: undefined as undefined | (() => string),
+  window: { width: 393, height: 852, fontScale: 1 },
   /** When set, a fade waits to be finished (or cut off by `stopAnimation`) instead of finishing at once. */
   holdFades: false,
-  fades: [] as { to: number; done: (r: { finished: boolean }) => void }[],
+  fades: [] as { to: number; at: number; done: (r: { finished: boolean }) => void }[],
 }));
 vi.mock("react-native", () => {
   class Value {
@@ -40,16 +44,16 @@ vi.mock("react-native", () => {
     Animated: {
       View: "AnimatedView", Value,
       timing: (v: Value, to: { toValue: number }) => ({ start: (cb?: (r: { finished: boolean }) => void) => {
-        if (app.holdFades) app.fades.push({ to: to.toValue, done: (r) => { if (r.finished) v.setValue(to.toValue); cb?.(r); } });
+        if (app.holdFades) app.fades.push({ to: to.toValue, at: app.now(), done: (r) => { if (r.finished) v.setValue(to.toValue); cb?.(r); } });
         else { v.setValue(to.toValue); cb?.({ finished: true }); }
       } }),
     },
     AccessibilityInfo: {
       isScreenReaderEnabled: async () => app.reader,
       addEventListener: () => ({ remove() {} }),
-      announceForAccessibility: (line: string) => app.said.push({ line, at: app.now() }),
+      announceForAccessibility: (line: string) => app.said.push({ line, at: app.now(), still: app.stillAt?.() }),
     },
-    useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
+    useWindowDimensions: () => app.window,
   };
 });
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path" }));
@@ -76,6 +80,7 @@ const onTone = vi.fn();
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   app.gl = null; app.reduced = false; app.reader = false; app.worlds = []; app.said = []; app.now = () => 0; app.holdFades = false; app.fades = [];
+  app.stillAt = undefined; app.window = { width: 393, height: 852, fontScale: 1 };
   onTone.mockClear();
 });
 afterEach(async () => {
@@ -221,6 +226,51 @@ describe("Reduce Motion's fades when the sheet closes", () => {
     await act(async () => { vi.advanceTimersByTime(30_000); });
     expect(stillNow()).toBe("reef-lesson-still-0");
     expect(app.fades).toEqual([]);
+  });
+});
+
+describe("Reduce Motion's fades when the picture is reframed", () => {
+  it("a rotation part way through a fade, with a screen reader on: the next pose on the new framing, each line only with its own pose", async () => {
+    vi.useFakeTimers();
+    app.reader = true;
+    app.holdFades = true;
+    let t = 0;
+    app.now = () => t;
+    app.stillAt = stillNow;
+    await mount();
+    await act(async () => { await Promise.resolve(); });
+    const picture = () => root!.root.findAll((n) => n.props.testID === "reef-lesson" && n.props.style)[0]!.props.style as { width: number; height: number };
+    const upright = picture();
+    let rotated: { worlds: number; still: string; drawing: boolean } | null = null;
+    for (let ms = 0; ms < 30_000; ms += 100) {
+      t += 100;
+      await act(async () => { vi.advanceTimersByTime(100); });
+      // A fade takes the fade's time to finish, as a real one does.
+      const ended = app.fades.filter((f) => t - f.at >= 300);
+      if (ended.length) await act(async () => { for (const f of ended) { app.fades.splice(app.fades.indexOf(f), 1); f.done({ finished: true }); } });
+      if (t === 4400) {
+        // The fade to the second still (the landing light) has just begun: the phone turns.
+        expect(app.fades.map((f) => f.to)).toEqual([1]);
+        const before = app.worlds.length;
+        app.window = { width: 852, height: 393, fontScale: 1 };
+        await act(async () => { root!.update(lessonOf()); });
+        rotated = { worlds: before, still: stillNow(), drawing: app.gl!.active };
+      }
+      if (app.gl?.active) await frames(1);
+      if (t === 4500) {
+        expect(app.worlds.length, "the pose is drawn again on the new framing").toBeGreaterThan(rotated!.worlds);
+        expect(lastScene().landing?.length, "the light's pose").toBeGreaterThan(0);
+      }
+    }
+    // At once the step under way is finished: the light's still, the surface drawing it on the sideways picture.
+    expect(rotated).toEqual({ worlds: 1, still: "reef-lesson-still-1", drawing: true });
+    expect(picture()).not.toEqual(upright);
+    // Each step said once, in order, each only while its own pose shows, a lead or more apart.
+    const stills = reefLessonStills(REEF_WORLD_LESSON);
+    expect(app.said.map((s) => s.line)).toEqual(stills.map((s) => REEF_LESSON_LINES[s.beat]));
+    expect(app.said.map((s) => s.still)).toEqual(stills.map((_, i) => `reef-lesson-still-${i}`));
+    for (let i = 1; i < app.said.length; i++) expect(app.said[i]!.at - app.said[i - 1]!.at).toBeGreaterThanOrEqual(REEF_LESSON_READER_LEAD_MS);
+    expect(stillNow()).toBe(`reef-lesson-still-${stills.length - 1}`);
   });
 });
 

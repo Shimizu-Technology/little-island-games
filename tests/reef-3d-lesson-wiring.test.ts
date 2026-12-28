@@ -10,7 +10,8 @@
  * - the entry decides `ownLesson` from the level alone, so the lesson's own table (lessonModes.ts) never loads with the
  *   arcade: the two give the same answer for every level.
  * The keys are written out by value here, as tests/arcade-speech-keys.test.ts writes every game's; no other game's keys
- * or `UNRECORDED` lines are read.
+ * or `UNRECORDED` lines are read. That shared table pins Reef Builder's rows with `REEF_3D` empty, as it ships; once the
+ * switch lists a level, Reef's keys depend on the level (as Canoe Cargo's do), and this file holds its 3D keys.
  */
 import { describe, expect, it, vi } from "vitest";
 import { reefLevel, reefLevels } from "../src/arcade/games/reef-builder/engine";

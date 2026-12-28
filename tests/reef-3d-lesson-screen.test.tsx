@@ -186,13 +186,27 @@ async function mount(play: ArcadePlay) {
   await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
   await wait(50);
 }
-/** Opens "Show me" on a level (or Free Play), and says which lesson the sheet drew and which key it spoke. */
-async function showMeOn(id: string | "endless", tab = "World 1") {
+/**
+ * The Reef picture loads lazily (Round3D.tsx's React.lazy), so on a cold module cache it can mount after the sheet:
+ * waits for it, up to a bound, and fails if it never comes, so a slow import never reads as a missing lesson.
+ */
+const REEF_PICTURE_WAIT_MS = 20_000;
+async function untilReefPicture() {
+  const from = Date.now();
+  while (reefLesson().length === 0 && Date.now() - from < REEF_PICTURE_WAIT_MS) await wait(50);
+  expect(reefLesson(), `the Reef picture mounts within ${REEF_PICTURE_WAIT_MS} ms`).toHaveLength(1);
+}
+/**
+ * Opens "Show me" on a level (or Free Play), and says which lesson the sheet drew and which key it spoke. `reef`: the
+ * level plays 3D, so the sheet waits for Reef's own picture before its words are read and "Hear" is pressed.
+ */
+async function showMeOn(id: string | "endless", tab = "World 1", reef = false) {
   seen.said = []; seen.played = []; seen.builtIn = [];
   if (id === "endless") await press(pressables(n => /^Play freely$/.test(textOf(n).trim())), "Play freely");
   else await openLevel(id, tab);
   await press(showMeButton(), `Show me on ${id}`);
   await wait(50);
+  if (reef) await untilReefPicture();
   const sheet = root!.root.findAll(n => n.props.title === "Show me" && n.props.overGame === true && typeof n.type !== "string")[0]!;
   const drawn = { own: framed().length === 1 && reefLesson().length === 1, builtIn: sheet.props.children.type === Teaching && seen.builtIn.length > 0, said: [...seen.said], played: [...seen.played], words: [] as string[] };
   if (drawn.own) {
@@ -210,7 +224,7 @@ async function showMeOn(id: string | "endless", tab = "World 1") {
 it("a 3D World 1 level and 3D Free Play: Reef Builder's own lesson inside PlayTeaching, never Teaching.tsx, and the 3D intro", async () => {
   await mount(withReef3D(BASE, { on: new Set(["w1", "endless"]), ...reef3DParts }));
   for (const id of ["w1-1", "w1-6", "endless"] as const) {
-    const drawn = await showMeOn(id);
+    const drawn = await showMeOn(id, "World 1", true);
     // The 3D intro waits for its recording: asked for twice (the sheet, then "Hear how to play"), it plays nothing,
     // with no other line in its place, and the sheet's words stay on screen.
     // The words a child could have heard are there to read: the world intro's, word for word the spoken line's.
