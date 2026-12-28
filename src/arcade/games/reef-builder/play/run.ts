@@ -15,7 +15,7 @@
  *
  * No clock and no randomness: elapsed time arrives only as `reef3DStep`'s frame milliseconds.
  */
-import type { ReefSceneFrame, ReefTraySlot } from "../three/frame";
+import type { ReefCelebration, ReefSceneFrame, ReefTraySlot } from "../three/frame";
 import type { Atmosphere } from "../../../../atmosphere/palette";
 import type { Reef3DBoardFrame } from "./band";
 import { BOARD_SIZE, CORALS } from "./corals";
@@ -259,6 +259,8 @@ export type Reef3DSceneOptions = {
   readonly reducedMotion: boolean;
   readonly outfit?: ReefSceneFrame["outfit"];
   readonly atmosphere?: Atmosphere;
+  /** RB1.14's celebrations this frame (play/celebrate.ts). The Clean Reef's school swims from it. */
+  readonly celebration?: ReefCelebration;
 };
 
 const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
@@ -355,7 +357,9 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
     preview,
     tray,
     held,
-    school: null,
+    // The Clean Reef school sweeps the band; under Reduce Motion it is a still glow halfway across.
+    school: options.celebration?.clean ? (options.celebration.clean.still ? 0.5 : options.celebration.clean.t) : null,
+    ...(options.celebration ? { celebration: options.celebration } : {}),
     islander: { look },
     ...(options.outfit ? { outfit: options.outfit } : {}),
     clock: options.clock,

@@ -57,6 +57,14 @@ export const REEF_ACTORS = {
   /** The opening-polyp clear preview: a soft gold halo and gold-cream open polyps. */
   preview: '#FFD94D',
   previewCore: '#FFF3B0',
+  /** RB1.14's celebrations: the tray slot's bubbles, the settle's sand puff, a clear's soft light and sparkle, and the Clean Reef's sunlight ripples. */
+  bubble: '#E6F9FF',
+  bubbleRim: '#8FCFE0',
+  puff: '#E6D19E',
+  light: '#FFE08A',
+  lightCore: '#FFFBE8',
+  sparkle: '#FFF4C2',
+  ripple: '#FFF2BF',
   /** The Clean Reef school: little silver-teal fish with pale bellies. */
   school: '#7FD0DD',
   schoolBelly: '#E8FBFF',

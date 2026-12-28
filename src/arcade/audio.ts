@@ -186,7 +186,9 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     effects.current = bank;
     return () => { effects.current = {}; for (const pool of Object.values(bank)) pool.dispose(); };
   }, [game]);
-  const loop = useAudioPlayer(game === 'shell-song' ? musicSources.song : musicSources.reef);
+  // A game's own music bed (gameSounds.ts `music`) plays in place of the shared loop, so only one bed ever plays.
+  const bed = useMemo(() => gameSounds[game]?.music?.(), [game]);
+  const loop = useAudioPlayer(bed ?? (game === 'shell-song' ? musicSources.song : musicSources.reef));
   const speech = useSoundControls(settings.sound && active);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/immutability -- SDK AudioPlayer properties intentionally mutate its native handle.
