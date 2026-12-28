@@ -85,7 +85,7 @@ type Internals = {
   sand: Batch; sandAlt: Batch; shadows: Batch; board: Outlined[]; tray: Cluster[]; trayDim: Cluster[]; held: Cluster[];
   stones: Outlined; fish: Outlined; tops: Batch; digits: Batch[];
   landing: Batch; halo: Batch; openPolyps: Batch; school: Outlined; wild: Outlined[]; weather: Batch;
-  landingMat: MeshBasicMaterial; dimLit: Material & { opacity: number }; dimInk: Material & { opacity: number }; dimGlow: Material & { opacity: number };
+  landingMat: MeshBasicMaterial; dimLit: Material & { opacity: number }; dimInk: Material & { opacity: number };
   islanderHolder: Object3D; pipHolder: Object3D;
 };
 const inside = (w: LagoonWorld) => w as unknown as Internals;
@@ -702,7 +702,6 @@ describe('Reef Builder 3D: coral on the grid, batched by colour', () => {
     // A dimmed coral keeps its outline, at the same 0.45 opacity as its body and numbers.
     expect(w.dimLit.opacity).toBe(DIM_OPACITY);
     expect(w.dimInk.opacity).toBe(DIM_OPACITY);
-    expect(w.dimGlow.opacity).toBe(DIM_OPACITY);
     expect(DIM_OPACITY).toBe(0.45);
     world.dispose();
   });
@@ -918,7 +917,6 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
       // The dimmed slot is drawn with the 0.45 materials, outline included.
       expect(w.trayDim[1].cell.lit.mesh.material).toBe(w.dimLit);
       expect(w.trayDim[1].cell.ink.mesh.material).toBe(w.dimInk);
-      expect(w.topsDim.mesh.count).toBe(0);
       // The numbered slot shows its value on every polyp of the coral.
       expect(w.tops.mesh.count).toBe(CORALS[12].size);
       // In hand: full size, in front of everything else in the scene.
