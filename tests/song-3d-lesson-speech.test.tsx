@@ -25,7 +25,7 @@ const { playClip, pauseClip, stopClip, narration } = vi.hoisted(() => ({
   playClip: vi.fn((_key: string, _automatic: boolean) => true),
   pauseClip: vi.fn(),
   stopClip: vi.fn(),
-  narration: { current: null as string | null, status: undefined as ((status: Status) => void) | undefined, playing: false },
+  narration: { current: null as string | null, status: undefined as ((status: Status) => void) | undefined, playing: false, live: undefined as Partial<import('expo-audio').AudioStatus> | undefined },
 }));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: () => ({ play() {}, pause() {}, remove() {}, seekTo: async () => {}, addListener: () => ({ remove() {} }) }),
@@ -35,6 +35,8 @@ vi.mock('../src/components/Audio', () => {
   const player = {
     pause: pauseClip,
     get playing() { return narration.playing; },
+    // The player's live status (`currentStatus`); undefined unless a case sets it, so the other cases keep their meaning.
+    get currentStatus() { return narration.live; },
     addListener: (_event: string, status: typeof narration.status) => {
       narration.status = status;
       return { remove: () => { if (narration.status === status) narration.status = undefined; } };
@@ -90,6 +92,7 @@ afterEach(async () => {
   stopClip.mockReset();
   narration.current = null;
   narration.playing = false;
+  narration.live = undefined;
   vi.unstubAllGlobals();
 });
 
@@ -157,6 +160,20 @@ describe('Sound a Word lesson on the hub narration player', () => {
     narration.playing = false;
     narration.status!({ didJustFinish: true });
     expect(audio.sayLesson!(phoneme)).toBe(true);
+  });
+
+  it('keeps a loading hub line through the previous phoneme’s late finish on the new listener', async () => {
+    await open();
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+    hear();
+    // Android: the new source buffers, so the player is not playing yet, while its live status says it is loading.
+    narration.playing = false;
+    narration.live = { isLoaded: false, isBuffering: true, playing: true, duration: 0, currentTime: 0 };
+    narration.status!({ didJustFinish: true, playing: false, isBuffering: false, isLoaded: true });
+    expect(audio.sayLesson!(another)).toBe(false);
+    narration.status!({ didJustFinish: false, playing: false, isBuffering: false, isLoaded: true });
+    expect(audio.sayLesson!(another)).toBe(false);
+    expect(narration.current).toBe(SONG3D_WORD_SPEECH);
   });
 
   it('releases a settled hub pause and keeps priority while the player is buffering', async () => {

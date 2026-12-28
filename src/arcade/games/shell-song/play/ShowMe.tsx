@@ -126,7 +126,8 @@ function ShoreLesson({ outfit, word, wordSeed = 0, onSay, held = false, waitForI
       say, waitForIntro,
     } : undefined);
     if (soundNow.current.enabled) {
-      for (const shell of showing.run.engine.round.pattern) poolFor(song3DVoice(shell));
+      // With voices on, a word lesson speaks its phonemes and never plays a shell voice, so none is loaded.
+      if (!soundNow.current.wordVoices) for (const shell of showing.run.engine.round.pattern) poolFor(song3DVoice(shell));
       poolFor('song3d-sweep');
     }
     session.current = showing;
