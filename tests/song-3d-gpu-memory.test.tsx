@@ -16,7 +16,7 @@ import { song3DLevel } from '../src/arcade/games/shell-song/song/levels3d';
 import type { OutfitId } from '../src/arcade/progress';
 import type { Atmosphere } from '../src/atmosphere/palette';
 import { hostsById, measureText, rectOf } from './helpers/song-3d-mounted';
-import { song3DWordAt, song3DWordRound } from '../src/arcade/games/shell-song/play/wordPictures';
+import { song3DWordRound } from '../src/arcade/games/shell-song/play/wordPictures';
 import { provedSong, songScoredSeed } from '../src/arcade/games/shell-song/song/proved';
 
 type Resource = BufferGeometry | Material | Texture;
@@ -106,9 +106,9 @@ it('keeps the GPU budget and disposes letter meshes and the picture shore over t
     const pictures = hostsById(root!, /^song3d-picture-\d$/);
     expect(pictures).toHaveLength(3);
     const served = songScoredSeed({ seeds: provedSong.levels[level.id]! }, round);
-    const expected = song3DWordRound(index, served).word!.choices;
+    const expected = song3DWordRound(level.word!, served).word!.choices;
     expect(pictures.map(node => node.props.accessibilityLabel)).toEqual(expected.map(choice => `Word picture: ${choice}`));
-    const correct = pictures.find(node => node.props.accessibilityLabel === `Word picture: ${song3DWordAt(index)}`);
+    const correct = pictures.find(node => node.props.accessibilityLabel === `Word picture: ${level.word}`);
     expect(correct).toBeDefined();
     await act(async () => correct!.props.onPress());
     await act(async () => { await vi.advanceTimersByTimeAsync(1200); });

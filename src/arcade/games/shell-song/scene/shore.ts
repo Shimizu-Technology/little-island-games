@@ -30,7 +30,7 @@ import { addLights, disposeScene } from '../../../kit3d/scene';
 import type { Song3DLayout, Song3DRect } from '../play/layout';
 import { buildSeatedIslander, poseSeatedIslander, type SeatedIslander } from './islander3d';
 import { buildMina, measureMinaBounds, poseMina, type MinaLocalBounds, type MinaModel, type MinaPose } from './mina3d';
-import { sandLetterGeometry } from './sandLetters';
+import { sandLetterGeometry, sandLetterTops } from './sandLetters';
 import {
   COS_PITCH,
   GUIDE_RING_LIGHT,
@@ -593,6 +593,9 @@ function headlandProp(): Prop {
 
 /** The sand picture's foot above its touch area's bottom, its least gap below the shell's ink, and its ridge's growth (shares of `D`). */
 export const SYMBOL_FOOT = 0.035, SYMBOL_GAP = 0.012, SYMBOL_RIDGE = 1.22;
+const SAND_LETTER_SIZE = 0.34;
+const SAND_LETTER_TOP = sandLetterTops(SYMBOL_RIDGE);
+const LIT_RING_HEIGHT = 0.34;
 /** The picture's two layers: the pale ridge of sand and the groove inside it, each a height above the sand (pt) and a growth. */
 const SAND_LAYERS = [{ y: 0.5, hex: SAND_MARK.ridge, grow: SYMBOL_RIDGE }, { y: 0.8, hex: SAND_MARK.groove, grow: 1 }] as const;
 /** How far each slot's picture reaches above its middle on screen, per unit of size (its ridge's top). */
@@ -952,10 +955,14 @@ export class ShoreWorld {
     // leaves less sand below the shell, so the pictures shrink to fit there and never run into a shell; they
     // all share the size the tightest shell leaves, so no picture reads as bigger or more important.
     const footOf = (slot: number) => f.shells[slot].area.y + f.shells[slot].area.height - SYMBOL_FOOT * D;
-    const symbolSize = Math.min((letters ? 0.34 : SYMBOL_SIZE) * D, ...f.shells.map((spot, slot) => {
+    const symbolSize = Math.min((letters ? SAND_LETTER_SIZE : SYMBOL_SIZE) * D, ...f.shells.map((spot, slot) => {
       // The picture's middle sits half its size above the foot, and its ridge stands 0.5 pt up, nearer the shell on screen.
       const shellFoot = spot.centre[1] + this.inkFoot[slot] * D;
-      return (footOf(slot) - shellFoot - SYMBOL_GAP * D - SAND_LAYERS[0].y * COS_PITCH) / (0.5 + (letters ? 0.47 : SYMBOL_TOP[slot]));
+      const letter = letters?.[slot];
+      const glowFoot = spot.centre[1] + (RING.outer * SIN_PITCH - this.shells[slot].offset[1]) * D - LIT_RING_HEIGHT * COS_PITCH;
+      const front = letter ? Math.max(shellFoot, glowFoot) : shellFoot;
+      const markTop = letter ? SAND_LETTER_TOP[letter] : SYMBOL_TOP[slot];
+      return (footOf(slot) - front - SYMBOL_GAP * D - SAND_LAYERS[0].y * COS_PITCH) / (0.5 + markTop);
     }));
     this.shells.forEach((s, slot) => {
       const spot = f.shells[slot];
@@ -966,7 +973,7 @@ export class ShoreWorld {
       s.group.position.set(bx, 0, s.base.z);
       s.group.scale.setScalar(D);
       // The rings centre on the shell's drawn middle across the screen (a lopsided shell's origin sits off it).
-      s.litRing.position.set(cx, 0.34, s.base.z);
+      s.litRing.position.set(cx, LIT_RING_HEIGHT, s.base.z);
       s.guideRing.position.set(cx, 0.4, s.base.z);
       // A soft contact shadow under the footprint, nudged toward the front right.
       const fp = this.footprints[slot];

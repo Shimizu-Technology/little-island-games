@@ -87,12 +87,11 @@ describe('the 3D board stays lazily wired at the Phase 1 checkpoint', () => {
     const into2D = loaded.flatMap(f => edgesOf('.', f).filter(e => e.to !== undefined && twoD(e.to) && !e.typeOnly).map(e => [e.from, e.to, e.bindings.map(b => b.imported)]));
     const oldEngine = 'src/arcade/games/shell-song/engine.ts';
     expect(into2D.sort()).toEqual([
-      [`${DIR}/wordPictures.ts`, oldEngine, ['songWords']],
       ['src/arcade/games/shell-song/song/levels3d.ts', oldEngine, ['songWords']],
     ]);
     for (const file of SONG3D_BOARD_FILES) for (const e of edgesOf('.', file)) {
       if (e.to === undefined) continue;
-      if (file !== `${DIR}/wordPictures.ts` || e.to !== oldEngine) expect(twoD(e.to), `${file} -> ${e.to}`).toBe(false);
+      expect(twoD(e.to), `${file} -> ${e.to}`).toBe(false);
       expect(/^src\/arcade\/games\/(?!shell-song\/)/.test(e.to), `${file} -> ${e.to}`).toBe(false);
       expect(e.to.startsWith('src/arcade/kit3d/'), `${file} -> ${e.to}`).toBe(false);
     }

@@ -13,7 +13,7 @@ import { withSong3D } from '../src/arcade/games/shell-song/play/entry';
 import {
   SONG3D_SPEECH, SONG3D_START_SPEECH, SONG3D_WORD_SPEECH, SONG3D_WORD_START_SPEECH, SONG3D_WORD_TEACHING,
 } from '../src/arcade/games/shell-song/play/words';
-import { SONG3D_OPENING_MS } from '../src/arcade/games/shell-song/song/timing';
+import { SONG3D_OPENING_MS, SONG3D_WORD_PACE } from '../src/arcade/games/shell-song/song/timing';
 import { SONG3D_WORD_INTRO_MS } from '../src/arcade/games/shell-song/play/lesson';
 
 await vi.hoisted(async () => {
@@ -108,7 +108,7 @@ describe('Shell Song 3D level speech', () => {
     const durations = voices.flatMap((prefix, i) => clips[i].map(name => {
       const duration = clipSeconds(prefix + name) * 1000;
       expect(duration, prefix + name).toBeGreaterThan(0);
-      expect(duration, prefix + name).toBeLessThan(1900);
+      expect(duration, prefix + name).toBeLessThan(SONG3D_WORD_PACE.lit);
       return duration;
     }));
     console.log(`Phoneme clips: ${durations.length}, ${Math.min(...durations)}–${Math.max(...durations)} ms`);

@@ -54,6 +54,7 @@ describe('the 3D Shell Song foundation', () => {
     const lessonSeeds = edgesOf('.', lessonView).filter(e => e.to?.startsWith(`${DIR}/`));
     expect(lessonSeeds.map(e => [e.to, e.bindings.map(b => b.imported).sort()])).toEqual([
       [`${DIR}/proved.ts`, ['provedSong', 'songScoredSeed']],
+      [`${DIR}/levels3d.ts`, ['song3DLevel']],
       [`${DIR}/soundWord.ts`, ['Song3DWordState']],
     ]);
     const reads = edgesOf('.', 'src/arcade/boundaries.ts').filter(e => e.to?.startsWith(`${DIR}/`)).map(e => [e.to!, e.bindings.map(b => b.imported).sort()] as const).sort(([a], [b]) => a.localeCompare(b));

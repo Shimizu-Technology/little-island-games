@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { playSongLesson } from '../src/arcade/games/shell-song/play/lesson';
 import { SONG3D_FADE_MS, SONG3D_READER_REST_MS } from '../src/arcade/games/shell-song/song/timing';
-import { song3DWordAt, song3DWordRound } from '../src/arcade/games/shell-song/play/wordPictures';
+import { song3DWordRound } from '../src/arcade/games/shell-song/play/wordPictures';
+import { song3DLevel } from '../src/arcade/games/shell-song/song/levels3d';
 
 afterEach(() => vi.useRealTimers());
 
@@ -83,12 +84,12 @@ it('rests for two seconds, loops the same song, and cancels a pending loop on cl
 
 it('shows the real learning round from its three sounds through the correct picture', () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  const word = song3DWordAt(1);
+  const word = song3DLevel('learn-1').word!;
   const say = Object.assign(vi.fn(() => true), { stop: vi.fn() });
   const hand = vi.fn(), pictures = vi.fn(), resting = vi.fn();
   const lesson = playSongLesson(() => {}, {
     dots: () => {}, tap: hand, picture: pictures, resting, reader: () => false, announce: () => {},
-  }, undefined, { engine: () => song3DWordRound(1, 17), say });
+  }, undefined, { engine: () => song3DWordRound(word, 17), say });
   try {
     vi.advanceTimersByTime(15_000);
     expect(lesson.run.engine.stage.kind).toBe('picture');

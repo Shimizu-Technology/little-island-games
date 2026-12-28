@@ -44,7 +44,6 @@ const { song3DLevel } = await import('../src/arcade/games/shell-song/song/levels
 const { SONG3D_BUTTON_LABELS, SONG3D_SIDE_LINES, song3DLayout, song3DLineHeight } = await import('../src/arcade/games/shell-song/play/layout');
 const { SONG3D_HEART, SONG3D_HEART_GAP } = await import('../src/arcade/games/shell-song/play/Board3D');
 const { Song3DRun } = await import('../src/arcade/games/shell-song/play/run');
-const { song3DWordAt } = await import('../src/arcade/games/shell-song/play/wordPictures');
 
 const LEVEL_OF: Record<number, string> = { 3: 'w1-1', 4: 'w2-1', 5: 'w3-1', 6: 'w3-5' };
 const ExtraBold = (text: string, scale: number) => nunitoWidth(text, 15 * Math.min(scale, 1.3), '800ExtraBold');
@@ -270,7 +269,8 @@ describe('Sound a Word\'s picture screen layout on 568×320 with real measuremen
 });
 
 describe('rendered Sound a Word pictures and controls', () => {
-  const word = song3DWordAt(1);
+  const level = song3DLevel('learn-1');
+  const word = level.word!;
   const pass = (ms: number) => act(async () => { await wait(ms); });
   async function reachPictures() {
     await pass(12000);
@@ -283,7 +283,7 @@ describe('rendered Sound a Word pictures and controls', () => {
   it('fits the pictures and HUD on all supported windows, measuring the four compact layouts in real text', async () => {
     runtime.reader = true;
     for (const row of SONG3D_WINDOWS) for (const scale of SONG3D_TEXT_SIZES) {
-      await mount(song3DLevel('learn-1'), row, scale);
+      await mount(level, row, scale);
       const initial = stage.last!.layout;
       await reachPictures();
       const layout = stage.last!.layout;
@@ -298,6 +298,12 @@ describe('rendered Sound a Word pictures and controls', () => {
       for (const card of cards) {
         expect(card.width, row.name).toBeGreaterThanOrEqual(88);
         expect(card.height).toBe(card.width);
+      }
+      if (picture.kind === 'stacked') for (const [slot, card] of cards.entries()) {
+        expect(card.y + card.height + 8, row.name).toBe(picture.band.y);
+        const shell = initial.shells[slot].area;
+        const centreShift = Math.abs(card.y + card.height / 2 - (shell.y + shell.height / 2));
+        expect(centreShift, row.name).toBeLessThanOrEqual((initial.touch - card.height) / 2 + 60);
       }
       for (const [i, r] of [...cards, ...controls].entries()) {
         expect(inside(r, layout.arena)).toBe(true);
@@ -327,7 +333,7 @@ describe('rendered Sound a Word pictures and controls', () => {
     const keys = new EventTarget();
     vi.stubGlobal('window', keys);
     const portrait = SONG3D_WINDOWS.find(r => r.width === 320)!;
-    await mount(song3DLevel('learn-1'), portrait, 1.3);
+    await mount(level, portrait, 1.3);
     await reachPictures();
     const cards = () => all(/^song3d-picture-\d$/);
     const wrong = cards().findIndex(p => p.props.accessibilityLabel !== `Word picture: ${word}`);

@@ -310,9 +310,10 @@ function pictureLayout(p: PictureInput): Song3DPictureLayout {
     const size = Math.min(Math.floor((p.room - 2 * SONG3D_GAP) / 3), region, SONG3D_PICTURE_MAX);
     const bottom = p.controls.y + p.controls.height;
     const rowWidth = 3 * size + 2 * SONG3D_GAP;
+    const top = Math.max(p.field.y, bottom - wordBand - SONG3D_GAP - size);
     return {
       kind: "stacked", size,
-      pictures: pictureRow(p.arena.x + (p.arena.width - rowWidth) / 2, p.field.y, size),
+      pictures: pictureRow(p.arena.x + (p.arena.width - rowWidth) / 2, top, size),
       band: rect(p.arena.x, bottom - wordBand, p.arena.width, wordBand),
       rows: p.buttonRows, wrapped,
     };

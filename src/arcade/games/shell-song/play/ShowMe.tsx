@@ -18,8 +18,9 @@ import { playSongLesson } from './lesson';
 import { realClock, song3DVoice, type Song3DDots } from './run';
 import { songGameSounds } from './tones';
 import { songScoredSeed, provedSong } from '../song/proved';
+import { song3DLevel } from '../song/levels3d';
 import type { Song3DWordState } from '../song/soundWord';
-import { song3DWordAt, song3DWordRound } from './wordPictures';
+import { song3DWordRound } from './wordPictures';
 import { WordPictureCards } from './WordPictureCards';
 
 const INITIAL_DOTS: Song3DDots = { count: 2, lit: null, filled: 0, guide: null };
@@ -59,11 +60,15 @@ function WordLesson({ outfit, level }: { outfit: ArcadeTeachProps['outfit']; lev
   const { sound, narration } = useStore().save.settings;
   const [waitForIntro] = useState(() => sound && narration !== false);
   const voice = useSoundControls(sound);
-  return <ShoreLesson outfit={outfit} wordLevel={level} voice={voice} waitForIntro={waitForIntro}/>;
+  const word = song3DLevel(level.id).word;
+  if (!word) throw new RangeError(`${level.id} has no word`);
+  const seed = songScoredSeed({ seeds: provedSong.levels[level.id] ?? [] }, 0);
+  return <ShoreLesson outfit={outfit} word={word} wordSeed={seed} voice={voice} waitForIntro={waitForIntro}/>;
 }
 
-function ShoreLesson({ outfit, wordLevel, voice, waitForIntro }: Pick<ArcadeTeachProps, 'outfit'> & {
-  wordLevel?: Exclude<ArcadeTeachProps['level'], 'endless' | undefined>;
+function ShoreLesson({ outfit, word, wordSeed = 0, voice, waitForIntro }: Pick<ArcadeTeachProps, 'outfit'> & {
+  word?: string;
+  wordSeed?: number;
   voice?: Pick<ReturnType<typeof useSoundControls>, 'play' | 'stop'>;
   waitForIntro?: boolean;
 }) {
@@ -73,7 +78,7 @@ function ShoreLesson({ outfit, wordLevel, voice, waitForIntro }: Pick<ArcadeTeac
   const reader = useScreenReader();
   const islanderLook = useActiveIslanderLook();
   const { sound, effects } = useStore().save.settings;
-  const [dots, setDots] = useState(() => wordLevel ? { ...INITIAL_DOTS, count: 3 } : INITIAL_DOTS);
+  const [dots, setDots] = useState(() => word ? { ...INITIAL_DOTS, count: 3 } : INITIAL_DOTS);
   const [hand, setHand] = useState<number | null>(null);
   const [resting, setResting] = useState(false);
   const [picture, setPicture] = useState<{ state: Song3DWordState; pointing: number | null } | null>(null);
@@ -111,8 +116,8 @@ function ShoreLesson({ outfit, wordLevel, voice, waitForIntro }: Pick<ArcadeTeac
       dots: setDots, tap: setHand, resting: setResting,
       reader: () => readerNow.current, announce,
       picture: (state, pointing) => setPicture(state ? { state, pointing } : null),
-    }, realClock, wordLevel ? {
-      engine: () => song3DWordRound(wordLevel.index, songScoredSeed({ seeds: provedSong.levels[wordLevel.id] ?? [] }, 0), { screenReader: readerNow.current }),
+    }, realClock, word ? {
+      engine: () => song3DWordRound(word, wordSeed, { screenReader: readerNow.current }),
       say, waitForIntro,
     } : undefined);
     if (soundNow.current) {
@@ -126,7 +131,7 @@ function ShoreLesson({ outfit, wordLevel, voice, waitForIntro }: Pick<ArcadeTeac
       for (const pool of bank.values()) pool.dispose();
       bank.clear();
     };
-  }, [wordLevel, waitForIntro]);
+  }, [word, wordSeed, waitForIntro]);
 
   const availableWidth = Math.max(100, (windowWidth >= 600 ? Math.min(560, windowWidth - 48) : windowWidth) - 76);
   const usableHeight = windowHeight - insets.top - insets.bottom;
@@ -137,7 +142,6 @@ function ShoreLesson({ outfit, wordLevel, voice, waitForIntro }: Pick<ArcadeTeac
   const width = compactSideways ? Math.min(availableWidth, Math.round(height * 1.9)) : availableWidth;
   const pictureOpen = picture !== null;
   const layout = useMemo(() => lessonLayout(width, height, pictureOpen), [width, height, pictureOpen]);
-  const word = wordLevel && song3DWordAt(wordLevel.index);
   const read = useCallback((): Song3DStageFrame<Song3DShoreLayout> => ({
     clock: 0, phase: 'rest',
     ...session.current?.frame(),

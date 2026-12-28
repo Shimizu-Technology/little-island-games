@@ -34,11 +34,21 @@ const LETTERS: Readonly<Record<string, readonly Stroke[]>> = {
   z: [[[0, 6], [6, 6], [0, 0], [6, 0]]],
 };
 
+const STROKE_RADIUS = 0.059;
+const letterY = (up: number) => (up - 3.5) / 14;
+
+/** The top of each unit-size letter, including the round ends of its ridge. */
+export function sandLetterTops(ridge: number): Readonly<Record<string, number>> {
+  return Object.fromEntries(Object.entries(LETTERS).map(([letter, strokes]) => [
+    letter, Math.max(...strokes.flatMap(stroke => stroke.map(([, up]) => letterY(up)))) + STROKE_RADIUS * ridge,
+  ]));
+}
+
 /** A round-ended letter groove, projected into the same sand plane as the other shell marks. */
 export function sandLetterGeometry(letter: string, size: number, y: number, colour: string, grow: number): BufferGeometry {
   const positions: number[] = [], normals: number[] = [], colours: number[] = [];
   const rgb = hexRgb(colour);
-  const radius = size * 0.059 * grow;
+  const radius = size * STROKE_RADIUS * grow;
   const vertex = ([x, up]: Point) => {
     positions.push(x, y, -up / SIN_PITCH);
     normals.push(0, 1, 0);
@@ -46,7 +56,7 @@ export function sandLetterGeometry(letter: string, size: number, y: number, colo
   };
   const offset = ([x, up]: Point, dx: number, dy: number): Point => [x + dx, up + dy];
   for (const stroke of LETTERS[letter] ?? []) {
-    const points = stroke.map(([x, up]): Point => [(x - 3.5) * size / 12, (up - 3.5) * size / 14]);
+    const points = stroke.map(([x, up]): Point => [(x - 3.5) * size / 12, letterY(up) * size]);
     points.forEach((p, i) => {
       // The discs cover the joins as well as the endpoints and dots.
       for (let j = 0; j < 8; j++) {

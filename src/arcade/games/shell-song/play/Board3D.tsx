@@ -89,11 +89,12 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const [islanderLook] = useState(look);
   const [run] = useState(() => {
     const l = level === 'endless' ? 'endless' : song3DLevel(level.id);
+    const rules = song3DRules(l);
     const served = l === 'endless' ? songScoredSeed('endless', seed) : songScoredSeed({ seeds: provedSong.levels[l.id] ?? [] }, seed);
-    if (l !== 'endless' && l.world === 'learn') {
-      return Song3DRun.fromEngine(song3DWordRound(l.index, served, { helper, screenReader: reader }), onTone, {}, clock);
+    if (rules.mode === 'word') {
+      return Song3DRun.fromEngine(song3DWordRound(rules.word, served, { helper, screenReader: reader }), onTone, {}, clock);
     }
-    return new Song3DRun(song3DRules(l), served, { helper, listenOnly }, onTone, {}, clock);
+    return new Song3DRun(rules, served, { helper, listenOnly }, onTone, {}, clock);
   });
   const [hud, setHud] = useState<Song3DHud>(() => run.hud());
   const rules = run.engine.round.rules;
