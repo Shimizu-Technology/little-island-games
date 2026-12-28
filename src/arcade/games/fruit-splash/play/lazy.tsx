@@ -10,6 +10,7 @@ import React, { lazy, Suspense } from 'react';
 import { View } from 'react-native';
 import { plainSky } from '../three/sky';
 import type { SplashBoardProps } from './Board';
+import { FirstFrameWait } from '../../../kit3d/firstFrame';
 
 const Board = lazy(() => import('./Board').then(m => ({ default: m.SplashBoard })));
 
@@ -19,5 +20,5 @@ export function SplashBackdrop({ atmosphere, testID }: { atmosphere?: SplashBoar
 }
 
 export function LazySplashBoard(p: SplashBoardProps) {
-  return <Suspense fallback={<SplashBackdrop atmosphere={p.atmosphere} testID="splash-loading"/>}><Board {...p}/></Suspense>;
+  return <Suspense fallback={<><SplashBackdrop atmosphere={p.atmosphere} testID="splash-loading"/><FirstFrameWait/></>}><Board {...p}/></Suspense>;
 }
