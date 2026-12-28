@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Matrix4, Vector3, type InstancedMesh } from "three";
 import { worldToScreen } from "../src/arcade/games/reef-builder/three/view";
 import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
-import { craft, colCells, fxRun, inside, islanderPose, onScreen, onScreenAt, pipOnScreen, polyp, positions, rowCells, type FxRun } from "./helpers/reef-3d-fx";
+import { craft, colCells, fxRun, inside, islanderPose, onScreen, onScreenAt, pipOnScreen, polyp, positions, preTide, rowCells, type FxRun } from "./helpers/reef-3d-fx";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, AccessibilityInfo: {} }));
 vi.mock("react-native-svg", () => ({ default: "svg", G: "g", Path: "path", Circle: "circle" }));
@@ -215,15 +215,21 @@ describe("RB1.14 Clean Reef", () => {
   });
 });
 
-/** Rows 2, 4 and 6 fullest; a Polyp at (6, 6) leaves a Block that fits nowhere: a tide (from the engine's own test). */
-function preTide(hearts: number) {
-  const cells: number[] = [];
-  for (const r of [0, 3, 7]) for (const c of [0, 2, 4, 6]) cells.push(r * 8 + c);
-  for (const r of [1, 5]) for (const c of [1, 3, 5, 7]) cells.push(r * 8 + c);
-  for (const c of [1, 2, 3, 4, 5, 6]) cells.push(16 + c);
-  for (const c of [0, 2, 3, 4, 5, 6]) cells.push(32 + c);
-  for (const c of [0, 1, 2, 3, 4, 5]) cells.push(48 + c);
-  return craft("endless", cells, [polyp(1), { shape: 6, value: 1, color: 2, source: "dealt" }, null], { seed: 515, hearts, tides: 3 - hearts, fish: [0, 48], moves: 1, streak: 3, emptyDrops: 1 });
+/** Each drawn instance's box on screen, from every vertex of its geometry as the camera draws it. */
+function drawnRects(r: FxRun, mesh: InstancedMesh) {
+  const f = r.world.layout, geo = mesh.geometry.getAttribute("position"), m = new Matrix4(), v = new Vector3();
+  const rects: { left: number; right: number; top: number; bottom: number }[] = [];
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.getMatrixAt(i, m);
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (let j = 0; j < geo.count; j++) {
+      v.fromBufferAttribute(geo, j).applyMatrix4(m);
+      const p = worldToScreen(f, v.x, v.y, v.z);
+      left = Math.min(left, p.x); right = Math.max(right, p.x); top = Math.min(top, p.y); bottom = Math.max(bottom, p.y);
+    }
+    rects.push({ left, right, top, bottom });
+  }
+  return rects;
 }
 
 describe("RB1.14 the tide and the endings", () => {
@@ -247,6 +253,39 @@ describe("RB1.14 the tide and the endings", () => {
     until(r, at, 1510);
     expect(r.draw().tide).toBeNull();
     expect(inside(r.world).tideCoral.reduce((n, b) => n + b.lit.mesh.count, 0)).toBe(0);
+  });
+
+  it("rolls the tide's coral away from the band and shrinks each to nothing by the rim's inner edge: none is drawn over the bamboo or cut off by the screen, on every screen", () => {
+    for (const s of SIZES) {
+      const r = play(preTide(3), { width: s.w, height: s.h });
+      r.step(200);
+      const at = placeAt(r, 0, 6, 6);
+      const f = r.world.layout, board = f.board, away = f.orientation === "sideways" ? -1 : 1, w = inside(r.world);
+      const meshes = w.tideCoral.flatMap(b => [b.lit.mesh, (b as unknown as { ink: { mesh: unknown } }).ink.mesh]) as unknown as InstancedMesh[];
+      let first = 0, centre0 = 0, shown = 0;
+      for (let t = 610; t <= 1500; t += 15) {
+        until(r, at, t);
+        const rects = meshes.flatMap(m => drawnRects(r, m)), where = `${s.label} ${t} ms`;
+        for (const b of rects) {
+          expect(b.left, `${where}: left of the rim`).toBeGreaterThanOrEqual(board.x - 0.5);
+          expect(b.right, `${where}: right of the rim`).toBeLessThanOrEqual(board.x + board.width + 0.5);
+          expect(b.left, where).toBeGreaterThanOrEqual(0);
+          expect(b.right, where).toBeLessThanOrEqual(f.width);
+        }
+        const lit = meshes.filter((_, i) => i % 2 === 0).flatMap(m => drawnRects(r, m));
+        if (t === 610) { first = lit.length; centre0 = lit.reduce((n, b) => n + (b.left + b.right) / 2, 0) / lit.length; }
+        if (t === 760 && lit.length) {
+          // A quarter of the way in, the coral still on the reef has moved away from the band.
+          const centre = lit.reduce((n, b) => n + (b.left + b.right) / 2, 0) / lit.length;
+          expect((centre - centre0) * away, `${s.label}: rolls away from the band`).toBeGreaterThan(0);
+        }
+        shown += lit.length;
+      }
+      // It starts as the whole washed coral and every piece is gone by the end of the wash.
+      expect(first, s.label).toBeGreaterThan(15);
+      expect(shown, s.label).toBeGreaterThan(first);
+      expect(meshes.reduce((n, m) => n + m.count, 0), `${s.label}: nothing left`).toBe(0);
+    }
   });
 
   it("settles calmly out of hearts: a 0.6 s hold, then still water with Pip nuzzling a hopeful Islander, and nothing shakes", () => {

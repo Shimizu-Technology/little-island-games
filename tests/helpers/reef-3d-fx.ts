@@ -27,6 +27,17 @@ export function craft(level: Level, cells: readonly number[], pieces: (Reef3DTra
   return { ...base, board, appearance, fish: [], pieces, ...overrides };
 }
 
+/** Rows 2, 4 and 6 fullest; a Polyp at (6, 6) leaves a Block that fits nowhere: a tide (from the engine's own test). */
+export function preTide(hearts: number, overrides: Partial<Reef3DState> = {}): Reef3DState {
+  const cells: number[] = [];
+  for (const r of [0, 3, 7]) for (const c of [0, 2, 4, 6]) cells.push(r * 8 + c);
+  for (const r of [1, 5]) for (const c of [1, 3, 5, 7]) cells.push(r * 8 + c);
+  for (const c of [1, 2, 3, 4, 5, 6]) cells.push(16 + c);
+  for (const c of [0, 2, 3, 4, 5, 6]) cells.push(32 + c);
+  for (const c of [0, 1, 2, 3, 4, 5]) cells.push(48 + c);
+  return craft("endless", cells, [polyp(1), { shape: 6, value: 1, color: 2, source: "dealt" }, null], { seed: 515, hearts, tides: 3 - hearts, fish: [0, 48], moves: 1, streak: 3, emptyDrops: 1, ...overrides });
+}
+
 /** Spaces of row `r` (cols from..to), and of column `c`. */
 export const rowCells = (r: number, from = 0, to = 7) => Array.from({ length: to - from + 1 }, (_, i) => r * 8 + from + i);
 export const colCells = (c: number, rows: readonly number[]) => rows.map(r => r * 8 + c);

@@ -136,7 +136,10 @@ type Hud = {
 };
 
 function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null): Hud {
-  const round = run.runtime.round, display = reef3DDisplay(run.runtime);
+  const round = run.runtime.round, display = reef3DDisplay(run.runtime), stage = run.runtime.timeline.stage;
+  // Out of hearts, the streak is over: its badge goes as the last heart does, through the hold, the settle and after.
+  // Display only: the round keeps its streak as it was (the stored state, its moves and replays are unchanged).
+  const heartsOut = (stage.kind === "ending" || stage.kind === "ended") && stage.reason === "over";
   const held = frame ? reef3DHeldRect(run, frame) : null;
   const aside: string[] = [];
   if (held && frame) {
@@ -149,7 +152,7 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null): Hud {
     target: round.rules.target,
     hearts: display.hearts,
     maxHearts: round.rules.hearts === 0 ? 0 : round.helper ? round.rules.helperHearts : round.rules.hearts,
-    streak: round.rules.targetSum !== undefined ? 0 : (streakDisplayCount(display.streak) ?? 0),
+    streak: round.rules.targetSum !== undefined || heartsOut ? 0 : (streakDisplayCount(display.streak) ?? 0),
     helper: round.helper,
     glowing: reef3DFitGlowing(run),
     selected: run.gesture.drag ? null : run.gesture.selectedSlot,
@@ -208,12 +211,15 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const fx = useRef<Reef3DFx>(createReef3DFx());
   const streaks = mode !== "make-ten";
   const clockMs = useRef(0);
+  // The play time at which Pip's cheer last sounded, so a same-frame "passed best" never sounds it again.
+  const pipAt = useRef<number | null>(null);
   const handle = useCallback((events: readonly Reef3DEvent[], before: Reef3DRuntime) => {
     if (events.length) {
       fx.current = reef3DFxOn(fx.current, before, events, { streaks });
       const now = feelNow.current;
       if (now.active) {
         for (const cue of reef3DCues(events, { streaks })) {
+          if (cue.tone === "reef3d-pip") pipAt.current = run.current.runtime.timeline.playTimeMs;
           if (cue.tone) callbacks.current.onTone(cue.tone, false);
           if (cue.feel && now.haptics && !now.reduced) void reef3DVibrate(cue.feel, { reduceMotion: now.reduced });
         }
@@ -243,9 +249,13 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     if (level === "endless" && !passed.current && before && reef3DPassedBest(callbacks.current.best, before.score, round.score)) {
       passed.current = true;
       callbacks.current.onPassedBest?.();
-      // Pip cheers as the name passes its own best.
-      fx.current = reef3DFxPassedBest(fx.current, run.current.runtime.timeline.playTimeMs);
-      if (feelNow.current.active) callbacks.current.onTone("reef3d-pip", false);
+      // Pip cheers as the name passes its own best (keeping a loop this same drop earned, and sounding once).
+      const at = run.current.runtime.timeline.playTimeMs;
+      fx.current = reef3DFxPassedBest(fx.current, at);
+      if (feelNow.current.active && pipAt.current !== at) {
+        pipAt.current = at;
+        callbacks.current.onTone("reef3d-pip", false);
+      }
     }
     callbacks.current.onSaveReef?.(round);
   }, [level]);
@@ -277,8 +287,9 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     setFloating(step.run.runtime.timeline.floatHomes.length > 0);
   }, [handle, sendRound]);
 
-  // Pause, a sheet and the background: the drag goes home and the reef freezes. Coming back plays on at once.
-  const wasActive = useRef(active);
+  // Pause, a sheet and the background: the drag goes home and the reef freezes. Coming back plays on at once. A board
+  // that opens inactive (under a sheet, or in the background) opens frozen: the runtime starts playing, so it pauses.
+  const wasActive = useRef(true);
   useEffect(() => {
     if (wasActive.current === active) return;
     wasActive.current = active;
@@ -337,7 +348,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
       idleStill.current = null;
       if (idlePose) setIdlePose(null);
     }
-    if (live.current && (!reduced || dt > 0)) clock.current += dt;
+    if (live.current && !reduced) clock.current += dt;
     fx.current = reef3DFxPrune(fx.current, run.current.runtime.timeline.playTimeMs);
     const celebration = reef3DCelebration(fx.current, run.current.runtime, reduced, { bandRight: f.layout.orientation === "sideways" });
     world.update(reef3DSceneFrame(run.current, f, { clock: clock.current, reducedMotion: reduced, outfit, celebration, ...(atmosphere ? { atmosphere } : {}) }));
@@ -360,8 +371,9 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     if (kind === "cancel") apply(reef3DTouch(run.current, f.layout, id < 0 ? { kind: "cancel" } : { kind: "cancel", fingerId: id }));
     else apply(reef3DTouch(run.current, f.layout, { kind, fingerId: id, x: sx, y: sy }));
   }, [apply]);
-  const showFit = useCallback(() => apply({ run: reef3DShowFit(run.current), events: [], outcome: "ignored" }), [apply]);
-  const finish = useCallback(() => apply(reef3DSend(run.current, frameRef.current.layout, { type: "finish" })), [apply]);
+  // The band's buttons do nothing while the round isn't active (a press can land as Pause opens).
+  const showFit = useCallback(() => { if (feelNow.current.active) apply({ run: reef3DShowFit(run.current), events: [], outcome: "ignored" }); }, [apply]);
+  const finish = useCallback(() => { if (feelNow.current.active) apply(reef3DSend(run.current, frameRef.current.layout, { type: "finish" })); }, [apply]);
 
   const aside = new Set(hud.aside ? hud.aside.split(",") : []);
   const shown = (id: string) => (aside.has(id) ? 0 : 1);
@@ -422,27 +434,36 @@ const sameLabels = (a: ReefFxLabels, b: ReefFxLabels) =>
  * praise word (above its line) are there; then the upper or lower quarter, whichever is farther from them.
  */
 export function cleanReefRow(labels: ReefFxLabels): number {
-  const taken = [...labels.points.map((p) => Math.floor(p.space / 8) + 0.5), ...(labels.praise ? [labels.praise.row - 1.5] : [])];
+  const taken = [...labels.points.map((p) => Math.floor(p.space / 8) + 0.5), ...(labels.praise ? [praiseRow(labels.praise.row)] : [])];
   const room = (row: number) => Math.min(...taken.map((t) => Math.abs(t - row)), Infinity);
   return [4, 2, 6].reduce((best, row) => (room(best) >= 2.5 ? best : room(row) > room(best) ? row : best));
 }
 
-function FxLabels({ labels, frame, font }: { labels: ReefFxLabels; frame: Reef3DBoardFrame; font: boolean }) {
+/**
+ * The praise word's line, in board rows: just above the points as they rise from its cleared row, or below that row
+ * when it is the top or the next one, so it never shares the points' line (they sit at the row's end, clamped to the
+ * board's top).
+ */
+const praiseBelow = (row: number) => row <= 1;
+export const praiseRow = (row: number) => (praiseBelow(row) ? row + 2 : row - 1.5);
+
+export function FxLabels({ labels, frame, font }: { labels: ReefFxLabels; frame: Reef3DBoardFrame; font: boolean }) {
   if (!labels.points.length && !labels.praise && !labels.cleanReef) return null;
   const b = frame.board, space = frame.layout.space;
   const face = font ? { fontFamily: "Nunito_800ExtraBold", fontWeight: "normal" as const } : { fontWeight: "800" as const };
   const pill = { paddingHorizontal: 10, borderRadius: 14, overflow: "hidden" as const, backgroundColor: "#FFF8E4E6", color: INK, textAlign: "center" as const, ...face };
   const size = Math.max(16, Math.min(24, space * 0.5));
+  // The points' top on a row as they rise, kept inside the board.
+  const pointsTop = (row: number, rise: number) => Math.max(b.y, b.y + (row + 0.5) * space - size * 0.8 - rise * space * 0.45);
   return <View testID="reef3d-fx-labels" pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
     {labels.points.map((p, i) => {
       const row = Math.floor(p.space / 8), col = p.space % 8, width = space * 3;
       const centre = b.x + (col + 0.5) * space, left = Math.max(b.x, Math.min(b.x + b.width - width, centre - width / 2));
-      const top = b.y + (row + 0.5) * space - size * 0.8 - p.rise * space * 0.45;
-      return <View key={i} testID="reef3d-points" style={{ position: "absolute", left, top: Math.max(b.y, top), width, alignItems: "center", opacity: p.opacity }}>
+      return <View key={i} testID="reef3d-points" style={{ position: "absolute", left, top: pointsTop(row, p.rise), width, alignItems: "center", opacity: p.opacity }}>
         <Text allowFontScaling={false} numberOfLines={1} style={{ ...pill, fontSize: size, lineHeight: size * 1.3 }}>{p.text}</Text>
       </View>;
     })}
-    {labels.praise ? <View testID="reef3d-praise" style={{ position: "absolute", left: b.x, width: b.width, top: Math.max(b.y, b.y + (labels.praise.row + 0.5) * space - size * 2.6), alignItems: "center", opacity: labels.praise.opacity }}>
+    {labels.praise ? <View testID="reef3d-praise" style={{ position: "absolute", left: b.x, width: b.width, top: praiseBelow(labels.praise.row) ? b.y + (labels.praise.row + 1.5) * space : Math.max(b.y, pointsTop(labels.praise.row, labels.praise.rise) - 2 - size * 1.5), alignItems: "center", opacity: labels.praise.opacity }}>
       <Text allowFontScaling={false} numberOfLines={1} style={{ ...pill, fontSize: size * 1.15, lineHeight: size * 1.5 }}>{labels.praise.text}</Text>
     </View> : null}
     {labels.cleanReef ? <View testID="reef3d-clean-reef" style={{ position: "absolute", left: b.x, width: b.width, top: b.y + cleanReefRow(labels) * space - size * 1.2, alignItems: "center", opacity: labels.cleanReef.opacity }}>

@@ -125,8 +125,9 @@ export function reef3DFxOn(fx: Reef3DFx, before: Reef3DRuntime, events: readonly
   return next;
 }
 
-/** Free Play's "passed best": Pip cheers (spec *Your Islander and Pip*). */
-export const reef3DFxPassedBest = (fx: Reef3DFx, at: number): Reef3DFx => ({ ...fx, pip: { kind: "cheer", at } });
+/** Free Play's "passed best": Pip cheers (spec *Your Islander and Pip*), unless the same drop already earned a loop. */
+export const reef3DFxPassedBest = (fx: Reef3DFx, at: number): Reef3DFx =>
+  fx.pip?.kind === "loop" && fx.pip.at === at ? fx : { ...fx, pip: { kind: "cheer", at } };
 
 /** Drops every effect that has finished by `now`, so the lists never grow. */
 export function reef3DFxPrune(fx: Reef3DFx, now: number): Reef3DFx {
@@ -226,13 +227,15 @@ export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced:
     const snap = stage.snapshot, washed = new Set(snap.washedCells);
     const opacity = reduced ? Math.max(0, 1 - elapsed / REEF3D_STILL_FADE_MS) : 1 - easeInOut(clamp((t - 0.6) / 0.4, 0, 1));
     if (opacity > 0) {
-      // The coral rolls right (left sideways, away from the band); its fish swim off to the left.
+      // The coral rolls right (left sideways, away from the band), each row as one, a whole board's width, so every
+      // coral reaches the rim's inner edge within the wash; the lagoon shrinks each to nothing as it gets there, so none
+      // draws over the bamboo. Its fish swim off to the left.
       const roll = easeInOut(t), rollTo: 1 | -1 = sides.bandRight ? -1 : 1;
       tide = {
         opacity,
         coral: [...washed].map((space) => {
           const row = rowOf(space), col = colOf(space);
-          return { space, color: Math.max(0, snap.preAppearance[space] ?? 0), row, col: reduced ? col : col + rollTo * pastRim(col, rollTo) * roll, size: reduced ? 1 : 1 - 0.4 * roll };
+          return { space, color: Math.max(0, snap.preAppearance[space] ?? 0), row, col: reduced ? col : col + rollTo * BOARD_SIZE * roll, size: reduced ? 1 : 1 - 0.4 * roll };
         }),
       };
       for (const f of snap.washedFish) {
@@ -273,8 +276,8 @@ export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced:
 export type ReefFxLabels = {
   /** The drop's points at the line's end, from +0.60 s, rising a little as they fade. */
   readonly points: readonly { readonly text: string; readonly space: number; readonly opacity: number; readonly rise: number }[];
-  /** The praise word, with the points: only for 2 or more lines at once or a streak of 3 or more. */
-  readonly praise: { readonly text: string; readonly row: number; readonly opacity: number } | null;
+  /** The praise word, with the points (rising with them): only for 2 or more lines at once or a streak of 3 or more. */
+  readonly praise: { readonly text: string; readonly row: number; readonly opacity: number; readonly rise: number } | null;
   /** "Clean Reef!" over the empty reef for the 1.2 s. */
   readonly cleanReef: { readonly text: string; readonly opacity: number } | null;
 };
@@ -290,8 +293,9 @@ export function reef3DFxLabels(fx: Reef3DFx, runtime: Reef3DRuntime, reduced: bo
     const age = now - c.at - REEF3D_POINTS_AT_MS;
     if (age >= 0 && age < REEF3D_POINTS_MS) {
       const t = age / REEF3D_POINTS_MS;
-      points.push({ text: `+${c.points}`, space: c.end, opacity: fadeInOut(t), rise: reduced ? 0 : easeOut(t) });
-      if (c.praise) praise = { text: REEF3D_PRAISE, row: c.rows.length ? c.rows[0]! : (BOARD_SIZE - 1) / 2, opacity: fadeInOut(t) };
+      const rise = reduced ? 0 : easeOut(t);
+      points.push({ text: `+${c.points}`, space: c.end, opacity: fadeInOut(t), rise });
+      if (c.praise) praise = { text: REEF3D_PRAISE, row: c.rows.length ? c.rows[0]! : (BOARD_SIZE - 1) / 2, opacity: fadeInOut(t), rise };
     }
     const cleanAge = now - c.at;
     if (c.clean && cleanAge >= 0 && cleanAge < REEF3D_CLEAN_MS) cleanReef = { text: REEF3D_CLEAN_REEF, opacity: fadeInOut(cleanAge / REEF3D_CLEAN_MS, 0.12) };

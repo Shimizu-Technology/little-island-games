@@ -29,11 +29,14 @@ import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
 import { REEF3D_TONES, reef3DCues, reef3DVibrate, reefGameSounds } from "../src/arcade/games/reef-builder/play/sounds";
 import type { Reef3DState } from "../src/arcade/games/reef-builder/play/state";
 import { boardFrameOf, dragCoral } from "./helpers/reef-3d-finger";
-import { colCells, craft, polyp, rowCells } from "./helpers/reef-3d-fx";
+import { colCells, craft, polyp, preTide, rowCells } from "./helpers/reef-3d-fx";
 
 const hoisted = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean }, worlds: 0, disposed: 0, reduced: false,
   haptics: [] as string[],
+  /** A frame (s) the GL stage draws in its own effect as it turns inactive: after the board's feel goes, before its Pause. */
+  windowFrame: 0,
+  scene: null as null | { celebration?: { pip: { kind: string } | null; tide: unknown } },
 }));
 await vi.hoisted(async () => {
   const { default: Module } = await import("node:module");
@@ -55,9 +58,22 @@ vi.mock("expo-haptics", () => ({
 vi.mock("../src/components/motion", () => ({ useReducedMotion: () => hoisted.reduced }));
 vi.mock("../src/islander/active", () => ({ useActiveIslanderLook: () => defaultLook }));
 vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => false }));
-vi.mock("../src/arcade/kit3d/GLStage", () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { hoisted.gl = p; return null; } }));
+vi.mock("../src/arcade/kit3d/GLStage", async () => {
+  const R = await import("react");
+  return {
+    GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
+      hoisted.gl = p;
+      // A child's effects run before the board's own: a frame drawn here lands after the board's layout effect has
+      // marked it inactive and before its Pause effect has frozen the reef, as a real animation frame can.
+      R.useEffect(() => {
+        if (!p.active && hoisted.windowFrame > 0) { const s = hoisted.windowFrame; hoisted.windowFrame = 0; p.onFrame({} as never, 0, 0, s); }
+      }, [p.active]); // eslint-disable-line react-hooks/exhaustive-deps
+      return null;
+    },
+  };
+});
 vi.mock("../src/arcade/games/reef-builder/three/LagoonWorld", () => ({
-  LagoonWorld: class { constructor() { hoisted.worlds++; } update() {} render() {} dispose() { hoisted.disposed++; } },
+  LagoonWorld: class { constructor() { hoisted.worlds++; } update(f: never) { hoisted.scene = f; } render() {} dispose() { hoisted.disposed++; } },
 }));
 
 const SFX = "assets/arcade/reef-sfx";
@@ -162,6 +178,12 @@ function eventsOf(state: Reef3DState, inputs: Reef3DRuntimeInput[]): Reef3DEvent
   let rt = resumeReef3DRuntime(state);
   return inputs.map(input => { const out = reduceReef3DRuntime(rt, input); rt = out.state; return [...out.events]; });
 }
+/** The round the engine itself leaves after `inputs`. */
+function eventsOfState(state: Reef3DState, inputs: Reef3DRuntimeInput[]): Reef3DState {
+  let rt = resumeReef3DRuntime(state);
+  for (const input of inputs) rt = reduceReef3DRuntime(rt, input).state;
+  return rt.round;
+}
 const cues = (events: Reef3DEvent[], streaks = true) => reef3DCues(events, { streaks }).map(c => `${c.tone ?? "-"}/${c.feel ?? "-"}`);
 /** Row 3 one coral short, with a fish waiting at space 56 (away from it), so no new fish arrives on the drop. */
 const oneLine = (o: Partial<Reef3DState> = {}) => craft("endless", [...rowCells(3, 0, 6), 56], [polyp(), polyp(1), polyp(3)], { fish: [56], ...o });
@@ -243,7 +265,7 @@ const last = () => saves[saves.length - 1]!;
 const blocked = (round: Reef3DState) => ({ slot: round.pieces.findIndex(p => p !== null), row: 7, col: 0 });
 
 beforeEach(() => {
-  hoisted.gl = null; hoisted.worlds = 0; hoisted.disposed = 0; hoisted.reduced = false; hoisted.haptics.length = 0;
+  hoisted.gl = null; hoisted.worlds = 0; hoisted.disposed = 0; hoisted.reduced = false; hoisted.haptics.length = 0; hoisted.windowFrame = 0; hoisted.scene = null;
   tones.length = 0; saves.length = 0;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 });
@@ -319,6 +341,112 @@ describe("RB1.14 the real board's cues and haptics", () => {
     expect(hoisted.haptics).toEqual([]);
   });
 
+  it("opens frozen when it mounts inactive (under a sheet, or in the background): nothing lands, sounds or vibrates until it plays on", async () => {
+    await mount({ active: false });
+    await frames(10);
+    const round = last(), slot = round.pieces.findIndex(x => x !== null);
+    await dragCoral(touch, boardFrameOf(W, H, round), round, { slot, row: 0, col: 0 });
+    await frames(10);
+    await settle();
+    expect(saves).toHaveLength(1);
+    expect(tones).toEqual([]);
+    expect(hoisted.haptics).toEqual([]);
+    // Back in play, the same drop lands with its cues.
+    await rerender({ active: true });
+    await frames(10);
+    await dragCoral(touch, boardFrameOf(W, H, round), round, { slot, row: 0, col: 0 });
+    await frames(5);
+    await settle();
+    expect(saves).toHaveLength(2);
+    expect(tones.map(t => t[0])).toEqual(["reef3d-pick", "reef3d-place"]);
+  });
+
+  it("sounds and vibrates nothing for a moment that arrives as the round turns inactive, before Pause reaches the reef", async () => {
+    const p = { level: "endless" as never, savedReef: preTide(3) as never };
+    await mount(p);
+    await frames(12);
+    const round = last();
+    await dragCoral(touch, boardFrameOf(W, H, round), round, { slot: 0, row: 6, col: 6 });
+    await frames(18);
+    await settle();
+    // 300 ms into the tide's 0.6 s hold.
+    expect(tones.map(t => t[0])).toEqual(["reef3d-pick", "reef3d-place"]);
+    expect(hoisted.scene?.celebration?.tide ?? null).toBeNull();
+    tones.length = 0; hoisted.haptics.length = 0;
+    // Pause opens; a frame of 0.5 s lands between the board going inactive and its Pause effect: the wash starts in it.
+    hoisted.windowFrame = 0.5;
+    await rerender({ ...p, active: false });
+    await settle();
+    expect(hoisted.windowFrame).toBe(0);
+    expect(hoisted.scene?.celebration?.tide).toBeTruthy();
+    expect(tones).toEqual([]);
+    expect(hoisted.haptics).toEqual([]);
+  });
+
+  it("ignores the band's Finish while the round isn't active, and finishes once it is", async () => {
+    const ended: unknown[] = [];
+    const finishButton = () => root!.root.findAll(n => n.props.testID === "reef3d-finish" && typeof n.type === "string")[0]!;
+    const p = { level: "endless" as never, onEnd: (r: unknown) => { ended.push(r); } };
+    await mount(p);
+    await frames(10);
+    await rerender({ ...p, active: false });
+    await act(async () => { finishButton().props.onAccessibilityTap(); });
+    await frames(5);
+    expect(saves).toHaveLength(1);
+    expect(last().status).toBe("playing");
+    await rerender({ ...p, active: true });
+    await act(async () => { finishButton().props.onAccessibilityTap(); });
+    await frames(5);
+    expect(last().status).not.toBe("playing");
+  });
+
+  it("on the web, lets go of a lift (and every touch) while the round isn't active", async () => {
+    const { ReefSurface } = await import("../src/arcade/games/reef-builder/play/Surface.web");
+    const got: string[] = [];
+    const onTouch = (kind: string) => { got.push(kind); };
+    const ev = { pointerId: 1, clientX: 10, clientY: 12, button: 0, currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {} }, preventDefault() {} };
+    let r!: TestRenderer.ReactTestRenderer;
+    await act(async () => { r = TestRenderer.create(<ReefSurface active={false} label="Free Play reef" onTouch={onTouch as never}/>); });
+    const press = () => { const div = r.root.findByType("div" as never); for (const h of ["onPointerDown", "onPointerMove", "onPointerUp"]) div.props[h](ev); };
+    press();
+    expect(got).toEqual([]);
+    await act(async () => { r.update(<ReefSurface active label="Free Play reef" onTouch={onTouch as never}/>); });
+    press();
+    expect(got).toEqual(["down", "move", "up"]);
+    await act(async () => { r.unmount(); });
+  });
+
+  it("hides the streak badge once the last heart goes, through the hold and the settle, while the round keeps its streak", async () => {
+    const state = preTide(1);
+    await mount({ level: "endless" as never, savedReef: state as never });
+    await frames(12);
+    const badge = () => root!.root.findAll(n => n.props.testID === "reef3d-badge" && typeof n.type === "string");
+    expect(badge()).toHaveLength(1);
+    const round = last();
+    await dragCoral(touch, boardFrameOf(W, H, round), round, { slot: 0, row: 6, col: 6 });
+    for (const ms of [100, 300, 300, 300, 300]) {
+      await frames(ms / (1000 / 60));
+      expect(badge(), `${ms} ms on`).toHaveLength(0);
+    }
+    // Display only: the stored round is the engine's own, streak and all.
+    const engine = eventsOfState(state, [{ type: "step", ms: 200 }, { type: "place", slot: 0, row: 6, col: 6 }]);
+    expect(last().status).toBe("over");
+    expect(last().streak).toBe(engine.streak);
+    expect(engine.streak).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps Pip's loop, and cheers once, when the drop that earned the loop also passes the best", async () => {
+    let passed = 0;
+    await mount({ level: "endless" as never, savedReef: oneLine({ streak: 2, score: 100 }) as never, best: 100, onPassedBest: () => { passed++; } });
+    await frames(12);
+    const round = last();
+    await dragCoral(touch, boardFrameOf(W, H, round), round, { slot: 0, row: 3, col: 7 });
+    await frames(6);
+    expect(passed).toBe(1);
+    expect(tones.map(t => t[0])).toEqual(["reef3d-pick", "reef3d-chime-1", "reef3d-streak-3", "reef3d-pip"]);
+    expect(hoisted.scene?.celebration?.pip?.kind).toBe("loop");
+  });
+
   it("over three rounds frees every lagoon it made and leaves no timer running", async () => {
     vi.useFakeTimers();
     for (let round = 0; round < 3; round++) {
@@ -338,7 +466,7 @@ describe("RB1.14 the real board's cues and haptics", () => {
 
 describe("RB1.14 the Clean Reef label keeps clear of the points and the praise word", () => {
   it("sits at least 1.5 rows from the points wherever the line was, and from the praise word above it", async () => {
-    const { cleanReefRow } = await import("../src/arcade/games/reef-builder/play/Board3D");
+    const { cleanReefRow, praiseRow } = await import("../src/arcade/games/reef-builder/play/Board3D");
     const rows: number[] = [];
     for (let row = 0; row < 8; row++) {
       const points = [{ text: "+540", space: row * 8 + 7, opacity: 1, rise: 0 }];
@@ -347,9 +475,32 @@ describe("RB1.14 the Clean Reef label keeps clear of the points and the praise w
       expect(Math.abs(at - (row + 0.5)), `points on row ${row}`).toBeGreaterThanOrEqual(1.5);
       const praised = cleanReefRow({ points, praise: { text: "Splendid!", row, opacity: 1 }, cleanReef: { text: "Clean Reef!", opacity: 1 } } as never);
       expect(Math.abs(praised - (row + 0.5)), `points and praise on row ${row}`).toBeGreaterThanOrEqual(1.5);
-      expect(Math.abs(praised - (row - 1.5)), `praise above row ${row}`).toBeGreaterThanOrEqual(1);
+      expect(Math.abs(praised - praiseRow(row)), `praise by row ${row}`).toBeGreaterThanOrEqual(1);
     }
     // The middle whenever it is free.
     expect(rows).toEqual([4, 4, 6, 6, 2, 2, 4, 4]);
+  });
+
+  it("puts the praise word below a clear on the top row or the next, never on the points' line, at 320 x 568 with a four-digit score", async () => {
+    const { FxLabels } = await import("../src/arcade/games/reef-builder/play/Board3D");
+    const frame = boardFrameOf(320, 568 - 20, craft("endless", [], [polyp(), polyp(1), polyp(3)], { score: 1250 }));
+    const b = frame.board;
+    for (let row = 0; row < 8; row++) {
+      for (const rise of [0, 0.5, 1]) {
+        const labels = { points: [{ text: "+1250", space: row * 8 + 7, opacity: 1, rise }], praise: { text: "Splendid!", row, opacity: 1, rise }, cleanReef: null };
+        let r!: TestRenderer.ReactTestRenderer;
+        await act(async () => { r = TestRenderer.create(<FxLabels labels={labels} frame={frame} font={false}/>); });
+        const box = (id: string) => {
+          const view = r.root.findByProps({ testID: id }), text = view.findByType("Text" as never);
+          return { top: view.props.style.top as number, bottom: (view.props.style.top as number) + (text.props.style.lineHeight as number) };
+        };
+        const points = box("reef3d-points"), praise = box("reef3d-praise"), where = `row ${row}, rise ${rise}`;
+        expect(praise.top >= points.bottom || praise.bottom <= points.top, `${where}: praise ${praise.top}-${praise.bottom}, points ${points.top}-${points.bottom}`).toBe(true);
+        if (row <= 1) expect(praise.top, `${where}: below the line`).toBeGreaterThanOrEqual(points.bottom);
+        expect(praise.top, where).toBeGreaterThanOrEqual(b.y);
+        expect(praise.bottom, where).toBeLessThanOrEqual(b.y + b.height);
+        await act(async () => { r.unmount(); });
+      }
+    }
   });
 });

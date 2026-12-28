@@ -96,6 +96,18 @@ import {
 
 const COLOURS = CORAL_COLORS.length;
 const SPACES = REEF_ROWS * REEF_COLS;
+
+/** A coral part's half-extent from its centre, across (x) and along (y) the reef, its outline included. */
+function coralFootprint(b: OutlinedBatch): { x: number; y: number } {
+  let x = 0, y = 0;
+  for (const g of [b.lit.mesh.geometry, b.ink.mesh.geometry]) {
+    if (!g.boundingBox) g.computeBoundingBox();
+    const box = g.boundingBox!;
+    x = Math.max(x, -box.min.x, box.max.x);
+    y = Math.max(y, -box.min.y, box.max.y);
+  }
+  return { x, y };
+}
 /** Biggest coral: 6 cells, 7 bridges, 2 hubs (the brain coral). */
 const MAX_CELLS = 6, MAX_BRIDGES = 7, MAX_HUBS = 2;
 
@@ -898,13 +910,17 @@ export class LagoonWorld {
         const [x, y, zz] = cellToWorld(s.row, s.col, FISH_Z);
         pushOutlined(this.swimming, x, y - 0.16 * ROW_STRETCH, zz, 0, s.heading < 0 ? Math.PI : 0, 0.08, 0.9, 0.9 * ROW_STRETCH, 0.9);
       }
-      // The tide's coral, rolling off its three rows (or fading where it was under Reduce Motion).
+      // The tide's coral, rolling off its three rows (or fading where it was under Reduce Motion). Each shrinks to
+      // nothing as it reaches the rim's inner edge, so no coral is drawn over the bamboo or cut off by the screen.
       if (fx.tide) {
         this.tideLit.opacity = this.tideInk.opacity = clamp(fx.tide.opacity, 0, 1);
         for (const c of fx.tide.coral) {
-          const [x, y, zz] = cellToWorld(c.row, c.col, CORAL_Z);
-          const k = clamp(c.size, 0.05, 1);
-          pushOutlined(this.tideCoral[clamp(Math.round(c.color), 0, COLOURS - 1)], x, y, zz, 0, 0, -(c.col - spaceCol(c.space)) * 0.6, k, k * ROW_STRETCH, k);
+          const pool = this.tideCoral[clamp(Math.round(c.color), 0, COLOURS - 1)]!, foot = coralFootprint(pool);
+          const [x, y, zz] = cellToWorld(c.row, c.col, CORAL_Z), turn = -(c.col - spaceCol(c.space)) * 0.6;
+          // Half its width across the reef at full size, turned as it rolls; the room left before the rim.
+          const half = foot.x * Math.abs(Math.cos(turn)) + foot.y * ROW_STRETCH * Math.abs(Math.sin(turn));
+          const k = Math.min(clamp(c.size, 0, 1), (REEF_COLS / 2 - Math.abs(x)) / half);
+          if (k > 0.02) pushOutlined(pool, x, y, zz, 0, 0, turn, k, k * ROW_STRETCH, k);
         }
       }
       // Sunlight ripples on the open lagoon beside and below the frame for the Clean Reef's 1.2 s (still under Reduce Motion).
