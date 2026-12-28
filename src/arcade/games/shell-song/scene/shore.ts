@@ -314,12 +314,13 @@ export function shoreFraming(layout: Song3DShoreLayout, seatNearShells = false):
   // than the seated child while leaving generous open sand between them for Islander and Mina.
   const palmShare = W < arena.height ? 0.125 : 0.3;
   const compactFlanks = seatNearShells && !layout.picture && !seatAdvance && W > arena.height && layout.rows === 1;
-  const palmW = Math.min(palmShare * W, (compactFlanks ? 0.62 : 0.95) * palmH);
+  const palmW = Math.min(palmShare * W, (compactFlanks ? 0.28 : 0.95) * palmH);
+  const palmEdge = compactFlanks ? 0 : EDGE_PT;
   const rightH = palmH * (W < arena.height ? 0.94 : 0.99);
   const rightW = palmW * (W < arena.height ? 0.88 : 0.98);
   const palms = [
-    { side: -1 as const, box: { x: arena.x + EDGE_PT, y: palmBase - palmH, width: palmW, height: palmH } },
-    { side: 1 as const, box: { x: arena.x + W - EDGE_PT - rightW, y: palmBase - rightH, width: rightW, height: rightH } },
+    { side: -1 as const, box: { x: arena.x + palmEdge, y: palmBase - palmH, width: palmW, height: palmH } },
+    { side: 1 as const, box: { x: arena.x + W - palmEdge - rightW, y: palmBase - rightH, width: rightW, height: rightH } },
   ];
   const flankTop = sceneTop + 2;
   const flankHeight = (layout.controls?.y ?? sceneTop) - 8 - flankTop;
@@ -858,13 +859,14 @@ export class ShoreWorld {
     if (f.flanks) {
       const { left, right } = f.flanks;
       const leftScale = Math.min(Math.max(0, left.width - 4) / isl.width, left.height / islHeight);
-      const rightScale = Math.min(Math.max(0, right.width - 4) / mina.width, right.height / minaHeight);
-      if (leftScale > islScale && rightScale > minaScale) {
+      const minaHeightCap = 0.8 * leftScale * isl.height;
+      const rightScale = Math.min(Math.max(0, right.width - 4) / mina.width, right.height / minaHeight, minaHeightCap / mina.height);
+      if (leftScale >= 1.1 * islScale && rightScale >= 1.1 * minaScale) {
         flankSeats = f.flanks;
         islScale = leftScale;
         minaScale = rightScale;
       } else {
-        [islScale, minaScale] = pairScales(Math.max(availH * share, bottomY - Math.max(topY, f.horizon)));
+        [islScale, minaScale] = pairScales(availH);
       }
     }
 

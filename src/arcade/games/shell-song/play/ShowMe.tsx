@@ -90,6 +90,7 @@ function ShoreLesson({ outfit, word, wordSeed = 0, onSay, held = false, waitForI
   useLayoutEffect(() => { narration.current = { onSay, held }; }, [onSay, held]);
   useLayoutEffect(() => {
     soundNow.current = { enabled, wordVoices };
+    // Disabling also stops active clips and drops waiting voices while the picture keeps running.
     for (const pool of pools.current.values()) pool.setEnabled(enabled);
   }, [enabled, wordVoices]);
 

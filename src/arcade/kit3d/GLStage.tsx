@@ -33,7 +33,12 @@ const native = Platform.OS === 'ios'
  * One expo-gl surface driven by three.js. The frame callback runs on the JS thread once per
  * display frame; it owns simulation and drawing so input, state and pixels stay in lockstep.
  */
-export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active: boolean; testID?: string }) {
+export function GLStage({ onFrame, onContextCreate, active, testID }: {
+  onFrame: GLFrame;
+  onContextCreate?: () => void;
+  active: boolean;
+  testID?: string;
+}) {
   const frame = useRef(onFrame), live = useRef(active);
   useLayoutEffect(() => { frame.current = onFrame; live.current = active; }, [onFrame, active]);
   const stop = useRef<() => void>(() => {});
@@ -58,6 +63,7 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
   const create = (gl: ExpoWebGLRenderingContext) => {
     // The context can arrive after the stage has already unmounted: start nothing then.
     if (gone.current) return;
+    onContextCreate?.();
     // A second context (StrictMode or a GL view remount) replaces the first loop and renderer.
     stop.current();
     let width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
