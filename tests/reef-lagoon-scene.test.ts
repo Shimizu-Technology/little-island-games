@@ -807,9 +807,12 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
     world.update(frame(IPHONE, { ...reef, fish: [3, 18, 40] }));
     expect(w.fish.lit.mesh.count).toBe(3 - 1 + 0);
     expect(w.tops.mesh.count).toBe(0);
-    world.update(frame(IPHONE, { board: Array.from({ length: 64 }, (_, s) => (s < 9 ? s + 1 : 0)), appearance: Array.from({ length: 64 }, (_, s) => (s < 9 ? s % 4 : -1)), makeTen: true }));
+    world.update(frame(IPHONE, { board: Array.from({ length: 64 }, (_, s) => (s < 9 ? s + 1 : 0)), appearance: Array.from({ length: 64 }, (_, s) => (s < 9 ? s % 4 : -1)), makeTen: true, fish: [3] }));
     expect(w.tops.mesh.count).toBe(9);
     expect(w.digits.map(d => d.mesh.count)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(w.fish.lit.mesh.count).toBe(1);
+    const stripe = drawnBox(world, w.fish.ink.mesh, 0), four = drawnBox(world, w.digits[3].mesh, 0);
+    expect(stripe.minY).toBeGreaterThan(four.maxY);
     // Nine different numerals.
     const shapes = new Set(w.digits.map(d => Array.from(d.mesh.geometry.getAttribute('position').array.slice(0, 60)).map(v => v.toFixed(3)).join()));
     expect(shapes.size).toBe(9);

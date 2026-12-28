@@ -16,8 +16,8 @@ export function reefTotalBoxes(frame: Reef3DBoardFrame, row: number, col: number
   const rowBox = { x: right, y: board.y + (row + 0.5) * space - 8, width: Math.min(18, arena.width - right), height: 16 };
   const rowLeft = { ...rowBox, x: Math.max(0, board.x - rowBox.width - 1) };
   const bottom = board.y + board.height;
-  const colBox = { x: board.x + (col + 0.5) * space - 10, y: bottom, width: 20, height: Math.min(14, Math.max(12, tray.y - bottom)) };
-  const colAbove = { ...colBox, y: board.y - colBox.height };
+  const colBox = { x: board.x + (col + 0.5) * space - 10, y: bottom + 1, width: 20, height: Math.min(14, Math.max(11, tray.y - bottom - 1)) };
+  const colAbove = { ...colBox, y: board.y - colBox.height - 1 };
   const afterTray = { ...colBox, y: tray.y + tray.height + 2 };
   const clear = (r: Reef3DRect) => r.y + r.height <= arena.height &&
     [held, frame.showFit, frame.finish, frame.scoreLine.rect, tray].every((other) => !other || !reef3DOverlaps(other, r));

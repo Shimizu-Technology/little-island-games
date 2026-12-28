@@ -715,7 +715,9 @@ export class LagoonWorld {
       if (frame.makeTen) this.pushTop(cx, cy, cz, v, 1);
       if (fish.has(s)) {
         const [fx, fy, fz] = cellToWorld(row, col, FISH_Z);
-        pushOutlined(this.fish, fx + 0.06, fy - 0.16 * ROW_STRETCH, fz, 0, 0, 0.08, 0.9, 0.9 * ROW_STRETCH, 0.9);
+        const scale = frame.makeTen ? 0.67 : 0.9;
+        const below = frame.makeTen ? 0.385 : 0.16;
+        pushOutlined(this.fish, fx + 0.06, fy - below * ROW_STRETCH, fz, 0, 0, 0.08, scale, scale * ROW_STRETCH, scale);
       }
     }
     // A just-cleared line's coral stays on its spaces for its 120 ms glow (unless a new coral already landed there).
