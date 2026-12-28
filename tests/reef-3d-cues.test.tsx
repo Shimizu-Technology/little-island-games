@@ -70,7 +70,7 @@ vi.mock("../src/arcade/kit3d/GLStage", async () => {
       R.useEffect(() => {
         if (!p.active && hoisted.windowFrame > 0) { const s = hoisted.windowFrame; hoisted.windowFrame = 0; p.onFrame({} as never, 0, 0, s); }
         if (!p.active && hoisted.windowAction) { const a = hoisted.windowAction; hoisted.windowAction = null; a(); }
-      }, [p.active]); // eslint-disable-line react-hooks/exhaustive-deps
+      }, [p.active]);
       return null;
     },
   };
