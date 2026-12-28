@@ -434,7 +434,7 @@ describe('Reduce Motion in the scene', () => {
         if (e.dip > prev.dip) fadeOut += 1 / 240;
         prev = e;
       }
-      expect(prev).toEqual({ bottomH: 0, zoom: endZoom(h), dip: 0, far: endZoom(h) >= FAR_ZOOM && h >= SHORT_BELOW });
+      expect(prev).toEqual({ bottomH: 0, zoom: endZoom(h), x: 0, dip: 0, far: endZoom(h) >= FAR_ZOOM && h >= SHORT_BELOW });
       expect(fadeOut).toBeGreaterThanOrEqual(DIP_OUT_SECONDS - 1 / 240);
       expect(DIP_OUT_SECONDS).toBeGreaterThanOrEqual(0.3);
       for (let t = 0; t < 6; t += 0.1) expect(endSceneAt(h, t, true).scene.walk).toBe(0);

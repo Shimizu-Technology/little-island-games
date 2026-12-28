@@ -8,4 +8,11 @@
  * tests/arcade-unrecorded.test.tsx holds it to the truth: a line listed here must differ from its
  * recording, and every line not listed must match its recording word for word.
  */
-export const UNRECORDED: ReadonlySet<string> = new Set<string>(["arcade-reef-intro-3d", "arcade-reef-ten-3d"]);
+export const UNRECORDED: ReadonlySet<string> = new Set<string>([
+  "arcade-reef-intro-3d",
+  "arcade-reef-ten-3d",
+  "arcade-song-intro-3d",
+  "arcade-song-word-3d",
+  "arcade-song-start-3d",
+  "arcade-song-word-start-3d",
+]);

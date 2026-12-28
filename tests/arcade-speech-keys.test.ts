@@ -54,6 +54,7 @@ const same = (intro: string, learn: string): Keys => ({ 'false,false': intro, 't
 type Checked = Exclude<PlayableArcadeId, 'canoe-cargo' | 'fruit-bat-flight'>;
 const SPEECH: Record<Checked, Keys> = {
   'reef-builder': same('arcade-reef-intro', 'arcade-reef-ten'),
+  // Shell Song keeps these shipped keys while SONG_3D is empty; song-3d-lesson-speech covers the mixed switch.
   'shell-song': same('arcade-song-intro', 'arcade-song-word'),
   'rail-parade': same('arcade-rail-intro', 'arcade-rail-learn'),
   'crab-crossing': same('arcade-crab-intro', 'arcade-crab-learn'),

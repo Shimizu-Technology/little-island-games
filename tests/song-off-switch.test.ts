@@ -52,6 +52,20 @@ const board = (level: ArcadeLevel | 'endless', seed: number, helper: boolean) =>
 /** Today's entry, field by field, as program/4.0 had it before the wrapper. */
 const FIELDS = ['Board', 'clearedTitle', 'goal', 'learningSkill', 'level', 'levels', 'speech'];
 
+describe('SS1.17 lesson and speech with the switch empty', () => {
+  it('offers neither a 3D lesson nor a separate start line and keeps both 2D intros', () => {
+    const play = arcadePlays['shell-song'];
+    expect(play.Teach).toBeUndefined();
+    expect(play.ownLesson).toBeUndefined();
+    expect(play.teachingDetail).toBeUndefined();
+    expect(play.startSpeech).toBeUndefined();
+    for (const level of PLACES) {
+      const learning = level !== 'endless' && level.world === 'learn';
+      expect(play.speech(learning, false, level), name(level)).toBe(learning ? 'arcade-song-word' : 'arcade-song-intro');
+    }
+  });
+});
+
 describe('the Shell Song off switch, empty', () => {
   it('switches nothing on, and only the wrapper, the difficulty table and the gated sound table read it', () => {
     expect(SONG_3D).toBeInstanceOf(Set);
@@ -113,9 +127,10 @@ describe('withSong3D with a mixed switch decides by level', () => {
   const Board = () => null as never;
   const entry = { levels: songLevels, level: songLevel, speech: () => 'x', clearedTitle: 'y', learningSkill: () => null, Board } as unknown as ArcadePlay;
 
-  it('keeps every field it doesn\'t swap, and swaps exactly the named SS1.08/SS1.15/SS1.16 fields (stand-in and real plays.tsx entry)', () => {
+  it('swaps exactly the named fields and preserves the rest (stand-in and real plays.tsx entry)', () => {
     const SWAPPED = ['Board', 'PauseExtra', 'goal', 'headerMode', 'helperDetail', 'helperDetailInFreePlay',
-      'heroWithIslander', 'level', 'levels', 'onMap', 'ownWeather', 'quietDuringPlay'] as const;
+      'heroWithIslander', 'level', 'levels', 'onMap', 'ownWeather', 'quietDuringPlay',
+      'Teach', 'ownLesson', 'speech', 'startSpeech', 'teachingDetail'] as const;
     for (const base of [entry, arcadePlays['shell-song']]) {
       const mixed = withSong3D(base, { on: new Set(['w1', 'endless']) });
       const m = mixed as unknown as Record<string, unknown>, e = base as unknown as Record<string, unknown>;

@@ -14,6 +14,7 @@ import type { ArcadeLevel, ArcadeResult } from '../../../types';
 import { song3DLevel, song3DRules } from '../song/levels3d';
 import { provedSong, songScoredSeed } from '../song/proved';
 import { Stage3D } from '../scene/Stage3D';
+import { songDotStyles } from './dots';
 import type { Song3DStageFrame } from '../scene/shore';
 import { song3DButtonRects, song3DDotRects, song3DHudRect, song3DMeasured, SONG3D_HUD_LINE } from './band';
 import { Song3DButtons, Song3DMeasurer, Song3DReaderShells, song3DLabelFont } from './Buttons';
@@ -249,8 +250,8 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
       : <View testID="song3d-field" style={at(field)}><Song3DSurface active={playing} onTouch={onTouch} onLost={onLost}/></View>}
     <View testID="song3d-dots" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={at(layout.middle)}>
       {dots.map((d, i) => <View key={i} testID={`song3d-dot-${i}`}
-        style={[at({ ...d, x: d.x - layout.middle.x, y: d.y - layout.middle.y }), styles.dot,
-          i < hud.dots.filled && styles.dotFilled, hud.dots.guide === i && styles.dotGuide, hud.dots.lit === i && styles.dotLit]}/>)}
+        style={[songDotStyles.dot, at({ ...d, x: d.x - layout.middle.x, y: d.y - layout.middle.y }),
+          i < hud.dots.filled && songDotStyles.filled, hud.dots.guide === i && songDotStyles.guide, hud.dots.lit === i && songDotStyles.lit]}/>)}
     </View>
     <HudLine hud={hud} line={line} font={font}/>
     <Song3DButtons buttons={buttons} enabled={enabled} press={press} idle={hud.idle} font={font} ready={ready}/>
@@ -282,10 +283,6 @@ function Heart({ full }: { full: boolean }) {
 const shadow: TextStyle = { textShadowColor: 'rgba(16,47,57,.9)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } };
 const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
-  dot: { borderRadius: 5, borderWidth: 1.5, borderColor: 'rgba(255,248,232,.9)', backgroundColor: 'rgba(16,47,57,.35)' },
-  dotFilled: { backgroundColor: '#FFF8E8' },
-  dotGuide: { backgroundColor: 'rgba(255,214,90,.6)' },
-  dotLit: { backgroundColor: '#FFD65A', borderColor: '#FFF8E8' },
   hud: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: SONG3D_HUD_LINE },
   hearts: { flexDirection: 'row', alignItems: 'center' },
   centre: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },

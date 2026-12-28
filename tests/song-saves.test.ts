@@ -93,6 +93,8 @@ vi.mock('../src/arcade/Teaching', async () => {
   const { createElement } = await import('react');
   return { Teaching: ({ onPlay }: { onPlay: () => void }) => createElement('Pressable', { onPress: onPlay, accessibilityLabel: 'I’m ready' }) };
 });
+// These journeys go through the real sheet frame and play the round. The lesson's stage and audio have their own tests.
+vi.mock('../src/arcade/games/shell-song/play/ShowMe', () => ({ SongLesson: () => null }));
 vi.mock('../src/arcade/TreasureArt', () => ({ ChestArt: () => null }));
 vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
 vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
