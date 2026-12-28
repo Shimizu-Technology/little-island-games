@@ -8,7 +8,8 @@
  *   happens while the round isn't active, even a key landing as Pause opens.
  * - **The mouse**: a press lifts the coral at once, the landing light shows after 8 pt, a release drops it or floats it
  *   home in silence: exactly as a finger.
- * - **End to end**: World 1 level 1 and a Free Play round played and finished by keys alone, and by the mouse alone.
+ * - **End to end**: World 1 level 1 by keys alone and by the mouse alone, and a Free Play round finished by the mouse
+ *   (by keys, on react-native-web's own buttons: tests/reef-3d-band-web.test.tsx).
  */
 import React from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
@@ -329,22 +330,8 @@ describe("RB1.16 the play surface's keyboard focus ring (reviews 1 and 2 on #673
 });
 
 describe("RB1.16 the band's buttons on the web (review 1 on #673)", () => {
-  it("presses Show a fit with Enter and Finish with Space on the focused button, once each, with no pointer at all", async () => {
-    const reef = craft("endless", [0], [polyp(), polyp(1), polyp(3)], { moves: 1, score: 10 });
-    await mount({ level: "endless" as never, helper: true, savedReef: { ...reef, helper: true, helped: true, hearts: reef.rules.helperHearts } as never });
-    expect(lit()).toEqual([]);
-    await keyOnButton("reef3d-show-fit", "Enter");
-    const fit = showReef3DFit(last())!, shape = last().pieces[fit.slot]!.shape;
-    expect(lit(), "Show a fit's light").toEqual(cover(shape, fit.row, fit.col));
-    expect(saves).toHaveLength(1);
-    await keyOnButton("reef3d-show-fit", " ");
-    expect(lit()).toEqual(cover(shape, fit.row, fit.col));
-    expect(ends).toHaveLength(0);
-    await keyOnButton("reef3d-finish", " ");
-    expect(last().status).toBe("stopped");
-    expect(ends).toHaveLength(1);
-  });
-
+  // Enter and Space on the focused Finish and Show a fit, on react-native-web's own <button>, and Free Play's ten drops
+  // by keys finished with each: tests/reef-3d-band-web.test.tsx (review 2 on #673).
   it("leaves a pointer's click to the press it ends: a mouse on Finish finishes once, and a click mid-press does nothing", async () => {
     await mount({ level: "endless" as never, savedReef: craft("endless", [0], [polyp(), polyp(1), polyp(3)], { moves: 1, score: 10 }) as never });
     const button = host("reef3d-finish")[0]!, at = { nativeEvent: { locationX: 20, locationY: 20, pageX: 200, pageY: 100 } };
@@ -517,18 +504,6 @@ async function playOut(drop: (m: { slot: number; row: number; col: number }) => 
   }
   return drops;
 }
-/**
- * A key on a focused band button, as the browser runs it: the keydown reaches the page first (the board must leave it
- * alone), and then, unprevented, the <button> clicks itself with no pointer behind the click (`detail` 0).
- */
-async function keyOnButton(id: string, key: "Enter" | " ") {
-  const button = host(id)[0]!, focused = { closest: (sel: string) => sel.includes("button") };
-  const prevented = await press({ key, code: CODES[key], target: focused });
-  expect(prevented, `${key} on ${id} left to the button`).toBe(false);
-  await act(async () => { button.props.onClick({ detail: 0 }); });
-  await frames(2);
-}
-async function keyFinish() { await keyOnButton("reef3d-finish", "Enter"); }
 async function tapFinish() {
   const button = host("reef3d-finish")[0]!, at = { nativeEvent: { locationX: 20, locationY: 20, pageX: 200, pageY: 100 } };
   await act(async () => { button.props.onResponderGrant(at); button.props.onResponderRelease(at); });
@@ -536,7 +511,7 @@ async function tapFinish() {
 }
 
 describe("RB1.16 World 1 and Free Play, end to end on the web", () => {
-  for (const [how, drop, end] of [["keys", keyDrop, keyFinish], ["the mouse", mouseDrop, tapFinish]] as const) {
+  for (const [how, drop] of [["keys", keyDrop], ["the mouse", mouseDrop]] as const) {
     it(`World 1 level 1 by ${how} alone, to its win`, async () => {
       await mount({ seed: winningSeed() });
       const drops = await playOut(drop, () => ends.length > 0);
@@ -545,14 +520,16 @@ describe("RB1.16 World 1 and Free Play, end to end on the web", () => {
       expect(ends[0]!.result.stars).toBeGreaterThan(0);
     });
 
-    it(`Free Play by ${how}, ten drops and Finish`, async () => {
-      await mount({ level: "endless" as never, seed: 4242 });
-      await playOut(drop, () => saves.filter(s => s.moves > 0).length >= 10 || ends.length > 0, 10);
-      expect(last().status).toBe("playing");
-      expect(last().moves).toBeGreaterThanOrEqual(10);
-      await end();
-      expect(last().status).toBe("stopped");
-      expect(ends).toHaveLength(1);
-    });
   }
+
+  // By keys, Free Play's ten drops and Finish run on react-native-web's own <button>: tests/reef-3d-band-web.test.tsx.
+  it("Free Play by the mouse, ten drops and Finish", async () => {
+    await mount({ level: "endless" as never, seed: 4242 });
+    await playOut(mouseDrop, () => saves.filter(s => s.moves > 0).length >= 10 || ends.length > 0, 10);
+    expect(last().status).toBe("playing");
+    expect(last().moves).toBeGreaterThanOrEqual(10);
+    await tapFinish();
+    expect(last().status).toBe("stopped");
+    expect(ends).toHaveLength(1);
+  });
 });
