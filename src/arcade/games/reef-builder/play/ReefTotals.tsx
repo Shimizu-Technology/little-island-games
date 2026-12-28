@@ -29,10 +29,11 @@ export function ReefTotals({ frame, totals, pipLine }: {
   const messages = equations.length ? equations : pipLine ? [pipLine] : [];
   return (
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={box({ x: 0, y: 0, ...frame.arena })}>
-      {totals ? (["row", "col"] as const).map((axis, index) => {
+      {totals ? (["row", "col"] as const).map((axis) => {
         const r = boxes[axis];
-        const label = axis === "row" ? "Row" : "Column";
-        return <Text key={axis} testID={`reef3d-${axis}-total`} allowFontScaling={false} style={{ ...box(r), color: INK, backgroundColor: WATER, fontWeight: "800", fontSize: 11, lineHeight: r.height, borderRadius: r.height / 2, textAlign: "center" }}>{`${label} ${totals[index] + 1} · ${totals[index + 2]}`}</Text>;
+        const [row, col, rowSum, colSum] = totals;
+        const label = axis === "row" ? `Row ${row + 1} · ${rowSum}` : `Column ${col + 1} · ${colSum}`;
+        return <Text key={axis} testID={`reef3d-${axis}-total`} allowFontScaling={false} style={{ ...box(r), color: INK, backgroundColor: WATER, fontWeight: "800", fontSize: 11, lineHeight: r.height, borderRadius: r.height / 2, textAlign: "center" }}>{label}</Text>;
       }) : null}
       {messages.length ? <View style={{ position: "absolute", left: badgeLeft, top: rect.y, width: rect.x + rect.width - badgeLeft, height: rect.height, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 3 }}>
         {messages.map((message, i) => <Text key={i} testID={equations.length ? "reef3d-past-ten-bubble" : "reef3d-pip-total"} allowFontScaling={false} style={{ color: INK, backgroundColor: SUM, paddingHorizontal: 6, borderRadius: 12, fontSize: 12, lineHeight: 20, fontWeight: "800" }}>{message}</Text>)}
