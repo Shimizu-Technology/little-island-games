@@ -63,9 +63,12 @@ describe('GLStage', () => {
     expect(runtime.sizes.at(-1)).toEqual([2266, 1488]);
   });
   it('takes the size when the layout comes first, and waits while there is none', async () => {
-    await act(async () => { tree = create(stage(true)); });
+    const contextCreated = vi.fn();
+    await act(async () => { tree = create(React.cloneElement(stage(true), { onContextCreate: contextCreated })); });
     await layout(0, 0);
+    expect(contextCreated).not.toHaveBeenCalled();
     await act(async () => runtime.create!({ drawingBufferWidth: 1488, drawingBufferHeight: 2266, endFrameEXP() {} }));
+    expect(contextCreated).toHaveBeenCalledTimes(1);
     tick(5);
     expect(drawn).toHaveLength(0);
     await layout(1133, 744);

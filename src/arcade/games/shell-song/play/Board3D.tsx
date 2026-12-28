@@ -8,6 +8,7 @@ import { Text } from '../../../../components/Text';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { useNunitoLoaded } from '../../../../ui/fonts';
 import type { ArcadeTone } from '../../../audio';
+import { FirstFrameWait } from '../../../kit3d/firstFrame';
 import type { ArcadeFixedResult } from '../../../plays';
 import type { OutfitId } from '../../../progress';
 import type { ArcadeLevel, ArcadeResult } from '../../../types';
@@ -266,8 +267,10 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const line = song3DHudRect(layout);
 
   return <View style={styles.fill} onLayout={onLayout} testID="song3d-board">
-    {measuredLayout && <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick}
-      onContextCreate={onContextCreate} onFirstDraw={firstDrawn ? undefined : onFirstDraw}/>}
+    {measuredLayout
+      ? <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick}
+        onContextCreate={onContextCreate} onFirstDraw={firstDrawn ? undefined : onFirstDraw}/>
+      : <FirstFrameWait/>}
     {ready && <>
       {reader
         ? <Song3DReaderShells areas={layout.shells.map(s => s.area)} play={readerPlay}/>

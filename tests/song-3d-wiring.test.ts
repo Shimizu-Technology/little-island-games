@@ -255,12 +255,14 @@ describe('(c) zero import side effects and light loading from plays.tsx', () => 
     return seen;
   };
 
-  it('Round3D.tsx loads React eagerly and the board, Pause part and lesson lazily', () => {
+  it('Round3D.tsx loads React and the round-cover context eagerly and the rest lazily', () => {
     const { staticSpecs: eager, dynamicSpecs: lazy } = runtimeEdgeKinds(`${PLAY}/Round3D.tsx`);
-    expect(eager.sort()).toEqual(['react']);
+    expect(eager.sort()).toEqual(['../../../kit3d/firstFrame', 'react']);
     expect(lazy.sort()).toEqual(['./PauseExtra', './RoundBoard', './ShowMe']);
     const loaded = [...loadedWith(`${PLAY}/Round3D.tsx`)].map(f => path.normalize(f));
-    expect(loaded).toEqual([path.normalize(`${PLAY}/Round3D.tsx`)]);
+    const firstFrame = 'src/arcade/kit3d/firstFrame.ts';
+    expect(loaded).toEqual([path.normalize(`${PLAY}/Round3D.tsx`), path.normalize(firstFrame)]);
+    expect(runtimeEdgeKinds(firstFrame)).toEqual({ staticSpecs: ['react'], dynamicSpecs: [] });
   });
 
   it('entry.tsx statically loads no store, UI kit, three, expo-gl, expo-constants, GLStage, Stage3D, Board3D, PauseExtra or proved.ts', () => {

@@ -39,12 +39,12 @@ function lessonLayout(width: number, height: number): Song3DShoreLayout {
 }
 
 /** The sheet owns the controls. Mount the picture and its sources only while the lesson is active. */
-export function SongLesson({ active = true, outfit }: ArcadeTeachProps) {
+export function SongLesson({ active = true, held = false, outfit }: ArcadeTeachProps) {
   // SS1.20 adds the Sound a Word showing here, inside the same sheet frame.
-  return active ? <ShoreLesson outfit={outfit}/> : null;
+  return active ? <ShoreLesson outfit={outfit} held={held}/> : null;
 }
 
-function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
+function ShoreLesson({ held, outfit }: { held: boolean; outfit: ArcadeTeachProps['outfit'] }) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -56,14 +56,17 @@ function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
   const [resting, setResting] = useState(false);
   const session = useRef<ReturnType<typeof playSongLesson> | null>(null);
   const readerNow = useRef(reader);
-  const soundNow = useRef(sound && effects !== false);
+  const heldNow = useRef(held);
+  const enabled = sound && effects !== false && !held;
+  const soundNow = useRef(enabled);
   const pools = useRef(new Map<string, ReturnType<typeof createVoicePool>>());
-  const enabled = sound && effects !== false;
   useLayoutEffect(() => { readerNow.current = reader; }, [reader]);
   useLayoutEffect(() => {
+    heldNow.current = held;
     soundNow.current = enabled;
+    // Disabling also stops active clips and drops waiting voices while the picture keeps running.
     for (const pool of pools.current.values()) pool.setEnabled(enabled);
-  }, [enabled]);
+  }, [enabled, held]);
 
   useLayoutEffect(() => {
     // The game's effects bank is muted while the shared sheet is up. The lesson owns just the clips it uses.
@@ -83,7 +86,8 @@ function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
     const tone = Object.assign((key: string) => { hold(key); }, { hold });
     const showing = playSongLesson(tone, {
       dots: setDots, tap: setHand, resting: setResting,
-      reader: () => readerNow.current, announce,
+      reader: () => readerNow.current,
+      announce: line => { if (!heldNow.current) announce(line); },
     });
     if (soundNow.current) {
       for (const shell of showing.run.engine.round.pattern) poolFor(song3DVoice(shell));
