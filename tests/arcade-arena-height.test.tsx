@@ -62,16 +62,24 @@ const page = vi.hoisted(() => ({
   measures: [] as (() => void)[],
   /** Measures wait until the test runs them (`measure`), not for their task. */
   hold: false,
+  /** Runs the measures waiting inside the next commit of the safe areas, after its layout effects and before its passive ones. */
+  measureInCommit: false,
+  /** Each Yoga view's last laid-out height, by test ID, which it reports a change from. */
+  laid: new Map<string, number | undefined>(),
   /**
    * react-native-web's ResizeObserver callback for a watched view: it takes the view's handler now and measures the view
    * a task later (UIManager.measure), giving that handler the size the page has then.
    */
   observe(id: string) {
-    const handler = this.watched.get(id)?.current;
-    if (typeof handler !== 'function') return;
-    this.measures.push(() => this.report(id, handler));
+    const view = this.watched.get(id), handler = view?.current;
+    if (!view || typeof handler !== 'function') return;
+    // As there, a view that has left the page by its measure's task (no longer connected) is not measured. A view
+    // leaves the watched views as it unmounts.
+    this.measures.push(() => { if (this.watched.get(id) === view) this.report(id, handler); });
     if (!this.hold) setTimeout(() => this.measure(), 0);
   },
+  /** Runs the measures waiting now, inside a commit (`measureInCommit`). */
+  measureNow() { this.measureInCommit = false; this.measure(); },
   /** Runs the measures waiting. */
   measure() { for (const run of this.measures.splice(0)) run(); },
   /** Yoga's views with an `onLayout`, by test ID, each with its latest one. */
@@ -79,26 +87,31 @@ const page = vi.hoisted(() => ({
   /** A view's content changes size: on the web its observer fires (`observe`); Yoga reports it to the latest handler. */
   resizeContent(id: string, content: { width: number; height: number }) {
     this.contents.set(id, content);
-    if (this.native) this.report(id, this.yoga.get(id)?.current);
-    else this.observe(id);
+    if (!this.native) { this.observe(id); return; }
+    // Yoga reports the new size once: the view's next commit finds it already laid out at it.
+    this.laid.set(id, this.layoutOf(id)?.height);
+    this.report(id, this.yoga.get(id)?.current);
   },
 }));
 const safe = vi.hoisted(() => ({ insets: { top: 47, bottom: 34, left: 0, right: 0 }, listeners: new Set<() => void>() }));
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
+// The arcade screen reads Reduce Motion and the screen reader for its result card's entrance.
+vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: false, useReducedMotion: () => false }));
+vi.mock('../src/components/screenReader', () => ({ useScreenReader: () => false, announce() {} }));
 vi.mock('react-native', async () => {
   const { createElement, useLayoutEffect, useRef } = await import('react');
   /** react-native-web's View, as far as `onLayout` goes (react-native-web 0.21 modules/useElementLayout). */
   function View(props: Record<string, unknown> & { children?: React.ReactNode }) {
-    const handler = useRef<Handler>(undefined), style = useRef<unknown>(undefined), laidOut = useRef<number | undefined>(undefined), id = props.testID as string | undefined;
+    const handler = useRef<Handler>(undefined), style = useRef<unknown>(undefined), id = props.testID as string | undefined;
     // The latest handler is kept on the view whenever it changes, and so is its style, for its size.
     useLayoutEffect(() => { handler.current = props.onLayout as Handler; }, [props.onLayout]);
     useLayoutEffect(() => { style.current = props.style; });
     // Watching starts only on mount, and only for a view that had a handler then.
     useLayoutEffect(() => {
       if (id) { page.mounts.push(id); page.styles.set(id, style); }
-      if (id && page.native) page.yoga.set(id, handler);
+      if (id && page.native) { page.yoga.set(id, handler); page.laid.delete(id); }
       if (!id || typeof handler.current !== 'function' || page.native) return;
       page.watched.set(id, handler);
       // A ResizeObserver reports a view's size once just after it starts watching it.
@@ -110,14 +123,16 @@ vi.mock('react-native', async () => {
     useLayoutEffect(() => {
       if (!page.native || !id || !page.contents.has(id) || typeof handler.current !== 'function') return;
       const height = page.layoutOf(id)?.height;
-      if (height === laidOut.current) return;
-      laidOut.current = height;
+      if (page.laid.has(id) && height === page.laid.get(id)) return;
+      page.laid.set(id, height);
       void Promise.resolve().then(() => page.report(id, handler.current));
     });
     return createElement('View', props, props.children);
   }
   return {
     View, TextInput: 'TextInput', ScrollView: 'ScrollView',
+    // The result card's entrance (ArcadeScreen's ResultEntrance) lands at once.
+    Animated: { View: 'AnimatedView', Value: class { value: number; constructor(value: number) { this.value = value; } setValue(value: number) { this.value = value; } interpolate() { return this; } }, timing: (value: { setValue(next: number): void }, config: { toValue: number }) => ({ start: () => value.setValue(config.toValue), stop: () => {} }) },
     useWindowDimensions: () => viewport,
     AppState: { addEventListener: () => ({ remove() {} }) },
     Platform: { get OS() { return page.native ? 'ios' : 'web'; }, select: (o: Record<string, unknown>) => (page.native ? o.ios ?? o.native : o.web) ?? o.default },
@@ -128,9 +143,20 @@ vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
 // The safe areas, which a test may change while the screen is up (Safari's or an installed web app's, iPad Split View).
 vi.mock('react-native-safe-area-context', async () => {
-  const { useSyncExternalStore } = await import('react');
+  const { useLayoutEffect, useSyncExternalStore } = await import('react');
   const subscribe = (listener: () => void) => { safe.listeners.add(listener); return () => { safe.listeners.delete(listener); }; };
-  return { useSafeAreaInsets: () => useSyncExternalStore(subscribe, () => safe.insets) };
+  /**
+   * Not the library's: drawn beside the screen, after it. It renders in the same commit as the screen when the safe
+   * areas change, so its layout effect runs after the screen's layout effects and before any passive effect of that
+   * commit. There it runs the measures waiting when the test asks (`measureInCommit`), which tells a value the screen
+   * keeps in a layout effect from one it would keep in a passive effect.
+   */
+  function CommitProbe() {
+    useSyncExternalStore(subscribe, () => safe.insets);
+    useLayoutEffect(() => { if (page.measureInCommit) page.measureNow(); });
+    return null;
+  }
+  return { useSafeAreaInsets: () => useSyncExternalStore(subscribe, () => safe.insets), CommitProbe };
 });
 vi.mock('react-native-svg', () => ({ default: 'Svg', Rect: 'Rect' }));
 vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace() {} }, useNavigation: () => navigation }; });
@@ -219,6 +245,7 @@ vi.mock('../src/arcade/plays', async importOriginal => {
 });
 
 const { ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');
+const { CommitProbe } = await import('react-native-safe-area-context') as unknown as { CommitProbe: () => null };
 const { arcadeGames } = await import('../src/arcade/registry');
 const { StoreProvider } = await import('../src/state/Store');
 const { emptySave } = await import('../src/state/validation');
@@ -242,7 +269,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
   page.mounts.length = 0; page.watched.clear(); page.sizes.clear(); page.contents.clear(); page.styles.clear(); page.reports.length = 0; page.native = false;
-  page.measures.length = 0; page.hold = false; page.yoga.clear();
+  page.measures.length = 0; page.hold = false; page.measureInCommit = false; page.laid.clear(); page.yoga.clear();
   safe.insets = { top: 47, bottom: 34, left: 0, right: 0 }; focus.active = null;
   page.sizes.set('arcade-arena', { x: 0, y: 0, ...MEASURED });
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
@@ -264,7 +291,7 @@ const lastOverlayTop = () => boards.overlayTops[boards.overlayTops.length - 1];
 
 async function open(id: string) {
   const game = arcadeGames.find(g => g.id === id)!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<><StoreProvider><ArcadeGameScreen game={game}/></StoreProvider><CommitProbe/></>); });
   await settle();
 }
 /** From the level map through the start card into a round. */
@@ -328,6 +355,22 @@ describe('the arena when a round starts', () => {
     expect(board()).toHaveLength(1);
     expect(page.mounts.filter(id => id === 'arcade-arena')).toHaveLength(2);
     expect(lastBoardSize()).toEqual({ width: 390, height: 620 });
+  });
+
+  it('reports nothing for a measure still waiting when its view leaves the page, as react-native-web skips a node no longer connected', async () => {
+    await open('crab-crossing');
+    await startRound('w1-1');
+    page.hold = true;
+    // The arena's observer fires, and before its measure's task the round ends and the arena goes.
+    await act(async () => { page.observe('arcade-arena'); });
+    expect(page.measures).toHaveLength(1);
+    await act(async () => { board()[0].props.onResult({ cleared: true, stars: 3, score: 420, detail: 'Cleared' }); });
+    await settle();
+    expect(host('arcade-arena')).toHaveLength(0);
+    const arenaReports = () => page.reports.filter(r => r.id === 'arcade-arena').length;
+    const before = arenaReports();
+    await act(async () => { page.measure(); });
+    expect(arenaReports()).toBe(before);
   });
 });
 
@@ -453,8 +496,11 @@ describe('the round\'s header when the top safe area changes mid-round', () => {
       // registered observer reports it, and Yoga lays it out again.
       await setInsets(to);
       if (!native) expect(page.watched.has('arcade-header')).toBe(true);
+      const reportsBefore = headerReports();
       await act(async () => { page.resizeContent('arcade-header', { width: 390, height: ROW + 20 }); });
       await settle();
+      // One report of the new size, on the web and on native alike.
+      expect(headerReports() - reportsBefore).toBe(1);
       expect(lastOverlayTop()).toBe(ROW + 20 + 16 + to);
       expect(lastOverlayTop()).toBe(onPage());
     });
@@ -476,11 +522,13 @@ describe('the round\'s header when the top safe area changes mid-round', () => {
       page.contents.set('arcade-header', { width: 389, height: ROW });
       await act(async () => { page.observe('arcade-header'); });
       expect(page.measures).toHaveLength(1);
-      // The safe area changes before the measure's task.
+      // The safe area changes, and the measure's task runs in that very commit: after its layout effects, before its
+      // passive ones. The measure reads the header as it is now, its padding holding the new safe area, and the inset
+      // it records must already be the new one (a `useEffect` would still hold the old).
+      page.measureInCommit = true;
       await setInsets(to);
-      expect(page.measures).toHaveLength(1);
-      // The measure reads the header as it is now, its padding holding the new safe area.
-      await act(async () => { page.measure(); });
+      expect(page.measureInCommit).toBe(false);
+      expect(page.measures).toHaveLength(0);
       await settle();
       expect(onPage()).toBe(ROW + 16 + to);
       expect(lastOverlayTop(), `${from} to ${to}`).toBe(onPage());

@@ -14,6 +14,12 @@ export type ArcadeTeachProps = {
   active?: boolean;
   /** The level the lesson is shown for, so a game may teach one world differently from another. */
   level?: ArcadeLevel | "endless";
+  /**
+   * True while the round started from this sheet is held under it, until its first picture: while true, play no sound
+   * and make no announcement; keep drawing. Tones through `onTone` are already silent then; a lesson with its own voices
+   * or announcements must hold them itself. Left out (never false) whenever the sheet is not held.
+   */
+  held?: boolean;
 };
 /** Game demos supply only their teaching content; the frame owns the sheet and completion. */
 export function PlayTeaching({ children, goal, detail, onHear, onPlay }: {
