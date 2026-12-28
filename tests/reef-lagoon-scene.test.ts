@@ -861,6 +861,32 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
     world.dispose();
   });
 
+  it('disposes the tray outline it rebuilds when the tray scale changes, and keeps only the new one (review 1 on #673)', () => {
+    const world = new LagoonWorld(defaultLook);
+    const w = inside(world);
+    const SIDEWAYS = DEVICES.find(d => d.label === 'sideways 844x390')!;
+    const trayInk = () => [...new Set([...w.tray, ...w.trayDim].flatMap(c => meshesOf(c).ink.map(m => m.geometry)))];
+    world.update(frame(SIDEWAYS));
+    expect(world.layout.trayScale).toBeCloseTo(0.7, 9);
+    const before = trayInk(), gone = new Set<BufferGeometry>();
+    for (const g of before) g.addEventListener('dispose', () => { gone.add(g); });
+    // A turn back to portrait: the tray draws at 0.45 again, so its outline is rebuilt at the new width.
+    world.update(frame(IPHONE));
+    expect(world.layout.trayScale ?? TRAY_SCALE).toBeCloseTo(TRAY_SCALE, 9);
+    const after = trayInk();
+    for (const g of after) expect(before, 'a new tray outline').not.toContain(g);
+    expect([...gone].sort((a, b) => a.id - b.id), 'every old tray outline disposed').toEqual([...before].sort((a, b) => a.id - b.id));
+    const owned = new Set(world.ownedResources().geometries);
+    for (const g of before) expect(owned.has(g), 'old outline no longer owned').toBe(false);
+    for (const g of after) expect(owned.has(g), 'new outline owned').toBe(true);
+    // And back to sideways: the same again, once.
+    const second = new Set<BufferGeometry>();
+    for (const g of after) g.addEventListener('dispose', () => { second.add(g); });
+    world.update(frame(SIDEWAYS));
+    expect(second.size).toBe(after.length);
+    world.dispose();
+  });
+
   it('draws the tray at 0.45 of a space in three slots (0.7 on a phone held sideways), and the coral in hand at full size above the band, Islander, Pip and tray', () => {
     const world = new LagoonWorld(defaultLook);
     const w = inside(world);

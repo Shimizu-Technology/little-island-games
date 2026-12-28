@@ -183,6 +183,31 @@ describe("RB1.16 the web keyboard", () => {
     // The Block's right column stops at the reef's edge: columns 6 and 7.
     expect(lit()).toEqual(cover(6, 0, 6));
     expect(host("reef3d-key-spot")).toHaveLength(0);
+    // Back on the coral: the outline comes again; Escape takes it away with the choice (review 1 on #673).
+    for (let i = 0; i < 10; i++) await press("ArrowLeft");
+    expect(host("reef3d-key-spot")).toHaveLength(1);
+    await press("Escape");
+    expect(host("reef3d-key-spot")).toHaveLength(0);
+    expect(lit()).toEqual([]);
+  });
+
+  it("takes its key listener away when the board goes, and the outline with it", async () => {
+    const block = { shape: 6, value: 1, color: 2, source: "converted" as const };
+    await mount({ level: "endless" as never, savedReef: craft("endless", [0, 1, 8, 9], [block, polyp(1), polyp(3)], { moves: 1 }) as never });
+    await press("1");
+    for (let i = 0; i < 10; i++) await press("ArrowUp");
+    for (let i = 0; i < 10; i++) await press("ArrowLeft");
+    expect(host("reef3d-key-spot")).toHaveLength(1);
+    expect(listeners.size).toBe(1);
+    const [gone] = [...listeners];
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    expect(listeners.size).toBe(0);
+    // A key the page still had on its way does nothing and isn't kept from the page.
+    const e = keyEvent({ key: "Enter", code: "Enter" });
+    await act(async () => { gone!(e); });
+    expect(e.prevented).toBe(false);
+    expect(saves).toHaveLength(1);
   });
 
   it("puts the coral back with Escape and pauses with P, once a press", async () => {

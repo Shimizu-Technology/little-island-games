@@ -527,15 +527,17 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   // Pause opens does nothing).
   useEffect(() => {
     if (Platform.OS !== "web" || !active || typeof window === "undefined") return;
+    let live = true;
     const onKey = (e: KeyboardEvent) => {
-      // A key landing as Pause opens is the page's again: neither taken nor prevented (review 1 on #673).
+      // A key landing as Pause opens, or after the board has gone, is the page's again: neither taken nor prevented
+      // (review 1 on #673).
       const action = reef3DKeyAction(e);
-      if (!action || !feelNow.current.active) return;
+      if (!live || !action || !feelNow.current.active) return;
       e.preventDefault();
       keyAction(action);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => { live = false; window.removeEventListener("keydown", onKey); };
   }, [active, keyAction]);
   const readerView = reader ? hud.readerView : null, aimCells = hud.aimCells;
 

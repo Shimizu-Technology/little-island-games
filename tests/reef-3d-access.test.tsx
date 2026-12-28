@@ -36,12 +36,17 @@ const hoisted = vi.hoisted(() => ({
   heard: [] as string[],
   windowAction: null as null | (() => void),
   dims: { width: 393, height: 852, fontScale: 1 },
+  /** The screen reader's "screenReaderChanged" listeners, as the app's hook keeps them. */
+  readerListeners: new Set<(on: boolean) => void>(),
 }));
 vi.mock("react-native", () => ({
   View: "View", Text: "Text", Platform: { OS: "ios" },
   AccessibilityInfo: {
     isScreenReaderEnabled: () => Promise.resolve(hoisted.reader),
-    addEventListener: () => ({ remove() {} }),
+    addEventListener: (kind: string, f: (on: boolean) => void) => {
+      if (kind === "screenReaderChanged") hoisted.readerListeners.add(f);
+      return { remove() { hoisted.readerListeners.delete(f); } };
+    },
     announceForAccessibility: (words: string) => { hoisted.heard.push(`say: ${words}`); },
     sendAccessibilityEvent: (node: { testID?: string } | null, kind: string) => { hoisted.heard.push(`${kind}: ${node?.testID ?? "?"}`); },
   },
@@ -123,7 +128,7 @@ async function placeBy(slot: number, row: number, col: number) {
 }
 
 beforeEach(() => {
-  hoisted.gl = null; hoisted.reader = true; hoisted.heard.length = 0; hoisted.windowAction = null;
+  hoisted.gl = null; hoisted.reader = true; hoisted.heard.length = 0; hoisted.windowAction = null; hoisted.readerListeners.clear();
   hoisted.dims = { width: 393, height: 852, fontScale: 1 };
   W = 393; H = 852 - 59 - 34;
   saves.length = 0; ends.length = 0;
@@ -163,6 +168,41 @@ describe("RB1.16 the tray and the reef, read as buttons", () => {
     await mount();
     expect(host("reef3d-reader")).toHaveLength(0);
     expect(root!.root.findAll(n => typeof n.type === "string" && n.props.onAccessibilityTap && /reader/.test(String(n.props.testID)))).toHaveLength(0);
+  });
+});
+
+describe("RB1.16 the reader's tray and reef come and go with the screen reader (review 1 on #673)", () => {
+  const readerTurns = (on: boolean) => act(async () => { hoisted.reader = on; for (const f of [...hoisted.readerListeners]) f(on); });
+  const spaces = () => root!.root.findAll(n => typeof n.type === "string" && /^reef3d-reader-space-\d+$/.test(String(n.props.testID)));
+  it("draws them when VoiceOver turns on mid-round, takes them away when it turns off, and stops listening once the board goes", async () => {
+    hoisted.reader = false;
+    await mount({ level: "endless" as never, savedReef: craft("endless", [9], [polyp(), BOOT, polyp(1)]) as never });
+    expect(host("reef3d-reader")).toHaveLength(0);
+    expect(hoisted.readerListeners.size).toBe(1);
+    await readerTurns(true);
+    await frames(2);
+    expect(host("reef3d-reader")).toHaveLength(1);
+    expect(spaces()).toHaveLength(64);
+    expect(labelOf(space(1, 1))).toBe("Row 2, column 2, coral");
+    expect(labelOf(coral(1))).toBe("Coral 2 of 3, Boot, four spaces, fits");
+    // A choice while it runs is said; once it is off, the buttons go and nothing more is said.
+    heard();
+    await iosDoubleTap(coral(0));
+    await frames(1);
+    expect(heard()).toEqual(["say: Polyp chosen"]);
+    await readerTurns(false);
+    await frames(2);
+    expect(host("reef3d-reader")).toHaveLength(0);
+    expect(spaces()).toHaveLength(0);
+    await frames(30);
+    expect(heard()).toEqual([]);
+    // Back on: the same reef, read again.
+    await readerTurns(true);
+    await frames(2);
+    expect(spaces()).toHaveLength(64);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    expect(hoisted.readerListeners.size, "the listener goes with the board").toBe(0);
   });
 });
 
