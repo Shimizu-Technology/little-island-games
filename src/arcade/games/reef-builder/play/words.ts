@@ -1,5 +1,5 @@
 /**
- * Reef Builder 3D's card and Pause words for World 1 and Free Play (RB1.13, issue #587; spec *Everything around the
+ * Reef Builder 3D's card and Pause words for the worlds and Free Play (spec *Everything around the
  * game*, "Goal line, tagline, Helper text…", and *Controls and access*, "First-time hint"). Pure data.
  *
  * Every line here goes through the word check. The star goals themselves live in the 3D level table (levels3d.ts):
@@ -8,6 +8,14 @@
 
 /** Helper on a World 1–6 level card and in its Pause sheet. */
 export const REEF3D_HELPER_WORLDS = "Five hearts, Show a fit and a kinder drop. Same stars.";
+/** Goal lines for the 3D level cards in Worlds 2–6. */
+export const REEF3D_WORLD_GOALS = {
+  w2: "Fill lines to let the fish swim free.",
+  w3: "Fill lines to let the fish swim free.",
+  w4: "Fill a line around the rocks. Rocks stay put.",
+  w5: "Fill a line around the rocks. Rocks stay put.",
+  w6: "Fill a line around the rocks. Rocks stay put.",
+} as const;
 /** Helper on the Free Play card and in its Pause sheet (`helperDetailInFreePlay`). */
 export const REEF3D_HELPER_FREE_PLAY = "Five hearts, Show a fit and a kinder drop. No level stars in Free Play.";
 /**

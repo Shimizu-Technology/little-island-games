@@ -41,6 +41,9 @@ export function buildTrie(words: ReadonlySet<string>): TrieNode {
 const FROZEN_DETAILS: Readonly<Record<string, string>> = {
   'crab-crossing/w3': 'Follow the moon to your burrow.',
   'crab-crossing/w6': 'Hop between small islands and moving logs.',
+  'reef-builder/w4': 'Cross-currents leave rocky spaces to build around.',
+  'reef-builder/w5': 'Sheltered fish need winding channels.',
+  'reef-builder/w6': 'Plan around scattered reef islands.',
 };
 /**
  * Fruit Bat Flight's tagline as it was when children found words in it. The shelf shows a newer one once the

@@ -28,16 +28,17 @@ import type React from 'react';
 import type { ArcadeBoardProps, ArcadePlay } from '../../../plays';
 import type { ArcadeLevel, LevelId, WorldId } from '../../../types';
 import { REEF_3D } from './choose';
-import { reef3DLevel } from './levels3d';
+import { REEF_WORLDS, reef3DLevel, type ReefWorld } from './levels3d';
 import { resetReef3DTally } from './meter';
-import { REEF2D_HELPER_FREE_PLAY, REEF3D_HELPER_FREE_PLAY, REEF3D_HELPER_WORLDS } from './words';
+import { REEF2D_HELPER_FREE_PLAY, REEF3D_HELPER_FREE_PLAY, REEF3D_HELPER_WORLDS, REEF3D_WORLD_GOALS } from './words';
 
 export type Reef3DSwitch = ReadonlySet<WorldId | 'endless'>;
+export type Reef3DRoundProps = ArcadeBoardProps & { sceneryCycle?: readonly ReefWorld[] };
 export type Reef3DOptions = {
   /** Which worlds play the 3D reef; `REEF_3D` unless a test supplies its own. */
   on?: Reef3DSwitch;
   /** The board for a 3D level. It is given the saved round through `savedReef` and converts a v2 one with `fromSavedReef` itself. */
-  Board3D?: (props: ArcadeBoardProps) => React.ReactElement;
+  Board3D?: (props: Reef3DRoundProps) => React.ReactElement;
   /**
    * The Pause sheet's part for a 3D level (play/PauseExtra.tsx). `plays.tsx` passes it with the board, so this module
    * never loads the screen's UI itself.
@@ -52,6 +53,13 @@ export function withReef3D(entry: Omit<ArcadePlay, 'savedRound'>, { on = REEF_3D
   const some3D = !!Board3D && on.size > 0;
   if (!some3D) return { ...entry, savedRound: { plays3D } };
   const board3D = Board3D!;
+  const sceneryCycle = REEF_WORLDS.filter(world => world === 'w1' || on.has(world));
+  const goal2D = entry.goal;
+  const goal: ArcadePlay['goal'] = goal2D && ((at, together) => {
+    const world = worldOf(at);
+    return plays3D(at) && world !== 'w1' && world !== 'learn' && world !== 'endless'
+      ? REEF3D_WORLD_GOALS[world] : goal2D(at, together);
+  });
   const level = (id: LevelId) => {
     const flat = entry.level(id);
     return plays3D(flat) ? reef3DLevel(id) ?? flat : flat;
@@ -63,7 +71,10 @@ export function withReef3D(entry: Omit<ArcadePlay, 'savedRound'>, { on = REEF_3D
     ...entry,
     levels: entry.levels.map(l => (plays3D(l) ? reef3DLevel(l.id) ?? l : l)),
     level,
-    Board: (p: ArcadeBoardProps) => (plays3D(p.level) ? board3D(p) : entry.Board(p)),
+    Board: (p: ArcadeBoardProps) => plays3D(p.level)
+      ? board3D(p.level === 'endless' ? { ...p, sceneryCycle } : p)
+      : entry.Board(p),
+    ...(goal && sceneryCycle.length > 1 ? { goal } : {}),
     // Make Ten's own 3D Helper line comes with its 3D board (RB1.21); until then it keeps today's.
     helperDetail: (learning, at) => !at ? helper2D(learning)
       : at === 'endless' ? (plays3D(at) ? REEF3D_HELPER_FREE_PLAY : REEF2D_HELPER_FREE_PLAY)

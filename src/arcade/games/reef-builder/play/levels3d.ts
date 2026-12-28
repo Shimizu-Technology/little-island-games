@@ -6,7 +6,10 @@
  * to steady per-level coral pools and tide-based star goals (3 hearts, or 5 with Helper;
  * Make Ten has no hearts and awards 3 stars on completion). Pure data only.
  */
-import { allLevelIds, levelNumber, worldOf, type ArcadeLevel, type LevelId, type WorldId } from "../../../types";
+import { allLevelIds, levelNumber, worldIds, worldOf, type ArcadeLevel, type LevelId, type WorldId } from "../../../types";
+
+export type ReefWorld = Exclude<WorldId, "learn">;
+export const REEF_WORLDS: readonly ReefWorld[] = worldIds.filter((world) => world !== "learn");
 
 export const WORLD_HEARTS = 3;
 export const HELPER_HEARTS = 5;

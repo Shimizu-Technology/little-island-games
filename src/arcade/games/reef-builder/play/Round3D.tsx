@@ -12,6 +12,7 @@
 import React, { Suspense, useState } from "react";
 import type { ArcadeBoardProps } from "../../../plays";
 import type { ArcadeLevel } from "../../../types";
+import type { Reef3DRoundProps } from "./entry";
 import { reefScoredSeed } from "./proved";
 
 const ReefRoundStoreLazy = React.lazy(() => import("./RoundStore").then((m) => ({ default: m.ReefRoundStore })));
@@ -21,7 +22,7 @@ const ReefPauseExtraLazy = React.lazy(() => import("./PauseExtra").then((m) => (
 /** The seed a round of `level` plays for the screen's start `entropy`. */
 export const reef3DServedSeed = (level: ArcadeBoardProps["level"], entropy: number) => reefScoredSeed(level === "endless" ? "endless" : { id: level.id }, entropy);
 
-function ReefRound3D(p: ArcadeBoardProps) {
+function ReefRound3D(p: Reef3DRoundProps) {
   const [seed] = useState(() => reef3DServedSeed(p.level, p.seed));
   return <Suspense fallback={null}>
     <ReefRoundStoreLazy round={p} board={(reads) => <ReefBoard3DLazy {...p} seed={seed} {...reads}/>}/>
@@ -29,7 +30,7 @@ function ReefRound3D(p: ArcadeBoardProps) {
 }
 
 /** The board `withReef3D` plays for a level that plays 3D. */
-export function reef3DRound(p: ArcadeBoardProps): React.ReactElement {
+export function reef3DRound(p: Reef3DRoundProps): React.ReactElement {
   return <ReefRound3D {...p}/>;
 }
 
