@@ -514,6 +514,24 @@ describe("the stills' timetable on a steady surface", () => {
     expect(app.said.map((s) => s.line)).toEqual([0, 2, 3].map((i) => REEF_LESSON_LINES[stills[i]!.beat]));
   });
 
+  it("under Reduce Motion, back from the background part way through: the fresh lesson keeps to its own plan from the return", async () => {
+    const clock = await start(false);
+    const schedule = reefLessonSchedule(REEF_WORLD_LESSON, false);
+    await paced(clock, 2000);
+    await act(async () => { root!.update(lessonOf(false)); });
+    await paced(clock, 2100);
+    const back = clock.t;
+    await act(async () => { root!.update(lessonOf(true)); });
+    const ups: number[] = [];
+    const seen = fadeUps(ups);
+    let light = 0;
+    await paced(clock, back + 3000, (t) => { seen(); if (!light && beatOf(app.worlds.at(-1)?.rendered ?? null) === "light") light = t; });
+    // The first fade up a full still after the return, and the light within a frame of its plan.
+    expect(ups[0]! - back).toBe(REEF_LESSON_STILL_MS);
+    expect(light - back - schedule[1]!.start).toBeGreaterThanOrEqual(0);
+    expect(light - back - schedule[1]!.start).toBeLessThanOrEqual(20);
+  });
+
   it("a rotation a frame before a fade, its new lagoon not yet drawn as the fade begins: the next still still gets its full hold", async () => {
     const clock = await start(true);
     const ups: number[] = [];
