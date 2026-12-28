@@ -377,9 +377,10 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const firstFrames = useRef<{ round: string; open: boolean; covering: boolean; waiting: number; cover: RoundCover | null; teach: boolean; limit: ReturnType<typeof setTimeout> | undefined }>({ round: "", open: false, covering: false, waiting: 0, cover: null, teach: false, limit: undefined });
   const [cover, setCover] = useState<RoundCover | null>(null), [teachHold, setTeachHold] = useState("");
   // The round whose board is up, and whether the start card's copy (`cover`) or the Show me sheet is held over it. Pause
-  // ends the card's cover (it opens over the round, never over a copy of the card); the held sheet keeps Pause waiting.
+  // ends the card's cover (it opens over the round, never over a copy of the card). The held sheet keeps Pause waiting,
+  // and the cover stays under it: the sheet's backdrop is see-through, and the round below it is not drawn yet.
   const boardRound = level && playing ? round : "";
-  const coverOn = !!cover && cover.round === boardRound && !paused, teachHeld = !!teachHold && teachHold === boardRound && sheet === "teach";
+  const teachHeld = !!teachHold && teachHold === boardRound && sheet === "teach", coverOn = !!cover && cover.round === boardRound && (!paused || teachHeld);
   useEffect(() => {
     if (lastIdentity.current === identity) return;
     lastIdentity.current = identity; liveRound.current = ''; launchDare.current = null; setDare(null); setRoundDare(null);
@@ -555,8 +556,22 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   }, [arcade, game.id, level, round, name, expected, together, match.names, play]);
   // The result the board fixed at `onEnd`, when it passed one, is what every path saves and what the card shows.
   const fixedResult = useCallback(() => endedNow.current?.round === round ? endedNow.current.fixed : undefined, [round]);
-  // A repeated `onResult` for a round whose result card has opened does nothing, as before.
+  // The round shows: the start view held over it (the card's cover, or the Show me sheet the round started from) goes.
+  const reveal = useCallback((id: string) => {
+    const gate = firstFrames.current;
+    if (gate.round === id) {
+      gate.open = false; gate.covering = false;
+      clearTimeout(gate.limit); gate.limit = undefined;
+      // The Show me sheet the round started from closes now, as it closed at the start before.
+      if (gate.teach) { gate.teach = false; setSheet(now => now === "teach" ? null : now); }
+    }
+    setCover(now => now?.round === id ? null : now);
+    setTeachHold(now => now === id ? "" : now);
+  }, []);
+  // A repeated `onResult` for a round whose result card has opened does nothing, as before. A round that ends while its
+  // start view is still held over it shows first, so the result card never opens under the Show me sheet.
   const onResult = useCallback((next: ArcadeResult, helped = false, winner?: 0 | 1 | null) => {
+    if (firstFrames.current.round === round) reveal(round);
     const kept = fixedResult() ?? { result: next, helped, winner };
     if (cardRound.current === round || !saveRound(kept.result, kept.helped, kept.winner)) return;
     cardRound.current = round;
@@ -564,7 +579,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     setReminder(arcadeBreakDue(store.save.arcade?.breakMinutes ?? 0)); setResult(kept.result); setPlaying(false); setPaused(false); toTop();
     // The sound and break settings are read fresh when the card opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saveRound, fixedResult, game.id, round]);
+  }, [saveRound, fixedResult, game.id, round, reveal]);
   // Leaving to the map or going to the background during the beat saves the fixed result before the screen leaves it.
   // It answers true when nothing of the round is left unsaved.
   const saveFixed = useCallback(() => {
@@ -714,17 +729,6 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // A measure records the padding drawn when it is read, not when it was asked for: react-native-web takes the
   // handler as its observer fires and reads the height a task later, and the safe area may change in between (a
   // turn whose resize comes before the safe area's). So `onLayout` reads the padding last committed (`headerTopNow`).
-  const reveal = useCallback((id: string) => {
-    const gate = firstFrames.current;
-    if (gate.round === id) {
-      gate.open = false; gate.covering = false;
-      clearTimeout(gate.limit); gate.limit = undefined;
-      // The Show me sheet the round started from closes now, as it closed at the start before.
-      if (gate.teach) { gate.teach = false; setSheet(now => now === "teach" ? null : now); }
-    }
-    setCover(now => now?.round === id ? null : now);
-    setTeachHold(now => now === id ? "" : now);
-  }, []);
   // What a board's GLStage (through FirstFrame) or the board itself calls as it mounts: see `firstFrame` in plays.tsx.
   const firstFrame = useCallback(() => {
     const gate = firstFrames.current;
@@ -1538,8 +1542,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     <Sheet overGame visible={sheet === "teach"} title="Show me" onClose={teachHeld ? stayHeld : () => { startAfterTeach.current = false; setSheet(null); }}>{play.Teach && (!play.ownLesson || (!!level && play.ownLesson(level))) ? <PlayTeaching goal={goal} detail={play.teachingDetail?.(isLearning, together, level ?? undefined) ?? ""} onHear={teachHeld ? stayHeld : onHear} onPlay={teachHeld ? stayHeld : onTeachPlay}><play.Teach learning={isLearning} together={together} goal={goal} onTone={sound.tone} outfit={p.outfit} active={foreground && sheet === "teach"} level={level ?? undefined}/></PlayTeaching> : <Teaching game={game} learning={isLearning} onHear={teachHeld ? stayHeld : onHear} onPlay={teachHeld ? stayHeld : onTeachPlay}/>}</Sheet>
     {/* Held, the sheet stays as the child left it until the round shows, its lesson still moving (and quiet: no tone
         plays while a sheet is open). Over it, every touch (the lesson's, Close, the backdrop, the swipe, "Hear how to
-        play", "I'm ready") comes here and does nothing. */}
-    {teachHeld && <View testID="arcade-show-me-hold" {...HOLD_TOUCHES} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, zIndex: 101 }}/>}
+        play", "I'm ready") comes here and does nothing. A drag too: it carries the cover's do-nothing gesture
+        as well as its responder, so the sheet's scroll never moves under it. */}
+    {teachHeld && <CoverGesture><View testID="arcade-show-me-hold" {...HOLD_TOUCHES} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, zIndex: 101 }}/></CoverGesture>}
     <Sheet visible={sheet === "book"} title="Sticker book" onClose={() => setSheet(null)}><StickerBook person={person}/></Sheet>
     <Sheet visible={sheet === "outfits"} title={closetTitle(game)} onClose={() => setSheet(null)}><OutfitCloset game={game} person={person} onSelect={outfit => arcade({ type: "outfit", game: game.id, outfit }, expected)}/></Sheet>
     <Sheet visible={sheet === "chest"} title="A little treasure" onClose={closeChest}>{chestOffer?.game === game.id && <TreasureChest key={chestOffer.round} offer={chestOffer} game={game} expected={expected} active={foreground && sheet === "chest"} onClose={closeChest}/>}</Sheet>

@@ -22,7 +22,7 @@ import type { ArcadeBoardProps } from '../src/arcade/plays';
 const rt = vi.hoisted(() => ({
   os: 'ios' as 'ios' | 'web',
   /** What the test board draws: on the real GLStage, a first frame asked for through the prop, or no 3D picture. */
-  kind: '2d' as 'gl' | 'prop' | '2d' | 'lazy' | 'lazy-bare',
+  kind: '2d' as 'gl' | 'prop' | 'prop-kept' | '2d' | 'lazy' | 'lazy-bare',
   /** For 'lazy' and 'lazy-bare': the board's 3D part, loaded with React.lazy behind a Suspense whose fallback holds the
    * first frame (FirstFrameWait) or does not, as Fruit Splash's and Tall Order's do today. */
   Lazy: null as unknown,
@@ -52,6 +52,8 @@ const rt = vi.hoisted(() => ({
   /** The tones heard (through the arcade audio's gate), the keys that reached the lesson, and the tones the lesson and board were handed. */
   tones: [] as string[],
   lessonKeys: 0,
+  /** Key releases that reached the round's board. */
+  keyups: 0,
   lessonTone: null as null | ((key: string) => void),
   boardTone: null as null | ((key: string) => void),
   /** On the web: the page elements of the screen's views, by test ID, and the browser's modal they sit in. */
@@ -155,17 +157,19 @@ vi.mock('../src/arcade/plays', async importOriginal => {
     rt.active.push(props.active);
     const ask = props.firstFrame;
     useLayoutEffect(() => {
-      if (rt.kind !== 'prop' || !ask) return;
+      // 'prop-kept': a board that asks and never answers, not even as it goes (it ends before its first picture).
+      if ((rt.kind !== 'prop' && rt.kind !== 'prop-kept') || !ask) return;
       const done = ask();
       rt.done = done;
-      return done;
+      return rt.kind === 'prop' ? done : undefined;
     }, [ask]);
     // Every 3D board takes its keys on the window.
     useEffect(() => {
       if (rt.os !== 'web') return;
-      const key = () => { rt.keys++; };
+      const key = () => { rt.keys++; }, release = () => { rt.keyups++; };
       window.addEventListener('keydown', key);
-      return () => window.removeEventListener('keydown', key);
+      window.addEventListener('keyup', release);
+      return () => { window.removeEventListener('keydown', key); window.removeEventListener('keyup', release); };
     }, []);
     return createElement('test-board', { active: props.active },
       rt.kind === 'gl' ? createElement(GLStage, { testID: 'test-gl', active: props.active, onFrame: () => { rt.drawn++; } }) : null,
@@ -197,6 +201,7 @@ const { addLearner, selectLearner } = await import('../src/learn/learners');
 const { emptyArcade, emptyArcadeLearner, emptyGameProgress } = await import('../src/arcade/progress');
 const { Hero } = await import('../src/arcade/Juice');
 const { PlayTeaching } = await import('../src/arcade/PlayTeaching');
+const { CoverGesture } = await import('../src/arcade/kit3d/coverGesture');
 
 const crab = arcadeGames.find(g => g.id === 'crab-crossing')!;
 const textOf = (n: ReactTestInstance): string => n.children.map(c => typeof c === 'string' ? c : textOf(c)).join('');
@@ -273,7 +278,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, stopped: 0, lesson: [], tones: [], lessonKeys: 0, lessonTone: null, boardTone: null, dom: false, nodes: {} });
+  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, stopped: 0, lesson: [], tones: [], lessonKeys: 0, keyups: 0, lessonTone: null, boardTone: null, dom: false, nodes: {} });
   dialog.attrs.clear();
 });
 afterEach(async () => {
@@ -453,12 +458,14 @@ describe('on the web, while the cover is up', () => {
     await playFromCard();
     expect(cover()).toHaveLength(1);
     page.press('keydown');
-    page.press('keyup');
-    expect(rt.keys).toBe(0);
+    // A key let go while the round is held (Escape, say, that the boards take on its release) is held too.
+    expect(page.press('keyup', 'Escape')).toBe(true);
+    expect([rt.keys, rt.keyups]).toEqual([0, 0]);
     await act(async () => { rt.done!(); });
     expect(cover()).toHaveLength(0);
     page.press('keydown');
-    expect(rt.keys).toBe(1);
+    expect(page.press('keyup', 'Escape')).toBe(false);
+    expect([rt.keys, rt.keyups]).toEqual([1, 1]);
   });
 
   it('Tab reaches nothing: the round (header and arena) is inert and hidden, and the key moves no focus, until it shows', async () => {
@@ -498,6 +505,8 @@ describe('nothing reaches a round while it is held', () => {
     rt.kind = 'gl';
     await playFromCard();
     const copy = cover()[0];
+    // The gesture handler's do-nothing tap and pan sit on the cover itself (kit3d/coverGesture), not beside it.
+    expect(copy.parent!.type).toBe(CoverGesture);
     // Every touch that comes down on the cover is the cover's, and it never lets one go to the round below.
     expect(copy.props.onStartShouldSetResponder()).toBe(true);
     expect(copy.props.onMoveShouldSetResponder()).toBe(true);
@@ -535,6 +544,8 @@ describe('nothing reaches a round while it is held', () => {
     expect(sheets()[0].props.children.type).toBe(PlayTeaching);
     const hold = all('arcade-show-me-hold')[0];
     expect([hold.props.onStartShouldSetResponder(), hold.props.onResponderTerminationRequest(), hold.props.accessibilityElementsHidden]).toEqual([true, false, true]);
+    // A drag too: the hold carries the cover's do-nothing gesture as well as its responder.
+    expect(hold.parent!.type).toBe(CoverGesture);
     expect(flat(hold.props.style)).toMatchObject({ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 101 });
     // Close (its button, the backdrop, the swipe, Android's Back and a screen reader's escape all call it), Hear and
     // Ready: nothing happens, not even a second round.
@@ -600,8 +611,11 @@ describe('nothing reaches a round while it is held', () => {
   it('going to the background under the held Show me sheet: only that sheet is up, and Pause opens once the round shows', async () => {
     rt.kind = 'gl';
     await playFromSheet();
+    expect(cover()).toHaveLength(1);
     await toForeground(false);
     expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    // The card's cover stays under the held sheet, whose backdrop is see-through: the round is not drawn yet.
+    expect(cover()).toHaveLength(1);
     // The board is paused (inactive) and its stage still draws its first, still picture.
     expect(rt.active.at(-1)).toBe(false);
     await act(async () => { rt.creates.at(-1)!(context); });
@@ -611,13 +625,35 @@ describe('nothing reaches a round while it is held', () => {
     expect(cover()).toHaveLength(0);
   });
 
-  it('going to the background under the cover: the cover goes, and only Pause is up', async () => {
+  it('going to the background under the cover: the cover goes for good, with its limit, and only Pause is up', async () => {
     rt.kind = 'gl';
-    await playFromCard();
+    await openCard(true);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
     expect(cover()).toHaveLength(1);
+    const waiting = vi.getTimerCount();
     await toForeground(false);
     expect(cover()).toHaveLength(0);
     expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
+    // The cover's 400 ms limit went with it.
+    expect(vi.getTimerCount()).toBe(waiting - 1);
+    // Back, and Pause closed: the round is there, never the card's cover again.
+    await toForeground(true);
+    await act(async () => { root!.root.findAll(n => String(n.type) === 'Button' && textOf(n).includes('Resume play'))[0].props.onPress(); });
+    expect(sheets()).toHaveLength(0);
+    expect(cover()).toHaveLength(0);
+  });
+
+  it('a round that ends while the Show me sheet is held shows its result card alone: the sheet and the cover go first', async () => {
+    // A board that ends before its first picture, and never says it drew: nothing else would end the hold before the limit.
+    rt.kind = 'prop-kept';
+    await playFromSheet();
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    expect(cover()).toHaveLength(1);
+    await act(async () => { root!.root.findAll(n => typeof n.props.onResult === 'function')[0].props.onResult({ cleared: true, stars: 3, score: 420, detail: 'Cleared' }); });
+    expect(all('arcade-result-card')).toHaveLength(1);
+    expect(sheets()).toHaveLength(0);
+    expect(cover()).toHaveLength(0);
   });
 
   it('the cover is the card as the child left it: its picture still, and Start in the words that were pressed', async () => {
