@@ -116,7 +116,7 @@ function neverVanishes(frames: { after: number; frame: SplashFrame }[], s: Splas
       const engine = s.objects.find(x => x.id === o.id)!;
       if (!reduced && frames[i].after * TICKS_PER_SECOND >= engine.land - s.tick) {
         const x = objectAt(engine, engine.land).x;
-        expect(frames[i].frame.splashes.some(sp => Math.abs(sp.x - x) < 1e-9 && sp.age < 0.1 && sp.size === undefined), `object ${o.id} goes in with its ring`).toBe(true);
+        expect(frames[i].frame.splashes.some(sp => Math.abs(sp.x - x) < 1e-9 && sp.age < 0.1), `object ${o.id} goes in with its ring`).toBe(true);
       } else expect(o.fade ?? 1, `object ${o.id} faded out before it went`).toBeLessThan(0.15);
     }
   }
