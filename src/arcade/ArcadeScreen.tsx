@@ -905,9 +905,12 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         {pauseButton}
       </View>
     ) : headerMode === "hidden" ? null : (
+    // The header is measured always, from its mount: the map and start card draw this same view, and a round in an
+    // "overlay" game keeps it, so on the web (react-native-web watches a view's size only from its mount) a handler
+    // added only when a round starts would never run. Only "overlay" reads the height (arcadeOverlayTop).
     <View
       testID="arcade-header"
-      onLayout={overlaid ? event => { const next = Math.ceil(event.nativeEvent.layout.height); setHeaderHeight(previous => previous === next ? previous : next); } : undefined}
+      onLayout={event => { const next = Math.ceil(event.nativeEvent.layout.height); setHeaderHeight(previous => previous === next ? previous : next); }}
       style={[
         {
           paddingHorizontal: 14,

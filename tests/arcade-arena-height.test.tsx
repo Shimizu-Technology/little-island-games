@@ -111,13 +111,14 @@ vi.mock('../src/arcade/games/grid/Art', () => ({ GridBackdrop: () => null }));
 vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 
 /** Each board mount, and the size each board was last drawn at. */
-const boards = vi.hoisted(() => ({ mounts: 0, sizes: [] as { width: number; height: number }[] }));
+const boards = vi.hoisted(() => ({ mounts: 0, sizes: [] as { width: number; height: number }[], overlayTops: [] as number[] }));
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
   const { useEffect } = await import('react');
-  function Board(props: { width: number; height: number }) {
+  function Board(props: { width: number; height: number; overlayTop: number }) {
     useEffect(() => { boards.mounts += 1; }, []);
     boards.sizes.push({ width: props.width, height: props.height });
+    boards.overlayTops.push(props.overlayTop);
     return React.createElement('audit-board', props);
   }
   return { ...actual, arcadePlays: Object.fromEntries(Object.entries(actual.arcadePlays).map(([id, play]) => [id, { ...play, Board }])) };
@@ -143,7 +144,8 @@ beforeEach(() => {
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
   page.mounts.length = 0; page.watched.clear(); page.sizes.clear();
   page.sizes.set('arcade-arena', { x: 0, y: 0, ...MEASURED });
-  boards.mounts = 0; boards.sizes.length = 0;
+  Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
+  boards.mounts = 0; boards.sizes.length = 0; boards.overlayTops.length = 0;
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -157,6 +159,7 @@ const host = (testID: string) => root!.root.findAll(n => String(n.type) === 'Vie
 const board = () => root!.root.findAll(n => String(n.type) === 'audit-board');
 const weather = () => root!.root.findAll(n => String(n.type) === 'weather-layer');
 const lastBoardSize = () => boards.sizes[boards.sizes.length - 1];
+const lastOverlayTop = () => boards.overlayTops[boards.overlayTops.length - 1];
 
 async function open(id: string) {
   const game = arcadeGames.find(g => g.id === id)!;
@@ -224,5 +227,49 @@ describe('the arena when a round starts', () => {
     expect(board()).toHaveLength(1);
     expect(page.mounts.filter(id => id === 'arcade-arena')).toHaveLength(2);
     expect(lastBoardSize()).toEqual({ width: 390, height: 620 });
+  });
+});
+
+/**
+ * The shared header, one view up, the same way: the map and the start card draw the header view that an "overlay"
+ * game's round keeps, so it has to be watched from its mount. Its height is the board's `overlayTop` in "overlay"
+ * only (arcadeOverlayTop); the first guess is 62.
+ */
+describe('the header\'s height when a round starts', () => {
+  /** A header at the largest text, taller than the first guess. */
+  const TALL_HEADER = 104;
+  beforeEach(() => {
+    Object.assign(viewport, { width: 390, height: 844, fontScale: 2 });
+    page.sizes.set('arcade-header', { x: 0, y: 0, width: 390, height: TALL_HEADER });
+  });
+
+  it('in an "overlay" game, the board frames from the measured header, not the first guess', async () => {
+    await open('crab-crossing');
+    await startRound('w1-1');
+    expect(host('arcade-header')).toHaveLength(1);
+    expect(lastOverlayTop()).toBe(TALL_HEADER);
+    // It can, because the header view is the map's own, kept for the round (mounted once), and watched from that mount.
+    expect(page.mounts.filter(id => id === 'arcade-header')).toHaveLength(1);
+    expect(page.watched.has('arcade-header')).toBe(true);
+    // A header that grows mid-round is read again.
+    await resize('arcade-header', { width: 390, height: 120 });
+    expect(lastOverlayTop()).toBe(120);
+    expect(boards.mounts).toBe(1);
+  });
+
+  it('in a game that is not "overlay", the board\'s overlayTop is as before, whatever the header measures', async () => {
+    // Shell Song keeps the header above the arena (no header mode): 0.
+    await open('shell-song');
+    await startRound('w1-1');
+    expect(host('arcade-header')).toHaveLength(1);
+    expect(lastOverlayTop()).toBe(0);
+    await resize('arcade-header', { width: 390, height: 140 });
+    expect(lastOverlayTop()).toBe(0);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    // Canoe Cargo upright has its "controls" bar: the top safe area (0 on this route) plus 48 pt.
+    await open('canoe-cargo');
+    await startRound('w1-1');
+    expect(lastOverlayTop()).toBe(48);
   });
 });
