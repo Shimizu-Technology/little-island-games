@@ -21,6 +21,10 @@ const REEF3D_BOARD_FILES = [
   `${DIR}/Surface.native.tsx`,
   `${DIR}/Surface.web.tsx`,
   `${DIR}/idle.ts`,
+  // RB1.16 (issue #590): the screen reader's words and queue, the web keys, and the accessible tray and reef.
+  `${DIR}/a11y.ts`,
+  `${DIR}/keys.ts`,
+  `${DIR}/ReaderReef.tsx`,
 ] as const;
 const BOARD = new Set<string>(REEF3D_BOARD_FILES);
 const REEF = "src/arcade/games/reef-builder/";

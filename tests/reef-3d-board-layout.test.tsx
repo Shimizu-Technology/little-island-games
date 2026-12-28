@@ -28,7 +28,7 @@ const hoisted = vi.hoisted(() => ({
   fontScale: 1,
   patch: null as null | ((rt: Reef3DRuntime) => Reef3DRuntime),
 }));
-vi.mock("react-native", () => ({ View: "View", Text: "Text", useWindowDimensions: () => ({ width: 393, height: 852, fontScale: hoisted.fontScale }) }));
+vi.mock("react-native", () => ({ View: "View", Text: "Text", Platform: { OS: "ios" }, AccessibilityInfo: {}, useWindowDimensions: () => ({ width: 393, height: 852, fontScale: hoisted.fontScale }) }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path", Circle: "Circle" }));
 vi.mock("react-native-safe-area-context", async () => {
   const R = await import("react");

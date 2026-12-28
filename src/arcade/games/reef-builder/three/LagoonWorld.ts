@@ -170,7 +170,7 @@ type Stand = {
   rail: { rect: Rect; z: number } | null;
 };
 
-const layoutKey = (f: ReefStageLayout) => [f.width, f.height, f.cell, f.board.x, f.board.y, f.band.x, f.band.y, f.band.width, f.band.height, f.tray.x, f.tray.y, f.tray.width, f.tray.height, f.islanderX, f.pipFrom, f.pipTo, f.orientation].join('|');
+const layoutKey = (f: ReefStageLayout) => [f.width, f.height, f.cell, f.trayScale ?? TRAY_SCALE, f.board.x, f.board.y, f.band.x, f.band.y, f.band.width, f.band.height, f.tray.x, f.tray.y, f.tray.width, f.tray.height, f.islanderX, f.pipFrom, f.pipTo, f.orientation].join('|');
 const lookKey = (a: Atmosphere) => `${a.timeOfDay}|${a.weather}`;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 /** A reef stone: listed in `rocks`, or (outside Make Ten, with no list) the board's rock value. */
@@ -274,6 +274,8 @@ export class LagoonWorld {
   private readonly pipHolder = new Group();
   /** The coral ink width (spaces) the outlines are built for: capped in points, so it follows the screen. */
   private coralInk = 0;
+  /** The tray scale the tray's outlines were built for (they stay as wide on screen as the reef's). */
+  private trayScale = TRAY_SCALE;
 
   constructor(look: IslanderLook, options: LagoonWorldOptions = {}) {
     const m = this.materials;
@@ -504,14 +506,15 @@ export class LagoonWorld {
    * one set of ink ovals, the tray (and its dimmed corals) another, as wide on screen.
    */
   private layoutCoralInk(f: ReefStageLayout): void {
-    const ink = coralInkFor(f.cell);
-    if (ink === this.coralInk) return;
+    const ink = coralInkFor(f.cell), trayScale = f.trayScale ?? TRAY_SCALE;
+    if (ink === this.coralInk && trayScale === this.trayScale) return;
     this.coralInk = ink;
+    this.trayScale = trayScale;
     const parts = ['cell', 'bridge', 'hub'] as const;
     const reef = (part: CoralPart) => [...(part === 'cell' ? [...this.board, ...this.tideCoral] : []), ...this.held.map(c => c[part])];
     const tray = (part: CoralPart) => [...this.tray, ...this.trayDim].map(c => c[part]);
     for (const part of parts) {
-      for (const [width, pools] of [[ink, reef(part)], [ink / TRAY_SCALE, tray(part)]] as const) {
+      for (const [width, pools] of [[ink, reef(part)], [ink / trayScale, tray(part)]] as const) {
         const g = coralInkGeometry(part, width);
         for (const pool of pools) this.swap(pool.ink.mesh, g);
       }
@@ -775,7 +778,7 @@ export class LagoonWorld {
   /** Depth the tray is drawn at: just in front of the lagoon's surface where the camera sees the tray's bottom. */
   private trayZ(f: ReefStageLayout): number { return waterDepthAt(f, f.tray.y + f.tray.height, WATER_Y) + 1.5; }
 
-  /** The tray's three slots: each coral at 0.45 of a space, centred in its slot; a coral that fits nowhere at 0.45 opacity. */
+  /** The tray's three slots: each coral at the layout's tray scale (0.45, or 0.7 on a sideways phone), centred in its slot; a coral that fits nowhere at 0.45 opacity. */
   private drawTray(tray: readonly (ReefTraySlot | null)[], f: ReefStageLayout): void {
     this.clusterReset(this.tray);
     this.clusterReset(this.trayDim);
@@ -783,7 +786,7 @@ export class LagoonWorld {
     tray.slice(0, 3).forEach((piece, i) => {
       if (!piece) return;
       const shape = CORALS[piece.shape] ?? CORALS[0];
-      const s = TRAY_SCALE * clamp(piece.scale ?? 1, 0.05, 1 / TRAY_SCALE), step = s * f.cell;
+      const base = f.trayScale ?? TRAY_SCALE, s = base * clamp(piece.scale ?? 1, 0.05, 1 / base), step = s * f.cell;
       const cx = piece.at?.x ?? f.tray.x + slotW * (i + 0.5), cy = piece.at?.y ?? f.tray.y + f.tray.height / 2;
       const at = (r: number, c: number) => screenToWorld(f, cx + (c - (shape.cols - 1) / 2) * step, cy + (r - (shape.rows - 1) / 2) * step, z);
       const colour = clamp(Math.round(piece.color), 0, COLOURS - 1);
