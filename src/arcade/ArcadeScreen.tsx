@@ -239,7 +239,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     ? ({ fontFamily: theme.fontFamily["700"], fontWeight: "normal" } as const)
     : ({ fontWeight: "700" } as const);
   const { width, height, fontScale } = useWindowDimensions(), insets = useSafeAreaInsets(), play = arcadePlays[game.id];
-  const [headerHeight, setHeaderHeight] = useState(62);
+  // The "overlay" header's measured height, and the top safe area its padding held when it was measured (`top`; none
+  // for the first guess). See `overlayHeight`.
+  const [headerHeight, setHeaderHeight] = useState<{ height: number; top?: number }>({ height: 62 });
   const [arena, setArena] = useState({ width: width - insets.left - insets.right, height: height - insets.top - insets.bottom - 62 });
   const { atmosphere } = useIslandAtmosphere(), flightPalette = atmosphereFlightPalette(atmosphere);
   const store = useStore(), owner = activeLearner(store.save.learning), expected = useMemo(() => ({ epoch: store.epoch, learner: owner.id }), [store.epoch, owner.id]);
@@ -544,10 +546,12 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const levelNow = !playing && !result ? level : null;
   const pillNow = levelNow === "endless" ? "Free play" : levelNow ? `${game.worlds.find(w => w.id === levelNow.world)?.name} · Level\u00a0${levelNow.index}` : "";
   const splitFits = (flex: number) => columnsRoom / (1 + flex) >= START_WORDS_MIN && textLines(pillNow, 13 * pillScale, columnsRoom / (1 + flex) - 30) === 1;
-  const splitKey = twoColumns && shortSide && fontScale < LARGE_TEXT && levelNow ? `${levelNow === "endless" ? "endless" : levelNow.id}|${usableWidth}x${height}|${fontScale}` : "";
-  // The split is measured once for each card and size, so a later choice (a dare) never moves the columns under the
-  // child's finger: at 1.5 to 1 ("measure"), then, where the choices are the taller column, at 2 to 1 ("try"), which
-  // stays only if the card is shorter.
+  const splitKey = twoColumns && shortSide && fontScale < LARGE_TEXT && levelNow ? `${levelNow === "endless" ? "endless" : levelNow.id}|${usableWidth}|${fontScale}` : "";
+  // The split is measured once for each card, width and text size, so a later choice (a dare) never moves the columns
+  // under the child's finger. The window's height is not in it: neither column's height depends on it, and a change of
+  // height alone (a mobile browser's toolbars) would flash the card from 2 to 1 to 1.5 to 1 and back. It is measured
+  // at 1.5 to 1 ("measure"), then, where the choices are the taller column, at 2 to 1 ("try"), which stays only if the
+  // card is shorter.
   type Split = { key: string; stage: "measure" | "try" | "final"; wide: boolean };
   const [splitDone, setSplit] = useState<Split>({ key: "", stage: "final", wide: false });
   const split: Split = splitDone.key === splitKey ? splitDone : { key: splitKey, stage: "measure", wide: false };
@@ -591,7 +595,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // `onLayout` then, and starting the round changes only the header's border and padding, which its observer does not
   // see either. So each time "overlay" begins, the header gets a new key and mounts fresh, and is measured. It keeps
   // that key when the round ends, so the Back button a closing sheet hands focus back to stays the same view; nothing
-  // in the header holds focus as a round starts. A turn mid-round changes the header's width, which is measured.
+  // in the header holds focus as a round starts. A turn mid-round changes the header's width, which is measured; a change
+  // to the top safe area alone changes only its padding, which `overlayHeight` adds in.
   const [overlayHeader, setOverlayHeader] = useState({ overlaid, count: overlaid ? 1 : 0 });
   if (overlayHeader.overlaid !== overlaid) setOverlayHeader({ overlaid, count: overlayHeader.count + (overlaid ? 1 : 0) });
   const flightChrome = playing && game.id === "fruit-bat-flight";
@@ -630,7 +635,14 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     backToPlay.current = false;
     return back && pauseGate.current.playing && !pauseGate.current.sheet ? playSurfaceIn(arenaRef.current, game.name) : null;
   }, [game.name]);
-  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : helperOn} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={arcadeOverlayTop(headerMode, headerHeight, topSafe)} overlayInsets={edgeChrome ? insets : undefined} family={family} onPause={pause}/> : null;
+  // The top safe area in the header's own padding, and the board's "overlay" height from the header's last measure.
+  // A change to the top safe area alone (Safari's or an installed web app's safe area, iPad Split View) changes only
+  // that padding. On the web the header is not measured again then (react-native-web watches its content box), so
+  // the measured height moves by the change here, and the header is kept, with the focus on Back or Pause. On native
+  // the padding change is measured, with the new safe area as its `top`, so this is the measured height itself.
+  const headerTop = edgeChrome ? insets.top : 0;
+  const overlayHeight = headerHeight.top === undefined || headerHeight.top === headerTop ? headerHeight.height : headerHeight.height - headerHeight.top + headerTop;
+  const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : helperOn} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={arcadeOverlayTop(headerMode, overlayHeight, topSafe)} overlayInsets={edgeChrome ? insets : undefined} family={family} onPause={pause}/> : null;
   const helperCopy = typeof play.helperDetail === "function" ? play.helperDetail(isLearning, level ?? undefined) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
   // Free Play shows the screen's own Helper line unless the game gives its own (ArcadePlay.helperDetailInFreePlay).
   const helperLine = level === "endless" && !(play.helperDetailInFreePlay && typeof play.helperDetail === "function") ? "Slower play. No level stars in free play." : helperCopy;
@@ -917,7 +929,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     <View
       key={`header-${overlayHeader.count}`}
       testID="arcade-header"
-      onLayout={overlaid ? event => { const next = Math.ceil(event.nativeEvent.layout.height); setHeaderHeight(previous => previous === next ? previous : next); } : undefined}
+      onLayout={overlaid ? event => { const next = Math.ceil(event.nativeEvent.layout.height); setHeaderHeight(previous => previous.height === next && previous.top === headerTop ? previous : { height: next, top: headerTop }); } : undefined}
       style={[
         {
           paddingHorizontal: 14,
@@ -929,7 +941,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         },
         overlaid && { position: "absolute", top: 0, left: 0, right: 0, zIndex: 10 },
         edgeChrome && {
-          paddingTop: 8 + insets.top,
+          paddingTop: 8 + headerTop,
           paddingLeft: 14 + insets.left,
           paddingRight: 14 + insets.right,
         },

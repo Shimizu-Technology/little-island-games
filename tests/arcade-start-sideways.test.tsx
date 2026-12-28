@@ -722,11 +722,10 @@ function expectPillWholeAndNameNotNeedlesslyStacked(label: string) {
   const pill = pillOf(), m = textMetrics(pill), text = textOf(pill).replace(/\u00a0/g, " ");
   expect(lines(text, m.size, frameOf(pill).width), `${label}: "${textOf(pill)}" keeps to one line`).toBe(1);
   if (viewport.height <= 500) {
-    const { beside, width } = besideTheName(), title = titleOf(), t = textMetrics(title);
+    const { beside, width } = besideTheName(), title = titleOf();
     const pillFits = lines(text, m.size, (width - 30) * 0.92) === 1;
     const nameFits = textOf(title).split(/\s+/).every(w => wordWidth(w) * 28 <= width * 0.92);
     if (!beside) expect(pillFits && nameFits, `${label}: the picture sits above "${textOf(title)}" though beside it the pill and name fit in ${width.toFixed(0)} pt`).toBe(false);
-    void t;
   }
   return true;
 }
@@ -776,6 +775,23 @@ describe("the level pill and the columns' split held sideways", () => {
     await layout();
     expect(split()).toBe(2);
     expectPillWholeAndNameNotNeedlesslyStacked("beach w1-1");
+  });
+
+  it("a long Helper line and a long world name (Beach Ball w5-1) at 700 x 400, text scale 1: 2 to 1 would wrap the pill, so the taller choices column keeps 1.5 to 1", async () => {
+    at(700, 400, 1, noInsets);
+    db.raw = saveWith({ game: "beach-ball", coached: true });
+    await openCard("w5-1", "beach-ball");
+    const s = await layout();
+    expect(flat(byTestID("arcade-start-card").props.style).flexDirection).toBe("row");
+    expect(split()).toBe(1.5);
+    // The choices are the taller column, so 2 to 1 would be tried, but at 2 to 1 the words column (the card's 700 pt
+    // less 16 pt margins, 12 pt padding, the 16 pt gap and the border, a third of it, with wordFit's 8% margin, as the
+    // screen measures) would wrap the pill.
+    expect(frameOf(byTestID("arcade-start-choices")).bottom).toBeGreaterThan(frameOf(byTestID("arcade-start-about")).bottom + 1);
+    const pill = pillOf(), m = textMetrics(pill), room = 700 - 32 - 24 - 3 - 16;
+    expect(lines(textOf(pill).replace(/\u00a0/g, " "), m.size, (room / 3 - 30) * 0.92), `"${textOf(pill)}" at 2 to 1`).toBeGreaterThan(1);
+    expectPillWholeAndNameNotNeedlesslyStacked("beach w5-1 700x400");
+    expectNothingCut(s, "beach w5-1 700x400");
   });
 
   // Every world of every game in the registry, through the shared card (its pill is "<world name> · Level 1").
