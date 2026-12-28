@@ -362,7 +362,7 @@ it('starts the opening clock after the measured shore draws, without a rotate on
   }
 });
 
-it('waits for a slow iOS context to present the shore at 4 s before showing controls or starting Song 1', async () => {
+it('waits through the first iOS presentation report before showing controls or starting Song 1', async () => {
   runtime.os = 'ios';
   stage.real = true;
   let presented = 0;
@@ -381,14 +381,23 @@ it('waits for a slow iOS context to present the shore at 4 s before showing cont
   expect(board!.audio.calls).toEqual([]);
 
   await wait(1);
+  // Expo has handed one full frame to the native layer, but the recording still shows the shared beach.
   presented = 1;
+  draw();
+  await wait(950);
+  expect(all('song3d-hud')).toEqual([]);
+  expect(all('song3d-button-replay')).toEqual([]);
+  expect(stage.last!.read().clock).toBe(0);
+  expect(board!.audio.calls).toEqual([]);
+
+  presented = 2;
   const readyAt = Date.now();
   draw();
   expect(all('song3d-hud')).toHaveLength(1);
   expect(all('song3d-button-replay')).toHaveLength(1);
-  expect(getPresentedFrames.mock.calls).toEqual([[7], [7], [7]]);
+  expect(getPresentedFrames.mock.calls).toEqual([[7], [7], [7], [7]]);
   draw();
-  expect(getPresentedFrames).toHaveBeenCalledTimes(3);
+  expect(getPresentedFrames).toHaveBeenCalledTimes(4);
   await wait(2399);
   expect(board!.audio.calls).toEqual([]);
   await wait(1);

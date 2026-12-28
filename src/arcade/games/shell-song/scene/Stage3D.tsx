@@ -58,13 +58,14 @@ export function Stage3D({ layout, read, active, islanderLook, outfit, onTick, on
     world.update(reader.current());
     world.render(renderer);
     if (firstDraw.current) {
-      // The iOS GL queue can finish drawing before the display link hands the picture to the screen.
+      // Expo's first iOS presentation report marks a handoff to the native layer. The compositor can still show
+      // the shared beach over that first handoff, so allow a second presentation before opening the controls.
       const native = Platform.OS === 'ios'
         ? (globalThis as { expo?: { modules?: { ExpoGL?: ExpoGLFrames } } }).expo?.modules?.ExpoGL
         : undefined;
       const readPresented = native?.getPresentedFrames;
       const presented = readPresented
-        ? (readPresented((renderer.getContext() as WebGLRenderingContext & { contextId: number }).contextId)?.presented ?? 0) > 0
+        ? (readPresented((renderer.getContext() as WebGLRenderingContext & { contextId: number }).contextId)?.presented ?? 0) >= 2
         : !native?.getFramesDrawn && submitted.current;
       if (presented) {
         firstDraw.current();
