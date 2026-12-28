@@ -20,21 +20,26 @@ await vi.hoisted(async () => {
   const { default: Module } = await import('node:module');
   (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions['.wav'] = (m, path) => { m.exports = path; };
 });
+type Status = Pick<import('expo-audio').AudioStatus, 'didJustFinish'> & Partial<Pick<import('expo-audio').AudioStatus, 'error' | 'playing' | 'isBuffering' | 'isLoaded'>>;
 const { playClip, pauseClip, stopClip, narration } = vi.hoisted(() => ({
   playClip: vi.fn((_key: string, _automatic: boolean) => true),
   pauseClip: vi.fn(),
   stopClip: vi.fn(),
-  narration: { current: null as string | null, status: undefined as ((status: { didJustFinish: boolean }) => void) | undefined },
+  narration: { current: null as string | null, status: undefined as ((status: Status) => void) | undefined, playing: false },
 }));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: () => ({ play() {}, pause() {}, remove() {}, seekTo: async () => {}, addListener: () => ({ remove() {} }) }),
   useAudioPlayer: () => ({ play() {}, pause() {} }),
 }));
 vi.mock('../src/components/Audio', () => {
-  const player = { pause: pauseClip, addListener: (_event: string, status: typeof narration.status) => {
-    narration.status = status;
-    return { remove: () => { narration.status = undefined; } };
-  } };
+  const player = {
+    pause: pauseClip,
+    get playing() { return narration.playing; },
+    addListener: (_event: string, status: typeof narration.status) => {
+      narration.status = status;
+      return { remove: () => { if (narration.status === status) narration.status = undefined; } };
+    },
+  };
   return { useSoundControls: () => ({ play: playClip, stop: stopClip, player }) };
 });
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
@@ -84,6 +89,7 @@ afterEach(async () => {
   pauseClip.mockReset();
   stopClip.mockReset();
   narration.current = null;
+  narration.playing = false;
   vi.unstubAllGlobals();
 });
 
@@ -119,7 +125,7 @@ describe('Sound a Word lesson on the hub narration player', () => {
   it('drops lesson lines during Hear how to play, through buffering, and releases on real completion', async () => {
     await open();
     hear();
-    narration.status!({ didJustFinish: false });
+    narration.status!({ didJustFinish: false, playing: false, isBuffering: true, isLoaded: true });
     expect(audio.sayLesson!(phoneme)).toBe(false);
     expect(narration.current).toBe(SONG3D_WORD_SPEECH);
     narration.current = null;
@@ -127,6 +133,40 @@ describe('Sound a Word lesson on the hub narration player', () => {
     expect(playClip).toHaveBeenCalledExactlyOnceWith(SONG3D_WORD_SPEECH, false);
     expect(audio.sayLesson!(another)).toBe(true);
     expect(narration.current).toBe(another);
+  });
+
+  it('releases a hub line when playback reports an error', async () => {
+    await open();
+    hear();
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    narration.status!({ didJustFinish: false, error: 'load failed' });
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+  });
+
+  it('keeps the new hub line through a prior generation’s late completion', async () => {
+    await open();
+    hear();
+    const prior = narration.status!;
+    expect(audio.say(SONG3D_WORD_START_SPEECH)).toBe(true);
+    prior({ didJustFinish: true });
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    narration.playing = true;
+    narration.status!({ didJustFinish: true });
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    expect(narration.current).toBe(SONG3D_WORD_START_SPEECH);
+    narration.playing = false;
+    narration.status!({ didJustFinish: true });
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+  });
+
+  it('releases a settled hub pause and keeps priority while the player is buffering', async () => {
+    await open();
+    hear();
+    const paused = { didJustFinish: false, playing: false, isBuffering: false, isLoaded: true };
+    narration.status!({ ...paused, isBuffering: true });
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    narration.status!(paused);
+    expect(audio.sayLesson!(phoneme)).toBe(true);
   });
 
   it('lets lesson stop clear only a lesson line and lets hub stop release its own line', async () => {

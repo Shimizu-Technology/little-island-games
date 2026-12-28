@@ -398,10 +398,21 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // The held Show me sheet is the only sheet a round plays under: drawn over it until its first picture, and closed then.
   const active = foreground && playing && !paused && (!sheet || teachHeld) && !finishError;
   const lessonActive = foreground && sheet === "teach";
+  // Sound a Word's lesson speaks phonemes on the hub player even when opened from Pause.
   const wordLesson = game.id === "shell-song" && level && level !== "endless" && level.world === "learn" && play.ownLesson?.(level);
   const narrationActive = foreground && (!paused || !!wordLesson && lessonActive);
   const sound = useArcadeAudio(game.id, store.save.settings, store.save.arcade?.music ?? false, narrationActive, !!sheet, quiet, level, true);
   const stopLesson = sound.sayLesson?.stop;
+  const pendingIntro = useRef<string | null>(null);
+  const [introStarted, setIntroStarted] = useState<boolean | null>(false);
+  const sayIntro = sound.say;
+  useLayoutEffect(() => {
+    if (sheet !== "teach") { pendingIntro.current = null; return; }
+    const key = pendingIntro.current;
+    if (!key || !narrationActive) return;
+    pendingIntro.current = null;
+    setIntroStarted(sayIntro(key));
+  }, [sheet, narrationActive, sayIntro]);
   useLayoutEffect(() => lessonActive ? stopLesson : undefined, [lessonActive, stopLesson]);
   useEffect(() => { markArcadePlaying(active); return () => markArcadePlaying(false); }, [active]);
   const { arcade, reefRecordRemove } = store;
@@ -533,7 +544,18 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const onEnd = useCallback((fixed?: ArcadeFixedResult) => {
     if (endedNow.current?.round !== round) setEnded({ round, helper: helperNow.current, ...(fixed ? { fixed } : {}) });
   }, [round, setEnded]);
-  function teach(andStart: boolean) { startAfterTeach.current = andStart; setSheet("teach"); sound.say(play.speech(level !== "endless" && level?.world === "learn", together, level ?? undefined)); }
+  function teach(andStart: boolean) {
+    startAfterTeach.current = andStart;
+    setSheet("teach");
+    const key = play.speech(level !== "endless" && level?.world === "learn", together, level ?? undefined);
+    if (wordLesson && !narrationActive) {
+      pendingIntro.current = key;
+      setIntroStarted(null);
+      return;
+    }
+    const started = sound.say(key);
+    if (wordLesson) setIntroStarted(started);
+  }
   // Every save of a round's result passes through `saveRound`, and `credited` lets it save each round at most once.
   // It answers true when the round's result is saved, by this call or an earlier one. When the save fails, it says so
   // on the Pause sheet and keeps the round open, so the child can try again or choose to return to the map.
@@ -1552,7 +1574,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       <Button quiet onPress={() => setSheet(null)} style={{ backgroundColor: SHELL_PAPER, borderColor: SHELL_BORDER, borderRadius: 16 }} textStyle={{ color: SHELL_INK }}>Keep playing</Button>
     </Sheet>
 
-    <Sheet overGame visible={sheet === "teach"} title="Show me" onClose={teachHeld ? stayHeld : () => { startAfterTeach.current = false; setSheet(null); }}>{play.Teach && (!play.ownLesson || (!!level && play.ownLesson(level))) ? <PlayTeaching goal={goal} detail={play.teachingDetail?.(isLearning, together, level ?? undefined) ?? ""} onHear={teachHeld ? stayHeld : onHear} onPlay={teachHeld ? stayHeld : onTeachPlay}><play.Teach learning={isLearning} together={together} goal={goal} onTone={sound.tone} onSay={sound.sayLesson} outfit={p.outfit} active={lessonActive} level={level ?? undefined} {...(teachHeld ? { held: true } : {})}/></PlayTeaching> : <Teaching game={game} learning={isLearning} onHear={teachHeld ? stayHeld : onHear} onPlay={teachHeld ? stayHeld : onTeachPlay}/>}</Sheet>
+    <Sheet overGame visible={sheet === "teach"} title="Show me" onClose={teachHeld ? stayHeld : () => { startAfterTeach.current = false; setSheet(null); }}>{play.Teach && (!play.ownLesson || (!!level && play.ownLesson(level))) ? <PlayTeaching goal={goal} detail={play.teachingDetail?.(isLearning, together, level ?? undefined) ?? ""} onHear={teachHeld ? stayHeld : onHear} onPlay={teachHeld ? stayHeld : onTeachPlay}><play.Teach learning={isLearning} together={together} goal={goal} onTone={sound.tone} onSay={sound.sayLesson} outfit={p.outfit} active={lessonActive && (!wordLesson || introStarted !== null)} level={level ?? undefined} {...(wordLesson && introStarted ? { introStarted: true } : {})} {...(teachHeld ? { held: true } : {})}/></PlayTeaching> : <Teaching game={game} learning={isLearning} onHear={teachHeld ? stayHeld : onHear} onPlay={teachHeld ? stayHeld : onTeachPlay}/>}</Sheet>
     {/* Held, the sheet stays as the child left it until the round shows, its lesson still moving. Its tones through
         `onTone` are silent (no tone plays while a sheet is open); a lesson with its own voices or announcements is told
         `held` and must hold them itself (ArcadeTeachProps). Over it, every touch (the lesson's, Close, the backdrop, the swipe, "Hear how to

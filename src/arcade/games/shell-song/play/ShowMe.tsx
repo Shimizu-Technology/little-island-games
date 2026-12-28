@@ -48,22 +48,20 @@ function lessonLayout(width: number, height: number, picture: boolean): Song3DSh
 }
 
 /** The sheet owns the controls. Mount the picture and its sources only while the lesson is active. */
-export function SongLesson({ active = true, outfit, level, onSay, held }: ArcadeTeachProps) {
+export function SongLesson({ active = true, outfit, level, onSay, held, introStarted }: ArcadeTeachProps) {
   if (!active) return null;
   return level && level !== 'endless' && level.world === 'learn'
-    ? <WordLesson key={level.id} outfit={outfit} level={level} onSay={onSay} held={held}/>
+    ? <WordLesson key={level.id} outfit={outfit} level={level} onSay={onSay} held={held} introStarted={introStarted}/>
     : <ShoreLesson outfit={outfit} held={held}/>;
 }
 
 type LessonProps = Pick<ArcadeTeachProps, 'outfit' | 'onSay' | 'held'>;
 
-function WordLesson({ outfit, level, onSay, held }: LessonProps & { level: Exclude<ArcadeTeachProps['level'], 'endless' | undefined> }) {
-  const { sound, narration } = useStore().save.settings;
-  const [waitForIntro] = useState(() => sound && narration !== false);
+function WordLesson({ outfit, level, onSay, held, introStarted }: LessonProps & { level: Exclude<ArcadeTeachProps['level'], 'endless' | undefined>; introStarted?: boolean }) {
   const word = song3DLevel(level.id).word;
   if (!word) throw new RangeError(`${level.id} has no word`);
   const seed = songScoredSeed({ seeds: provedSong.levels[level.id] ?? [] }, 0);
-  return <ShoreLesson outfit={outfit} word={word} wordSeed={seed} onSay={onSay} held={held} waitForIntro={waitForIntro}/>;
+  return <ShoreLesson outfit={outfit} word={word} wordSeed={seed} onSay={onSay} held={held} waitForIntro={introStarted}/>;
 }
 
 function ShoreLesson({ outfit, word, wordSeed = 0, onSay, held = false, waitForIntro }: LessonProps & {
@@ -76,7 +74,7 @@ function ShoreLesson({ outfit, word, wordSeed = 0, onSay, held = false, waitForI
   const reduced = useReducedMotion();
   const reader = useScreenReader();
   const islanderLook = useActiveIslanderLook();
-  const { sound, effects } = useStore().save.settings;
+  const { sound, effects, narration: voices } = useStore().save.settings;
   const [dots, setDots] = useState(() => word ? { ...INITIAL_DOTS, count: 3 } : INITIAL_DOTS);
   const [hand, setHand] = useState<number | null>(null);
   const [resting, setResting] = useState(false);
@@ -85,14 +83,15 @@ function ShoreLesson({ outfit, word, wordSeed = 0, onSay, held = false, waitForI
   const readerNow = useRef(reader);
   const narration = useRef({ onSay, held });
   const enabled = sound && effects !== false && !held;
-  const soundNow = useRef(enabled);
+  const wordVoices = !!word && sound && voices !== false;
+  const soundNow = useRef({ enabled, wordVoices });
   const pools = useRef(new Map<string, ReturnType<typeof createVoicePool>>());
   useLayoutEffect(() => { readerNow.current = reader; }, [reader]);
   useLayoutEffect(() => { narration.current = { onSay, held }; }, [onSay, held]);
   useLayoutEffect(() => {
-    soundNow.current = enabled;
+    soundNow.current = { enabled, wordVoices };
     for (const pool of pools.current.values()) pool.setEnabled(enabled);
-  }, [enabled]);
+  }, [enabled, wordVoices]);
 
   useLayoutEffect(() => {
     // The game's effects bank is muted while the shared sheet is up. The lesson owns just the clips it uses.
@@ -108,7 +107,12 @@ function ShoreLesson({ outfit, word, wordSeed = 0, onSay, held = false, waitForI
       }
       return pool;
     };
-    const hold: NonNullable<ArcadeTone['hold']> = key => soundNow.current ? poolFor(key)?.play() : undefined;
+    const hold: NonNullable<ArcadeTone['hold']> = key => {
+      const { enabled, wordVoices } = soundNow.current;
+      // A refused phoneme is silent when voices are enabled. Shell tones still serve the voices-off lesson.
+      if (!enabled || (wordVoices && key.startsWith('song3d-voice-'))) return;
+      return poolFor(key)?.play();
+    };
     const tone = Object.assign((key: string) => { hold(key); }, { hold });
     const say = Object.assign((key: string) => !narration.current.held && (narration.current.onSay?.(key) ?? false), {
       stop: () => { if (!narration.current.held) narration.current.onSay?.stop?.(); },
@@ -121,7 +125,7 @@ function ShoreLesson({ outfit, word, wordSeed = 0, onSay, held = false, waitForI
       engine: () => song3DWordRound(word, wordSeed, { screenReader: readerNow.current }),
       say, waitForIntro,
     } : undefined);
-    if (soundNow.current) {
+    if (soundNow.current.enabled) {
       for (const shell of showing.run.engine.round.pattern) poolFor(song3DVoice(shell));
       poolFor('song3d-sweep');
     }

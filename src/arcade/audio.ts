@@ -224,18 +224,19 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
   const { play: speak, stop: stopSpeech, player } = useSoundControls(settings.sound && active);
   const speech = useRef({ speak, stopSpeech, player });
   const speaking = useRef<"hub" | "lesson" | null>(null);
+  const hubStatus = useRef<{ generation: number; subscription?: { remove(): void } }>({ generation: 0 });
+  const clearHub = useCallback(() => {
+    const hub = hubStatus.current;
+    hub.generation++;
+    hub.subscription?.remove();
+    hub.subscription = undefined;
+  }, []);
   useLayoutEffect(() => {
     // A changed speech configuration also stops the player in useSoundControls.
     speech.current = { speak, stopSpeech, player };
     speaking.current = null;
-  }, [speak, stopSpeech, player]);
-  useEffect(() => {
-    if (!lessonNarration || !player) return;
-    const subscription = player.addListener("playbackStatusUpdate", status => {
-      if (status.didJustFinish || status.error) speaking.current = null;
-    });
-    return () => subscription.remove();
-  }, [lessonNarration, player]);
+    return clearHub;
+  }, [speak, stopSpeech, player, lessonNarration, clearHub]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/immutability -- SDK AudioPlayer properties intentionally mutate its native handle.
     loop.loop = true; loop.volume = .2;
@@ -269,20 +270,40 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
   const playCombo = useCallback((step: number) => play('lagoon-shell', { combo: step }), [play]);
   // A line whose words changed after it was recorded stays quiet until it is recorded again (unrecorded.ts).
   const speakKnown = useCallback((key: string, automatic = false) => !UNRECORDED.has(key) && speech.current.speak(key, automatic), []);
+  const protectHubLine = useCallback(() => {
+    clearHub();
+    speaking.current = "hub";
+    const { player: narrator } = speech.current;
+    const hub = hubStatus.current;
+    const generation = hub.generation;
+    hub.subscription = narrator?.addListener("playbackStatusUpdate", status => {
+      if (generation !== hub.generation || narrator.playing) return;
+      // Status events identify the player, and an update from its previous source can arrive after replacement.
+      const current = narrator.currentStatus;
+      const ended = status.didJustFinish && (!current?.isBuffering || (current.duration > 0 && current.currentTime >= current.duration));
+      const settled = status.isLoaded && !status.playing && !status.isBuffering && current?.isLoaded !== false && !current?.isBuffering;
+      if (!current?.playing && (ended || status.error || settled)) {
+        speaking.current = null;
+        clearHub();
+      }
+    });
+  }, [clearHub]);
   const stopNarration = useCallback(() => {
+    clearHub();
     speaking.current = null;
     speech.current.stopSpeech();
-  }, []);
+  }, [clearHub]);
   const stop = lessonNarration ? stopNarration : stopSpeech;
   const say = useMemo<SayFn>(() => {
     function line(key: string, automatic = false) {
       const played = speakKnown(key, automatic);
-      if (played && lessonNarration) speaking.current = "hub";
+      if (played && lessonNarration) protectHubLine();
       return played;
     }
+    // eslint-disable-next-line react-hooks/immutability -- Initialize the stop capability on this new callback.
     line.stop = stop;
     return line;
-  }, [lessonNarration, speakKnown, stop]);
+  }, [lessonNarration, protectHubLine, speakKnown, stop]);
   // A lesson advances even when its line is blocked. It never queues speech behind the hub.
   const sayLesson = useMemo<SayFn>(() => {
     function line(key: string, automatic = false) {

@@ -11,6 +11,8 @@ export type ArcadeTeachProps = {
   onTone: (tone: string, haptic?: boolean) => void;
   /** Speaks through the screen's narration player and carries its stop capability. */
   onSay?: SayFn;
+  /** The screen started this lesson's spoken introduction when it opened. */
+  introStarted?: boolean;
   /** The outfit the game's hero wears (Crab Crossing's lesson dresses Kiko in it). */
   outfit?: OutfitId;
   /** False while the app is in the background or the sheet is closing: a drawn demo stops and frees its surface. */
