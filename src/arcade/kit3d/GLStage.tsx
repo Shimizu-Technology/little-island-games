@@ -1,9 +1,10 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useContext, useLayoutEffect, useRef } from 'react';
 import { PixelRatio, Platform, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import './hermes';
 import { shownFrames, type ReadPresented, type ShownFrames } from './shownFrames';
 import { frameBacklog } from './backlog';
+import { FirstFrame } from './firstFrame';
 import { WebGLRenderer } from 'three';
 
 const FILL: ViewStyle = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 };
@@ -44,6 +45,16 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
   const onLayout = (e: LayoutChangeEvent) => { layout.current = { width: PixelRatio.getPixelSizeForLayoutSize(e.nativeEvent.layout.width), height: PixelRatio.getPixelSizeForLayoutSize(e.nativeEvent.layout.height) }; };
   const gone = useRef(false);
   useLayoutEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
+  // Around a round's board (FirstFrame), the screen keeps the view the round started from up until this stage's first
+  // frame has been sent and the display has had one more frame to show it, so the round never opens on its own controls
+  // over an empty scene. A stage that never draws lets go as it goes, and the screen stops waiting at its limit anyway.
+  const firstFrame = useContext(FirstFrame), firstDrawn = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (!firstFrame) return;
+    const done = firstFrame();
+    firstDrawn.current = done;
+    return () => { firstDrawn.current = null; done(); };
+  }, [firstFrame]);
   const create = (gl: ExpoWebGLRenderingContext) => {
     // The context can arrive after the stage has already unmounted: start nothing then.
     if (gone.current) return;
@@ -59,10 +70,12 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
     // No getter (web, Android, an older native build): never holds.
     const drawnCount = native?.getFramesDrawn;
     const backlog = frameBacklog(drawnCount && (() => drawnCount(gl.contextId)));
-    let raf = 0, last = 0, running = true, stills = 1;
+    // 1 once this context's first frame is sent, 2 once that is reported, a display frame later.
+    let raf = 0, last = 0, running = true, stills = 1, first = 0;
     const tick = (now: number) => {
       if (!running) return;
       raf = requestAnimationFrame(tick);
+      if (first === 1) { first = 2; const done = firstDrawn.current; firstDrawn.current = null; done?.(); }
       // Clamp both ends: a stalled frame never jumps the run, and an out-of-order timestamp never runs it backwards.
       const dt = last && now > last ? Math.min(.05, (now - last) / 1000) : 1 / 60;
       // Follow a rotation or resize, and skip frames while the surface has no size.
@@ -84,6 +97,7 @@ export function GLStage({ onFrame, active, testID }: { onFrame: GLFrame; active:
       frame.current(renderer, width, height, live.current ? dt : 0, shown);
       gl.endFrameEXP();
       backlog.sent(now);
+      if (!first) first = 1;
     };
     raf = requestAnimationFrame(tick);
     stop.current = () => { running = false; cancelAnimationFrame(raf); renderer.dispose(); };
