@@ -468,8 +468,9 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
     if (piece) held = { shape: piece.shape, color: piece.color, ...(makeTen ? { value: piece.value } : {}), left: gesture.drag.pose.rect.x - ox, top: gesture.drag.pose.rect.y - oy };
   }
 
-  const bud = runtime.timeline.trayBud;
-  const budScale = bud ? REEF3D_BUD_FROM + (1 - REEF3D_BUD_FROM) * easeOut(clamp(1 - bud.remainingMs / bud.durationMs, 0, 1)) : 1;
+  const bud = options.reducedMotion ? null : runtime.timeline.trayBud;
+  const progress = bud ? easeOut(clamp(1 - bud.remainingMs / bud.durationMs, 0, 1)) : 1;
+  const budding = progress < 1 ? { scale: REEF3D_BUD_FROM + (1 - REEF3D_BUD_FROM) * progress, pocket: progress } : null;
   const tray: (ReefTraySlot | null)[] = display.pieces.map((piece, i) => {
     if (!piece || i === dragSlot) return null;
     const base: ReefTraySlot = { shape: piece.shape, color: piece.color, ...(makeTen ? { value: piece.value } : {}), ...(display.dimmed[i] ? { dim: true } : {}) };
@@ -487,9 +488,9 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
     const selected = gesture.selectedSlot === i && !gesture.drag;
     if (selected && coral) {
       const rest = reef3DTrayCoralRect(layout, i, coral);
-      return { ...base, at: { x: rest.x - ox + rest.width / 2, y: rest.y - oy + rest.height / 2 - REEF3D_SELECTED_RISE }, ...(budScale !== 1 ? { scale: budScale } : {}) };
+      return { ...base, at: { x: rest.x - ox + rest.width / 2, y: rest.y - oy + rest.height / 2 - REEF3D_SELECTED_RISE }, ...budding };
     }
-    return budScale !== 1 ? { ...base, scale: budScale } : base;
+    return budding ? { ...base, ...budding } : base;
   });
 
   const landing = reef3DLandingOf(run);

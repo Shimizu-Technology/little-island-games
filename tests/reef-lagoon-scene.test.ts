@@ -26,7 +26,7 @@ import { outfitIds, type OutfitId } from '../src/arcade/progress';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import { buildIslander } from '../src/arcade/kit3d/islander';
 import { hiddenBelowRim } from '../src/arcade/games/reef-builder/three/stance';
-import { CORALS, CORAL_COLORS, POLYP_INDEX, TRAY_SIZE } from '../src/arcade/games/reef-builder/play/corals';
+import { CORALS, CORAL_COLORS, POLYP_INDEX, TRAY_SIZE, type CoralShape } from '../src/arcade/games/reef-builder/play/corals';
 import {
   ANKLE_DEPTH,
   CAMERA_PITCH_DEG,
@@ -59,6 +59,7 @@ import {
   TRAY_SCALE,
   WATER_Y,
   type ReefSceneFrame,
+  type ReefStageLayout,
   type ReefTraySlot,
 } from '../src/arcade/games/reef-builder/three';
 import { contrast, hexOf, laid, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
@@ -364,10 +365,10 @@ function outlineRing(world: LagoonWorld, lits: InstancedMesh[], inks: InstancedM
 const meshesOf = (c: Cluster) => ({ lit: [c.cell.lit.mesh, c.bridge.lit.mesh, c.hub.lit.mesh], ink: [c.cell.ink.mesh, c.bridge.ink.mesh, c.hub.ink.mesh] });
 
 /** Sample the 3 pt exterior contour of the actual ink triangles, at four pixels per point. */
-function pocketEdgeRows(world: LagoonWorld, device: Device) {
+function pocketEdgeRows(world: LagoonWorld, device: Device, shapes: readonly CoralShape[], layout?: ReefStageLayout) {
   const w = inside(world), pocket = w.pockets[1]!, rows = new Map<number, { x: number; alpha: number; shape: string }>();
-  for (const shape of CORALS) {
-    world.update(frame(device, { tray: [null, { shape: shape.index, color: 0 }, null] }));
+  for (const shape of shapes) {
+    world.update(frame(device, { layout, tray: [null, { shape: shape.index, color: 0 }, null] }));
     world.scene.updateMatrixWorld(true);
     const inks = meshesOf(w.tray[0]!).ink;
     const boxes = inks.flatMap(m => Array.from({ length: m.count }, (_, i) => drawnBox(world, m, i)));
@@ -916,19 +917,21 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
     world.dispose();
   });
 
-  it('keeps every tray fill at 3:1 against its pocket, 3 pt beyond the actual outline in portrait and sideways', () => {
+  it('keeps every tray fill at 3:1 against its pocket, 3 pt beyond the actual outline, including the 0.8-scale Make Ten Polyp', () => {
     const world = new LagoonWorld(defaultLook), w = inside(world);
     try {
       const trayTones = w.tray.map(pool => facingTones(pool.cell.lit.mesh.geometry)[0].hex);
       expect(trayTones).toEqual(CORAL_TONES.map(t => t.body.toLowerCase()));
       const { r, g, b } = w.pockets[1]!.material.color;
       const pocketColour: Rgb = [r, g, b];
-      let lowest = { pair: '', ratio: Infinity };
-      for (const device of [IPHONE, SIDEWAYS_PHONE]) {
-        const rows = pocketEdgeRows(world, device);
+      for (const [device, scale] of [[IPHONE, undefined], [SIDEWAYS_PHONE, undefined], [IPHONE, 0.8]] as const) {
+        const layout = scale === undefined ? undefined : { ...reefStageLayout(device.w, device.h, device.insets), trayScale: scale };
+        const rows = pocketEdgeRows(world, device, layout ? [CORALS[POLYP_INDEX]!] : CORALS, layout);
         expect(world.layout.orientation).toBe(device === IPHONE ? 'upright' : 'sideways');
+        if (layout) expect(world.layout.trayScale).toBe(scale);
+        let lowest = { pair: '', ratio: Infinity };
         for (const scenery of REEF_WORLDS) for (const timeOfDay of timesOfDay) for (const weather of weatherKinds) {
-          world.update(frame(device, { atmosphere: { timeOfDay, weather }, scenery }));
+          world.update(frame(device, { layout, atmosphere: { timeOfDay, weather }, scenery }));
           world.scene.updateMatrixWorld(true);
           const light = lightOn(world.scene, [0, SIN_PITCH, COS_PITCH]);
           // The water is constant across each row. Its lightest backing is where the pocket is most transparent.
@@ -940,14 +943,14 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
             const fill = lit(tone, light);
             for (const { shape, colour } of backing) {
               const ratio = contrast(fill, colour);
-              const pair = `${scenery} ${timeOfDay}/${weather} ${tone} tray fill at the ${shape} pocket edge, ${device.label}`;
+              const pair = `${scenery} ${timeOfDay}/${weather} ${tone} tray fill at the ${shape} pocket edge, ${device.label}${layout ? ' at 0.8 scale' : ''}`;
               if (ratio < lowest.ratio) lowest = { pair, ratio };
             }
           }
         }
+        console.log('lowest tray edge contrast:', lowest);
+        expect(lowest.ratio, lowest.pair).toBeGreaterThanOrEqual(3);
       }
-      console.log('lowest tray edge contrast:', lowest);
-      expect(lowest.ratio, lowest.pair).toBeGreaterThanOrEqual(3);
     } finally {
       world.dispose();
     }

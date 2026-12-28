@@ -18,6 +18,8 @@ export type ReefTraySlot = ReefCoralPiece & {
   readonly at?: { readonly x: number; readonly y: number };
   /** Times the tray's 0.45 scale (1 when left out): the tray bud growing in, or a coral shrinking as it floats home. */
   readonly scale?: number;
+  /** Backing opacity during the tray bud, from 0 to 1. */
+  readonly pocket?: number;
 };
 
 /** A coral space and its colour (0..3). */

@@ -842,7 +842,7 @@ export class LagoonWorld {
           this.swap(pocket, trayPocketGeometry(CORALS[pocketShape] ?? CORALS[POLYP_INDEX], ink, base * f.cell));
           this.pocketGeometryKeys[i] = key;
         }
-        pocket.material.opacity = fade?.opacity ?? 1;
+        pocket.material.opacity = fade?.opacity ?? piece?.pocket ?? 1;
         pocket.position.set(...screenToWorld(f, slotX, slotY, pocketZ));
         pocket.scale.set(base, base, 1);
       }
