@@ -207,7 +207,8 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
     // began, up to its hold: then, however soon it draws again, it gets its full hold. `since[i]` is the count as of that
     // frame (for the first still of a loop, as the loop's fade began), so a reframe whose new lagoon has yet to draw as
     // the fade begins counts too. A reframe that a still's own hold has already outlasted costs the next still nothing.
-    const since: number[] = [ours ? ours.lagoon : drawnLagoon.current];
+    // A fresh showing starts on its own lagoon: the one about to draw, never the last one drawn before it.
+    const since: number[] = [ours ? ours.lagoon : lagoons.current];
     const hold = (i: number, ms: number) => {
       const at = monotonicNow();
       const late = at - planned;
