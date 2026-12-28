@@ -62,7 +62,9 @@ function WordLesson({ outfit, level }: { outfit: ArcadeTeachProps['outfit']; lev
   const voice = useSoundControls(sound);
   const live = useRef(voice);
   useLayoutEffect(() => { live.current = voice; }, [voice]);
-  const [say] = useState(() => Object.assign((key: string) => live.current.play(key), { stop: () => live.current.stop() }));
+  const play = useCallback((key: string) => live.current.play(key), []);
+  const stop = useCallback(() => live.current.stop(), []);
+  const say = useMemo(() => Object.assign((key: string) => play(key), { stop }), [play, stop]);
   return <ShoreLesson outfit={outfit} wordLevel={level} say={say} waitForIntro={waitForIntro}/>;
 }
 

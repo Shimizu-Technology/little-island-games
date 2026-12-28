@@ -64,7 +64,7 @@ const at = (r: { x: number; y: number; width: number; height: number }): ViewSty
 const LABEL_OF = (b: Song3DButton) => SONG3D_BUTTON_LABELS[b];
 
 /**
- * The 3D Shell Song board for Worlds 1–6 and Free Play (issue #611; spec: "Screen layout", "Playback", "The child's
+ * The 3D Shell Song board for Worlds 1–6, Sound a Word and Free Play (spec: "Screen layout", "Playback", "The child's
  * turn", "A slip", "Replay and \"In parts\"", "Sound, light and access", "Timing on the device", "Pausing, leaving and
  * turning"). It joins SS1.04's engine (through `run.ts`), SS1.06's layout and touch math, SS1.11's shore and SS1.01's
  * held notes.
@@ -79,7 +79,7 @@ const LABEL_OF = (b: Song3DButton) => SONG3D_BUTTON_LABELS[b];
  * - A turn of the screen, or a new window size, redraws the layout and sends the engine its turn rule. Pause and the
  *   background freeze the round where it is.
  *
- * Loaded lazily through `Round3D.tsx` -> `RoundBoard.tsx` when `SONG_3D` enables a world (`choose.ts` stays empty).
+ * Loaded lazily through `Round3D.tsx` -> `RoundBoard.tsx` when `SONG_3D` enables a world.
  */
 export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, onResult, onEnd, onTone, onSay, width, height, listenOnly = false, onPause, measureFrames = false, clock = realClock }: Song3DBoardProps) {
   const reduced = useReducedMotion();

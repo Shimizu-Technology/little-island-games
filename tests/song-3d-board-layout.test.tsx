@@ -33,7 +33,8 @@ vi.mock('../src/components/feel', async original => (await import('./helpers/son
 vi.mock('../src/arcade/games/shell-song/scene/Stage3D', () => ({
   Stage3D: (p: NonNullable<typeof stage.last>) => {
     stage.last = p;
-    useLayoutEffect(() => { if (stage.ready) p.onFirstDraw(); }, [p.onFirstDraw]);
+    const { onFirstDraw } = p;
+    useLayoutEffect(() => { if (stage.ready) onFirstDraw(); }, [onFirstDraw]);
     return null;
   },
 }));
