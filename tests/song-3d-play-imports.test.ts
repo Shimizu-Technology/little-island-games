@@ -38,9 +38,9 @@ describe('the 3D Shell Song layout and touch math', () => {
 });
 
 describe('the 3D board stays lazily wired at the Phase 1 checkpoint', () => {
-  const WIRING = [`${DIR}/PauseExtra.tsx`, `${DIR}/dare.ts`, `${DIR}/dots.ts`, `${DIR}/PauseMeter.tsx`, `${DIR}/Round3D.tsx`, `${DIR}/RoundBoard.tsx`, `${DIR}/meter.ts`, `${DIR}/words.ts`];
+  const WIRING = [`${DIR}/PauseExtra.tsx`, `${DIR}/dare.ts`, `${DIR}/dots.ts`, `${DIR}/PauseMeter.tsx`, `${DIR}/Round3D.tsx`, `${DIR}/RoundBoard.tsx`, `${DIR}/meter.ts`, `${DIR}/whole.ts`, `${DIR}/words.ts`];
 
-  it('has exactly its own files in play/, beside the layout, the touch math, the entry, the switch, the tones and the SS1.16 wiring', () => {
+  it('has exactly its own files in play/, including the registry wrapper', () => {
     const files = readdirSync(DIR).map(n => `${DIR}/${n}`).sort();
     expect(files).toEqual([...MINE, ...SONG3D_BOARD_FILES, ...WIRING, ...LESSON, `${DIR}/choose.ts`, `${DIR}/entry.tsx`, `${DIR}/tones.ts`].sort());
   });
