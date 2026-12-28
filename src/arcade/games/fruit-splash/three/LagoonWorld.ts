@@ -98,6 +98,13 @@ export class LagoonWorld implements SplashWorld {
   /** The whole objects' own lit and ink materials, cloned from the scene's: only they carry the waterline plane. */
   readonly wholeLit: MeshLambertMaterial;
   readonly wholeInk: MeshBasicMaterial;
+  /**
+   * The same pair, see-through, for whole objects fading out in the round's end beat (endBeat.ts, splash p1.24). Every
+   * object fading on one frame fades by the same share (under Reduce Motion with the halves, otherwise over the same
+   * window before the cap), so one pair serves them all.
+   */
+  readonly fadeLit: MeshLambertMaterial;
+  readonly fadeInk: MeshBasicMaterial;
   readonly waterline: Plane;
   /** Whole-object slots: slot k draws the frame's k-th whole object. */
   readonly whole: Slot[] = [];
@@ -171,9 +178,12 @@ export class LagoonWorld implements SplashWorld {
     this.wholeInk = m.ink.clone();
     this.wholeLit.clippingPlanes = [this.waterline];
     this.wholeInk.clippingPlanes = [this.waterline];
+    this.fadeLit = this.wholeLit.clone();
+    this.fadeInk = this.wholeInk.clone();
+    for (const mat of [this.fadeLit, this.fadeInk]) { mat.clippingPlanes = [this.waterline]; mat.transparent = true; }
     // The halves' own copy of the lit material, so Reduce Motion's end beat can fade them alone (splash p1.21).
     this.halvesLit = m.lit.clone();
-    this.extraMaterials.push(this.wholeLit, this.wholeInk, this.basketLit, this.halvesLit);
+    this.extraMaterials.push(this.wholeLit, this.wholeInk, this.fadeLit, this.fadeInk, this.basketLit, this.halvesLit);
     // A sky mesh, never a background colour: a Color background clears the picture on every pass.
     this.scene.background = null;
     addLights(this.scene);
@@ -322,6 +332,7 @@ export class LagoonWorld implements SplashWorld {
       this.lights.sun.intensity = L.sun.intensity;
       this.flip.material.color.set(L.flip);
       this.wholeInk.color.set(L.ink);
+      this.fadeInk.color.set(L.ink);
       this.seaInk.color.set(L.ink);
       this.basketLit.color.set(L.basket);
       this.basketLit.emissive.set(L.basketGlow);
@@ -548,13 +559,18 @@ export class LagoonWorld implements SplashWorld {
 
   /** Whole objects at the engine's places, each toss's group on its own layer, oldest first. */
   private placeWhole(f: SplashFrame) {
-    let group = -1, toss = Number.NaN;
+    let group = -1, toss = Number.NaN, fade = 1;
+    for (const o of f.objects) fade = Math.min(fade, Math.max(0, o.fade ?? 1));
+    this.fadeLit.opacity = this.fadeInk.opacity = fade;
     this.whole.forEach((slot, i) => {
       const o = f.objects[i];
       slot.lit.visible = slot.ink.visible = !!o;
       if (!o) return;
       if (o.toss !== toss) { toss = o.toss; group = Math.min(group + 1, WHOLE_SLOTS - 1); }
       const geo = o.kind === 'puffer' ? this.pufferGeo : this.fruitGeos[o.look] ?? this.fruitGeos[0];
+      const fading = (o.fade ?? 1) < 1;
+      slot.lit.material = fading ? this.fadeLit : this.wholeLit;
+      slot.ink.material = fading ? this.fadeInk : this.wholeInk;
       for (const [mesh, g] of [[slot.lit, geo.lit], [slot.ink, geo.ink]] as const) {
         mesh.geometry = g;
         mesh.position.set(o.x, o.y, DEPTH.whole);
@@ -592,7 +608,7 @@ export class LagoonWorld implements SplashWorld {
     let n = 0;
     for (const s of f.splashes) {
       if (n >= WHOLE_SLOTS) break;
-      const grow = 0.08 + 0.3 * s.age, at = atDepth(s.x, 0, DEPTH.whole);
+      const grow = (0.08 + 0.3 * s.age) * (s.size ?? 1), at = atDepth(s.x, 0, DEPTH.whole);
       this.m.compose(this.v.set(at.x, at.y, at.z), this.q.identity(), this.s.set(grow * at.scale, grow * at.scale * (1 - s.age), 1));
       this.spray.setMatrixAt(n++, this.m);
     }
