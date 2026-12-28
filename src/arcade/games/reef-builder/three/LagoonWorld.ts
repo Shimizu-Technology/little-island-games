@@ -919,22 +919,59 @@ export class LagoonWorld {
   private drawRipples(t: number, still: boolean): void {
     const f = this.layoutNow, k = clamp(t, 0, 1);
     this.rippleMat.opacity = 0.65 * (still ? Math.min(1, Math.min(k, 1 - k) / 0.15) : Math.sin(Math.PI * k));
-    const pad = railOffsetPt(f) + poleRadiusPt(f) + FRAME_INK_PT + 4;
-    const spots: [number, number][] = [
-      [f.board.x - pad * 0.5, f.board.y + f.board.height * 0.3], [f.board.x + f.board.width + pad * 0.5, f.board.y + f.board.height * 0.6],
-      [f.board.x - pad * 0.5, f.board.y + f.board.height * 0.85], [f.board.x + f.board.width + pad * 0.5, f.board.y + f.board.height * 0.15],
-      [f.tray.x + f.tray.width * 0.2, f.tray.y + f.tray.height + 10], [f.tray.x + f.tray.width * 0.8, f.tray.y + f.tray.height + 10],
-    ];
+    const spots = this.rippleSpots(f);
     for (let i = 0; i < spots.length; i++) {
-      const [sx, sy] = spots[i]!;
-      if (sx < 0 || sx > f.width || sy < 0 || sy > f.height) continue;
-      const z = waterDepthAt(f, sy, WATER_Y);
-      if (!(z > this.horizonZFor(f) + 2)) continue;
+      const { sx, sy, z } = spots[i]!;
       const [x] = screenToWorld(f, sx, sy, z);
       const grow = still ? 0.75 : 0.35 + 0.65 * clamp(k * 1.2 - (i % 3) * 0.08, 0, 1);
       const r = (0.9 + 0.3 * hash01(i + 11)) * grow;
       push(this.ripples, x, WATER_Y + 0.01, z, 0, 0, 0, r, 1, r);
     }
+  }
+
+  private rippleCache: { key: string; spots: { sx: number; sy: number; z: number }[] } | null = null;
+  /**
+   * Where the Clean Reef's ripples go: up to six spots of open lagoon, spread apart, each ring wholly on screen and
+   * clear of the frame, the band, the tray and the bar above the band (so none is cut off or crosses a part of the game).
+   */
+  private rippleSpots(f: ReefStageLayout): { sx: number; sy: number; z: number }[] {
+    const key = layoutKey(f);
+    if (this.rippleCache?.key === key) return this.rippleCache.spots;
+    // A ring is at most 1.2 spaces across its middle and, seen 10 degrees down, about a fifth of that tall (pt).
+    const rx = 1.25 * f.cell, ry = 0.32 * f.cell, gap = 6, pad = railOffsetPt(f) + poleRadiusPt(f) + FRAME_INK_PT + 4;
+    const keepOut = [
+      { x: f.board.x - pad, y: f.board.y - pad, width: f.board.width + 2 * pad, height: f.board.height + 2 * pad },
+      f.band, f.tray, { x: 0, y: 0, width: f.width, height: f.band.y },
+    ];
+    const open: { sx: number; sy: number; z: number }[] = [];
+    for (let gy = 0; gy < 12; gy++) {
+      for (let gx = 0; gx < 12; gx++) {
+        const sx = ((gx + 0.5) / 12) * f.width, sy = ((gy + 0.5) / 12) * f.height;
+        const ring = { x: sx - rx - gap, y: sy - ry - gap, width: 2 * (rx + gap), height: 2 * (ry + gap) };
+        if (ring.x < 0 || ring.y < 0 || ring.x + ring.width > f.width || ring.y + ring.height > f.height) continue;
+        if (keepOut.some(o => ring.x < o.x + o.width && o.x < ring.x + ring.width && ring.y < o.y + o.height && o.y < ring.y + ring.height)) continue;
+        const z = waterDepthAt(f, sy, WATER_Y);
+        if (z > this.horizonZFor(f) + 2) open.push({ sx, sy, z });
+      }
+    }
+    // Spread them: start nearest the reef's centre, then each next spot as far as it can be from those taken.
+    const spots: { sx: number; sy: number; z: number }[] = [];
+    const cx = f.board.x + f.board.width / 2, cy = f.board.y + f.board.height / 2;
+    const dist = (a: { sx: number; sy: number }, x: number, y: number) => Math.hypot(a.sx - x, (a.sy - y) * 2);
+    while (spots.length < 6 && spots.length < open.length) {
+      let best = -1, score = -Infinity;
+      for (let i = 0; i < open.length; i++) {
+        const o = open[i]!;
+        if (spots.includes(o)) continue;
+        const s = spots.length ? Math.min(...spots.map(p => dist(o, p.sx, p.sy))) : -dist(o, cx, cy);
+        if (spots.length && s < 2.4 * rx) continue;
+        if (s > score) { score = s; best = i; }
+      }
+      if (best < 0) break;
+      spots.push(open[best]!);
+    }
+    this.rippleCache = { key, spots };
+    return spots;
   }
 
   private updateWeather(clock: number, still: boolean): void {

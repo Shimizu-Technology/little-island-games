@@ -14,6 +14,8 @@
  * - nothing moves under Pause, and the frame stays within 120 draw calls with everything at once.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Matrix4, Vector3, type Mesh } from "three";
+import { worldToScreen } from "../src/arcade/games/reef-builder/three/view";
 import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
 import { craft, colCells, fxRun, inside, islanderPose, onScreen, onScreenAt, pipOnScreen, polyp, positions, rowCells, type FxRun } from "./helpers/reef-3d-fx";
 
@@ -297,6 +299,39 @@ describe("RB1.14 Pip and the Islander stay in their places", () => {
           expect(p.right, where).toBeLessThan(band.x + band.width);
           expect(p.top, where).toBeGreaterThan(room.standTop);
           expect(p.bottom, where).toBeLessThan(band.y + band.height);
+        }
+      }
+    }
+  });
+});
+
+describe("RB1.14 the Clean Reef's ripples lie on open lagoon", () => {
+  it("draws its ripples wholly on screen, clear of the frame, the band, the tray and the bar, on every screen", () => {
+    for (const s of SIZES) {
+      const r = play(craft("endless", rowCells(3, 0, 6), [polyp(), polyp(1), polyp(3)]), { width: s.w, height: s.h });
+      r.step(200);
+      const at = placeAt(r, 0, 3, 7);
+      until(r, at, 700);
+      const f = r.world.layout, mesh = inside(r.world).ripples.mesh as unknown as Mesh;
+      expect(mesh.count, s.label).toBeGreaterThan(0);
+      // Every drawn vertex of every ring, as the camera draws it.
+      const geo = mesh.geometry.getAttribute("position"), m = new Matrix4(), v = new Vector3();
+      const frame = { x: f.board.x - 8, y: f.board.y - 8, width: f.board.width + 16, height: f.board.height + 16 };
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+        for (let j = 0; j < geo.count; j++) {
+          v.fromBufferAttribute(geo, j).applyMatrix4(m);
+          const p = worldToScreen(f, v.x, v.y, v.z);
+          left = Math.min(left, p.x); right = Math.max(right, p.x); top = Math.min(top, p.y); bottom = Math.max(bottom, p.y);
+        }
+        const where = `${s.label} ripple ${i}`;
+        expect(left, where).toBeGreaterThanOrEqual(0);
+        expect(right, where).toBeLessThanOrEqual(f.width);
+        expect(bottom, where).toBeLessThanOrEqual(f.height);
+        expect(top, where).toBeGreaterThanOrEqual(f.band.y);
+        for (const [name, o] of [["frame", frame], ["band", f.band], ["tray", f.tray]] as const) {
+          expect(left < o.x + o.width && o.x < right && top < o.y + o.height && o.y < bottom, `${where} over the ${name}`).toBe(false);
         }
       }
     }
