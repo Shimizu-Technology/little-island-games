@@ -20,7 +20,7 @@ const app = vi.hoisted(() => ({
   reader: false,
   worlds: [] as { scenes: ReefSceneFrame[]; renders: number; disposed: boolean }[],
   said: [] as { line: string; at: number }[],
-  now: () => 0,
+  now: (): number => 0,
 }));
 vi.mock("react-native", () => {
   class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} }

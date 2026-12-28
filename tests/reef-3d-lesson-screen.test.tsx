@@ -4,6 +4,10 @@
  * keeps the screen's own lesson and today's intro; and with `REEF_3D` empty, as shipped, every level is exactly as
  * today. plays.tsx's real entry is rebuilt with a test switch, `withReef3D(BASE, { on, ...reef3DParts })`, so the
  * lesson is the real lazily loaded ShowMe.tsx; only the GL surface and the lagoon picture stand in.
+ *
+ * The arcade's real speech layer (audio.ts `useArcadeAudio`) decides what plays; only the voice player under it stands
+ * in. So the 3D keys, which wait in src/arcade/unrecorded.ts for their recordings, are asked for and play nothing, while
+ * the sheet's words (its goal and "Hear how to play") stay on screen.
  */
 import React, { createContext } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
@@ -20,7 +24,13 @@ import { withReef3D } from "../src/arcade/games/reef-builder/play/entry";
 import { reef3DParts } from "../src/arcade/games/reef-builder/play/Round3D";
 import { REEF_3D } from "../src/arcade/games/reef-builder/play/choose";
 
-const seen = vi.hoisted(() => ({ builtIn: [] as Record<string, unknown>[], said: [] as string[] }));
+await vi.hoisted(async () => {
+  const { default: Module } = await import("node:module");
+  const extensions = (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions;
+  // The arcade's clips resolve to their paths, as Metro resolves them to asset ids.
+  for (const ext of [".wav", ".m4a", ".mp3"]) extensions[ext] = (m, path) => { m.exports = path; };
+});
+const seen = vi.hoisted(() => ({ builtIn: [] as Record<string, unknown>[], said: [] as string[], played: [] as string[] }));
 const fade = vi.hoisted(() => ({ hold: false, pending: [] as (() => void)[] }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
@@ -65,6 +75,7 @@ vi.mock("react-native-reanimated", () => ({
   default: { View: "AnimatedView" },
   useSharedValue: (v: unknown) => ({ value: v }),
   useAnimatedStyle: () => ({}),
+  useReducedMotion: () => false,
   cancelAnimation: () => {},
   Easing: { inOut: () => {}, out: () => {}, sin: {}, quad: {} },
   withDelay: () => 0, withRepeat: () => 0, withSequence: () => 0, withSpring: () => 0, withTiming: () => 0,
@@ -75,7 +86,16 @@ vi.mock("react-native-gesture-handler", () => {
 });
 vi.mock("expo-router", () => { const navigation = { setOptions() {} }; return { router: { replace: vi.fn(), push: vi.fn() }, useNavigation: () => navigation }; });
 vi.mock("expo-constants", () => ({ default: { expoConfig: { extra: {} } } }));
-vi.mock("../src/components/Audio", () => ({ AudioPreferences: createContext({}) }));
+// The voice player: it plays any line the speech layer hands it, while sound is on.
+vi.mock("../src/components/Audio", () => ({
+  AudioPreferences: createContext({}),
+  useSoundControls: (enabled: boolean) => ({ play: (key: string) => { if (!enabled) return false; seen.played.push(key); return true; }, stop() {} }),
+}));
+vi.mock("expo-audio", () => ({
+  createAudioPlayer: () => ({ play() {}, pause() {}, remove() {}, seekTo: async () => {}, addListener: () => ({ remove() {} }) }),
+  useAudioPlayer: () => ({ play() {}, pause() {} }),
+}));
+vi.mock("expo-haptics", () => ({ impactAsync: async () => {}, notificationAsync: async () => {}, selectionAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock("../src/components/motion", () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => false }));
 vi.mock("../src/components/Settings", () => ({ Settings: () => null }));
 vi.mock("../src/components/SaveStatus", () => ({ SaveStatus: () => null }));
@@ -88,7 +108,18 @@ vi.mock("../src/arcade/PlayScene", () => ({ PlayScene: "PlayScene" }));
 vi.mock("../src/arcade/Teaching", () => ({ Teaching: (p: Record<string, unknown>) => { seen.builtIn.push(p); return null; } }));
 vi.mock("../src/arcade/games/reef-builder/three/LagoonWorld", () => ({ LagoonWorld: class { update() {} render() {} dispose() {} } }));
 vi.mock("../src/arcade/TreasureArt", () => ({ ChestArt: () => null }));
-vi.mock("../src/arcade/audio", () => ({ useArcadeAudio: () => ({ say(key: string) { seen.said.push(key); }, tone() {} }) }));
+// The real speech layer, with every line it is asked for noted.
+vi.mock("../src/arcade/audio", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/arcade/audio")>();
+  return {
+    ...real,
+    useArcadeAudio: (...args: Parameters<typeof real.useArcadeAudio>) => {
+      const sound = real.useArcadeAudio(...args);
+      const say = Object.assign((key: string, automatic?: boolean) => { seen.said.push(key); return sound.say(key, automatic); }, { stop: sound.say.stop });
+      return { ...sound, say };
+    },
+  };
+});
 vi.mock("../src/arcade/breakClock", () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
 // The app stays in front for the whole test.
 vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));
@@ -117,7 +148,7 @@ const wait = (ms: number) => act(async () => { await new Promise(done => setTime
 beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  seen.builtIn = []; seen.said = []; fade.hold = false; fade.pending = [];
+  seen.builtIn = []; seen.said = []; seen.played = []; fade.hold = false; fade.pending = [];
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
   db.raw = JSON.stringify({ ...emptySave(), learning });
 });
@@ -153,17 +184,19 @@ async function mount(play: ArcadePlay) {
 }
 /** Opens "Show me" on a level (or Free Play), and says which lesson the sheet drew and which key it spoke. */
 async function showMeOn(id: string | "endless", tab = "World 1") {
-  seen.said = []; seen.builtIn = [];
+  seen.said = []; seen.played = []; seen.builtIn = [];
   if (id === "endless") await press(pressables(n => /^Play freely$/.test(textOf(n).trim())), "Play freely");
   else await openLevel(id, tab);
   await press(showMeButton(), `Show me on ${id}`);
   await wait(50);
   const sheet = root!.root.findAll(n => n.props.title === "Show me" && n.props.overGame === true && typeof n.type !== "string")[0]!;
-  const drawn = { own: framed().length === 1 && reefLesson().length === 1, builtIn: sheet.props.children.type === Teaching && seen.builtIn.length > 0, said: [...seen.said] };
+  const drawn = { own: framed().length === 1 && reefLesson().length === 1, builtIn: sheet.props.children.type === Teaching && seen.builtIn.length > 0, said: [...seen.said], played: [...seen.played], words: [] as string[] };
   if (drawn.own) {
-    // "Hear how to play" says the same 3D key.
+    // "Hear how to play" asks for the same 3D key; whether it plays, the sheet's words stay on screen.
     await press(hear(), "Hear how to play");
     drawn.said = [...seen.said];
+    drawn.played = [...seen.played];
+    drawn.words = framed().flatMap(n => n.findAll(c => c.type === "Text").map(textOf)).filter(Boolean);
   }
   await press(closeButton(), "Close Show me");
   await press(mapButton(), "Back to the map");
@@ -174,14 +207,16 @@ it("a 3D World 1 level and 3D Free Play: Reef Builder's own lesson inside PlayTe
   await mount(withReef3D(BASE, { on: new Set(["w1", "endless"]), ...reef3DParts }));
   for (const id of ["w1-1", "w1-6", "endless"] as const) {
     const drawn = await showMeOn(id);
-    expect(drawn, id).toEqual({ own: true, builtIn: false, said: ["arcade-reef-intro-3d", "arcade-reef-intro-3d"] });
+    // The 3D intro waits for its recording: asked for twice (the sheet, then "Hear how to play"), it plays nothing,
+    // with no other line in its place, and the sheet's words stay on screen.
+    expect(drawn, id).toEqual({ own: true, builtIn: false, said: ["arcade-reef-intro-3d", "arcade-reef-intro-3d"], played: [], words: expect.arrayContaining(["Fill a line. Let the fish swim free.", "Hear how to play"]) });
   }
 });
 
 it("in the same build, a 2D World 2 level and Make Ten keep the screen's own lesson with today's props and today's intros", async () => {
   await mount(withReef3D(BASE, { on: new Set(["w1", "endless"]), ...reef3DParts }));
   const w2 = await showMeOn("w2-3", "World 2");
-  expect(w2).toEqual({ own: false, builtIn: true, said: ["arcade-reef-intro"] });
+  expect(w2).toEqual({ own: false, builtIn: true, said: ["arcade-reef-intro"], played: ["arcade-reef-intro"], words: [] });
   await openLevel("w2-3", "World 2");
   await press(showMeButton(), "Show me on w2-3");
   expect(Object.keys(seen.builtIn.at(-1)!).sort()).toEqual(["game", "learning", "onHear", "onPlay"]);
@@ -190,7 +225,7 @@ it("in the same build, a 2D World 2 level and Make Ten keep the screen's own les
 it("Make Ten switched on keeps the screen's own lesson until RB1.21 brings its own, and hears its 3D totals line", async () => {
   await mount(withReef3D(BASE, { on: new Set(["learn"]), ...reef3DParts }));
   const drawn = await showMeOn("learn-1", "Discover");
-  expect(drawn).toEqual({ own: false, builtIn: true, said: ["arcade-reef-ten-3d"] });
+  expect(drawn).toEqual({ own: false, builtIn: true, said: ["arcade-reef-ten-3d"], played: [], words: [] });
 });
 
 it("with REEF_3D empty, as shipped: every world's level and Free Play show Teaching.tsx and hear today's intro", async () => {
@@ -198,6 +233,7 @@ it("with REEF_3D empty, as shipped: every world's level and Free Play show Teach
   await mount(PRODUCTION);
   for (const [id, tab] of [["w1-1", "World 1"], ["w2-3", "World 2"], ["endless", ""]] as const) {
     const drawn = await showMeOn(id, tab);
-    expect(drawn, id).toEqual({ own: false, builtIn: true, said: ["arcade-reef-intro"] });
+    // Nothing new reaches a player: today's recorded intro plays.
+    expect(drawn, id).toEqual({ own: false, builtIn: true, said: ["arcade-reef-intro"], played: ["arcade-reef-intro"], words: [] });
   }
 });

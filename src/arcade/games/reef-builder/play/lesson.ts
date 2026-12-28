@@ -105,13 +105,19 @@ export function reefLessonFrame(width: number, height: number, mode: Reef3DLayou
   return reef3DBoardFrame({ width, height, textScale: 1, mode, helper: false, streak: 0, goalText: reef3DGoalText(0, 1), scoreText: reef3DNumber(0) });
 }
 
+/**
+ * While it waits aside, the coral is held this far (in spaces) up and right of the spot it would land on, so its landing
+ * light shows beside it rather than hidden under it. The board rounds it to the same spot.
+ */
+export const REEF_LESSON_ASIDE_NUDGE = { row: -0.35, col: 0.3 } as const;
+
 /** Where the finger comes down on the lesson's tray coral, and where it is when the coral's top-left is over `spot`. */
 export function reefLessonFinger(frame: Reef3DBoardFrame, state: Reef3DState, lesson: ReefLessonScript) {
   const L = frame.layout, piece = state.pieces[lesson.slot]!, coral = CORALS[piece.shape]!;
   const s = L.tray.slots[lesson.slot]!, down = { x: s.x + s.width / 2, y: s.y + s.height / 2 };
   const grab = reef3DGrabOffsetX(L, lesson.slot, coral, down.x);
-  const over = (spot: ReefLessonSpot) => ({ x: L.board.x + spot.col * L.space + grab, y: L.board.y + (spot.row + coral.rows) * L.space + L.lift });
-  return { down, aside: over(lesson.aside), target: over(lesson.target) };
+  const over = (spot: ReefLessonSpot, nudge = { row: 0, col: 0 }) => ({ x: L.board.x + (spot.col + nudge.col) * L.space + grab, y: L.board.y + (spot.row + nudge.row + coral.rows) * L.space + L.lift });
+  return { down, aside: over(lesson.aside, REEF_LESSON_ASIDE_NUDGE), target: over(lesson.target) };
 }
 
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t));

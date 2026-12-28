@@ -40,6 +40,7 @@ const { UNRECORDED } = await import("../src/arcade/unrecorded");
 const { REEF3D_INTRO_SPEECH, REEF3D_TEN_SPEECH } = await import("../src/arcade/games/reef-builder/play/words");
 const { withReef3D } = await import("../src/arcade/games/reef-builder/play/entry");
 const { reefLevel, reefLevels } = await import("../src/arcade/games/reef-builder/engine");
+const { REEF_3D } = await import("../src/arcade/games/reef-builder/play/choose");
 
 const lines = JSON.parse(readFileSync("scripts/arcade-speech.json", "utf8")) as Record<string, string>;
 const recorded = JSON.parse(readFileSync("scripts/learn/arcade.json", "utf8")) as Record<string, string>;
@@ -48,7 +49,7 @@ const KEYS = [REEF3D_INTRO_SPEECH, REEF3D_TEN_SPEECH] as const;
 
 /** A 2D entry with today's keys, wrapped with World 1 and Make Ten switched on and a stand-in 3D board. */
 const onEntry = () => withReef3D({
-  levels: reefLevels, level: reefLevel, clearedTitle: "", Board: () => null as never,
+  levels: reefLevels, level: reefLevel, clearedTitle: "", Board: () => null as never, learningSkill: () => null,
   speech: (learning: boolean) => (learning ? "arcade-reef-ten" : "arcade-reef-intro"),
 }, { on: new Set(["w1", "learn"]), Board3D: () => null as never });
 
@@ -92,6 +93,15 @@ describe("the two 3D lines", () => {
       expect(voices).toContain(`"${key}": require("../../assets/audio/${key}.m4a")`);
       expect(voices).toContain(`"${key}": require("../../assets/audio/calm/${key}.m4a")`);
     }
+  });
+});
+
+describe("switching on", () => {
+  it("is held until both lines are recorded: the shipped REEF_3D stays empty while either key waits in unrecorded.ts", () => {
+    // Switching a level on without the recordings breaks the build here. The recording commit at switch-on removes
+    // the keys from UNRECORDED and adds their manifest rows and clips; then REEF_3D may list levels.
+    const waiting = KEYS.filter(key => UNRECORDED.has(key));
+    if (waiting.length > 0) expect([...REEF_3D], `REEF_3D lists levels while ${waiting.join(" and ")} have no recording`).toEqual([]);
   });
 });
 

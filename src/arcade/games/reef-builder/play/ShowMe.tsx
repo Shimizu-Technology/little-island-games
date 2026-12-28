@@ -170,7 +170,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
     style={{ width: box.width, height: box.height, borderRadius: 20, overflow: "hidden", backgroundColor: "#BFE6F2", alignSelf: "center" }}>
     {active ? <View pointerEvents="none" testID="reef-lesson-arena" style={{ position: "absolute", left, top, width: arena.width, height: arena.height, transform: [{ scale: k }] }}>
       <GLStage onFrame={frame} active={stills ? drawing : true} testID="reef-lesson-gl"/>
-      {finger ? <Hand x={finger.x - view.frame.origin.x} y={finger.y - view.frame.origin.y}/> : null}
+      {finger ? <Hand x={finger.x - view.frame.origin.x} y={finger.y - view.frame.origin.y} room={arena.height - (finger.y - view.frame.origin.y)}/> : null}
     </View> : null}
     <Animated.View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
     {/* Which still shows, for the screen's tests and the look stills. */}
@@ -178,9 +178,21 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
   </View>;
 }
 
-/** The lesson's hand: a soft pointing hand, its fingertip on the touch point (x, y), under the lifted coral. */
-function Hand({ x, y }: { x: number; y: number }) {
-  return <View testID="reef-lesson-hand" pointerEvents="none" style={{ position: "absolute", left: x - 15, top: y - 3 }}>
+/** The hand is this tall under its fingertip (arena pt); nearer the picture's bottom edge than that, it tilts. */
+const HAND_REACH = 52;
+/** How far it tilts at most (degrees, anticlockwise): it then points in from the right. */
+const HAND_TILT = 80;
+
+/**
+ * The lesson's hand: a soft pointing hand, its fingertip on the touch point (x, y), under the lifted coral. Where the
+ * picture's bottom edge would cut it (`room` arena points under the fingertip), it turns about its fingertip, so it is
+ * whole over the bottom row too.
+ */
+function Hand({ x, y, room }: { x: number; y: number; room: number }) {
+  const tilt = HAND_TILT * Math.min(1, Math.max(0, (HAND_REACH - room) / (HAND_REACH - 12)));
+  // Turned about the fingertip, (15, 3) in its 40 × 50 box, which is (-5, -22) from the box's middle.
+  const turn = tilt > 0 ? [{ translateX: -5 }, { translateY: -22 }, { rotate: `${-tilt}deg` }, { translateY: 22 }, { translateX: 5 }] : undefined;
+  return <View testID="reef-lesson-hand" pointerEvents="none" style={{ position: "absolute", left: x - 15, top: y - 3, transform: turn }}>
     <Svg width={40} height={50} viewBox="0 0 40 50">
       <Path d="M11 22V7a4 4 0 0 1 8 0v13h2v-3a4 4 0 0 1 8 0v4a4 4 0 0 1 7 2.5V35c0 7-5 12-12 12h-3c-6 0-10-3-13-8l-5-8a3.6 3.6 0 0 1 6-4z" fill="#FFFFFF" stroke={INK} strokeWidth={2.4} strokeLinejoin="round"/>
     </Svg>
