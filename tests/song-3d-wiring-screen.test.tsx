@@ -875,7 +875,7 @@ describe('SS1.19 real-screen world twists and saves with the test switch', () =>
     { id: 'w6-8', shells: 6, goal: 'Repeat 5 growing songs', lengths: [2, 3, 4, 5, 6] },
   ] as const)('$id plays its twist and saves through the existing Store', async row => {
     const { id, shells, goal, lengths } = row;
-    const helper = 'helper' in row && row.helper;
+    const helper = 'helper' in row && row.helper === true;
     const dare = 'dare' in row ? row.dare : undefined;
     await launch(WORLDS_ON);
     await selectLearner('family');
