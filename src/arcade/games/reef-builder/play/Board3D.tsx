@@ -339,7 +339,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     }
     if (live.current && (!reduced || dt > 0)) clock.current += dt;
     fx.current = reef3DFxPrune(fx.current, run.current.runtime.timeline.playTimeMs);
-    const celebration = reef3DCelebration(fx.current, run.current.runtime, reduced);
+    const celebration = reef3DCelebration(fx.current, run.current.runtime, reduced, { bandRight: f.layout.orientation === "sideways" });
     world.update(reef3DSceneFrame(run.current, f, { clock: clock.current, reducedMotion: reduced, outfit, celebration, ...(atmosphere ? { atmosphere } : {}) }));
     const nextLabels = reef3DFxLabels(fx.current, run.current.runtime, reduced);
     if (!sameLabels(labels, nextLabels)) setLabels(nextLabels);

@@ -880,9 +880,10 @@ export class LagoonWorld {
       this.lightMat.opacity = 0.9 * clamp(fx.lightOpacity, 0, 1);
       for (const l of fx.lights) {
         const [x, y, zz] = cellToWorld(l.row - 0.25 * l.lift, l.col, CORAL_Z + 0.5 * l.lift);
-        // Past the rim the light fades as it goes out over the wild reef.
-        const over = Math.max(0, l.col < 0 ? -l.col : l.col - (REEF_COLS - 1));
-        const size = l.size * Math.max(0, 1 - over / 3);
+        // Past the rim the light fades as it goes out over the wild reef: within three spaces past a side rim, within one
+        // below the bottom rim (sideways, where the screen ends soon under the frame).
+        const over = Math.max(0, l.col < 0 ? -l.col : l.col - (REEF_COLS - 1)), below = Math.max(0, l.row - (REEF_ROWS - 1));
+        const size = l.size * Math.max(0, Math.min(1 - over / 3, 1 - below));
         if (size > 0.02) push(this.lights, x, y, zz, 0, 0, 0, size * 1.1, size * 1.1 * ROW_STRETCH, 1);
       }
       for (const sp of fx.sparkles) {

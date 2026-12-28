@@ -151,8 +151,17 @@ const outward = (col: number): 1 | -1 => (col < (BOARD_SIZE - 1) / 2 ? -1 : 1);
 /** From `col`, past the rim on the side it leaves by, 1.5 spaces out over the wild reef. */
 const pastRim = (col: number, heading: 1 | -1) => (heading > 0 ? BOARD_SIZE + 1.5 - col : col + 2.5);
 
+/**
+ * Which ways things may leave the reef. Upright, the band is above the board, so the clear's light and the freed fish
+ * go out over the nearer side rim and the tide's coral rolls right. Sideways, the band stands beside the board on the
+ * right (`bandRight`), so nothing goes that way: a row's light drifts out over the left rim, a column's down over the
+ * bottom rim into the wild reef under the frame, and fish and the tide's coral leave to the left.
+ */
+export type ReefFxSides = { readonly bandRight: boolean };
+
 /** Everything the lagoon draws of the celebrations at the round's play time now. */
-export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced: boolean): ReefCelebration {
+export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced: boolean, sides: ReefFxSides = { bandRight: false }): ReefCelebration {
+  const away = (col: number): 1 | -1 => (sides.bandRight ? -1 : outward(col));
   const now = runtime.timeline.playTimeMs, stage = runtime.timeline.stage;
   const bubbles = reduced ? [] : fx.bubbles.map((b) => ({ slot: b.slot, t: (now - b.at) / REEF3D_BUBBLES_MS })).filter((b) => b.t >= 0 && b.t < 1);
   const puffs = reduced ? [] : fx.puffs.flatMap((p) => {
@@ -178,12 +187,13 @@ export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced:
         lightOpacity = Math.max(lightOpacity, fade);
       }
     } else if (age < REEF3D_CLEAR_DRIFT_TO_MS) {
-      // Lifts from +120 ms; drifts out over the nearer side rim from 0.15 s, gone past it by 0.75 s.
+      // Lifts from +120 ms; drifts out over the nearer open rim from 0.15 s, gone past it by 0.75 s (`ReefFxSides`).
       const lift = easeOut(clamp((age - REEF3D_CLEAR_GLOW_MS) / (REEF3D_CLEAR_DRIFT_FROM_MS - REEF3D_CLEAR_GLOW_MS), 0, 1));
       const drift = easeInOut(clamp((age - REEF3D_CLEAR_DRIFT_FROM_MS) / (REEF3D_CLEAR_DRIFT_TO_MS - REEF3D_CLEAR_DRIFT_FROM_MS), 0, 1));
       for (const s of c.cells) {
-        const row = rowOf(s.space), col = colOf(s.space), heading = outward(col);
-        lights.push({ row, col: col + heading * pastRim(col, heading) * drift, lift, size: 1 - 0.55 * drift });
+        const row = rowOf(s.space), col = colOf(s.space), heading = away(col);
+        const down = sides.bandRight && c.cols.includes(col) && !c.rows.includes(row);
+        lights.push(down ? { row: row + (BOARD_SIZE - row) * drift, col, lift, size: 1 - 0.55 * drift } : { row, col: col + heading * pastRim(col, heading) * drift, lift, size: 1 - 0.55 * drift });
       }
       lightOpacity = 1;
     }
@@ -191,7 +201,7 @@ export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced:
     if (c.freed.length && age < REEF3D_FISH_FREE_MS) {
       const t = age / REEF3D_FISH_FREE_MS;
       for (const f of c.freed) {
-        const row = rowOf(f), col = colOf(f), heading = outward(col);
+        const row = rowOf(f), col = colOf(f), heading = away(col);
         swimming.push({ row, col: reduced ? col : col + heading * pastRim(col, heading) * easeInOut(t), heading });
       }
       swimOpacity = Math.max(swimOpacity, reduced ? 1 - t : 1);
@@ -208,20 +218,21 @@ export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced:
     return opacity > 0 ? [{ space: s.space, opacity }] : [];
   });
 
-  // The tide: the coral of its three rows rolls off sideways over the 0.9 s wash, its trapped fish swimming off the
-  // other way, unharmed. Under Reduce Motion the coral and fish fade where they were in 0.3 s.
+  // The tide: the coral of its three rows rolls off sideways over the 0.9 s wash, its trapped fish swimming off to the
+  // left, unharmed. Under Reduce Motion the coral and fish fade where they were in 0.3 s.
   let tide: ReefCelebration["tide"] = null;
   if (stage.kind === "tide" && stage.phase === "wash") {
     const elapsed = REEF_3D_TIDE_WASH_MS - stage.remainingMs, t = clamp(elapsed / REEF_3D_TIDE_WASH_MS, 0, 1);
     const snap = stage.snapshot, washed = new Set(snap.washedCells);
     const opacity = reduced ? Math.max(0, 1 - elapsed / REEF3D_STILL_FADE_MS) : 1 - easeInOut(clamp((t - 0.6) / 0.4, 0, 1));
     if (opacity > 0) {
-      const roll = easeInOut(t);
+      // The coral rolls right (left sideways, away from the band); its fish swim off to the left.
+      const roll = easeInOut(t), rollTo: 1 | -1 = sides.bandRight ? -1 : 1;
       tide = {
         opacity,
         coral: [...washed].map((space) => {
           const row = rowOf(space), col = colOf(space);
-          return { space, color: Math.max(0, snap.preAppearance[space] ?? 0), row, col: reduced ? col : col + pastRim(col, 1) * roll, size: reduced ? 1 : 1 - 0.4 * roll };
+          return { space, color: Math.max(0, snap.preAppearance[space] ?? 0), row, col: reduced ? col : col + rollTo * pastRim(col, rollTo) * roll, size: reduced ? 1 : 1 - 0.4 * roll };
         }),
       };
       for (const f of snap.washedFish) {

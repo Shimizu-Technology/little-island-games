@@ -15,7 +15,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
-import { craft, colCells, fxRun, inside, islanderPose, onScreen, pipOnScreen, polyp, positions, rowCells, type FxRun } from "./helpers/reef-3d-fx";
+import { craft, colCells, fxRun, inside, islanderPose, onScreen, onScreenAt, pipOnScreen, polyp, positions, rowCells, type FxRun } from "./helpers/reef-3d-fx";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, AccessibilityInfo: {} }));
 vi.mock("react-native-svg", () => ({ default: "svg", G: "g", Path: "path", Circle: "circle" }));
@@ -298,6 +298,36 @@ describe("RB1.14 Pip and the Islander stay in their places", () => {
           expect(p.top, where).toBeGreaterThan(room.standTop);
           expect(p.bottom, where).toBeLessThan(band.y + band.height);
         }
+      }
+    }
+  });
+});
+
+describe("RB1.14 sideways, nothing leaves the reef toward the band", () => {
+  it("drifts a row's light out over the left rim and a column's down over the bottom rim, and sends fish and the tide's coral left", () => {
+    for (const s of SIZES.filter(z => z.w > z.h)) {
+      for (const [label, make, slot, row, col, until_] of [
+        ["row 3 (and its fish)", () => oneLine(), 0, 3, 7, 760],
+        ["column 7", () => craft("endless", [...colCells(7, [0, 1, 2, 4, 5, 6, 7]), 56], [polyp(), polyp(1), polyp(3)], { fish: [15, 56] }), 0, 3, 7, 760],
+        ["the tide", () => preTide(3), 0, 6, 6, 1500],
+      ] as const) {
+        const r = play(make(), { width: s.w, height: s.h });
+        r.step(200);
+        const at = placeAt(r, slot, row, col);
+        const w = inside(r.world), board = r.world.layout.board, band = r.world.layout.band;
+        expect(band.x, `${s.label}: the band is beside the board`).toBeGreaterThanOrEqual(board.x + board.width);
+        let lowest = -Infinity, seen = 0;
+        for (let t = 20; t <= until_; t += 40) {
+          until(r, at, t);
+          const where = `${s.label} ${label} ${t} ms`;
+          const drawn = [...onScreenAt(r.world, w.lights.mesh as never), ...onScreenAt(r.world, w.swimming.lit.mesh as never), ...w.tideCoral.flatMap(b => onScreenAt(r.world, b.lit.mesh as never))];
+          seen += drawn.length;
+          for (const p of drawn) expect(p.x, where).toBeLessThan(board.x + board.width);
+          for (const p of onScreenAt(r.world, w.lights.mesh as never)) lowest = Math.max(lowest, p.y);
+        }
+        expect(seen, `${s.label} ${label}: something was drawn`).toBeGreaterThan(0);
+        // A column's light goes down past the bottom rim.
+        if (label === "column 7") expect(lowest, `${s.label}: column light below the reef`).toBeGreaterThan(board.y + board.height * 0.94);
       }
     }
   });

@@ -77,8 +77,8 @@ export function fxRun(state: Reef3DState, options: { reduced?: boolean; width?: 
     },
     draw() {
       self.fx = reef3DFxPrune(self.fx, self.runtime.timeline.playTimeMs);
-      const celebration = reef3DCelebration(self.fx, self.runtime, self.reduced);
       const frame = boardFrameOf(width, height, self.runtime.round);
+      const celebration = reef3DCelebration(self.fx, self.runtime, self.reduced, { bandRight: frame.layout.orientation === "sideways" });
       world.update(reef3DSceneFrame(createReef3DBoardRun(self.runtime), frame, { clock: self.runtime.timeline.playTimeMs / 1000, reducedMotion: self.reduced, celebration, ...(options.atmosphere ? { atmosphere: options.atmosphere } : {}) }));
       return celebration;
     },
@@ -116,6 +116,17 @@ export function islanderPose(world: LagoonWorld): number[] {
   const r = world.rig, out: number[] = [];
   for (const j of [r.body, r.spine, r.head, r.armL, r.foreL, r.armR, r.foreR]) out.push(j.rotation.x, j.rotation.y, j.rotation.z, j.position.x, j.position.y, j.position.z);
   return out.map(v => Math.round(v * 1e6) / 1e6);
+}
+
+/** Where each drawn instance of a pool sits on screen (pt), as the camera draws its centre. */
+export function onScreenAt(world: LagoonWorld, mesh: { count: number; getMatrixAt(i: number, m: Matrix4): void }): { x: number; y: number }[] {
+  const m = new Matrix4(), v = new Vector3(), out: { x: number; y: number }[] = [];
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.getMatrixAt(i, m);
+    v.setFromMatrixPosition(m);
+    out.push(worldToScreen(world.layout, v.x, v.y, v.z));
+  }
+  return out;
 }
 
 /** Every instance's position in a pool, rounded, so frames can be compared. */
