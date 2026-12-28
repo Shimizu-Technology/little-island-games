@@ -88,7 +88,7 @@ export const REEF_TEN_LESSON = {
   target: { row: 7, col: 1 },
 } as const satisfies ReefLessonScript;
 
-const REEF_LESSONS: Readonly<Record<Reef3DLayoutMode, ReefLessonScript>> = { world: REEF_WORLD_LESSON, free: REEF_WORLD_LESSON, "make-ten": REEF_TEN_LESSON };
+const REEF_LESSONS = { world: REEF_WORLD_LESSON, free: REEF_WORLD_LESSON, "make-ten": REEF_TEN_LESSON } as const satisfies Record<Reef3DLayoutMode, ReefLessonScript>;
 /** The lesson a level of this kind gets, or null while it keeps the screen's own lesson. */
 export const reefLessonFor = (mode: Reef3DLayoutMode): ReefLessonScript | null => (REEF_LESSON_MODES.has(mode) ? REEF_LESSONS[mode] ?? null : null);
 
