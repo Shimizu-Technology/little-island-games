@@ -366,7 +366,7 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
     expect(screenText()).toContain(intro);
     app.speech = [];
     await press(/^Hear how to play$/);
-    expect(app.speech).toEqual([{ key: 'arcade-song-intro-3d', played: false }]);
+    expect(app.speech).toEqual([{ key: 'arcade-song-intro-3d', played: true }]);
     expect(screenText()).toContain(intro);
     expect(hosts('song3d-lesson-dot')).toHaveLength(2);
     for (let i = 0; i < 90 && !hosts('song3d-lesson-dot-lit').length; i++) await tick(40);

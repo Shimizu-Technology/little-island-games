@@ -11,8 +11,4 @@
 export const UNRECORDED: ReadonlySet<string> = new Set<string>([
   "arcade-reef-intro-3d",
   "arcade-reef-ten-3d",
-  "arcade-song-intro-3d",
-  "arcade-song-word-3d",
-  "arcade-song-start-3d",
-  "arcade-song-word-start-3d",
 ]);
