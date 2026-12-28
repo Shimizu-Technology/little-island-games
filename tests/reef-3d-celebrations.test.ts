@@ -191,6 +191,27 @@ describe("RB1.14 a line clear", () => {
   });
 });
 
+it.each(["w4-1", "w5-1", "w6-1"] as const)("%s clears coral around a rock without moving or hiding any stones", (id) => {
+  const rocksInWorld = { "w4-1": [18, 45], "w5-1": [10, 26, 37, 53], "w6-1": [9, 22, 33, 46, 49, 62] }[id];
+  const row = Math.floor(rocksInWorld[0] / 8);
+  const cells = rowCells(row).filter(s => !rocksInWorld.includes(s));
+  const r = play(craft(id, cells.slice(0, -1), [polyp(), polyp(), polyp()], { fish: [cells[0]] }));
+  const stones = inside(r.world).stones;
+  const before = positions(stones.lit.mesh);
+  expect(before).toHaveLength(rocksInWorld.length);
+  const at = placeAt(r, 0, row, 7);
+  expect(r.runtime.round.lastClear).toEqual(cells);
+  expect(r.runtime.round.lastFishCells).toEqual([cells[0]]);
+  for (const ms of [0, 110, 130, 450, 760]) {
+    until(r, at, ms);
+    const c = r.draw();
+    expect(positions(stones.lit.mesh), `${ms} ms lit rock positions`).toEqual(before);
+    expect(positions(stones.ink.mesh), `${ms} ms rock outlines`).toEqual(before);
+    expect(c.glowing.map(g => g.space)).toEqual(ms < 120 ? cells : []);
+    expect(inside(r.world).lights.mesh.count).toBe(ms >= 130 && ms < 750 ? cells.length : 0);
+  }
+});
+
 describe("RB1.14 Clean Reef", () => {
   it("draws \"Clean Reef!\", a school sweeping the band and sunlight ripples for 1.2 s, never changing the sky", () => {
     const r = play(craft("endless", rowCells(3, 0, 6), [polyp(), polyp(1), polyp(3)]));

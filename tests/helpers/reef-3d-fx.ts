@@ -9,13 +9,14 @@ import { BOARD_CELLS, ROCK_VALUE } from "../../src/arcade/games/reef-builder/pla
 import { createReef3D, reduceReef3DRuntime, resumeReef3DRuntime, type Reef3DEvent, type Reef3DRuntime, type Reef3DRuntimeInput } from "../../src/arcade/games/reef-builder/play/engine3d";
 import { createReef3DFx, reef3DCelebration, reef3DFxLabels, reef3DFxOn, reef3DFxPrune, type Reef3DFx, type ReefCelebration } from "../../src/arcade/games/reef-builder/play/celebrate";
 import { createReef3DBoardRun, reef3DSceneFrame } from "../../src/arcade/games/reef-builder/play/run";
-import type { Reef3DState, Reef3DTrayPiece } from "../../src/arcade/games/reef-builder/play/state";
+import type { Reef3DLevelId, Reef3DState, Reef3DTrayPiece } from "../../src/arcade/games/reef-builder/play/state";
 import { LagoonWorld } from "../../src/arcade/games/reef-builder/three/LagoonWorld";
+import type { ReefWorld } from "../../src/arcade/games/reef-builder/play/levels3d";
 import { worldToScreen } from "../../src/arcade/games/reef-builder/three/view";
 import type { Atmosphere } from "../../src/atmosphere/palette";
 import { boardFrameOf } from "./reef-3d-finger";
 
-export type Level = "w1-1" | "endless";
+export type Level = Reef3DLevelId;
 export const polyp = (color = 2): Reef3DTrayPiece => ({ shape: 0, value: 1, color, source: "dealt" });
 
 /** A round of `level` with coral on exactly `cells`, the tray `pieces`, and any other fields set. */
@@ -42,7 +43,9 @@ export function preTide(hearts: number, overrides: Partial<Reef3DState> = {}): R
 export const rowCells = (r: number, from = 0, to = 7) => Array.from({ length: to - from + 1 }, (_, i) => r * 8 + from + i);
 export const colCells = (c: number, rows: readonly number[]) => rows.map(r => r * 8 + c);
 
+type StoneMesh = { count: number; getMatrixAt(i: number, m: Matrix4): void };
 type Inside = {
+  stones: { lit: { mesh: StoneMesh }; ink: { mesh: StoneMesh } };
   bubbles: { mesh: { count: number } }; puffs: { mesh: { count: number } }; lights: { mesh: { count: number; getMatrixAt(i: number, m: unknown): void } };
   sparkles: { mesh: { count: number } }; ripples: { mesh: { count: number; getMatrixAt(i: number, m: unknown): void } }; weather: { mesh: { count: number; getMatrixAt(i: number, m: unknown): void } };
   swimming: { lit: { mesh: { count: number; getMatrixAt(i: number, m: unknown): void } } }; tideCoral: { lit: { mesh: { count: number; getMatrixAt(i: number, m: unknown): void } } }[];
@@ -71,7 +74,7 @@ export type FxRun = {
   dispose(): void;
 };
 
-export function fxRun(state: Reef3DState, options: { reduced?: boolean; width?: number; height?: number; atmosphere?: Atmosphere } = {}): FxRun {
+export function fxRun(state: Reef3DState, options: { reduced?: boolean; width?: number; height?: number; atmosphere?: Atmosphere; sceneryCycle?: readonly ReefWorld[] } = {}): FxRun {
   const width = options.width ?? 393, height = options.height ?? 852 - 59 - 34;
   const world = new LagoonWorld(defaultLook, { outfit: "island", ...(options.atmosphere ? { atmosphere: options.atmosphere } : {}) });
   const self: FxRun = {
@@ -90,7 +93,7 @@ export function fxRun(state: Reef3DState, options: { reduced?: boolean; width?: 
       self.fx = reef3DFxPrune(self.fx, self.runtime.timeline.playTimeMs);
       const frame = boardFrameOf(width, height, self.runtime.round);
       const celebration = reef3DCelebration(self.fx, self.runtime, self.reduced, { bandRight: frame.layout.orientation === "sideways" });
-      world.update(reef3DSceneFrame(createReef3DBoardRun(self.runtime), frame, { clock: self.runtime.timeline.playTimeMs / 1000, reducedMotion: self.reduced, celebration, ...(options.atmosphere ? { atmosphere: options.atmosphere } : {}) }));
+      world.update(reef3DSceneFrame(createReef3DBoardRun(self.runtime), frame, { clock: self.runtime.timeline.playTimeMs / 1000, reducedMotion: self.reduced, celebration, sceneryCycle: options.sceneryCycle, ...(options.atmosphere ? { atmosphere: options.atmosphere } : {}) }));
       return celebration;
     },
     labels: () => reef3DFxLabels(self.fx, self.runtime, self.reduced),

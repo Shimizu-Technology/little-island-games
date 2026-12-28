@@ -17,6 +17,8 @@ import {
 } from 'three';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { accessories, bottoms, brows, builds, cheeks, defaultLook, freckles, hairStyles, hats, lashes, outfits, shoes, tops, type IslanderLook } from '../src/islander/look';
+import { REEF_WORLDS, reef3DLevel } from '../src/arcade/games/reef-builder/play/levels3d';
+import { createReef3D } from '../src/arcade/games/reef-builder/play/engine3d';
 import { outfitIds, type OutfitId } from '../src/arcade/progress';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import { buildIslander } from '../src/arcade/kit3d/islander';
@@ -598,6 +600,29 @@ describe('Reef Builder 3D: the Little Lagoon scene', () => {
 });
 
 describe('Reef Builder 3D: coral on the grid, batched by colour', () => {
+  it('renders the exact rock spaces from the played levels in Worlds 4–6 within 0.02 space', () => {
+    const world = new LagoonWorld(defaultLook);
+    try {
+      for (const [scenery, expected] of Object.entries(WORLD_ROCKS_FOR_TESTS)) {
+        const level = reef3DLevel(`${scenery}-1`)!;
+        const round = createReef3D(level.id, 42, false);
+        for (const device of DEVICES) {
+          world.update(frame(device, { board: round.board, appearance: round.appearance, rocks: round.rules.rocks }));
+          const { lit, ink } = inside(world).stones;
+          for (const batch of [lit, ink]) {
+            expect(batch.mesh.count, `${level.id} ${device.label}`).toBe(expected.length);
+            expected.forEach((space, i) => {
+              const { cx, cy } = drawnBox(world, batch.mesh, i);
+              const { row, col } = screenToGrid(world.layout, cx, cy);
+              expect(Math.abs(row - Math.floor(space / 8)), `${level.id} rock ${space} row`).toBeLessThanOrEqual(0.02);
+              expect(Math.abs(col - space % 8), `${level.id} rock ${space} column`).toBeLessThanOrEqual(0.02);
+            });
+          }
+        }
+      }
+    } finally { world.dispose(); }
+  });
+
   it('draws every coral, reef stone and Make Ten top within 0.02 of a space of its grid coordinates', () => {
     const world = new LagoonWorld(defaultLook);
     const w = inside(world);
@@ -723,31 +748,41 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
     const report: Record<string, number> = {};
     const note = (key: string, c: number) => { report[key] = Math.min(report[key] ?? Infinity, Math.round(c * 100) / 100); };
     const skies = new Set<string>();
-    for (const timeOfDay of timesOfDay) {
-      for (const weather of weatherKinds) {
-        const atmosphere: Atmosphere = { timeOfDay, weather };
-        // With motion on: Reduce Motion takes Home's rain, snow and leaves away (RB1.14, tests/reef-3d-celebrations.test.ts).
-        world.update(frame(IPHONE, { atmosphere, ...fullReef(), makeTen: false, reducedMotion: false }));
-        expect(world.currentLook).toEqual(resolveReefLook(atmosphere));
-        expect(w.weather.mesh.visible, `${timeOfDay} ${weather}`).toBe(weather !== 'clear');
-        skies.add(world.currentLook.skyTop);
-        // Colours as the scene's own lights show them: the sand's flat face at its own normal (straight
-        // up out of the reef's plane), the coral on the faces turned to the camera.
-        const onSand = lightOn(world.scene, [0, 0, 1]), onCoral = lightOn(world.scene, [0, SIN_PITCH, COS_PITCH]);
-        for (const sand of sandTones) {
-          const c = contrast(ink(), lit(sand, onSand));
-          note(`${timeOfDay}/${weather} outline on sand`, c);
-          expect(c, `outline on ${sand} at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
+    const palettes = new Map<string, Set<string>>();
+    for (const scenery of REEF_WORLDS) {
+      for (const timeOfDay of timesOfDay) {
+        for (const weather of weatherKinds) {
+          const atmosphere: Atmosphere = { timeOfDay, weather };
+          // With motion on: Reduce Motion takes Home's rain, snow and leaves away (RB1.14, tests/reef-3d-celebrations.test.ts).
+          world.update(frame(IPHONE, { atmosphere, ...fullReef(), scenery, makeTen: false, reducedMotion: false }));
+          expect(world.currentLook).toEqual(resolveReefLook(atmosphere, scenery));
+          expect(w.weather.mesh.visible, `${scenery} ${timeOfDay} ${weather}`).toBe(weather !== 'clear');
+          skies.add(world.currentLook.skyTop);
+          const at = `${timeOfDay}/${weather}`;
+          const shown = palettes.get(at) ?? new Set<string>();
+          // Read the actual vertex colours, including both ends of the gradients and the painted islets.
+          const signature = [w.sky, w.lagoon, w.islets].map(mesh => Array.from(mesh.geometry.getAttribute('color').array).join(',')).join('|');
+          expect(shown.has(signature), `${scenery} ${at} repeats a backdrop`).toBe(false);
+          shown.add(signature);
+          palettes.set(at, shown);
+          // Colours as the scene's own lights show them: the sand's flat face at its own normal (straight
+          // up out of the reef's plane), the coral on the faces turned to the camera.
+          const onSand = lightOn(world.scene, [0, 0, 1]), onCoral = lightOn(world.scene, [0, SIN_PITCH, COS_PITCH]);
+          for (const sand of sandTones) {
+            const c = contrast(ink(), lit(sand, onSand));
+            note(`${scenery} ${timeOfDay}/${weather} outline on sand`, c);
+            expect(c, `outline on ${sand} at ${scenery} ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
+          }
+          coralTones.forEach((tone, i) => {
+            const c = contrast(lit(tone, onCoral), ink());
+            note(`${scenery} ${timeOfDay}/${weather} ${CORAL_COLORS[i]} on outline`, c);
+            expect(c, `${tone} on its outline at ${scenery} ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
+          });
+          // The tops and numerals are self-lit, so the sky never dims them.
+          const n = contrast(digitTone, disc.rgb);
+          note(`${scenery} ${timeOfDay}/${weather} number on top`, n);
+          expect(n).toBeGreaterThanOrEqual(4.5);
         }
-        coralTones.forEach((tone, i) => {
-          const c = contrast(lit(tone, onCoral), ink());
-          note(`${timeOfDay}/${weather} ${CORAL_COLORS[i]} on outline`, c);
-          expect(c, `${tone} on its outline at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
-        });
-        // The tops and numerals are self-lit, so the sky never dims them.
-        const n = contrast(digitTone, disc.rgb);
-        note(`${timeOfDay}/${weather} number on top`, n);
-        expect(n).toBeGreaterThanOrEqual(4.5);
       }
     }
     // The tops and numerals use the self-lit material (not dimmed by night or rain).
@@ -1117,7 +1152,10 @@ describe('Reef Builder 3D: budget and disposal', () => {
     const most = { drawCalls: { value: 0, at: '' } as Peak, triangles: { value: 0, at: '' } as Peak };
     // Make Ten at its heaviest: every numeral 1 to 9 on the reef, so all nine digit batches draw.
     const makeTen = { board: Array.from({ length: 64 }, (_, s) => 1 + (s % 9)), appearance: Array.from({ length: 64 }, (_, s) => s % 4), makeTen: true };
-    const reefs = [['full reef', fullReef()], ['W6 rocks', fullReef(WORLD_ROCKS_FOR_TESTS.w6)], ['Make Ten', makeTen]] as const;
+    const reefs = [
+      ...REEF_WORLDS.map(world => [world, fullReef(reef3DLevel(`${world}-1`)!.rocks)] as const),
+      ['Make Ten', makeTen] as const,
+    ];
     // The largest clear preview: two rows and three columns at once (34 spaces).
     const cross = [...new Set([...Array.from({ length: 16 }, (_, i) => 16 + i), ...Array.from({ length: 24 }, (_, i) => Math.floor(i / 3) * 8 + 2 + (i % 3))])];
     expect(cross).toHaveLength(34);
@@ -1132,7 +1170,7 @@ describe('Reef Builder 3D: budget and disposal', () => {
               : [{ shape: 13, color: 0 }, { shape: 13, color: 1, dim: true }, { shape: 12, color: 2 }];
             const held = 'makeTen' in reef ? { shape: POLYP_INDEX, color: 3, left: 40, top: 300, value: 5 } : { shape: 13, color: 3, left: 40, top: 300 };
             world.update(frame(d, {
-              ...reef, atmosphere, outfit, clock: 6, reducedMotion: false,
+              ...reef, scenery: label === 'Make Ten' ? 'w1' : label, atmosphere, outfit, clock: 6, reducedMotion: false,
               fish: [0, 9, 18, 27, 36, 44, 53, 62],
               landing: [1, 2, 3, 10, 11, 12], preview: { spaces: cross, glow: 1 },
               tray, held, school: 0.5, islander: { look: 0.6 },
