@@ -11,6 +11,10 @@ import type { ArcadeBoardProps } from '../../../plays';
 import { Song3DBoard } from './Board3D';
 import { showSong3DFrameMeter } from './meter';
 
+/** Whether the chosen dare is a listen-only dare (zero Replays allowed), keeping the idle Replay glow off. */
+export const isSong3DListenOnlyDare = (dare: ArcadeBoardProps['dare']): boolean =>
+  dare?.fact === 'replays' && dare.at === 'most' && dare.value === 0;
+
 export function SongRoundBoard(p: ArcadeBoardProps) {
   const [measureFrames] = useState(() => showSong3DFrameMeter(Constants.expoConfig));
   return <Song3DBoard
@@ -25,6 +29,7 @@ export function SongRoundBoard(p: ArcadeBoardProps) {
     onTone={p.onTone}
     width={p.width}
     height={p.height}
+    listenOnly={isSong3DListenOnlyDare(p.dare)}
     onPause={p.onPause}
     measureFrames={measureFrames}
   />;

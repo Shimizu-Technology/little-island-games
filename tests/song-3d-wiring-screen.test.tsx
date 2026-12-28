@@ -8,20 +8,24 @@
  * so the real frame meter and real board choreography run.
  *
  * Covers:
- * - World 1 proved seeds via `songScoredSeed`, Free Play raw entropy, `headerMode: "controls"`, `ownWeather: true`,
- *   World 1 star goals, 3D Helper copy, safe-area/background untouched, and the board filling #666's measured arena;
+ * - World 1 proved seeds via `songScoredSeed` (verified against played Song 1 notes), Free Play raw entropy,
+ *   `headerMode: "controls"`, `ownWeather: true`, World 1 star goals, 3D Helper copy, untouched `#222958` safe-area
+ *   background, and the board filling #666's measured arena;
+ * - SF-1 (`ArcadeBoardProps.dare`): undefined with no dare, Free Play, two-player match, young-child mode and other
+ *   games; preserved on resume (Shell Pause/background resume and saved Reef `s.dare` restore); never remounts on
+ *   mid-round re-render; suppresses 10 s idle Replay glow on `w1-6` and `w3-6` listen-only dares while keeping it
+ *   without the dare;
  * - `SongPauseExtra` + `SongPauseMeter` on Pause (shown and fed only when `lagoonMeasurement === true`), reset via
  *   `onMap`, and live mid-round Helper toggle from Pause (including deferred Free Play ending after Pause closes);
  * - `onEnd` saves exactly once when leaving or backgrounding during the 1.2 s win ending, Free Play's 1.2 s
  *   out-of-hearts ending, or Free Play Finish; win sweep finishes inside 1.2 s before shared `"clear"` tone;
- *   `"Try again"` / `"Play again"` opens a fresh board within 0.15 s with Song 1 starting at 2.4 s;
+ *   `"Try again"` / `"Play again"` mounts a fresh board synchronously in the same act with no timer delay and Song 1 at 2.4 s;
  * - The two real-board Phase 1 save scenarios on SS1.09's fixtures (`tests/fixtures/song-saves/`):
  *   (a) full-board Free Play round (sixth name Tide displaces lowest row; lower score changes none; every learner's
  *       progress equal or higher; zero record reshaping);
  *   (b) `w1-6` with `"Listen-only song"` dare chosen and two slips (1 star, `helped: true`, dare mark earned);
  * - Build-38 and retired-2D saves load unchanged under the checkpoint switch with zero rescoring.
  */
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
@@ -32,6 +36,7 @@ import type { Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shor
 import type { SongView } from './helpers/song-saves-view';
 
 const app = vi.hoisted(() => ({
+  game: 'shell-song' as string,
   foreground: null as null | ((value: boolean) => void),
   actions: [] as unknown[],
   tones: [] as { key: string; at: number }[],
@@ -102,7 +107,7 @@ vi.mock('react-native-gesture-handler', () => {
   const chain: Record<string, unknown> = new Proxy({}, { get: () => () => chain });
   return { GestureDetector: ({ children }: { children: unknown }) => children, Gesture: new Proxy({}, { get: () => () => chain }) };
 });
-vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace: () => {}, push: () => {} }, useNavigation: () => navigation, useLocalSearchParams: () => ({ game: 'shell-song' }) }; });
+vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace: () => {}, push: () => {} }, useNavigation: () => navigation, useLocalSearchParams: () => ({ game: app.game }) }; });
 vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: app.meter } }; } } }));
 vi.mock('expo-haptics', () => ({ selectionAsync: async () => {}, impactAsync: async () => {}, notificationAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock('../src/components/Audio', async () => ({ AudioPreferences: (await import('react')).createContext({}) }));
@@ -154,26 +159,26 @@ const { family } = await import('./helpers/reef-family-disk');
 const { songView, learnerId, expectOnlyRises, SONG_DARES } = await import('./helpers/song-saves-view');
 const { measureText, rectOf } = await import('./helpers/song-3d-mounted');
 const Arcade = (await import('../src/app/arcade')).default;
+const { arcadeDare, daresFor } = await import('../src/arcade/dares');
 const { arcadePlays } = await import('../src/arcade/plays');
 const { withSong3D } = await import('../src/arcade/games/shell-song/play/entry');
 const { Song3DBoard } = await import('../src/arcade/games/shell-song/play/Board3D');
+const { SongRoundBoard } = await import('../src/arcade/games/shell-song/play/RoundBoard');
 const { resetSong3DTally, song3DTally } = await import('../src/arcade/games/shell-song/play/meter');
 const { SONG3D_SWEEP_MS } = await import('../src/arcade/games/shell-song/play/tones');
 const { SONG3D_HELPER_FREE_PLAY, SONG3D_HELPER_WORLDS } = await import('../src/arcade/games/shell-song/play/words');
-const { song3DLevel } = await import('../src/arcade/games/shell-song/song/levels3d');
-const { provedSong } = await import('../src/arcade/games/shell-song/song/proved');
+const { song3DLevel, song3DRules } = await import('../src/arcade/games/shell-song/song/levels3d');
+const { provedSong, songScoredSeed } = await import('../src/arcade/games/shell-song/song/proved');
+const { createSong3DState } = await import('../src/arcade/games/shell-song/song/state');
+const { createReef, reefLevel } = await import('../src/arcade/games/reef-builder/engine');
 const { StoreProvider, useStore } = await import('../src/state/Store');
 const validation = await import('../src/state/validation');
-const profiles = await import('../src/state/profiles');
 const previous = await import('./fixtures/song-saves/previous-rules.mjs');
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/song-saves/${name}`, import.meta.url), 'utf8');
 const OLD = 'family-3.0.0-28.json', NOW = 'program-4.0-d07ed6d0.json';
 const BEFORE = () => JSON.parse(fixture('read-before-song.json')) as Record<string, { view: SongView; stored: string; encoded: string; storedUnchanged: boolean; writes: number }>;
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
-const lessRevision = (raw: string) => { const id = JSON.parse(raw).saveRevision; return id ? raw.split(id).join('') : raw; };
 const PRODUCTION = arcadePlays['shell-song'];
-const checkpoint = () => withSong3D(PRODUCTION, { on: new Set(['w1', 'endless']) });
 
 // Preload the lazy modules once after checking initial light mount, or let Suspense resolve under fake timers.
 let root: ReactTestRenderer | undefined;
@@ -184,8 +189,8 @@ const storeReady = () => Boolean(seen.store?.ready);
 const tick = (ms = 20) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 
-async function launch() {
-  arcadePlays['shell-song'] = checkpoint();
+async function launch(worlds: readonly ('w1' | 'w3' | 'endless')[] = ['w1', 'endless']) {
+  arcadePlays['shell-song'] = withSong3D(PRODUCTION, { on: new Set(worlds) });
   seen.store = undefined;
   await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
   for (let i = 0; i < 40 && !storeReady(); i++) { await flush(); await tick(10); }
@@ -304,7 +309,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'], now: new Date('2026-12-28T10:00:00Z') });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('__DEV__', false);
-  Object.assign(app, { foreground: null, actions: [], tones: [], gl: null, lastFrame: null, meter: true, weatherDraws: 0 });
+  Object.assign(app, { game: 'shell-song', foreground: null, actions: [], tones: [], gl: null, lastFrame: null, meter: true, weatherDraws: 0 });
   resetSong3DTally();
   family.reset(fixture(NOW));
 });
@@ -319,21 +324,36 @@ afterEach(async () => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 describe('SS1.16 World 1 and Free Play on the real screen and real 3D board', () => {
-  it('serves only proved World 1 seeds, uses controls bar + ownWeather + 3D copy, fills #666\'s measured arena, and leaves W2 on 2D', async () => {
+  it('serves only proved World 1 seeds (verified on played notes), raw entropy in Free Play, uses controls bar + ownWeather + 3D copy + #222958 background, fills #666\'s measured arena, and leaves W2 on 2D', async () => {
     await launch();
+    // Safe-area gutter background in src/app/arcade.tsx stays #222958 untouched.
+    const safeArea = root!.root.findByType('SafeAreaView' as never);
+    const flatBg = [safeArea.props.style].flat(4).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {} as Record<string, unknown>);
+    expect(flatBg.backgroundColor).toBe('#222958');
+
+    // Pick a deterministic entropy value whose raw Song 1 pattern differs from the proved seed's Song 1 pattern.
+    const w1Rules = song3DRules(song3DLevel('w1-1'));
+    let chosenRand = 0.123456;
+    for (let k = 1; k < 200; k++) {
+      const r = k / 257;
+      const raw = Math.floor(r * 0x100000000);
+      const proved = songScoredSeed({ seeds: provedSong.levels['w1-1'] }, raw);
+      const rawPat = createSong3DState(w1Rules, raw >>> 0, false).pattern.join(',');
+      const provedPat = createSong3DState(w1Rules, proved, false).pattern.join(',');
+      if (rawPat !== provedPat) { chosenRand = r; break; }
+    }
+    const randSpy = vi.spyOn(Math, 'random').mockReturnValue(chosenRand);
+
     await pickLevel('w1-1');
     for (const g of song3DLevel('w1-1').goals) expect(screenText()).toContain(g);
     expect(screenText()).toContain(SONG3D_HELPER_WORLDS);
     app.weatherDraws = 0;
     await startRound();
+    randSpy.mockRestore();
 
     // Header mode "controls": Back and Pause only, no title bar; ownWeather skips GlobalWeatherLayer.
     expect(hosts('arcade-header-middle')).toHaveLength(1);
     expect(app.weatherDraws).toBe(0);
-    // Proved seed: the round's opening song matches one of w1-1's 8 proved seeds via songScoredSeed.
-    const rawSeed = board3D()[0].props.seed;
-    const expectedSeed = provedSong.levels['w1-1'][(rawSeed >>> 0) % provedSong.levels['w1-1'].length];
-    expect(provedSong.levels['w1-1']).toContain(expectedSeed);
 
     // Arena height from ArcadeScreen's freshly mounted arena (#666): fills the full 852 pt without cutting the 2.4 s opening rest short.
     const arenaView = hosts('arcade-arena')[0];
@@ -345,7 +365,16 @@ describe('SS1.16 World 1 and Free Play on the real screen and real 3D board', ()
     await tick(1000);
     expect(stageFrame().phase).toBe('playback');
 
-    // Leave to map and check Free Play: 3D Helper copy and raw entropy.
+    // SF-2: prove the wired board actually plays the proved seed's Song 1, not raw entropy.
+    const rawSeed = board3D()[0].props.seed;
+    const servedW1 = songScoredSeed({ seeds: provedSong.levels['w1-1'] }, rawSeed);
+    const rawPatternW1 = createSong3DState(w1Rules, rawSeed >>> 0, false).pattern;
+    const expectedW1 = createSong3DState(w1Rules, servedW1, false).pattern;
+    expect(rawPatternW1).not.toEqual(expectedW1);
+    const playedW1 = await watchSong();
+    expect(playedW1).toEqual([...expectedW1]);
+
+    // Leave to map and check Free Play: 3D Helper copy and raw entropy (verified on played Song 1).
     await press(/^Map$/);
     await press(/Leave round/);
     await pickFreePlay();
@@ -353,6 +382,12 @@ describe('SS1.16 World 1 and Free Play on the real screen and real 3D board', ()
     await startRound();
     expect(hosts('arcade-header-middle')).toHaveLength(1);
     expect(board3D()[0].props.level).toBe('endless');
+    const fpRaw = board3D()[0].props.seed;
+    const fpServed = songScoredSeed('endless', fpRaw);
+    expect(fpServed).toBe(fpRaw >>> 0);
+    const expectedFp = createSong3DState(song3DRules('endless'), fpServed, false).pattern;
+    const playedFp = await watchSong();
+    expect(playedFp).toEqual([...expectedFp]);
 
     // Leave and check W2-1: still 2D, no controls bar, 2D SongBoard mounted.
     await press(/^Map$/);
@@ -476,7 +511,7 @@ describe('SS1.16 onEnd save-once, win sweep inside 1.2 s, and fast Try again', (
     expect(finishes()).toHaveLength(1);
   });
 
-  it('win sweep finishes inside 1.2 s before the shared "clear" result tone, and Play again opens within 0.15 s with Song 1 at 2.4 s', async () => {
+  it('win sweep finishes inside 1.2 s before the shared "clear" result tone, and Play again mounts a fresh board synchronously in the same act with Song 1 at 2.4 s', async () => {
     await launch();
     await pickLevel('w1-1');
     await startRound();
@@ -495,12 +530,11 @@ describe('SS1.16 onEnd save-once, win sweep inside 1.2 s, and fast Try again', (
     expect(clear!.at - sweep!.at).toBeGreaterThanOrEqual(SONG3D_SWEEP_MS);
     expect(clear!.at - sweep!.at).toBeGreaterThanOrEqual(1200);
 
-    // "Play again" opens a fresh 3D board within 0.15 s, with Song 1 starting at 2.4 s.
-    const t0 = performance.now();
-    await press(/^Play again$/);
-    await flush();
-    expect(board3D()).toHaveLength(1);
-    expect(performance.now() - t0).toBeLessThan(150);
+    // NIT-7: "Play again" mounts a fresh 3D board in the exact same act as the press (no timer delay), with Song 1 at 2.4 s.
+    const playAgainBtn = pressables(/^Play again$/)[0];
+    expect(playAgainBtn).toBeDefined();
+    await act(async () => { playAgainBtn.props.onPress(); });
+    expect(board3D(), 'fresh 3D board mounted synchronously in the same act as Play again').toHaveLength(1);
     // Song 1 starts at 2.4 s from fresh mount.
     await tick(2300);
     expect(stageFrame().phase).toBe('rest');
@@ -508,7 +542,7 @@ describe('SS1.16 onEnd save-once, win sweep inside 1.2 s, and fast Try again', (
     expect(stageFrame().phase).toBe('playback');
   });
 
-  it('leaving or backgrounding during Free Play\'s 1.2 s out-of-hearts ending saves once, and Try again opens fast', async () => {
+  it('leaving or backgrounding during Free Play\'s 1.2 s out-of-hearts ending saves once, and Try again mounts synchronously in the same act', async () => {
     await launch();
     for (const away of ['leave', 'background'] as const) {
       const before = finishes().length;
@@ -539,12 +573,11 @@ describe('SS1.16 onEnd save-once, win sweep inside 1.2 s, and fast Try again', (
         expect(resultCard()).toBe(true);
         expect(screenText()).toContain('So close!');
         expect(finishes().length - before, away).toBe(1);
-        // "Try again" opens a fresh board within 0.15 s.
-        const t0 = performance.now();
-        await press(/^Try again$/);
-        await flush();
-        expect(board3D()).toHaveLength(1);
-        expect(performance.now() - t0).toBeLessThan(150);
+        // NIT-7: "Try again" mounts a fresh board in the exact same act as the press (zero timer delay).
+        const tryAgainBtn = pressables(/^Try again$/)[0];
+        expect(tryAgainBtn).toBeDefined();
+        await act(async () => { tryAgainBtn.props.onPress(); });
+        expect(board3D(), 'fresh 3D board mounted synchronously in the same act as Try again').toHaveLength(1);
       }
     }
   });
@@ -661,24 +694,171 @@ describe('SS1.16 real-board Phase 1 save scenarios (on SS1.09 fixtures, zero res
     expectOnlyRises(before.view, after, 'real 3D w1-6 dare');
   });
 
-  it('build-38 and retired-2D Shell saves load unchanged with the checkpoint switch, with no rescoring or reshaping', async () => {
+  it('build-38 and retired-2D Shell saves load unchanged through the mounted Arcade map and w1-1 card with zero progress writes and no rescoring', async () => {
     const before = BEFORE();
     for (const name of [OLD, NOW]) {
       const raw = fixture(name), pinned = before[name];
       family.reset(raw);
-      arcadePlays['shell-song'] = checkpoint();
-      seen.store = undefined;
-      await act(async () => { root = create(h(StoreProvider, null, h(Probe))); });
-      for (let i = 0; i < 40 && !storeReady(); i++) { await flush(); await tick(10); }
-      await tick(40);
+      app.actions = [];
+      await launch();
+      // Open the Shell map and a W1 level card under the checkpoint switch (NIT-2).
+      expect(hosts('arcade-hero-banner')).toHaveLength(1);
+      const writesBeforeCard = family.writes.length;
+      await pickLevel('w1-1');
+      for (const g of song3DLevel('w1-1').goals) expect(screenText()).toContain(g);
+      expect(family.writes.length, `${name} opening w1-1 card writes nothing`).toBe(writesBeforeCard);
       const save = store().save;
       expect(store().recovery, name).toBeNull();
       expect(songView(save), name).toEqual(pinned.view);
-      expect(sha(lessRevision(profiles.encodeSave(save))), name).toBe(pinned.encoded);
-      expect(sha(lessRevision(family.raw!)), name).toBe(pinned.stored);
-      expect(family.raw === raw, name).toBe(pinned.storedUnchanged);
-      expect(family.writes.length, name).toBe(pinned.writes);
+      expect(songView(onDisk()), name).toEqual(pinned.view);
+      // Opening the map dispatches only the standard visit mark, never a finish or rescore.
+      expect(app.actions.every(a => (a as ArcadeAction).type === 'visit'), name).toBe(true);
+      expect(finishes(), name).toHaveLength(0);
+      expect(previous.validArcade(save.arcade), name).toBe(true);
+      expect(previous.migrateArcade(save.arcade!), name).toBe(save.arcade);
+      // Re-opening Arcade on the visited save writes zero bytes (map + w1-1 card).
+      const visitedRaw = family.raw!;
       await close();
+      family.reset(visitedRaw);
+      await launch();
+      await pickLevel('w1-1');
+      expect(family.writes.length, `${name} re-open writes zero bytes`).toBe(0);
+      expect(family.raw === visitedRaw, `${name} stored bytes untouched`).toBe(true);
+      await close();
+    }
+  });
+});
+
+describe('SF-1: ArcadeBoardProps.dare and listen-only idle Replay glow', () => {
+  it('suppresses 10 s idle Replay glow on w1-6 and w3-6 with the listen-only dare, keeps it without the dare, never remounts mid-round, and preserves the dare on Shell resume', async () => {
+    // Unlock all worlds so w3-6 is open alongside w1-6.
+    const saved = JSON.parse(fixture(NOW)) as Save;
+    saved.arcade = { ...saved.arcade!, unlockAll: true };
+    family.reset(JSON.stringify(saved));
+    await launch(['w1', 'w3', 'endless']);
+    await selectLearner('family');
+
+    for (const [id, title] of [['w1-6', 'Listen-only song'], ['w3-6', 'Listen-only chorus']] as const) {
+      const dareEntry = daresFor('shell-song', id)[0];
+      expect(dareEntry.title).toBe(title);
+
+      // 1) Dare ON: board receives `dare`, `listenOnly === true`, and 10 s idle on child's turn shows NO Replay glow.
+      await pickLevel(id);
+      await flip(new RegExp(`^Dare: ${title}`), true);
+      await startRound();
+      const roundBoard = root!.root.findAllByType(SongRoundBoard)[0];
+      expect(roundBoard.props.dare, `${id} dare prop`).toEqual(dareEntry);
+      expect(board3D()[0].props.listenOnly, `${id} listenOnly`).toBe(true);
+      await watchSong();
+      await tick(11_000);
+      expect(hosts('song3d-replay-glow'), `${id} no glow with dare`).toHaveLength(0);
+
+      // Condition 3 & resumed Shell round: mid-round re-renders (Pause + Helper toggle + background/foreground + Resume)
+      // keep the exact same board instance (`Stage3D.props.read` identity unchanged), preserve `dare`, and keep glow off.
+      const beforeInstance = board3D()[0];
+      await press(/^Pause$/);
+      await flush(); await tick(20);
+      await act(async () => { app.foreground!(false); });
+      await tick(20);
+      await act(async () => { app.foreground!(true); });
+      await tick(20);
+      await press(/^Resume play$/);
+      expect(board3D()[0], `${id} same board instance after resume`).toBe(beforeInstance);
+      expect(root!.root.findAllByType(SongRoundBoard)[0].props.dare, `${id} dare preserved on resume`).toEqual(dareEntry);
+      await watchSong();
+      await tick(11_000);
+      expect(hosts('song3d-replay-glow'), `${id} still no glow after Shell resume`).toHaveLength(0);
+
+      // Leave back to map and replay same level WITHOUT dare: `dare === undefined`, glow shows after 10 s idle.
+      await press(/^Map$/);
+      await press(/Leave round/);
+      await pickLevel(id);
+      await flip(new RegExp(`^Dare: ${title}`), false);
+      await startRound();
+      expect(root!.root.findAllByType(SongRoundBoard)[0].props.dare, `${id} no dare`).toBeUndefined();
+      expect(board3D()[0].props.listenOnly, `${id} listenOnly false`).toBe(false);
+      await watchSong();
+      await tick(11_000);
+      expect(hosts('song3d-replay-glow'), `${id} glow shows without dare`).toHaveLength(1);
+
+      await press(/^Map$/);
+      await press(/Leave round/);
+    }
+  });
+
+  it('passes dare as undefined for Free Play, young-child mode, two-player match, and other games\' no-dare rounds; restores dare on a resumed saved round (s.dare)', async () => {
+    const reefOrig = arcadePlays['reef-builder'];
+    const beachOrig = arcadePlays['beach-ball'];
+    const seenDares: { tag: string; dare: unknown }[] = [];
+    const spyBoard = (tag: string) => (p: { dare?: unknown }) => { seenDares.push({ tag, dare: p.dare }); return null as unknown as React.ReactElement; };
+    try {
+      // 1) Shell Song Free Play -> dare === undefined.
+      await launch();
+      await pickFreePlay();
+      await startRound();
+      expect(root!.root.findAllByType(SongRoundBoard)[0].props.dare).toBeUndefined();
+      expect(board3D()[0].props.listenOnly).toBe(false);
+      await close();
+
+      // 2) Shell Song young-child mode -> dare === undefined even on w1-6 (dares hidden).
+      const youngSave = JSON.parse(fixture(NOW)) as Save;
+      youngSave.settings = { ...youngSave.settings, learningComfort: { ...(youngSave.settings.learningComfort ?? {}), family: { offers: true, opening: 1, youngChild: true } } };
+      family.reset(JSON.stringify(youngSave));
+      await launch();
+      await selectLearner('family');
+      await pickLevel('w1-6');
+      expect(screenText()).not.toContain('Listen-only song');
+      await startRound();
+      expect(root!.root.findAllByType(SongRoundBoard)[0].props.dare).toBeUndefined();
+      expect(board3D()[0].props.listenOnly).toBe(false);
+      await close();
+
+      // 3) Two-player match (beach-ball familyMatch: true, "2 players") -> dare === undefined.
+      app.game = 'beach-ball';
+      arcadePlays['beach-ball'] = { ...beachOrig, Board: spyBoard('beach-2p') };
+      family.reset(fixture(NOW));
+      await launch();
+      await pickLevel('w1-1');
+      await press(/^2 players$/i);
+      await press(/Let.s play|Show me & play/);
+      if (pressables(/I.m ready/).length) await press(/I.m ready/);
+      expect(seenDares.filter(x => x.tag === 'beach-2p').at(-1)).toEqual({ tag: 'beach-2p', dare: undefined });
+      await close();
+
+      // 4) Other game (reef-builder w1-4) with no dare -> dare === undefined.
+      app.game = 'reef-builder';
+      arcadePlays['reef-builder'] = { ...reefOrig, Board: spyBoard('reef-no-dare') };
+      family.reset(fixture(NOW));
+      await launch();
+      await pickLevel('w1-4');
+      await press(/Let.s play|Show me & play/);
+      if (pressables(/I.m ready/).length) await press(/I.m ready/);
+      expect(seenDares.filter(x => x.tag === 'reef-no-dare').at(-1)).toEqual({ tag: 'reef-no-dare', dare: undefined });
+      await close();
+
+      // 5) Resumed saved round via existing s.dare restore path -> board gets its dare back.
+      const reefDare = daresFor('reef-builder', 'w1-4')[0];
+      const resumedSave = JSON.parse(fixture(NOW)) as Save;
+      const reefState = createReef(reefLevel('w1-4'), 42, false);
+      resumedSave.arcade = {
+        ...resumedSave.arcade!,
+        people: {
+          ...resumedSave.arcade!.people,
+          family: {
+            ...resumedSave.arcade!.people.family,
+            session: { version: 1, game: 'reef-builder', round: 'resumed-reef-dare', state: reefState, dare: reefDare.slot },
+          },
+        },
+      };
+      family.reset(JSON.stringify(resumedSave));
+      arcadePlays['reef-builder'] = { ...reefOrig, Board: spyBoard('reef-resumed') };
+      await launch();
+      await selectLearner('family');
+      await press(/Continue/i);
+      expect(seenDares.filter(x => x.tag === 'reef-resumed').at(-1)).toEqual({ tag: 'reef-resumed', dare: arcadeDare(reefDare.slot) });
+    } finally {
+      arcadePlays['reef-builder'] = reefOrig;
+      arcadePlays['beach-ball'] = beachOrig;
     }
   });
 });

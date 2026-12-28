@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type React from 'react';
+import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 import { SONG_3D } from '../src/arcade/games/shell-song/play/choose';
 import { withSong3D } from '../src/arcade/games/shell-song/play/entry';
@@ -35,9 +36,7 @@ import {
   SONG2D_HELPER_FREE_PLAY,
   SONG3D_CLEARED_TITLE,
   SONG3D_GOAL_SHORE,
-  SONG3D_GOAL_WORD,
   SONG3D_HELPER_FREE_PLAY,
-  SONG3D_HELPER_WORD,
   SONG3D_HELPER_WORLDS,
 } from '../src/arcade/games/shell-song/play/words';
 import { song3DLevel } from '../src/arcade/games/shell-song/song/levels3d';
@@ -166,15 +165,27 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
     expect(helper(false, songLevel('w2-1'))).toBe(SONG2D_HELPER_DEFAULT);
   });
 
-  it('Sound a Word keeps the 2D board until SS1.20 even if learn is switched on, while getting its 3D copy', () => {
+  it('Sound a Word stays wholly today\'s 2D until SS1.20 even if learn is in the switch (single plays3D predicate)', () => {
     const { entry, drawn, Board3D, Pause3D } = parts();
     const mixed = withSong3D(entry, { on: new Set(['w2', 'learn']), Board3D, Pause3D });
     const helper = mixed.helperDetail as (learning: boolean, at?: ArcadeLevel | 'endless') => string;
-    mixed.Board({ level: songLevel('learn-1') } as unknown as ArcadeBoardProps);
+    const learn1 = songLevel('learn-1');
+    mixed.Board({ level: learn1 } as unknown as ArcadeBoardProps);
     expect(drawn.at(-1)).toBe('2d:learn-1');
-    expect(helper(true, songLevel('learn-1'))).toBe(SONG3D_HELPER_WORD);
-    expect(mixed.goal!(songLevel('learn-1'), false)).toBe(SONG3D_GOAL_WORD);
-    expect(mixed.level('learn-1')).toBe(song3DLevel('learn-1'));
+    expect(mixed.headerMode!(learn1, { width: 393, height: 852, players: 1 })).toBeUndefined();
+    expect(mixed.ownWeather!(learn1)).toBe(false);
+    expect(mixed.quietDuringPlay!(learn1)).toBe(false);
+    expect(mixed.heroWithIslander!('learn')).toBe(false);
+    expect(pauseOf(mixed, learn1)).toBeNull();
+    expect(mixed.level('learn-1')).toBe(learn1);
+    expect(mixed.levels.find(l => l.id === 'learn-1')).toBe(learn1);
+    expect(mixed.goal!(learn1, false)).toBe('2d-learn-goal');
+    expect(helper(true, learn1)).toBe(SONG2D_HELPER_DEFAULT);
+    // Meanwhile w2-1 plays 3D, and `levels` is cached across reads for the same switch.
+    mixed.Board({ level: songLevel('w2-1') } as unknown as ArcadeBoardProps);
+    expect(drawn.at(-1)).toBe('3d:w2-1');
+    expect(mixed.heroWithIslander!('w2')).toBe(true);
+    expect(mixed.levels).toBe(mixed.levels);
   });
 
   it('onMap resets Shell Song\'s frame tally and still calls the entry\'s own onMap', () => {
@@ -201,31 +212,49 @@ describe('(c) zero import side effects and light loading from plays.tsx', () => 
     }
   });
 
-  const isStatic = (src: string, spec: string) => {
-    const quoted = spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`from\\s+["']${quoted}["']|^import\\s+["']${quoted}["']`, 'm').test(src);
+  /** AST-based classification: only `import(...)` call expressions count as dynamic; `require(...)` is static. */
+  const runtimeEdgeKinds = (file: string) => {
+    const tree = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+    const staticSpecs: string[] = [], dynamicSpecs: string[] = [];
+    const visit = (n: ts.Node) => {
+      if (ts.isImportDeclaration(n) && ts.isStringLiteralLike(n.moduleSpecifier)) {
+        const clause = n.importClause, named = clause?.namedBindings;
+        const allTypes = !!clause && (clause.isTypeOnly || (!clause.name && !!named && ts.isNamedImports(named) && named.elements.length > 0 && named.elements.every(e => e.isTypeOnly)));
+        if (!allTypes) staticSpecs.push(n.moduleSpecifier.text);
+      } else if (ts.isExportDeclaration(n) && n.moduleSpecifier && ts.isStringLiteralLike(n.moduleSpecifier)) {
+        const named = n.exportClause;
+        const allTypes = n.isTypeOnly || (!!named && ts.isNamedExports(named) && named.elements.length > 0 && named.elements.every(e => e.isTypeOnly));
+        if (!allTypes) staticSpecs.push(n.moduleSpecifier.text);
+      } else if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference) && ts.isStringLiteralLike(n.moduleReference.expression)) {
+        if (!n.isTypeOnly) staticSpecs.push(n.moduleReference.expression.text);
+      } else if (ts.isCallExpression(n) && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0])) {
+        if (n.expression.kind === ts.SyntaxKind.ImportKeyword) dynamicSpecs.push(n.arguments[0].text);
+        else if (ts.isIdentifier(n.expression) && n.expression.text === 'require') staticSpecs.push(n.arguments[0].text);
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(tree);
+    return { staticSpecs, dynamicSpecs };
   };
-  const staticSpecs = (file: string) => {
-    const src = readFileSync(file, 'utf8');
-    return edgesOf('.', file).filter(e => !e.typeOnly && isStatic(src, e.spec)).map(e => e.spec);
-  };
+  const staticSpecs = (file: string) => runtimeEdgeKinds(file).staticSpecs;
   const loadedWith = (from: string): Set<string> => {
     const seen = new Set<string>([from]), queue = [from];
     for (let i = 0; i < queue.length; i++) {
-      const src = readFileSync(queue[i], 'utf8');
+      const eager = new Set(staticSpecs(queue[i]));
       for (const e of edgesOf('.', queue[i])) {
-        if (!e.to || e.typeOnly || seen.has(e.to) || !isStatic(src, e.spec)) continue;
+        if (!e.to || e.typeOnly || seen.has(e.to) || !eager.has(e.spec)) continue;
         seen.add(e.to); queue.push(e.to);
       }
     }
     return seen;
   };
 
-  it('Round3D.tsx loads RoundBoard and PauseExtra lazily, so loading plays.tsx loads no 3D module', () => {
+  it('Round3D.tsx non-type AST edges are exactly static react plus dynamic import() calls to ./RoundBoard and ./PauseExtra', () => {
+    const { staticSpecs: eager, dynamicSpecs: lazy } = runtimeEdgeKinds(`${PLAY}/Round3D.tsx`);
+    expect(eager.sort()).toEqual(['react']);
+    expect(lazy.sort()).toEqual(['./PauseExtra', './RoundBoard']);
     const loaded = [...loadedWith(`${PLAY}/Round3D.tsx`)].map(f => path.normalize(f));
     expect(loaded).toEqual([path.normalize(`${PLAY}/Round3D.tsx`)]);
-    const src = readFileSync(`${PLAY}/Round3D.tsx`, 'utf8');
-    for (const lazy of ['RoundBoard', 'PauseExtra']) expect(src).toMatch(new RegExp(`React\\.lazy\\(\\(\\) => import\\(['"]\\./${lazy}['"]\\)`));
   });
 
   it('entry.tsx statically loads no store, UI kit, three, expo-gl, expo-constants, GLStage, Stage3D, Board3D, PauseExtra or proved.ts', () => {

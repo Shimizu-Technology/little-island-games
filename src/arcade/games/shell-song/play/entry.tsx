@@ -33,9 +33,7 @@ import {
   SONG2D_HELPER_DEFAULT,
   SONG2D_HELPER_FREE_PLAY,
   SONG3D_GOAL_SHORE,
-  SONG3D_GOAL_WORD,
   SONG3D_HELPER_FREE_PLAY,
-  SONG3D_HELPER_WORD,
   SONG3D_HELPER_WORLDS,
 } from './words';
 
@@ -52,39 +50,45 @@ export type Song3DOptions = {
 export function withSong3D(entry: ArcadePlay, { on = SONG_3D, Board3D = song3DRound, Pause3D = song3DPause }: Song3DOptions = {}): ArcadePlay {
   if (on.size === 0) return entry;
   const worldOf = (level: ArcadeLevel | 'endless') => (level === 'endless' ? 'endless' : level.world);
-  const plays3D = (level: ArcadeLevel | 'endless') => on.has(worldOf(level));
-  // Sound a Word's 3D board lands in SS1.20; until then, learn levels stay on today's 2D board.
-  const playsBoard3D = (level: ArcadeLevel | 'endless') => plays3D(level) && (level === 'endless' || level.world !== 'learn');
+  // One predicate for every field: Sound a Word stays wholly today's 2D until its 3D board lands in SS1.20.
+  const plays3D = (level: ArcadeLevel | 'endless') => {
+    const w = worldOf(level);
+    return on.has(w) && w !== 'learn';
+  };
   const level = (id: LevelId) => {
     const flat = entry.level(id);
     return plays3D(flat) ? song3DLevel(id) : flat;
   };
   const helper2D = (learning: boolean, at?: ArcadeLevel | 'endless') =>
     typeof entry.helperDetail === 'function' ? entry.helperDetail(learning, at) : entry.helperDetail ?? SONG2D_HELPER_DEFAULT;
-  const Extra = entry.PauseExtra, Extra3D = Pause3D ?? Extra;
+  const Extra = entry.PauseExtra;
+  let cachedKey: string | undefined;
+  let cachedLevels: readonly ArcadeLevel[] | undefined;
   return {
     ...entry,
     get levels() {
-      return entry.levels.map(l => (plays3D(l) ? song3DLevel(l.id) : l));
+      const key = [...on].join('\0');
+      if (cachedLevels && cachedKey === key) return cachedLevels;
+      cachedKey = key;
+      return (cachedLevels = entry.levels.map(l => (plays3D(l) ? song3DLevel(l.id) : l)));
     },
     level,
-    Board: (p: ArcadeBoardProps) => (playsBoard3D(p.level) ? Board3D(p) : entry.Board(p)),
+    Board: (p: ArcadeBoardProps) => (plays3D(p.level) ? Board3D(p) : entry.Board(p)),
     goal: (at, together) => (plays3D(at)
-      ? (at !== 'endless' && at.world === 'learn' ? SONG3D_GOAL_WORD : SONG3D_GOAL_SHORE)
+      ? SONG3D_GOAL_SHORE
       : entry.goal ? entry.goal(at, together) : (at === 'endless' ? 'Make it your own.' : at.goals[0])),
     helperDetail: (learning, at) => (!at ? helper2D(learning)
       : at === 'endless' ? (plays3D(at) ? SONG3D_HELPER_FREE_PLAY : SONG2D_HELPER_FREE_PLAY)
-        : !plays3D(at) ? helper2D(learning, at)
-          : at.world === 'learn' ? SONG3D_HELPER_WORD : SONG3D_HELPER_WORLDS),
+        : plays3D(at) ? SONG3D_HELPER_WORLDS : helper2D(learning, at)),
     helperDetailInFreePlay: true,
     headerMode: (at, view) => (plays3D(at) ? 'controls' : entry.headerMode?.(at, view)),
     ownWeather: at => plays3D(at) || !!entry.ownWeather?.(at),
     PauseExtra: ({ level: at }) => {
-      const Shown = plays3D(at) ? Extra3D : Extra;
+      const Shown = plays3D(at) ? Pause3D : Extra;
       return Shown ? <Shown level={at}/> : null;
     },
     onMap: () => { resetSong3DTally(); entry.onMap?.(); },
     quietDuringPlay: plays3D,
-    heroWithIslander: world => on.has(world),
+    heroWithIslander: world => on.has(world) && world !== 'learn',
   };
 }

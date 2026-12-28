@@ -8,6 +8,7 @@
  * through `levels3d.ts`'s one `songWords` import, edits and names nothing of another game, and no app file imports it.
  */
 import { readdirSync, readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { appFiles, closure, edgesOf } from './helpers/import-graph';
 import { SONG3D_BOARD_FILES } from './helpers/song-3d-board-files';
@@ -48,9 +49,29 @@ describe('SS1.12 / SS1.16: the 3D board stays lazily wired behind an empty SONG_
     const users = appFiles('.').filter(f => !SONG3D_BOARD_FILES.includes(f) && names.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && SONG3D_BOARD_FILES.includes(e.to)));
     expect(users).toEqual([`${DIR}/RoundBoard.tsx`]);
     expect(edgesOf('.', `${DIR}/RoundBoard.tsx`).filter(e => e.to !== undefined && SONG3D_BOARD_FILES.includes(e.to)).map(e => e.to)).toEqual([`${DIR}/Board3D.tsx`]);
-    // Round3D.tsx loads RoundBoard lazily; entry.tsx never statically names the board.
-    expect(readFileSync(`${DIR}/Round3D.tsx`, 'utf8')).toMatch(/React\.lazy\(\(\) => import\('\.\/RoundBoard'\)/);
-    expect(readFileSync(`${DIR}/Round3D.tsx`, 'utf8')).not.toMatch(/from\s+['"]\.\/(RoundBoard|Board3D)['"]/);
+    // Round3D.tsx's non-type AST edges are strictly static `react` plus dynamic `import()` for RoundBoard and PauseExtra (no require or static import).
+    const tree = ts.createSourceFile(`${DIR}/Round3D.tsx`, readFileSync(`${DIR}/Round3D.tsx`, 'utf8'), ts.ScriptTarget.Latest, true);
+    const eager: string[] = [], lazy: string[] = [];
+    const visit = (n: ts.Node) => {
+      if (ts.isImportDeclaration(n) && ts.isStringLiteralLike(n.moduleSpecifier)) {
+        const c = n.importClause, nb = c?.namedBindings;
+        const typeOnly = !!c && (c.isTypeOnly || (!c.name && !!nb && ts.isNamedImports(nb) && nb.elements.length > 0 && nb.elements.every(e => e.isTypeOnly)));
+        if (!typeOnly) eager.push(n.moduleSpecifier.text);
+      } else if (ts.isExportDeclaration(n) && n.moduleSpecifier && ts.isStringLiteralLike(n.moduleSpecifier)) {
+        const nb = n.exportClause;
+        const typeOnly = n.isTypeOnly || (!!nb && ts.isNamedExports(nb) && nb.elements.length > 0 && nb.elements.every(e => e.isTypeOnly));
+        if (!typeOnly) eager.push(n.moduleSpecifier.text);
+      } else if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference) && ts.isStringLiteralLike(n.moduleReference.expression)) {
+        if (!n.isTypeOnly) eager.push(n.moduleReference.expression.text);
+      } else if (ts.isCallExpression(n) && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0])) {
+        if (n.expression.kind === ts.SyntaxKind.ImportKeyword) lazy.push(n.arguments[0].text);
+        else if (ts.isIdentifier(n.expression) && n.expression.text === 'require') eager.push(n.arguments[0].text);
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(tree);
+    expect(eager.sort()).toEqual(['react']);
+    expect(lazy.sort()).toEqual(['./PauseExtra', './RoundBoard']);
     // The switch stays empty and the entry doesn't name the board.
     expect(readFileSync(`${DIR}/choose.ts`, 'utf8')).toContain('new Set()');
     expect(edgesOf('.', `${DIR}/entry.tsx`).map(e => e.to).filter(t => t && SONG3D_BOARD_FILES.includes(t))).toEqual([]);

@@ -15,6 +15,7 @@ import { gpuResourcesOf, type ShoreWorld as ShoreWorldClass } from '../src/arcad
 import { song3DLevel } from '../src/arcade/games/shell-song/song/levels3d';
 import type { OutfitId } from '../src/arcade/progress';
 import type { Atmosphere } from '../src/atmosphere/palette';
+import { measureText, rectOf } from './helpers/song-3d-mounted';
 
 type Resource = BufferGeometry | Material | Texture;
 const gpu = vi.hoisted(() => ({
@@ -63,7 +64,7 @@ const renderer = { render: (scene: Object3D) => watch(scene) } as never;
 
 let root: TestRenderer.ReactTestRenderer | undefined;
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   gpu.gl = null; gpu.worlds = []; live.clear(); seen.clear();
 });
@@ -111,11 +112,27 @@ it('frees every shore geometry, material and texture when each round ends: no GP
         />,
       );
     });
-    // Advance past the 2.4 s opening rest and first song notes while drawing real frames.
+    // Advance past the 2.4 s opening rest and Song 1 playback into the child's turn, then perform a real shell tap.
+    measureText(root!);
     await frames(3);
     await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
     await frames(5);
-    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3500); });
+    await frames(3);
+    const stage = root!.root.findAll(n => typeof n.props.read === 'function' && n.props.layout)[0];
+    const f = stage.props.read();
+    expect(f.phase).toBe('turn');
+    const area = f.layout.shells[0].area;
+    const field = rectOf(root!.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'song3d-field')[0]);
+    const surface = root!.root.findAll(n => typeof n.type === 'string' && (n.props.testID === 'song3d-touch' || n.props['data-testid'] === 'song3d-touch'))[0];
+    const ev = {
+      pointerId: round + 1, clientX: area.x + area.width / 2, clientY: area.y + area.height / 2, button: 0, preventDefault() {},
+      currentTarget: { getBoundingClientRect: () => ({ left: field.x, top: field.y }), setPointerCapture() {} },
+    };
+    await act(async () => { surface.props.onPointerDown(ev); });
+    await frames(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(180); });
+    await act(async () => { surface.props.onPointerUp(ev); });
     await frames(5);
     during.push(live.size);
     await act(async () => { root!.unmount(); });
