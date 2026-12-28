@@ -2,12 +2,15 @@ import { Button, Copy, Heading } from "../board/WarmUI";
 import React from "react";
 import { View } from "react-native";
 import { TeachStart } from "./TeachStart";
+import type { ArcadeBoardProps } from "./plays";
 import type { OutfitId } from "./progress";
 import type { ArcadeLevel } from "./types";
 
 export type ArcadeTeachProps = {
   learning: boolean; together: boolean; goal: string;
   onTone: (tone: string, haptic?: boolean) => void;
+  /** Speaks through the screen's narration player and carries its stop capability. */
+  onSay?: ArcadeBoardProps["onSay"];
   /** The outfit the game's hero wears (Crab Crossing's lesson dresses Kiko in it). */
   outfit?: OutfitId;
   /** False while the app is in the background or the sheet is closing: a drawn demo stops and frees its surface. */
