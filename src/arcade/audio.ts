@@ -274,16 +274,24 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
     speech.current.stopSpeech();
   }, []);
   const stop = lessonNarration ? stopNarration : stopSpeech;
-  const say = useMemo<SayFn>(() => Object.assign((key: string, automatic = false) => {
-    const played = speakKnown(key, automatic);
-    if (played && lessonNarration) speaking.current = "hub";
-    return played;
-  }, { stop }), [lessonNarration, speakKnown, stop]);
+  const say = useMemo<SayFn>(() => {
+    function line(key: string, automatic = false) {
+      const played = speakKnown(key, automatic);
+      if (played && lessonNarration) speaking.current = "hub";
+      return played;
+    }
+    line.stop = stop;
+    return line;
+  }, [lessonNarration, speakKnown, stop]);
   // A lesson advances even when its line is blocked. It never queues speech behind the hub.
-  const sayLesson = useMemo<SayFn>(() => Object.assign((key: string, automatic = false) => {
-    if (speaking.current === "hub" || !speakKnown(key, automatic)) return false;
-    speaking.current = "lesson";
-    return true;
-  }, { stop: () => { if (speaking.current === "lesson") stopNarration(); } }), [speakKnown, stopNarration]);
+  const sayLesson = useMemo<SayFn>(() => {
+    function line(key: string, automatic = false) {
+      if (speaking.current === "hub" || !speakKnown(key, automatic)) return false;
+      speaking.current = "lesson";
+      return true;
+    }
+    line.stop = () => { if (speaking.current === "lesson") stopNarration(); };
+    return line;
+  }, [speakKnown, stopNarration]);
   return { tone, play, playCombo, say, stop, sayLesson: lessonNarration ? sayLesson : undefined };
 }
