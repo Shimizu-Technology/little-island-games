@@ -1,8 +1,8 @@
 /**
  * Shell Song 3D's own sound clips for the arcade player, registered through `src/arcade/gameSounds.ts` only while
  * `SONG_3D` is non-empty (SS1.14, issue #613; spec *Sound, light and access*, ruling H12). Each loader runs only
- * when Shell Song opens with a 3D world enabled, so nothing loads at module import and 2D Shell Song keeps today's
- * exact 29 voices and `shell-0`..`shell-5` clips untouched.
+ * at the start card of a level that plays in 3D. The map and 2D levels keep today's
+ * exact 29 voices and `shell-0`..`shell-5` clips.
  *
  * The six island shell voices (`song3d-voice-0`..`song3d-voice-5`) sit in `fast` (four preloaded voices each), so
  * rapid taps and fading held notes never wait on a voice rewind. The four feedback cues (`song3d-hmm`, `song3d-wave`,
@@ -10,6 +10,7 @@
  * `scripts/art/song-premium-sounds.mjs`.
  */
 import type { GameSounds } from '../../../gameSounds';
+import { SONG_3D } from './choose';
 
 /** The six rising island shell voice keys, left to right (slot 0 to slot 5). */
 export const SONG3D_VOICE_TONES = [
@@ -46,4 +47,8 @@ export const songGameSounds: GameSounds = {
     'song3d-hum': () => require('../../../../../assets/arcade/song-sfx/hum.wav'),
   },
   fast: SONG3D_VOICE_TONES,
+  forLevel: level => {
+    const world = level === 'endless' ? level : level.world;
+    return SONG_3D.has(world) && world !== 'learn';
+  },
 };
