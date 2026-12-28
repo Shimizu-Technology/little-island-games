@@ -111,7 +111,7 @@ export function endFit(f: OrderFraming, trayX: number, hH: number, words: { tall
   // A fruit-plane x is drawn at f.middle + (x − shift) × f.H ÷ zoom: the least move that keeps gL and gR in [x0, x1].
   const perH = f.H / zoom, most = gL - (x0 - f.middle) / perH, least = gR - (x1 - f.middle) / perH;
   const shift = least > most ? (least + most) / 2 : Math.min(most, Math.max(least, 0));
-  // The tray's line is drawn at f.line + lower × f.H ÷ zoom higher: just enough for the feet.
+  // The tray's line is drawn at f.line − lower × f.H ÷ zoom, that much higher: just enough for the feet.
   const lower = Math.max(0, ISLANDER_FEET - (floor - f.line) / perH);
   return { x0, x1, top, tall, picnic, zoom, shift, lower, bottom };
 }
