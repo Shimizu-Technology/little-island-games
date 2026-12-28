@@ -74,7 +74,10 @@ const probe = { audio: undefined as unknown as Audio };
 type Args = { game?: ArcadeId; settings?: Settings; music?: boolean; active?: boolean; sheetOpen?: boolean; quiet?: boolean; level?: Parameters<typeof useArcadeAudio>[6]; useAudio?: typeof useArcadeAudio };
 /** The hook as the screen calls it. Leaving `quiet` out calls it with five arguments, as the screen did before. */
 function Probe({ game = 'shell-song', settings = on, music = true, active = true, sheetOpen = false, quiet, level, useAudio = useArcadeAudio }: Args) {
-  const audio = useAudio(game, settings, music, active, sheetOpen, ...(level !== undefined ? [quiet, level] as const : quiet === undefined ? [] as const : [quiet] as const));
+  const args: [quiet?: boolean, level?: Args['level']] = level !== undefined
+    ? [quiet, level]
+    : (quiet === undefined ? [] : [quiet]);
+  const audio = useAudio(game, settings, music, active, sheetOpen, ...args);
   useLayoutEffect(() => { probe.audio = audio; });
   return null;
 }
