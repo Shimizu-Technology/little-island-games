@@ -108,8 +108,9 @@ const tableHash = (t: GameTable) => sha(JSON.stringify({ metrics: t.metrics, row
 
 /**
  * Pinned at 750efea8, with Shell Song at its Phase 1 checkpoint: every other game's rows stay byte-identical.
- * To re-pin at a re-merge (for example when another playable game lands), compute `tableHash(t)` per
- * non-Reef game and `sha(md.slice(md.indexOf("## shell-song")))` for the Markdown slice below.
+ * Re-pin each changed non-Reef game with `tableHash(t)`. When #568 makes Fruit Splash playable,
+ * re-pin PINNED_NON_REEF_MD_WITH_SHELL_2D with `sha(flat.slice(flat.indexOf("## shell-song")))`
+ * from the empty-Shell-switch Markdown, and update the break probe below.
  */
 const PINNED_NON_REEF_TABLES: Readonly<Record<string, string>> = {
   "shell-song": "f12a0c0988c7d662942357ae4f022166793e3ee98ab1c5cf9299b8a0a01dc1d4",

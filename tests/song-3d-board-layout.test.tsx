@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import { wait } from './helpers/song-3d-audio';
-import { hostsById, inside, measureText, mountBoard, overlaps, rectOf, runtime, styleOf, textOf, type Mounted } from './helpers/song-3d-mounted';
+import { hostsById, inside, measureArena, measureText, mountBoard, overlaps, rectOf, runtime, styleOf, textOf, type Mounted } from './helpers/song-3d-mounted';
 import { nunitoWidth } from './helpers/nunito';
 import { SONG3D_SHELL_COUNTS, SONG3D_TEXT_SIZES, SONG3D_WINDOWS, type Song3DWindowRow } from './helpers/song-3d-windows';
 import type { Song3DLayout, Song3DRect } from '../src/arcade/games/shell-song/play/layout';
@@ -35,6 +35,7 @@ vi.mock('../src/arcade/games/shell-song/play/Surface', () => import('../src/arca
 const { song3DLevel } = await import('../src/arcade/games/shell-song/song/levels3d');
 const { SONG3D_BUTTON_LABELS, SONG3D_SIDE_LINES, song3DLayout, song3DLineHeight } = await import('../src/arcade/games/shell-song/play/layout');
 const { SONG3D_HEART, SONG3D_HEART_GAP } = await import('../src/arcade/games/shell-song/play/Board3D');
+const { Song3DRun } = await import('../src/arcade/games/shell-song/play/run');
 
 const LEVEL_OF: Record<number, string> = { 3: 'w1-1', 4: 'w2-1', 5: 'w3-1', 6: 'w3-5' };
 const ExtraBold = (text: string, scale: number) => nunitoWidth(text, 15 * Math.min(scale, 1.3), '800ExtraBold');
@@ -273,13 +274,10 @@ describe('the hidden label measurer, as the web lays it out', () => {
 });
 
 describe('the labels and the font they are drawn in', () => {
-  // The app draws in the system font until Nunito loads, then switches (ui/fonts.tsx). The band is sized from widths
-  // measured in one font; for the frame before the other font's widths come in, a label would be drawn in a button sized
-  // for the wrong words. The look video caught "Rep…" on the first frame after a load. The labels wait, invisible, until
-  // every drawn label has been measured in the font it is drawn in.
+  // A round keeps its measured fallback if Nunito loads after it opens.
   const opacity = (id: string) => (styleOf(all(id)[0]) as { opacity?: number }).opacity ?? 1;
   const labels = () => all(/^song3d-label-/).map(n => n.props.testID as string);
-  it('holds every label invisible until it is measured in the current font, then draws it whole', async () => {
+  it('measures the opening font before play and keeps it when Nunito loads mid-round', async () => {
     const row = SONG3D_WINDOWS.find(r => r.width === 568 && r.height === 320)!;
     runtime.fontScale = 1.3;
     runtime.nunito = false;
@@ -290,12 +288,11 @@ describe('the labels and the font they are drawn in', () => {
     for (const id of labels()) expect(opacity(id), `${id} measured in the system font`).toBe(1);
     await freePlayAtSeven();
     expect(labels()).toEqual(['song3d-label-replay', 'song3d-label-in-parts', 'song3d-label-finish']);
+    const before = all(/^song3d-button-/).map(rectOf);
     runtime.nunito = true;
     board.update({});
-    for (const id of labels()) expect(opacity(id), `${id} drawn in Nunito, sized by the system font`).toBe(0);
-    measureText(board.tree);
-    for (const id of labels()) expect(opacity(id), `${id} measured in Nunito`).toBe(1);
-    expect(checkDrawn('568×320 Free Play after the font switch 1.3×', 1.3).faults).toEqual([]);
+    expect(all(/^song3d-button-/).map(rectOf)).toEqual(before);
+    for (const id of labels()) expect(opacity(id), `${id} keeps the measured fallback`).toBe(1);
   });
 
   it('takes a 0-wide layout pass as no measurement: the labels stay invisible until real widths come in', async () => {
@@ -310,4 +307,27 @@ describe('the labels and the font they are drawn in', () => {
     for (const id of labels()) expect(opacity(id), `${id} measured`).toBe(1);
     expect(checkDrawn('568×320 after a 0-wide pass 1.3×', 1.3).faults).toEqual([]);
   });
+});
+
+it('keeps the opening clock stopped until the real arena and text are measured, without a rotate on the first size', async () => {
+  const apply = vi.spyOn(Song3DRun.prototype, 'apply');
+  try {
+    const width = 393, height = 759;
+    board = await mountBoard({ level: song3DLevel('w1-1'), width, height: height - 62 });
+    await wait(2500);
+    expect(board.audio.calls).toEqual([]);
+    measureArena(board.tree, { width, height });
+    expect(stage.last!.layout.window).toEqual({ width, height });
+    await wait(2500);
+    expect(board.audio.calls).toEqual([]);
+    measureText(board.tree, false, 1, false);
+    const readyAt = Date.now();
+    await wait(2399);
+    expect(board.audio.calls).toEqual([]);
+    await wait(1);
+    expect(board.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(readyAt + 2400);
+    expect(apply).not.toHaveBeenCalledWith({ type: 'rotate' });
+  } finally {
+    apply.mockRestore();
+  }
 });

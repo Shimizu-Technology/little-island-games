@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Platform, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import { useReducedMotion } from '../../../../components/motion';
@@ -17,7 +17,7 @@ import { Stage3D } from '../scene/Stage3D';
 import { songDotStyles } from './dots';
 import type { Song3DStageFrame } from '../scene/shore';
 import { song3DButtonRects, song3DDotRects, song3DHudRect, song3DMeasured, SONG3D_HUD_LINE } from './band';
-import { Song3DButtons, Song3DMeasurer, Song3DReaderShells, song3DLabelFont } from './Buttons';
+import { SONG3D_MEASURED_TEXTS, Song3DButtons, Song3DMeasurer, Song3DReaderShells, song3DLabelFont } from './Buttons';
 import { SONG3D_NO_FINGERS, song3DGesture, song3DGestureCancelAll, type Song3DFingers, type Song3DRawTouch } from './gesture';
 import { handleSong3DKey, Song3DKeyPresses } from './keys';
 import { SONG3D_BUTTON_LABELS, SONG3D_TEXT_CAP, song3DLayout, song3DLineWidth, type Song3DButton, type Song3DMeasureLine } from './layout';
@@ -59,7 +59,6 @@ const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
 export const SONG3D_RESUME_LEAD_MS = 300;
 const at = (r: { x: number; y: number; width: number; height: number }): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
 const LABEL_OF = (b: Song3DButton) => SONG3D_BUTTON_LABELS[b];
-const NOTHING_MEASURED: Readonly<Record<string, number>> = {};
 
 /**
  * The 3D Shell Song board for Worlds 1–6 and Free Play (issue #611; spec: "Screen layout", "Playback", "The child's
@@ -94,6 +93,22 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   });
   const [hud, setHud] = useState<Song3DHud>(() => run.hud());
   const shells = run.engine.round.rules.shells;
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    if (width > 0 && height > 0) setSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
+  }, []);
+  const arenaWidth = size?.width ?? width, arenaHeight = size?.height ?? height;
+
+  // Choose the font once per round so a late font load cannot move the shells during playback.
+  const nunito = useNunitoLoaded();
+  const [roundNunito] = useState(nunito);
+  const font = song3DLabelFont(roundNunito);
+  const fontKey = roundNunito ? 'nunito' : 'system';
+  const [measured, setMeasured] = useState<Readonly<Record<string, number>>>({});
+  const onMeasure = useCallback((text: string, w: number) => setMeasured(m => m[text] === w ? m : { ...m, [text]: w }), []);
+  const ready = size !== null && SONG3D_MEASURED_TEXTS.every(text => measured[text] !== undefined);
+  const stageActive = active && ready;
 
   // The round tells the shared screen its result once, as it is fixed, and once more when the card may open.
   // Screen-reader announcements run only while a screen reader is active.
@@ -114,6 +129,7 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   useLayoutEffect(() => { readerNow.current = reader; }, [reader]);
   const wasInactive = useRef(false);
   useEffect(() => {
+    if (!ready) return;
     if (!active) {
       wasInactive.current = true;
       run.setActive(false);
@@ -129,20 +145,12 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
       run.setActive(true);
     }, SONG3D_RESUME_LEAD_MS);
     return () => { clock.cancel(timer); };
-  }, [run, active, clock]);
+  }, [run, active, clock, ready]);
 
-  // Real measurement of every label at 1×, kept for each font: the system font draws until Nunito loads.
-  const nunito = useNunitoLoaded();
-  const fontKey = nunito ? 'nunito' : 'system';
-  const font = song3DLabelFont(nunito);
-  const [byFont, setByFont] = useState<Readonly<Record<string, Readonly<Record<string, number>>>>>({});
-  const onMeasure = useCallback((text: string, w: number) => setByFont(m => (m[fontKey]?.[text] === w ? m : { ...m, [fontKey]: { ...m[fontKey], [text]: w } })), [fontKey]);
-  const measured = byFont[fontKey] ?? NOTHING_MEASURED;
   const measure = useMemo(() => song3DMeasured(measured, LABEL_OF), [measured]);
   const measureLine = useMemo<Song3DMeasureLine>(() => (text, scale) => (measured[text] === undefined ? song3DLineWidth(text, scale) : measured[text] * Math.min(scale, SONG3D_TEXT_CAP)), [measured]);
-  const layout = useMemo(() => song3DLayout(width, height, NO_INSETS, fontScale, shells, hud.screen, { measure, measureLine }), [width, height, fontScale, shells, hud.screen, measure, measureLine]);
+  const layout = useMemo(() => song3DLayout(arenaWidth, arenaHeight, NO_INSETS, fontScale, shells, hud.screen, { measure, measureLine }), [arenaWidth, arenaHeight, fontScale, shells, hud.screen, measure, measureLine]);
   const buttons = useMemo(() => song3DButtonRects(layout, measure), [layout, measure]);
-  const ready = buttons.every(b => measured[LABEL_OF(b.button)] !== undefined);
 
   // Held web keys (keys.ts): released on pause, screen turn, blur or unmount so no note sticks.
   const [keys] = useState(() => new Song3DKeyPresses());
@@ -151,7 +159,7 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   useEffect(() => { if (!active) keys.releaseAll(run); }, [active, keys, run]);
   useEffect(() => () => keys.releaseAll(run), [keys, run]);
   useEffect(() => {
-    if (Platform.OS !== 'web' || !active || typeof window === 'undefined') return;
+    if (Platform.OS !== 'web' || !active || !ready || typeof window === 'undefined') return;
     const onKey = (e: KeyboardEvent) => { handleSong3DKey(run, keys, pauseRef.current, e); };
     const onBlur = () => { keys.releaseAll(run); };
     window.addEventListener('keydown', onKey);
@@ -162,18 +170,19 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
       window.removeEventListener('keyup', onKey);
       window.removeEventListener('blur', onBlur);
     };
-  }, [active, keys, run]);
+  }, [active, keys, ready, run]);
 
   // A turn of the screen or a new window size: every shell moves, so the song plays again (engine's turn rule).
   const fingers = useRef<Song3DFingers>(SONG3D_NO_FINGERS);
-  const size = useRef({ width, height });
+  const previousSize = useRef<typeof size>(null);
   useEffect(() => {
-    if (size.current.width === width && size.current.height === height) return;
-    size.current = { width, height };
+    const previous = previousSize.current;
+    previousSize.current = size;
+    if (!previous || !size || previous === size || !ready) return;
     fingers.current = SONG3D_NO_FINGERS;
     keys.releaseAll(run);
     run.apply({ type: 'rotate' });
-  }, [run, keys, width, height]);
+  }, [run, keys, ready, size]);
 
   // A screen reader switched on or off: a held note ends as a lift, and the surface and the buttons swap at once.
   // The run starts with no reader, so one already on when the board mounts is told to it at once (review 1, NIT-1).
@@ -222,8 +231,8 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
     return hud.screen === 'parts-open' && !hud.partPlaying;
   }, [hud]);
 
-  const activeRef = useRef(active);
-  useLayoutEffect(() => { activeRef.current = active; }, [active]);
+  const activeRef = useRef(stageActive);
+  useLayoutEffect(() => { activeRef.current = stageActive; }, [stageActive]);
   const overRef = useRef(hud.over);
   useLayoutEffect(() => { overRef.current = hud.over; }, [hud.over]);
   const frameClockMs = useRef(0);
@@ -239,22 +248,24 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
     // Under Reduce Motion the Islander's reach is dropped; every light, the dots and the guide's ring stay exact.
     return { layout, ...f, reach: reduced ? null : f.reach, reducedMotion: reduced, atmosphere, islanderLook, outfit, seatNearShells: true };
   }, [layout, run, reduced, atmosphere, islanderLook, outfit]);
-  const playing = active && !hud.over;
+  const playing = stageActive && !hud.over;
   const dots = song3DDotRects(layout, hud.dots.count);
   const line = song3DHudRect(layout);
 
-  return <View style={styles.fill} testID="song3d-board">
-    <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick}/>
-    {reader
-      ? <Song3DReaderShells areas={layout.shells.map(s => s.area)} play={readerPlay}/>
-      : <View testID="song3d-field" style={at(field)}><Song3DSurface active={playing} onTouch={onTouch} onLost={onLost}/></View>}
-    <View testID="song3d-dots" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={at(layout.middle)}>
-      {dots.map((d, i) => <View key={i} testID={`song3d-dot-${i}`}
-        style={[songDotStyles.dot, at({ ...d, x: d.x - layout.middle.x, y: d.y - layout.middle.y }),
-          i < hud.dots.filled && songDotStyles.filled, hud.dots.guide === i && songDotStyles.guide, hud.dots.lit === i && songDotStyles.lit]}/>)}
+  return <View style={styles.fill} onLayout={onLayout} testID="song3d-board">
+    <View style={[styles.fill, !ready && styles.measuring]} pointerEvents={ready ? 'auto' : 'none'} accessibilityElementsHidden={!ready} importantForAccessibility={ready ? 'auto' : 'no-hide-descendants'}>
+      <Stage3D layout={layout} read={read} active={stageActive} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick}/>
+      {reader
+        ? <Song3DReaderShells areas={layout.shells.map(s => s.area)} play={readerPlay}/>
+        : <View testID="song3d-field" style={at(field)}><Song3DSurface active={playing} onTouch={onTouch} onLost={onLost}/></View>}
+      <View testID="song3d-dots" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={at(layout.middle)}>
+        {dots.map((d, i) => <View key={i} testID={`song3d-dot-${i}`}
+          style={[songDotStyles.dot, at({ ...d, x: d.x - layout.middle.x, y: d.y - layout.middle.y }),
+            i < hud.dots.filled && songDotStyles.filled, hud.dots.guide === i && songDotStyles.guide, hud.dots.lit === i && songDotStyles.lit]}/>)}
+      </View>
+      <HudLine hud={hud} line={line} font={font}/>
+      <Song3DButtons buttons={buttons} enabled={enabled} press={press} idle={hud.idle} font={font} ready={ready}/>
     </View>
-    <HudLine hud={hud} line={line} font={font}/>
-    <Song3DButtons buttons={buttons} enabled={enabled} press={press} idle={hud.idle} font={font} ready={ready}/>
     <Song3DMeasurer onMeasure={onMeasure} font={font} fontKey={fontKey}/>
   </View>;
 }
@@ -283,6 +294,7 @@ function Heart({ full }: { full: boolean }) {
 const shadow: TextStyle = { textShadowColor: 'rgba(16,47,57,.9)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } };
 const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
+  measuring: { opacity: 0 },
   hud: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: SONG3D_HUD_LINE },
   hearts: { flexDirection: 'row', alignItems: 'center' },
   centre: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },

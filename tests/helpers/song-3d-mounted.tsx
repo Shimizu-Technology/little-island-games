@@ -80,18 +80,29 @@ export async function mountBoard(p: Partial<BoardProps> & { level: ArcadeLevel |
   const m: Mounted = {
     tree, audio, ends, results,
     get props() { return props; },
-    update(next) { props = { ...props, ...next }; audio.setActive(props.active); act(() => tree.update(el())); },
+    update(next) {
+      props = { ...props, ...next };
+      audio.setActive(props.active);
+      act(() => tree.update(el()));
+      if (next.width !== undefined || next.height !== undefined) measureArena(tree, props);
+    },
     unmount() { act(() => tree.unmount()); },
   };
   return m;
 }
 
-/** Lays out every measured label with the app's real font, as the device does. */
+export function measureArena(tree: ReactTestRenderer, size?: { width: number; height: number }) {
+  const [root] = hostsById(tree, 'song3d-board');
+  const { width, height } = size ?? root.parent!.props;
+  act(() => root.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height } } }));
+}
+
 /**
  * Lays out every measured label with real Nunito widths; `web` reports them as the web does, in whole points
  * (`offsetWidth`); `factor` stands in for another font (the system font before Nunito loads).
  */
-export function measureText(tree: ReactTestRenderer, web = false, factor = 1) {
+export function measureText(tree: ReactTestRenderer, web = false, factor = 1, reportArena = true) {
+  if (reportArena) measureArena(tree);
   act(() => {
     for (const n of tree.root.findAll(x => typeof x.props.testID === 'string' && x.props.testID.startsWith('song3d-measure-') && typeof x.type === 'string')) {
       const t = n.props.testID.slice('song3d-measure-'.length);

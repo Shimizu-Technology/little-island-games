@@ -59,7 +59,7 @@ export const song3DLevels: readonly Song3DLevel[] = allLevelIds.map((id: LevelId
     id, world, index, shells, kind, units, helperUnits,
     taps: units.map(u => song3DTaps(kind, u)),
     helperTaps: helperUnits.map(u => song3DTaps(kind, u)),
-    name: world === "learn" ? `Sound a word · ${index}` : `${NAMES[world]} · ${index}`,
+    name: `${world === "learn" ? "Sound a word" : NAMES[world]}\u00a0·\u00a0${index}`,
     goals: goals(kind, units.length),
     rulesVersion: 3,
     ...(word ? { word } : {}),

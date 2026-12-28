@@ -9,7 +9,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeAudio, fakeClock, wait, type FakeAudio } from './helpers/song-3d-audio';
-import { hostsById, measureText, rectOf, runtime } from './helpers/song-3d-mounted';
+import { hostsById, measureArena, measureText, rectOf, runtime } from './helpers/song-3d-mounted';
 import type { Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
 import type { ArcadeFixedResult } from '../src/arcade/plays';
 import type { ArcadeLevel, ArcadeResult } from '../src/arcade/types';
@@ -170,7 +170,12 @@ async function mountReal(p: Partial<Props> & { level: ArcadeLevel | 'endless' })
   measureText(tree);
   mounted = {
     tree, audio, sounds, ends, results,
-    update(next) { props = { ...props, ...next }; audio.setActive(props.active); act(() => tree.update(el())); },
+    update(next) {
+      props = { ...props, ...next };
+      audio.setActive(props.active);
+      act(() => tree.update(el()));
+      if (next.width !== undefined || next.height !== undefined) measureArena(tree, props);
+    },
     unmount() { act(() => tree.unmount()); },
   };
   return mounted;
