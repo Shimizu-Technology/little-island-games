@@ -519,12 +519,16 @@ export function skyGeometry(look: ResolvedReefLook): BufferGeometry {
   return withColours(new PlaneGeometry(1, 1, 1, 8), (_x, y) => mixRgb(look.skyHorizon, look.skyTop, y + 0.5));
 }
 
-/** The lagoon's surface, from `near` (toward the camera) to `far` (the horizon), `width` across. */
-export function lagoonGeometry(look: ResolvedReefLook, near: number, far: number, width: number): BufferGeometry {
+/** The lagoon's surface, with a smooth darkening toward the tray to keep its coral fill legible. */
+export function lagoonGeometry(look: ResolvedReefLook, near: number, far: number, width: number, shade: { from: number; to: number }): BufferGeometry {
   const span = near - far;
-  const water = withColours(new PlaneGeometry(width, span, 1, 12).rotateX(-Math.PI / 2).translate(0, 0, (near + far) / 2),
-    (_x, _y, z) => mixRgb(look.sky.lagoonNear, look.sky.lagoonFar, Math.min(1, ((near - z) / span) * 1.6)));
-  return water;
+  const water = new PlaneGeometry(width, span, 1, 64).rotateX(-Math.PI / 2).translate(0, 0, (near + far) / 2);
+  return withColours(water, (_x, _y, z) => {
+    const [r, g, b] = mixRgb(look.sky.lagoonNear, look.sky.lagoonFar, Math.min(1, ((near - z) / span) * 1.6));
+    const t = Math.max(0, Math.min(1, (z - shade.from) / (shade.to - shade.from)));
+    const light = 1 - 0.935 * t * t * (3 - 2 * t);
+    return [r * light, g * light, b * light];
+  });
 }
 
 /** Two low islets on the horizon, at the screen's left and right edges (world x), each `rise` world units tall. */

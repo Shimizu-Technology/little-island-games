@@ -486,7 +486,11 @@ export class LagoonWorld {
     const cx = (p.left + p.right) / 2, span = p.right - p.left + 60;
     this.horizonZ = waterDepthAt(f, this.horizonY(f), WATER_Y);
     const near = Math.max(60, (WATER_Y * COS_PITCH - p.bottom + 4) / SIN_PITCH);
-    this.swap(this.lagoon, lagoonGeometry(look, near, this.horizonZ - 1, span));
+    const shade = {
+      from: waterDepthAt(f, f.tray.y - 2.6 * f.cell, WATER_Y),
+      to: waterDepthAt(f, f.tray.y - 0.5 * f.cell, WATER_Y),
+    };
+    this.swap(this.lagoon, lagoonGeometry(look, near, this.horizonZ - 1, span, shade));
     this.lagoon.position.set(cx, WATER_Y, 0);
     // Islets: whole on screen, one at each edge, never cut off by the viewport.
     const rise = ISLET_RISE_PT / (f.cell * COS_PITCH), inset = ISLET_HALF_WIDTH_PT + ISLET_MARGIN_PT;

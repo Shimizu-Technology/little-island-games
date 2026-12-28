@@ -8,6 +8,9 @@ import {
   MeshBasicMaterial,
   OrthographicCamera,
   PlaneGeometry,
+  Raycaster,
+  Triangle,
+  Vector2,
   Vector3,
   type BufferGeometry,
   type InstancedMesh,
@@ -44,6 +47,7 @@ import {
   POLE_RADIUS_PT,
   poleRadiusPt,
   REEF_ACTORS,
+  reefHorizonY,
   RIM_GAP_PT,
   reefStageLayout,
   resolveReefLook,
@@ -57,7 +61,7 @@ import {
   type ReefSceneFrame,
   type ReefTraySlot,
 } from '../src/arcade/games/reef-builder/three';
-import { contrast, hexOf, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
+import { contrast, hexOf, laid, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
 import { REEF3D_EVERY_WINDOW_ROWS } from './helpers/reef-3d-windows';
 import { REEF3D_SPOT_DASH, REEF3D_SPOT_EDGE } from '../src/arcade/games/reef-builder/play/keys';
 
@@ -110,6 +114,21 @@ function fullReef(rocks: readonly number[] = []) {
 function toScreen(world: LagoonWorld, v: Vector3): { x: number; y: number } {
   const f = world.layout, p = v.clone().project(world.camera);
   return { x: ((p.x + 1) / 2) * f.width, y: ((1 - p.y) / 2) * f.height };
+}
+
+/** Vertex paint under a screen point on a self-lit backdrop mesh. */
+function backdropAt(world: LagoonWorld, mesh: Mesh, x: number, y: number): Rgb {
+  const { width, height } = world.layout;
+  const ray = new Raycaster();
+  ray.setFromCamera(new Vector2(2 * x / width - 1, 1 - 2 * y / height), world.camera);
+  const hit = ray.intersectObject(mesh, false)[0];
+  if (!hit?.face) throw new Error(`No ${mesh.name} behind ${x}, ${y}`);
+  const { a, b, c } = hit.face;
+  const position = mesh.geometry.getAttribute('position'), colour = mesh.geometry.getAttribute('color');
+  const vertex = (i: number) => new Vector3().fromBufferAttribute(position, i);
+  const weight = Triangle.getBarycoord(mesh.worldToLocal(hit.point), vertex(a), vertex(b), vertex(c), new Vector3())!;
+  const channel = (i: number) => weight.x * colour.getComponent(a, i) + weight.y * colour.getComponent(b, i) + weight.z * colour.getComponent(c, i);
+  return [channel(0), channel(1), channel(2)];
 }
 
 /** Screen box of instance `i` of a mesh (or of a whole mesh), read through the real camera. */
@@ -746,7 +765,10 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
     expect(sandTones).toEqual([REEF_ACTORS.sand.toLowerCase(), REEF_ACTORS.sandAlt.toLowerCase()]);
     const coralTones = w.board.map(pool => facingTones(pool.lit.mesh.geometry)[0].hex);
     expect(coralTones).toEqual(CORAL_TONES.map(t => t.body.toLowerCase()));
+    const trayTones = w.tray.map(pool => facingTones(pool.cell.lit.mesh.geometry)[0].hex);
+    expect(trayTones).toEqual(coralTones);
     const report: Record<string, number> = {};
+    const trayReport: Record<string, number> = {};
     const note = (key: string, c: number) => { report[key] = Math.min(report[key] ?? Infinity, Math.round(c * 100) / 100); };
     const skies = new Set<string>();
     const palettes = new Map<string, Set<string>>();
@@ -766,9 +788,25 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
           expect(shown.has(signature), `${scenery} ${at} repeats a backdrop`).toBe(false);
           shown.add(signature);
           palettes.set(at, shown);
+          // The score strip is translucent cream. Sample the actual painted sky behind its upper half.
+          world.scene.updateMatrixWorld(true);
+          const { width, tray } = world.layout;
+          const skyPaint = backdropAt(world, w.sky, width / 2, reefHorizonY(world.layout) - 5);
+          const scoreStrip = laid(rgb('#FFF8E4'), skyPaint, 217 / 255);
+          const scoreContrast = contrast(rgb('#24414A'), scoreStrip);
+          note(`${scenery} ${at} score on its strip over sky`, scoreContrast);
+          expect(scoreContrast, `${scenery} ${at} score over sky`).toBeGreaterThanOrEqual(4.5);
           // Colours as the scene's own lights show them: the sand's flat face at its own normal (straight
           // up out of the reef's plane), the coral on the faces turned to the camera.
           const onSand = lightOn(world.scene, [0, 0, 1]), onCoral = lightOn(world.scene, [0, SIN_PITCH, COS_PITCH]);
+          // The lagoon's paint varies with depth and is constant across its width. Sample both edges and the middle of the tray.
+          const water = [0, 0.5, 1].map(t => backdropAt(world, w.lagoon, tray.x + tray.width / 2, tray.y + t * tray.height));
+          for (const tone of trayTones) {
+            const ratio = Math.min(...water.map(background => contrast(lit(tone, onCoral), background)));
+            const pair = `${scenery} ${at} ${tone} tray fill on water`;
+            trayReport[pair] = ratio;
+            expect(ratio, pair).toBeGreaterThanOrEqual(3);
+          }
           for (const sand of sandTones) {
             const c = contrast(ink(), lit(sand, onSand));
             note(`${scenery} ${timeOfDay}/${weather} outline on sand`, c);
@@ -799,6 +837,9 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
     // The outline's two tones stand apart from each other, so the dash reads on its own edge.
     expect(contrast(rgb(REEF3D_SPOT_EDGE), rgb(REEF3D_SPOT_DASH))).toBeGreaterThanOrEqual(4.5);
     console.log('lowest boundary and number contrasts:', Object.entries(report).sort((a, b) => a[1] - b[1]).slice(0, 6));
+    console.log('lowest tray fill contrast:', Object.entries(trayReport).sort((a, b) => a[1] - b[1])[0]);
+    const w3NightNear = resolveReefLook({ timeOfDay: 'night', weather: 'clear' }, 'w3').sky.lagoonNear;
+    console.log('W3 night outline on unshaded near palette water (informational):', contrast(ink(), rgb(w3NightNear)).toFixed(2));
     world.dispose();
   });
 
