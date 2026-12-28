@@ -222,15 +222,15 @@ function makeRandomSettledBoard(
 
 describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
   it("keeps every Reef play/ engine file pure, the wiring off the engine, and REEF_3D empty", () => {
-    // `choose.ts` holds the switch and `entry.tsx` is the RB1.03 wiring that reads it (pinned as the switch's only
-    // reader by tests/reef-off-switch.test.ts); every other play/ file is a pure engine file.
+    // `choose.ts` holds the switch; tests/reef-off-switch.test.ts pins its readers.
     // RB1.12's board view files draw and take touches (React, the GL stage, gestures); tests/reef-3d-board-imports.test.ts
     // pins what they may import and that they read no clock or random. Its band.ts and run.ts stay pure and are checked here.
     // RB1.13 (issue #587) adds the screen-facing wiring: the 3D round (Round3D.tsx, which loads the board, the Pause part and
     // RoundStore.tsx, the store reads, lazily), the Pause sheet part (PauseExtra.tsx, PauseMeter.tsx) and the frame meter (meter.ts, which reads the GL
     // stage's shown-frame times). Its idle prompt, first-time hint, Free Play best, words and resume stay pure and are checked here.
     const board = ["Board3D.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
-    const screenWiring = ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts"];
+    // RB1.19's whole.ts wires the registry details to the world switch.
+    const screenWiring = ["entry.tsx", "whole.ts", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts"];
     const wiring = new Set(["choose.ts", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     expect(playFiles.map((f) => path.basename(f))).toEqual(expect.arrayContaining(["engine3d.ts", "dealer.ts"]));
