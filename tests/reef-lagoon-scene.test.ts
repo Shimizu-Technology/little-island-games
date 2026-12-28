@@ -57,6 +57,7 @@ import {
 } from '../src/arcade/games/reef-builder/three';
 import { contrast, hexOf, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
 import { REEF3D_EVERY_WINDOW_ROWS } from './helpers/reef-3d-windows';
+import { REEF3D_SPOT_DASH, REEF3D_SPOT_EDGE } from '../src/arcade/games/reef-builder/play/keys';
 
 /** Rock spaces of the W4 to W6 layouts (play/levels3d.ts). */
 const WORLD_ROCKS_FOR_TESTS = { w4: [18, 45], w5: [10, 26, 37, 53], w6: [9, 22, 33, 46, 49, 62] } as const;
@@ -738,6 +739,11 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
           const c = contrast(ink(), lit(sand, onSand));
           note(`${timeOfDay}/${weather} outline on sand`, c);
           expect(c, `outline on ${sand} at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
+          // RB1.16's keyboard no-fit outline (drawn over the reef, unlit): its dark edge or its light dash stands
+          // 3:1 off the lit sand under every sky, so the mark always reads (review 1 on #673).
+          const edge = contrast(rgb(REEF3D_SPOT_EDGE), lit(sand, onSand)), dash = contrast(rgb(REEF3D_SPOT_DASH), lit(sand, onSand));
+          note(`${timeOfDay}/${weather} key outline on sand`, Math.max(edge, dash));
+          expect(Math.max(edge, dash), `key outline on ${sand} at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
         }
         coralTones.forEach((tone, i) => {
           const c = contrast(lit(tone, onCoral), ink());
@@ -755,6 +761,8 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
     for (const d of w.digits) expect(d.mesh.material).toBe(world.materials.glow);
     expect(hexOf(digitTone)).toBe(REEF_ACTORS.digit.toLowerCase());
     expect(skies.size).toBeGreaterThanOrEqual(timesOfDay.length);
+    // The outline's two tones stand apart from each other, so the dash reads on its own edge.
+    expect(contrast(rgb(REEF3D_SPOT_EDGE), rgb(REEF3D_SPOT_DASH))).toBeGreaterThanOrEqual(4.5);
     console.log('lowest boundary and number contrasts:', Object.entries(report).sort((a, b) => a[1] - b[1]).slice(0, 6));
     world.dispose();
   });
@@ -853,7 +861,33 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
     world.dispose();
   });
 
-  it('draws the tray at 0.45 of a space in three slots, and the coral in hand at full size above the band, Islander, Pip and tray', () => {
+  it('disposes the tray outline it rebuilds when the tray scale changes, and keeps only the new one (review 1 on #673)', () => {
+    const world = new LagoonWorld(defaultLook);
+    const w = inside(world);
+    const SIDEWAYS = DEVICES.find(d => d.label === 'sideways 844x390')!;
+    const trayInk = () => [...new Set([...w.tray, ...w.trayDim].flatMap(c => meshesOf(c).ink.map(m => m.geometry)))];
+    world.update(frame(SIDEWAYS));
+    expect(world.layout.trayScale).toBeCloseTo(0.7, 9);
+    const before = trayInk(), gone = new Set<BufferGeometry>();
+    for (const g of before) g.addEventListener('dispose', () => { gone.add(g); });
+    // A turn back to portrait: the tray draws at 0.45 again, so its outline is rebuilt at the new width.
+    world.update(frame(IPHONE));
+    expect(world.layout.trayScale ?? TRAY_SCALE).toBeCloseTo(TRAY_SCALE, 9);
+    const after = trayInk();
+    for (const g of after) expect(before, 'a new tray outline').not.toContain(g);
+    expect([...gone].sort((a, b) => a.id - b.id), 'every old tray outline disposed').toEqual([...before].sort((a, b) => a.id - b.id));
+    const owned = new Set(world.ownedResources().geometries);
+    for (const g of before) expect(owned.has(g), 'old outline no longer owned').toBe(false);
+    for (const g of after) expect(owned.has(g), 'new outline owned').toBe(true);
+    // And back to sideways: the same again, once.
+    const second = new Set<BufferGeometry>();
+    for (const g of after) g.addEventListener('dispose', () => { second.add(g); });
+    world.update(frame(SIDEWAYS));
+    expect(second.size).toBe(after.length);
+    world.dispose();
+  });
+
+  it('draws the tray at 0.45 of a space in three slots (0.7 on a phone held sideways), and the coral in hand at full size above the band, Islander, Pip and tray', () => {
     const world = new LagoonWorld(defaultLook);
     const w = inside(world);
     for (const d of DEVICES) {
@@ -865,9 +899,15 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
         const shape = CORALS[piece.shape];
         const box = boxOf(pools.lit.flatMap(m => Array.from({ length: m.count }, (_, k) => drawnBox(world, m, k))).flatMap(b => [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }]));
         expect((box.minX + box.maxX) / 2, `${d.label} slot ${i}`).toBeCloseTo(f.tray.x + slotW * (i + 0.5), 0);
-        expect(box.maxX - box.minX).toBeLessThan((shape.cols + 0.2) * TRAY_SCALE * f.cell);
+        // The lead's 28 Dec decision: a phone held sideways (the 844 × 390 phone here) draws its tray corals at 0.7.
+        const scale = d.label === 'sideways 844x390' ? 0.7 : TRAY_SCALE;
+        expect(f.trayScale ?? TRAY_SCALE, d.label).toBeCloseTo(scale, 9);
+        expect(box.maxX - box.minX, `${d.label} slot ${i}`).toBeLessThan((shape.cols + 0.2) * scale * f.cell);
+        expect(box.maxX - box.minX, `${d.label} slot ${i}`).toBeGreaterThan((shape.cols - 0.2) * scale * f.cell);
         expect(box.minX).toBeGreaterThan(f.tray.x + slotW * i);
         expect(box.maxX).toBeLessThan(f.tray.x + slotW * (i + 1));
+        expect(box.minY, `${d.label} slot ${i} top`).toBeGreaterThan(f.tray.y);
+        expect(box.maxY, `${d.label} slot ${i} bottom`).toBeLessThan(f.tray.y + f.tray.height);
         expect(overlaps(box, f.board)).toBe(false);
       });
       // The dimmed slot is drawn with the 0.45 materials, outline included.

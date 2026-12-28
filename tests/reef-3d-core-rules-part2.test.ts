@@ -229,7 +229,9 @@ describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
     // RB1.13 (issue #587) adds the screen-facing wiring: the 3D round (Round3D.tsx, which loads the board, the Pause part and
     // RoundStore.tsx, the store reads, lazily), the Pause sheet part (PauseExtra.tsx, PauseMeter.tsx) and the frame meter (meter.ts, which reads the GL
     // stage's shown-frame times). Its idle prompt, first-time hint, Free Play best, words and resume stay pure and are checked here.
-    const board = ["Board3D.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
+    // RB1.16 (issue #590) adds one board view file, the accessible tray and reef (ReaderReef.tsx, React views); its reader
+    // words (a11y.ts) and web keys (keys.ts) stay pure and are checked here.
+    const board = ["Board3D.tsx", "ReaderReef.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
     const screenWiring = ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts"];
     const wiring = new Set(["choose.ts", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));

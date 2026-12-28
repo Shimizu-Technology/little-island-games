@@ -39,11 +39,13 @@
  *   on (`haptics`), the round is active and motion isn't reduced. A bad drop gives nothing at all.
  */
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Text, useWindowDimensions, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
+import { Platform, Text, useWindowDimensions, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
 import type { WebGLRenderer } from "three";
 import { useReducedMotion } from "../../../../components/motion";
+import { sendReaderTo } from "../../../../components/readerFocus";
+import { announce, useScreenReader } from "../../../../components/screenReader";
 import { useActiveIslanderLook } from "../../../../islander/active";
 import { useNunitoLoaded } from "../../../../ui/fonts";
 import { GLStage } from "../../../kit3d/GLStage";
@@ -54,7 +56,6 @@ import { reef3DBoardFrame, reef3DGoalText, reef3DNumber, reef3DOverlaps, REEF3D_
 import { CORALS } from "./corals";
 import { reef3DDisplay, reef3DResult, streakDisplayCount, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
 import { reef3DPassedBest } from "./best";
-import { REEF3D_FIRST_DROP_FADE_MS, reef3DFirstDropOpacity } from "./firstDrop";
 import { reef3DTrayCoralRect } from "./gesture";
 import { createReef3DIdle, reef3DIdleMove, reef3DIdlePose, reef3DIdleShowing, reef3DIdleStep, reef3DIdleTouched, REEF3D_IDLE_MS, type Reef3DIdleMove, type Reef3DIdlePose } from "./idle";
 import type { Reef3DLayout, Reef3DLayoutMode, Reef3DRect } from "./layout";
@@ -64,8 +65,21 @@ import type { Reef3DState } from "./state";
 import { REEF3D_FIRST_DROP } from "./words";
 import { createReef3DFx, reef3DCelebration, reef3DFxLabels, reef3DFxOn, reef3DFxPassedBest, reef3DFxPrune, type Reef3DFx, type ReefFxLabels } from "./celebrate";
 import { reef3DCues, reef3DVibrate } from "./sounds";
+import { REEF3D_CHOOSE_FIRST, reef3DChosenLine, reef3DCoralLabel, reef3DEventLines, reef3DFitLine, Reef3DReaderQueue, reef3DSpaceLabel } from "./a11y";
+import { REEF3D_SPOT_DASH, REEF3D_SPOT_DASH_WIDTH, REEF3D_SPOT_EDGE, REEF3D_SPOT_EDGE_WIDTH, reef3DKeyAction, type Reef3DKeyAction } from "./keys";
+import { Reef3DReaderReef } from "./ReaderReef";
 import {
   createReef3DBoardRun,
+  reef3DAimOf,
+  reef3DAim,
+  reef3DChoose,
+  reef3DNudge,
+  reef3DPlaceAimed,
+  reef3DAimFresh,
+  reef3DReaderMove,
+  reef3DFreshAim,
+  reef3DPutBack,
+  reef3DStartAim,
   reef3DCancel,
   reef3DHintKey,
   reef3DFitGlowing,
@@ -95,7 +109,7 @@ export type ReefBoard3DProps = ArcadeBoardProps & {
   textScale?: number;
   /** Shows "Drag a coral onto the reef" until the first drop: set for a new round on a learner's first round. */
   firstDropHint?: boolean;
-  /** The round's first drop happened (the hint then fades for good). */
+  /** The round's first drop happened: the hint ends with that saved drop, for good. */
   onFirstDrop?: () => void;
   /** Free Play: the chosen name's saved best on the family board, or null when it has none. */
   best?: number | null;
@@ -131,11 +145,20 @@ type Hud = {
   /** The selected coral's shape, so its ring is drawn from the hud alone. */
   readonly selectedShape: number | null;
   readonly playing: boolean;
+  /** A coral is held, chosen by a tap, or aimed by the keyboard or the reader: the first-drop hint keeps off the reef. */
+  readonly choosing: boolean;
   /** Band controls the held coral is passing over, drawn aside for now. */
   readonly aside: string;
+  /** What the reader's buttons and the keyboard's spot read (RB1.16): the reef, the tray, the chosen coral, its spot and light. */
+  readonly access: string;
+  /** A screen reader is running: the reader's buttons are drawn. */
+  readonly reader: boolean;
+  /** Made from the run only when the hud changes (`withAccess`): the reader's labels, and the keyboard's outline. */
+  readonly readerView: ReaderView | null;
+  readonly aimCells: readonly { readonly row: number; readonly col: number }[] | null;
 };
 
-function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null): Hud {
+function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = false): Hud {
   const round = run.runtime.round, display = reef3DDisplay(run.runtime), stage = run.runtime.timeline.stage;
   // Out of hearts, the streak is over: its badge goes as the last heart does, through the hold, the settle and after.
   // Display only: the round keeps its streak as it was (the stored state, its moves and replays are unchanged).
@@ -159,10 +182,24 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null): Hud {
     selected: run.gesture.drag ? null : run.gesture.selectedSlot,
     selectedShape: run.gesture.drag || run.gesture.selectedSlot === null ? null : (round.pieces[run.gesture.selectedSlot]?.shape ?? null),
     playing: round.status === "playing",
+    choosing: run.gesture.drag !== null || run.gesture.activeFinger !== null || run.gesture.selectedSlot !== null || run.aim !== null,
     aside: aside.join(","),
+    access: accessKey(run),
+    reader,
+    readerView: null,
+    aimCells: null,
   };
 }
-const sameHud = (a: Hud, b: Hud) => (Object.keys(a) as (keyof Hud)[]).every((k) => a[k] === b[k]);
+/** The hud with the reader's labels and the keyboard's outline made for it, from the same run. */
+const withAccess = (h: Hud, run: Reef3DBoardRun): Hud => ({ ...h, readerView: h.reader ? readerLabels(run) : null, aimCells: aimOutline(run) });
+
+/** Changes whenever a reader's label or the keyboard's spot would: a drop, a tide, the tray, the choice, the spot, the light. */
+function accessKey(run: Reef3DBoardRun): string {
+  const g = run.gesture, aim = reef3DAimOf(run), d = reef3DDisplay(run.runtime);
+  return [reef3DHintKey(run.runtime), d.dimmed.join(""), d.washingRows.join(","), run.runtime.timeline.stage.kind, g.selectedSlot ?? "-", aim ? `${aim.row}.${aim.col}` : "-", g.tapTarget && !g.drag ? g.tapTarget.cells.map((c) => c.row * 8 + c.col).join(",") : "-"].join("|");
+}
+/** The same hud: every field but the two made from `access` and `reader`, which follow them. */
+const sameHud = (a: Hud, b: Hud) => (Object.keys(a) as (keyof Hud)[]).every((k) => k === "readerView" || k === "aimCells" || a[k] === b[k]);
 
 export function ReefBoard3D(props: ReefBoard3DProps) {
   const { level, seed, helper, active, width, height, outfit, atmosphere, onResult, onEnd } = props;
@@ -187,11 +224,13 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   // A saved round was handed over, but it can't be played: a new round opened in its place.
   const [refused] = useState(() => !!props.savedReef && opening.opened === "new");
   const run = useRef<Reef3DBoardRun>(initial);
-  const [hud, setHud] = useState<Hud>(() => hudOf(initial, null));
-  // The first-time hint, only on a new round of a learner's first round; the ms since the first drop once it fades.
+  const [hud, setHud] = useState<Hud>(() => withAccess(hudOf(initial, null), initial));
+  // The first-time hint, only on a new round of a learner's first round. It ends with the first saved drop (below).
   const hinting = !!props.firstDropHint && opening.opened === "new";
-  const [hintFade, setHintFade] = useState<number | null>(null);
-  const hintFrom = useRef<number | null>(null);
+  // The hint ends the moment the first drop is recorded (review 2 on #673): set in the same commit that clears the
+  // choice, so it never comes back over the reef after that drop.
+  const [hintDone, setHintDone] = useState(false);
+  const hintFrom = useRef(false);
 
   const frame = useMemo(() => reef3DBoardFrame({
     width: boxWidth, height: boxHeight, insets: { top: safe.top, bottom: safe.bottom, left: safe.left, right: safe.right }, textScale, mode,
@@ -208,7 +247,37 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   useEffect(() => { callbacks.current = { onEnd, onResult, onSaveReef, onFirstDrop, onPassedBest, onRefusedSave, best, onTone }; }, [onEnd, onResult, onSaveReef, onFirstDrop, onPassedBest, onRefusedSave, best, onTone]);
   // What may sound and vibrate now: only while the round is active (never under Pause, a sheet or the background).
   const feelNow = useRef({ active, haptics, reduced });
-  useLayoutEffect(() => { feelNow.current = { active, haptics, reduced }; }, [active, haptics, reduced]);
+  // RB1.16: VoiceOver and TalkBack. The board speaks only while a screen reader runs. Its lines wait while the round
+  // isn't active, from this same moment, and for a short lead after it comes back, so the shared screen's move to
+  // Pause is read first (a11y.ts).
+  const reader = useScreenReader();
+  const readerNow = useRef(reader);
+  const speech = useRef(new Reef3DReaderQueue());
+  useLayoutEffect(() => {
+    feelNow.current = { active, haptics, reduced };
+    readerNow.current = reader;
+    speech.current.hold(!active);
+    // A reader turned off takes its waiting lines and focus move with it.
+    if (!reader) speech.current.clear();
+  }, [active, haptics, reduced, reader]);
+  // What waits is delivered after the board has drawn: the focus move first (its button drawn with its latest label),
+  // then the line. The lines stay in the queue until that moment, which asks the queue again, so a Pause committed in
+  // the same moment (its hold runs first, above) keeps them there until play is back and the lead has passed.
+  const [due, setDue] = useState(0);
+  const speak = useCallback((ms = 0) => {
+    speech.current.tick(ms);
+    if (speech.current.ready && readerNow.current) setDue((n) => n + 1);
+  }, []);
+  const coralNodes = useRef<(View | null)[]>([null, null, null]);
+  const spaceNodes = useRef<(View | null)[]>([]);
+  useLayoutEffect(() => {
+    if (!due || !readerNow.current || !feelNow.current.active) return;
+    const out = speech.current.take();
+    if (!out) return;
+    const { focus, line } = out;
+    if (focus) sendReaderTo(focus.kind === "coral" ? coralNodes.current[focus.slot] ?? null : spaceNodes.current[focus.space] ?? null);
+    if (line) announce(line);
+  }, [due]);
   const fx = useRef<Reef3DFx>(createReef3DFx());
   const streaks = mode !== "make-ten";
   const clockMs = useRef(0);
@@ -225,6 +294,12 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
           if (cue.feel && now.haptics && !now.reduced) void reef3DVibrate(cue.feel, { reduceMotion: now.reduced });
         }
       }
+      if (readerNow.current) {
+        speech.current.say(...reef3DEventLines(run.current.runtime, events, { streaks }));
+        // After a tide, the reader goes to the fresh tray's first coral.
+        const slot = run.current.runtime.round.pieces.findIndex((p) => p !== null);
+        if (slot >= 0 && events.some((e) => e.kind === "tide-done")) speech.current.focus({ kind: "coral", slot });
+      }
     }
     for (const e of events) {
       if (e.kind === "ending-start") {
@@ -232,9 +307,9 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
       } else if (e.kind === "result-ready") {
         const result: ArcadeResult = e.result;
         callbacks.current.onResult(result, run.current.runtime.round.helped);
-      } else if (e.kind === "place" && hinting && hintFrom.current === null) {
-        hintFrom.current = clockMs.current;
-        setHintFade(0);
+      } else if (e.kind === "place" && hinting && !hintFrom.current) {
+        hintFrom.current = true;
+        setHintDone(true);
         callbacks.current.onFirstDrop?.();
       }
     }
@@ -283,10 +358,11 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     run.current = step.run;
     handle(step.events, before);
     sendRound();
-    const next = hudOf(step.run, frameRef.current);
-    setHud((prev) => (sameHud(prev, next) ? prev : next));
+    const next = hudOf(step.run, frameRef.current, readerNow.current);
+    setHud((prev) => (sameHud(prev, next) ? prev : withAccess(next, step.run)));
     setFloating(step.run.runtime.timeline.floatHomes.length > 0);
-  }, [handle, sendRound]);
+    speak();
+  }, [handle, sendRound, speak]);
 
   // Pause, a sheet and the background: the drag goes home and the reef freezes. Coming back plays on at once. A board
   // that opens inactive (under a sheet, or in the background) opens frozen: the runtime starts playing, so it pauses.
@@ -334,7 +410,6 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     handle(stepped.events, before);
     sendRound();
     meter?.frame(shown?.() ?? clockMs.current, live.current && run.current.runtime.round.status === "playing");
-    if (hintFrom.current !== null && hintFade !== null && hintFade < REEF3D_FIRST_DROP_FADE_MS) setHintFade(clockMs.current - hintFrom.current);
     idle.current = reef3DIdleStep(idle.current, run.current, mode, live.current, ms);
     if (reef3DIdleShowing(idle.current, run.current, mode, live.current)) {
       const key = reef3DHintKey(run.current.runtime);
@@ -359,10 +434,11 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     // "Show a fit" is planned after the frame is drawn, once the new tray's bud is over, so the bud never stalls; a tap
     // inside the bud plans then.
     if (reef3DHintDue(run.current)) run.current = reef3DPlanHint(run.current);
-    const next = hudOf(run.current, f);
-    setHud((prev) => (sameHud(prev, next) ? prev : next));
+    const now = run.current, next = hudOf(now, f, readerNow.current);
+    setHud((prev) => (sameHud(prev, next) ? prev : withAccess(next, now)));
     const still = run.current.runtime.timeline.floatHomes.length > 0;
     if (still !== floating) setFloating(still);
+    speak(ms);
   };
 
   const onTouch = useCallback((kind: ReefTouchKind, id: number, x: number, y: number) => {
@@ -374,6 +450,102 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     if (kind === "cancel") apply(reef3DTouch(run.current, f.layout, id < 0 ? { kind: "cancel" } : { kind: "cancel", fingerId: id }));
     else apply(reef3DTouch(run.current, f.layout, { kind, fingerId: id, x: sx, y: sy }));
   }, [apply]);
+  // RB1.16: the keyboard and the screen reader choose, aim and place as two taps do, through the run (run.ts). Like
+  // a touch, each stops the idle prompt, and none does anything while the round isn't active.
+  const stirred = useCallback(() => { idle.current = reef3DIdleTouched(idle.current); idleStill.current = null; setIdlePose(null); }, []);
+  const readerCoral = useCallback((slot: number) => {
+    if (!feelNow.current.active) return;
+    const cur = run.current, piece = cur.runtime.round.pieces[slot], next = reef3DChoose(cur, slot);
+    if (!piece || next.gesture.selectedSlot !== slot) return;
+    stirred();
+    speech.current.say(reef3DChosenLine(piece));
+    apply({ run: next, events: [], outcome: "selected" });
+  }, [apply, stirred]);
+  const readerSpace = useCallback((row: number, col: number) => {
+    if (!feelNow.current.active) return;
+    const cur = run.current, slot = cur.gesture.selectedSlot;
+    if (slot === null || cur.gesture.drag || !cur.runtime.round.pieces[slot]) {
+      speech.current.say(REEF3D_CHOOSE_FIRST);
+      speak();
+      return;
+    }
+    stirred();
+    const aim = reef3DAimOf(cur), t = cur.gesture.tapTarget;
+    const onLight = (aim !== null && aim.row === row && aim.col === col) || (t !== null && t.slot === slot && t.cells.some((c) => c.row === row && c.col === col));
+    // A second double tap on the spot or its light places the coral; a first one shows the light and says if it fits.
+    if (onLight && t) {
+      // A light that no longer matches its spot (a Helper switch, Show a fit) places nothing: the pair is worked out
+      // again and the spot's line as it is now is said.
+      if (!reef3DAimFresh(cur)) {
+        const fresh = reef3DFreshAim(cur), at = reef3DAimOf(fresh) ?? { row, col };
+        speech.current.say(reef3DFitLine(fresh.runtime.round, slot, at.row, at.col));
+        apply({ run: fresh, events: [], outcome: "tap-preview" });
+        return;
+      }
+      apply(reef3DPlaceAimed(cur, frameRef.current.layout, "voiceover"));
+      return;
+    }
+    const next = reef3DAim(cur, row, col);
+    if (next === cur) return;
+    speech.current.say(reef3DFitLine(next.runtime.round, slot, row, col));
+    apply({ run: next, events: [], outcome: "tap-preview" });
+  }, [apply, speak, stirred]);
+  const readerMove = useCallback((dRow: number, dCol: number) => {
+    if (!feelNow.current.active) return;
+    const cur = run.current, moved = reef3DReaderMove(cur, dRow, dCol), to = reef3DAimOf(moved.run);
+    if (!moved.edge && (moved.run === cur || !to)) return;
+    stirred();
+    // The reader follows the spot to the next space, whose label says whether the coral fits there; at the reef's
+    // edge it stays, and says so.
+    if (moved.edge || !to) { speech.current.say("Edge of the reef"); speak(); return; }
+    speech.current.focus({ kind: "space", space: to.row * 8 + to.col });
+    apply({ run: moved.run, events: [], outcome: "tap-preview" });
+  }, [apply, speak, stirred]);
+  const pauseNow = useRef(props.onPause);
+  useLayoutEffect(() => { pauseNow.current = props.onPause; }, [props.onPause]);
+  const keyAction = useCallback((a: Reef3DKeyAction) => {
+    const layout = frameRef.current.layout;
+    stirred();
+    switch (a.kind) {
+      case "pause": pauseNow.current?.(); return;
+      case "back":
+        // A mouse drag goes home with nothing placed, and the chosen coral is put back.
+        if (run.current.gesture.drag || run.current.gesture.activeFinger !== null) apply(reef3DCancel(run.current, layout, "pause"));
+        apply({ run: reef3DPutBack(run.current), events: [], outcome: "cancelled" });
+        return;
+      case "choose": {
+        const chosen = reef3DChoose(run.current, a.slot);
+        if (chosen.gesture.selectedSlot !== a.slot) return;
+        const start = reef3DAimOf(chosen) ?? reef3DStartAim(chosen);
+        apply({ run: start ? reef3DAim(chosen, start.row, start.col, true) : chosen, events: [], outcome: "selected" });
+        return;
+      }
+      case "move":
+        if (run.current.gesture.selectedSlot !== null) apply({ run: reef3DNudge(run.current, a.dRow, a.dCol), events: [], outcome: "tap-preview" });
+        return;
+      case "place":
+        apply(reef3DPlaceAimed(run.current, layout, "keyboard"));
+        return;
+    }
+  }, [apply, stirred]);
+  // The web's keys, heard only while the round is active (and checked again as each arrives, so a key landing as
+  // Pause opens does nothing).
+  useEffect(() => {
+    if (Platform.OS !== "web" || !active || typeof window === "undefined") return;
+    let live = true;
+    const onKey = (e: KeyboardEvent) => {
+      // A key landing as Pause opens, or after the board has gone, is the page's again: neither taken nor prevented
+      // (review 1 on #673).
+      const action = reef3DKeyAction(e);
+      if (!live || !action || !feelNow.current.active) return;
+      e.preventDefault();
+      keyAction(action);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { live = false; window.removeEventListener("keydown", onKey); };
+  }, [active, keyAction]);
+  const readerView = reader ? hud.readerView : null, aimCells = hud.aimCells;
+
   // The band's buttons do nothing while the round isn't active (a press can land as Pause opens).
   const showFit = useCallback(() => { if (feelNow.current.active) apply({ run: reef3DShowFit(run.current), events: [], outcome: "ignored" }); }, [apply]);
   const finish = useCallback(() => { if (feelNow.current.active) apply(reef3DSend(run.current, frameRef.current.layout, { type: "finish" })); }, [apply]);
@@ -407,12 +579,25 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
           </View> : null}
           {selectedRing ? <View testID="reef3d-selected" style={{ ...box(selectedRing), borderRadius: 14, borderWidth: 2, borderColor: "#FFFFFFB3", backgroundColor: "#FFFFFF26" }}/> : null}
         </View>
-        {hinting && (hintFade === null || hintFade < REEF3D_FIRST_DROP_FADE_MS) && hud.playing ? <View testID="reef3d-first-drop" pointerEvents="none" style={{ position: "absolute", left: frame.board.x + 8, top: frame.board.y + frame.board.height * 0.42, width: Math.max(0, frame.board.width - 16), alignItems: "center", opacity: reef3DFirstDropOpacity(hintFade) }}>
+        {hinting && !hintDone && hud.playing && !hud.choosing ? <View testID="reef3d-first-drop" pointerEvents="none" style={{ position: "absolute", left: frame.board.x + 8, top: frame.board.y + frame.board.height * 0.42, width: Math.max(0, frame.board.width - 16), alignItems: "center" }}>
           <Text allowFontScaling={false} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, overflow: "hidden", backgroundColor: "#FFF8E4E6", color: INK, fontSize: 17, lineHeight: 22, textAlign: "center", ...(font ? { fontFamily: "Nunito_800ExtraBold", fontWeight: "normal" as const } : { fontWeight: "800" as const }) }}>{REEF3D_FIRST_DROP}</Text>
         </View> : null}
         {idlePose ? <IdlePrompt pose={idlePose} origin={frame.origin}/> : null}
         <FxLabels labels={labels} frame={frame} font={font}/>
-        <ReefSurface active={active} label={label} onTouch={onTouch}/>
+        {aimCells ? <View testID="reef3d-key-spot" pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
+          {aimCells.map((c) => {
+            // A dark edge with a light dash inside it, so the outline reads on pale day sand and on night's (review 1).
+            const radius = Math.max(3, frame.layout.space * 0.2);
+            return <View key={`${c.row}.${c.col}`} style={{ position: "absolute", left: frame.board.x + c.col * frame.layout.space + 2, top: frame.board.y + c.row * frame.layout.space + 2, width: frame.layout.space - 4, height: frame.layout.space - 4, borderRadius: radius, borderWidth: REEF3D_SPOT_EDGE_WIDTH, borderColor: REEF3D_SPOT_EDGE }}>
+              <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, borderRadius: Math.max(1, radius - REEF3D_SPOT_EDGE_WIDTH), borderWidth: REEF3D_SPOT_DASH_WIDTH, borderColor: REEF3D_SPOT_DASH, borderStyle: "dashed" }}/>
+            </View>;
+          })}
+        </View> : null}
+        <ReefSurface active={active} label={label} onTouch={onTouch}>
+          {readerView ? <Reef3DReaderReef slots={frame.slots} board={frame.board} corals={readerView.corals} spaces={readerView.spaces} chosen={readerView.chosen}
+            onCoral={readerCoral} onSpace={readerSpace} onMove={readerMove}
+            coralRef={(slot, node) => { coralNodes.current[slot] = node; }} spaceRef={(space, node) => { spaceNodes.current[space] = node; }}/> : null}
+        </ReefSurface>
         {frame.showFit && hud.playing ? <BandButton testID="reef3d-show-fit" rect={frame.showFit} label={SHOW_A_FIT} glowing={hud.glowing} hidden={aside.has("fit")} onPress={showFit}><SparkIcon/></BandButton> : null}
         {frame.finish && hud.playing ? <BandButton testID="reef3d-finish" rect={frame.finish} label={FINISH} glowing={false} hidden={aside.has("finish")} onPress={finish}><FlagIcon/></BandButton> : null}
       </View>
@@ -421,6 +606,27 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
 }
 
 const NO_LABELS: ReefFxLabels = { points: [], praise: null, cleanReef: null };
+
+type ReaderView = { readonly corals: readonly (string | null)[]; readonly spaces: readonly string[]; readonly chosen: boolean };
+/** The reader's labels (RB1.16): each tray coral, and each reef space with the chosen coral's light and spot. */
+function readerLabels(run: Reef3DBoardRun): ReaderView {
+  const rt = run.runtime, round = rt.round, d = reef3DDisplay(rt), makeTen = round.rules.targetSum !== undefined;
+  const g = run.gesture, aim = reef3DAimOf(run), selected = g.drag ? null : g.selectedSlot;
+  const corals = d.pieces.map((p, slot) => (p ? reef3DCoralLabel(slot, p, !d.dimmed[slot], { makeTen, chosen: selected === slot }) : null));
+  const lit = new Set(g.tapTarget && !g.drag ? g.tapTarget.cells.map((c) => c.row * 8 + c.col) : []);
+  const aimSpace = aim ? aim.row * 8 + aim.col : -1;
+  const aimLine = aim && selected !== null ? reef3DFitLine(round, selected, aim.row, aim.col) : null;
+  const spaces = Array.from({ length: 64 }, (_, s) => reef3DSpaceLabel({ board: d.board, rules: round.rules }, d.fish, Math.floor(s / 8), s % 8, { lit: lit.has(s), aimLine: s === aimSpace ? aimLine : null }));
+  return { corals, spaces, chosen: selected !== null };
+}
+
+/** The keyboard's spot where the chosen coral can't land (no light there): its spaces, outlined. Null otherwise. */
+function aimOutline(run: Reef3DBoardRun): { row: number; col: number }[] | null {
+  const aim = run.aim, g = run.gesture;
+  if (!aim || g.drag || g.selectedSlot !== aim.slot || g.tapTarget) return null;
+  const coral = CORALS[run.runtime.round.pieces[aim.slot]?.shape ?? -1];
+  return coral ? coral.cells.map(([r, c]) => ({ row: aim.row + r, col: aim.col + c })).filter((c) => c.row < 8 && c.col < 8) : null;
+}
 const round2 = (v: number) => Math.round(v * 50) / 50;
 const sameLabels = (a: ReefFxLabels, b: ReefFxLabels) =>
   a.points.length === b.points.length && a.points.every((p, i) => p.text === b.points[i]!.text && p.space === b.points[i]!.space && round2(p.opacity) === round2(b.points[i]!.opacity) && round2(p.rise) === round2(b.points[i]!.rise))
@@ -515,7 +721,13 @@ const pressPoint = (e: PressEvent | undefined): ReefPressStart => {
  */
 function BandButton({ testID, rect, label, glowing, hidden, onPress, children }: { testID: string; rect: Reef3DRect; label: string; glowing: boolean; hidden: boolean; onPress: () => void; children: React.ReactNode }) {
   const start = useRef<ReefPressStart | null>(null);
-  return <View testID={testID} accessible accessibilityRole="button" accessibilityLabel={label}
+  // The web draws this as a <button>: Enter or Space on it (and a screen reader's click) sends one click with no
+  // pointer behind it (`detail` 0), which presses it once (review 1 on #673). A pointer's click (`detail` 1 or more)
+  // has already pressed through the responder above, and a click while a press is under way leaves that press its own.
+  const webClick = Platform.OS === "web"
+    ? { onClick: (e: { detail?: number }) => { if (!e.detail && start.current === null) onPress(); } }
+    : {};
+  return <View testID={testID} accessible accessibilityRole="button" accessibilityLabel={label} {...(webClick as object)}
     onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false}
     onResponderGrant={(e: PressEvent) => { start.current = pressPoint(e); }}
     onResponderRelease={(e: PressEvent) => {

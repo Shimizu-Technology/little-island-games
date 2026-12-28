@@ -19,14 +19,17 @@ const MINE = [LAYOUT, GESTURE] as const;
 /**
  * RB1.12's 3D board (issue #586) and RB1.13's idle prompt (idle.ts, issue #587), which the board draws, are the only
  * places that import layout.ts and gesture.ts. Since RB1.13 the board is wired behind `REEF_3D`, reached only through
- * play/Round3D.tsx's lazy import (`tests/reef-3d-board-imports.test.ts`).
+ * play/Round3D.tsx's lazy import (`tests/reef-3d-board-imports.test.ts`). RB1.16's accessible tray and reef
+ * (ReaderReef.tsx, issue #590) reads the layout's rectangle type.
  */
-const BOARD = new Set([`${DIR}/Board3D.tsx`, `${DIR}/band.ts`, `${DIR}/run.ts`, `${DIR}/idle.ts`]);
+const BOARD = new Set([`${DIR}/Board3D.tsx`, `${DIR}/band.ts`, `${DIR}/run.ts`, `${DIR}/idle.ts`, `${DIR}/ReaderReef.tsx`]);
 
 const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   [LAYOUT]: [
     `${DIR}/corals.ts`,
     `${DIR}/state.ts`,
+    // RB1.16's sideways tray rule, shared with the lagoon's framing (three/view.ts).
+    `${DIR}/traySize.ts`,
     "src/arcade/roundHeaderFit.ts",
   ],
   [GESTURE]: [
