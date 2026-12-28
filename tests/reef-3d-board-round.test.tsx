@@ -30,7 +30,7 @@ import { REEF3D_FIRST_DROP } from "../src/arcade/games/reef-builder/play/words";
 import { boardFrameOf, dragCoral } from "./helpers/reef-3d-finger";
 
 const hoisted = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, worlds: 0, disposed: 0, reduced: false }));
-vi.mock("react-native", () => ({ View: "View", Text: "Text", useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }) }));
+vi.mock("react-native", () => ({ View: "View", Text: "Text", Platform: { OS: "ios" }, AccessibilityInfo: {}, useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }) }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path", Circle: "Circle" }));
 vi.mock("react-native-safe-area-context", async () => {
   const R = await import("react");

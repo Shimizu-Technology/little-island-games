@@ -124,8 +124,9 @@ export function joinReef3DLines(lines: readonly string[]): string {
 
 /**
  * The lines of one moment of the round: everything the runtime's `events` say happened, ending in `after`.
- * - A drop: "Placed", or its clears ("Two rows cleared"), fish freed ("A fish swims free"), the streak from 2
- *   ("streak 12", always the words, never "×12") and "Clean Reef!".
+ * - A drop: "Placed", or its clears ("Two rows cleared"), fish freed ("A fish swims free"), the streak it raised from
+ *   2 ("streak 12", always the words, never "×12") and "Clean Reef!".
+ * - A Helper switch (from the Pause sheet): "Helper on, 5 hearts left", spoken once play is back.
  * - A drop no coral fits after, with hearts left: "No coral fits. A tide washes the reef, 2 hearts left." The heart
  *   is spent with the tide; the round already holds the hearts it leaves.
  * - The ending as it starts: out of hearts ("No coral fits. Out of hearts. So close!"), the win's title and stars, or
@@ -148,10 +149,12 @@ export function reef3DEventLines(after: Reef3DRuntime, events: readonly Reef3DEv
     } else {
       lines.push("Placed");
     }
-    if (options.streaks && place.streak >= 2) lines.push(`streak ${place.streak}`);
+    if (options.streaks && clear && place.streak >= 2) lines.push(`streak ${place.streak}`);
     if (options.streaks && place.cleanReef) lines.push("Clean Reef!");
     if (tide) lines.push("No coral fits", `A tide washes the reef, ${reef3DHeartsLeft(after.round.hearts)}`);
   }
+  const helper = events.find((e): e is Extract<Reef3DEvent, { kind: "helper-changed" }> => e.kind === "helper-changed");
+  if (helper && after.round.rules.hearts > 0) lines.push(`${helper.enabled ? "Helper on" : "Helper off"}, ${reef3DHeartsLeft(helper.hearts)}`);
   if (ending) {
     if (ending.reason === "over") lines.push(...(place ? ["No coral fits", "Out of hearts"] : ["Out of hearts"]));
     lines.push(reef3DResultLine(ending.reason, ending.result.stars));
