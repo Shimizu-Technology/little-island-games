@@ -22,7 +22,7 @@ import { craft, polyp, rowCells } from "./helpers/reef-3d-fx";
 
 type Resource = BufferGeometry | Material | Texture;
 const gpu = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, worlds: [] as { ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } }[] }));
-vi.mock("react-native", () => ({ View: "View", Text: "Text", useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }) }));
+vi.mock("react-native", () => ({ View: "View", Text: "Text", Platform: { OS: "ios" }, AccessibilityInfo: {}, useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }) }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path", Circle: "Circle" }));
 vi.mock("react-native-safe-area-context", async () => ({ SafeAreaInsetsContext: (await import("react")).createContext(null) }));
 vi.mock("../src/components/motion", () => ({ useReducedMotion: () => false }));

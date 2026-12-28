@@ -26,6 +26,9 @@ import {
   type Reef3DLayoutMode,
   type Reef3DRect,
 } from "../src/arcade/games/reef-builder/play/layout";
+import { CORALS } from "../src/arcade/games/reef-builder/play/corals";
+import { createReef3D } from "../src/arcade/games/reef-builder/play/engine3d";
+import { createReef3DGestureState, reduceReef3DGesture, reef3DTrayCoralRect } from "../src/arcade/games/reef-builder/play/gesture";
 import {
   REEF3D_EVERY_WINDOW_ROWS,
   REEF3D_SIDEWAYS_ROWS,
@@ -111,6 +114,7 @@ describe("Table 2: upright web and iPad Split View rows (5 rows)", () => {
       expect(r1(l.tray.centreShare * 100)).toBe(row.trayCentrePct);
       expect(r1(l.tray.slotWidth)).toBe(row.slotWidth);
       expect(r1(l.tray.slotHeight)).toBe(row.slotHeight);
+      expect(l.tray.scale).toBe(REEF3D_TRAY_SCALE);
       expect(l.board.x - l.arena.x).toBeCloseTo(right(l.arena) - right(l.board), 9);
     },
   );
@@ -141,6 +145,7 @@ describe("Table 3: all 11 sideways phone, iPad, web and desktop rows", () => {
       expect(r1(l.tray.rect.y)).toBe(row.trayTop);
       expect(r1(bottom(l.tray.rect))).toBe(row.trayBottom);
       expect(r1(l.bottomRowFingerY)).toBe(row.bottomRowFinger);
+      expect(l.tray.scale, "tray scale").toBeCloseTo(row.trayScale, 9);
 
       // Board 16 pt from arena left, right column 24 pt right of board and 16 pt from arena right.
       expect(l.board.x - l.arena.x).toBeCloseTo(16, 9);
@@ -148,6 +153,61 @@ describe("Table 3: all 11 sideways phone, iPad, web and desktop rows", () => {
       expect(right(l.arena) - right(l.rightColumn!)).toBeCloseTo(16, 9);
     },
   );
+});
+
+describe("Sideways phones: the bigger tray (lead decision, 28 Dec, amending the sideways rows)", () => {
+  const phones = REEF3D_SIDEWAYS_ROWS.filter((row) => row.trayScale > REEF3D_TRAY_SCALE);
+  it("covers every phone held sideways and the web's 844×390, and nothing 744 pt tall or more", () => {
+    expect(phones.map((row) => row.name)).toEqual(["Web 844×390", "Phone sideways 568×320", "Phone sideways 667×375", "Phone sideways 844×390", "Phone sideways 932×430"]);
+  });
+
+  it.each(phones.map((row) => [row.name, row] as const))("%s: every coral sits at 0.7 of a space inside its slot with 8 pt on every side", (_, row) => {
+    for (const text of REEF3D_TEXT_SIZES) {
+      const l = reef3DLayout(row.width, row.height, row.insets, text, "free", true, 999);
+      expect(l.orientation).toBe("sideways");
+      for (const coral of CORALS) {
+        for (let slot = 0; slot < 3; slot++) {
+          const r = reef3DTrayCoralRect(l, slot, coral), s = l.tray.slots[slot]!, tag = `${row.name} ${text}× ${coral.id} slot ${slot}`;
+          expect(r.width, tag).toBeCloseTo(coral.cols * 0.7 * l.space, 9);
+          expect(r.height, tag).toBeCloseTo(coral.rows * 0.7 * l.space, 9);
+          expect(r.x - s.x, `${tag} left`).toBeGreaterThanOrEqual(8 - 1e-9);
+          expect(right(s) - right(r), `${tag} right`).toBeGreaterThanOrEqual(8 - 1e-9);
+          expect(r.y - s.y, `${tag} top`).toBeGreaterThanOrEqual(8 - 1e-9);
+          expect(bottom(s) - bottom(r), `${tag} bottom`).toBeGreaterThanOrEqual(8 - 1e-9);
+        }
+      }
+      // Never over the board or the band (and the 12 pt gap above the tray stays), the bottom row still reachable.
+      expect(overlapArea(l.board, l.tray.rect)).toBe(0);
+      expect(l.tray.rect.y - bottom(l.band.rect)).toBeGreaterThanOrEqual(12 - 1e-9);
+      expect(l.band.rect.height).toBe(REEF3D_BAND_MAX);
+      expect(l.bottomRowFingerY).toBeLessThanOrEqual(row.height - row.insets.bottom - 12 + 1e-9);
+    }
+  });
+
+  it.each(phones.map((row) => [row.name, row] as const))("%s: a drag from the bigger tray lifts to full size the lift above the finger, keeps the grabbed column and lands where it is drawn", (_, row) => {
+    const l = reef3DLayout(row.width, row.height, row.insets, 1, "free", false, 0);
+    const round = { ...createReef3D("endless", 5, false), board: Array<number>(64).fill(0), pieces: [{ shape: 7, value: 1, color: 0, source: "dealt" as const }, { shape: 12, value: 1, color: 1, source: "dealt" as const }, { shape: 0, value: 1, color: 2, source: "dealt" as const }] };
+    for (const [slot, rowTo, colTo] of [[0, 7, 4], [1, 5, 6], [2, 0, 7]] as const) {
+      const coral = CORALS[round.pieces[slot]!.shape]!, rest = reef3DTrayCoralRect(l, slot, coral);
+      // Touch the coral's last column: that column stays over the finger all the way.
+      const down = { x: rest.x + rest.width - 0.25 * 0.7 * l.space, y: rest.y + rest.height / 2 };
+      let g = reduceReef3DGesture(createReef3DGestureState(), l, round, { kind: "down", fingerId: 1, ...down });
+      expect(g.outcome).toBe("picked");
+      const pose = g.state.drag!.pose;
+      expect(pose.rect.width).toBeCloseTo(coral.cols * l.space, 9);
+      expect(down.y - pose.bottomY).toBeCloseTo(l.lift, 9);
+      expect((down.x - pose.rect.x) / l.space).toBeGreaterThan(coral.cols - 1);
+      const grab = g.state.drag!.grabOffsetX;
+      const at = { x: l.board.x + colTo * l.space + grab, y: l.board.y + (rowTo + coral.rows) * l.space + l.lift };
+      g = reduceReef3DGesture(g.state, l, round, { kind: "move", fingerId: 1, ...at });
+      expect(g.state.drag!.landing, `${row.name} slot ${slot}`).toMatchObject({ row: rowTo, col: colTo });
+      g = reduceReef3DGesture(g.state, l, round, { kind: "up", fingerId: 1, ...at });
+      expect(g.outcome).toBe("placed");
+      expect(g.engineInput).toMatchObject({ type: "place", slot });
+      expect(Math.round((g.engineInput as { row: number }).row)).toBe(rowTo);
+      expect(Math.round((g.engineInput as { col: number }).col)).toBe(colTo);
+    }
+  });
 });
 
 describe("Choosing the layout: Every window table (all 21 rows) and exact tie-break boundaries", () => {

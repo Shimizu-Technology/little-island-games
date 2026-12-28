@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +43,27 @@ const BASE: ArcadePlay = {
 const w1 = songLevel('w1-1'), w2 = songLevel('w2-1'), word = songLevel('learn-1');
 const mixed = () => withSong3D(BASE, { on: new Set(['w1', 'endless', 'learn']) });
 
+function mp4Box(bytes: Buffer, type: string): Buffer {
+  for (let offset = 0; offset + 8 <= bytes.length;) {
+    const size = bytes.readUInt32BE(offset);
+    if (size < 8 || offset + size > bytes.length) break;
+    if (bytes.toString('ascii', offset + 4, offset + 8) === type) {
+      return bytes.subarray(offset + 8, offset + size);
+    }
+    offset += size;
+  }
+  throw new Error(`Missing MP4 box ${type}`);
+}
+
+function clipSeconds(path: string): number {
+  const bytes = readFileSync(new URL(`../assets/audio/${path}`, import.meta.url));
+  const header = mp4Box(mp4Box(bytes, 'moov'), 'mvhd');
+  // The movie header stores duration in ticks at its own timescale.
+  if (header[0] === 0) return header.readUInt32BE(16) / header.readUInt32BE(12);
+  if (header[0] === 1) return Number(header.readBigUInt64BE(24)) / header.readUInt32BE(20);
+  throw new Error(`Unsupported MP4 movie header version in ${path}`);
+}
+
 let root: ReactTestRenderer | undefined;
 afterEach(async () => {
   if (root) await act(async () => root?.unmount());
@@ -50,7 +72,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe('SS1.17 level speech while clips wait for switch-on', () => {
+describe('Shell Song 3D level speech', () => {
   it('guards the shipped switch until all four clips leave UNRECORDED', () => {
     expect(SONG_3D.size === 0 || KEYS.every(key => !UNRECORDED.has(key))).toBe(true);
   });
@@ -72,7 +94,7 @@ describe('SS1.17 level speech while clips wait for switch-on', () => {
     expect(SONG3D_WORD_TEACHING).toBe(lines['arcade-song-word-3d']);
   });
 
-  it('leaves the words on screen and mutes all four pending keys before the speech player can fall back', async () => {
+  it('shows the lesson words and sends the four recorded keys to the speech player on the 3D path', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const play = mixed();
     let say: ReturnType<typeof useArcadeAudio>['say'];
@@ -85,30 +107,33 @@ describe('SS1.17 level speech while clips wait for switch-on', () => {
     await act(async () => { root = create(<Probe/>); });
     expect(root!.root.findByType('Copy' as never).children).toContain(lines['arcade-song-intro-3d']);
     root!.root.findByType('Button' as never).props.onPress();
+    expect(playClip).toHaveBeenCalledExactlyOnceWith('arcade-song-intro-3d', false);
+    playClip.mockClear();
     for (const key of KEYS) {
-      expect(say!(key), key).toBe(false);
-      expect(UNRECORDED.has(key), key).toBe(true);
-      expect(recorded, key).not.toHaveProperty(key);
+      expect(say!(key), key).toBe(true);
+      expect(UNRECORDED.has(key), key).toBe(false);
+      expect(recorded[key], key).toBe(lines[key]);
     }
-    expect(playClip).not.toHaveBeenCalled();
-    const off = withSong3D(BASE);
+    expect(playClip.mock.calls).toEqual(KEYS.map(key => [key, false]));
+    playClip.mockClear();
+    const off = withSong3D(BASE, { on: new Set() });
     expect(say!(off.speech(false, false, w1))).toBe(true);
     expect(playClip).toHaveBeenCalledExactlyOnceWith('arcade-song-intro', false);
   });
 
-  it('budgets each start line at most 2 seconds, with the first song fixed at 2.4 seconds', () => {
-    // Measured against both voices for "Pack the gaps. Send the canoes!", "The sound at the start
-    // of cat.", "Match the target sum. Send two canoes!" and "Toss at the answer that matches.
-    // Take your time." Budget 3.5 syllables/s plus 250 ms of tail.
+  it('keeps each recorded start line at most 2 seconds in both voices, with the first song at 2.4 seconds', () => {
     const starts = [
       { key: 'arcade-song-start-3d', text: 'Listen, then play it back' },
       { key: 'arcade-song-word-start-3d', text: 'Listen, then tap them back' },
     ] as const;
     for (const { key, text } of starts) {
-      // Vowel groups give the spoken syllables for these fixed words, including both in "listen".
-      const syllables = (lines[key].match(/[aeiouy]+/gi) ?? []).length;
-      expect(syllables * 1000 / 3.5 + 250, lines[key]).toBeLessThanOrEqual(2000);
       expect(lines[key]).toBe(text);
+      for (const prefix of ['', 'calm/']) {
+        const path = `${prefix}${key}.m4a`;
+        const seconds = clipSeconds(path);
+        expect(seconds, path).toBeGreaterThan(0);
+        expect(seconds, path).toBeLessThanOrEqual(2);
+      }
     }
     expect(SONG3D_OPENING_MS).toBe(2400);
   });
