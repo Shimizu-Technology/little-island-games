@@ -1,0 +1,82 @@
+/**
+ * How big the "Show me" picture is, and how the lesson's lagoon is framed inside it (RB1.17, issue #591). Pure.
+ *
+ * The picture is as wide as the sheet's frame allows, and as tall as the screen leaves room for the goal, "Hear how
+ * to play" and the pinned start button. The sheet and the frame round the picture are shared by every game
+ * (components/ui.tsx `Sheet`, arcade/PlayTeaching.tsx and TeachStart.tsx), so their sizes are added up here from what
+ * they draw, as Canoe Cargo's lesson does.
+ *
+ * The lagoon is the board's own framing (band.ts), which needs an arena of at least 320 pt a side. A picture smaller
+ * than that is drawn as a bigger arena of the same shape, scaled down to fit, so a small phone sees the same reef as a
+ * big one, only smaller. The arena's top 48 pt, where a round's Back and Pause bar sits, is cut off: the lesson has none.
+ */
+import { REEF3D_MIN_ARENA, type Reef3DBoardFrame } from "./band";
+import { reef3DTextWidthWithMargin, REEF3D_OVERLAY_TOP, type Reef3DLayoutMode } from "./layout";
+import { reefLessonFrame } from "./lesson";
+
+/** The tallest the picture is, and the shortest it stays readable at (pt). */
+export const REEF_LESSON_MAX_H = 440;
+export const REEF_LESSON_MIN_H = 200;
+/** A tall picture is this many times its width where the screen has room: the upright reef with its band and tray. */
+export const REEF_LESSON_TALL = 1.15;
+
+/** The shared sheet and frame (pt). */
+const SHEET = {
+  wideFrom: 600, wideMax: 560, wideMargin: 24, gutter: 22 + 16,
+  above: 12, title: 67, paddings: 16 + 16,
+  /** The gaps between the picture, the goal, the (empty) words and "Hear how to play", and a little room under it. */
+  gaps: 3 * 16, below: 8,
+  footer: { top: 1 + 12, phone: 14, wide: 18 },
+  heading: { size: 23, line: 32 },
+  button: { text: 20, padding: 28, min: 48, startScale: 2 },
+} as const;
+
+export type ReefLessonScreen = {
+  readonly width: number;
+  readonly height: number;
+  readonly insets: { readonly top: number; readonly bottom: number };
+  /** The system's text size (1 is the usual size). */
+  readonly fontScale: number;
+  /** The goal under the picture. */
+  readonly goal: string;
+};
+
+export type ReefLessonView = {
+  /** The picture in the sheet (pt). */
+  readonly width: number;
+  readonly height: number;
+  /** The arena the lagoon is framed in, and how much it is drawn smaller to fit the picture (1 or less). */
+  readonly arena: { readonly width: number; readonly height: number };
+  readonly scale: number;
+  /** How far down the arena the picture starts (arena points): the round's bar, which the lesson has none of. */
+  readonly crop: number;
+  readonly frame: Reef3DBoardFrame;
+};
+
+/** The picture's size on this screen. */
+export function reefLessonBox(s: ReefLessonScreen): { width: number; height: number } {
+  const wide = s.width >= SHEET.wideFrom;
+  const width = Math.max(1, Math.floor((wide ? Math.min(SHEET.wideMax, s.width - 2 * SHEET.wideMargin) : s.width) - 2 * SHEET.gutter));
+  const scale = Math.max(1, s.fontScale);
+  const goalLines = s.goal ? Math.max(1, Math.ceil(reef3DTextWidthWithMargin(s.goal, SHEET.heading.size * scale * 0.8) / width)) : 0;
+  const button = (by: number) => Math.max(SHEET.button.min, SHEET.button.text * by + SHEET.button.padding);
+  const footer = SHEET.footer.top + button(Math.min(scale, SHEET.button.startScale)) + (wide ? SHEET.footer.wide + s.insets.bottom + SHEET.above : Math.max(s.insets.bottom, SHEET.footer.phone));
+  const rest = SHEET.above + SHEET.title + SHEET.paddings + SHEET.gaps + SHEET.below + goalLines * SHEET.heading.line * scale + button(scale);
+  const room = s.height - s.insets.top - rest - footer;
+  const tall = Math.min(REEF_LESSON_MAX_H, width * REEF_LESSON_TALL);
+  return { width, height: Math.floor(Math.max(REEF_LESSON_MIN_H, Math.min(tall, room))) };
+}
+
+/** The lesson's framing for a picture of `width × height`: the arena it draws, scaled to fit, its bar cut off. */
+export function reefLessonView(width: number, height: number, mode: Reef3DLayoutMode): ReefLessonView {
+  let k = Math.max(1, REEF3D_MIN_ARENA.width / width, (REEF3D_MIN_ARENA.height - REEF3D_OVERLAY_TOP) / height);
+  let arena = { width: width * k, height: height * k + REEF3D_OVERLAY_TOP };
+  let frame = reefLessonFrame(arena.width, arena.height, mode);
+  // A shape the layout can't frame at this size: draw it bigger, until it can (never more than a few steps).
+  for (let i = 0; frame.clamped && i < 8; i++) {
+    k *= 1.15;
+    arena = { width: width * k, height: height * k + REEF3D_OVERLAY_TOP };
+    frame = reefLessonFrame(arena.width, arena.height, mode);
+  }
+  return { width, height, arena, scale: 1 / k, crop: REEF3D_OVERLAY_TOP, frame };
+}

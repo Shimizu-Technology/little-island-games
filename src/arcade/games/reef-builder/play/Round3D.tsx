@@ -11,12 +11,14 @@
  */
 import React, { Suspense, useState } from "react";
 import type { ArcadeBoardProps } from "../../../plays";
+import type { ArcadeTeachProps } from "../../../PlayTeaching";
 import type { ArcadeLevel } from "../../../types";
 import { reefScoredSeed } from "./proved";
 
 const ReefRoundStoreLazy = React.lazy(() => import("./RoundStore").then((m) => ({ default: m.ReefRoundStore })));
 const ReefBoard3DLazy = React.lazy(() => import("./Board3D").then((m) => ({ default: m.ReefBoard3D })));
 const ReefPauseExtraLazy = React.lazy(() => import("./PauseExtra").then((m) => ({ default: m.ReefPauseExtra })));
+const ReefLessonLazy = React.lazy(() => import("./ShowMe").then((m) => ({ default: m.ReefLesson })));
 
 /** The seed a round of `level` plays for the screen's start `entropy`. */
 export const reef3DServedSeed = (level: ArcadeBoardProps["level"], entropy: number) => reefScoredSeed(level === "endless" ? "endless" : { id: level.id }, entropy);
@@ -38,5 +40,10 @@ export function reef3DPause(props: { level: ArcadeLevel | "endless" }): React.Re
   return <Suspense fallback={null}><ReefPauseExtraLazy {...props}/></Suspense>;
 }
 
-/** What `plays.tsx` hands `withReef3D` for the levels that play 3D: the round's board and its Pause sheet part. */
-export const reef3DParts = { Board3D: reef3DRound, Pause3D: reef3DPause } as const;
+/** The "Show me" lesson `withReef3D` shows for a level that plays 3D and has one (RB1.17): loaded when the sheet first draws it. */
+export function reef3DLesson(props: ArcadeTeachProps): React.ReactElement {
+  return <Suspense fallback={null}><ReefLessonLazy {...props}/></Suspense>;
+}
+
+/** What `plays.tsx` hands `withReef3D` for the levels that play 3D: the round's board, its Pause sheet part and its lesson. */
+export const reef3DParts = { Board3D: reef3DRound, Pause3D: reef3DPause, Teach3D: reef3DLesson } as const;

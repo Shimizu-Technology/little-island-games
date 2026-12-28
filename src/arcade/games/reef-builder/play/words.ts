@@ -26,3 +26,10 @@ export const REEF3D_FREE_PLAY = "Free Play";
 export const REEF3D_PRAISE = "Splendid!";
 /** The whole-board clear's title. */
 export const REEF3D_CLEAN_REEF = "Clean Reef!";
+/**
+ * The spoken intros for a level that plays 3D (RB1.17, issue #591; keys in scripts/arcade-speech.json): the worlds and
+ * Free Play hear the Islander building, the landing light, and hearts and tides; Make Ten hears its totals. A level
+ * that plays 2D keeps today's `arcade-reef-intro` and `arcade-reef-ten`.
+ */
+export const REEF3D_INTRO_SPEECH = "arcade-reef-intro-3d";
+export const REEF3D_TEN_SPEECH = "arcade-reef-ten-3d";
