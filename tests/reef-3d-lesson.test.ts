@@ -99,6 +99,7 @@ describe("the lesson reef", () => {
       round.seek(at);
       expect(round.beat).toBe(beat);
       const scene = round.scene(1, true);
+      expect(scene.celebration?.pocketFades).toBeUndefined();
       expect(scene.rocks, `rock in the ${beat} pose`).toEqual([rock]);
       expect(scene.board[rock]).toBe(ROCK_VALUE);
     }

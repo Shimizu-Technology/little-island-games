@@ -32,6 +32,8 @@ export type ReefCelebration = {
   readonly bubbles: readonly { readonly slot: number; readonly t: number }[];
   /** Sand puffs around a coral that has just settled: one per space, `t` of the way through. */
   readonly puffs: readonly { readonly space: number; readonly t: number }[];
+  /** The old backing of a just-placed coral, fading at its resting slot. */
+  readonly pocketFades?: readonly { readonly slot: number; readonly shape: number; readonly opacity: number }[];
   /** A cleared line's coral still drawn on its space, glowing (0 to 120 ms). */
   readonly glowing: readonly ReefFxSpace[];
   /** The soft light a cleared line lifts as: where each mote is, how high it has risen (0..1) and how big (0..1). */

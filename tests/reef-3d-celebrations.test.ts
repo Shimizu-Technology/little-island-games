@@ -14,7 +14,10 @@
  * - nothing moves under Pause, and the frame stays within 120 draw calls with everything at once.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Matrix4, Vector3, type InstancedMesh } from "three";
+import { Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type MeshBasicMaterial } from "three";
+import { defaultLook } from "../src/islander/look";
+import { ReefLessonRound, reefLessonFor, reefLessonFrame } from "../src/arcade/games/reef-builder/play/lesson";
+import { LagoonWorld } from "../src/arcade/games/reef-builder/three/LagoonWorld";
 import { worldToScreen } from "../src/arcade/games/reef-builder/three/view";
 import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
 import { craft, colCells, fxRun, inside, islanderPose, onScreen, onScreenAt, pipOnScreen, polyp, positions, preTide, rowCells, type FxRun } from "./helpers/reef-3d-fx";
@@ -48,6 +51,58 @@ const placeAt = (r: FxRun, slot: number, row: number, col: number) => {
 const until = (r: FxRun, from: number, ms: number) => { const left = from + ms - r.now(); if (left > 0) r.step(left); r.draw(); };
 
 describe("RB1.14 picking up and placing", () => {
+  it.each([false, true])("leaves no spent-slot dot in the W4 lesson, Reduce Motion %s", (reduced) => {
+    const lesson = reefLessonFor("world", "w4")!;
+    const round = new ReefLessonRound(lesson, reefLessonFrame(340, 440, "world"));
+    const lagoon = new LagoonWorld(defaultLook);
+    try {
+      const pocket = lagoon.scene.getObjectByName("tray.pocket.0") as Mesh<BufferGeometry, MeshBasicMaterial>;
+      round.seek(lesson.times.light);
+      lagoon.update(round.scene(round.time / 1000, reduced));
+      const backing = pocket.geometry;
+      expect(pocket.visible).toBe(true);
+      round.seek(lesson.times.drop);
+      lagoon.update(round.scene(round.time / 1000, reduced));
+      expect(round.beat).toBe("clear");
+      expect(pocket.visible).toBe(!reduced);
+      expect(pocket.geometry).toBe(backing);
+      round.seek(lesson.times.drop + 150);
+      lagoon.update(round.scene(round.time / 1000, reduced));
+      expect(pocket.visible).toBe(false);
+      expect(lagoon.scene.getObjectByName("tray.pocket.1")?.visible).toBe(true);
+    } finally {
+      lagoon.dispose();
+    }
+  });
+
+  it.each([false, true])("fades the placed coral's pocket and restores it with the refill, Reduce Motion %s", (reduced) => {
+    const r = play(craft("endless", [56], [{ ...polyp(), shape: 3 }, polyp(1), polyp(3)]), { reduced });
+    const pocket = r.world.scene.getObjectByName("tray.pocket.0") as Mesh<BufferGeometry, MeshBasicMaterial>;
+    r.step(200);
+    expect(pocket.visible).toBe(true);
+    const original = pocket.geometry;
+    const centre = pocket.position.toArray();
+    r.send({ type: "pick", slot: 0 });
+    r.draw();
+    expect(pocket.geometry).toBe(original);
+    expect(pocket.position.toArray()).toEqual(centre);
+    const at = placeAt(r, 0, 2, 2);
+    until(r, at, 75);
+    expect(r.runtime.round.pieces[0]).toBeNull();
+    expect(pocket.visible).toBe(!reduced);
+    expect(pocket.geometry).toBe(original);
+    if (!reduced) expect(pocket.material.opacity).toBeCloseTo(0.5);
+    until(r, at, 150);
+    expect(pocket.visible).toBe(false);
+    placeAt(r, 1, 0, 0);
+    const refill = placeAt(r, 2, 0, 1);
+    until(r, refill, 0);
+    expect(r.runtime.round.pieces.every(Boolean)).toBe(true);
+    expect(pocket.visible).toBe(true);
+    expect(pocket.material.opacity).toBe(1);
+    expect(pocket.position.toArray()).toEqual(centre);
+  });
+
   it("rings the empty slot with small rising bubbles for 270 ms on a pick-up, and never under Reduce Motion", () => {
     for (const reduced of [false, true]) {
       const r = play(oneLine(), { reduced });

@@ -1,5 +1,6 @@
 import { BufferGeometry, CircleGeometry, Float32BufferAttribute, PlaneGeometry, RingGeometry, Shape, ShapeGeometry, SphereGeometry } from 'three';
 import { ball, box, capsule, cone, cyl, merge, paint } from '../../../kit3d/paint';
+import type { CoralShape } from '../play/corals';
 import { CORAL_TONES, REEF_ACTORS, type ResolvedReefLook } from './look';
 import { COS_PITCH, SIN_PITCH } from './view';
 
@@ -526,16 +527,59 @@ export function lagoonGeometry(look: ResolvedReefLook, near: number, far: number
     (_x, _y, z) => mixRgb(look.sky.lagoonNear, look.sky.lagoonFar, Math.min(1, ((near - z) / span) * 1.6)));
 }
 
-/** A shallow pool behind a tray coral. Vertex alpha lets the edge feather into the lagoon, without a texture. */
-export function trayPocketGeometry(): BufferGeometry {
-  const geometry = new RingGeometry(0, 1, 40, 8);
-  geometry.deleteAttribute('uv');
-  const position = geometry.getAttribute('position'), colours: number[] = [];
-  for (let i = 0; i < position.count; i++) {
-    const r = Math.hypot(position.getX(i), position.getY(i));
-    const opacity = 0.85 * Math.min(1, Math.max(0, (1 - r) * 8));
-    colours.push(1, 1, 1, opacity);
+type PocketVertex = readonly [x: number, y: number, alpha: number];
+
+/** Keep the part of the polygon on this cell's side of its shared bisector with a neighbour. */
+function clipPocket(polygon: readonly PocketVertex[], dx: number, dy: number): PocketVertex[] {
+  const bisector = (dx * dx + dy * dy) / 2;
+  const distance = ([x, y]: PocketVertex) => x * dx + y * dy - bisector;
+  const clipped: PocketVertex[] = [];
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!, b = polygon[(i + 1) % polygon.length]!;
+    const da = distance(a), db = distance(b);
+    if (da <= 0) clipped.push(a);
+    if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+      const t = da / (da - db);
+      clipped.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+    }
   }
+  return clipped;
+}
+
+/** A soft union of discs, in tray cells. Clipping to the nearest cell keeps overlaps from darkening twice. */
+export function trayPocketGeometry(shape: CoralShape, ink: number, cellPt: number): BufferGeometry {
+  // Allow for both the 3 pt rim and the outer edge of a bridge halfway between two cell centres.
+  const margin = Math.max(0.15, 3.35 / cellPt);
+  const radius = Math.max(CORAL_PARTS.cell.rx + ink + margin, Math.hypot(0.5, CORAL_PARTS.bridge.ry + ink + margin)) + 0.01;
+  const outer = radius + 0.13, segments = 32;
+  const alpha = 0.85, positions: number[] = [], colours: number[] = [];
+  const ring = (r: number, opacity: number): PocketVertex[] => Array.from({ length: segments }, (_, i) => {
+    const angle = 2 * Math.PI * i / segments;
+    return [r * Math.cos(angle), r * Math.sin(angle), opacity];
+  });
+  const core = ring(radius, alpha), feather = ring(outer, 0);
+  const centre: PocketVertex = [0, 0, alpha];
+  for (const [row, col] of shape.cells) {
+    const x = col - (shape.cols - 1) / 2, y = (shape.rows - 1) / 2 - row;
+    const neighbours = shape.cells.map(([r, c]) => [c - col, row - r] as const)
+      .filter(([dx, dy]) => (dx !== 0 || dy !== 0) && dx * dx + dy * dy < 4 * outer * outer);
+    const add = (vertices: readonly PocketVertex[]) => {
+      const polygon = neighbours.reduce<readonly PocketVertex[]>((p, [dx, dy]) => clipPocket(p, dx, dy), vertices);
+      for (let i = 1; i + 1 < polygon.length; i++) {
+        for (const [px, py, a] of [polygon[0]!, polygon[i]!, polygon[i + 1]!]) {
+          positions.push(x + px, y + py, 0);
+          colours.push(1, 1, 1, a);
+        }
+      }
+    };
+    for (let i = 0; i < segments; i++) {
+      const j = (i + 1) % segments;
+      add([centre, core[i]!, core[j]!]);
+      add([core[i]!, feather[i]!, feather[j]!, core[j]!]);
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new Float32BufferAttribute(colours, 4));
   return geometry;
 }

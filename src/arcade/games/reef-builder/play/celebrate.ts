@@ -33,6 +33,8 @@ export type { ReefCelebration, ReefFxPoint };
 export const REEF3D_BUBBLES_MS = 270;
 /** The small sand puff around a coral as it settles. */
 export const REEF3D_PUFF_MS = 320;
+/** The pocket fades after a successful drop. With Reduce Motion it clears at the drop. */
+const REEF3D_POCKET_FADE_MS = 150;
 /** A cleared line's coral glows from 0 ms, lifts as soft light at +120 ms and drifts over the rim from 0.15 to 0.75 s. */
 export const REEF3D_CLEAR_GLOW_MS = 120;
 export const REEF3D_CLEAR_DRIFT_FROM_MS = 150;
@@ -72,13 +74,14 @@ type Sparkle = { readonly space: number; readonly at: number; readonly fadeAt: n
 export type Reef3DFx = {
   readonly bubbles: readonly { readonly slot: number; readonly at: number }[];
   readonly puffs: readonly { readonly cells: readonly number[]; readonly at: number }[];
+  readonly spentPockets: readonly { readonly slot: number; readonly shape: number; readonly at: number }[];
   readonly clears: readonly Clear[];
   readonly sparkles: readonly Sparkle[];
   readonly pip: { readonly kind: "loop" | "cheer"; readonly at: number } | null;
   readonly cheer: { readonly size: 1 | 2 | 3; readonly at: number; readonly ms: number } | null;
 };
 
-export const createReef3DFx = (): Reef3DFx => ({ bubbles: [], puffs: [], clears: [], sparkles: [], pip: null, cheer: null });
+export const createReef3DFx = (): Reef3DFx => ({ bubbles: [], puffs: [], spentPockets: [], clears: [], sparkles: [], pip: null, cheer: null });
 
 const spaceOf = (row: number, col: number) => row * BOARD_SIZE + col;
 const rowOf = (s: number) => Math.floor(s / BOARD_SIZE);
@@ -124,6 +127,11 @@ export function reef3DFxOn(fx: Reef3DFx, before: Reef3DRuntime, events: readonly
     if (e.kind === "pick") {
       next = { ...next, bubbles: [...next.bubbles, { slot: e.slot, at: e.at }] };
     } else if (e.kind === "place") {
+      const shape = before.round.pieces[e.slot]?.shape;
+      if (shape !== undefined) {
+        const spentPockets = next.spentPockets.filter(p => p.slot !== e.slot);
+        next = { ...next, spentPockets: [...spentPockets, { slot: e.slot, shape, at: e.at }] };
+      }
       // The new coral fades any sparkle still on its spaces, in 80 ms.
       const landed = new Set(e.cells);
       const sparkles = next.sparkles.map((s) => (landed.has(s.space) && s.fadeAt === null ? { ...s, fadeAt: e.at } : s));
@@ -137,6 +145,8 @@ export function reef3DFxOn(fx: Reef3DFx, before: Reef3DRuntime, events: readonly
         at: e.at, cells, rows: clear.rows, cols: clear.cols, points: e.points,
         praise: reef3DPraised(lines, e.streak, options.streaks), clean: clear.cleanReef, freed: clear.freedFish,
       }, (options.streaks && e.streak >= 3) || clear.freedFish.length > 0 || clear.cleanReef);
+    } else if (e.kind === "tray-bud-start" && next.spentPockets.length) {
+      next = { ...next, spentPockets: [] };
     } else if (e.kind === "ending-start" && e.reason === "cleared") {
       // The win: the Islander's biggest cheer for the whole 1.2 s ending, and Pip's loop.
       next = { ...next, cheer: { size: 3, at: e.at, ms: REEF_3D_WIN_LOCK_MS }, pip: { kind: "loop", at: e.at } };
@@ -154,13 +164,14 @@ export function reef3DFxPrune(fx: Reef3DFx, now: number): Reef3DFx {
   const live = <T extends { at: number }>(list: readonly T[], ms: number) => (list.some((x) => now - x.at >= ms) ? list.filter((x) => now - x.at < ms) : list);
   const clearMs = (c: Clear) => Math.max(REEF3D_POINTS_AT_MS + REEF3D_POINTS_MS, c.clean ? REEF3D_CLEAN_MS : 0);
   const bubbles = live(fx.bubbles, REEF3D_BUBBLES_MS), puffs = live(fx.puffs, REEF3D_PUFF_MS);
+  const spentPockets = live(fx.spentPockets, REEF3D_POCKET_FADE_MS);
   const clears = fx.clears.some((c) => now - c.at >= clearMs(c)) ? fx.clears.filter((c) => now - c.at < clearMs(c)) : fx.clears;
   const sparkleLive = (s: Sparkle) => now - s.at < REEF_3D_CLEAR_MS && (s.fadeAt === null || now - s.fadeAt < REEF3D_SPARKLE_FADE_MS);
   const sparkles = fx.sparkles.every(sparkleLive) ? fx.sparkles : fx.sparkles.filter(sparkleLive);
   const pip = fx.pip && now - fx.pip.at >= (fx.pip.kind === "loop" ? REEF3D_PIP_LOOP_MS : REEF3D_PIP_CHEER_MS) ? null : fx.pip;
   const cheer = fx.cheer && now - fx.cheer.at >= fx.cheer.ms ? null : fx.cheer;
-  if (bubbles === fx.bubbles && puffs === fx.puffs && clears === fx.clears && sparkles === fx.sparkles && pip === fx.pip && cheer === fx.cheer) return fx;
-  return { bubbles, puffs, clears, sparkles, pip, cheer };
+  if (bubbles === fx.bubbles && puffs === fx.puffs && spentPockets === fx.spentPockets && clears === fx.clears && sparkles === fx.sparkles && pip === fx.pip && cheer === fx.cheer) return fx;
+  return { bubbles, puffs, spentPockets, clears, sparkles, pip, cheer };
 }
 
 export const NO_CELEBRATION: ReefCelebration = {
@@ -289,7 +300,11 @@ export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced:
     const ms = fx.pip.kind === "loop" ? REEF3D_PIP_LOOP_MS : REEF3D_PIP_CHEER_MS, t = (now - fx.pip.at) / ms;
     if (t >= 0 && t < 1) pip = { kind: fx.pip.kind, t, still: reduced };
   }
-  return { bubbles, puffs, glowing, lights, lightOpacity, sparkles, swimming, swimOpacity, clean, tide, calm, islander, pip };
+  const pocketFades = reduced ? [] : fx.spentPockets.flatMap(({ slot, shape, at }) => {
+    const age = now - at;
+    return age >= 0 && age < REEF3D_POCKET_FADE_MS ? [{ slot, shape, opacity: 1 - age / REEF3D_POCKET_FADE_MS }] : [];
+  });
+  return { bubbles, puffs, ...(pocketFades.length ? { pocketFades } : {}), glowing, lights, lightOpacity, sparkles, swimming, swimOpacity, clean, tide, calm, islander, pip };
 }
 
 /** The words the board draws over the reef this frame, in fractional spaces (Board3D.tsx places them). */
