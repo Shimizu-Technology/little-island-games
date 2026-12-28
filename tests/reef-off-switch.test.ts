@@ -16,6 +16,10 @@
  * RB1.14 (issue #588) lets `src/arcade/gameSounds.ts` read the switch for one gate: Reef Builder's own island cues and
  * lagoon wash register only with a world on. With the switch empty the arcade has no Reef entry there, so the 2D reef
  * plays today's clips and today's shared loop (tests/reef-3d-sounds.test.tsx pins both, byte for byte).
+ *
+ * RB1.17 (issue #591) adds the 3D "Show me" lesson (`Teach`, `ownLesson`) and level-based `speech`: with the switch
+ * empty the wrapper gives no `Teach` or `ownLesson` and today's `speech` itself, so "Show me" draws the screen's own
+ * `Teaching.tsx` lesson, unchanged, and every level hears today's 2D intros.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -130,6 +134,17 @@ describe('the Reef Builder off switch, empty', () => {
     expect(outfitIds.map(id => outfitStars[id])).toEqual([0, 12, 30, 60]);
     // "alone" draws Pip's own picture, never Kiko: Reef Builder is in `companionArt`.
     expect(readFileSync('src/arcade/Art.tsx', 'utf8')).toMatch(/const companionArt[^\n]*"reef-builder": ReefCompanionArt/);
+  });
+  it('keeps today\'s Show me lesson and intros: no Teach or ownLesson, today\'s speech, and Teaching.tsx as it was', () => {
+    const entry = { levels: reefLevels, level: reefLevel, speech: (learning: boolean) => (learning ? 'arcade-reef-ten' : 'arcade-reef-intro'), clearedTitle: '', Board: () => null as never } as unknown as Omit<ArcadePlay, 'savedRound'>;
+    const Teach3D = () => null as never;
+    for (const wrapped of [withReef3D(entry, { Teach3D, Board3D: () => null as never }), withReef3D(entry, { on: new Set(['w1']), Teach3D })]) {
+      expect(wrapped).not.toHaveProperty('Teach');
+      expect(wrapped).not.toHaveProperty('ownLesson');
+      expect(wrapped.speech).toBe(entry.speech);
+    }
+    // The screen's own lesson, its Reef branch included, is the file program/4.0 had before RB1.17.
+    expect(createHash('sha256').update(readFileSync('src/arcade/Teaching.tsx')).digest('hex')).toBe('2020d47883c33cc03e51da3983bee6819e5075db8a049a02651ede1a9e1b0292');
   });
   it('the wrapper runs nothing when it loads', () => {
     // Only imports, types and declarations at the top level of play/entry.tsx: nothing it could run as it loads.
