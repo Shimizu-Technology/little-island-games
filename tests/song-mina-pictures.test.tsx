@@ -295,9 +295,9 @@ describe("heroWithIslander", () => {
     const worlds = [...song.worlds.map(w => w.id), "endless" as const];
     expect(worlds).toEqual(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
     for (const w of worlds) expect(play.heroWithIslander?.(w), w).toBe((ON as readonly string[]).includes(w));
-    // Another switch: only its own worlds (Sound a Word stays wholly 2D until SS1.20).
+    // A mixed switch may enable the world and Sound a Word together.
     switchOn("w3", "learn");
-    for (const w of worlds) expect(play.heroWithIslander?.(w), w).toBe(w === "w3");
+    for (const w of worlds) expect(play.heroWithIslander?.(w), w).toBe(w === "w3" || w === "learn");
     // With every world off, no world shows the Islander.
     switchOn();
     for (const w of worlds) expect(play.heroWithIslander?.(w), w).toBe(false);
