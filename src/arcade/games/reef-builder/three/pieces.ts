@@ -1,4 +1,4 @@
-import { BufferGeometry, CircleGeometry, Float32BufferAttribute, PlaneGeometry, Shape, ShapeGeometry, SphereGeometry } from 'three';
+import { BufferGeometry, CircleGeometry, Float32BufferAttribute, PlaneGeometry, RingGeometry, Shape, ShapeGeometry, SphereGeometry } from 'three';
 import { ball, box, capsule, cone, cyl, merge, paint } from '../../../kit3d/paint';
 import { CORAL_TONES, REEF_ACTORS, type ResolvedReefLook } from './look';
 import { COS_PITCH, SIN_PITCH } from './view';
@@ -436,6 +436,52 @@ export function openPolypsGeometry(): BufferGeometry {
     parts.push(paint(new CircleGeometry(0.045, 8).translate(x, y, 0.002), a.preview));
   }
   return merge(parts);
+}
+
+// ---------------------------------------------------------------------------------------------
+// RB1.14's celebrations: each a small self-lit model facing the camera, centred on its origin.
+// ---------------------------------------------------------------------------------------------
+
+/** One small bubble: a pale sphere-like disc with a blue rim and a bright glint, about 0.2 across. */
+export function bubbleGeometry(): BufferGeometry {
+  const a = REEF_ACTORS;
+  return merge([
+    paint(new CircleGeometry(0.1, 14).translate(0, 0, -0.002), a.bubbleRim),
+    paint(new CircleGeometry(0.082, 14), a.bubble),
+    paint(new CircleGeometry(0.026, 8).translate(-0.03, 0.03, 0.002), a.lightCore),
+  ]);
+}
+
+/** A little puff of sand: three soft overlapping grains, about 0.24 across. */
+export function sandPuffGeometry(): BufferGeometry {
+  const a = REEF_ACTORS;
+  return merge([
+    paint(new CircleGeometry(0.08, 10).translate(-0.05, -0.02, 0), a.puff),
+    paint(new CircleGeometry(0.07, 10).translate(0.05, -0.01, 0.001), a.puff, 0.04),
+    paint(new CircleGeometry(0.06, 10).translate(0, 0.05, 0.002), a.puff, 0.08),
+  ]);
+}
+
+/** The soft light a cleared coral lifts as: a warm glow around a pale core, about 0.6 across. */
+export function clearLightGeometry(): BufferGeometry {
+  const a = REEF_ACTORS;
+  return merge([paint(new CircleGeometry(0.3, 18), a.light), paint(new CircleGeometry(0.17, 14).translate(0, 0, 0.002), a.lightCore)]);
+}
+
+/** A soft four-point sparkle on a just-cleared space, about 0.5 across. */
+export function sparkleGeometry(): BufferGeometry {
+  const s = new Shape();
+  for (let i = 0; i <= 8; i++) {
+    const ang = (i / 8) * Math.PI * 2 + Math.PI / 2, r = i % 2 === 0 ? 0.25 : 0.07;
+    const x = Math.cos(ang) * r, y = Math.sin(ang) * r;
+    if (i === 0) s.moveTo(x, y); else s.lineTo(x, y);
+  }
+  return paint(new ShapeGeometry(s), REEF_ACTORS.sparkle);
+}
+
+/** A sunlight ripple lying flat on the lagoon: a ring of radius 1, its band 0.3 wide. */
+export function rippleGeometry(): BufferGeometry {
+  return paint(new RingGeometry(0.7, 1, 40).rotateX(-Math.PI / 2), REEF_ACTORS.ripple);
 }
 
 // ---------------------------------------------------------------------------------------------

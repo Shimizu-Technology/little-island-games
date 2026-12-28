@@ -19,6 +19,40 @@ export type ReefTraySlot = ReefCoralPiece & {
   readonly scale?: number;
 };
 
+/** A coral space and its colour (0..3). */
+export type ReefFxSpace = { readonly space: number; readonly color: number };
+
+/** A point on the reef in fractional spaces: `row` 0 the far rim, `col` 0 the left; either may run past the frame. */
+export type ReefFxPoint = { readonly row: number; readonly col: number };
+
+/** What the lagoon draws of the celebrations this frame (three/LagoonWorld.ts). Empty lists draw nothing. */
+export type ReefCelebration = {
+  /** Small bubbles rising from an empty tray slot: `t` of the way through its 270 ms. */
+  readonly bubbles: readonly { readonly slot: number; readonly t: number }[];
+  /** Sand puffs around a coral that has just settled: one per space, `t` of the way through. */
+  readonly puffs: readonly { readonly space: number; readonly t: number }[];
+  /** A cleared line's coral still drawn on its space, glowing (0 to 120 ms). */
+  readonly glowing: readonly ReefFxSpace[];
+  /** The soft light a cleared line lifts as: where each mote is, how high it has risen (0..1) and how big (0..1). */
+  readonly lights: readonly (ReefFxPoint & { readonly lift: number; readonly size: number })[];
+  /** How bright the lifted light is (it fades in place under Reduce Motion). */
+  readonly lightOpacity: number;
+  /** Sparkles left on just-cleared spaces, each with its brightness (0..1). */
+  readonly sparkles: readonly { readonly space: number; readonly opacity: number }[];
+  /** Fish swimming free (a clear) or off with the tide, heading +1 (screen right) or -1 (left). */
+  readonly swimming: readonly (ReefFxPoint & { readonly heading: 1 | -1 })[];
+  /** How visible the swimming fish are (they fade where they were under Reduce Motion). */
+  readonly swimOpacity: number;
+  /** Clean Reef: `t` of the way through its 1.2 s; `still` under Reduce Motion (a still glow, still ripples). */
+  readonly clean: { readonly t: number; readonly still: boolean } | null;
+  /** The tide's coral rolling off its three rows: where each is and how big (0..1), at `opacity`. */
+  readonly tide: { readonly coral: readonly (ReefFxSpace & ReefFxPoint & { readonly size: number })[]; readonly opacity: number } | null;
+  /** The out-of-hearts settle: the water stills. */
+  readonly calm: boolean;
+  readonly islander: { readonly kind: "cheer" | "wave" | "hopeful"; readonly t: number; readonly size: 1 | 2 | 3; readonly still: boolean } | null;
+  readonly pip: { readonly kind: "loop" | "cheer" | "nuzzle"; readonly t: number; readonly still: boolean } | null;
+};
+
 /**
  * What the rules hand the lagoon each frame. Spaces are `8 · row + col` (row 0 the far rim, col 0 on
  * the left): the stage draws each one exactly there. Nothing here is read back by the rules.
@@ -53,6 +87,8 @@ export type ReefSceneFrame = {
   readonly held?: (ReefCoralPiece & { readonly left: number; readonly top: number; readonly scale?: number }) | null;
   /** The Clean Reef school, `t` of the way across the band (0..1); null when no school swims. */
   readonly school?: number | null;
+  /** RB1.14's live animations and celebrations (play/celebrate.ts); nothing is drawn of them when left out. */
+  readonly celebration?: ReefCelebration;
   /** The Islander's eyes and lean follow the landing light's column (-1 screen left .. +1 screen right). */
   readonly islander?: { readonly look?: number };
   /** Where Pip swims along the far rim, 0 (beside the Islander) .. 1; Pip drifts on its own when not given. */
