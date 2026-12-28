@@ -55,7 +55,8 @@ export type Song3DBoardProps = {
 };
 
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 } as const;
-const FIRST_SHORE_TIMEOUT_MS = 2000;
+const MISSING_SHORE_CONTEXT_MS = 2000;
+const FIRST_SHORE_DEADLINE_MS = 10000;
 /** On Resume with a screen reader on, wait past ArcadeScreen's focus-to-Pause call before announcing (spec:927). */
 export const SONG3D_RESUME_LEAD_MS = 300;
 const at = (r: { x: number; y: number; width: number; height: number }): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height });
@@ -110,13 +111,16 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const onMeasure = useCallback((text: string, w: number) => setMeasured(m => m[text] === w ? m : { ...m, [text]: w }), []);
   const measuredLayout = size !== null && SONG3D_MEASURED_TEXTS.every(text => measured[text] !== undefined);
   const [firstDrawn, setFirstDrawn] = useState(false);
+  const hasContext = useRef(false);
+  const onContextCreate = useCallback(() => { hasContext.current = true; }, []);
   const onFirstDraw = useCallback(() => setFirstDrawn(true), []);
   const ready = measuredLayout && firstDrawn;
   useEffect(() => {
     if (!measuredLayout || firstDrawn) return;
-    // Keep a missing GL surface from holding the round indefinitely.
-    const timer = clock.later(onFirstDraw, FIRST_SHORE_TIMEOUT_MS);
-    return () => clock.cancel(timer);
+    // Give an existing context time to present. Only a missing context uses the short fallback.
+    const missing = clock.later(() => { if (!hasContext.current) onFirstDraw(); }, MISSING_SHORE_CONTEXT_MS);
+    const deadline = clock.later(onFirstDraw, FIRST_SHORE_DEADLINE_MS);
+    return () => { clock.cancel(missing); clock.cancel(deadline); };
   }, [clock, firstDrawn, measuredLayout, onFirstDraw]);
 
   // The round tells the shared screen its result once, as it is fixed, and once more when the card may open.
@@ -262,7 +266,8 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const line = song3DHudRect(layout);
 
   return <View style={styles.fill} onLayout={onLayout} testID="song3d-board">
-    {measuredLayout && <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick} onFirstDraw={firstDrawn ? undefined : onFirstDraw}/>}
+    {measuredLayout && <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick}
+      onContextCreate={onContextCreate} onFirstDraw={firstDrawn ? undefined : onFirstDraw}/>}
     {ready && <>
       {reader
         ? <Song3DReaderShells areas={layout.shells.map(s => s.area)} play={readerPlay}/>

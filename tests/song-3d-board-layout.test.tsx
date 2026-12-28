@@ -22,7 +22,9 @@ import type { Song3DLayout, Song3DRect } from '../src/arcade/games/shell-song/pl
 import type { Stage3DProps } from '../src/arcade/games/shell-song/scene/Stage3D';
 
 type BoardStageProps = Omit<Stage3DProps, 'layout'> & { layout: Song3DLayout };
-const stage = vi.hoisted(() => ({ ready: true, real: false, last: null as BoardStageProps | null }));
+const stage = vi.hoisted(() => ({
+  ready: true, real: false, last: null as BoardStageProps | null, createContext: undefined as (() => void) | undefined,
+}));
 vi.mock('react-native', async () => (await import('./helpers/song-3d-mounted')).reactNative);
 vi.mock('react-native-svg', async () => (await import('./helpers/song-3d-mounted')).svg);
 vi.mock('../src/components/Text', async () => (await import('./helpers/song-3d-mounted')).text);
@@ -33,7 +35,11 @@ vi.mock('../src/ui/fonts', async () => (await import('./helpers/song-3d-mounted'
 vi.mock('expo-haptics', async () => (await import('./helpers/song-3d-mounted')).haptics);
 vi.mock('../src/components/feel', async original => (await import('./helpers/song-3d-mounted')).feelModule(original as () => Promise<object>));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
-  GLStage: (props: NonNullable<typeof runtime.gl>) => { runtime.gl = props; return null; },
+  GLStage: (props: NonNullable<typeof runtime.gl> & { onContextCreate?: () => void }) => {
+    runtime.gl = props;
+    stage.createContext = props.onContextCreate;
+    return null;
+  },
 }));
 vi.mock('../src/arcade/games/shell-song/scene/Stage3D', async importOriginal => {
   const { Stage3D } = await importOriginal<typeof import('../src/arcade/games/shell-song/scene/Stage3D')>();
@@ -63,6 +69,7 @@ beforeEach(() => {
   stage.ready = true;
   stage.real = false;
   stage.last = null;
+  stage.createContext = undefined;
 });
 let board: Mounted | null = null;
 afterEach(() => { board?.unmount(); board = null; vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -355,7 +362,7 @@ it('starts the opening clock after the measured shore draws, without a rotate on
   }
 });
 
-it('does not reveal the iOS board or start Song 1 until the shore is presented', async () => {
+it('waits for a slow iOS context to present the shore at 4 s before showing controls or starting Song 1', async () => {
   runtime.os = 'ios';
   stage.real = true;
   let presented = 0;
@@ -364,14 +371,16 @@ it('does not reveal the iOS board or start Song 1 until the shore is presented',
   await mount(song3DLevel('w1-1'), SONG3D_WINDOWS.find(row => row.width === 390)!, 1);
   const renderer = { render() {}, getContext: () => ({ contextId: 7 }) } as unknown as WebGLRenderer;
   const draw = () => act(() => runtime.gl!.onFrame(renderer, 390, 763, 1 / 60));
+  act(() => stage.createContext!());
   draw();
   draw();
-  await wait(1900);
+  await act(async () => { await wait(3999); });
   expect(all('song3d-hud')).toEqual([]);
   expect(all('song3d-button-replay')).toEqual([]);
   expect(stage.last!.read().clock).toBe(0);
   expect(board!.audio.calls).toEqual([]);
 
+  await wait(1);
   presented = 1;
   const readyAt = Date.now();
   draw();
@@ -400,7 +409,7 @@ it('keeps Finish and the reader shells out of reach before presentation', async 
   expect(board!.ends).toHaveLength(1);
 });
 
-it('opens a measured board after 2 s when the shore never draws', async () => {
+it('opens a measured board after 2 s when the shore has no GL context', async () => {
   stage.ready = false;
   const row = SONG3D_WINDOWS.find(row => row.width === 390)!;
   board = await mountBoard({ level: song3DLevel('w1-1'), ...arenaOf(row) });
@@ -414,6 +423,23 @@ it('opens a measured board after 2 s when the shore never draws', async () => {
   expect(all('song3d-button-replay')).toHaveLength(1);
   await wait(2400);
   expect(board.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(measuredAt + 4400);
+});
+
+it('opens the measured board at 10 s if a GL context never presents', async () => {
+  stage.real = true;
+  const row = SONG3D_WINDOWS.find(row => row.width === 390)!;
+  await mount(song3DLevel('w1-1'), row, 1);
+  const measuredAt = Date.now();
+  act(() => stage.createContext!());
+  await act(async () => { await wait(9999); });
+  expect(all('song3d-hud')).toHaveLength(0);
+  expect(all('song3d-button-replay')).toHaveLength(0);
+  expect(board!.audio.calls).toEqual([]);
+  await act(async () => { await wait(1); });
+  expect(all('song3d-hud')).toHaveLength(1);
+  expect(all('song3d-button-replay')).toHaveLength(1);
+  await wait(2400);
+  expect(board!.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(measuredAt + 12400);
 });
 
 it('uses a second measured arena before the first draw without rotating the round', async () => {
