@@ -328,6 +328,12 @@ describe("RB1.16 the first-drop hint and the reader (review 1 on #673)", () => {
     await iosDoubleTap(space(0, 0));
     await frames(1);
     expect(host("reef3d-first-drop"), "aimed").toHaveLength(0);
+    // The second double tap places: no hint in that commit, nor after (review 2 on #673).
+    const before = saves.length;
+    await iosDoubleTap(space(0, 0));
+    expect(saves.length, "the drop is saved").toBeGreaterThan(before);
+    expect(host("reef3d-first-drop"), "right after the drop").toHaveLength(0);
+    for (let i = 0; i < 30; i++) { await frames(1); expect(host("reef3d-first-drop"), `${i + 1} frames after`).toHaveLength(0); }
   });
 });
 

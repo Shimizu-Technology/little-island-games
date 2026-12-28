@@ -27,7 +27,7 @@ import { reef3DTally, resetReef3DTally } from "../src/arcade/games/reef-builder/
 import { reef3DOpening } from "../src/arcade/games/reef-builder/play/resume";
 import { validReef3DState, type Reef3DState } from "../src/arcade/games/reef-builder/play/state";
 import { REEF3D_FIRST_DROP } from "../src/arcade/games/reef-builder/play/words";
-import { boardFrameOf, dragCoral } from "./helpers/reef-3d-finger";
+import { boardFrameOf, dragCoral, fingerPath } from "./helpers/reef-3d-finger";
 
 const hoisted = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, worlds: 0, disposed: 0, reduced: false }));
 vi.mock("react-native", () => ({ View: "View", Text: "Text", Platform: { OS: "ios" }, AccessibilityInfo: {}, useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }) }));
@@ -254,19 +254,24 @@ describe("RB1.13 the idle prompt", () => {
 });
 
 describe("RB1.13 the first-time hint", () => {
-  it("shows \"Drag a coral onto the reef\" on a learner's first round and fades for good after the first drop", async () => {
+  it("shows \"Drag a coral onto the reef\" on a learner's first round and ends for good the moment the first drop is recorded", async () => {
     await mount({ firstDropHint: true });
     await frames(3);
     const hint = shown("reef3d-first-drop");
     expect(hint).toHaveLength(1);
     expect(hint[0].props.pointerEvents).toBe("none");
     expect(JSON.stringify(hint[0].findAllByType("Text" as never).map((t) => t.props.children))).toContain(REEF3D_FIRST_DROP);
-    await drop();
+    // The drop by touch, as a child makes it, ending on the finger's release: the very commit that records the drop
+    // (and clears the held coral) draws no hint, and no later frame brings it back (review 2 on #673).
+    const round = last(), move = showReef3DFit(round) ?? legalReef3DMoves(round)[0];
+    const { down, at } = fingerPath(boardFrameOf(W, H, round), round, move.slot, move.row, move.col);
+    await touch("down", 1, down.x, down.y);
+    await touch("move", 1, at.x, at.y);
+    await touch("up", 1, at.x, at.y);
+    expect(calls.saves.length, "the drop is saved").toBeGreaterThan(1);
     expect(calls.first).toBe(1);
-    await frames(12);
-    const fading = shown("reef3d-first-drop");
-    expect(fading).toHaveLength(1);
-    expect(fading[0].props.style.opacity).toBeLessThan(1);
+    expect(shown("reef3d-first-drop"), "right after the drop").toHaveLength(0);
+    for (let i = 0; i < 30; i++) { await frames(1); expect(shown("reef3d-first-drop"), `${i + 1} frames after`).toHaveLength(0); }
     await seconds(0.5);
     expect(shown("reef3d-first-drop")).toHaveLength(0);
     await drop();

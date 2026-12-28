@@ -56,7 +56,6 @@ import { reef3DBoardFrame, reef3DGoalText, reef3DNumber, reef3DOverlaps, REEF3D_
 import { CORALS } from "./corals";
 import { reef3DDisplay, reef3DResult, streakDisplayCount, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
 import { reef3DPassedBest } from "./best";
-import { REEF3D_FIRST_DROP_FADE_MS, reef3DFirstDropOpacity } from "./firstDrop";
 import { reef3DTrayCoralRect } from "./gesture";
 import { createReef3DIdle, reef3DIdleMove, reef3DIdlePose, reef3DIdleShowing, reef3DIdleStep, reef3DIdleTouched, REEF3D_IDLE_MS, type Reef3DIdleMove, type Reef3DIdlePose } from "./idle";
 import type { Reef3DLayout, Reef3DLayoutMode, Reef3DRect } from "./layout";
@@ -228,8 +227,10 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const [hud, setHud] = useState<Hud>(() => withAccess(hudOf(initial, null), initial));
   // The first-time hint, only on a new round of a learner's first round; the ms since the first drop once it fades.
   const hinting = !!props.firstDropHint && opening.opened === "new";
-  const [hintFade, setHintFade] = useState<number | null>(null);
-  const hintFrom = useRef<number | null>(null);
+  // The hint ends the moment the first drop is recorded (review 2 on #673): set in the same commit that clears the
+  // choice, so it never comes back over the reef after that drop.
+  const [hintDone, setHintDone] = useState(false);
+  const hintFrom = useRef(false);
 
   const frame = useMemo(() => reef3DBoardFrame({
     width: boxWidth, height: boxHeight, insets: { top: safe.top, bottom: safe.bottom, left: safe.left, right: safe.right }, textScale, mode,
@@ -304,9 +305,9 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
       } else if (e.kind === "result-ready") {
         const result: ArcadeResult = e.result;
         callbacks.current.onResult(result, run.current.runtime.round.helped);
-      } else if (e.kind === "place" && hinting && hintFrom.current === null) {
-        hintFrom.current = clockMs.current;
-        setHintFade(0);
+      } else if (e.kind === "place" && hinting && !hintFrom.current) {
+        hintFrom.current = true;
+        setHintDone(true);
         callbacks.current.onFirstDrop?.();
       }
     }
@@ -407,7 +408,6 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     handle(stepped.events, before);
     sendRound();
     meter?.frame(shown?.() ?? clockMs.current, live.current && run.current.runtime.round.status === "playing");
-    if (hintFrom.current !== null && hintFade !== null && hintFade < REEF3D_FIRST_DROP_FADE_MS) setHintFade(clockMs.current - hintFrom.current);
     idle.current = reef3DIdleStep(idle.current, run.current, mode, live.current, ms);
     if (reef3DIdleShowing(idle.current, run.current, mode, live.current)) {
       const key = reef3DHintKey(run.current.runtime);
@@ -577,7 +577,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
           </View> : null}
           {selectedRing ? <View testID="reef3d-selected" style={{ ...box(selectedRing), borderRadius: 14, borderWidth: 2, borderColor: "#FFFFFFB3", backgroundColor: "#FFFFFF26" }}/> : null}
         </View>
-        {hinting && (hintFade === null || hintFade < REEF3D_FIRST_DROP_FADE_MS) && hud.playing && !hud.choosing ? <View testID="reef3d-first-drop" pointerEvents="none" style={{ position: "absolute", left: frame.board.x + 8, top: frame.board.y + frame.board.height * 0.42, width: Math.max(0, frame.board.width - 16), alignItems: "center", opacity: reef3DFirstDropOpacity(hintFade) }}>
+        {hinting && !hintDone && hud.playing && !hud.choosing ? <View testID="reef3d-first-drop" pointerEvents="none" style={{ position: "absolute", left: frame.board.x + 8, top: frame.board.y + frame.board.height * 0.42, width: Math.max(0, frame.board.width - 16), alignItems: "center" }}>
           <Text allowFontScaling={false} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, overflow: "hidden", backgroundColor: "#FFF8E4E6", color: INK, fontSize: 17, lineHeight: 22, textAlign: "center", ...(font ? { fontFamily: "Nunito_800ExtraBold", fontWeight: "normal" as const } : { fontWeight: "800" as const }) }}>{REEF3D_FIRST_DROP}</Text>
         </View> : null}
         {idlePose ? <IdlePrompt pose={idlePose} origin={frame.origin}/> : null}

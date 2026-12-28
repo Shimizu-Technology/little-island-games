@@ -282,12 +282,13 @@ describe("RB1.16 the first-drop hint and the keyboard (review 1 on #673)", () =>
     expect(host("reef3d-first-drop"), "moved").toHaveLength(0);
     await press("Escape");
     expect(host("reef3d-first-drop"), "put back").toHaveLength(1);
-    // A drop by keys: it fades for good.
+    // A drop by keys: the hint is gone in the commit that records it, and stays gone (review 2 on #673).
     await press("1");
-    await press("Enter");
-    await frames(60);
-    expect(saves.length).toBeGreaterThan(1);
-    expect(host("reef3d-first-drop")).toHaveLength(0);
+    const before = saves.length;
+    await act(async () => { for (const f of [...listeners]) f(keyEvent({ key: "Enter", code: "Enter" })); });
+    expect(saves.length, "the drop is saved").toBeGreaterThan(before);
+    expect(host("reef3d-first-drop"), "right after the drop").toHaveLength(0);
+    for (let i = 0; i < 30; i++) { await frames(1); expect(host("reef3d-first-drop"), `${i + 1} frames after`).toHaveLength(0); }
   });
 });
 
