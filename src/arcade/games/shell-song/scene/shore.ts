@@ -113,9 +113,13 @@ export type Song3DIslanderReach = {
 };
 
 /** What the board hands the stage each frame. Nothing here is read back by the rules. */
-export type Song3DStageFrame = {
+/** The scene only needs the geometry it draws. The lesson has no round controls or hit targets. */
+export type Song3DShoreLayout = Pick<Song3DLayout, 'arena' | 'scene' | 'tableScene' | 'rows' | 'size' | 'picture'>
+  & { readonly shells: readonly { readonly area: Song3DRect }[] };
+
+export type Song3DStageFrame<Layout extends Song3DShoreLayout = Song3DLayout> = {
   /** SS1.06's layout for this window, shell count and screen (window points). */
-  readonly layout: Song3DLayout;
+  readonly layout: Layout;
   /** Each shell's light, by slot; a missing shell is unlit. */
   readonly shells?: readonly (Song3DShellLook | undefined)[];
   /** Seconds since the post-song wave began, or null. */
@@ -278,7 +282,7 @@ export type ShoreFraming = {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** The stage's framing for a layout. The backdrop depends only on the window (never on the shell count or screen). */
-export function shoreFraming(layout: Song3DLayout): ShoreFraming {
+export function shoreFraming(layout: Song3DShoreLayout): ShoreFraming {
   const arena = layout.arena, sceneTop = layout.scene.y, sceneH = layout.tableScene;
   const sceneBottom = sceneTop + sceneH, barBottom = sceneTop - 8;
   const rise = clamp(Math.round(0.2 * sceneH), 12, 64);
@@ -594,8 +598,8 @@ type ShellMeshes = {
 
 export type ShoreFrameStats = { drawCalls: number; triangles: number };
 
-const backdropKey = (l: Song3DLayout) => [l.window.width, l.window.height, l.insets.top, l.insets.bottom, l.insets.left, l.insets.right, l.scene.y, l.tableScene, l.size, l.rows].join('|');
-const shellsKey = (l: Song3DLayout) => [l.size, ...l.shells.map(s => `${s.area.x},${s.area.y},${s.area.width},${s.area.height}`)].join('|');
+const backdropKey = (l: Song3DShoreLayout) => [l.arena.x, l.arena.y, l.arena.width, l.arena.height, l.scene.y, l.tableScene, l.size, l.rows].join('|');
+const shellsKey = (l: Song3DShoreLayout) => [l.size, ...l.shells.map(s => `${s.area.x},${s.area.y},${s.area.width},${s.area.height}`)].join('|');
 const lookKey = (a: Atmosphere) => `${a.timeOfDay}|${a.weather}`;
 const islanderLookKey = (look: IslanderLook) => {
   const n = normalizeLook(look);
@@ -637,7 +641,7 @@ export class ShoreWorld {
   mina: MinaModel;
 
   private framingNow: ShoreFraming | null = null;
-  private layoutNow: Song3DLayout | null = null;
+  private layoutNow: Song3DShoreLayout | null = null;
   private backdropAt = '';
   private shellsAt = '';
   private lookAt = '';
@@ -901,7 +905,7 @@ export class ShoreWorld {
   }
 
   /** Put each shell's drawn middle on its touch area's centre, and draw its picture and shadow. */
-  private layoutShells(layout: Song3DLayout, f: ShoreFraming): void {
+  private layoutShells(layout: Song3DShoreLayout, f: ShoreFraming): void {
     const D = layout.size, ink = SHORE_INK_PT / D;
     if (Math.abs(ink - this.shellInk) > 1e-9) {
       this.shellInk = ink;
@@ -948,7 +952,7 @@ export class ShoreWorld {
     for (const g of [...shadows, ...marks]) g.dispose();
   }
 
-  update(frame: Song3DStageFrame): void {
+  update(frame: Song3DStageFrame<Song3DShoreLayout>): void {
     const layout = frame.layout;
     const atmosphere = frame.atmosphere ?? defaultAtmosphere;
     const phase: Song3DChoreography = frame.phase ?? 'turn';
@@ -997,7 +1001,7 @@ export class ShoreWorld {
   }
 
   /** Pose the child's Islander and 3D Mina for this frame's choreography and Reduce Motion setting. */
-  private drawCharacters(frame: Song3DStageFrame, f: ShoreFraming, phase: Song3DChoreography, envClock: number): void {
+  private drawCharacters(frame: Song3DStageFrame<Song3DShoreLayout>, f: ShoreFraming, phase: Song3DChoreography, envClock: number): void {
     const rm = frame.reducedMotion;
     const still = phase === 'rest' || phase === 'playback' || phase === 'slip';
 
@@ -1038,7 +1042,7 @@ export class ShoreWorld {
   }
 
   /** Each shell in its light: its colour, its glow, its lift (a brightness change only under Reduce Motion) and its rings. */
-  private drawShells(frame: Song3DStageFrame, f: ShoreFraming): void {
+  private drawShells(frame: Song3DStageFrame<Song3DShoreLayout>, f: ShoreFraming): void {
     // On Sound a Word's picture screen, the three pictures replace the shell field while the shore and characters stay put.
     const hideField = frame.layout.picture !== null;
     this.shadows.visible = !hideField;
@@ -1148,7 +1152,7 @@ export class ShoreWorld {
 
   /** The weather particles drawn this frame, for tests. */
   get weatherDrawn(): number { return this.weatherCount; }
-  get layout(): Song3DLayout | null { return this.layoutNow; }
+  get layout(): Song3DShoreLayout | null { return this.layoutNow; }
   /** Every model on the shore that must stay whole inside the arena and below the bar. */
   scenery(): Object3D[] { return [this.palmsLit, this.palmsInk, this.headLit, this.headInk]; }
 }

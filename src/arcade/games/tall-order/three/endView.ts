@@ -14,7 +14,10 @@
  * Every pan speeds up over 0.2 s and slows over 0.2 s, so none is ever faster than 4 H a second, and the camera only
  * ever moves down, the jump included. Each path ends zoomed out on the tray's line, with the Islander, the stand and
  * Rio's rock in view. The board may ask for more zoom (order p1.19, play/endWords.ts `endFit`): enough that the whole
- * tower, its walk to the picnic and the end's words all fit on its screen; `zoomEnd` carries it. Under Reduce Motion there is no glide or pan: the start frame holds, dips to the mid-sky tint,
+ * tower, its walk to the picnic and the end's words all fit on its screen; `zoomEnd` carries it. It also moves the
+ * camera sideways and down past the tray's line as it zooms out (order p1.21, `shiftEnd`, `lowerEnd`), as little as it
+ * must, so a tray that ended near either side still ends with the whole tower, the tray and the Islander head to feet
+ * on the screen. Under Reduce Motion there is no glide or pan: the start frame holds, dips to the mid-sky tint,
  * holds it (cutting to the end frame half way through) and comes back from the dip.
  */
 import { cameraEase } from '../order/camera';
@@ -63,12 +66,13 @@ export const FAR_ZOOM = 2.5, END_FULL = 48;
 
 /**
  * The end view's frame: where the camera's bottom edge stands (H above the tray's line), its zoom (H the playfield
- * shows), the dip (0 to 1), and whether the far tower is drawn as the column's pieces (`far`). `far` turns on only
+ * shows), how far the camera has moved sideways (`x`, H in the fruit plane, toward the right), the dip (0 to 1), and
+ * whether the far tower is drawn as the column's pieces (`far`). `far` turns on only
  * where the swap cannot be seen: from the end's first frame on the straight path (the swapped fruit, more
  * than 2.4 H under the top, are then below the screen: the camera's bottom edge holds CAMERA_HOLD under the top), and
  * at the tall path's jump or behind Reduce Motion's dip, where the mid-sky veil hides the scene. Once on, it stays on.
  */
-export type EndFrame = { readonly bottomH: number; readonly zoom: number; readonly dip: number; readonly far: boolean };
+export type EndFrame = { readonly bottomH: number; readonly zoom: number; readonly x: number; readonly dip: number; readonly far: boolean };
 
 /** Where the end view starts: where the camera stands once the round's last ease ends. */
 export const endStart = (hH: number) => Math.max(0, hH - CAMERA_HOLD);
@@ -101,6 +105,16 @@ const clamp01 = (u: number) => Math.max(0, Math.min(1, u));
  * to the end zoom, so the column is never seen more than twice as wide as in the end frame.
  */
 export const zoomLead = (u: number) => 1 - (1 - clamp01(u)) ** 3;
+/**
+ * The camera's move to frame the Islander (order p1.21; spec-tall-order line 90 lets the camera move at the end):
+ * sideways by `shiftEnd`, and down past the tray's line by `lowerEnd`, so the feet show. None in play's own frame, and
+ * all of it once zoomed out to `zoomEnd`, in step with the zoom. So it moves while the camera glides or pans out, only
+ * ever down, and under Reduce Motion or at the tall path's jump it moves only behind the veil.
+ */
+function withAim(fr: Omit<EndFrame, 'x'>, zoomEnd: number, shiftEnd: number, lowerEnd: number): EndFrame {
+  const u = zoomEnd > 1 ? clamp01((fr.zoom - 1) / (zoomEnd - 1)) : 0;
+  return { ...fr, bottomH: fr.bottomH - lowerEnd * u, x: shiftEnd * u };
+}
 /** The dip rises and falls smoothly. */
 const dipShape = (u: number) => cameraEase(clamp01(u));
 
@@ -108,7 +122,10 @@ const dipShape = (u: number) => cameraEase(clamp01(u));
  * The end view's frame t seconds after the round ends, for a tower h H tall. `from` is where the camera's bottom edge
  * stood when the round ended (at most `endStart(h)`, lower if the last ease had not ended), so the view never jumps up.
  */
-export function endView(hH: number, t: number, reduceMotion = false, from = endStart(hH), zoomEnd = endZoom(hH)): EndFrame {
+export function endView(hH: number, t: number, reduceMotion = false, from = endStart(hH), zoomEnd = endZoom(hH), shiftEnd = 0, lowerEnd = 0): EndFrame {
+  return withAim(endPath0(hH, t, reduceMotion, from, zoomEnd), zoomEnd, shiftEnd, lowerEnd);
+}
+function endPath0(hH: number, t: number, reduceMotion: boolean, from: number, zoomEnd: number): Omit<EndFrame, 'x'> {
   const start = Math.min(from, endStart(hH)), farEnd = zoomEnd >= FAR_ZOOM && hH >= SHORT_BELOW;
   if (reduceMotion) {
     const out = t - STILL_SECONDS;
@@ -158,12 +175,14 @@ export const END_MOST_SECONDS = PAN_SECONDS + PICNIC_SECONDS;
 
 /**
  * Everything the scene draws of the end, t seconds after the round ended: the end view's frame, how far the Islander
- * has carried the tower toward the picnic (0 to 1), the seconds since the picnic's beat began (below 0: not yet), and
- * the beat reached (0: the end view, 1: the picnic, 2: over, on to the result).
+ * has carried the tower toward the picnic (0 to 1), the seconds since the picnic's beat began (below 0: not yet), the
+ * seconds since the round ended (`t`: a catch's settle carries on through the end, order p1.21), and the beat reached
+ * (0: the end view, 1: the picnic, 2: over, on to the result). `shiftEnd` and `lowerEnd` are the camera's moves
+ * sideways and down at the end frame (play/endWords.ts, `endFit`).
  */
-export type EndScene = EndFrame & { readonly walk: number; readonly cheer: number };
-export function endSceneAt(hH: number, t: number, reduceMotion = false, from = endStart(hH), zoomEnd = endZoom(hH)): { scene: EndScene; beat: 0 | 1 | 2 } {
+export type EndScene = EndFrame & { readonly walk: number; readonly cheer: number; readonly t: number };
+export function endSceneAt(hH: number, t: number, reduceMotion = false, from = endStart(hH), zoomEnd = endZoom(hH), shiftEnd = 0, lowerEnd = 0): { scene: EndScene; beat: 0 | 1 | 2 } {
   const shown = endSeconds(hH, reduceMotion), after = t - shown;
-  const scene = { ...endView(hH, Math.min(t, shown), reduceMotion, from, zoomEnd), walk: picnicWalk(after, reduceMotion), cheer: after };
+  const scene = { ...endView(hH, Math.min(t, shown), reduceMotion, from, zoomEnd, shiftEnd, lowerEnd), walk: picnicWalk(after, reduceMotion), cheer: after, t: Math.max(0, t) };
   return { scene, beat: after >= PICNIC_SECONDS ? 2 : after >= 0 ? 1 : 0 };
 }

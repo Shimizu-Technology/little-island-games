@@ -175,6 +175,18 @@ function drawnShellLuminance(world: ShoreWorld, slot: number): number {
 }
 
 describe('Shell Song 3D: the fixed shore camera', () => {
+  it('rebuilds the backdrop when only the arena changes', () => {
+    const world = theWorld();
+    const layout = layoutOf(IPHONE);
+    world.update(frameOf(layout));
+    const sky = named(world, 'sky').geometry;
+    const arena = { ...layout.arena, width: layout.arena.width + 40 };
+    world.update(frameOf({ ...layout, arena }));
+    expect(world.camera.right).toBe(arena.x + arena.width);
+    expect(world.framing?.arena).toEqual(arena);
+    expect(named(world, 'sky').geometry).not.toBe(sky);
+  });
+
   it('is orthographic, 45° down, framed on the arena (so the GL view covers it all, under the bar too), and never moves, zooms or shakes', () => {
     const world = theWorld();
     expect(world.camera).toBeInstanceOf(OrthographicCamera);
@@ -893,15 +905,16 @@ describe('Shell Song 3D: our own code, off until switched on', () => {
     }
   });
 
-  it('is not imported by any app file yet (every import, require and re-export, however its path is written)', () => {
+  it('is only imported by the gated board and lesson (including require and re-exports)', () => {
     // A module can only be named by a path ending in its own name: scene/ has no index file to name it by its folder.
     expect(readdirSync(DIR).filter(n => /^index\./.test(n))).toEqual([]);
     // So only a file whose text holds one of those names can import one (any spelling, `./shore` or an alias); each
     // such file's real import edges, as Metro resolves them, are then read.
     const names = /shore|shells3d|mina3d|islander3d|stage3d/i;
     const users = appFiles('.').filter(f => !MINE.includes(f) && names.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
-    // SS1.12's unwired board draws the stage; it is itself imported by no app file yet (tests/song-3d-play-imports.test.ts).
-    expect(users.filter(f => !SONG3D_BOARD_FILES.includes(f))).toEqual([]);
+    const lesson = 'src/arcade/games/shell-song/play/ShowMe.tsx';
+    expect(users.filter(f => !SONG3D_BOARD_FILES.includes(f))).toEqual([lesson]);
+    expect(edgesOf('.', lesson).filter(e => e.to && MINE.includes(e.to) && !e.typeOnly).map(e => e.to)).toEqual([`${DIR}/Stage3D.tsx`]);
   });
 });
 

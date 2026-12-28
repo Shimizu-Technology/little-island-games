@@ -33,14 +33,29 @@ const COLUMN_MOST_WIDER = 2;
 /** The family's devices as each is held in play, with their pixels a point. */
 const FAMILY = [{ label: 'iPhone 15 upright', px: 3 }, { label: 'iPad mini upright', px: 2 }, { label: 'iPad mini sideways', px: 2 }] as const;
 
-/** A tower `n` fruit tall's end scene `t` seconds after the round ended, zoomed out to `zoom` (the end view's own by default). */
-const endAt = (n: number, t: number, rm = false, zoom = endZoom(n * STEP_HEIGHT)): OrderEndFrame => endSceneAt(n * STEP_HEIGHT, t, rm, undefined, zoom).scene;
+/** The board's end camera (play/endWords.ts, endFit): its zoom, and its moves sideways and down (order p1.21). */
+type Aim = { readonly zoom: number; readonly shift: number; readonly lower: number };
+/**
+ * A tower `n` fruit tall's end scene `t` seconds after the round ended, zoomed out to `aim` (a bare zoom, or the board's
+ * whole end camera with its moves; the end view's own zoom by default).
+ */
+const endAt = (n: number, t: number, rm = false, aim: number | Aim = endZoom(n * STEP_HEIGHT)): OrderEndFrame => {
+  const a = typeof aim === 'number' ? { zoom: aim, shift: 0, lower: 0 } : aim;
+  return endSceneAt(n * STEP_HEIGHT, t, rm, undefined, a.zoom, a.shift, a.lower).scene;
+};
 /**
  * The board's own end zoom for a tower `n` fruit tall over a tray at `tray`, on this framing (play/endWords.ts, endFit),
  * with the board's words and its text cap (play/Board.tsx: fruitTall, PICNIC_TIME, END_TEXT_MAX = FINISH_TEXT_MAX).
  */
-const fitZoom = (f: OrderFraming, n: number, tray: number, left = 0, right = 0, fontScale = 1) =>
-  endFit(f, tray, n * STEP_HEIGHT, { tall: `${n} fruit tall!`, picnic: 'Picnic time!' }, fontScale, FINISH_TEXT_MAX, left, right).zoom;
+const fitEnd = (f: OrderFraming, n: number, tray: number, left = 0, right = 0, fontScale = 1): Aim =>
+  endFit(f, tray, n * STEP_HEIGHT, { tall: `${n} fruit tall!`, picnic: 'Picnic time!' }, fontScale, FINISH_TEXT_MAX, left, right);
+/**
+ * Where #658's end-view guards stand the tray (order p1.21): the envelope's far left, the place they were written at, and
+ * the far right, so they hold on the camera players see, its sideways and downward moves included. The heaviest sweeps
+ * take them in turn, view by view and height by height.
+ */
+const GUARD_TRAYS = [-0.12, 0.1, 0.12] as const;
+const trayFor = (...k: number[]) => GUARD_TRAYS[k.reduce((a, b) => a + b, 0) % GUARD_TRAYS.length];
 /** The moment the end view has shown the tower: its end frame, before the walk to the picnic. */
 const shownAt = (n: number, rm = false) => endSeconds(n * STEP_HEIGHT, rm);
 /** The view seam's frame as the end view's zoom draws it: the same screen, `zoom` H in the playfield. */
@@ -245,17 +260,17 @@ describe('the dip and the drawing budget', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const look = heaviestLook(), world = new StandWorld(look), peak = { drawCalls: 0, triangles: 0, at: '' };
     let dipFrames = 0;
-    for (const v of ORDER_VIEWS) for (const helper of [false, true]) for (const rm of [false, true]) {
-      const f = framingOf(v, true);
-      const base = roundAt(0.1, rm ? towerOf(600) : alternating(600), helper, { ribbons: Array.from({ length: 200 }, (_, i) => (i + 1) * 3) });
+    ORDER_VIEWS.forEach((v, vi) => { for (const helper of [false, true]) for (const rm of [false, true]) {
+      const f = framingOf(v, true), tray = trayFor(vi, helper ? 1 : 0);
+      const base = roundAt(tray, rm ? towerOf(600) : alternating(600), helper, { ribbons: Array.from({ length: 200 }, (_, i) => (i + 1) * 3) });
       const fruit = Array.from({ length: MOST_FALLING }, (_, i) => falling(i, FRUIT_KINDS[i % 6], -0.12 + i * 0.03, 29 + i * 0.1, base.tick));
       const sand = Array.from({ length: SAND_KEPT }, (_, i) => ({ kind: FRUIT_KINDS[i % 6], x: -0.12 + i * 0.02 }));
       // Every 0.1 s, and each frame of the dip (the veil drawn), through the end view and the picnic's beat.
       const times = Array.from({ length: Math.floor((shownAt(600, rm) + PICNIC_SECONDS) * 10) + 1 }, (_, i) => i / 10);
       for (let t = rm ? 0.4 : 1.2; t <= (rm ? 1.0 : 1.8); t += 1 / 60) times.push(t);
-      const zoom = fitZoom(f, 600, 0.1, v.left ?? 0, v.right ?? 0);
+      const aim = fitEnd(f, 600, tray, v.left ?? 0, v.right ?? 0);
       for (const t of times) {
-        const end = endAt(600, t, rm, zoom);
+        const end = endAt(600, t, rm, aim);
         world.update({ state: { ...base, fruit, sand }, framing: f, reducedMotion: rm, dt: 1 / 60, end });
         const st = world.measureFrameStats();
         if (st.triangles > peak.triangles || st.drawCalls > peak.drawCalls) Object.assign(peak, st, { at: `${v.label} t ${t.toFixed(2)}` });
@@ -269,7 +284,7 @@ describe('the dip and the drawing budget', () => {
           expect(st.drawCalls - world.measureFrameStats().drawCalls).toBe(1);
         }
       }
-    }
+    } });
     expect(dipFrames).toBeGreaterThan(0);
     console.log('heaviest look', JSON.stringify(look), 'peak in a 600-fruit end view', peak);
     world.dispose();
@@ -354,26 +369,29 @@ describe('the dip and the drawing budget', () => {
 
 describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', () => {
   const HEIGHTS = [90, 120, 600] as const;
-  /** The board's zoom for this view and height, and the end scene's times: every 0.2 s, and the end view's last frame. */
-  const setup = (v: (typeof ORDER_VIEWS)[number], n: number, rm = false) => {
-    const f = framingOf(v, true), zoom = fitZoom(f, n, 0.1, v.left ?? 0, v.right ?? 0), shown = shownAt(n, rm);
+  /**
+   * The board's end camera for this view, height and tray place (its zoom and its moves), and the end scene's times:
+   * every 0.2 s, and the end view's last frame.
+   */
+  const setup = (v: (typeof ORDER_VIEWS)[number], n: number, rm = false, tray = 0.1) => {
+    const f = framingOf(v, true), aim = fitEnd(f, n, tray, v.left ?? 0, v.right ?? 0), shown = shownAt(n, rm);
     const times = [...Array.from({ length: Math.floor((shown + PICNIC_SECONDS) * 5) + 1 }, (_, i) => i / 5), shown, shown + PICNIC_WALK_SECONDS];
-    return { f, zoom, times };
+    return { f, aim, zoom: aim.zoom, times };
   };
 
   it('never widens the field of view past play\'s own: the camera steps back instead, at every height up to 600 fruit, on every view', () => {
     const world = new StandWorld(defaultLook), report: string[] = [];
-    for (const v of ORDER_VIEWS) for (const n of [2, 40, ...HEIGHTS]) for (const rm of [false, true]) {
-      const { f, zoom, times } = setup(v, n, rm), play = cameraPose(f, 0).fov;
+    for (const v of ORDER_VIEWS) for (const n of [2, 40, ...HEIGHTS]) for (const rm of [false, true]) for (const tray of GUARD_TRAYS) {
+      const { f, aim, zoom, times } = setup(v, n, rm, tray), play = cameraPose(f, 0).fov;
       let widest = 0, furthest = 0;
       for (const t of times) {
-        world.update({ state: roundAt(0.1, towerOf(n)), framing: f, reducedMotion: rm, dt: 1 / 60, end: endAt(n, t, rm, zoom) });
+        world.update({ state: roundAt(tray, towerOf(n)), framing: f, reducedMotion: rm, dt: 1 / 60, end: endAt(n, t, rm, aim) });
         widest = Math.max(widest, world.camera.fov);
         furthest = Math.max(furthest, world.camera.position.z);
         expect(world.camera.fov, `${v.label}, ${n} fruit, t ${t}`).toBeLessThanOrEqual(play + 1e-9);
         expect(world.camera.fov).toBeLessThanOrEqual(75);
       }
-      if (n === 600 && !rm) report.push(`${v.label}: zoom ${zoom.toFixed(1)}, fov ${widest.toFixed(1)}°, camera ${furthest.toFixed(0)} H back`);
+      if (n === 600 && !rm && tray === 0.1) report.push(`${v.label}: zoom ${zoom.toFixed(1)}, fov ${widest.toFixed(1)}°, camera ${furthest.toFixed(0)} H back`);
     }
     console.log('600-fruit end view:', report.join('; '));
     world.dispose();
@@ -383,13 +401,13 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
 
   it('the sand and sea reach past both of the screen\'s sides and under its bottom edge, at 90, 120 and 600 fruit, on every view', () => {
     const world = new StandWorld(defaultLook), ray = new Vector3(), from = new Vector3();
-    for (const v of ORDER_VIEWS) for (const n of HEIGHTS) {
-      const { f, zoom } = setup(v, n);
+    for (const v of ORDER_VIEWS) for (const n of HEIGHTS) for (const tray of GUARD_TRAYS) {
+      const { f, aim } = setup(v, n, false, tray);
       // The end view's last frame, before and after the walk to the picnic.
       for (const t of [shownAt(n), shownAt(n) + PICNIC_WALK_SECONDS]) {
-        world.update({ state: roundAt(0.1, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, zoom) });
+        world.update({ state: roundAt(tray, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, aim) });
         world.camera.updateMatrixWorld(true);
-        const sand = world.sand, g = sand.position.y, k = sand.scale.x, tag = `${v.label}, ${n} fruit, t ${t.toFixed(2)}`;
+        const sand = world.sand, g = sand.position.y, k = sand.scale.x, tag = `${v.label}, ${n} fruit, tray ${tray}, t ${t.toFixed(2)}`;
         expect(sand.scale.z).toBe(k);
         // Each bottom corner of the screen, and the middle of its bottom edge, looks down onto the sand, not past it.
         for (const sx of [-1, 0, 1]) {
@@ -421,10 +439,10 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
   it('draws every cloud above the sea\'s far edge, never over the sea or the sand, at 90, 120 and 600 fruit, on every view', () => {
     const world = new StandWorld(defaultLook), m = new Matrix4(), at = new Vector3(), q = new Quaternion(), s = new Vector3();
     let seen = 0;
-    for (const v of ORDER_VIEWS) for (const n of HEIGHTS) {
-      const { f, zoom, times } = setup(v, n);
+    for (const v of ORDER_VIEWS) for (const n of HEIGHTS) for (const tray of GUARD_TRAYS) {
+      const { f, aim, times } = setup(v, n, false, tray);
       for (const t of times) {
-        world.update({ state: roundAt(0.1, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, zoom) });
+        world.update({ state: roundAt(tray, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, aim) });
         world.camera.updateMatrixWorld(true);
         const g = world.sand.position.y, far = SAND_FAR * world.sand.scale.z, edge = toScreen(world, f, new Vector3(0, g, far)).y;
         for (let i = 0; i < world.clouds.count; i++) {
@@ -434,7 +452,7 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
           // Only clouds the camera sees count: one wholly above or below the screen is drawn nowhere.
           if (low < 0 || toScreen(world, f, at).y > f.height) continue;
           seen++;
-          expect(low, `${v.label}, ${n} fruit, t ${t.toFixed(2)}: cloud ${i}`).toBeLessThan(edge);
+          expect(low, `${v.label}, ${n} fruit, tray ${tray}, t ${t.toFixed(2)}: cloud ${i}`).toBeLessThan(edge);
         }
       }
     }
@@ -447,19 +465,19 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
   it('draws every end-view piece between the camera\'s near and far planes: sand, sea, foam, column and clouds, at 90, 120 and 600 fruit, on every view', () => {
     const world = new StandWorld(defaultLook), m = new Matrix4(), at = new Vector3(), ray = new Vector3(), from = new Vector3();
     const depth = (p: Vector3) => p.clone().project(world.camera).z;
-    for (const v of ORDER_VIEWS) for (const fs of [1, 1.3]) for (const n of HEIGHTS) {
-      const f = framingOf(v, true, fs), zoom = fitZoom(f, n, 0.1, v.left ?? 0, v.right ?? 0, fs);
+    for (const v of ORDER_VIEWS) for (const fs of [1, 1.3]) for (const n of HEIGHTS) for (const tray of GUARD_TRAYS) {
+      const f = framingOf(v, true, fs), aim = fitEnd(f, n, tray, v.left ?? 0, v.right ?? 0, fs);
       for (const t of [0, shownAt(n) / 2, shownAt(n), shownAt(n) + PICNIC_WALK_SECONDS]) {
-        world.update({ state: roundAt(0.1, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, zoom) });
+        world.update({ state: roundAt(tray, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, aim) });
         world.camera.updateMatrixWorld(true);
-        const g = world.sand.position.y, k = world.sand.scale.z, tag = `${v.label}, text ${fs}, ${n} fruit, t ${t.toFixed(2)}`;
+        const g = world.sand.position.y, k = world.sand.scale.z, tag = `${v.label}, text ${fs}, ${n} fruit, tray ${tray}, t ${t.toFixed(2)}`;
         const pieces: [string, Vector3][] = [
           ['sea, far left', new Vector3(-(SAND_WIDE / 2) * world.sand.scale.x, g, SAND_FAR * k)],
           ['sea, far right', new Vector3((SAND_WIDE / 2) * world.sand.scale.x, g, SAND_FAR * k)],
           ['sea, far middle', new Vector3(world.camera.position.x, g, SAND_FAR * k)],
           ['foam', new Vector3(world.camera.position.x, g, SEA_FROM * k)],
-          ['column, foot', new Vector3(0.1, 0, 0)],
-          ['column, top', new Vector3(0.1, n * STEP_HEIGHT, 0)],
+          ['column, foot', new Vector3(tray, 0, 0)],
+          ['column, top', new Vector3(tray, n * STEP_HEIGHT, 0)],
         ];
         // Where the screen's bottom corners and middle look down onto the sand (high up, they may look past the sea).
         for (const sx of [-1, 0, 1]) {
@@ -484,10 +502,10 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
   it('starts the clouds where the largest cloud, at its nearest and its furthest, is drawn above the sea\'s far edge, on every view', () => {
     const world = new StandWorld(defaultLook);
     let checked = 0;
-    for (const v of ORDER_VIEWS) for (const fs of [1, 1.3]) for (const n of HEIGHTS) {
-      const f = framingOf(v, true, fs), zoom = fitZoom(f, n, 0.1, v.left ?? 0, v.right ?? 0, fs);
+    for (const v of ORDER_VIEWS) for (const fs of [1, 1.3]) for (const n of HEIGHTS) for (const tray of GUARD_TRAYS) {
+      const f = framingOf(v, true, fs), aim = fitEnd(f, n, tray, v.left ?? 0, v.right ?? 0, fs);
       for (const t of [shownAt(n) / 2, shownAt(n), shownAt(n) + PICNIC_WALK_SECONDS]) {
-        world.update({ state: roundAt(0.1, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, zoom) });
+        world.update({ state: roundAt(tray, towerOf(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, t, false, aim) });
         world.camera.updateMatrixWorld(true);
         const c = world.camera, pose = { x: c.position.x, y: c.position.y, z: c.position.z, fov: c.fov, aspect: c.aspect };
         const g = world.sand.position.y, far = SAND_FAR * world.sand.scale.z, floor = cloudFloor(pose, g, far);
@@ -496,7 +514,7 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
         for (const z of [CLOUD_DEPTH, CLOUD_DEPTH - 0.3]) {
           checked++;
           const low = toScreen(world, f, new Vector3(pose.x, floor - CLOUD_LOW * 1.4, z)).y;
-          expect(low, `${v.label}, text ${fs}, ${n} fruit, t ${t.toFixed(2)}, cloud at depth ${z}`).toBeLessThanOrEqual(edge + 1e-6);
+          expect(low, `${v.label}, text ${fs}, ${n} fruit, tray ${tray}, t ${t.toFixed(2)}, cloud at depth ${z}`).toBeLessThanOrEqual(edge + 1e-6);
         }
       }
     }
@@ -519,9 +537,10 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
     const world = new StandWorld(heaviestLook()), m = new Matrix4(), at = new Vector3(), q = new Quaternion(), sc = new Vector3();
     const atmosphere = { timeOfDay: 'day', weather: 'rain' } as const, peak = { triangles: 0, at: '' };
     let swapsSeen = 0, farSeen = 0, widest = { times: 0, at: '' };
-    for (const n of heights) for (const v of ORDER_VIEWS) {
-      const f = framingOf(v, true, fs), zoom = fitZoom(f, n, 0.1, v.left ?? 0, v.right ?? 0, fs), end = shownAt(n, rm) + PICNIC_WALK_SECONDS;
-      const base = roundAt(0.1, Array.from({ length: n }, () => 'mango' as FruitKind), true, { ribbons: Array.from({ length: Math.floor(n / 3) }, (_, i) => (i + 1) * 3) });
+    heights.forEach((n, ni) => ORDER_VIEWS.forEach((v, vi) => {
+      const tray = trayFor(ni, vi), f = framingOf(v, true, fs), aim = fitEnd(f, n, tray, v.left ?? 0, v.right ?? 0, fs), zoom = aim.zoom;
+      const end = shownAt(n, rm) + PICNIC_WALK_SECONDS;
+      const base = roundAt(tray, Array.from({ length: n }, () => 'mango' as FruitKind), true, { ribbons: Array.from({ length: Math.floor(n / 3) }, (_, i) => (i + 1) * 3) });
       const state = { ...base, sand: Array.from({ length: SAND_KEPT }, (_, i) => ({ kind: 'mango' as FruitKind, x: -0.12 + i * 0.02 })) };
       // How each kept fruit on screen is drawn, whole ('w') or as a column piece ('p'), by its place i in the tower.
       // Whole or piece, fruit i counts as on screen by the same point: its step's middle, (i + ½) steps up.
@@ -543,9 +562,9 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
       world.update({ state, framing: f, reducedMotion: rm, dt: 1 / 60, atmosphere });
       let prev = drawn(), prevDip = 0;
       for (let frame = 0; frame / fps <= end + 1e-9; frame++) {
-        const t = frame / fps, e = endAt(n, t, rm, zoom);
+        const t = frame / fps, e = endAt(n, t, rm, aim);
         world.update({ state, framing: f, reducedMotion: rm, dt: 1 / fps, end: e, atmosphere });
-        const st = world.measureFrameStats(), tag = `${n} fruit, ${v.label}${rm ? ', Reduce Motion' : ''}, t ${t.toFixed(3)}`;
+        const st = world.measureFrameStats(), tag = `${n} fruit, ${v.label}, tray ${tray}${rm ? ', Reduce Motion' : ''}, t ${t.toFixed(3)}`;
         if (st.triangles > peak.triangles) Object.assign(peak, { triangles: st.triangles, at: tag });
         expect(st.triangles, tag).toBeLessThanOrEqual(MOST_TRIANGLES);
         expect(st.drawCalls, tag).toBeLessThanOrEqual(MOST_DRAWS);
@@ -560,7 +579,7 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
         }
         // The column, as the far tower's pieces or the merged column, is only ever seen slim: never a wide pole up close.
         if (e.dip < 0.9) {
-          const top = Math.max(0, n - KEPT_PIECES) * STEP_HEIGHT, a = toScreen(world, f, new Vector3(0.1, 0, 0)).y, b = toScreen(world, f, new Vector3(0.1, top, 0)).y;
+          const top = Math.max(0, n - KEPT_PIECES) * STEP_HEIGHT, a = toScreen(world, f, new Vector3(tray, 0, 0)).y, b = toScreen(world, f, new Vector3(tray, top, 0)).y;
           const merged = top > 0 && b < f.height && a > 0, pieces = [...now.values()].includes('p');
           if (merged || pieces) {
             // Its width on screen is COLUMN_WIDTH × f.H ÷ zoom (it stands in the fruit plane): against the end frame's.
@@ -570,7 +589,7 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
         }
         prev = now; prevDip = e.dip;
       }
-    }
+    }));
     world.dispose();
     warn.mockRestore();
     expect(widest.times, `the column up close: ${widest.at}`).toBeLessThanOrEqual(COLUMN_MOST_WIDER + 1e-9);
@@ -606,15 +625,15 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
     const towers: [string, readonly FruitKind[]][] = [...FRUIT_KINDS.map(k => [`all ${k}`, [k]] as [string, FruitKind[]]), ['mixed', FRUIT_KINDS]];
     const atmosphere = { timeOfDay: 'day', weather: 'rain' } as const;
     let farFrames = 0;
-    for (const n of HEIGHTS) for (const [name, kinds] of towers) for (const v of ORDER_VIEWS) for (const rm of [false, true]) {
-      const kind = (i: number) => kinds[i % kinds.length], { f, zoom, times } = setup(v, n, rm);
-      const base = roundAt(0.1, Array.from({ length: n }, (_, i) => kind(i)), false, { ribbons: Array.from({ length: Math.floor(n / 3) }, (_, i) => (i + 1) * 3) });
+    for (const n of HEIGHTS) towers.forEach(([name, kinds], ki) => ORDER_VIEWS.forEach((v, vi) => { for (const rm of [false, true]) {
+      const tray = trayFor(ki, vi), kind = (i: number) => kinds[i % kinds.length], { f, aim, times } = setup(v, n, rm, tray);
+      const base = roundAt(tray, Array.from({ length: n }, (_, i) => kind(i)), false, { ribbons: Array.from({ length: Math.floor(n / 3) }, (_, i) => (i + 1) * 3) });
       const fruit = Array.from({ length: MOST_FALLING }, (_, i) => falling(i, kind(i), -0.12 + i * 0.03, 29 + i * 0.1, base.tick));
       const sand = Array.from({ length: SAND_KEPT }, (_, i) => ({ kind: kind(i), x: -0.12 + i * 0.02 }));
       for (const t of times) {
-        const end = endAt(n, t, rm, zoom);
+        const end = endAt(n, t, rm, aim);
         world.update({ state: { ...base, fruit, sand }, framing: f, reducedMotion: rm, dt: 1 / 60, end, atmosphere });
-        const st = world.measureFrameStats(), tag = `${n} fruit, ${name}, ${v.label}${rm ? ', Reduce Motion' : ''} t ${t.toFixed(2)}`;
+        const st = world.measureFrameStats(), tag = `${n} fruit, ${name}, ${v.label}, tray ${tray}${rm ? ', Reduce Motion' : ''} t ${t.toFixed(2)}`;
         if (st.triangles > peak.triangles) Object.assign(peak, st, { at: tag });
         expect(st.drawCalls, tag).toBeLessThanOrEqual(MOST_DRAWS);
         expect(st.triangles, tag).toBeLessThanOrEqual(MOST_TRIANGLES);
@@ -623,7 +642,7 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
         const whole = FRUIT_KINDS.reduce((sum, k) => sum + world.fruit[k].lit.count, 0);
         if (end.zoom >= FAR_ZOOM) expect(whole - SAND_KEPT, tag).toBeLessThanOrEqual(END_FULL);
       }
-    }
+    } }));
     expect(farFrames).toBeGreaterThan(0);
     console.log('peak in a zoomed-out end view (board zoom)', peak);
     world.dispose();
@@ -634,9 +653,9 @@ describe('order p1.19 rework: the zoomed-out end view (the board\'s own zoom)', 
 
   it('the far tower\'s pieces stand where its fruit stand, in their colours, and none is drawn in play or close up', () => {
     const world = new StandWorld(defaultLook), f = framingOf(viewNamed('iPhone 15 upright'), true), n = 120;
-    const zoom = fitZoom(f, n, 0.1);
-    expect(zoom).toBeGreaterThan(FAR_ZOOM);
-    world.update({ state: roundAt(0.1, alternating(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, shownAt(n), false, zoom) });
+    const aim = fitEnd(f, n, 0.1);
+    expect(aim.zoom).toBeGreaterThan(FAR_ZOOM);
+    world.update({ state: roundAt(0.1, alternating(n)), framing: f, reducedMotion: false, dt: 1 / 60, end: endAt(n, shownAt(n), false, aim) });
     const far = world.farPieces;
     expect(far.count).toBe(n - END_FULL);
     const m = new Matrix4(), at = new Vector3(), c = new Color();

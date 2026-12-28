@@ -24,3 +24,10 @@ export const SONG3D_GOAL_WORD = 'Hear the sounds. Find their picture.';
 export const SONG3D_CLEARED_TITLE = 'A song worth sharing';
 /** The Pause sheet's place line for Free Play. */
 export const SONG3D_FREE_PLAY = 'Free Play';
+
+export const SONG3D_SPEECH = 'arcade-song-intro-3d';
+export const SONG3D_START_SPEECH = 'arcade-song-start-3d';
+export const SONG3D_WORD_SPEECH = 'arcade-song-word-3d';
+export const SONG3D_WORD_START_SPEECH = 'arcade-song-word-start-3d';
+export const SONG3D_TEACHING = 'On the beach, Mina sings first. Watch the shells light up, then tap them in order. Miss one? Listen again.';
+export const SONG3D_WORD_TEACHING = 'Listen to the sounds. Tap them in order, then put them together and pick the picture. Take your time.';

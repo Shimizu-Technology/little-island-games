@@ -59,13 +59,14 @@ export function cameraPose(f: ViewFrame, cam: number): CameraPose {
  * The end view's camera (order p1.19 rework): the playfield shows `zoom` H, as `cameraPose` would with H ÷ zoom points a
  * H, but the field of view stays play's own and the camera steps back to `zoom` times CAMERA_DISTANCE. Everything in the
  * fruit plane is drawn exactly where the zoomed view seam puts it, and the picture never bends like a wide lens, however
- * tall the tower (a 600-fruit tower asked for 165° when the end zoomed by widening the view).
+ * tall the tower (a 600-fruit tower asked for 165° when the end zoomed by widening the view). `shift` moves it sideways
+ * (H, toward the right; order p1.21): the fruit plane's x = shift is then drawn at the envelope's middle.
  */
-export function endPose(f: ViewFrame, cam: number, zoom: number): CameraPose {
+export function endPose(f: ViewFrame, cam: number, zoom: number, shift = 0): CameraPose {
   const play = cameraPose(f, cam);
-  if (zoom === 1) return play;
+  if (zoom === 1 && shift === 0) return play;
   const z = cameraPose({ ...f, H: f.H / zoom }, cam);
-  return { ...z, z: CAMERA_DISTANCE * zoom, fov: play.fov };
+  return { ...z, x: z.x + shift, z: CAMERA_DISTANCE * zoom, fov: play.fov };
 }
 
 /**
