@@ -36,6 +36,8 @@ const hoisted = vi.hoisted(() => ({
   haptics: [] as string[],
   /** A frame (s) the GL stage draws in its own effect as it turns inactive: after the board's feel goes, before its Pause. */
   windowFrame: 0,
+  /** Something else (a press) that lands in the same moment. */
+  windowAction: null as null | (() => void),
   scene: null as null | { celebration?: { pip: { kind: string } | null; tide: unknown } },
 }));
 await vi.hoisted(async () => {
@@ -67,6 +69,7 @@ vi.mock("../src/arcade/kit3d/GLStage", async () => {
       // marked it inactive and before its Pause effect has frozen the reef, as a real animation frame can.
       R.useEffect(() => {
         if (!p.active && hoisted.windowFrame > 0) { const s = hoisted.windowFrame; hoisted.windowFrame = 0; p.onFrame({} as never, 0, 0, s); }
+        if (!p.active && hoisted.windowAction) { const a = hoisted.windowAction; hoisted.windowAction = null; a(); }
       }, [p.active]); // eslint-disable-line react-hooks/exhaustive-deps
       return null;
     },
@@ -265,7 +268,7 @@ const last = () => saves[saves.length - 1]!;
 const blocked = (round: Reef3DState) => ({ slot: round.pieces.findIndex(p => p !== null), row: 7, col: 0 });
 
 beforeEach(() => {
-  hoisted.gl = null; hoisted.worlds = 0; hoisted.disposed = 0; hoisted.reduced = false; hoisted.haptics.length = 0; hoisted.windowFrame = 0; hoisted.scene = null;
+  hoisted.gl = null; hoisted.worlds = 0; hoisted.disposed = 0; hoisted.reduced = false; hoisted.haptics.length = 0; hoisted.windowFrame = 0; hoisted.windowAction = null; hoisted.scene = null;
   tones.length = 0; saves.length = 0;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 });
@@ -383,13 +386,19 @@ describe("RB1.14 the real board's cues and haptics", () => {
     expect(hoisted.haptics).toEqual([]);
   });
 
-  it("ignores the band's Finish while the round isn't active, and finishes once it is", async () => {
+  it("ignores the band's Finish while the round isn't active, even pressed as Pause opens, and finishes once it is", async () => {
     const ended: unknown[] = [];
     const finishButton = () => root!.root.findAll(n => n.props.testID === "reef3d-finish" && typeof n.type === "string")[0]!;
     const p = { level: "endless" as never, onEnd: (r: unknown) => { ended.push(r); } };
     await mount(p);
     await frames(10);
+    // A press that lands as Pause opens: after the board goes inactive, before its Pause effect freezes the reef.
+    hoisted.windowAction = finishButton().props.onAccessibilityTap;
     await rerender({ ...p, active: false });
+    expect(hoisted.windowAction).toBeNull();
+    await frames(5);
+    expect(saves).toHaveLength(1);
+    expect(ended).toEqual([]);
     await act(async () => { finishButton().props.onAccessibilityTap(); });
     await frames(5);
     expect(saves).toHaveLength(1);
@@ -398,6 +407,24 @@ describe("RB1.14 the real board's cues and haptics", () => {
     await act(async () => { finishButton().props.onAccessibilityTap(); });
     await frames(5);
     expect(last().status).not.toBe("playing");
+  });
+
+  it("ignores the band's \"Show a fit\" pressed as Pause opens, and shows the fit once the round is active", async () => {
+    const button = () => root!.root.findAll(n => n.props.testID === "reef3d-show-fit" && typeof n.type === "string")[0]!;
+    const p = { helper: true };
+    await mount(p);
+    await frames(10);
+    const unlit = button().props.style.backgroundColor;
+    hoisted.windowAction = button().props.onAccessibilityTap;
+    await rerender({ ...p, active: false });
+    expect(hoisted.windowAction).toBeNull();
+    await frames(5);
+    expect(button().props.style.backgroundColor).toBe(unlit);
+    await rerender({ ...p, active: true });
+    await frames(5);
+    await act(async () => { button().props.onAccessibilityTap(); });
+    await frames(5);
+    expect(button().props.style.backgroundColor).not.toBe(unlit);
   });
 
   it("on the web, lets go of a lift (and every touch) while the round isn't active", async () => {
