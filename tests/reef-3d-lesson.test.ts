@@ -12,6 +12,7 @@ import {
   REEF_LESSON_READER_LEAD_MS,
   REEF_WORLD_LESSON,
   ReefLessonRound,
+  reefLessonFinger,
   reefLessonFor,
   reefLessonFrame,
   reefLessonReef,
@@ -20,16 +21,19 @@ import {
   type ReefLessonBeat,
 } from "../src/arcade/games/reef-builder/play/lesson";
 import { REEF_LESSON_MODES } from "../src/arcade/games/reef-builder/play/lessonModes";
+import { reefLessonBox, reefLessonView } from "../src/arcade/games/reef-builder/play/lessonView";
 import { rulesForReef3DLevel, validReef3DState } from "../src/arcade/games/reef-builder/play/state";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
 
 const BOTTOM = [56, 57, 58, 59, 60, 61, 62, 63];
-/** Arenas the lesson draws in: the virtual arenas ShowMe.tsx frames the sheet's picture with on the stills' screens. */
-const ARENAS: [number, number][] = [[340, 440], [320, 420], [360, 470], [560, 360], [640, 300], [400, 520]];
+/** The screens the look stills are made on (pt), a small phone both ways, and the iPhone at the largest text size. */
+const SCREENS: [number, number, number][] = [[393, 852, 1], [852, 393, 1], [820, 1180, 1], [1180, 820, 1], [320, 568, 1], [375, 667, 1], [667, 375, 1], [393, 852, 2]];
+/** The least room under the drop point (arena pt): the hand is whole there, tilted a little at most (ShowMe.tsx). */
+const HAND = { tilted: 30 };
 
 /** Plays a whole showing at 60 fps, noting each change of beat and the play time it came on. */
-function playThrough(width = 340, height = 440) {
-  const round = new ReefLessonRound(REEF_WORLD_LESSON, reefLessonFrame(width, height, "world"));
+function playThrough(width = 340, height = 440, frame = reefLessonFrame(width, height, "world")) {
+  const round = new ReefLessonRound(REEF_WORLD_LESSON, frame);
   const beats: { beat: ReefLessonBeat; at: number }[] = [{ beat: round.beat, at: 0 }];
   while (!round.done) {
     round.advance(1000 / 60);
@@ -102,13 +106,23 @@ describe("one showing on the real engine", () => {
     expect(Math.abs(b.col - a.col)).toBeGreaterThan(0.5);
   });
 
-  it("plays the same lesson in every arena the sheet frames, upright and sideways, never clamped", () => {
-    for (const [w, h] of ARENAS) {
-      const frame = reefLessonFrame(w, h, "world");
-      expect(frame.clamped, `${w}x${h}`).toBe(false);
-      const { beats, round } = playThrough(w, h);
-      expect(beats.map((b) => b.beat), `${w}x${h}`).toEqual(["ready", "lift", "light", "glow", "clear"]);
-      expect(round.run.runtime.round.lines, `${w}x${h}`).toBe(1);
+  it("plays the same lesson in the picture every screen's sheet frames, upright and sideways, never clamped", () => {
+    for (const [w, h, fontScale] of SCREENS) {
+      const at = `${w}x${h} at ${fontScale}x`;
+      const box = reefLessonBox({ width: w, height: h, insets: { top: 0, bottom: 0 }, fontScale, goal: "Fill a line. Let the fish swim free." });
+      const view = reefLessonView(box.width, box.height, "world");
+      expect(view.frame.clamped, at).toBe(false);
+      const { beats, round } = playThrough(0, 0, view.frame);
+      expect(beats.map((b) => b.beat), at).toEqual(["ready", "lift", "light", "glow", "clear"]);
+      expect(round.run.runtime.round.lines, at).toBe(1);
+      // The drop puts the finger under the tray: the picture keeps water there, so the hand is seen whole, upright
+      // where there is room for it and only a little tilted where there is not.
+      const drop = reefLessonFinger(view.frame, reefLessonReef(REEF_WORLD_LESSON), REEF_WORLD_LESSON).target;
+      const under = view.arena.height - (drop.y - view.frame.origin.y);
+      expect(under, at).toBeGreaterThanOrEqual(HAND.tilted);
+      // The lagoon is drawn under it too: the stage fills the arena with the same camera.
+      expect([view.frame.stage.width, view.frame.stage.height], at).toEqual([view.arena.width, view.arena.height]);
+      expect(view.frame.stage.cell, at).toBe(view.frame.layout.space);
     }
   });
 });

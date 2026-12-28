@@ -178,8 +178,9 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
   </View>;
 }
 
-/** The hand is this tall under its fingertip (arena pt); nearer the picture's bottom edge than that, it tilts. */
-const HAND_REACH = 52;
+/** The hand reaches this far under its fingertip, with a little to spare (arena pt); nearer the picture's bottom edge
+ * than that, it tilts, all the way by `HAND_LOW`. */
+const HAND_REACH = 54, HAND_LOW = 24;
 /** How far it tilts at most (degrees, anticlockwise): it then points in from the right. */
 const HAND_TILT = 80;
 
@@ -189,7 +190,7 @@ const HAND_TILT = 80;
  * whole over the bottom row too.
  */
 function Hand({ x, y, room }: { x: number; y: number; room: number }) {
-  const tilt = HAND_TILT * Math.min(1, Math.max(0, (HAND_REACH - room) / (HAND_REACH - 12)));
+  const tilt = HAND_TILT * Math.min(1, Math.max(0, (HAND_REACH - room) / (HAND_REACH - HAND_LOW)));
   // Turned about the fingertip, (15, 3) in its 40 × 50 box, which is (-5, -22) from the box's middle.
   const turn = tilt > 0 ? [{ translateX: -5 }, { translateY: -22 }, { rotate: `${-tilt}deg` }, { translateY: 22 }, { translateX: 5 }] : undefined;
   return <View testID="reef-lesson-hand" pointerEvents="none" style={{ position: "absolute", left: x - 15, top: y - 3, transform: turn }}>

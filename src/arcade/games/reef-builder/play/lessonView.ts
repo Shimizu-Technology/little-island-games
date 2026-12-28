@@ -9,6 +9,10 @@
  * The lagoon is the board's own framing (band.ts), which needs an arena of at least 320 pt a side. A picture smaller
  * than that is drawn as a bigger arena of the same shape, scaled down to fit, so a small phone sees the same reef as a
  * big one, only smaller. The arena's top 48 pt, where a round's Back and Pause bar sits, is cut off: the lesson has none.
+ *
+ * The reef is framed a little short of the picture's bottom, and the lagoon's water goes on under the tray: a drop on
+ * the bottom row puts the finger under the tray (the lifted coral rides above it), and the lesson's hand needs room
+ * there to be seen whole.
  */
 import { REEF3D_MIN_ARENA, type Reef3DBoardFrame } from "./band";
 import { reef3DTextWidthWithMargin, REEF3D_OVERLAY_TOP, type Reef3DLayoutMode } from "./layout";
@@ -19,6 +23,9 @@ export const REEF_LESSON_MAX_H = 440;
 export const REEF_LESSON_MIN_H = 200;
 /** A tall picture is this many times its width where the screen has room: the upright reef with its band and tray. */
 export const REEF_LESSON_TALL = 1.15;
+
+/** Water left under the tray for the hand (arena pt). */
+export const REEF_LESSON_HAND_ROOM = 44;
 
 /** The shared sheet and frame (pt). */
 const SHEET = {
@@ -45,7 +52,7 @@ export type ReefLessonView = {
   /** The picture in the sheet (pt). */
   readonly width: number;
   readonly height: number;
-  /** The arena the lagoon is framed in, and how much it is drawn smaller to fit the picture (1 or less). */
+  /** The arena the lagoon is drawn in, and how much it is drawn smaller to fit the picture (1 or less). */
   readonly arena: { readonly width: number; readonly height: number };
   readonly scale: number;
   /** How far down the arena the picture starts (arena points): the round's bar, which the lesson has none of. */
@@ -69,14 +76,17 @@ export function reefLessonBox(s: ReefLessonScreen): { width: number; height: num
 
 /** The lesson's framing for a picture of `width × height`: the arena it draws, scaled to fit, its bar cut off. */
 export function reefLessonView(width: number, height: number, mode: Reef3DLayoutMode): ReefLessonView {
-  let k = Math.max(1, REEF3D_MIN_ARENA.width / width, (REEF3D_MIN_ARENA.height - REEF3D_OVERLAY_TOP) / height);
+  const room = REEF_LESSON_HAND_ROOM;
+  let k = Math.max(1, REEF3D_MIN_ARENA.width / width, (REEF3D_MIN_ARENA.height - REEF3D_OVERLAY_TOP + room) / height);
   let arena = { width: width * k, height: height * k + REEF3D_OVERLAY_TOP };
-  let frame = reefLessonFrame(arena.width, arena.height, mode);
+  let frame = reefLessonFrame(arena.width, arena.height - room, mode);
   // A shape the layout can't frame at this size: draw it bigger, until it can (never more than a few steps).
   for (let i = 0; frame.clamped && i < 8; i++) {
     k *= 1.15;
     arena = { width: width * k, height: height * k + REEF3D_OVERLAY_TOP };
-    frame = reefLessonFrame(arena.width, arena.height, mode);
+    frame = reefLessonFrame(arena.width, arena.height - room, mode);
   }
-  return { width, height, arena, scale: 1 / k, crop: REEF3D_OVERLAY_TOP, frame };
+  // The lagoon stage fills the whole arena, the water under the tray too: the same camera, only more of it.
+  const stage = { ...frame.stage, height: arena.height };
+  return { width, height, arena, scale: 1 / k, crop: REEF3D_OVERLAY_TOP, frame: { ...frame, arena: { width: frame.arena.width, height: arena.height }, stage } };
 }
