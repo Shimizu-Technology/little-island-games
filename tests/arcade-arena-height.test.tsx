@@ -10,12 +10,14 @@
  *
  * The page here is a stand-in for react-native-web's View as far as layout goes, as its useElementLayout does it:
  * the latest `onLayout` is kept on the view, the view is watched only if it had one when it mounted, and a watched
- * view reports its size once just after it mounts and again whenever the test resizes it. vitest has no layout engine
+ * view reports its size once just after it mounts and again whenever the test resizes it. As there, a report takes the
+ * view's handler when the observer fires and measures the view a task later (UIManager.measure's setTimeout), so the
+ * handler can be older than the page it measures. vitest has no layout engine
  * or ResizeObserver, so the sizes are the test's own. A view can instead be given its content box (`contents`), as
  * the ResizeObserver react-native-web starts watches it: its size is then reported with the padding and border its
  * style has at that moment, and a change to its padding alone is never reported. With `native` set, the stand-in is
- * Yoga instead (React Native's Fabric renderer): any view with an `onLayout` reports whenever its laid-out size
- * changes, its padding included. The screen, the store and the real play table are the app's;
+ * Yoga instead (React Native's Fabric renderer, with `Platform.OS` "ios"): any view with an `onLayout` reports
+ * whenever its laid-out size changes, its padding included, to its latest handler. The screen, the store and the real play table are the app's;
  * each board is a stand-in that keeps the size it was drawn at.
  */
 import React, { createContext } from 'react';
@@ -56,6 +58,30 @@ const page = vi.hoisted(() => ({
     this.reports.push({ id, height: layout.height });
     handler({ nativeEvent: { layout } });
   },
+  /** Measures waiting for their task, each with the handler its observer took. */
+  measures: [] as (() => void)[],
+  /** Measures wait until the test runs them (`measure`), not for their task. */
+  hold: false,
+  /**
+   * react-native-web's ResizeObserver callback for a watched view: it takes the view's handler now and measures the view
+   * a task later (UIManager.measure), giving that handler the size the page has then.
+   */
+  observe(id: string) {
+    const handler = this.watched.get(id)?.current;
+    if (typeof handler !== 'function') return;
+    this.measures.push(() => this.report(id, handler));
+    if (!this.hold) setTimeout(() => this.measure(), 0);
+  },
+  /** Runs the measures waiting. */
+  measure() { for (const run of this.measures.splice(0)) run(); },
+  /** Yoga's views with an `onLayout`, by test ID, each with its latest one. */
+  yoga: new Map<string, { current: Handler }>(),
+  /** A view's content changes size: on the web its observer fires (`observe`); Yoga reports it to the latest handler. */
+  resizeContent(id: string, content: { width: number; height: number }) {
+    this.contents.set(id, content);
+    if (this.native) this.report(id, this.yoga.get(id)?.current);
+    else this.observe(id);
+  },
 }));
 const safe = vi.hoisted(() => ({ insets: { top: 47, bottom: 34, left: 0, right: 0 }, listeners: new Set<() => void>() }));
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
@@ -72,10 +98,11 @@ vi.mock('react-native', async () => {
     // Watching starts only on mount, and only for a view that had a handler then.
     useLayoutEffect(() => {
       if (id) { page.mounts.push(id); page.styles.set(id, style); }
+      if (id && page.native) page.yoga.set(id, handler);
       if (!id || typeof handler.current !== 'function' || page.native) return;
       page.watched.set(id, handler);
       // A ResizeObserver reports a view's size once just after it starts watching it.
-      void Promise.resolve().then(() => { if (page.watched.get(id) === handler) page.report(id, handler.current); });
+      void Promise.resolve().then(() => { if (page.watched.get(id) === handler) page.observe(id); });
       return () => { if (page.watched.get(id) === handler) page.watched.delete(id); };
       // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only, as react-native-web observes: a later test ID or handler is never watched.
     }, []);
@@ -93,7 +120,7 @@ vi.mock('react-native', async () => {
     View, TextInput: 'TextInput', ScrollView: 'ScrollView',
     useWindowDimensions: () => viewport,
     AppState: { addEventListener: () => ({ remove() {} }) },
-    Platform: { OS: 'web', select: (o: Record<string, unknown>) => o.web ?? o.default },
+    Platform: { get OS() { return page.native ? 'ios' : 'web'; }, select: (o: Record<string, unknown>) => (page.native ? o.ios ?? o.native : o.web) ?? o.default },
     Dimensions: { get: () => ({ width: 390, height: 844 }) },
   };
 });
@@ -197,7 +224,12 @@ const { StoreProvider } = await import('../src/state/Store');
 const { emptySave } = await import('../src/state/validation');
 const { addLearner, selectLearner } = await import('../src/learn/learners');
 
-const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+// Waits out the page's measures too, which take a task (UIManager.measure's setTimeout).
+const settle = () => act(async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  await new Promise(done => setTimeout(done, 0));
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+});
 const textOf = (n: ReactTestInstance): string => n.children.map(c => typeof c === 'string' ? c : textOf(c)).join('');
 
 /** The screen's first guess at the arena on this phone: 844 less the safe areas (47 and 34) and a 62 pt header. */
@@ -210,6 +242,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
   page.mounts.length = 0; page.watched.clear(); page.sizes.clear(); page.contents.clear(); page.styles.clear(); page.reports.length = 0; page.native = false;
+  page.measures.length = 0; page.hold = false; page.yoga.clear();
   safe.insets = { top: 47, bottom: 34, left: 0, right: 0 }; focus.active = null;
   page.sizes.set('arcade-arena', { x: 0, y: 0, ...MEASURED });
   Object.assign(viewport, { width: 390, height: 844, fontScale: 1 });
@@ -248,7 +281,7 @@ async function startRound(level: 'w1-1' | 'endless') {
 /** Resizes a watched view, as a ResizeObserver reports it. */
 async function resize(testID: string, size: { width: number; height: number }) {
   page.sizes.set(testID, { x: 0, y: 0, ...size });
-  await act(async () => { page.watched.get(testID)?.current?.({ nativeEvent: { layout: page.sizes.get(testID)! } }); });
+  await act(async () => { page.observe(testID); });
   await settle();
 }
 
@@ -416,12 +449,43 @@ describe('the round\'s header when the top safe area changes mid-round', () => {
         expect(host('arcade-header')[0]).toBe(header);
         expect(boards.mounts).toBe(1);
       }
-      // A header that then changes size on the web (a taller line) is measured with its padding as it is now.
+      // A header that then changes size (a taller line) is measured with its padding as it is now: on the web its
+      // registered observer reports it, and Yoga lays it out again.
       await setInsets(to);
-      page.contents.set('arcade-header', { width: 390, height: ROW + 20 });
-      await act(async () => { page.report('arcade-header', host('arcade-header')[0].props.onLayout); });
+      if (!native) expect(page.watched.has('arcade-header')).toBe(true);
+      await act(async () => { page.resizeContent('arcade-header', { width: 390, height: ROW + 20 }); });
       await settle();
       expect(lastOverlayTop()).toBe(ROW + 20 + 16 + to);
+      expect(lastOverlayTop()).toBe(onPage());
+    });
+  }
+
+  // react-native-web takes the header's handler as its observer fires (a turn changes the header's width) and measures
+  // it a task later. Where the safe area's change lands in between (the window's resize before the safe area's), the
+  // handler is the older render's but the height it is given is the new padding's: the inset it records must be the
+  // one measured, or the HUD ends up behind the header (47 to 0) or far below it (0 to 47).
+  for (const [from, to] of [[0, 47], [47, 0]] as const) {
+    it(`web: the top safe area changes ${from} to ${to} between the observer firing and its measure: overlayTop is the header's height on the page`, async () => {
+      safe.insets = { ...safe.insets, top: from };
+      await open('lagoon-run');
+      await startRound('w1-1');
+      expect(lastOverlayTop()).toBe(ROW + 16 + from);
+      const header = host('arcade-header')[0];
+      page.hold = true;
+      // The header's width changes, and its observer fires, taking the handler drawn with the old safe area.
+      page.contents.set('arcade-header', { width: 389, height: ROW });
+      await act(async () => { page.observe('arcade-header'); });
+      expect(page.measures).toHaveLength(1);
+      // The safe area changes before the measure's task.
+      await setInsets(to);
+      expect(page.measures).toHaveLength(1);
+      // The measure reads the header as it is now, its padding holding the new safe area.
+      await act(async () => { page.measure(); });
+      await settle();
+      expect(onPage()).toBe(ROW + 16 + to);
+      expect(lastOverlayTop(), `${from} to ${to}`).toBe(onPage());
+      expect(host('arcade-header')[0]).toBe(header);
+      expect(boards.mounts).toBe(1);
     });
   }
 

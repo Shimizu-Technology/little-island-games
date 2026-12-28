@@ -640,7 +640,11 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // that padding. On the web the header is not measured again then (react-native-web watches its content box), so
   // the measured height moves by the change here, and the header is kept, with the focus on Back or Pause. On native
   // the padding change is measured, with the new safe area as its `top`, so this is the measured height itself.
-  const headerTop = edgeChrome ? insets.top : 0;
+  // A measure records the padding drawn when it is read, not when it was asked for: react-native-web takes the
+  // handler as its observer fires and reads the height a task later, and the safe area may change in between (a
+  // turn whose resize comes before the safe area's). So `onLayout` reads the padding last committed (`headerTopNow`).
+  const headerTop = edgeChrome ? insets.top : 0, headerTopNow = useRef(headerTop);
+  useLayoutEffect(() => { headerTopNow.current = headerTop; }, [headerTop]);
   const overlayHeight = headerHeight.top === undefined || headerHeight.top === headerTop ? headerHeight.height : headerHeight.height - headerHeight.top + headerTop;
   const board = level && playing ? <play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : helperOn} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} {...arena} overlayTop={arcadeOverlayTop(headerMode, overlayHeight, topSafe)} overlayInsets={edgeChrome ? insets : undefined} family={family} onPause={pause}/> : null;
   const helperCopy = typeof play.helperDetail === "function" ? play.helperDetail(isLearning, level ?? undefined) : play.helperDetail ?? "Slower play. Five hearts. Same stars.";
@@ -929,7 +933,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     <View
       key={`header-${overlayHeader.count}`}
       testID="arcade-header"
-      onLayout={overlaid ? event => { const next = Math.ceil(event.nativeEvent.layout.height); setHeaderHeight(previous => previous.height === next && previous.top === headerTop ? previous : { height: next, top: headerTop }); } : undefined}
+      onLayout={overlaid ? event => { const next = Math.ceil(event.nativeEvent.layout.height), top = headerTopNow.current; setHeaderHeight(previous => previous.height === next && previous.top === top ? previous : { height: next, top }); } : undefined}
       style={[
         {
           paddingHorizontal: 14,
