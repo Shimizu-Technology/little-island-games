@@ -14,7 +14,7 @@
  * - nothing moves under Pause, and the frame stays within 120 draw calls with everything at once.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Matrix4, Vector3, type Mesh } from "three";
+import { Matrix4, Vector3, type InstancedMesh } from "three";
 import { worldToScreen } from "../src/arcade/games/reef-builder/three/view";
 import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
 import { craft, colCells, fxRun, inside, islanderPose, onScreen, onScreenAt, pipOnScreen, polyp, positions, rowCells, type FxRun } from "./helpers/reef-3d-fx";
@@ -312,7 +312,7 @@ describe("RB1.14 the Clean Reef's ripples lie on open lagoon", () => {
       r.step(200);
       const at = placeAt(r, 0, 3, 7);
       until(r, at, 700);
-      const f = r.world.layout, mesh = inside(r.world).ripples.mesh as unknown as Mesh;
+      const f = r.world.layout, mesh = inside(r.world).ripples.mesh as unknown as InstancedMesh;
       expect(mesh.count, s.label).toBeGreaterThan(0);
       // Every drawn vertex of every ring, as the camera draws it.
       const geo = mesh.geometry.getAttribute("position"), m = new Matrix4(), v = new Vector3();
