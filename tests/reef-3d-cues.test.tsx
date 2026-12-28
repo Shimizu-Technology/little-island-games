@@ -1,0 +1,333 @@
+/**
+ * RB1.14 (issue #588): Reef Builder 3D's island cues and haptics.
+ * - **The shipped cues** (scripts/art/reef-premium-sounds.mjs): each file's format and length, the chimes richer for 1,
+ *   2, 3 and 4 or more lines (their notes read back from the samples), and the streak's six steps climbing our own
+ *   five-note scale; made offline (no network anywhere in the generator), each in the public receipt with its hash and
+ *   synthesis, each on the public export's list, and the generator byte-identical on a second run.
+ * - **Which cue each moment plays** (play/sounds.ts `reef3DCues`), from the real runtime's events: a bad drop plays
+ *   nothing and vibrates nothing.
+ * - **The real board** (play/Board3D.tsx, the lagoon stood in): its cues through `onTone` with no haptic there, and its
+ *   own haptics through the app's real `feel()` (expo-haptics stood in): a light tick on a pick-up, a soft thud on
+ *   placing, a warm pulse on a clear, none for a bad drop, and none while the round isn't active, the haptics setting is
+ *   off or motion is reduced. Over three rounds every lagoon is freed and no timer is left.
+ */
+import React from "react";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import TestRenderer, { act } from "react-test-renderer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultLook } from "../src/islander/look";
+import type { GLFrame } from "../src/arcade/kit3d/GLStage";
+import type { ReefBoard3DProps } from "../src/arcade/games/reef-builder/play/Board3D";
+import type { ArcadeLevel } from "../src/arcade/types";
+import { reduceReef3DRuntime, resumeReef3DRuntime, type Reef3DEvent, type Reef3DRuntimeInput } from "../src/arcade/games/reef-builder/play/engine3d";
+import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
+import { REEF3D_TONES, reef3DCues, reef3DVibrate, reefGameSounds } from "../src/arcade/games/reef-builder/play/sounds";
+import type { Reef3DState } from "../src/arcade/games/reef-builder/play/state";
+import { boardFrameOf, dragCoral } from "./helpers/reef-3d-finger";
+import { colCells, craft, polyp, rowCells } from "./helpers/reef-3d-fx";
+
+const hoisted = vi.hoisted(() => ({
+  gl: null as null | { onFrame: GLFrame; active: boolean }, worlds: 0, disposed: 0, reduced: false,
+  haptics: [] as string[],
+}));
+await vi.hoisted(async () => {
+  const { default: Module } = await import("node:module");
+  const extensions = (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions;
+  extensions[".wav"] = (m, path) => { m.exports = path; };
+});
+vi.mock("react-native", () => ({ View: "View", Text: "Text", Platform: { OS: "ios" }, AccessibilityInfo: {}, useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }) }));
+vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path", Circle: "Circle" }));
+vi.mock("react-native-safe-area-context", async () => {
+  const R = await import("react");
+  return { SafeAreaInsetsContext: R.createContext(null) };
+});
+vi.mock("expo-haptics", () => ({
+  impactAsync: (style: string) => { hoisted.haptics.push(`impact:${style}`); return Promise.resolve(); },
+  notificationAsync: (kind: string) => { hoisted.haptics.push(`notification:${kind}`); return Promise.resolve(); },
+  selectionAsync: () => { hoisted.haptics.push("selection"); return Promise.resolve(); },
+  ImpactFeedbackStyle: { Light: "light", Soft: "soft", Medium: "medium", Heavy: "heavy" }, NotificationFeedbackType: { Success: "success", Warning: "warning" },
+}));
+vi.mock("../src/components/motion", () => ({ useReducedMotion: () => hoisted.reduced }));
+vi.mock("../src/islander/active", () => ({ useActiveIslanderLook: () => defaultLook }));
+vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => false }));
+vi.mock("../src/arcade/kit3d/GLStage", () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { hoisted.gl = p; return null; } }));
+vi.mock("../src/arcade/games/reef-builder/three/LagoonWorld", () => ({
+  LagoonWorld: class { constructor() { hoisted.worlds++; } update() {} render() {} dispose() { hoisted.disposed++; } },
+}));
+
+const SFX = "assets/arcade/reef-sfx";
+const SAMPLE_RATE = 22_050;
+const SCALE = [415.3, 466.16, 523.25, 622.25, 698.46, 830.61];
+
+function readWav(path: string) {
+  const b = readFileSync(path);
+  const format = { audio: b.readUInt16LE(20), channels: b.readUInt16LE(22), rate: b.readUInt32LE(24), bits: b.readUInt16LE(34) };
+  const n = b.readUInt32LE(40) / 2, pcm = new Float64Array(n);
+  for (let i = 0; i < n; i++) pcm[i] = b.readInt16LE(44 + i * 2) / 32768;
+  return { format, pcm, seconds: n / SAMPLE_RATE };
+}
+/** The strength of `hz` in `pcm` over [from, to) seconds (a Goertzel filter). */
+function strength(pcm: Float64Array, hz: number, from = 0, to = pcm.length / SAMPLE_RATE) {
+  const a = Math.floor(from * SAMPLE_RATE), b = Math.min(pcm.length, Math.floor(to * SAMPLE_RATE));
+  const k = 2 * Math.cos((2 * Math.PI * hz) / SAMPLE_RATE);
+  let s1 = 0, s2 = 0;
+  for (let i = a; i < b; i++) { const s0 = pcm[i]! + k * s1 - s2; s2 = s1; s1 = s0; }
+  return Math.sqrt(s1 * s1 + s2 * s2 - k * s1 * s2) / (b - a);
+}
+/** The scale steps that ring in a clip: those within 12 dB of its strongest step. */
+const ringing = (pcm: Float64Array) => {
+  const s = SCALE.map(hz => strength(pcm, hz)), top = Math.max(...s);
+  return s.map((v, i) => (v > top / 4 ? i : -1)).filter(i => i >= 0);
+};
+
+describe("RB1.14 the shipped island cues", () => {
+  const files = Object.fromEntries(Object.entries(reefGameSounds.tones).map(([key, load]) => [key, String(load()).replace(`${process.cwd()}/`, "")]));
+
+  it("registers one file a cue, every one 22,050 Hz mono 16-bit, starting at once and ending at exactly 0, each as long as its moment", () => {
+    expect(Object.keys(files)).toEqual([...REEF3D_TONES]);
+    const length: Record<string, [number, number]> = {
+      "reef3d-pick": [0.06, 0.08], "reef3d-place": [0.065, 0.085], "reef3d-clean": [0.9, 1.2], "reef3d-tide": [0.8, 1.0], "reef3d-pip": [0.25, 0.45],
+      ...Object.fromEntries([1, 2, 3, 4].map(n => [`reef3d-chime-${n}`, [0.95, 1.05]])),
+      ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(n => [`reef3d-streak-${n}`, [0.3, 0.6]])),
+    };
+    for (const [key, path] of Object.entries(files)) {
+      const { format, pcm, seconds } = readWav(path);
+      expect(format, key).toEqual({ audio: 1, channels: 1, rate: SAMPLE_RATE, bits: 16 });
+      expect(seconds, key).toBeGreaterThanOrEqual(length[key]![0]);
+      expect(seconds, key).toBeLessThanOrEqual(length[key]![1]);
+      // Sounding within its first 5 ms (on the event's frame), and ending at exactly 0, with no click.
+      expect(Math.max(...Array.from(pcm.subarray(0, Math.round(0.005 * SAMPLE_RATE)), Math.abs)), key).toBeGreaterThan(0.002);
+      expect(pcm[pcm.length - 1], key).toBe(0);
+    }
+    // A bad drop is silent: no clip for it at all.
+    expect(Object.keys(files).filter(k => /bump|bad|wrong|miss/.test(k))).toEqual([]);
+  });
+
+  it("rings richer chimes for 1, 2, 3 and 4 or more lines: one, two, three and four notes of our scale", () => {
+    expect([1, 2, 3, 4].map(n => ringing(readWav(files[`reef3d-chime-${n}`]!).pcm))).toEqual([[0], [0, 2], [0, 2, 3], [0, 2, 3, 5]]);
+  });
+
+  it("climbs our own five-note island scale for streaks 1 to 6: each step its own note, higher than the last", () => {
+    const notes = [1, 2, 3, 4, 5, 6].map(n => {
+      const s = SCALE.map(hz => strength(readWav(files[`reef3d-streak-${n}`]!).pcm, hz));
+      return s.indexOf(Math.max(...s));
+    });
+    expect(notes).toEqual([0, 1, 2, 3, 4, 5]);
+    // Five notes, the sixth step the first an octave up.
+    expect(SCALE[5]! / SCALE[0]!).toBeCloseTo(2, 2);
+  });
+
+  it("is made offline, by us: the generator reaches no network, and every file is in the public receipt with its hash and synthesis, and on the export's list", () => {
+    const generator = readFileSync("scripts/art/reef-premium-sounds.mjs", "utf8");
+    expect(generator).not.toMatch(/\bfetch\s*\(|node:https?|node:net|node:dgram|https?:\/\//);
+    expect([...generator.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1]).sort()).toEqual(["node:buffer", "node:crypto", "node:fs", "node:path", "node:url"]);
+    const receipt = JSON.parse(readFileSync("scripts/public-audio-receipt.json", "utf8")) as { sha256: Record<string, string>; sources: Record<string, { generator: string; key: string; parameters: unknown }> };
+    const exporter = readFileSync("scripts/export-public.mjs", "utf8");
+    const shipped = [...Object.values(files), String(reefGameSounds.music!()).replace(`${process.cwd()}/`, "")];
+    expect(Object.keys(receipt.sha256).filter(p => p.startsWith("arcade/reef-sfx/")).sort()).toEqual(shipped.map(p => p.replace("assets/", "")).sort());
+    for (const path of shipped) {
+      const rel = path.replace("assets/", "");
+      expect(receipt.sha256[rel], rel).toBe(createHash("sha256").update(readFileSync(path)).digest("hex"));
+      expect(receipt.sources[rel], rel).toMatchObject({ generator: "scripts/art/reef-premium-sounds.mjs" });
+      const name = rel.replace("arcade/reef-sfx/", "").replace(".wav", "");
+      const listed = exporter.includes(`'${name}'`) || /chime-|streak-/.test(name) && exporter.includes(`arcade/reef-sfx/${name.replace(/\d+$/, "")}\${i + 1}.wav`);
+      expect(listed, `${rel} on the export list`).toBe(true);
+    }
+  });
+
+  it("writes byte-identical files and receipt on a second run, touching only its own receipt entries", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "reef-sfx-"));
+    try {
+      const real = readFileSync("scripts/public-audio-receipt.json", "utf8");
+      const copy = join(scratch, "receipt.json");
+      writeFileSync(copy, real);
+      execFileSync(process.execPath, ["scripts/art/reef-premium-sounds.mjs", "--out", join(scratch, "out"), "--receipt", copy], { encoding: "utf8" });
+      expect(readFileSync(copy, "utf8")).toBe(real);
+      for (const path of [...Object.values(files), `${SFX}/lagoon-wash.wav`]) {
+        expect(readFileSync(join(scratch, "out", path.split("/").at(-1)!)).equals(readFileSync(path)), path).toBe(true);
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+/** One runtime input's events. */
+function eventsOf(state: Reef3DState, inputs: Reef3DRuntimeInput[]): Reef3DEvent[][] {
+  let rt = resumeReef3DRuntime(state);
+  return inputs.map(input => { const out = reduceReef3DRuntime(rt, input); rt = out.state; return [...out.events]; });
+}
+const cues = (events: Reef3DEvent[], streaks = true) => reef3DCues(events, { streaks }).map(c => `${c.tone ?? "-"}/${c.feel ?? "-"}`);
+/** Row 3 one coral short, with a fish waiting at space 56 (away from it), so no new fish arrives on the drop. */
+const oneLine = (o: Partial<Reef3DState> = {}) => craft("endless", [...rowCells(3, 0, 6), 56], [polyp(), polyp(1), polyp(3)], { fish: [56], ...o });
+
+describe("RB1.14 which cue each moment plays", () => {
+  it("a pick-up: the soft bubble and a light tick; a placing: the coral tik and a soft thud", () => {
+    const [pick, place] = eventsOf(oneLine(), [{ type: "step", ms: 200 }, { type: "pick", slot: 1 }, { type: "place", slot: 1, row: 0, col: 0 }]).slice(1);
+    expect(cues(pick!)).toEqual(["reef3d-pick/select"]);
+    expect(cues(place!)).toEqual(["reef3d-place/soft"]);
+  });
+
+  it("a bad drop plays nothing and vibrates nothing: no clip, no haptic", () => {
+    const [, pick, bad] = eventsOf(oneLine(), [{ type: "step", ms: 200 }, { type: "pick", slot: 1 }, { type: "place", slot: 1, row: 3, col: 0 }]);
+    expect(bad!.some(e => e.kind === "float-home-start")).toBe(true);
+    expect(cues(pick!)).toEqual(["reef3d-pick/select"]);
+    expect(cues(bad!)).toEqual([]);
+  });
+
+  it("a clear: its chime with a warm pulse (stronger for 2 or more lines), the streak's next note (holding at the sixth), Pip on a streak of 3, a freed fish or a Clean Reef", () => {
+    const one = eventsOf(oneLine(), [{ type: "place", slot: 0, row: 3, col: 7 }])[0]!;
+    expect(cues(one)).toEqual(["reef3d-chime-1/medium", "reef3d-streak-1/-"]);
+    const two = eventsOf(craft("endless", [...rowCells(3, 0, 6), ...colCells(7, [0, 1, 2, 4, 5, 6, 7]), 56], [polyp(), polyp(1), polyp(3)], { fish: [56] }), [{ type: "place", slot: 0, row: 3, col: 7 }])[0]!;
+    expect(cues(two)).toEqual(["reef3d-chime-2/success", "reef3d-streak-1/-"]);
+    expect(cues(eventsOf(oneLine({ streak: 2 }), [{ type: "place", slot: 0, row: 3, col: 7 }])[0]!)).toEqual(["reef3d-chime-1/medium", "reef3d-streak-3/-", "reef3d-pip/-"]);
+    expect(cues(eventsOf(oneLine({ streak: 8 }), [{ type: "place", slot: 0, row: 3, col: 7 }])[0]!)).toEqual(["reef3d-chime-1/medium", "reef3d-streak-6/-", "reef3d-pip/-"]);
+    expect(cues(eventsOf(oneLine({ fish: [26, 56] }), [{ type: "place", slot: 0, row: 3, col: 7 }])[0]!)).toEqual(["reef3d-chime-1/medium", "reef3d-streak-1/-", "reef3d-pip/-"]);
+    const clean = eventsOf(craft("endless", rowCells(3, 0, 6), [polyp(), polyp(1), polyp(3)]), [{ type: "place", slot: 0, row: 3, col: 7 }])[0]!;
+    expect(cues(clean)).toEqual(["reef3d-chime-1/medium", "reef3d-streak-1/-", "reef3d-clean/-", "reef3d-pip/-"]);
+    // Make Ten has no streak: its clears play the chime alone.
+    expect(cues(one, false)).toEqual(["reef3d-chime-1/medium"]);
+  });
+
+  it("a tide: the wash as it starts to roll, with a gentle haptic, and nothing during its hold", () => {
+    const cells: number[] = [];
+    for (const r of [0, 3, 7]) for (const c of [0, 2, 4, 6]) cells.push(r * 8 + c);
+    for (const r of [1, 5]) for (const c of [1, 3, 5, 7]) cells.push(r * 8 + c);
+    for (const c of [1, 2, 3, 4, 5, 6]) cells.push(16 + c);
+    for (const c of [0, 2, 3, 4, 5, 6]) cells.push(32 + c);
+    for (const c of [0, 1, 2, 3, 4, 5]) cells.push(48 + c);
+    const state = craft("endless", cells, [polyp(1), { shape: 6, value: 1, color: 2, source: "dealt" }, null], { seed: 515, hearts: 3, tides: 0, fish: [0, 48], moves: 1, streak: 3, emptyDrops: 1 });
+    const [drop, hold, wash] = eventsOf(state, [{ type: "place", slot: 0, row: 6, col: 6 }, { type: "step", ms: 300 }, { type: "step", ms: 300 }]);
+    expect(drop!.some(e => e.kind === "tide-hold-start")).toBe(true);
+    expect(cues(drop!)).toEqual(["reef3d-place/soft"]);
+    expect(cues(hold!)).toEqual([]);
+    expect(cues(wash!)).toEqual(["reef3d-tide/soft"]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The real board.
+// ---------------------------------------------------------------------------------------------
+
+const W = 393, H = 852 - 59 - 34;
+let root: TestRenderer.ReactTestRenderer | undefined;
+const tones: [string, unknown][] = [];
+const saves: Reef3DState[] = [];
+async function element(p: Partial<ReefBoard3DProps>) {
+  const { ReefBoard3D } = await import("../src/arcade/games/reef-builder/play/Board3D");
+  const props = {
+    level: reef3DLevel("w1-1")! as ArcadeLevel, seed: 9, helper: false, active: true, width: W, height: H, outfit: "island", haptics: true,
+    onResult: () => {}, onEnd: () => {}, onSaveReef: (s: unknown) => { saves.push(s as Reef3DState); },
+    onTone: Object.assign((key: string, haptic?: unknown) => { tones.push([key, haptic]); }, {}) as never,
+    onSay: (() => false) as never, debug: false, family: { mode: "solo", strength: "gentle", names: ["Tester"] }, scores: [],
+    ...p,
+  } as ReefBoard3DProps;
+  return <ReefBoard3D {...props}/>;
+}
+async function mount(p: Partial<ReefBoard3DProps> = {}) { const el = await element(p); await act(async () => { root = TestRenderer.create(el); }); }
+async function rerender(p: Partial<ReefBoard3DProps>) { const el = await element(p); await act(async () => { root!.update(el); }); }
+async function frames(n: number) { await act(async () => { for (let i = 0; i < n; i++) hoisted.gl!.onFrame({} as never, 0, 0, hoisted.gl!.active ? 1 / 60 : 0); }); }
+/** Lets the feel helper's first lazy load and each vibration's promise settle. */
+const settle = async () => { await act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise(r => setTimeout(r, 0)); }); };
+const touch = async (kind: "down" | "move" | "up" | "cancel", id: number, x: number, y: number) => {
+  const s = root!.root.findAll(n => typeof n.props.onTouch === "function")[0]!;
+  await act(async () => { s.props.onTouch(kind, id, x, y); });
+};
+const last = () => saves[saves.length - 1]!;
+/** The opening reef has coral on row 7, columns 0 to 2: a coral dropped there can't land. */
+const blocked = (round: Reef3DState) => ({ slot: round.pieces.findIndex(p => p !== null), row: 7, col: 0 });
+
+beforeEach(() => {
+  hoisted.gl = null; hoisted.worlds = 0; hoisted.disposed = 0; hoisted.reduced = false; hoisted.haptics.length = 0;
+  tones.length = 0; saves.length = 0;
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+});
+afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+describe("RB1.14 the real board's cues and haptics", () => {
+  it("plays each moment's cue with no haptic through the player, and vibrates the app's own rows itself; a bad drop gives nothing at all", async () => {
+    await mount();
+    await frames(20);
+    await settle();
+    expect(tones).toEqual([]);
+    // A bad drop: picked up (the light tick), then let go where it can't land: it floats home, silent and still.
+    await dragCoral(touch, boardFrameOf(W, H, last()), last(), blocked(last()));
+    await frames(10);
+    await settle();
+    expect(saves).toHaveLength(1);
+    expect(tones).toEqual([["reef3d-pick", false]]);
+    expect(hoisted.haptics).toEqual(["selection"]);
+    // A real drop that lands: the tick on the pick-up and the soft thud on placing.
+    tones.length = 0; hoisted.haptics.length = 0;
+    const round = last(), slot = round.pieces.findIndex(p => p !== null);
+    await dragCoral(touch, boardFrameOf(W, H, round), round, { slot, row: 0, col: 0 });
+    await frames(5);
+    await settle();
+    expect(saves).toHaveLength(2);
+    expect(tones).toEqual([["reef3d-pick", false], ["reef3d-place", false]]);
+    expect(hoisted.haptics).toEqual(["selection", "impact:soft"]);
+  });
+
+  it("feels each moment through the app's existing rows: a warm medium pulse for a clear, a stronger success pulse for 2 or more lines, nothing under Reduce Motion", async () => {
+    for (const lines of [1, 2]) {
+      const [cue] = reef3DCues(eventsOf(lines === 1 ? oneLine() : craft("endless", [...rowCells(3, 0, 6), ...colCells(7, [0, 1, 2, 4, 5, 6, 7]), 56], [polyp(), polyp(1), polyp(3)], { fish: [56] }), [{ type: "place", slot: 0, row: 3, col: 7 }])[0]!, { streaks: true });
+      hoisted.haptics.length = 0;
+      await reef3DVibrate(cue!.feel!);
+      await reef3DVibrate(cue!.feel!, { reduceMotion: true });
+      expect(hoisted.haptics, `${lines} lines`).toEqual([lines === 1 ? "impact:medium" : "notification:success"]);
+    }
+    hoisted.haptics.length = 0;
+    for (const kind of ["select", "soft"] as const) await reef3DVibrate(kind);
+    expect(hoisted.haptics).toEqual(["selection", "impact:soft"]);
+  });
+
+  it("vibrates nothing with the haptics setting off or under Reduce Motion, though the cues still play", async () => {
+    for (const [p, reduced] of [[{ haptics: false }, false], [{}, true]] as const) {
+      hoisted.reduced = reduced; hoisted.haptics.length = 0; tones.length = 0; saves.length = 0;
+      await mount(p);
+      await frames(20);
+      const round = last(), slot = round.pieces.findIndex(x => x !== null);
+      await dragCoral(touch, boardFrameOf(W, H, round), round, { slot, row: 0, col: 0 });
+      await frames(5);
+      await settle();
+      expect(tones.map(t => t[0])).toEqual(["reef3d-pick", "reef3d-place"]);
+      expect(hoisted.haptics).toEqual([]);
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+  });
+
+  it("sounds and vibrates nothing while the round isn't active (Pause, a sheet, the background)", async () => {
+    await mount();
+    await frames(20);
+    await rerender({ active: false });
+    // Whatever arrives under Pause (frames, a touch) sounds nothing.
+    await frames(30);
+    const round = last(), slot = round.pieces.findIndex(x => x !== null);
+    await dragCoral(touch, boardFrameOf(W, H, round), round, { slot, row: 0, col: 0 });
+    await frames(10);
+    await settle();
+    expect(tones).toEqual([]);
+    expect(hoisted.haptics).toEqual([]);
+  });
+
+  it("over three rounds frees every lagoon it made and leaves no timer running", async () => {
+    vi.useFakeTimers();
+    for (let round = 0; round < 3; round++) {
+      await mount({ seed: 9 + round });
+      await frames(20);
+      const r = last(), slot = r.pieces.findIndex(x => x !== null);
+      await dragCoral(touch, boardFrameOf(W, H, r), r, { slot, row: 0, col: 0 });
+      await frames(60);
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+    expect(hoisted.worlds).toBe(3);
+    expect(hoisted.disposed).toBe(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
