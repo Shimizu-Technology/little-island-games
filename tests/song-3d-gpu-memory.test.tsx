@@ -95,12 +95,12 @@ it('keeps the GPU budget and disposes letter meshes and the picture shore over t
       mostTriangles = Math.max(mostTriangles, stats.triangles);
     });
     await frame();
-    await act(async () => vi.advanceTimersByTimeAsync(2500));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
     await frame();
-    await act(async () => vi.advanceTimersByTimeAsync(9500));
+    await act(async () => { await vi.advanceTimersByTimeAsync(9500); });
     for (const slot of [0, 1, 2]) {
       await act(async () => hostsById(root!, `song3d-reader-shell-${slot}`)[0].props.onPress());
-      await act(async () => vi.advanceTimersByTimeAsync(310));
+      await act(async () => { await vi.advanceTimersByTimeAsync(310); });
     }
     await frame();
     const pictures = hostsById(root!, /^song3d-picture-\d$/);
@@ -111,7 +111,7 @@ it('keeps the GPU budget and disposes letter meshes and the picture shore over t
     const correct = pictures.find(node => node.props.accessibilityLabel === `Word picture: ${song3DWordAt(index)}`);
     expect(correct).toBeDefined();
     await act(async () => correct!.props.onPress());
-    await act(async () => vi.advanceTimersByTimeAsync(1200));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
     await act(async () => root!.unmount());
     root = undefined;
     expect(live.size).toBe(0);

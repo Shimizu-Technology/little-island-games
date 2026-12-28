@@ -346,7 +346,7 @@ describe('rendered Sound a Word pictures and controls', () => {
     const right = cards().findIndex(p => p.props.accessibilityState.selected);
     expect(cards()[right].props.accessibilityLabel).toBe(`Word picture: ${word}`);
     const key = String(right + 1);
-    act(() => keys.dispatchEvent(Object.assign(new Event('keydown'), { key, code: `Digit${key}` })));
+    act(() => { keys.dispatchEvent(Object.assign(new Event('keydown'), { key, code: `Digit${key}` })); });
     await pass(1200);
     expect(board!.results).toEqual([[expect.objectContaining({ stars: 3 }), true]]);
   });
