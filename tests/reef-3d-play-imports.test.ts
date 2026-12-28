@@ -17,10 +17,11 @@ const LAYOUT = `${DIR}/layout.ts`;
 const GESTURE = `${DIR}/gesture.ts`;
 const MINE = [LAYOUT, GESTURE] as const;
 /**
- * RB1.12's 3D board (issue #586) is the one place that imports layout.ts and gesture.ts. It is itself unwired: no app
- * file imports it (`tests/reef-3d-board-imports.test.ts`), so the layout and gesture still reach no screen.
+ * RB1.12's 3D board (issue #586) and RB1.13's idle prompt (idle.ts, issue #587), which the board draws, are the only
+ * places that import layout.ts and gesture.ts. Since RB1.13 the board is wired behind `REEF_3D`, reached only through
+ * play/Round3D.tsx's lazy import (`tests/reef-3d-board-imports.test.ts`).
  */
-const BOARD = new Set([`${DIR}/Board3D.tsx`, `${DIR}/band.ts`, `${DIR}/run.ts`]);
+const BOARD = new Set([`${DIR}/Board3D.tsx`, `${DIR}/band.ts`, `${DIR}/run.ts`, `${DIR}/idle.ts`]);
 
 const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   [LAYOUT]: [
@@ -64,7 +65,7 @@ describe("RB1.07 Reef 3D layout and gesture purity and unwired guard", () => {
     expect(gestureSrc).toMatch(/\bresolveDropSpot\(/);
   });
 
-  it("no app file but RB1.12's unwired board imports layout.ts or gesture.ts yet, from any folder, static or dynamic", () => {
+  it("no app file but the 3D board and its idle prompt imports layout.ts or gesture.ts, from any folder, static or dynamic", () => {
     const allApp = appFiles(".");
     const layoutUsers = allApp.filter(
       (f) =>

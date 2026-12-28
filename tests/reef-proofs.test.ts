@@ -704,11 +704,12 @@ describe("isolation, purity and unwired guard", () => {
         edgesOf(root, f).some((e) => e.to === PROVED),
     );
 
-  it("proved.ts has zero imports, zero Math.random/clocks, and no app file imports it yet (probes caught)", () => {
+  it("proved.ts has zero imports, zero Math.random/clocks, and no app file imports it but RB1.13's 3D round (probes caught)", () => {
     expect(edgesOf(".", PROVED)).toEqual([]);
     const provedSrc = readFileSync(PROVED, "utf8");
     expect(provedSrc).not.toMatch(/\bMath\.random\b|\bDate\.now\b|\bnew\s+Date\b|\bperformance\.now\b/);
-    expect(findProvedImporters(".")).toEqual([]);
+    // RB1.13 (issue #587): the 3D round serves a proved seed (`reefScoredSeed`), and nothing else in the app reads the pool.
+    expect(findProvedImporters(".")).toEqual(["src/arcade/games/reef-builder/play/Round3D.tsx"]);
     expect(REEF_3D.size).toBe(0);
 
     // Temp probe: verify static, dynamic import(), and require() importers are caught.
