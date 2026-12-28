@@ -265,6 +265,132 @@ describe('G2: no fruit is in the air in the end picture', () => {
     // view at full size on the end's first frame, and grows the half one.
   }, SLOW);
 
+  describe('the end\'s hold on the fruit in the air (order p1.22 round 3: endLatch)', () => {
+    const n = 22, tray = 0.12, base = roundAt(tray, towerOf(n)), line = catchLine(n);
+    const upright = framingOf(viewNamed('iPad mini upright'), true), sideways = framingOf(viewNamed('iPad mini sideways'), true);
+    const at = (world: StandWorld, kind: FruitKind, x: number) => drawn(world, kind).filter(q => Math.abs(q.x - x) < 1e-6);
+    /** The size one play frame of a fresh world draws fruit `x` at, in `state`. */
+    const sizeIn = (state: OrderState, kind: FruitKind, x: number, rm: boolean) => {
+      const w = new StandWorld(defaultLook);
+      w.update({ state, framing: upright, reducedMotion: rm, dt: FRAME });
+      const d = at(w, kind, x);
+      w.dispose();
+      return d[0]?.scale ?? 0;
+    };
+    /**
+     * A round at `tick` as it ends: a mango missed left of the tray (x `missX`, kept miss number `missed`) and two limes
+     * not yet judged, one coming through the window's top edge (about half drawn) and one far above it (not drawn).
+     */
+    const roundWith = (tick: number, missed: number, sand: OrderState['sand'], missX: number, half: number, hidden: number, rm: boolean) => {
+      const lime = (k: number, x: number, from: number) => falling(k, 'lime', x, from, tick);
+      let halfAt = line, size = 0;
+      for (let from = line; from < line + 4 && !(size > 0.2 && size < 0.8); from += 0.005) {
+        halfAt = from;
+        size = sizeIn({ ...base, tick: tick + 1, fruit: [lime(half, -0.1, from)], missed, sand }, 'lime', -0.1, rm);
+      }
+      const air = [lime(half, -0.1, halfAt), lime(hidden, 0.02, halfAt + 1)];
+      const before: OrderState = { ...base, tick, fruit: [falling(900 + missed, 'mango', missX, line + 0.002, tick - 1), ...air], missed, sand };
+      const after: OrderState = { ...base, tick: tick + 1, fruit: air, missed: missed + 1, sand: [...sand, { kind: 'mango', x: missX }] };
+      // How many play frames the miss takes to land, on a world of its own.
+      const probe = new StandWorld(defaultLook);
+      probe.update({ state: before, framing: upright, reducedMotion: rm, dt: FRAME });
+      probe.update({ state: after, framing: upright, reducedMotion: rm, dt: FRAME });
+      let land = 0;
+      while (probe.misses.flightOf(missed) && land < 2000) { probe.update({ state: after, framing: upright, reducedMotion: rm, dt: FRAME }); land++; }
+      probe.dispose();
+      expect(size, 'a lime half in view').toBeGreaterThan(0.2);
+      expect(size).toBeLessThan(0.8);
+      expect(land).toBeGreaterThan(3);
+      return { before, after, land, size };
+    };
+    /** Plays `r` on `world` until its miss is `early` frames from landing, the window's top edge on the limes. */
+    const playUntil = (world: StandWorld, r: ReturnType<typeof roundWith>, early: number, rm: boolean) => {
+      world.update({ state: r.before, framing: upright, reducedMotion: rm, dt: FRAME });
+      world.update({ state: r.after, framing: upright, reducedMotion: rm, dt: FRAME });
+      for (let i = 0; i < r.land - early; i++) world.update({ state: r.after, framing: upright, reducedMotion: rm, dt: FRAME });
+    };
+    const endOn = (f: OrderFraming, t: number, rm: boolean) => {
+      const aim = aimFor(f, n, tray, 1);
+      return endSceneAt(n * STEP_HEIGHT, t, rm, undefined, aim.zoom, aim.shift, aim.lower).scene;
+    };
+    /** What an end frame at `t` must draw: the miss fading then gone, the half lime from its size, the hidden one never. */
+    const expectEnd = (world: StandWorld, r: ReturnType<typeof roundWith>, missX: number, t: number, tag: string) => {
+      const miss = at(world, 'mango', missX), half = at(world, 'lime', -0.1);
+      expect(at(world, 'lime', 0.02), `${tag}: the lime out of view`).toHaveLength(0);
+      if (t >= END_FADE_SECONDS) {
+        expect(miss, `${tag}: the faded miss`).toHaveLength(0);
+        expect(half, `${tag}: the faded lime`).toHaveLength(0);
+        return;
+      }
+      expect(miss, `${tag}: the miss`).toHaveLength(1);
+      expect(miss[0].scale, `${tag}: the miss`).toBeCloseTo(endFade(t), 6);
+      expect(half, `${tag}: the half lime`).toHaveLength(1);
+      expect(half[0].scale, `${tag}: the half lime`).toBeCloseTo(r.size * endFade(t), 6);
+    };
+
+    it.each([false, true])('holds through Pause and a change of view mid-fade: the faded miss stays gone and the limes keep the size they had; Reduce Motion %s', rm => {
+      const world = new StandWorld(defaultLook), r = roundWith(base.tick, 0, [], -0.2, 950, 951, rm);
+      playUntil(world, r, 2, rm);
+      expect(at(world, 'lime', -0.1)[0]?.scale).toBeCloseTo(r.size, 6);
+      let f = upright, t = 0, frames = 0;
+      const step = (dt: number, tag: string) => {
+        world.update({ state: r.after, framing: f, reducedMotion: rm, dt, end: endOn(f, t, rm) });
+        expectEnd(world, r, -0.2, t, `${tag}, t ${t.toFixed(3)}`);
+        frames++;
+      };
+      const last = endSeconds(n * STEP_HEIGHT, rm) + PICNIC_SECONDS;
+      for (; t < 0.15; t += FRAME) step(FRAME, 'upright');
+      // Paused mid-fade: no time passes and the end holds its moment, for half a second of frames.
+      for (let i = 0; i < 30; i++) step(0, 'paused mid-fade');
+      // Resumed, then turned sideways mid-fade: the end aims again for the new view.
+      for (let i = 0; i < 3; i++, t += FRAME) step(FRAME, 'resumed');
+      f = sideways;
+      for (; t < 0.25; t += FRAME) step(FRAME, 'sideways mid-fade');
+      // Paused and turned back upright once faded, then on to the end's last frame.
+      for (; t < 0.5; t += FRAME) step(FRAME, 'sideways');
+      for (let i = 0; i < 30; i++) step(0, 'paused once faded');
+      f = upright;
+      for (; t <= last; t += FRAME) step(FRAME, 'upright again');
+      expect(frames).toBeGreaterThan(100);
+      world.dispose();
+      // Planted fault: taking the end's hold again on a change of view, with the limes' sizes from the view then (the
+      // end view's window) fails here: the half lime is drawn at another size from the turn on.
+    }, SLOW);
+
+    it.each([['play resumes', 1], ['a new round starts', -1]] as const)('is let go of when %s: a fruit in play is drawn at its own size, and the next end holds afresh; Reduce Motion both', (_, dir) => {
+      for (const rm of [false, true]) {
+        const world = new StandWorld(defaultLook), r1 = roundWith(base.tick, 0, [], -0.2, 950, 951, rm);
+        playUntil(world, r1, 1, rm);
+        for (const t of endFrames(n, rm, 15)) {
+          world.update({ state: r1.after, framing: upright, reducedMotion: rm, dt: 1 / 15, end: endOn(upright, t, rm) });
+          expectEnd(world, r1, -0.2, t, `first end, t ${t.toFixed(3)}`);
+        }
+        // Back in play: after the round (its clock on, the first miss kept in the sand) or in a new round (its clock
+        // started again, no misses yet), with new fruit and a new miss coming.
+        const tick2 = dir > 0 ? r1.after.tick + 600 : base.tick - 600, missed2 = dir > 0 ? 1 : 0;
+        const sand2: OrderState['sand'] = dir > 0 ? r1.after.sand : [];
+        const r2 = roundWith(tick2, missed2, sand2, -0.26, 960, 961, rm);
+        world.update({ state: r2.before, framing: upright, reducedMotion: rm, dt: FRAME });
+        const fresh = sizeIn(r2.before, 'lime', -0.1, rm), shown = at(world, 'lime', -0.1);
+        expect(fresh).toBeGreaterThan(0);
+        expect(shown, `${rm ? 'Reduce Motion: ' : ''}the new lime in play`).toHaveLength(1);
+        expect(shown[0].scale).toBeCloseTo(fresh, 6);
+        world.update({ state: r2.after, framing: upright, reducedMotion: rm, dt: FRAME });
+        for (let i = 0; i < r2.land - 1; i++) world.update({ state: r2.after, framing: upright, reducedMotion: rm, dt: FRAME });
+        expect(world.misses.flightOf(missed2), 'the new miss is falling as the second end begins').toBeDefined();
+        for (const t of endFrames(n, rm, 15)) {
+          world.update({ state: r2.after, framing: upright, reducedMotion: rm, dt: 1 / 15, end: endOn(upright, t, rm) });
+          expectEnd(world, r2, -0.26, t, `second end, t ${t.toFixed(3)}`);
+          // The first round's miss landed long ago: after the round it lies whole in the sand, never faded.
+          if (dir > 0) expect(at(world, 'mango', -0.2).map(q => q.scale), `second end, t ${t.toFixed(3)}: the first miss`).toEqual([1]);
+        }
+        world.dispose();
+      }
+      // Planted fault: keeping the end's hold when play resumes (no `if (!end) this.endLatch = null`) fails here in
+      // play: the new lime is not drawn, the stale hold having no size for it.
+    }, SLOW);
+  });
+
   it('a miss that landed before the round ended lies on in the sand through the end view', () => {
     const world = new StandWorld(defaultLook), f = framingOf(viewNamed('iPhone 15 upright'), true), n = 22, tray = 0.12, base = roundAt(tray, towerOf(n));
     const kind: FruitKind = 'lime', x = -0.25, line = catchLine(n);

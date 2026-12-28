@@ -855,7 +855,7 @@ export function sandGrowth(pose: CameraPose, ground: number): number {
   let grow = Math.max(1, (near + SAND_MARGIN) / SAND_NEAR);
   // The width the 40 H beach once needed. The end beach's sides now follow the view (fitEndBeach), but this still pushes
   // the sea's far edge back on the widest views (up to 43% at 600 fruit on a 1280-wide web view and the iPad mini held
-  // sideways, mid-zoom), so the clouds' floor and the sea's depth there stay as they were (order p1.22 round 2).
+  // sideways, mid-zoom), so the sand's and sea's depths there stay as they were (order p1.22 round 2).
   for (let i = 0; i < 3; i++) {
     // At the sea's far edge the view is widest; as wide again either side of the camera, and a margin.
     const farZ = SAND_FAR * grow, wide = (halfWide * (pose.z - farZ)) / pose.z + Math.abs(pose.x) + SAND_MARGIN;
