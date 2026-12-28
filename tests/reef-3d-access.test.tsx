@@ -87,7 +87,7 @@ async function element(p: Partial<ReefBoard3DProps>) {
   return <ReefBoard3D {...props}/>;
 }
 /** Host views get a node carrying their testID, so the reader's focus moves can be read back. */
-const nodes = { createNodeMock: (el: { props: { testID?: string } }) => ({ testID: el.props.testID }) };
+const nodes = { createNodeMock: (el: React.ReactElement) => ({ testID: (el.props as { testID?: string }).testID }) };
 async function mount(p: Partial<ReefBoard3DProps> = {}) {
   const el = await element(p);
   await act(async () => { root = TestRenderer.create(el, nodes); });

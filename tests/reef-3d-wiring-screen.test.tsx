@@ -21,6 +21,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
 import type { ReactTestInstance, ReactTestRenderer } from "react-test-renderer";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import type { ArcadeAction, ReefSession } from "../src/arcade/progress";
@@ -182,7 +183,7 @@ function Probe() { const s = useStore(); React.useLayoutEffect(() => { seen.stor
 const store = () => seen.store!;
 /** RB1.16: host views as nodes that carry their label, so the reader's focus moves can be read back. */
 const labelled = {
-  createNodeMock: (el: { props: { accessibilityLabel?: string } }) => new Proxy({ label: el.props.accessibilityLabel }, { get: (t, k) => (k === "label" ? t.label : k === "then" ? undefined : () => {}) }),
+  createNodeMock: (el: ReactElement) => new Proxy({ label: (el.props as { accessibilityLabel?: string }).accessibilityLabel }, { get: (t, k) => (k === "label" ? t.label : k === "then" ? undefined : () => {}) }),
 };
 async function launch(options?: typeof labelled) {
   arcadePlays["reef-builder"] = checkpoint();
