@@ -32,6 +32,7 @@ import { LagoonWorld } from "../three/LagoonWorld";
 import type { Reef3DLayoutMode } from "./layout";
 import {
   REEF_LESSON_FADE_MS,
+  REEF_LESSON_FRAME_SLACK_MS,
   REEF_LESSON_LABEL,
   REEF_LESSON_READER_LEAD_MS,
   REEF_LESSON_STILL_MS,
@@ -68,6 +69,8 @@ class Showing {
 /** What the picture draws over the lagoon: the hand and the two cues, in screen points. */
 type Marks = { readonly pointer: ReefLessonPointer | null } & ReefLessonCue;
 const NO_MARKS = { pointer: null, from: null, link: null } as Marks;
+/** A clock that wall-time changes never move: the stills' plan runs on it. */
+const monotonicNow = () => globalThis.performance?.now?.() ?? Date.now();
 const near = (a: number, b: number) => Math.abs(a - b) < 0.25;
 const sameMarks = (a: Marks, b: Marks) => {
   const p = a.pointer, q = b.pointer, f = a.from, g = b.from, l = a.link, m = b.link;
@@ -116,6 +119,8 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
    */
   const drawnPose = useRef(-1);
   const poseDrawn = useRef<((i: number) => void) | null>(null);
+  /** When the next loop of the stills was planned to start (Reduce Motion), so frame latency never builds up loop to loop. */
+  const loopDue = useRef<number | null>(null);
 
   // A new lesson, framing, look, outfit or motion setting, or coming back from inactive, starts a new showing on the
   // next drawn frame, and the old lagoon goes. A layout effect, so no frame draws the old showing in between.
@@ -153,7 +158,10 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
     // Each step waits for the GL surface to draw its own pose, says its line (each a lead after the last), and only
     // then starts the clock to the next step. The stills never run on past a pose that hasn't drawn, so a slow or
     // interrupted surface (a rotation, a context that comes late) delays the lesson but never skips or reorders a line.
-    let saidAt = -Infinity;
+    // The gap between lines runs on a timer, not the wall clock, so a clock change neither stretches nor cuts it. A line
+    // that comes inside the gap waits for it, then asks again that its pose is drawn: a reframe in the gap discards it.
+    let quiet = true;
+    let queued: (() => void) | null = null;
     const whenDrawn = (i: number, next: () => void) => {
       if (drawnPose.current === i) { next(); return; }
       poseDrawn.current = (drawn) => {
@@ -162,13 +170,31 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
         next();
       };
     };
-    const say = (line: string, next: () => void) => {
+    const say = (i: number, line: string, next: () => void) => {
       if (!live) return;
-      const wait = saidAt + REEF_LESSON_READER_LEAD_MS - Date.now();
-      if (wait > 0) { timers.push(setTimeout(() => say(line, next), wait)); return; }
-      saidAt = Date.now();
+      if (!quiet) { queued = () => whenDrawn(i, () => say(i, line, next)); return; }
+      quiet = false;
+      timers.push(setTimeout(() => {
+        quiet = true;
+        const retry = queued;
+        queued = null;
+        if (live) retry?.();
+      }, REEF_LESSON_READER_LEAD_MS));
       announce(line);
       next();
+    };
+    // Each step keeps to its planned time across the frame or two a draw takes, so ordinary latency never builds up from
+    // still to still or loop to loop. A step that is really held (a late draw, a line waiting for the gap) moves the plan
+    // on: the still after it still gets its full hold.
+    const sheetAt = monotonicNow();
+    const loopStart = loopDue.current;
+    loopDue.current = null;
+    let planned = loopStart !== null && Math.abs(sheetAt - loopStart) <= REEF_LESSON_FRAME_SLACK_MS ? loopStart : sheetAt;
+    const hold = (ms: number) => {
+      const at = monotonicNow();
+      const late = at - planned;
+      if (Math.abs(late) > REEF_LESSON_FRAME_SLACK_MS) { planned = at; return ms; }
+      return Math.max(0, ms - late);
     };
     // A step after a fade up: run when the fade has finished, or at once if the picture is reframed part way.
     const step = (next: () => void) => {
@@ -187,11 +213,19 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
       const onward = () => {
         if (!live) return;
         const next = schedule[i + 1];
-        if (next) timers.push(setTimeout(then(() => step(() => { showStill(i + 1); fade(0); at(i + 1); })), next.start - REEF_LESSON_FADE_MS - s.start));
-        else if (!reader) timers.push(setTimeout(then(() => step(() => setCycle((n) => n + 1))), REEF_LESSON_STILL_MS));
+        if (next) {
+          const wait = hold(next.start - REEF_LESSON_FADE_MS - s.start);
+          planned += next.start - s.start;
+          timers.push(setTimeout(then(() => step(() => { showStill(i + 1); fade(0); at(i + 1); })), wait));
+        } else if (!reader) {
+          const wait = hold(REEF_LESSON_STILL_MS);
+          const due = planned + REEF_LESSON_STILL_MS + REEF_LESSON_FADE_MS;
+          timers.push(setTimeout(then(() => step(() => { loopDue.current = due; setCycle((n) => n + 1); })), wait));
+        }
       };
-      const due = i === 0 ? s.start : 0;
-      timers.push(setTimeout(then(() => whenDrawn(i, () => { if (s.line) say(s.line, onward); else onward(); })), due));
+      const due = i === 0 ? Math.max(0, planned + s.start - monotonicNow()) : 0;
+      if (i === 0) planned += s.start;
+      timers.push(setTimeout(then(() => whenDrawn(i, () => { if (s.line) say(i, s.line, onward); else onward(); })), due));
     };
     // The first still: the surface's refs at once, so no frame draws another; the screen's state on the next tick.
     stillNow.current = 0;
