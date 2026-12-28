@@ -16,7 +16,8 @@ export const ReefSurface = memo(function ReefSurface({ children, active, label, 
       const p = at(e); onTouch("down", e.pointerId, p.x, p.y);
     }}
     onPointerMove={e => { if (active) { const p = at(e); onTouch("move", e.pointerId, p.x, p.y); } }}
-    onPointerUp={e => { const p = at(e); onTouch("up", e.pointerId, p.x, p.y); }}
+    // A lift while the round isn't active is let go: Pause has already sent any held coral home.
+    onPointerUp={e => { if (active) { const p = at(e); onTouch("up", e.pointerId, p.x, p.y); } }}
     onPointerCancel={e => onTouch("cancel", e.pointerId, 0, 0)}
     onBlur={() => onTouch("cancel", -1, 0, 0)} onContextMenu={e => e.preventDefault()}>{children}</div>;
 });
