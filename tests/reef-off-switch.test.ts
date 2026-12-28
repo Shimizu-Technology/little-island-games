@@ -187,3 +187,18 @@ describe('RB1.19 builds ahead with its production switch empty', () => {
     expect(hash).toBe('b33f9593311ca3a9d2a2612419cbc9b2b1418241fc9c0df734308c8f4d124b6e');
   });
 });
+
+describe('RB1.20 only exposes the rocky accessibility board when its world is on', () => {
+  it('keeps the same 2D board and levels across Worlds 2–6 with the production switch empty', () => {
+    const Board = () => null as never;
+    const Board3D = () => { throw new Error('3D board reached with the switch off'); };
+    const entry = { levels: reefLevels, level: reefLevel, Board } as unknown as Omit<ArcadePlay, 'savedRound'>;
+    const off = withReef3D(entry, { Board3D });
+    expect(off.Board).toBe(Board);
+    expect(off.levels).toBe(reefLevels);
+    for (const level of reefLevels.filter(l => /^w[2-6]$/.test(l.world))) {
+      expect(off.savedRound!.plays3D(level), level.id).toBe(false);
+      expect(off.level(level.id), level.id).toEqual(reefLevel(level.id));
+    }
+  });
+});

@@ -3,7 +3,7 @@
  * (play/celebrate.ts) drawn by the real lagoon (three/LagoonWorld.ts) through the real scene frame (play/run.ts).
  * Nothing here restates a timing: every frame is the runtime's own play time after `step`.
  */
-import { Matrix4, Vector3, type Mesh, type Object3D } from "three";
+import { Matrix4, Vector3, type InstancedMesh, type Mesh, type Object3D } from "three";
 import { defaultLook } from "../../src/islander/look";
 import { BOARD_CELLS, ROCK_VALUE } from "../../src/arcade/games/reef-builder/play/corals";
 import { createReef3D, reduceReef3DRuntime, resumeReef3DRuntime, type Reef3DEvent, type Reef3DRuntime, type Reef3DRuntimeInput } from "../../src/arcade/games/reef-builder/play/engine3d";
@@ -12,12 +12,25 @@ import { createReef3DBoardRun, reef3DSceneFrame } from "../../src/arcade/games/r
 import type { Reef3DLevelId, Reef3DState, Reef3DTrayPiece } from "../../src/arcade/games/reef-builder/play/state";
 import { LagoonWorld } from "../../src/arcade/games/reef-builder/three/LagoonWorld";
 import type { ReefWorld } from "../../src/arcade/games/reef-builder/play/levels3d";
+import { withReef3D, type Reef3DOptions, type Reef3DSwitch } from "../../src/arcade/games/reef-builder/play/entry";
+import { reefLevel, reefLevels } from "../../src/arcade/games/reef-builder/engine";
+import type { ArcadePlay } from "../../src/arcade/plays";
 import { worldToScreen } from "../../src/arcade/games/reef-builder/three/view";
 import type { Atmosphere } from "../../src/atmosphere/palette";
 import { boardFrameOf } from "./reef-3d-finger";
 
 export type Level = Reef3DLevelId;
 export const polyp = (color = 2): Reef3DTrayPiece => ({ shape: 0, value: 1, color, source: "dealt" });
+
+const TEST_REEF_3D: Reef3DSwitch = new Set(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
+const flatEntry = {
+  levels: reefLevels,
+  level: reefLevel,
+  Board: () => { throw new Error("Expected the test level to use the 3D board"); },
+} as unknown as Omit<ArcadePlay, "savedRound">;
+
+/** Exercise the production entry with a test-supplied switch and an eagerly loaded board. */
+export const accessibleTestReef = (Board3D: NonNullable<Reef3DOptions["Board3D"]>) => withReef3D(flatEntry, { on: TEST_REEF_3D, Board3D });
 
 /** A round of `level` with coral on exactly `cells`, the tray `pieces`, and any other fields set. */
 export function craft(level: Level, cells: readonly number[], pieces: (Reef3DTrayPiece | null)[], overrides: Partial<Reef3DState> = {}): Reef3DState {
@@ -43,7 +56,7 @@ export function preTide(hearts: number, overrides: Partial<Reef3DState> = {}): R
 export const rowCells = (r: number, from = 0, to = 7) => Array.from({ length: to - from + 1 }, (_, i) => r * 8 + from + i);
 export const colCells = (c: number, rows: readonly number[]) => rows.map(r => r * 8 + c);
 
-type StoneMesh = { count: number; getMatrixAt(i: number, m: Matrix4): void };
+type StoneMesh = InstancedMesh;
 type Inside = {
   stones: { lit: { mesh: StoneMesh }; ink: { mesh: StoneMesh } };
   bubbles: { mesh: { count: number } }; puffs: { mesh: { count: number } }; lights: { mesh: { count: number; getMatrixAt(i: number, m: unknown): void } };

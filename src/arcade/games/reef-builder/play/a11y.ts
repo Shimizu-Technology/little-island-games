@@ -5,7 +5,7 @@
  * reef (ReaderReef.tsx) carry the labels.
  *
  * - Tray corals: "Coral 2 of 3, Boot, four spaces, fits" (or "doesn't fit" where it fits nowhere, as it is dimmed).
- * - Reef spaces: "Row 3, column 5, empty", with its coral, stone or fish, and "landing light" where the chosen coral's
+ * - Reef spaces: "Row 3, column 5, empty", with its coral, rock or fish, and "landing light" where the chosen coral's
  *   light is.
  * - A chosen coral on a space: "fits here, clears one row" or "doesn't fit here".
  * - Each moment's lines join into one announcement: a drop's clears, fish freed, the streak ("streak 12", whatever
@@ -13,7 +13,7 @@
  * - The queue holds every line and focus move while the round isn't active, and for a short lead after it comes back,
  *   so the shared screen's move to Pause is read first. Its only time is the board's frame clock.
  */
-import { BOARD_SIZE, CORALS, ROCK_VALUE } from "./corals";
+import { BOARD_SIZE, CORALS } from "./corals";
 import { previewReef3DPlacement, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
 import type { Reef3DState, Reef3DTrayPiece } from "./state";
 
@@ -58,13 +58,20 @@ export function reef3DCoralLabel(slot: number, piece: Pick<Reef3DTrayPiece, "sha
 }
 
 /** What a reef space holds, as spoken. */
-type SpaceReef = { readonly board: readonly number[]; readonly rules: Pick<Reef3DState["rules"], "targetSum"> };
+type SpaceReef = {
+  readonly board: readonly number[];
+  readonly appearance?: readonly number[];
+  readonly rules: Pick<Reef3DState["rules"], "rocks" | "targetSum">;
+};
+const CORAL_BY_COLOR = ["pink coral", "yellow coral", "green coral", "purple coral"] as const;
 
 function contents(round: SpaceReef, fish: readonly number[], space: number): string {
+  if (round.rules.rocks.includes(space)) return "rock";
   const v = round.board[space] ?? 0;
-  if (v === ROCK_VALUE) return "stone";
   if (v <= 0) return "empty";
-  const coral = round.rules.targetSum !== undefined ? `coral, number ${v}` : "coral";
+  const coral = round.rules.targetSum !== undefined
+    ? `coral, number ${v}`
+    : CORAL_BY_COLOR[round.appearance?.[space] ?? -1] ?? "coral";
   return fish.includes(space) ? `${coral} with a fish` : coral;
 }
 
@@ -87,9 +94,9 @@ function clearsLine(rows: number, cols: number): string {
  * Reef" when the reef would be empty), "fits nearby" where Helper's forgiving drop moves it one space, or "doesn't fit
  * here". The same preview as the landing light and the drop.
  */
-export function reef3DFitLine(round: Reef3DState, slot: number, row: number, col: number): string {
+export function reef3DFitLine(round: Reef3DState, slot: number, row: number, col: number, rockTap = false): string {
   const piece = round.pieces[slot];
-  const placed = piece ? previewReef3DPlacement(round, piece, row, col) : null;
+  const placed = piece && !rockTap ? previewReef3DPlacement(round, piece, row, col) : null;
   if (!placed) return "doesn't fit here";
   const parts = [placed.forgiven ? "fits nearby" : "fits here"];
   if (placed.clear.count > 0) parts.push(clearsLine(placed.clear.rows.length, placed.clear.cols.length));

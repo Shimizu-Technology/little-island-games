@@ -546,7 +546,8 @@ export function snapDropSpot(
  * - Enforces symmetric 0.5-space edge forgiveness (`snapDropSpot`). Any spot whose rounded
  *   coral lies off the board returns `null`, with or without Helper.
  * - If the rounded on-board spot is legal, returns it (`forgiven: false`).
- * - If the rounded on-board spot is blocked by coral or a rock and Helper is active, searches
+ * - A drop whose rounded footprint covers a rock is refused.
+ * - If the rounded on-board spot is blocked by coral and Helper is active, searches
  *   only the 8 adjacent on-board spots around the rounded spot and picks the legal spot nearest
  *   to the fractional top-left `(row, col)` by Euclidean distance, breaking ties by larger row `r`
  *   then smaller column `c` (`forgiven: true`).
@@ -575,6 +576,11 @@ export function resolveDropSpot(
 
   const helper = helperOverride ?? state.helper;
   if (!helper) return null;
+
+  // Rocks mark hard boundaries, even when Helper could find another spot nearby.
+  if (coral.cells.some(([dr, dc]) => state.rules.rocks.includes((snapped.row + dr) * BOARD_SIZE + snapped.col + dc))) {
+    return null;
+  }
 
   // In Make Ten, Helper only redirects from an occupied space, never from a past-ten sum refusal.
   if (state.rules.targetSum !== undefined) {

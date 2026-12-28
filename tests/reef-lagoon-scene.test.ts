@@ -777,7 +777,8 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
         for (const weather of weatherKinds) {
           const atmosphere: Atmosphere = { timeOfDay, weather };
           // With motion on: Reduce Motion takes Home's rain, snow and leaves away (RB1.14, tests/reef-3d-celebrations.test.ts).
-          world.update(frame(IPHONE, { atmosphere, ...fullReef(), scenery, makeTen: false, reducedMotion: false }));
+          const rocks = reef3DLevel(`${scenery}-1`)!.rocks;
+          world.update(frame(IPHONE, { atmosphere, ...fullReef(rocks), scenery, makeTen: false, reducedMotion: false }));
           expect(world.currentLook).toEqual(resolveReefLook(atmosphere, scenery));
           expect(w.weather.mesh.visible, `${scenery} ${timeOfDay} ${weather}`).toBe(weather !== 'clear');
           skies.add(world.currentLook.skyTop);
@@ -801,6 +802,26 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
           const onSand = lightOn(world.scene, [0, 0, 1]), onCoral = lightOn(world.scene, [0, SIN_PITCH, COS_PITCH]);
           // The lagoon's paint varies with depth and is constant across its width. Sample both edges and the middle of the tray.
           const water = [0, 0.5, 1].map(t => backdropAt(world, w.lagoon, tray.x + tray.width / 2, tray.y + t * tray.height));
+          // The nursery's other background is the actual lit water between its sand squares.
+          const reefWater = lit(facingTones(w.waterLines.geometry, [0, 0, 1])[0].hex, onSand);
+          const coralInk = rgb(`#${(w.board[0].ink.mesh.material as MeshBasicMaterial).color.getHexString()}`);
+          const coralOnWater = contrast(coralInk, reefWater);
+          note(`${scenery} ${at} coral outline on reef water`, coralOnWater);
+          expect(coralOnWater, `${scenery} ${at} coral outline on reef water`).toBeGreaterThanOrEqual(3);
+          if (rocks.length) {
+            expect(w.stones.lit.mesh.count).toBe(rocks.length);
+            const rockInk = rgb(`#${(w.stones.ink.mesh.material as MeshBasicMaterial).color.getHexString()}`);
+            const rockBody = lit(facingTones(w.stones.lit.mesh.geometry)[0].hex, onCoral);
+            for (const [name, background] of [
+              ...sandTones.map(sand => [`sand ${sand}`, lit(sand, onSand)] as const),
+              ['reef water', reefWater] as const,
+              ['rock body', rockBody] as const,
+            ]) {
+              const ratio = contrast(rockInk, background);
+              note(`${scenery} ${at} rock outline on ${name}`, ratio);
+              expect(ratio, `${scenery} ${at} rock outline on ${name}`).toBeGreaterThanOrEqual(3);
+            }
+          }
           for (const tone of trayTones) {
             const ratio = Math.min(...water.map(background => contrast(lit(tone, onCoral), background)));
             const pair = `${scenery} ${at} ${tone} tray fill on water`;

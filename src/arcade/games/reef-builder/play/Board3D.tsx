@@ -59,7 +59,7 @@ import { reef3DPassedBest } from "./best";
 import { reef3DTrayCoralRect } from "./gesture";
 import { createReef3DIdle, reef3DIdleMove, reef3DIdlePose, reef3DIdleShowing, reef3DIdleStep, reef3DIdleTouched, REEF3D_IDLE_MS, type Reef3DIdleMove, type Reef3DIdlePose } from "./idle";
 import type { Reef3DLayout, Reef3DLayoutMode, Reef3DRect } from "./layout";
-import type { ReefWorld } from "./levels3d";
+import { reef3DLevel, type ReefWorld } from "./levels3d";
 import { Reef3DFrameClock } from "./meter";
 import { reef3DOpening, type Reef3DSaved } from "./resume";
 import type { Reef3DState } from "./state";
@@ -474,9 +474,10 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     }
     stirred();
     const aim = reef3DAimOf(cur), t = cur.gesture.tapTarget;
+    const rockTap = cur.runtime.round.rules.rocks.includes(row * 8 + col);
     const onLight = (aim !== null && aim.row === row && aim.col === col) || (t !== null && t.slot === slot && t.cells.some((c) => c.row === row && c.col === col));
     // A second double tap on the spot or its light places the coral; a first one shows the light and says if it fits.
-    if (onLight && t) {
+    if (onLight && t && !rockTap) {
       // A light that no longer matches its spot (a Helper switch, Show a fit) places nothing: the pair is worked out
       // again and the spot's line as it is now is said.
       if (!reef3DAimFresh(cur)) {
@@ -488,9 +489,9 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
       apply(reef3DPlaceAimed(cur, frameRef.current.layout, "voiceover"));
       return;
     }
-    const next = reef3DAim(cur, row, col);
+    const next = reef3DAim(cur, row, col, { rockTap });
     if (next === cur) return;
-    speech.current.say(reef3DFitLine(next.runtime.round, slot, row, col));
+    speech.current.say(reef3DFitLine(next.runtime.round, slot, row, col, rockTap));
     apply({ run: next, events: [], outcome: "tap-preview" });
   }, [apply, speak, stirred]);
   const readerMove = useCallback((dRow: number, dCol: number) => {
@@ -520,7 +521,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         const chosen = reef3DChoose(run.current, a.slot);
         if (chosen.gesture.selectedSlot !== a.slot) return;
         const start = reef3DAimOf(chosen) ?? reef3DStartAim(chosen);
-        apply({ run: start ? reef3DAim(chosen, start.row, start.col, true) : chosen, events: [], outcome: "selected" });
+        apply({ run: start ? reef3DAim(chosen, start.row, start.col, { keepOn: true }) : chosen, events: [], outcome: "selected" });
         return;
       }
       case "move":
@@ -618,8 +619,10 @@ function readerLabels(run: Reef3DBoardRun): ReaderView {
   const corals = d.pieces.map((p, slot) => (p ? reef3DCoralLabel(slot, p, !d.dimmed[slot], { makeTen, chosen: selected === slot }) : null));
   const lit = new Set(g.tapTarget && !g.drag ? g.tapTarget.cells.map((c) => c.row * 8 + c.col) : []);
   const aimSpace = aim ? aim.row * 8 + aim.col : -1;
-  const aimLine = aim && selected !== null ? reef3DFitLine(round, selected, aim.row, aim.col) : null;
-  const spaces = Array.from({ length: 64 }, (_, s) => reef3DSpaceLabel({ board: d.board, rules: round.rules }, d.fish, Math.floor(s / 8), s % 8, { lit: lit.has(s), aimLine: s === aimSpace ? aimLine : null }));
+  const aimLine = aim && selected !== null ? reef3DFitLine(round, selected, aim.row, aim.col, aim.rockTap) : null;
+  const world = reef3DLevel(round.level)?.world;
+  const reef = { board: d.board, rules: round.rules, appearance: world && world !== "w1" ? d.appearance : undefined };
+  const spaces = Array.from({ length: 64 }, (_, s) => reef3DSpaceLabel(reef, d.fish, Math.floor(s / 8), s % 8, { lit: lit.has(s), aimLine: s === aimSpace ? aimLine : null }));
   return { corals, spaces, chosen: selected !== null };
 }
 
