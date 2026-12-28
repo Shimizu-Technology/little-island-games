@@ -89,7 +89,10 @@ export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3D
       return { ...frame, clock: shoreClock + frame.clock };
     },
     close() {
-      if (timer !== undefined) clock.cancel(timer);
+      if (timer !== undefined) {
+        clock.cancel(timer);
+        timer = undefined;
+      }
       run.dispose();
     },
   };
