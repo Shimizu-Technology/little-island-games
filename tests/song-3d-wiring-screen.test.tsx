@@ -129,7 +129,10 @@ vi.mock('react-native-gesture-handler', () => {
   const chain: Record<string, unknown> = new Proxy({}, { get: () => () => chain });
   return { GestureDetector: ({ children }: { children: unknown }) => children, Gesture: new Proxy({}, { get: () => () => chain }) };
 });
-vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace: () => {}, push: () => {} }, useNavigation: () => navigation, useLocalSearchParams: () => ({ game: app.game }) }; });
+vi.mock('expo-router', () => {
+  const navigation = { setOptions() {} };
+  return { router: { replace: () => {}, push: () => {} }, useNavigation: () => navigation, useLocalSearchParams: () => ({ game: app.game }), useIsFocused: () => true };
+});
 vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: app.meter } }; } } }));
 vi.mock('expo-haptics', () => ({ selectionAsync: async () => {}, impactAsync: async () => {}, notificationAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock('../src/components/Audio', async () => ({ AudioPreferences: (await import('react')).createContext({}) }));
@@ -879,12 +882,6 @@ describe('SS1.19 real-screen world twists and saves with the test switch', () =>
     const dare = 'dare' in row ? row.dare : undefined;
     await launch(WORLDS_ON);
     await selectLearner('family');
-    const { save, epoch } = store();
-    const { home } = personFor(save);
-    if (home.version !== 4) throw new Error('Expected a migrated Home save');
-    const atmosphere = { timeOfDay: 'night', weather: 'rain' } as const;
-    await act(async () => { store().personalize({ home: { ...home, atmosphere } }, { learner: 'family', epoch }); });
-    await tick(20);
     const before = songView(onDisk());
     await pickLevel(id);
     for (const line of [goal, 'Finish with 1 slip or fewer', 'Finish with no slips', 'Shorter, slower songs and a longer look at the right shell. Same stars.']) {
@@ -896,6 +893,12 @@ describe('SS1.19 real-screen world twists and saves with the test switch', () =>
     app.weatherDraws = 0;
     await startRound();
     expect(hosts('arcade-header-middle')).toHaveLength(1);
+    const { save, epoch } = store();
+    const { home } = personFor(save);
+    if (home.version !== 4) throw new Error('Expected a migrated Home save');
+    const atmosphere = { timeOfDay: 'night', weather: 'rain' } as const;
+    await act(async () => { store().personalize({ home: { ...home, atmosphere } }, { learner: 'family', epoch }); });
+    await tick(20);
     expect(app.weatherDraws).toBe(0);
     expect(stageFrame().atmosphere).toEqual(atmosphere);
     expect(stageFrame().layout.shells).toHaveLength(shells);
