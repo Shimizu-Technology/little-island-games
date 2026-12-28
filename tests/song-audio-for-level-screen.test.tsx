@@ -146,7 +146,7 @@ function ProbeBoard(props: ArcadeBoardProps) {
     board.props = props;
     return () => { board.props = null; };
   }, [props]);
-  return null;
+  return <></>;
 }
 
 beforeEach(() => {
