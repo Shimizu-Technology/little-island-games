@@ -20,8 +20,9 @@ await vi.hoisted(async () => {
   const { default: Module } = await import('node:module');
   (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions['.wav'] = (m, path) => { m.exports = path; };
 });
-const { playClip, stopClip, narration } = vi.hoisted(() => ({
+const { playClip, pauseClip, stopClip, narration } = vi.hoisted(() => ({
   playClip: vi.fn((_key: string, _automatic: boolean) => true),
+  pauseClip: vi.fn(),
   stopClip: vi.fn(),
   narration: { current: null as string | null, status: undefined as ((status: { didJustFinish: boolean }) => void) | undefined },
 }));
@@ -30,7 +31,7 @@ vi.mock('expo-audio', () => ({
   useAudioPlayer: () => ({ play() {}, pause() {} }),
 }));
 vi.mock('../src/components/Audio', () => {
-  const player = { addListener: (_event: string, status: typeof narration.status) => {
+  const player = { pause: pauseClip, addListener: (_event: string, status: typeof narration.status) => {
     narration.status = status;
     return { remove: () => { narration.status = undefined; } };
   } };
@@ -79,8 +80,9 @@ let root: ReactTestRenderer | undefined;
 afterEach(async () => {
   if (root) await act(async () => root?.unmount());
   root = undefined;
-  playClip.mockReset().mockImplementation(key => { narration.current = key; return true; });
-  stopClip.mockReset().mockImplementation(() => { narration.current = null; });
+  playClip.mockReset();
+  pauseClip.mockReset();
+  stopClip.mockReset();
   narration.current = null;
   vi.unstubAllGlobals();
 });
@@ -99,6 +101,7 @@ describe('Sound a Word lesson on the hub narration player', () => {
   async function open() {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     playClip.mockImplementation(key => { narration.current = key; return true; });
+    pauseClip.mockImplementation(() => { narration.current = null; });
     stopClip.mockImplementation(() => { narration.current = null; });
     await act(async () => { root = create(<Probe/>); });
   }
@@ -131,15 +134,18 @@ describe('Sound a Word lesson on the hub narration player', () => {
     expect(audio.sayLesson!(phoneme)).toBe(true);
     audio.sayLesson!.stop!();
     expect(narration.current).toBeNull();
-    expect(stopClip).toHaveBeenCalledTimes(1);
+    expect(pauseClip).toHaveBeenCalledTimes(1);
+    expect(stopClip).not.toHaveBeenCalled();
 
     expect(audio.sayLesson!(phoneme)).toBe(true);
     hear();
     audio.sayLesson!.stop!();
     expect(narration.current).toBe(SONG3D_WORD_SPEECH);
-    expect(stopClip).toHaveBeenCalledTimes(1);
+    expect(pauseClip).toHaveBeenCalledTimes(1);
+    expect(stopClip).not.toHaveBeenCalled();
     audio.say.stop!();
     expect(narration.current).toBeNull();
+    expect(stopClip).toHaveBeenCalledTimes(1);
     expect(audio.sayLesson!(another)).toBe(true);
   });
 

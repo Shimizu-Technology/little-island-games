@@ -222,13 +222,13 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
   const bed = useMemo(() => wants3D ? gameSounds[game]?.music?.() : undefined, [game, wants3D]);
   const loop = useAudioPlayer(bed ?? (game === 'shell-song' ? musicSources.song : musicSources.reef));
   const { play: speak, stop: stopSpeech, player } = useSoundControls(settings.sound && active);
-  const speech = useRef({ speak, stopSpeech });
+  const speech = useRef({ speak, stopSpeech, player });
   const speaking = useRef<"hub" | "lesson" | null>(null);
   useLayoutEffect(() => {
     // A changed speech configuration also stops the player in useSoundControls.
-    speech.current = { speak, stopSpeech };
+    speech.current = { speak, stopSpeech, player };
     speaking.current = null;
-  }, [speak, stopSpeech]);
+  }, [speak, stopSpeech, player]);
   useEffect(() => {
     if (!lessonNarration || !player) return;
     const subscription = player.addListener("playbackStatusUpdate", status => {
@@ -290,8 +290,12 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
       speaking.current = "lesson";
       return true;
     }
-    line.stop = () => { if (speaking.current === "lesson") stopNarration(); };
+    line.stop = () => {
+      if (speaking.current !== "lesson") return;
+      speaking.current = null;
+      try { speech.current.player?.pause(); } catch { /* The narration player may already be disposed. */ }
+    };
     return line;
-  }, [speakKnown, stopNarration]);
+  }, [speakKnown]);
   return { tone, play, playCombo, say, stop, sayLesson: lessonNarration ? sayLesson : undefined };
 }
