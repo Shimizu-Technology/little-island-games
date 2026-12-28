@@ -34,6 +34,7 @@ import {
   reefLessonStills,
   type ReefLessonScript,
 } from "./lesson";
+import { reefLessonModeOf } from "./lessonModes";
 import { reefLessonBox, reefLessonView } from "./lessonView";
 
 /** Seconds the finished lesson rests before it fades and starts again. */
@@ -46,8 +47,7 @@ type Showing = { round: ReefLessonRound; world: LagoonWorld; clock: number; rest
 type Finger = { x: number; y: number } | null;
 
 /** The kind of level the lesson is for: Free Play when the screen gives none. */
-export const reefLessonMode = (level: ArcadeTeachProps["level"]): Reef3DLayoutMode =>
-  level === undefined || level === "endless" ? "free" : level.world === "learn" ? "make-ten" : "world";
+export const reefLessonMode = (level: ArcadeTeachProps["level"]): Reef3DLayoutMode => reefLessonModeOf(level ?? "endless");
 
 export function ReefLesson({ level, outfit = "island", active = true, goal = "" }: ArcadeTeachProps) {
   const lesson = reefLessonFor(reefLessonMode(level));

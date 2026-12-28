@@ -70,17 +70,17 @@ export type ReefLessonScript = {
  * coral fills the bottom row's first three spaces, with a fish in the middle one; the lesson reef adds two more, so
  * the Trio fills the last three.
  */
-export const REEF_WORLD_LESSON: ReefLessonScript = {
+export const REEF_WORLD_LESSON = {
   level: "w1-1",
   extra: [59, 60],
   slot: 0,
   aside: { row: 3, col: 1 },
   target: { row: 7, col: 5 },
   times: { down: 700, light: 1900, glow: 3200, drop: 4300, end: 6300 },
-};
+} as const satisfies ReefLessonScript;
 
-/** The lesson for each kind of level; RB1.21 adds "make-ten". */
-const REEF_LESSONS: Readonly<Partial<Record<Reef3DLayoutMode, ReefLessonScript>>> = { world: REEF_WORLD_LESSON, free: REEF_WORLD_LESSON };
+/** The lesson for each kind of level (exactly lessonModes.ts's `REEF_LESSON_MODES`); RB1.21 adds "make-ten". */
+const REEF_LESSONS = { world: REEF_WORLD_LESSON, free: REEF_WORLD_LESSON } as Readonly<Partial<Record<Reef3DLayoutMode, ReefLessonScript>>>;
 /** The lesson a level of this kind gets, or null while it keeps the screen's own lesson. */
 export const reefLessonFor = (mode: Reef3DLayoutMode): ReefLessonScript | null => REEF_LESSONS[mode] ?? null;
 
@@ -208,15 +208,14 @@ export class ReefLessonRound {
 }
 
 /** The lesson's steps as a screen reader hears them, one for each still. */
-export const REEF_LESSON_LINES: Readonly<Record<Exclude<ReefLessonBeat, "ready">, string>> = {
+export const REEF_LESSON_LINES = {
   lift: "A hand lifts a coral from the tray.",
   light: "A light on the reef shows where it will land.",
   glow: "Over the gap, the whole row glows.",
   clear: "The coral drops in. The row clears, and a fish swims free.",
-};
+} as const satisfies Readonly<Record<Exclude<ReefLessonBeat, "ready">, string>>;
 /** The whole lesson in one line, the picture's label. */
-export const REEF_LESSON_LABEL =
-  "Your Islander and Pip behind the reef. A hand lifts a coral from the tray, a light shows where it will land, the row glows, and the drop clears it so a fish swims free.";
+export const REEF_LESSON_LABEL = "Your Islander and Pip behind the reef. A hand lifts a coral from the tray, a light shows where it will land, the row glows, and the drop clears it so a fish swims free.";
 
 /** A screen reader's line is followed by nothing else for at least this long (ms): the #665 lead time. */
 export const REEF_LESSON_READER_LEAD_MS = 1800;

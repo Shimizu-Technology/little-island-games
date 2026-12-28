@@ -19,6 +19,7 @@ import {
   reefLessonStills,
   type ReefLessonBeat,
 } from "../src/arcade/games/reef-builder/play/lesson";
+import { REEF_LESSON_MODES } from "../src/arcade/games/reef-builder/play/lessonModes";
 import { rulesForReef3DLevel, validReef3DState } from "../src/arcade/games/reef-builder/play/state";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
 
@@ -144,5 +145,7 @@ describe("which levels have it", () => {
     expect(reefLessonFor("world")).toBe(REEF_WORLD_LESSON);
     expect(reefLessonFor("free")).toBe(REEF_WORLD_LESSON);
     expect(reefLessonFor("make-ten")).toBeNull();
+    // The entry answers `ownLesson` from lessonModes.ts without loading the lesson: the same kinds, exactly.
+    for (const mode of ["world", "free", "make-ten"] as const) expect(REEF_LESSON_MODES.has(mode), mode).toBe(reefLessonFor(mode) !== null);
   });
 });

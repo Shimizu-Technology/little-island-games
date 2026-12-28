@@ -38,6 +38,7 @@ function parts() {
   const Board2D = (p: ArcadeBoardProps) => { drawn.push(`2d:${idOf(p.level)}`); return null as never; };
   const Board3D = (p: ArcadeBoardProps) => { drawn.push(`3d:${idOf(p.level)}`); return null as never; };
   const Pause3D = () => null;
+  const Teach3D = () => null as never;
   const entry: Omit<ArcadePlay, "savedRound"> = {
     helperDetail: "Show a fit points to a place that works. Same stars.",
     levels: reefLevels, level: reefLevel,
@@ -47,7 +48,7 @@ function parts() {
     learningSkill: () => null,
     Board: Board2D,
   };
-  return { drawn, entry, Board2D, Board3D, Pause3D };
+  return { drawn, entry, Board2D, Board3D, Pause3D, Teach3D };
 }
 
 describe("(a) with REEF_3D empty, today's entry plus savedRound", () => {
@@ -59,12 +60,12 @@ describe("(a) with REEF_3D empty, today's entry plus savedRound", () => {
     const text = plays.slice(at + '"reef-builder": withReef3D('.length, end + 1);
     expect(createHash("sha256").update(text).digest("hex")).toBe(ENTRY_AT_DD8065E8);
     expect(plays).toContain('import { reef3DParts } from "./games/reef-builder/play/Round3D";');
-    expect(readFileSync(`${PLAY}/Round3D.tsx`, "utf8")).toContain("export const reef3DParts = { Board3D: reef3DRound, Pause3D: reef3DPause } as const;");
+    expect(readFileSync(`${PLAY}/Round3D.tsx`, "utf8")).toContain("export const reef3DParts = { Board3D: reef3DRound, Pause3D: reef3DPause, Teach3D: reef3DLesson } as const;");
   });
 
   it("keeps every field it is given and adds only savedRound, false for every level and Free Play, 3D parts and all", () => {
-    const { entry, Board3D, Pause3D } = parts();
-    for (const wrapped of [withReef3D(entry, { Board3D, Pause3D }), withReef3D(entry, { on: new Set(), Board3D, Pause3D })]) {
+    const { entry, Board3D, Pause3D, Teach3D } = parts();
+    for (const wrapped of [withReef3D(entry, { Board3D, Pause3D, Teach3D }), withReef3D(entry, { on: new Set(), Board3D, Pause3D, Teach3D })]) {
       expect(Object.keys(wrapped).sort()).toEqual([...Object.keys(entry), "savedRound"].sort());
       for (const k of Object.keys(entry) as (keyof typeof entry)[]) expect(wrapped[k], k).toBe(entry[k]);
       for (const level of all) expect(wrapped.savedRound!.plays3D(level), idOf(level)).toBe(false);
@@ -107,8 +108,8 @@ describe("(b) every swapped field decides by level (mixed switch)", () => {
     }
     expect(mixed.levels.map(l => l.id)).toEqual(reefLevels.map(l => l.id));
     expect(mixed.helperDetailInFreePlay).toBe(true);
-    // Fields no world swaps are today's.
-    for (const k of ["speech", "goal", "clearedTitle", "learningSkill"] as const) expect(mixed[k], k).toBe(entry[k]);
+    // Fields no world swaps are today's. `speech` decides by level (RB1.17, tests/reef-3d-lesson-wiring.test.ts).
+    for (const k of ["goal", "clearedTitle", "learningSkill"] as const) expect(mixed[k], k).toBe(entry[k]);
   });
 
   it("Free Play and World 2 on: Free Play's Helper line and its Pause part, and World 1 back to 2D", () => {
@@ -141,7 +142,7 @@ describe("(b) every swapped field decides by level (mixed switch)", () => {
 describe("(c) nothing runs when the wiring loads", () => {
   it("the entry, the 3D round, its Pause part and the pure modules declare only: imports, types, functions and constants", () => {
     const declaration = /^(import |export type |type |export const [\w$]+ = |const [\w$]+ = |let [\w$]+ = |export function |function |export class |class |export \{ )/;
-    for (const file of ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "words.ts", "meter.ts", "idle.ts", "firstDrop.ts", "best.ts", "resume.ts"]) {
+    for (const file of ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "words.ts", "meter.ts", "idle.ts", "firstDrop.ts", "best.ts", "resume.ts", "lesson.ts", "lessonModes.ts", "lessonView.ts", "ShowMe.tsx"]) {
       const src = readFileSync(`${PLAY}/${file}`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       const top = src.split("\n").filter(l => l.length && !/^\s/.test(l) && !/^[})\]]/.test(l));
       for (const line of top) expect(line, `${file}: ${line}`).toMatch(declaration);
@@ -181,17 +182,17 @@ describe("(c) plays.tsx loads the 3D round light", () => {
     const loaded = [...loadedWith(`${PLAY}/Round3D.tsx`)].map((f) => path.normalize(f));
     expect(loaded).toContain(path.normalize(`${PLAY}/proved.ts`));
     for (const f of loaded) {
-      expect(f, `Round3D.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|Surface[\w.]*)\.tsx$|kit3d|\/three\//);
+      expect(f, `Round3D.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|Surface[\w.]*)\.tsx$|kit3d|\/three\//);
     }
     const src = readFileSync(`${PLAY}/Round3D.tsx`, "utf8");
-    for (const lazy of ["RoundStore", "Board3D", "PauseExtra"]) expect(src).toMatch(new RegExp(`React\\.lazy\\(\\(\\) => import\\("\\./${lazy}"\\)`));
+    for (const lazy of ["RoundStore", "Board3D", "PauseExtra", "ShowMe"]) expect(src).toMatch(new RegExp(`React\\.lazy\\(\\(\\) => import\\("\\./${lazy}"\\)`));
   });
 
   it("entry.tsx, which plays.tsx loads, statically loads no store, UI kit, three, GL stage, board or Pause part", () => {
     const loaded = [...loadedWith(`${PLAY}/entry.tsx`)].map((f) => path.normalize(f));
     expect(loaded).toContain(path.normalize(`${PLAY}/choose.ts`));
     for (const f of loaded) {
-      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|\/three\/|GLStage|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|Surface[\w.]*)\.tsx$/);
+      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|\/three\/|GLStage|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|Surface[\w.]*)\.tsx$|reef-builder\/play\/lesson\.ts$/);
       // Packages are named, not resolved: none of the 3D ones is among what loads.
       for (const spec of staticSpecs(f)) expect(spec, `${f} imports ${spec}`).not.toMatch(/^(?:three|expo-gl|expo-constants)(?:\/|$)/);
     }
@@ -205,10 +206,10 @@ describe("(d) only ArcadePlay's own fields plus savedRound", () => {
     const declared = new Set([...body.matchAll(/^ {2}(?:get )?([A-Za-z]\w*)\??[:(]/gm)].map(m => m[1]));
     expect(declared.has("savedRound")).toBe(true);
     expect(declared.has("edgeToEdge")).toBe(true);
-    const { entry, Board3D, Pause3D } = parts();
+    const { entry, Board3D, Pause3D, Teach3D } = parts();
     const allowed = ["Board", "levels", "level", "goal", "speech", "headerMode", "ownLesson", "Teach", "PauseExtra", "onMap", "heroWithIslander", "ownWeather", "helperDetail", "helperDetailInFreePlay", "savedRound"];
     for (const on of [new Set<"w1" | "endless">(["w1", "endless"]), new Set<"w1">(["w1"]), new Set<never>()]) {
-      const wrapped = withReef3D(entry, { on, Board3D, Pause3D });
+      const wrapped = withReef3D(entry, { on, Board3D, Pause3D, Teach3D });
       for (const k of Object.keys(wrapped)) expect(declared.has(k), k).toBe(true);
       const swapped = Object.keys(wrapped).filter(k => (wrapped as Record<string, unknown>)[k] !== (entry as Record<string, unknown>)[k]);
       for (const k of swapped) expect(allowed, k).toContain(k);
