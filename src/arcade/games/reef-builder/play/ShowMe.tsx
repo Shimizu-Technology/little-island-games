@@ -82,12 +82,16 @@ const sameMarks = (a: Marks, b: Marks) => {
 /** The kind of level the lesson is for: Free Play when the screen gives none. */
 export const reefLessonMode = (level: ArcadeTeachProps["level"]): Reef3DLayoutMode => reefLessonModeOf(level ?? "endless");
 
-export function ReefLesson({ level, outfit = "island", active = true, goal = "" }: ArcadeTeachProps) {
+export function ReefLesson({ level, outfit = "island", active = true, goal = "", held = false }: ArcadeTeachProps) {
   const lesson = reefLessonFor(reefLessonMode(level));
-  return lesson ? <ReefLessonPicture lesson={lesson} mode={reefLessonMode(level)} outfit={outfit} active={active} goal={goal}/> : null;
+  return lesson ? <ReefLessonPicture lesson={lesson} mode={reefLessonMode(level)} outfit={outfit} active={active} goal={goal} held={held}/> : null;
 }
 
-function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: ReefLessonScript; mode: Reef3DLayoutMode; outfit: NonNullable<ArcadeTeachProps["outfit"]>; active: boolean; goal: string }) {
+function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesson: ReefLessonScript; mode: Reef3DLayoutMode; outfit: NonNullable<ArcadeTeachProps["outfit"]>; active: boolean; goal: string; held: boolean }) {
+  // Held over a round that is starting (the hub's `held`): the picture keeps drawing and its timetable keeps time, but no
+  // line is said. The lesson makes no sound of its own, so its lines are all there is to hold.
+  const heldNow = useRef(held);
+  useLayoutEffect(() => { heldNow.current = held; }, [held]);
   const reduced = useReducedMotion();
   const reader = useScreenReader();
   // Reduce Motion and a screen reader see the stills.
@@ -180,7 +184,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
         queued = null;
         if (live) retry?.();
       }, REEF_LESSON_READER_LEAD_MS));
-      announce(line);
+      if (!heldNow.current) announce(line);
       next();
     };
     // Each step keeps to its planned time across the frame or two a draw takes, so ordinary latency never builds up from
