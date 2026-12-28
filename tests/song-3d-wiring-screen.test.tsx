@@ -179,6 +179,9 @@ const { arcadePlays } = await import('../src/arcade/plays');
 const { withSong3D } = await import('../src/arcade/games/shell-song/play/entry');
 const { Song3DBoard } = await import('../src/arcade/games/shell-song/play/Board3D');
 const { SongRoundBoard } = await import('../src/arcade/games/shell-song/play/RoundBoard');
+// Warm the lazily loaded Show me module, as the board is above, so the sheet's React.lazy resolves from the module cache
+// and the fake-timer waits below never race a cold import on a slow CI runner.
+await import('../src/arcade/games/shell-song/play/ShowMe');
 const { resetSong3DTally, song3DTally } = await import('../src/arcade/games/shell-song/play/meter');
 const { SONG3D_SWEEP_MS } = await import('../src/arcade/games/shell-song/play/tones');
 const { SONG3D_HELPER_FREE_PLAY, SONG3D_HELPER_WORLDS } = await import('../src/arcade/games/shell-song/play/words');
