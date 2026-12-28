@@ -262,6 +262,10 @@ it("preloads the 28 Shell players only for 3D cards and keeps pools through same
   expect(liveOwn()).toHaveLength(0);
   expect(mock.players.filter(isOwn)).toHaveLength(28);
   for (const player of first) expect(player.remove).toHaveBeenCalledOnce();
+  // Only the 28 own players go: the shared 30 are the map's very players, so a chime still sounding on them is never
+  // cut by Next level or Map on a 3D result card (review 1 on #681).
+  expect(flatBank.every(player => map.includes(player))).toBe(true);
+  for (const player of map) expect(player.remove).not.toHaveBeenCalled();
 
   const flatCreated = mock.players.length;
   await press(/Let.s play/);
@@ -272,10 +276,13 @@ it("preloads the 28 Shell players only for 3D cards and keeps pools through same
   expect(live()).toEqual(flatBank);
   expect(mock.players).toHaveLength(flatCreated);
 
+  const beforeBack = mock.players.length;
   await pick(w1);
   expect(live()).toHaveLength(58);
   expect(liveOwn()).toHaveLength(28);
   expect(mock.players.filter(isOwn)).toHaveLength(56);
+  expect(mock.players).toHaveLength(beforeBack + 28);
+  expect(map.every(player => live().includes(player))).toBe(true);
   expect(liveOwn().every(player => !first.includes(player))).toBe(true);
   const rebuilt = live();
   const secondCreated = mock.players.length;
@@ -296,10 +303,11 @@ it("keeps only the latest card's pool through a burst of level changes", async (
   const total = mock.players.length;
   // These choices arrive before the screen commits again, so only the final card can allocate a bank.
   await act(async () => { w1(); w2(); w1(); w2(); w1(); });
-  expect(mock.players).toHaveLength(total + 57);
+  // Only the final card's 28 own players are made; the shared 30 (29 clips and the loop) stay the map's own.
+  expect(mock.players).toHaveLength(total + 28);
   expect(live()).toHaveLength(58);
   expect(liveOwn()).toHaveLength(28);
-  expect(mock.players.filter(player => player.remove.mock.calls.length)).toHaveLength(total - 1);
+  expect(mock.players.filter(player => player.remove.mock.calls.length)).toHaveLength(total - 30);
   expect(mock.players.every(player => player.remove.mock.calls.length <= 1)).toBe(true);
   await close();
   for (const player of mock.players) expect(player.remove).toHaveBeenCalledOnce();

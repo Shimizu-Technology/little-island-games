@@ -21,6 +21,11 @@ export type GameSounds = {
   fast?: readonly string[];
   paired?: readonly string[];
   music?: () => AudioSource;
+  /**
+   * When given, the game's own tones and bed load only for levels this says yes to, from the moment their card opens,
+   * in a bank apart from the shared sounds. A resumed round skips the card, so its own bank is built as the board
+   * appears: a game whose board plays one of these cues on its first frame tests that cue at its switch-on.
+   */
   forLevel?: (level: ArcadeLevel | "endless") => boolean;
 };
 
