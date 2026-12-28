@@ -49,7 +49,7 @@ const hoisted = vi.hoisted(() => ({
   fits: 0,
   insets: null as null | { top: number; bottom: number; left: number; right: number },
 }));
-vi.mock("react-native", () => ({ View: "View", Text: "Text", useWindowDimensions: () => ({ width: 393, height: 852, fontScale: hoisted.fontScale }) }));
+vi.mock("react-native", () => ({ View: "View", Text: "Text", Platform: { OS: "ios" }, AccessibilityInfo: {}, useWindowDimensions: () => ({ width: 393, height: 852, fontScale: hoisted.fontScale }) }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path", Circle: "Circle" }));
 vi.mock("react-native-safe-area-context", async () => {
   const R = await import("react");

@@ -20,6 +20,9 @@
  * RB1.17 (issue #591) adds the 3D "Show me" lesson (`Teach`, `ownLesson`) and level-based `speech`: with the switch
  * empty the wrapper gives no `Teach`, `ownLesson` or `teachingDetail` and today's `speech` itself, so "Show me" draws the screen's own
  * `Teaching.tsx` lesson, unchanged, and every level hears today's 2D intros.
+ * RB1.16 (issue #590) adds the 3D board's screen-reader words, web keys and accessible tray and reef (play/a11y.ts,
+ * play/keys.ts, play/ReaderReef.tsx). Only the 3D board uses them, so with the switch empty the 2D reef reads, listens
+ * and plays exactly as today.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -146,6 +149,15 @@ describe('the Reef Builder off switch, empty', () => {
     }
     // The screen's own lesson, its Reef branch included, is the file program/4.0 had before RB1.17.
     expect(createHash('sha256').update(readFileSync('src/arcade/Teaching.tsx')).digest('hex')).toBe('2020d47883c33cc03e51da3983bee6819e5075db8a049a02651ede1a9e1b0292');
+  });
+  it('keeps RB1.16\'s reader words, web keys and accessible reef to the 3D board: the 2D reef takes none of them', () => {
+    const access = /reef-builder\/play\/(a11y|keys|ReaderReef)['"]|\.\/(a11y|keys|ReaderReef)['"]/;
+    const reef = join('src', 'arcade', 'games', 'reef-builder');
+    const users = walk('src').filter(f => /\.(tsx?|mjs)$/.test(f) && (f.startsWith(reef) || /reef-builder/.test(readFileSync(f, 'utf8'))) && access.test(readFileSync(f, 'utf8'))).sort();
+    // The 3D board, and its web surface for the keyboard focus ring's two tones (review 1 on #673).
+    expect(users).toEqual([join(reef, 'play', 'Board3D.tsx'), join(reef, 'play', 'Surface.web.tsx')]);
+    // The 2D board's own files import nothing from the 3D play folder, so none of its labels or keys change.
+    for (const f of ['View.tsx', 'engine.ts', 'geometry.ts', 'illustrated.ts']) expect(readFileSync(join(reef, f), 'utf8'), f).not.toMatch(/\.\/play\//);
   });
   it('the wrapper runs nothing when it loads', () => {
     // Only imports, types and declarations at the top level of play/entry.tsx: nothing it could run as it loads.
