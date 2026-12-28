@@ -139,7 +139,8 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null): Hud {
   const round = run.runtime.round, display = reef3DDisplay(run.runtime), stage = run.runtime.timeline.stage;
   // Out of hearts, the streak is over: its badge goes as the last heart does, through the hold, the settle and after.
   // Display only: the round keeps its streak as it was (the stored state, its moves and replays are unchanged).
-  const heartsOut = (stage.kind === "ending" || stage.kind === "ended") && stage.reason === "over";
+  // A Helper switch off in Pause can end the round before its ending starts (round over, ending on Resume): hide it then too.
+  const heartsOut = round.status === "over" || ((stage.kind === "ending" || stage.kind === "ended") && stage.reason === "over");
   const held = frame ? reef3DHeldRect(run, frame) : null;
   const aside: string[] = [];
   if (held && frame) {
@@ -365,6 +366,8 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   };
 
   const onTouch = useCallback((kind: ReefTouchKind, id: number, x: number, y: number) => {
+    // A touch queued from the UI thread can arrive after the round turns inactive but before Pause reaches the reef.
+    if (kind !== "cancel" && !feelNow.current.active) return;
     const f = frameRef.current, sx = x + f.origin.x, sy = y + f.origin.y;
     // Any touch stops the idle prompt and starts its clock again.
     if (kind === "down") { idle.current = reef3DIdleTouched(idle.current); idleStill.current = null; setIdlePose(null); }
