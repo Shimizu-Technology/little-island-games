@@ -81,6 +81,8 @@ export type ReefSceneFrame = {
   readonly preview?: { readonly spaces: readonly number[]; readonly glow: number } | null;
   /** The three tray slots, each null once placed. */
   readonly tray?: readonly (ReefTraySlot | null)[];
+  /** Resting coral shapes for the pockets, including a coral in the hand or returning to its slot. */
+  readonly trayShapes?: readonly (number | null)[];
   /**
    * The coral in the child's hand, drawn full size with its top-left corner at (left, top) on screen, above everything.
    * `scale` (1 when left out) draws it smaller about that corner: a coral floating home shrinks toward its slot.

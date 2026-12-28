@@ -22,7 +22,7 @@ import type { OutfitId } from '../../../progress';
 import { buildIslander, type IslanderRig } from '../../../kit3d/islander';
 import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/paint';
 import { addLights } from '../../../kit3d/scene';
-import { CORALS, CORAL_COLORS, ROCK_VALUE } from '../play/corals';
+import { CORALS, CORAL_COLORS, POLYP_INDEX, ROCK_VALUE, TRAY_SIZE } from '../play/corals';
 import { finish, finishOutlined, makeBatch, makeInkedBatch, push, pushOutlined, reset, resetOutlined, type Batch, type OutlinedBatch } from './batches';
 import { disposeLagoon } from './dispose';
 import type { ReefCelebration, ReefCoralPiece, ReefSceneFrame, ReefTraySlot } from './frame';
@@ -63,6 +63,7 @@ import {
   sparkleGeometry,
   TOP_Z,
   topDiscGeometry,
+  trayPocketGeometry,
   trappedFishGeometry,
   waterLinesGeometry,
   weatherParticleGeometry,
@@ -96,6 +97,7 @@ import {
 
 const COLOURS = CORAL_COLORS.length;
 const SPACES = REEF_ROWS * REEF_COLS;
+const FACING_CAMERA = -Math.atan2(SIN_PITCH, COS_PITCH);
 
 /** A coral part's half-extent from its centre, across (x) and along (y) the reef, its outline included. */
 function coralFootprint(b: OutlinedBatch): { x: number; y: number } {
@@ -217,6 +219,7 @@ export class LagoonWorld {
   private readonly dimLit = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: DIM_OPACITY });
   private readonly dimInk: MeshBasicMaterial;
   private readonly dimGlow = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: DIM_OPACITY });
+  private readonly pocketMat = new MeshBasicMaterial({ color: '#132C30', vertexColors: true, transparent: true, depthWrite: false });
   /** The sunlit landing light, the gold preview halo and the opening polyps. */
   private readonly landingMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.88, depthWrite: false });
   private readonly haloMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false });
@@ -248,6 +251,7 @@ export class LagoonWorld {
   private readonly shadows: Batch;
   /** Reef coral, one pool per colour: four draw calls and their four ink hulls for a full reef. */
   private readonly board: readonly OutlinedBatch[];
+  private readonly pockets: Batch;
   private readonly tray: readonly ClusterBatches[];
   private readonly trayDim: readonly ClusterBatches[];
   private readonly held: readonly ClusterBatches[];
@@ -335,6 +339,7 @@ export class LagoonWorld {
     });
     this.board = cells.map((g, c) => makeInkedBatch(`coral.${CORAL_COLORS[c]}`, this.scene, g, inks.board.cell, m.lit, m.ink, LAGOON_POOLS.board));
     const trayCap = { cells: LAGOON_POOLS.trayCells, bridges: LAGOON_POOLS.trayBridges, hubs: LAGOON_POOLS.trayHubs };
+    this.pockets = makeBatch('tray.pockets', this.scene, own(trayPocketGeometry()), this.pocketMat, TRAY_SIZE, -2);
     this.tray = cells.map((_, c) => cluster(c, small, inks.tray, m.lit, m.ink, trayCap, 'tray'));
     this.trayDim = cells.map((_, c) => cluster(c, small, inks.tray, this.dimLit, this.dimInk, trayCap, 'tray.dim'));
     this.held = cells.map((_, c) => cluster(c, full, inks.board, m.lit, m.ink, { cells: MAX_CELLS, bridges: MAX_BRIDGES, hubs: MAX_HUBS }, 'held'));
@@ -486,11 +491,7 @@ export class LagoonWorld {
     const cx = (p.left + p.right) / 2, span = p.right - p.left + 60;
     this.horizonZ = waterDepthAt(f, this.horizonY(f), WATER_Y);
     const near = Math.max(60, (WATER_Y * COS_PITCH - p.bottom + 4) / SIN_PITCH);
-    const shade = {
-      from: waterDepthAt(f, f.tray.y - 2.6 * f.cell, WATER_Y),
-      to: waterDepthAt(f, f.tray.y - 0.5 * f.cell, WATER_Y),
-    };
-    this.swap(this.lagoon, lagoonGeometry(look, near, this.horizonZ - 1, span, shade));
+    this.swap(this.lagoon, lagoonGeometry(look, near, this.horizonZ - 1, span));
     this.lagoon.position.set(cx, WATER_Y, 0);
     // Islets: whole on screen, one at each edge, never cut off by the viewport.
     const rise = ISLET_RISE_PT / (f.cell * COS_PITCH), inset = ISLET_HALF_WIDTH_PT + ISLET_MARGIN_PT;
@@ -501,7 +502,7 @@ export class LagoonWorld {
     // Sky: a camera-facing sheet behind the islets covering the whole view.
     const d = -this.horizonZ * COS_PITCH + 40;
     this.swap(this.sky, skyGeometry(look));
-    this.sky.rotation.set(-Math.atan2(SIN_PITCH, COS_PITCH), 0, 0);
+    this.sky.rotation.set(FACING_CAMERA, 0, 0);
     this.sky.scale.set(p.right - p.left + 8, p.top - p.bottom + 8, 1);
     const ux = (p.top + p.bottom) / 2;
     this.sky.position.set(cx, ux * COS_PITCH - d * SIN_PITCH, -ux * SIN_PITCH - d * COS_PITCH);
@@ -710,7 +711,7 @@ export class LagoonWorld {
     const f = this.layoutNow;
 
     this.drawBoard(frame);
-    this.drawTray(frame.tray ?? [], f);
+    this.drawTray(frame.tray ?? [], frame.trayShapes, f);
     this.drawHeld(frame.held ?? null, f);
     this.drawGlows(frame);
     for (const b of [this.tops, this.topsDim, ...this.digits, ...this.digitsDim]) finish(b);
@@ -814,20 +815,30 @@ export class LagoonWorld {
   /** Depth the tray is drawn at: just in front of the lagoon's surface where the camera sees the tray's bottom. */
   private trayZ(f: ReefStageLayout): number { return waterDepthAt(f, f.tray.y + f.tray.height, WATER_Y) + 1.5; }
 
-  /** The tray's three slots: each coral at the layout's tray scale (0.45, or 0.7 on a sideways phone), centred in its slot; a coral that fits nowhere at 0.45 opacity. */
-  private drawTray(tray: readonly (ReefTraySlot | null)[], f: ReefStageLayout): void {
+  /** Each slot keeps its pocket at rest while the coral lifts, floats home or buds. */
+  private drawTray(tray: readonly (ReefTraySlot | null)[], shapes: ReefSceneFrame['trayShapes'], f: ReefStageLayout): void {
+    reset(this.pockets);
     this.clusterReset(this.tray);
     this.clusterReset(this.trayDim);
-    const z = this.trayZ(f), slotW = f.tray.width / 3;
-    tray.slice(0, 3).forEach((piece, i) => {
-      if (!piece) return;
-      const shape = CORALS[piece.shape] ?? CORALS[0];
-      const base = f.trayScale ?? TRAY_SCALE, s = base * clamp(piece.scale ?? 1, 0.05, 1 / base), step = s * f.cell;
-      const cx = piece.at?.x ?? f.tray.x + slotW * (i + 0.5), cy = piece.at?.y ?? f.tray.y + f.tray.height / 2;
+    const z = this.trayZ(f), pocketZ = z - 1, slotW = f.tray.width / TRAY_SIZE;
+    const base = f.trayScale ?? TRAY_SCALE, slotY = f.tray.y + f.tray.height / 2;
+    const maxRadiusX = (slotW / 2 - 1) / f.cell, maxRadiusY = (f.tray.height / 2 - 1) / f.cell;
+    for (let i = 0; i < TRAY_SIZE; i++) {
+      const piece = tray[i], slotX = f.tray.x + slotW * (i + 0.5);
+      const resting = CORALS[shapes?.[i] ?? piece?.shape ?? POLYP_INDEX] ?? CORALS[POLYP_INDEX];
+      // The oval has room for the outline and its soft rim, while leaving water between the slots.
+      const radiusX = Math.min((resting.cols / 2 + 0.34) * base, maxRadiusX);
+      const radiusY = Math.min((resting.rows / 2 + 0.34) * base, maxRadiusY);
+      push(this.pockets, ...screenToWorld(f, slotX, slotY, pocketZ), FACING_CAMERA, 0, 0, radiusX, radiusY, 1);
+      if (!piece) continue;
+      const shape = CORALS[piece.shape] ?? CORALS[POLYP_INDEX];
+      const s = base * clamp(piece.scale ?? 1, 0.05, 1 / base), step = s * f.cell;
+      const cx = piece.at?.x ?? slotX, cy = piece.at?.y ?? slotY;
       const at = (r: number, c: number) => screenToWorld(f, cx + (c - (shape.cols - 1) / 2) * step, cy + (r - (shape.rows - 1) / 2) * step, z);
       const colour = clamp(Math.round(piece.color), 0, COLOURS - 1);
       this.pushCluster((piece.dim ? this.trayDim : this.tray)[colour], piece, at, s, !!piece.dim);
-    });
+    }
+    finish(this.pockets);
     this.clusterFinish(this.tray);
     this.clusterFinish(this.trayDim);
   }
@@ -1077,7 +1088,7 @@ export class LagoonWorld {
     const m = this.materials;
     return {
       geometries: [...this.owned],
-      materials: [this.dimLit, this.dimInk, this.dimGlow, this.landingMat, this.haloMat, this.openMat, this.bubbleMat, this.puffMat, this.lightMat, this.sparkleMat, this.swimLit, this.swimInk, this.tideLit, this.tideInk, this.rippleMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
+      materials: [this.dimLit, this.dimInk, this.dimGlow, this.pocketMat, this.landingMat, this.haloMat, this.openMat, this.bubbleMat, this.puffMat, this.lightMat, this.sparkleMat, this.swimLit, this.swimInk, this.tideLit, this.tideInk, this.rippleMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
     };
   }
 

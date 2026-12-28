@@ -135,10 +135,14 @@ describe("one showing on the real engine", () => {
 
   it("lifts the coral the moment the finger comes down, before it moves", () => {
     const round = new ReefLessonRound(REEF_WORLD_LESSON, reefLessonFrame(340, 440, "world"));
+    const resting = round.scene(0, false);
     round.seek(REEF_WORLD_LESSON.times.down);
+    const lifted = round.scene(0, false);
     expect(round.run.gesture.drag?.slot).toBe(REEF_WORLD_LESSON.slot);
-    expect(round.scene(0, false).held).not.toBeNull();
-    expect(round.scene(0, false).landing).toEqual([]);
+    expect(lifted.held).not.toBeNull();
+    expect(lifted.landing).toEqual([]);
+    expect(lifted.tray?.[REEF_WORLD_LESSON.slot]).toBeNull();
+    expect(lifted.trayShapes).toEqual(resting.tray?.map(piece => piece?.shape ?? null));
   });
 
   it("each still is its beat, as the round itself shows it: the light alone, then the row's glow, then the clear", () => {

@@ -520,6 +520,7 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
     landing: landing ? landing.cells.map((c) => c.row * BOARD_SIZE + c.col) : [],
     preview,
     tray,
+    trayShapes: display.pieces.map(piece => piece?.shape ?? null),
     held,
     // The Clean Reef school sweeps the band; under Reduce Motion it is a still glow halfway across.
     school: options.celebration?.clean ? (options.celebration.clean.still ? 0.5 : options.celebration.clean.t) : null,

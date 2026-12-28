@@ -26,7 +26,7 @@ import { outfitIds, type OutfitId } from '../src/arcade/progress';
 import { createMaterials } from '../src/arcade/kit3d/paint';
 import { buildIslander } from '../src/arcade/kit3d/islander';
 import { hiddenBelowRim } from '../src/arcade/games/reef-builder/three/stance';
-import { CORALS, CORAL_COLORS, POLYP_INDEX } from '../src/arcade/games/reef-builder/play/corals';
+import { CORALS, CORAL_COLORS, POLYP_INDEX, TRAY_SIZE } from '../src/arcade/games/reef-builder/play/corals';
 import {
   ANKLE_DEPTH,
   CAMERA_PITCH_DEG,
@@ -88,7 +88,7 @@ type Outlined = { lit: Batch; ink: Batch };
 type Cluster = { cell: Outlined; bridge: Outlined; hub: Outlined };
 type Internals = {
   sky: Mesh; lagoon: Mesh; islets: Mesh; waterLines: Mesh; frameLit: Mesh; frameInk: Mesh; railLit: Mesh; railInk: Mesh;
-  sand: Batch; sandAlt: Batch; shadows: Batch; board: Outlined[]; tray: Cluster[]; trayDim: Cluster[]; held: Cluster[];
+  sand: Batch; sandAlt: Batch; shadows: Batch; board: Outlined[]; pockets: Batch; tray: Cluster[]; trayDim: Cluster[]; held: Cluster[];
   stones: Outlined; fish: Outlined; tops: Batch; topsDim: Batch; digits: Batch[]; digitsDim: Batch[];
   landing: Batch; halo: Batch; openPolyps: Batch; school: Outlined; wild: Outlined[]; weather: Batch;
   landingMat: MeshBasicMaterial; dimLit: Material & { opacity: number }; dimInk: Material & { opacity: number }; dimGlow: Material & { opacity: number };
@@ -116,8 +116,8 @@ function toScreen(world: LagoonWorld, v: Vector3): { x: number; y: number } {
   return { x: ((p.x + 1) / 2) * f.width, y: ((1 - p.y) / 2) * f.height };
 }
 
-/** Vertex paint under a screen point on a self-lit backdrop mesh. */
-function backdropAt(world: LagoonWorld, mesh: Mesh, x: number, y: number): Rgb {
+/** Vertex paint under a screen point on a self-lit mesh. */
+function paintAt(world: LagoonWorld, mesh: Mesh, x: number, y: number): { rgb: Rgb; alpha: number } {
   const { width, height } = world.layout;
   const ray = new Raycaster();
   ray.setFromCamera(new Vector2(2 * x / width - 1, 1 - 2 * y / height), world.camera);
@@ -126,9 +126,15 @@ function backdropAt(world: LagoonWorld, mesh: Mesh, x: number, y: number): Rgb {
   const { a, b, c } = hit.face;
   const position = mesh.geometry.getAttribute('position'), colour = mesh.geometry.getAttribute('color');
   const vertex = (i: number) => new Vector3().fromBufferAttribute(position, i);
-  const weight = Triangle.getBarycoord(mesh.worldToLocal(hit.point), vertex(a), vertex(b), vertex(c), new Vector3())!;
+  const local = mesh.worldToLocal(hit.point);
+  if (hit.instanceId !== undefined) {
+    const instance = new Matrix4();
+    (mesh as InstancedMesh).getMatrixAt(hit.instanceId, instance);
+    local.applyMatrix4(instance.invert());
+  }
+  const weight = Triangle.getBarycoord(local, vertex(a), vertex(b), vertex(c), new Vector3())!;
   const channel = (i: number) => weight.x * colour.getComponent(a, i) + weight.y * colour.getComponent(b, i) + weight.z * colour.getComponent(c, i);
-  return [channel(0), channel(1), channel(2)];
+  return { rgb: [channel(0), channel(1), channel(2)], alpha: colour.itemSize === 4 ? channel(3) : 1 };
 }
 
 /** Screen box of instance `i` of a mesh (or of a whole mesh), read through the real camera. */
@@ -687,6 +693,38 @@ describe('Reef Builder 3D: coral on the grid, batched by colour', () => {
     world.dispose();
   });
 
+  it('keeps a soft pocket centred beneath each slot during a lift and scales it with the Make Ten tray', () => {
+    const world = new LagoonWorld(defaultLook), w = inside(world);
+    const tray = [7, POLYP_INDEX, 13].map((shape, color) => ({ shape, color }));
+    world.update(frame(IPHONE, { tray }));
+    const mesh = w.pockets.mesh;
+    expect(mesh.count).toBe(TRAY_SIZE);
+    expect((mesh.material as MeshBasicMaterial).map).toBeNull();
+    const pocketAt = (slot: number) => drawnBox(world, mesh, slot);
+    const pockets = tray.map((_, i) => pocketAt(i));
+    const { tray: bounds } = world.layout;
+    pockets.forEach((box, slot) => {
+      expect(box.cx).toBeCloseTo(bounds.x + (slot + 0.5) * bounds.width / TRAY_SIZE);
+      expect(box.cy).toBeCloseTo(bounds.y + bounds.height / 2);
+      const radius = (box.maxX - box.minX) / 2;
+      expect(paintAt(world, mesh, box.cx + radius * 0.94, box.cy).alpha).toBeLessThan(paintAt(world, mesh, box.cx, box.cy).alpha);
+    });
+    world.update(frame(IPHONE, { tray: [null, tray[1], tray[2]], trayShapes: tray.map(piece => piece.shape), held: { ...tray[0]!, left: 55, top: 300 } }));
+    expect(tray.map((_, i) => pocketAt(i))).toEqual(pockets);
+
+    const atStandardScale = pockets[1]!.maxX - pockets[1]!.minX;
+    const layout = { ...world.layout, trayScale: 0.8 };
+    world.update(frame(IPHONE, { layout, tray: [{ shape: POLYP_INDEX, color: 1, value: 6 }], makeTen: true }));
+    const larger = pocketAt(0);
+    expect(larger.maxX - larger.minX).toBeCloseTo(atStandardScale * 0.8 / TRAY_SCALE);
+    const polyp = drawnBox(world, w.tray[1]!.cell.ink.mesh, 0);
+    expect(larger.minX).toBeLessThan(polyp.minX);
+    expect(larger.maxX).toBeGreaterThan(polyp.maxX);
+    expect(larger.minY).toBeLessThan(polyp.minY);
+    expect(larger.maxY).toBeGreaterThan(polyp.maxY);
+    world.dispose();
+  });
+
   it('rings all 14 clusters in every colour with an unbroken outline at least 2 pt wide on an iPhone: on the reef, in the tray, dimmed and in hand', () => {
     const world = new LagoonWorld(defaultLook);
     const w = inside(world);
@@ -767,6 +805,10 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
     expect(coralTones).toEqual(CORAL_TONES.map(t => t.body.toLowerCase()));
     const trayTones = w.tray.map(pool => facingTones(pool.cell.lit.mesh.geometry)[0].hex);
     expect(trayTones).toEqual(coralTones);
+    const pockets = w.pockets.mesh;
+    const material = pockets.material as MeshBasicMaterial;
+    const pocketColour: Rgb = [material.color.r, material.color.g, material.color.b];
+    const trayShapes = [7, 12, 13]; // Long, Boot, and Brain: wide, tall, and full in the corners.
     const report: Record<string, number> = {};
     const trayReport: Record<string, number> = {};
     const note = (key: string, c: number) => { report[key] = Math.min(report[key] ?? Infinity, Math.round(c * 100) / 100); };
@@ -777,7 +819,7 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
         for (const weather of weatherKinds) {
           const atmosphere: Atmosphere = { timeOfDay, weather };
           // With motion on: Reduce Motion takes Home's rain, snow and leaves away (RB1.14, tests/reef-3d-celebrations.test.ts).
-          world.update(frame(IPHONE, { atmosphere, ...fullReef(), scenery, makeTen: false, reducedMotion: false }));
+          world.update(frame(IPHONE, { atmosphere, ...fullReef(), scenery, trayShapes, makeTen: false, reducedMotion: false }));
           expect(world.currentLook).toEqual(resolveReefLook(atmosphere, scenery));
           expect(w.weather.mesh.visible, `${scenery} ${timeOfDay} ${weather}`).toBe(weather !== 'clear');
           skies.add(world.currentLook.skyTop);
@@ -791,7 +833,7 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
           // The score strip is translucent cream. Sample the actual painted sky behind its upper half.
           world.scene.updateMatrixWorld(true);
           const { width, tray } = world.layout;
-          const skyPaint = backdropAt(world, w.sky, width / 2, reefHorizonY(world.layout) - 5);
+          const skyPaint = paintAt(world, w.sky, width / 2, reefHorizonY(world.layout) - 5).rgb;
           const scoreStrip = laid(rgb('#FFF8E4'), skyPaint, 217 / 255);
           const scoreContrast = contrast(rgb('#24414A'), scoreStrip);
           note(`${scenery} ${at} score on its strip over sky`, scoreContrast);
@@ -799,11 +841,36 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
           // Colours as the scene's own lights show them: the sand's flat face at its own normal (straight
           // up out of the reef's plane), the coral on the faces turned to the camera.
           const onSand = lightOn(world.scene, [0, 0, 1]), onCoral = lightOn(world.scene, [0, SIN_PITCH, COS_PITCH]);
-          // The lagoon's paint varies with depth and is constant across its width. Sample both edges and the middle of the tray.
-          const water = [0, 0.5, 1].map(t => backdropAt(world, w.lagoon, tray.x + tray.width / 2, tray.y + t * tray.height));
+          const slotWidth = tray.width / TRAY_SIZE, cy = tray.y + tray.height / 2;
+          const water = paintAt(world, w.lagoon, tray.x + slotWidth, cy).rgb;
+          const { lagoonNear, lagoonFar } = world.currentLook.sky;
+          const near = rgb(lagoonNear), far = rgb(lagoonFar);
+          // Open water between slots still lies on the palette gradient, with no foreground darkening.
+          water.forEach((channel, i) => {
+            expect(channel + 1e-5, `${scenery} ${at} lagoon channel ${i}`).toBeGreaterThanOrEqual(Math.min(near[i], far[i]));
+            expect(channel - 1e-5, `${scenery} ${at} lagoon channel ${i}`).toBeLessThanOrEqual(Math.max(near[i], far[i]));
+          });
+          if (scenery === 'w3' && at === 'night/clear') {
+            console.log('W3 night outline on the rendered water between tray pockets (informational):', contrast(ink(), water).toFixed(2));
+          }
+          const cell = (world.layout.trayScale ?? TRAY_SCALE) * world.layout.cell;
+          const backing = trayShapes.flatMap((shape, slot) => {
+            const coral = CORALS[shape]!, cx = tray.x + slotWidth * (slot + 0.5);
+            return coral.cells.flatMap(([row, col]) => {
+              const x = cx + (col - (coral.cols - 1) / 2) * cell;
+              const y = cy + (row - (coral.rows - 1) / 2) * cell;
+              return [[0, 0], [-0.32, 0], [0.32, 0], [0, -0.32], [0, 0.32]].map(([dx, dy]) => {
+                const sx = x + dx * cell, sy = y + dy * cell;
+                const pocket = paintAt(world, pockets, sx, sy);
+                const under = paintAt(world, w.lagoon, sx, sy).rgb;
+                return laid(pocketColour, under, pocket.alpha * material.opacity);
+              });
+            });
+          });
           for (const tone of trayTones) {
-            const ratio = Math.min(...water.map(background => contrast(lit(tone, onCoral), background)));
-            const pair = `${scenery} ${at} ${tone} tray fill on water`;
+            const fill = lit(tone, onCoral);
+            const ratio = Math.min(...backing.map(background => contrast(fill, background)));
+            const pair = `${scenery} ${at} ${tone} tray fill on a pocket`;
             trayReport[pair] = ratio;
             expect(ratio, pair).toBeGreaterThanOrEqual(3);
           }
@@ -838,8 +905,6 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
     expect(contrast(rgb(REEF3D_SPOT_EDGE), rgb(REEF3D_SPOT_DASH))).toBeGreaterThanOrEqual(4.5);
     console.log('lowest boundary and number contrasts:', Object.entries(report).sort((a, b) => a[1] - b[1]).slice(0, 6));
     console.log('lowest tray fill contrast:', Object.entries(trayReport).sort((a, b) => a[1] - b[1])[0]);
-    const w3NightNear = resolveReefLook({ timeOfDay: 'night', weather: 'clear' }, 'w3').sky.lagoonNear;
-    console.log('W3 night outline on unshaded near palette water (informational):', contrast(ink(), rgb(w3NightNear)).toFixed(2));
     world.dispose();
   });
 
