@@ -42,7 +42,7 @@ import {
   type Reef3DTouchEvent,
 } from "./gesture";
 import { showReef3DFit, type Reef3DFitHint } from "./hint";
-import { REEF3D_TRAY_SCALE, type Reef3DLayout, type Reef3DRect } from "./layout";
+import type { Reef3DLayout, Reef3DRect } from "./layout";
 
 /** A coral floating home: where it was drawn (screen points, full size) when it let go. */
 export type Reef3DFloat = { readonly slot: number; readonly from: Reef3DRect };
@@ -278,7 +278,7 @@ export function reef3DLandingOf(run: Reef3DBoardRun): { readonly slot: number; r
   return null;
 }
 
-/** A coral floating home this frame: its full-size top-left and scale, sliding to its slot and shrinking to 0.45. */
+/** A coral floating home this frame: its full-size top-left and scale, sliding to its slot and shrinking to the tray's scale. */
 export function reef3DFloatPose(run: Reef3DBoardRun, layout: Reef3DLayout, slot: number): { left: number; top: number; scale: number; t: number } | null {
   const anim = run.runtime.timeline.floatHomes.find((f) => f.slot === slot);
   const float = run.floats.find((f) => f.slot === slot);
@@ -319,7 +319,7 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
         return null;
       }
       const cell = layout.space * float.scale;
-      return { ...base, at: { x: float.left - ox + (coral.cols * cell) / 2, y: float.top - oy + (coral.rows * cell) / 2 }, scale: float.scale / REEF3D_TRAY_SCALE };
+      return { ...base, at: { x: float.left - ox + (coral.cols * cell) / 2, y: float.top - oy + (coral.rows * cell) / 2 }, scale: float.scale / layout.tray.scale };
     }
     const selected = gesture.selectedSlot === i && !gesture.drag;
     if (selected && coral) {

@@ -853,7 +853,7 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
     world.dispose();
   });
 
-  it('draws the tray at 0.45 of a space in three slots, and the coral in hand at full size above the band, Islander, Pip and tray', () => {
+  it('draws the tray at 0.45 of a space in three slots (0.7 on a phone held sideways), and the coral in hand at full size above the band, Islander, Pip and tray', () => {
     const world = new LagoonWorld(defaultLook);
     const w = inside(world);
     for (const d of DEVICES) {
@@ -865,9 +865,15 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
         const shape = CORALS[piece.shape];
         const box = boxOf(pools.lit.flatMap(m => Array.from({ length: m.count }, (_, k) => drawnBox(world, m, k))).flatMap(b => [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }]));
         expect((box.minX + box.maxX) / 2, `${d.label} slot ${i}`).toBeCloseTo(f.tray.x + slotW * (i + 0.5), 0);
-        expect(box.maxX - box.minX).toBeLessThan((shape.cols + 0.2) * TRAY_SCALE * f.cell);
+        // The lead's 28 Dec decision: a phone held sideways (the 844 × 390 phone here) draws its tray corals at 0.7.
+        const scale = d.label === 'sideways 844x390' ? 0.7 : TRAY_SCALE;
+        expect(f.trayScale ?? TRAY_SCALE, d.label).toBeCloseTo(scale, 9);
+        expect(box.maxX - box.minX, `${d.label} slot ${i}`).toBeLessThan((shape.cols + 0.2) * scale * f.cell);
+        expect(box.maxX - box.minX, `${d.label} slot ${i}`).toBeGreaterThan((shape.cols - 0.2) * scale * f.cell);
         expect(box.minX).toBeGreaterThan(f.tray.x + slotW * i);
         expect(box.maxX).toBeLessThan(f.tray.x + slotW * (i + 1));
+        expect(box.minY, `${d.label} slot ${i} top`).toBeGreaterThan(f.tray.y);
+        expect(box.maxY, `${d.label} slot ${i} bottom`).toBeLessThan(f.tray.y + f.tray.height);
         expect(overlaps(box, f.board)).toBe(false);
       });
       // The dimmed slot is drawn with the 0.45 materials, outline included.

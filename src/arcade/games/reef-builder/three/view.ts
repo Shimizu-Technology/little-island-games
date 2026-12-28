@@ -40,6 +40,14 @@ export const TRAY_GAP_PT = 12;
 /** A tray slot is 1.9 spaces tall, and tray corals are drawn at 0.45 of a space. */
 export const TRAY_SLOT_SPACES = 1.9;
 export const TRAY_SCALE = 0.45;
+/**
+ * On a phone held sideways (a sideways window at most 500 pt tall) tray corals are drawn at up to 0.7 of a space, with
+ * 8 pt to every side of their slot, and the slot grows to hold the tallest coral so (lead decision, 28 Dec).
+ */
+export const SIDEWAYS_PHONE_MAX_H = 500;
+export const SIDEWAYS_PHONE_TRAY_SCALE = 0.7;
+export const TRAY_MARGIN_PT = 8;
+const TALLEST_CORAL = 3, WIDEST_CORAL = 4;
 /** The band's two buttons (Show a fit on the left, Finish on the right), their inset and gap. */
 export const BAND_BUTTON_PT = 44;
 export const BAND_INSET_PT = 12;
@@ -69,6 +77,8 @@ export type ReefStageLayout = {
   readonly band: Rect;
   /** The tray's three equal slots. */
   readonly tray: Rect;
+  /** Tray corals' size as a share of a space: 0.45 when left out (0.7 on a sideways phone). */
+  readonly trayScale?: number;
   /** The Islander's head-and-shoulders spot centre (x, pt). */
   readonly islanderX: number;
   /** Pip swims between these two x positions (pt), its centre always inside them. */
@@ -113,9 +123,15 @@ function sideways(W: number, H: number, insets: ReefInsets): ReefStageLayout | n
   const colX = board.x + board.width + 24, colW = insets.left + arenaW - 16 - colX;
   if (colW < 320) return null;
   const band = rect(colX, T + 12, colW, BAND_MAX_PT);
-  const slotH = TRAY_SLOT_SPACES * c;
-  const tray = rect(colX, H - insets.bottom - 12 - slotH, colW, slotH);
-  return { width: W, height: H, insets, orientation: 'sideways', cell: c, board, band, tray, ...bandSpots(band) };
+  const phone = H <= SIDEWAYS_PHONE_MAX_H, bottom = H - insets.bottom - 12;
+  const slotH = phone
+    ? Math.max(TRAY_SLOT_SPACES * c, Math.min(TALLEST_CORAL * SIDEWAYS_PHONE_TRAY_SCALE * c + 2 * TRAY_MARGIN_PT, bottom - (T + 12) - BAND_MAX_PT - 12))
+    : TRAY_SLOT_SPACES * c;
+  const tray = rect(colX, bottom - slotH, colW, slotH);
+  const trayScale = phone
+    ? Math.max(TRAY_SCALE, Math.min(SIDEWAYS_PHONE_TRAY_SCALE, (colW / 3 - 2 * TRAY_MARGIN_PT) / (WIDEST_CORAL * c), (slotH - 2 * TRAY_MARGIN_PT) / (TALLEST_CORAL * c)))
+    : TRAY_SCALE;
+  return { width: W, height: H, insets, orientation: 'sideways', cell: c, board, band, tray, trayScale, ...bandSpots(band) };
 }
 
 /**

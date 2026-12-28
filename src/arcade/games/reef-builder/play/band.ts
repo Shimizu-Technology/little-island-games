@@ -187,6 +187,7 @@ export function reef3DBoardFrame(input: Reef3DBoardInput): Reef3DBoardFrame {
     board,
     band,
     tray,
+    trayScale: layout.tray.scale,
     islanderX: islander.x + islander.width / 2,
     pipFrom,
     pipTo: Math.max(pipFrom, rightEnd),
