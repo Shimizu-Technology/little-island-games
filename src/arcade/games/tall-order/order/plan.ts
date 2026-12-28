@@ -15,7 +15,7 @@ import { spawnBottom, catchLine } from './camera';
 import { crossingsInTick } from './catch';
 import { FRUIT_KINDS, type FruitKind } from './levels';
 import { orderNeed, type Card } from './orders';
-import { FALL_SPEED, FIRST_DROP_TICKS, LANDING_RANGE, LEAST_GAP_TICKS, STEP_HEIGHT, TICKS_PER_SECOND } from './tuning';
+import { FALL_SPEED, FIRST_DROP_TICKS, LANDING_RANGE, LEAST_GAP_TICKS, STEP_HEIGHT, TICKS_PER_SECOND, W1_LANDING_INNER } from './tuning';
 
 /** What a plan needs from its level. `windowTicks` null means no clock (Free Play). */
 export type PlanRules = { paceTicks: number; orderLength: number; windowTicks: number | null; fall: number };
@@ -54,8 +54,16 @@ export function orderKind(seed: number, index: number, previous: FruitKind | nul
   return choices[Math.floor(seeded(seed, index, 1) * choices.length)];
 }
 
-/** Where drop `n` lands: its centre within LANDING_RANGE of the middle. */
+/** Where drop `n` lands: its centre within LANDING_RANGE of the middle (Free Play's spread). */
 export const landingX = (seed: number, n: number) => (seeded(seed, n, 2) * 2 - 1) * LANDING_RANGE;
+/**
+ * Where World 1's drop `n` lands (order p1.19): the same seeded draw's side, at least W1_LANDING_INNER and at most
+ * LANDING_RANGE from the middle, so a tray never moved from where it starts never catches it (tuning.ts).
+ */
+export const w1LandingX = (seed: number, n: number) => {
+  const u = seeded(seed, n, 2) * 2 - 1;
+  return (u < 0 ? -1 : 1) * (W1_LANDING_INNER + Math.abs(u) * (LANDING_RANGE - W1_LANDING_INNER));
+};
 
 /** A fruit's bottom on a tick: its spawn bottom, less the fall since the tick it dropped on. Closed form, so plan and round agree. */
 export const bottomAt = (from: number, at: number, tick: number, fall: number) => from - (fall * (tick - at)) / TICKS_PER_SECOND;
@@ -104,7 +112,7 @@ export function advancePlan(plan: PlanState, rules: PlanRules, seed: number, out
     const outstanding = p.card.need - p.card.got - p.air.filter(f => f.order === p.card.index).length;
     if (outstanding <= 0) continue;
     const n = p.drops;
-    p.pending = { n, tick: t, order: p.card.index, kind: p.card.kind, x: landingX(seed, n) };
+    p.pending = { n, tick: t, order: p.card.index, kind: p.card.kind, x: w1LandingX(seed, n) };
     p.air.push({ n, order: p.card.index, at: t, from: spawnBottom(p.caught) });
     p.drops++;
     p.last = t;

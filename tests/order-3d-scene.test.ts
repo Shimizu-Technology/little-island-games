@@ -423,7 +423,8 @@ describe('the drawing budget and GPU memory', () => {
       expect(st.triangles, v.label).toBeLessThanOrEqual(MOST_TRIANGLES);
     }
     // Fruit of a kind are one instanced pair, and so are the ribbons: a 600-fruit tower has exactly the meshes a 10-fruit
-    // one has, and its fruit, ribbons and column cost at most 6 × 2 + 2 + 1 draws however many fruit there are.
+    // one has, and its fruit, ribbons, column and the far tower's pieces (one instanced mesh, order p1.19 rework) cost
+    // at most 6 × 2 + 2 + 1 + 1 draws however many fruit there are.
     const f = framingOf(viewNamed('iPhone 15 upright'));
     const meshes = () => { let n = 0; world.scene.traverse(o => { if ((o as Mesh).isMesh) n++; }); return n; };
     const fruitDraws = () => { let n = 0; world.scene.traverseVisible(o => { const m = o as InstancedMesh; if (m.isMesh && (m.material === world.fruitLit || m.material === world.fruitInk) && (!m.isInstancedMesh || m.count > 0)) n++; }); return n; };
@@ -431,10 +432,10 @@ describe('the drawing budget and GPU memory', () => {
     const small = meshes();
     world.update({ state: roundAt(0, towerOf(600), false, { ribbons: Array.from({ length: 200 }, (_, i) => (i + 1) * 3) }), framing: f, reducedMotion: true, dt: 0 });
     expect(meshes()).toBe(small);
-    expect(fruitDraws()).toBeLessThanOrEqual(FRUIT_KINDS.length * 2 + 2 + 1);
+    expect(fruitDraws()).toBeLessThanOrEqual(FRUIT_KINDS.length * 2 + 2 + 1 + 1);
     let fruitMeshes = 0;
     world.scene.traverse(o => { const m = o as Mesh; if (m.isMesh && (m.material === world.fruitLit || m.material === world.fruitInk)) { fruitMeshes++; expect((o as InstancedMesh).isInstancedMesh || o === world.column).toBe(true); } });
-    expect(fruitMeshes).toBe(FRUIT_KINDS.length * 2 + 2 + 1);
+    expect(fruitMeshes).toBe(FRUIT_KINDS.length * 2 + 2 + 1 + 1);
     console.log('heaviest look', JSON.stringify(look), 'peak with a 600-fruit tower', peak);
     world.dispose();
     // three warns of a bad geometry, material or shader rather than failing: nothing here may warn.
