@@ -276,6 +276,69 @@ describe("RB1.16 choosing, aiming and placing", () => {
   });
 });
 
+/** A crafted round with Helper on, as a saved one carries it (Helper's own hearts). */
+const helped = (s: Reef3DState): Reef3DState => ({ ...s, helper: true, helped: true, hearts: s.rules.helperHearts });
+describe("RB1.16 the reader's spot and its light are one pair (review 1 on #673)", () => {
+  it("a Helper switch under Pause works the light out again: the spot that fitted nearby now doesn't fit, and its double tap places nothing", async () => {
+    const p = { level: "endless" as never, helper: true, savedReef: helped(craft("endless", [2 * 8 + 2], [polyp(), polyp(1), polyp(3)])) as never };
+    await mount(p);
+    await iosDoubleTap(coral(0));
+    await frames(1);
+    heard();
+    await iosDoubleTap(space(2, 2));
+    await frames(1);
+    expect(heard()).toEqual(["say: fits nearby"]);
+    const before = saves.length, board = [...last().board];
+    // Pause, Helper off from the sheet, and back to play.
+    await rerender({ ...p, active: false });
+    await rerender({ ...p, active: false, helper: false });
+    await frames(5);
+    await rerender({ ...p, active: true, helper: false });
+    await frames(30);
+    heard();
+    expect(last().helper).toBe(false);
+    expect(labelOf(space(2, 2))).toBe("Row 3, column 3, coral, doesn't fit here");
+    // The one double tap on that spot: nothing placed, and the spot's line as it is now.
+    await iosDoubleTap(space(2, 2));
+    await frames(1);
+    expect(saves.length === before || last().board.every((v, i) => v === board[i]), "nothing placed").toBe(true);
+    expect(heard()).toEqual(["say: doesn't fit here"]);
+  });
+
+  it("Show a fit replaces the spot with its own: a double tap on the older spot aims there again and places nothing", async () => {
+    const reef = helped(craft("endless", [], [BOOT, null, null]));
+    const fit = showReef3DFit(reef)!;
+    expect(fit.slot).toBe(0);
+    // A spot for the Boot that the plan's light doesn't cover.
+    const old = { row: fit.row >= 4 ? 0 : 6, col: fit.col >= 4 ? 0 : 6 };
+    await mount({ level: "endless" as never, helper: true, savedReef: reef as never });
+    await iosDoubleTap(coral(0));
+    await frames(1);
+    await iosDoubleTap(space(old.row, old.col));
+    await frames(1);
+    heard();
+    const before = saves.length;
+    await act(async () => { host("reef3d-show-fit")[0]!.props.onAccessibilityTap(); });
+    await frames(1);
+    expect(labelOf(space(fit.row, fit.col))).toMatch(/landing light/);
+    expect(labelOf(space(old.row, old.col))).not.toMatch(/landing light/);
+    heard();
+    // The older spot: its double tap is a first tap again (it aims and says), not a confirm of the plan's light.
+    await iosDoubleTap(space(old.row, old.col));
+    await frames(1);
+    expect(saves).toHaveLength(before);
+    expect(heard()).toEqual(["say: fits here"]);
+    expect(labelOf(space(old.row, old.col))).toMatch(/landing light, fits here$/);
+    // And the plan's own spot, taken again and confirmed, places on its light.
+    await iosDoubleTap(space(fit.row, fit.col));
+    await frames(1);
+    await iosDoubleTap(space(fit.row, fit.col));
+    await frames(1);
+    expect(saves.length).toBeGreaterThan(before);
+    expect(last().board[fit.row * 8 + fit.col]).toBeGreaterThan(0);
+  });
+});
+
 describe("RB1.16 what the round says", () => {
   it("reads the streak in words, \"streak 12\", where the narrow phone's badge shows \"×12\"", async () => {
     W = 320; H = 568 - 20; hoisted.dims = { width: 320, height: 568, fontScale: 1 };

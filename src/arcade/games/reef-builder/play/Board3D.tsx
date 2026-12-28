@@ -76,6 +76,8 @@ import {
   reef3DChoose,
   reef3DNudge,
   reef3DPlaceAimed,
+  reef3DAimFresh,
+  reef3DFreshAim,
   reef3DPutBack,
   reef3DStartAim,
   reef3DCancel,
@@ -462,7 +464,18 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     const aim = reef3DAimOf(cur), t = cur.gesture.tapTarget;
     const onLight = (aim !== null && aim.row === row && aim.col === col) || (t !== null && t.slot === slot && t.cells.some((c) => c.row === row && c.col === col));
     // A second double tap on the spot or its light places the coral; a first one shows the light and says if it fits.
-    if (onLight && t) { apply(reef3DPlaceAimed(cur, frameRef.current.layout, "voiceover")); return; }
+    if (onLight && t) {
+      // A light that no longer matches its spot (a Helper switch, Show a fit) places nothing: the pair is worked out
+      // again and the spot's line as it is now is said.
+      if (!reef3DAimFresh(cur)) {
+        const fresh = reef3DFreshAim(cur), at = reef3DAimOf(fresh) ?? { row, col };
+        speech.current.say(reef3DFitLine(fresh.runtime.round, slot, at.row, at.col));
+        apply({ run: fresh, events: [], outcome: "tap-preview" });
+        return;
+      }
+      apply(reef3DPlaceAimed(cur, frameRef.current.layout, "voiceover"));
+      return;
+    }
     const next = reef3DAim(cur, row, col);
     if (next === cur) return;
     speech.current.say(reef3DFitLine(next.runtime.round, slot, row, col));

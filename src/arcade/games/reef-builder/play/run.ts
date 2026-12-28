@@ -110,8 +110,10 @@ function applyFit(run: Reef3DBoardRun): Reef3DBoardRun {
   if (!piece) return run;
   const landing = reef3DResolveLanding(round, piece, fit.row, fit.col, false);
   if (!landing) return run;
+  // The spot and its light move together (review 1 on #673): an older keyboard or reader spot never confirms this light.
   return {
     ...run,
+    aim: { slot: fit.slot, row: fit.row, col: fit.col },
     gesture: { ...run.gesture, selectedSlot: fit.slot, tapTarget: { ...landing, slot: fit.slot, anchorRow: fit.row, anchorCol: fit.col } },
   };
 }
@@ -168,6 +170,8 @@ function engine(run: Reef3DBoardRun, input: Reef3DRuntimeInput, events: Reef3DEv
   if (out.events.some((e) => e.kind === "place" || e.kind === "helper-changed" || e.kind === "tray-swap" || e.kind === "tide-hold-start" || e.kind === "past-ten-refused")) {
     next = { ...next, fitShown: false };
   }
+  // A Helper switch changes where a spot lands (its forgiving drop): the light is worked out again from the spot.
+  if (out.events.some((e) => e.kind === "helper-changed")) next = reef3DFreshAim(next);
   return next;
 }
 
@@ -334,15 +338,43 @@ export function reef3DStartAim(run: Reef3DBoardRun): Reef3DAim | null {
   return best ?? { slot, row: Math.floor(mid.row), col: Math.floor(mid.col) };
 }
 
+/** Where the chosen coral's spot lands now, as the light it should show: null where it can't land. */
+function landingNow(run: Reef3DBoardRun, at: Reef3DAim): Reef3DBoardRun["gesture"]["tapTarget"] {
+  const piece = run.runtime.round.pieces[at.slot];
+  const landing = piece ? reef3DResolveLanding(run.runtime.round, piece, at.row, at.col) : null;
+  return landing ? { ...landing, slot: at.slot, anchorRow: at.row, anchorCol: at.col } : null;
+}
+
+/**
+ * True when the chosen coral's spot and its landing light still agree: the light is where the spot lands on the round
+ * as it is now. A Helper switch or another light (Show a fit) since the spot was set makes the pair stale.
+ */
+export function reef3DAimFresh(run: Reef3DBoardRun): boolean {
+  const at = reef3DAimOf(run), t = run.gesture.tapTarget;
+  if (!at) return t === null;
+  const now = landingNow(run, at);
+  if (!now || !t) return now === t;
+  return now.slot === t.slot && now.row === t.row && now.col === t.col && now.anchorRow === t.anchorRow && now.anchorCol === t.anchorCol;
+}
+
+/** Works the chosen coral's light out again from its spot, so the two are one pair (unchanged when they already are). */
+export function reef3DFreshAim(run: Reef3DBoardRun): Reef3DBoardRun {
+  const at = reef3DAimOf(run);
+  if (!at || reef3DAimFresh(run)) return run;
+  return { ...run, aim: at, gesture: { ...run.gesture, boardTap: null, tapTarget: landingNow(run, at) } };
+}
+
 /**
  * Places the chosen coral where its landing light shows (`Enter`/`Space`, or the reader's second double tap), through
  * the same engine drop as a tap's: "keyboard" and "voiceover" confirm twice on a Make Ten past-ten space, as a tap does.
- * No light, nothing placed.
+ * No light, nothing placed. A light that no longer matches its spot (`reef3DAimFresh`) places nothing either: the pair is
+ * worked out again, and the caller says the spot's line as it is now.
  */
 export function reef3DPlaceAimed(run: Reef3DBoardRun, layout: Reef3DLayout, mode: "keyboard" | "voiceover"): Reef3DRunStep {
   const events: Reef3DEvent[] = [];
   const t = run.gesture.tapTarget, slot = run.gesture.selectedSlot;
   if (!reef3DAccessOpen(run) || slot === null || !t || t.slot !== slot) return { run, events, outcome: "ignored" };
+  if (!reef3DAimFresh(run)) return { run: reef3DFreshAim(run), events, outcome: "ignored" };
   let next = engine({ ...run, aim: null, fitShown: false, gesture: { ...run.gesture, selectedSlot: null, tapTarget: null, boardTap: null } }, { type: "place", slot, row: t.row, col: t.col, mode }, events);
   // A drop the engine refused (a Make Ten past-ten first confirm) keeps the coral chosen and its light where it was.
   if (!events.some((e) => e.kind === "place")) next = { ...next, aim: run.aim, gesture: { ...next.gesture, selectedSlot: slot, tapTarget: t } };
