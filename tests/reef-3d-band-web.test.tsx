@@ -171,18 +171,19 @@ describe("RB1.16 Free Play's band buttons by keys, on react-native-web's own <bu
     });
   }
 
-  it("lights Show a fit's plan with Enter and with Space on the focused button, and places nothing", async () => {
-    const reef = craft("endless", [0], [polyp(), polyp(1), polyp(3)], { moves: 1, score: 10 });
-    await mount({ level: "endless" as never, helper: true, savedReef: { ...reef, helper: true, helped: true, hearts: reef.rules.helperHearts } as never });
-    expect(lit()).toEqual([]);
-    for (const key of ["Enter", " "] as const) {
+  for (const key of ["Enter", " "] as const) {
+    it(`lights Show a fit's plan with ${key === " " ? "Space" : "Enter"} on the focused button, and places nothing`, async () => {
+      // A fresh board for each key, so one key's light can never stand in for the other's (review 3 on #673).
+      const reef = craft("endless", [0], [polyp(), polyp(1), polyp(3)], { moves: 1, score: 10 });
+      await mount({ level: "endless" as never, helper: true, savedReef: { ...reef, helper: true, helped: true, hearts: reef.rules.helperHearts } as never });
+      expect(lit(), `${key}: nothing lit before the key`).toEqual([]);
       await keyOnButton("reef3d-show-fit", key);
       const fit = showReef3DFit(last())!;
       expect(lit(), `${key}: Show a fit's light`).toEqual(cover(last().pieces[fit.slot]!.shape, fit.row, fit.col));
       expect(saves).toHaveLength(1);
-    }
-    expect(ends).toHaveLength(0);
-  });
+      expect(ends).toHaveLength(0);
+    });
+  }
 
   it("leaves the same keys on the reef to the board: Enter there places, and is taken", async () => {
     await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });

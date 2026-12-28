@@ -109,7 +109,7 @@ export type ReefBoard3DProps = ArcadeBoardProps & {
   textScale?: number;
   /** Shows "Drag a coral onto the reef" until the first drop: set for a new round on a learner's first round. */
   firstDropHint?: boolean;
-  /** The round's first drop happened (the hint then fades for good). */
+  /** The round's first drop happened: the hint ends with that saved drop, for good. */
   onFirstDrop?: () => void;
   /** Free Play: the chosen name's saved best on the family board, or null when it has none. */
   best?: number | null;
@@ -225,7 +225,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const [refused] = useState(() => !!props.savedReef && opening.opened === "new");
   const run = useRef<Reef3DBoardRun>(initial);
   const [hud, setHud] = useState<Hud>(() => withAccess(hudOf(initial, null), initial));
-  // The first-time hint, only on a new round of a learner's first round; the ms since the first drop once it fades.
+  // The first-time hint, only on a new round of a learner's first round. It ends with the first saved drop (below).
   const hinting = !!props.firstDropHint && opening.opened === "new";
   // The hint ends the moment the first drop is recorded (review 2 on #673): set in the same commit that clears the
   // choice, so it never comes back over the reef after that drop.
