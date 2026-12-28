@@ -33,12 +33,19 @@ beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 it("holds the round's first picture through both loads, and hands the hold to the board until its first frame", async () => {
-  // The screen's view of it: how many holds are out, and the fewest there ever were once the round began.
-  let holding = 0, fewest = Infinity;
+  // The screen's view of it, as ArcadeScreen's `firstFrame` keeps it: how many holds are out, and, a microtask after
+  // the last one lets go, whether none was asked for again in between (the screen would then reveal the round).
+  let holding = 0, fewest = Infinity, sent = false;
+  const revealed: string[] = [];
   const hold = vi.fn(() => {
     holding++;
     let done = false;
-    return () => { if (!done) { done = true; holding--; } };
+    return () => {
+      if (done) return;
+      done = true;
+      holding--;
+      if (!holding) queueMicrotask(() => { if (!holding) revealed.push(sent ? "after the first frame" : "before the first frame"); });
+    };
   });
   const watch = () => { fewest = Math.min(fewest, holding); };
   const round = { level: "endless", seed: 7 } as unknown as Parameters<typeof reef3DRound>[0];
@@ -63,8 +70,12 @@ it("holds the round's first picture through both loads, and hands the hold to th
   expect(holding).toBe(1);
   watch();
   expect(fewest).toBe(1);
-  // The board's first frame is sent: the round shows.
+  // Through both loads and the handoff, the screen never found nothing holding.
+  expect(revealed).toEqual([]);
+  // The board's first frame is sent: the round shows, and only now.
+  sent = true;
   await act(async () => { gate.frame!(); });
   expect(holding).toBe(0);
+  expect(revealed).toEqual(["after the first frame"]);
   await act(async () => { root.unmount(); });
 });

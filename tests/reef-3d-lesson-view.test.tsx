@@ -32,6 +32,8 @@ const app = vi.hoisted(() => ({
   window: { width: 393, height: 852, fontScale: 1 },
   /** When set, a fade waits to be finished (or cut off by `stopAnimation`) instead of finishing at once. */
   holdFades: false,
+  /** The screen reader's change listener, so a test can turn it on mid-lesson. */
+  readerChanged: undefined as undefined | ((on: boolean) => void),
   fades: [] as { to: number; at: number; done: (r: { finished: boolean }) => void }[],
 }));
 vi.mock("react-native", () => {
@@ -53,7 +55,7 @@ vi.mock("react-native", () => {
     },
     AccessibilityInfo: {
       isScreenReaderEnabled: async () => app.reader,
-      addEventListener: () => ({ remove() {} }),
+      addEventListener: (_: string, changed: (on: boolean) => void) => { app.readerChanged = changed; return { remove() {} }; },
       announceForAccessibility: (line: string) => app.said.push({ line, at: app.now(), still: app.stillAt?.(), drawn: app.drawnAt?.() }),
     },
     useWindowDimensions: () => app.window,
@@ -88,7 +90,7 @@ const onTone = vi.fn();
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   app.gl = null; app.reduced = false; app.reader = false; app.worlds = []; app.said = []; app.now = () => 0; app.holdFades = false; app.fades = [];
-  app.stillAt = undefined; app.drawnAt = undefined; app.window = { width: 393, height: 852, fontScale: 1 };
+  app.stillAt = undefined; app.drawnAt = undefined; app.readerChanged = undefined; app.window = { width: 393, height: 852, fontScale: 1 };
   onTone.mockClear();
   app.playSound.mockClear();
 });
@@ -483,6 +485,118 @@ describe("the stills' timetable on a steady surface", () => {
     expect(app.said[1]!.at).toBeGreaterThanOrEqual(4760);
     const next = ups.find((at) => at > app.said[1]!.at)!;
     expect(next - app.said[1]!.at).toBeGreaterThanOrEqual(2600);
+  });
+
+  /** The picture's next turn, upright to sideways or back. */
+  const turnNow = async () => {
+    app.window = app.window.width < app.window.height ? { width: 852, height: 393, fontScale: 1 } : { width: 393, height: 852, fontScale: 1 };
+    await act(async () => { root!.update(lessonOf()); });
+  };
+
+  it("a rotation the still before had already outlasted: the next still keeps to the plan", async () => {
+    const clock = await start(true);
+    const ups: number[] = [];
+    const seen = fadeUps(ups);
+    // At 3.0 s, while the first still holds, the phone turns, and the sideways surface draws again at once. The light's
+    // still comes later on its own plan, so its fade to the next begins on time: 4.7 + 2.6 = 7.3 s.
+    await paced(clock, 8000, async (t) => { seen(); if (t === 3000) await turnNow(); }, (t) => t !== 3000);
+    expect(ups).toContain(7300);
+  });
+
+  it("held part way through, on a steady surface: every pose still draws within a frame of its plan, and only the unheld lines are said", async () => {
+    const clock = await start(true);
+    const stills = reefLessonStills(REEF_WORLD_LESSON);
+    const planned = reefLessonSchedule(REEF_WORLD_LESSON, true).map((s) => s.start);
+    // When each pose is first drawn.
+    const first = new Map<string, number>();
+    const record = (t: number) => { const b = beatOf(app.worlds.at(-1)?.rendered ?? null); if (b !== "none" && !first.has(b)) first.set(b, t); };
+    await paced(clock, 3000, record);
+    await act(async () => { root!.update(lessonOf(true, true)); });
+    await paced(clock, 7000, record);
+    await act(async () => { root!.update(lessonOf(true)); });
+    await paced(clock, 14_000, record);
+    // The first pose draws with the first frame (its line comes a lead later); each next one as its line is due.
+    expect(first.get(stills[0]!.beat)!).toBeLessThanOrEqual(20);
+    stills.slice(1).forEach((s, i) => expect(Math.abs(first.get(s.beat)! - planned[i + 1]!), s.beat).toBeLessThanOrEqual(20));
+    expect(app.said.map((s) => s.line)).toEqual([0, 2, 3].map((i) => REEF_LESSON_LINES[stills[i]!.beat]));
+  });
+
+  it("a rotation a frame before a fade, its new lagoon not yet drawn as the fade begins: the next still still gets its full hold", async () => {
+    const clock = await start(true);
+    const ups: number[] = [];
+    const seen = fadeUps(ups);
+    // The phone turns at 4.38 s, a frame before the fade to the light at 4.4 s, and the sideways surface draws from 4.78 s.
+    await paced(clock, 9000, async (t) => { seen(); if (t === 4380) await turnNow(); }, (t) => t < 4380 || t >= 4780);
+    expect(app.said[1]!.drawn?.beat).toBe("light");
+    const next = ups.find((at) => at > app.said[1]!.at)!;
+    expect(next - app.said[1]!.at).toBeGreaterThanOrEqual(2600);
+  });
+
+  it("under Reduce Motion, a rotation a frame before a loop's last fade: the next loop's first still gets its full hold", async () => {
+    const clock = await start(false);
+    const schedule = reefLessonSchedule(REEF_WORLD_LESSON, false);
+    const loop = schedule.at(-1)!.start + REEF_LESSON_STILL_MS + REEF_LESSON_FADE_MS;
+    const ups: number[] = [];
+    const seen = fadeUps(ups);
+    // The loop's fade up begins at 9.7 s; the phone turns at 9.68 s, and the sideways surface draws from 10.08 s.
+    let lifted = 0;
+    await paced(clock, loop + 2600, async (t) => {
+      seen();
+      if (t === loop - 320) await turnNow();
+      if (!lifted && t >= loop && app.worlds.at(-1)?.rendered && beatOf(app.worlds.at(-1)!.rendered) === "lift") lifted = t;
+    }, (t) => t < loop - 320 || t >= loop + 80);
+    expect(lifted).toBeGreaterThanOrEqual(loop + 80);
+    const next = ups.find((at) => at > lifted)!;
+    expect(next - lifted).toBeGreaterThanOrEqual(REEF_LESSON_STILL_MS);
+  });
+
+  it("a rotation before the lagoon has drawn at all is no interruption: the first fade comes on time", async () => {
+    const clock = await start(false);
+    const ups: number[] = [];
+    const seen = fadeUps(ups);
+    // Nothing drawn until 60 ms, and the phone turns at 20 ms: no lagoon goes, so the plan stands (the fade at 2.2 s).
+    await paced(clock, 3000, async (t) => { seen(); if (t === 20) await turnNow(); }, (t) => t >= 60);
+    expect(ups[0]).toBe(2200);
+  });
+
+  it("under Reduce Motion, a rotation during a loop's last fade: the next loop's first still gets its full hold", async () => {
+    const clock = await start(false);
+    const schedule = reefLessonSchedule(REEF_WORLD_LESSON, false);
+    const loop = schedule.at(-1)!.start + REEF_LESSON_STILL_MS + REEF_LESSON_FADE_MS;
+    const ups: number[] = [];
+    const seen = fadeUps(ups);
+    // The loop's fade up begins at 9.7 s; at 9.94 s the phone turns, and the sideways surface draws from 10.08 s.
+    let lifted = 0;
+    await paced(clock, loop + 2600, async (t) => {
+      seen();
+      if (t === loop - 60) await turnNow();
+      if (!lifted && t > loop - 60 && app.worlds.at(-1)?.rendered && beatOf(app.worlds.at(-1)!.rendered) === "lift") lifted = t;
+    }, (t) => t < loop - 60 || t >= loop + 80);
+    expect(lifted).toBeGreaterThanOrEqual(loop + 80);
+    const next = ups.find((at) => at > lifted)!;
+    expect(next - lifted).toBeGreaterThanOrEqual(REEF_LESSON_STILL_MS);
+  });
+
+  it("under Reduce Motion, a screen reader turned on as a loop's last fade finishes: the first line gets its full lead", async () => {
+    const clock = await start(false);
+    app.drawnAt = drawnNow;
+    const schedule = reefLessonSchedule(REEF_WORLD_LESSON, false);
+    const loop = schedule.at(-1)!.start + REEF_LESSON_STILL_MS + REEF_LESSON_FADE_MS;
+    await paced(clock, loop - 20);
+    // The last fade is reported late, at 10.06 s, in the same batch as the screen reader coming on.
+    for (let i = 0; i < 4; i++) { clock.t += 20; await act(async () => { vi.advanceTimersByTime(20); }); await frames(1, 0.02); }
+    const ended = app.fades.filter((f) => f.to === 1);
+    expect(ended).toHaveLength(1);
+    await act(async () => {
+      app.fades.splice(app.fades.indexOf(ended[0]!), 1);
+      ended[0]!.done({ finished: true });
+      app.reader = true;
+      app.readerChanged!(true);
+    });
+    const on = clock.t;
+    await paced(clock, on + 3000);
+    expect(app.said.length).toBeGreaterThan(0);
+    expect(app.said[0]!.at - on).toBeGreaterThanOrEqual(REEF_LESSON_READER_LEAD_MS);
   });
 
   it("under Reduce Motion, a loop's last fade finishing as the app leaves: back again, the lesson starts fresh, not on the old loop's time", async () => {
