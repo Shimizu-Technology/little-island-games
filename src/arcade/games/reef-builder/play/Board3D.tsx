@@ -146,6 +146,8 @@ type Hud = {
   /** The selected coral's shape, so its ring is drawn from the hud alone. */
   readonly selectedShape: number | null;
   readonly playing: boolean;
+  /** A coral is held, chosen by a tap, or aimed by the keyboard or the reader: the first-drop hint keeps off the reef. */
+  readonly choosing: boolean;
   /** Band controls the held coral is passing over, drawn aside for now. */
   readonly aside: string;
   /** What the reader's buttons and the keyboard's spot read (RB1.16): the reef, the tray, the chosen coral, its spot and light. */
@@ -181,6 +183,7 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = fal
     selected: run.gesture.drag ? null : run.gesture.selectedSlot,
     selectedShape: run.gesture.drag || run.gesture.selectedSlot === null ? null : (round.pieces[run.gesture.selectedSlot]?.shape ?? null),
     playing: round.status === "playing",
+    choosing: run.gesture.drag !== null || run.gesture.activeFinger !== null || run.gesture.selectedSlot !== null || run.aim !== null,
     aside: aside.join(","),
     access: accessKey(run),
     reader,
@@ -574,7 +577,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
           </View> : null}
           {selectedRing ? <View testID="reef3d-selected" style={{ ...box(selectedRing), borderRadius: 14, borderWidth: 2, borderColor: "#FFFFFFB3", backgroundColor: "#FFFFFF26" }}/> : null}
         </View>
-        {hinting && (hintFade === null || hintFade < REEF3D_FIRST_DROP_FADE_MS) && hud.playing ? <View testID="reef3d-first-drop" pointerEvents="none" style={{ position: "absolute", left: frame.board.x + 8, top: frame.board.y + frame.board.height * 0.42, width: Math.max(0, frame.board.width - 16), alignItems: "center", opacity: reef3DFirstDropOpacity(hintFade) }}>
+        {hinting && (hintFade === null || hintFade < REEF3D_FIRST_DROP_FADE_MS) && hud.playing && !hud.choosing ? <View testID="reef3d-first-drop" pointerEvents="none" style={{ position: "absolute", left: frame.board.x + 8, top: frame.board.y + frame.board.height * 0.42, width: Math.max(0, frame.board.width - 16), alignItems: "center", opacity: reef3DFirstDropOpacity(hintFade) }}>
           <Text allowFontScaling={false} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, overflow: "hidden", backgroundColor: "#FFF8E4E6", color: INK, fontSize: 17, lineHeight: 22, textAlign: "center", ...(font ? { fontFamily: "Nunito_800ExtraBold", fontWeight: "normal" as const } : { fontWeight: "800" as const }) }}>{REEF3D_FIRST_DROP}</Text>
         </View> : null}
         {idlePose ? <IdlePrompt pose={idlePose} origin={frame.origin}/> : null}

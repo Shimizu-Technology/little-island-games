@@ -318,6 +318,19 @@ describe("RB1.16 choosing, aiming and placing", () => {
 
 /** A crafted round with Helper on, as a saved one carries it (Helper's own hearts). */
 const helped = (s: Reef3DState): Reef3DState => ({ ...s, helper: true, helped: true, hearts: s.rules.helperHearts });
+describe("RB1.16 the first-drop hint and the reader (review 1 on #673)", () => {
+  it("keeps \"Drag a coral onto the reef\" off the reef while the reader has a coral chosen or aimed", async () => {
+    await mount({ firstDropHint: true });
+    expect(host("reef3d-first-drop")).toHaveLength(1);
+    await iosDoubleTap(coral(0));
+    await frames(1);
+    expect(host("reef3d-first-drop"), "chosen").toHaveLength(0);
+    await iosDoubleTap(space(0, 0));
+    await frames(1);
+    expect(host("reef3d-first-drop"), "aimed").toHaveLength(0);
+  });
+});
+
 describe("RB1.16 the reader's Move goes one space on the reef's 8 by 8 (review 1 on #673)", () => {
   const LONG: Reef3DTrayPiece = { shape: 7, value: 1, color: 1, source: "converted" };
   it("moves a tall Boot up from the bottom row to the row above it, then down to the bottom row and no further", async () => {

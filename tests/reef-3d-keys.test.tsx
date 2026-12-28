@@ -271,6 +271,26 @@ describe("RB1.16 the web keyboard", () => {
   });
 });
 
+describe("RB1.16 the first-drop hint and the keyboard (review 1 on #673)", () => {
+  it("keeps \"Drag a coral onto the reef\" off the reef while a coral is chosen and aimed by keys, and brings it back on Escape", async () => {
+    await mount({ firstDropHint: true });
+    expect(host("reef3d-first-drop")).toHaveLength(1);
+    await press("1");
+    expect(lit().length).toBeGreaterThan(0);
+    expect(host("reef3d-first-drop"), "chosen and aimed").toHaveLength(0);
+    await press("ArrowLeft");
+    expect(host("reef3d-first-drop"), "moved").toHaveLength(0);
+    await press("Escape");
+    expect(host("reef3d-first-drop"), "put back").toHaveLength(1);
+    // A drop by keys: it fades for good.
+    await press("1");
+    await press("Enter");
+    await frames(60);
+    expect(saves.length).toBeGreaterThan(1);
+    expect(host("reef3d-first-drop")).toHaveLength(0);
+  });
+});
+
 describe("RB1.16 the play surface's keyboard focus ring (review 1 on #673)", () => {
   it("shows a two-tone ring while the keyboard has the play surface, none for a click's focus, and none once it leaves", async () => {
     await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });

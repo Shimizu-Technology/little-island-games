@@ -275,6 +275,36 @@ describe("RB1.13 the first-time hint", () => {
     expect(calls.first).toBe(1);
   });
 
+  it("keeps off the reef while a coral is held or chosen by a tap, and comes back once nothing is (review 1 on #673)", async () => {
+    await mount({ firstDropHint: true });
+    await frames(3);
+    expect(shown("reef3d-first-drop")).toHaveLength(1);
+    const round = last(), f = boardFrameOf(W, H, round), s = f.layout.tray.slots[0], at = { x: s.x + s.width / 2, y: s.y + s.height / 2 };
+    // Held: a finger down on a tray coral.
+    await touch("down", 1, at.x, at.y);
+    await frames(1);
+    expect(shown("reef3d-first-drop"), "held").toHaveLength(0);
+    // Let go where it was: a tap chooses it (two taps), and the hint stays away.
+    await touch("up", 1, at.x, at.y);
+    await frames(2);
+    expect(shown("reef3d-selected"), "chosen by a tap").toHaveLength(1);
+    expect(shown("reef3d-first-drop"), "chosen").toHaveLength(0);
+    // Lifted again and let go off the reef: it floats home, nothing is chosen, and the hint returns.
+    await touch("down", 2, at.x, at.y);
+    await touch("move", 2, at.x, 4);
+    await frames(1);
+    expect(shown("reef3d-first-drop"), "held again").toHaveLength(0);
+    await touch("up", 2, at.x, 4);
+    await frames(30);
+    expect(shown("reef3d-selected")).toHaveLength(0);
+    expect(shown("reef3d-first-drop"), "nothing chosen").toHaveLength(1);
+    expect(calls.first).toBe(0);
+    // After the first drop it fades for good, even with nothing chosen.
+    await drop();
+    await seconds(1);
+    expect(shown("reef3d-first-drop")).toHaveLength(0);
+  });
+
   it("is not shown when the round isn't a first round, nor on a resumed round", async () => {
     await mount();
     await frames(3);
