@@ -20,12 +20,22 @@ await vi.hoisted(async () => {
   const { default: Module } = await import('node:module');
   (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions['.wav'] = (m, path) => { m.exports = path; };
 });
-const playClip = vi.hoisted(() => vi.fn(() => true));
+const { playClip, stopClip, narration } = vi.hoisted(() => ({
+  playClip: vi.fn((_key: string, _automatic: boolean) => true),
+  stopClip: vi.fn(),
+  narration: { current: null as string | null, status: undefined as ((status: { didJustFinish: boolean }) => void) | undefined },
+}));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: () => ({ play() {}, pause() {}, remove() {}, seekTo: async () => {}, addListener: () => ({ remove() {} }) }),
   useAudioPlayer: () => ({ play() {}, pause() {} }),
 }));
-vi.mock('../src/components/Audio', () => ({ useSoundControls: () => ({ play: playClip, stop() {} }) }));
+vi.mock('../src/components/Audio', () => {
+  const player = { addListener: (_event: string, status: typeof narration.status) => {
+    narration.status = status;
+    return { remove: () => { narration.status = undefined; } };
+  } };
+  return { useSoundControls: () => ({ play: playClip, stop: stopClip, player }) };
+});
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' } }));
 vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
@@ -69,8 +79,84 @@ let root: ReactTestRenderer | undefined;
 afterEach(async () => {
   if (root) await act(async () => root?.unmount());
   root = undefined;
-  playClip.mockClear();
+  playClip.mockReset().mockImplementation(key => { narration.current = key; return true; });
+  stopClip.mockReset().mockImplementation(() => { narration.current = null; });
+  narration.current = null;
   vi.unstubAllGlobals();
+});
+
+describe('Sound a Word lesson on the hub narration player', () => {
+  const phoneme = 'arcade-phoneme-s';
+  const another = 'arcade-phoneme-a';
+  let audio: ReturnType<typeof useArcadeAudio>;
+
+  function Probe({ sheetOpen = true }: { sheetOpen?: boolean }) {
+    const sound = useArcadeAudio('shell-song', { sound: true, help: true }, false, true, sheetOpen, true, word, true);
+    React.useLayoutEffect(() => { audio = sound; });
+    return <PlayTeaching goal="Watch the shells." detail="" onHear={() => sound.say(SONG3D_WORD_SPEECH)} onPlay={() => {}}>{null}</PlayTeaching>;
+  }
+
+  async function open() {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    playClip.mockImplementation(key => { narration.current = key; return true; });
+    stopClip.mockImplementation(() => { narration.current = null; });
+    await act(async () => { root = create(<Probe/>); });
+  }
+
+  function hear() { root!.root.findByType('Button' as never).props.onPress(); }
+
+  it('lets Hear how to play replace a lesson phoneme on the same player', async () => {
+    await open();
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+    expect(narration.current).toBe(phoneme);
+    hear();
+    expect(narration.current).toBe(SONG3D_WORD_SPEECH);
+  });
+
+  it('drops lesson lines during Hear how to play, through buffering, and releases on real completion', async () => {
+    await open();
+    hear();
+    narration.status!({ didJustFinish: false });
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    expect(narration.current).toBe(SONG3D_WORD_SPEECH);
+    narration.current = null;
+    narration.status!({ didJustFinish: true });
+    expect(playClip).toHaveBeenCalledExactlyOnceWith(SONG3D_WORD_SPEECH, false);
+    expect(audio.sayLesson!(another)).toBe(true);
+    expect(narration.current).toBe(another);
+  });
+
+  it('lets lesson stop clear only a lesson line and lets hub stop release its own line', async () => {
+    await open();
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+    audio.sayLesson!.stop!();
+    expect(narration.current).toBeNull();
+    expect(stopClip).toHaveBeenCalledTimes(1);
+
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+    hear();
+    audio.sayLesson!.stop!();
+    expect(narration.current).toBe(SONG3D_WORD_SPEECH);
+    expect(stopClip).toHaveBeenCalledTimes(1);
+    audio.say.stop!();
+    expect(narration.current).toBeNull();
+    expect(audio.sayLesson!(another)).toBe(true);
+  });
+
+  it('keeps the hub and lesson callbacks and their stops stable on a screen render', async () => {
+    await open();
+    const first = audio;
+    const firstHubStop = first.say.stop;
+    const firstLessonStop = first.sayLesson!.stop;
+    hear();
+    await act(async () => { root!.update(<Probe sheetOpen={false}/>); });
+    expect(audio.say).toBe(first.say);
+    expect(audio.say.stop).toBe(firstHubStop);
+    expect(audio.sayLesson).toBe(first.sayLesson);
+    expect(audio.sayLesson!.stop).toBe(firstLessonStop);
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    expect(narration.current).toBe(SONG3D_WORD_SPEECH);
+  });
 });
 
 describe('Shell Song 3D level speech', () => {

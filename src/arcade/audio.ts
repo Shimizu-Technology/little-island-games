@@ -1,6 +1,6 @@
 import { runEffects } from './games/lagoon-run/effects.generated';
 import { createAudioPlayer, useAudioPlayer, type AudioSource } from "expo-audio";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useSoundControls } from "../components/Audio";
 import { useReducedMotion } from "react-native-reanimated";
 import { createVoicePool, type VoiceHandle } from "./voicePool";
@@ -166,8 +166,13 @@ function poolsOf(game: ArcadeId, sources: Record<string, AudioSource>, own: { fa
   }
   return bank;
 }
-/** `quiet` pauses the music loop while it is true (`ArcadePlay.quietDuringPlay`); it never starts the loop. */
-export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolean, active: boolean, sheetOpen = false, quiet = false, level?: ArcadeLevel | "endless" | null) {
+export type SayFn = ((key: string, automatic?: boolean) => boolean) & { stop?: () => void };
+
+/**
+ * `quiet` pauses the music loop while it is true (`ArcadePlay.quietDuringPlay`); it never starts the loop.
+ * `lessonNarration` gives the lesson a lower-priority callback on the same player.
+ */
+export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolean, active: boolean, sheetOpen = false, quiet = false, level?: ArcadeLevel | "endless" | null, lessonNarration = false) {
   type Pools = Record<string, ReturnType<typeof createVoicePool>>;
   // The game's shared bank (shared tones, older games' own clips, and a `gameSounds` entry without `forLevel`) is
   // keyed on the game alone. A `forLevel` entry's own clips are a second bank keyed on whether the chosen level
@@ -216,7 +221,21 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
   // A game's own music bed (gameSounds.ts `music`) plays in place of the shared loop, so only one bed ever plays.
   const bed = useMemo(() => wants3D ? gameSounds[game]?.music?.() : undefined, [game, wants3D]);
   const loop = useAudioPlayer(bed ?? (game === 'shell-song' ? musicSources.song : musicSources.reef));
-  const speech = useSoundControls(settings.sound && active);
+  const { play: speak, stop: stopSpeech, player } = useSoundControls(settings.sound && active);
+  const speech = useRef({ speak, stopSpeech });
+  const speaking = useRef<"hub" | "lesson" | null>(null);
+  useLayoutEffect(() => {
+    // A changed speech configuration also stops the player in useSoundControls.
+    speech.current = { speak, stopSpeech };
+    speaking.current = null;
+  }, [speak, stopSpeech]);
+  useEffect(() => {
+    if (!lessonNarration || !player) return;
+    const subscription = player.addListener("playbackStatusUpdate", status => {
+      if (status.didJustFinish || status.error) speaking.current = null;
+    });
+    return () => subscription.remove();
+  }, [lessonNarration, player]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/immutability -- SDK AudioPlayer properties intentionally mutate its native handle.
     loop.loop = true; loop.volume = .2;
@@ -249,11 +268,22 @@ export function useArcadeAudio(game: ArcadeId, settings: Settings, music: boolea
   }, [play, hold]);
   const playCombo = useCallback((step: number) => play('lagoon-shell', { combo: step }), [play]);
   // A line whose words changed after it was recorded stays quiet until it is recorded again (unrecorded.ts).
-  const say = useMemo(() => {
-    function line(key: string, automatic = false) { return !UNRECORDED.has(key) && speech.play(key, automatic); }
-    // eslint-disable-next-line react-hooks/immutability -- As with `cue.hush`: a capability on this newly constructed callback.
-    line.stop = speech.stop;
-    return line;
-  }, [speech]);
-  return { tone, play, playCombo, say, stop: speech.stop };
+  const speakKnown = useCallback((key: string, automatic = false) => !UNRECORDED.has(key) && speech.current.speak(key, automatic), []);
+  const stopNarration = useCallback(() => {
+    speaking.current = null;
+    speech.current.stopSpeech();
+  }, []);
+  const stop = lessonNarration ? stopNarration : stopSpeech;
+  const say = useMemo<SayFn>(() => Object.assign((key: string, automatic = false) => {
+    const played = speakKnown(key, automatic);
+    if (played && lessonNarration) speaking.current = "hub";
+    return played;
+  }, { stop }), [lessonNarration, speakKnown, stop]);
+  // A lesson advances even when its line is blocked. It never queues speech behind the hub.
+  const sayLesson = useMemo<SayFn>(() => Object.assign((key: string, automatic = false) => {
+    if (speaking.current === "hub" || !speakKnown(key, automatic)) return false;
+    speaking.current = "lesson";
+    return true;
+  }, { stop: () => { if (speaking.current === "lesson") stopNarration(); } }), [speakKnown, stopNarration]);
+  return { tone, play, playCombo, say, stop, sayLesson: lessonNarration ? sayLesson : undefined };
 }

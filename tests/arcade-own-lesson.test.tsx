@@ -98,7 +98,7 @@ vi.mock("../src/badges/ResultCard", () => ({ BadgeResultCard: () => null }));
 vi.mock("../src/arcade/PlayScene", () => ({ PlayScene: "PlayScene" }));
 vi.mock("../src/arcade/Teaching", () => ({ Teaching: () => null }));
 vi.mock("../src/arcade/TreasureArt", () => ({ ChestArt: () => null }));
-vi.mock("../src/arcade/audio", () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
+vi.mock("../src/arcade/audio", () => ({ useArcadeAudio: () => ({ say() {}, sayLesson() {}, tone() {} }) }));
 vi.mock("../src/arcade/breakClock", () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
 // The app stays in front for the whole test.
 vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));

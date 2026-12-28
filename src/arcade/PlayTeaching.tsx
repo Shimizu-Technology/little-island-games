@@ -2,7 +2,7 @@ import { Button, Copy, Heading } from "../board/WarmUI";
 import React from "react";
 import { View } from "react-native";
 import { TeachStart } from "./TeachStart";
-import type { ArcadeBoardProps } from "./plays";
+import type { SayFn } from "./audio";
 import type { OutfitId } from "./progress";
 import type { ArcadeLevel } from "./types";
 
@@ -10,7 +10,7 @@ export type ArcadeTeachProps = {
   learning: boolean; together: boolean; goal: string;
   onTone: (tone: string, haptic?: boolean) => void;
   /** Speaks through the screen's narration player and carries its stop capability. */
-  onSay?: ArcadeBoardProps["onSay"];
+  onSay?: SayFn;
   /** The outfit the game's hero wears (Crab Crossing's lesson dresses Kiko in it). */
   outfit?: OutfitId;
   /** False while the app is in the background or the sheet is closing: a drawn demo stops and frees its surface. */
@@ -19,8 +19,9 @@ export type ArcadeTeachProps = {
   level?: ArcadeLevel | "endless";
   /**
    * True while the round started from this sheet is held under it, until its first picture: while true, play no sound
-   * and make no announcement; keep drawing. Tones through `onTone` are already silent then; a lesson with its own voices
-   * or announcements must hold them itself. Left out (never false) whenever the sheet is not held.
+   * and make no announcement; keep drawing. The screen stops its lesson narration as the round starts. The lesson
+   * must skip `onSay` and its `stop` while held and hold any other voices or announcements itself.
+   * Left out (never false) whenever the sheet is not held.
    */
   held?: boolean;
 };

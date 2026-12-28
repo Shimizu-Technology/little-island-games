@@ -5,7 +5,6 @@ import { createAudioPlayer } from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from '../../../../components/motion';
 import { announce, useScreenReader } from '../../../../components/screenReader';
-import { useSoundControls } from '../../../../components/Audio';
 import { useActiveIslanderLook } from '../../../../islander/active';
 import { useStore } from '../../../../state/Store';
 import type { ArcadeTone } from '../../../audio';
@@ -49,27 +48,27 @@ function lessonLayout(width: number, height: number, picture: boolean): Song3DSh
 }
 
 /** The sheet owns the controls. Mount the picture and its sources only while the lesson is active. */
-export function SongLesson({ active = true, outfit, level }: ArcadeTeachProps) {
+export function SongLesson({ active = true, outfit, level, onSay, held }: ArcadeTeachProps) {
   if (!active) return null;
   return level && level !== 'endless' && level.world === 'learn'
-    ? <WordLesson key={level.id} outfit={outfit} level={level}/>
-    : <ShoreLesson outfit={outfit}/>;
+    ? <WordLesson key={level.id} outfit={outfit} level={level} onSay={onSay} held={held}/>
+    : <ShoreLesson outfit={outfit} held={held}/>;
 }
 
-function WordLesson({ outfit, level }: { outfit: ArcadeTeachProps['outfit']; level: Exclude<ArcadeTeachProps['level'], 'endless' | undefined> }) {
+type LessonProps = Pick<ArcadeTeachProps, 'outfit' | 'onSay' | 'held'>;
+
+function WordLesson({ outfit, level, onSay, held }: LessonProps & { level: Exclude<ArcadeTeachProps['level'], 'endless' | undefined> }) {
   const { sound, narration } = useStore().save.settings;
   const [waitForIntro] = useState(() => sound && narration !== false);
-  const voice = useSoundControls(sound);
   const word = song3DLevel(level.id).word;
   if (!word) throw new RangeError(`${level.id} has no word`);
   const seed = songScoredSeed({ seeds: provedSong.levels[level.id] ?? [] }, 0);
-  return <ShoreLesson outfit={outfit} word={word} wordSeed={seed} voice={voice} waitForIntro={waitForIntro}/>;
+  return <ShoreLesson outfit={outfit} word={word} wordSeed={seed} onSay={onSay} held={held} waitForIntro={waitForIntro}/>;
 }
 
-function ShoreLesson({ outfit, word, wordSeed = 0, voice, waitForIntro }: Pick<ArcadeTeachProps, 'outfit'> & {
+function ShoreLesson({ outfit, word, wordSeed = 0, onSay, held = false, waitForIntro }: LessonProps & {
   word?: string;
   wordSeed?: number;
-  voice?: Pick<ReturnType<typeof useSoundControls>, 'play' | 'stop'>;
   waitForIntro?: boolean;
 }) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -84,12 +83,12 @@ function ShoreLesson({ outfit, word, wordSeed = 0, voice, waitForIntro }: Pick<A
   const [picture, setPicture] = useState<{ state: Song3DWordState; pointing: number | null } | null>(null);
   const session = useRef<ReturnType<typeof playSongLesson> | null>(null);
   const readerNow = useRef(reader);
-  const voiceNow = useRef(voice);
-  const soundNow = useRef(sound && effects !== false);
+  const narration = useRef({ onSay, held });
+  const enabled = sound && effects !== false && !held;
+  const soundNow = useRef(enabled);
   const pools = useRef(new Map<string, ReturnType<typeof createVoicePool>>());
-  const enabled = sound && effects !== false;
   useLayoutEffect(() => { readerNow.current = reader; }, [reader]);
-  useLayoutEffect(() => { voiceNow.current = voice; }, [voice]);
+  useLayoutEffect(() => { narration.current = { onSay, held }; }, [onSay, held]);
   useLayoutEffect(() => {
     soundNow.current = enabled;
     for (const pool of pools.current.values()) pool.setEnabled(enabled);
@@ -111,10 +110,12 @@ function ShoreLesson({ outfit, word, wordSeed = 0, voice, waitForIntro }: Pick<A
     };
     const hold: NonNullable<ArcadeTone['hold']> = key => soundNow.current ? poolFor(key)?.play() : undefined;
     const tone = Object.assign((key: string) => { hold(key); }, { hold });
-    const say = Object.assign((key: string) => voiceNow.current?.play(key) ?? false, { stop: () => voiceNow.current?.stop() });
+    const say = Object.assign((key: string) => !narration.current.held && (narration.current.onSay?.(key) ?? false), {
+      stop: () => { if (!narration.current.held) narration.current.onSay?.stop?.(); },
+    });
     const showing = playSongLesson(tone, {
       dots: setDots, tap: setHand, resting: setResting,
-      reader: () => readerNow.current, announce,
+      reader: () => readerNow.current, announce: line => { if (!narration.current.held) announce(line); },
       picture: (state, pointing) => setPicture(state ? { state, pointing } : null),
     }, realClock, word ? {
       engine: () => song3DWordRound(word, wordSeed, { screenReader: readerNow.current }),
