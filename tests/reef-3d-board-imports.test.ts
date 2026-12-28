@@ -9,11 +9,15 @@
  * RB1.17 (issue #591): the Show me lesson plays the board's own run on a lesson reef, so its round and framing
  * (lesson.ts, lessonView.ts) use band.ts and run.ts, never Board3D.tsx. They are reached only through the lesson's
  * picture, ShowMe.tsx, which only play/Round3D.tsx loads, lazily: still nothing of the board loads with the arcade.
+ * Review 1 of #676: each lazy edge is read from the syntax tree (tests/helpers/reef-lazy-edges.ts), so an `export from`
+ * or a `require()` beside the lazy `import()` counts as the eager edge it is; and all four of the lesson's files
+ * (lessonModes.ts too) are reached only behind ShowMe.tsx.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { REEF_3D } from "../src/arcade/games/reef-builder/play/choose";
 import { appFiles, edgesOf } from "./helpers/import-graph";
+import { reefRuntimeEdges, type ReefEdge } from "./helpers/reef-lazy-edges";
 
 const DIR = "src/arcade/games/reef-builder/play";
 const REEF3D_BOARD_FILES = [
@@ -30,6 +34,10 @@ const BOARD = new Set<string>(REEF3D_BOARD_FILES);
 const REEF = "src/arcade/games/reef-builder/";
 const LESSON = [`${DIR}/lesson.ts`, `${DIR}/lessonView.ts`];
 const SHOW_ME = `${DIR}/ShowMe.tsx`;
+/** The lesson's files behind ShowMe.tsx: its round, framing and table of which levels have it. */
+const BEHIND_SHOW_ME = [...LESSON, `${DIR}/lessonModes.ts`];
+/** Every runtime edge among `edges` that reaches `to`, as [from, kind, lazy]. */
+const edgesTo = (edges: readonly ReefEdge[], to: string) => edges.filter((e) => e.to === to).map((e) => [e.from, e.kind, e.lazy]);
 
 /** Runtime imports reached from `entry` without leaving Reef Builder's folder. */
 function reefClosure(entry: string): string[] {
@@ -47,17 +55,16 @@ describe("RB1.12 the 3D Reef board imports only what it may, and RB1.13 loads it
     expect([...users].sort()).toEqual([`${DIR}/Round3D.tsx`, ...LESSON].sort());
     // The lesson's round and framing use the board's run and framing, never the board's view.
     for (const f of LESSON) expect(edgesOf(".", f).filter((e) => e.to === `${DIR}/Board3D.tsx`), f).toEqual([]);
-    // Only the lesson reaches them, and only Round3D.tsx reaches the lesson, through a lazy import("./ShowMe").
-    const lessonUsers = all.filter((f) => !LESSON.includes(f) && edgesOf(".", f).some((e) => e.to !== undefined && LESSON.includes(e.to)));
+    // Only the lesson reaches its files (lessonModes.ts too), and only Round3D.tsx reaches the lesson.
+    const runtime = all.flatMap((f) => reefRuntimeEdges(f));
+    const lessonUsers = [...new Set(runtime.filter((e) => !BEHIND_SHOW_ME.includes(e.from) && e.to !== undefined && BEHIND_SHOW_ME.includes(e.to)).map((e) => e.from))];
     expect(lessonUsers).toEqual([SHOW_ME]);
-    expect(all.filter((f) => edgesOf(".", f).some((e) => e.to === SHOW_ME))).toEqual([`${DIR}/Round3D.tsx`]);
-    expect(readFileSync(`${DIR}/Round3D.tsx`, "utf8")).toMatch(/React\.lazy\(\(\) => import\("\.\/ShowMe"\)/);
-    expect(readFileSync(`${DIR}/Round3D.tsx`, "utf8")).not.toMatch(/from\s+["']\.\/ShowMe["']/);
+    // Exactly one runtime edge in the whole app reaches ShowMe.tsx, and one Board3D.tsx: Round3D.tsx's `import()`,
+    // inside React.lazy. An export-from, a require() or a second import beside it would be an edge of its own.
+    expect(edgesTo(runtime, SHOW_ME)).toEqual([[`${DIR}/Round3D.tsx`, "dynamic", true]]);
+    expect(edgesTo(runtime, `${DIR}/Board3D.tsx`)).toEqual([[`${DIR}/Round3D.tsx`, "dynamic", true]]);
     const edges = edgesOf(".", `${DIR}/Round3D.tsx`).filter((e) => e.to !== undefined && BOARD.has(e.to));
     expect(edges.map((e) => e.to)).toEqual([`${DIR}/Board3D.tsx`]);
-    // The one edge is the lazy `import("./Board3D")`: no binding is imported statically.
-    expect(readFileSync(`${DIR}/Round3D.tsx`, "utf8")).toMatch(/React\.lazy\(\(\) => import\("\.\/Board3D"\)/);
-    expect(readFileSync(`${DIR}/Round3D.tsx`, "utf8")).not.toMatch(/from\s+["']\.\/Board3D["']/);
     expect(REEF_3D.size).toBe(0);
   });
 

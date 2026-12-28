@@ -5,7 +5,10 @@
  *   `Teaching.tsx` lesson for every level (plays.tsx's real entry, by value);
  * - (b) each decides by level, with mixed switches: a 3D level hears `arcade-reef-intro-3d` (`arcade-reef-ten-3d` in
  *   Make Ten) and a 2D level today's `arcade-reef-intro` / `arcade-reef-ten`; a 3D world level and 3D Free Play show
- *   Reef Builder's own lesson, and a 2D level, and Make Ten until RB1.21, the screen's.
+ *   Reef Builder's own lesson, and a 2D level, and Make Ten until RB1.21, the screen's. A level with the own lesson
+ *   shows the world intro's words under it (`teachingDetail`), word for word the spoken line's;
+ * - the entry decides `ownLesson` from the level alone, so the lesson's own table (lessonModes.ts) never loads with the
+ *   arcade: the two give the same answer for every level.
  * The keys are written out by value here, as tests/arcade-speech-keys.test.ts writes every game's; no other game's keys
  * or `UNRECORDED` lines are read.
  */
@@ -34,6 +37,9 @@ vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
 
 const { arcadePlays } = await import("../src/arcade/plays");
 const { REEF_3D } = await import("../src/arcade/games/reef-builder/play/choose");
+const { REEF3D_INTRO_WORDS } = await import("../src/arcade/games/reef-builder/play/words");
+const { REEF_LESSON_MODES, reefLessonModeOf } = await import("../src/arcade/games/reef-builder/play/lessonModes");
+const { reefLessonFor } = await import("../src/arcade/games/reef-builder/play/lesson");
 
 const INTRO_2D = "arcade-reef-intro", TEN_2D = "arcade-reef-ten", INTRO_3D = "arcade-reef-intro-3d", TEN_3D = "arcade-reef-ten-3d";
 const all: (ArcadeLevel | "endless")[] = [...reefLevels, "endless"];
@@ -66,6 +72,8 @@ describe("(a) with REEF_3D empty", () => {
     expect(empty.speech).toBe(BASE.speech);
     expect(empty).not.toHaveProperty("Teach");
     expect(empty).not.toHaveProperty("ownLesson");
+    expect(empty).not.toHaveProperty("teachingDetail");
+    expect(PRODUCTION).not.toHaveProperty("teachingDetail");
   });
 });
 
@@ -108,6 +116,29 @@ describe("(b) the lesson decides by level", () => {
     expect(free2D.ownLesson!("endless")).toBe(false);
     expect(free2D.ownLesson!(reefLevel("w2-5"))).toBe(true);
     expect(free2D.ownLesson!(reefLevel("w1-5"))).toBe(false);
+  });
+
+  it("the own lesson shows the world intro's words under it; every other level keeps the screen's (none for Reef)", () => {
+    const mixed = wrapped(["w1", "learn", "endless"]);
+    for (const level of all) for (const [learning, together] of ways) {
+      const own = level === "endless" || level.world === "w1";
+      expect(mixed.teachingDetail!(learning, together, level), `${idOf(level)} ${learning},${together}`).toBe(own ? REEF3D_INTRO_WORDS : "");
+    }
+    expect(mixed.teachingDetail!(false, false)).toBe("");
+    // An entry with words of its own keeps them wherever the own lesson isn't shown.
+    const worded = withReef3D({ ...BASE, teachingDetail: (learning) => (learning ? "ten" : "two") }, { on: new Set(["w1"]), Board3D, Pause3D, Teach3D });
+    expect(worded.teachingDetail!(false, false, reefLevel("w1-2"))).toBe(REEF3D_INTRO_WORDS);
+    expect(worded.teachingDetail!(false, false, reefLevel("w2-2"))).toBe("two");
+    expect(worded.teachingDetail!(true, false, reefLevel("learn-2"))).toBe("ten");
+  });
+
+  it("the entry's own answer, from the level alone, is the lesson table's for every level, whatever is switched on", () => {
+    const every = wrapped(["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"]);
+    for (const level of all) {
+      const mode = reefLessonModeOf(level);
+      expect(every.ownLesson!(level), idOf(level)).toBe(REEF_LESSON_MODES.has(mode));
+      expect(every.ownLesson!(level), idOf(level)).toBe(reefLessonFor(mode) !== null);
+    }
   });
 
   it("no 3D board means no 3D level, so no own lesson anywhere", () => {

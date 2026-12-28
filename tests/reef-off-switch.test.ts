@@ -18,7 +18,7 @@
  * plays today's clips and today's shared loop (tests/reef-3d-sounds.test.tsx pins both, byte for byte).
  *
  * RB1.17 (issue #591) adds the 3D "Show me" lesson (`Teach`, `ownLesson`) and level-based `speech`: with the switch
- * empty the wrapper gives no `Teach` or `ownLesson` and today's `speech` itself, so "Show me" draws the screen's own
+ * empty the wrapper gives no `Teach`, `ownLesson` or `teachingDetail` and today's `speech` itself, so "Show me" draws the screen's own
  * `Teaching.tsx` lesson, unchanged, and every level hears today's 2D intros.
  */
 import { createHash } from 'node:crypto';
@@ -141,6 +141,7 @@ describe('the Reef Builder off switch, empty', () => {
     for (const wrapped of [withReef3D(entry, { Teach3D, Board3D: () => null as never }), withReef3D(entry, { on: new Set(['w1']), Teach3D })]) {
       expect(wrapped).not.toHaveProperty('Teach');
       expect(wrapped).not.toHaveProperty('ownLesson');
+      expect(wrapped).not.toHaveProperty('teachingDetail');
       expect(wrapped.speech).toBe(entry.speech);
     }
     // The screen's own lesson, its Reef branch included, is the file program/4.0 had before RB1.17.

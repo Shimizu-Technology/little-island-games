@@ -1,10 +1,11 @@
 /**
- * Which kinds of Reef Builder level have their own 3D "Show me" lesson (RB1.17, issue #591). Pure data, so the entry
- * (entry.tsx, loaded with the arcade) can answer `ownLesson` without loading the lesson's round. The lessons
- * themselves are play/lesson.ts's `reefLessonFor`, which has a script for exactly these.
+ * Which kinds of Reef Builder level have their own 3D "Show me" lesson (RB1.17, issue #591). Pure data, loaded with the
+ * lesson (lesson.ts and ShowMe.tsx, behind Round3D.tsx's lazy `import("./ShowMe")`), never with the arcade: the entry
+ * answers `ownLesson` from the level alone (entry.tsx), and tests/reef-3d-lesson-wiring.test.ts holds the two to the
+ * same answer for every level.
  *
  * The worlds and Free Play have one. Make Ten's ("make-ten", a 6 going beside the 4) comes with RB1.21, which adds it
- * here and its script in lesson.ts; until then a Make Ten level keeps the screen's own lesson.
+ * here, its script in lesson.ts and its case in entry.tsx; until then a Make Ten level keeps the screen's own lesson.
  */
 import type { Reef3DLayoutMode } from "./layout";
 

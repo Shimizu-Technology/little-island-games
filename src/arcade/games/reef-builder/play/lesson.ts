@@ -8,8 +8,11 @@
  * an exact millisecond of the round's own play time, as a child's finger would make it. Nothing is hand-animated: the
  * lagoon draws whatever the rules and the gesture do with these touches.
  *
- * 1. A hand comes down on the tray's Trio and lifts it (the gesture lifts on touch-down), with the Islander and Pip
- *    behind the reef.
+ * 1. A hand comes to the tray's Trio (`REEF_LESSON_POINTER_LEAD_MS` before it presses, so a child sees which coral it
+ *    picks), comes down on it and lifts it (the gesture lifts on touch-down), with the Islander and Pip behind the
+ *    reef. The emptied slot keeps a soft outline of the coral while it is lifted, and a quiet line joins the fingertip
+ *    to the coral it carries (`ReefLessonRound.cue`): neither touches the round, and the line stops short of the
+ *    landing light.
  * 2. The hand carries it onto open reef: the landing light shows where it would land.
  * 3. The hand moves it over the bottom row's gap: the landing light fills the gap and the whole row glows.
  * 4. The hand lets go: the coral drops in, the row clears, and the fish swims free.
@@ -28,8 +31,9 @@ import { reef3DBoardFrame, reef3DGoalText, reef3DNumber, type Reef3DBoardFrame }
 import { createReef3DFx, reef3DCelebration, reef3DFxOn, reef3DFxPrune, type Reef3DFx } from "./celebrate";
 import { CORALS } from "./corals";
 import { createReef3D, previewReef3DPlacement, resumeReef3DRuntime } from "./engine3d";
-import { reef3DGrabOffsetX, type Reef3DTouchEvent } from "./gesture";
-import type { Reef3DLayoutMode } from "./layout";
+import { reef3DGrabOffsetX, reef3DTrayCoralRect, type Reef3DTouchEvent } from "./gesture";
+import type { Reef3DLayoutMode, Reef3DRect } from "./layout";
+import { REEF_LESSON_MODES } from "./lessonModes";
 import { createReef3DBoardRun, reef3DLandingOf, reef3DSceneFrame, reef3DStep, reef3DTouch, type Reef3DBoardRun } from "./run";
 import { validReef3DState, type Reef3DState } from "./state";
 
@@ -79,10 +83,10 @@ export const REEF_WORLD_LESSON = {
   times: { down: 700, light: 1900, glow: 3200, drop: 4300, end: 6300 },
 } as const satisfies ReefLessonScript;
 
-/** The lesson for each kind of level (exactly lessonModes.ts's `REEF_LESSON_MODES`); RB1.21 adds "make-ten". */
+/** The script for each kind of level that has a lesson (lessonModes.ts's `REEF_LESSON_MODES`); RB1.21 adds "make-ten". */
 const REEF_LESSONS = { world: REEF_WORLD_LESSON, free: REEF_WORLD_LESSON } as Readonly<Partial<Record<Reef3DLayoutMode, ReefLessonScript>>>;
 /** The lesson a level of this kind gets, or null while it keeps the screen's own lesson. */
-export const reefLessonFor = (mode: Reef3DLayoutMode): ReefLessonScript | null => REEF_LESSONS[mode] ?? null;
+export const reefLessonFor = (mode: Reef3DLayoutMode): ReefLessonScript | null => (REEF_LESSON_MODES.has(mode) ? REEF_LESSONS[mode] ?? null : null);
 
 /** The fixed lesson reef: the level's own opening round with the script's extra coral. Throws if the rules would refuse it. */
 export function reefLessonReef(lesson: ReefLessonScript): Reef3DState {
@@ -99,6 +103,22 @@ export function reefLessonReef(lesson: ReefLessonScript): Reef3DState {
 export const REEF_LESSON_MOVE_MS = 20;
 /** The hand rests on the lifted coral this long before it slides. */
 export const REEF_LESSON_HOLD_MS = 400;
+/** The hand comes to the tray coral this long before it presses it (ms), fading in over the first `…_FADE_MS`. */
+export const REEF_LESSON_POINTER_LEAD_MS = 300;
+export const REEF_LESSON_POINTER_FADE_MS = 150;
+/** The fingertip-to-coral line keeps this far (pt) from the fingertip, the coral and the landing light, and is drawn only when at least `…_MIN` long. */
+export const REEF_LESSON_LINK_GAP = 4;
+export const REEF_LESSON_LINK_MIN = 8;
+
+/** The lesson's hand as the picture draws it. */
+export type ReefLessonPointer = { readonly x: number; readonly y: number; readonly opacity: number };
+/** The picture's cues while the coral is carried (`ReefLessonRound.cue`), in screen points. */
+export type ReefLessonCue = {
+  /** The coral's outline in the tray slot it came from, while it is just lifted. */
+  readonly from: Reef3DRect | null;
+  /** The line from the fingertip up to the carried coral: its x, and where it starts and stops. */
+  readonly link: { readonly x: number; readonly top: number; readonly bottom: number } | null;
+};
 
 /** The framing the lesson plays in, for an arena of `width × height` points (no safe insets: the sheet holds it). */
 export function reefLessonFrame(width: number, height: number, mode: Reef3DLayoutMode): Reef3DBoardFrame {
@@ -163,15 +183,50 @@ export class ReefLessonRound {
   private ms = 0;
   private next = 0;
   private readonly touches: (readonly [number, Reef3DTouchEvent])[];
+  /** Where the finger comes down on the tray coral (screen points). */
+  private readonly press: { readonly x: number; readonly y: number };
 
   constructor(readonly lesson: ReefLessonScript, readonly frame: Reef3DBoardFrame) {
     const state = reefLessonReef(lesson);
     this.run = createReef3DBoardRun(resumeReef3DRuntime(state));
     this.touches = reefLessonTouches(frame, state, lesson);
+    this.press = reefLessonFinger(frame, state, lesson).down;
   }
 
   /** The round's play time (ms). */
   get time(): number { return this.ms; }
+
+  /**
+   * Where the lesson's hand is drawn (screen points), and how solid: on the finger while it is down, and on the tray
+   * coral for `REEF_LESSON_POINTER_LEAD_MS` before it presses, fading in. Only the picture's: the round's touches are
+   * the script's, unchanged.
+   */
+  get pointer(): ReefLessonPointer | null {
+    if (this.finger) return { ...this.finger, opacity: 1 };
+    const down = this.lesson.times.down, from = down - REEF_LESSON_POINTER_LEAD_MS;
+    if (this.ms < from || this.ms >= down) return null;
+    return { x: this.press.x, y: this.press.y, opacity: Math.min(1, (this.ms - from) / REEF_LESSON_POINTER_FADE_MS) };
+  }
+
+  /**
+   * The picture's two cues while the coral is carried (screen points): the outline of the coral in the slot it came
+   * from, while it is just lifted, and the line from the fingertip up to the coral it carries, which stops short of
+   * the landing light so the light is never crossed. Neither is the round's.
+   */
+  get cue(): ReefLessonCue {
+    const drag = this.run.gesture.drag, L = this.frame.layout;
+    if (!drag || !this.finger) return { from: null, link: null };
+    const piece = this.run.runtime.round.pieces[drag.slot], coral = piece ? CORALS[piece.shape] : undefined;
+    const from = this.beat === "lift" && coral ? reef3DTrayCoralRect(L, drag.slot, coral) : null;
+    let top = drag.pose.rect.y + drag.pose.rect.height + REEF_LESSON_LINK_GAP;
+    const landing = reef3DLandingOf(this.run), x = this.finger.x;
+    for (const cell of landing?.cells ?? []) {
+      const left = L.board.x + cell.col * L.space;
+      if (x > left - REEF_LESSON_LINK_GAP && x < left + L.space + REEF_LESSON_LINK_GAP) top = Math.max(top, L.board.y + (cell.row + 1) * L.space + REEF_LESSON_LINK_GAP);
+    }
+    const bottom = this.finger.y - REEF_LESSON_LINK_GAP;
+    return { from, link: bottom - top >= REEF_LESSON_LINK_MIN ? { x, top, bottom } : null };
+  }
   get done(): boolean { return this.ms >= this.lesson.times.end; }
   get beat(): ReefLessonBeat { return reefLessonBeat(this.run); }
 
@@ -222,6 +277,22 @@ export const REEF_LESSON_LINES = {
 } as const satisfies Readonly<Record<Exclude<ReefLessonBeat, "ready">, string>>;
 /** The whole lesson in one line, the picture's label. */
 export const REEF_LESSON_LABEL = "Your Islander and Pip behind the reef. A hand lifts a coral from the tray, a light shows where it will land, the row glows, and the drop clears it so a fish swims free.";
+
+/** The finished lesson rests this long before it fades and starts again (ms). */
+export const REEF_LESSON_REST_MS = 1200;
+
+/**
+ * How covered the moving lesson is as it loops, from 0 (clear) to 1 (paper): clear while it plays and rests, then over
+ * `REEF_LESSON_FADE_MS` it fades to paper, the next showing starts under the full cover, and over the same time it
+ * fades back in. The first showing starts clear. Read from the showing's own frame time (seconds played, and rested
+ * after it is done), so the fade and the picture keep one clock: the cover can never jump ahead of the picture.
+ */
+export function reefLessonVeil(showing: { readonly first: boolean; readonly clock: number; readonly rest: number }): number {
+  const fade = REEF_LESSON_FADE_MS / 1000, rest = REEF_LESSON_REST_MS / 1000;
+  const out = Math.min(1, Math.max(0, (showing.rest - rest) / fade));
+  const back = showing.first ? 0 : Math.min(1, Math.max(0, 1 - showing.clock / fade));
+  return Math.max(out, back);
+}
 
 /** A screen reader's line is followed by nothing else for at least this long (ms): the #665 lead time. */
 export const REEF_LESSON_READER_LEAD_MS = 1800;

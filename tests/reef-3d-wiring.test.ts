@@ -16,13 +16,13 @@ import path from "node:path";
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { withReef3D } from "../src/arcade/games/reef-builder/play/entry";
+import { reefEagerClosure, reefRuntimeEdges } from "./helpers/reef-lazy-edges";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
 import { reef3DTally, resetReef3DTally } from "../src/arcade/games/reef-builder/play/meter";
 import { REEF2D_HELPER_FREE_PLAY, REEF3D_HELPER_FREE_PLAY, REEF3D_HELPER_WORLDS } from "../src/arcade/games/reef-builder/play/words";
 import { reefLevel, reefLevels } from "../src/arcade/games/reef-builder/engine";
 import type { ArcadeBoardProps, ArcadePlay } from "../src/arcade/plays";
 import type { ArcadeLevel } from "../src/arcade/types";
-import { edgesOf } from "./helpers/import-graph";
 
 const PLAY = "src/arcade/games/reef-builder/play";
 /** Every PauseExtra here is a function component: called as the sheet would render it. */
@@ -155,46 +155,40 @@ describe("(c) nothing runs when the wiring loads", () => {
 });
 
 describe("(c) plays.tsx loads the 3D round light", () => {
-  /** Whether `file` names `spec` in a static import (`import … from`, or a side-effect-only `import "…"`). */
-  const isStatic = (src: string, spec: string) => {
-    const quoted = spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`from\\s+["']${quoted}["']|^import\\s+["']${quoted}["']`, "m").test(src);
-  };
-  /** Every spec `file` imports statically and not for types alone, packages included. */
-  const staticSpecs = (file: string) => {
-    const src = readFileSync(file, "utf8");
-    return edgesOf(".", file).filter((e) => !e.typeOnly && isStatic(src, e.spec)).map((e) => e.spec);
-  };
-  /** Files `from` loads as it loads: its static, non-type imports and theirs; `import()` waits for a first draw. */
-  const loadedWith = (from: string): Set<string> => {
-    const seen = new Set<string>([from]), queue = [from];
-    for (let i = 0; i < queue.length; i++) {
-      const src = readFileSync(queue[i], "utf8");
-      for (const e of edgesOf(".", queue[i])) {
-        if (!e.to || e.typeOnly || seen.has(e.to) || !isStatic(src, e.spec)) continue;
-        seen.add(e.to); queue.push(e.to);
-      }
-    }
-    return seen;
-  };
+  /** The four files of the Show me lesson (RB1.17): none of them loads with the arcade. */
+  const LESSON_FILES = ["ShowMe.tsx", "lesson.ts", "lessonView.ts", "lessonModes.ts"].map((f) => `${PLAY}/${f}`);
+  /**
+   * Files `from` loads as it loads, read from the syntax tree (tests/helpers/reef-lazy-edges.ts): every import, export
+   * and `require` it names and theirs, type-only ones aside; `import()` waits for a first draw.
+   */
+  const loadedWith = (from: string) => [...reefEagerClosure(from)].map((f) => path.normalize(f));
+  /** Every package `file` loads with it. */
+  const packagesOf = (file: string) => reefRuntimeEdges(file).filter((e) => e.eager && !e.to).map((e) => e.spec);
 
-  it("the 3D round's store reads, board and Pause part load lazily, so tests and the arcade that load plays.tsx load none of them", () => {
-    const loaded = [...loadedWith(`${PLAY}/Round3D.tsx`)].map((f) => path.normalize(f));
+  it("the 3D round's store reads, board, Pause part and lesson load lazily, so tests and the arcade that load plays.tsx load none of them", () => {
+    const loaded = loadedWith(`${PLAY}/Round3D.tsx`);
     expect(loaded).toContain(path.normalize(`${PLAY}/proved.ts`));
     for (const f of loaded) {
       expect(f, `Round3D.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|Surface[\w.]*)\.tsx$|kit3d|\/three\//);
     }
-    const src = readFileSync(`${PLAY}/Round3D.tsx`, "utf8");
-    for (const lazy of ["RoundStore", "Board3D", "PauseExtra", "ShowMe"]) expect(src).toMatch(new RegExp(`React\\.lazy\\(\\(\\) => import\\("\\./${lazy}"\\)`));
+    // Each drawn part is one edge, and that edge is an `import()` React.lazy waits on.
+    for (const lazy of ["RoundStore", "Board3D", "PauseExtra", "ShowMe"]) {
+      const edges = reefRuntimeEdges(`${PLAY}/Round3D.tsx`).filter((e) => e.to !== undefined && path.basename(e.to) === `${lazy}.tsx`);
+      expect(edges.map((e) => [e.kind, e.lazy]), lazy).toEqual([["dynamic", true]]);
+    }
   });
 
-  it("entry.tsx, which plays.tsx loads, statically loads no store, UI kit, three, GL stage, board or Pause part", () => {
-    const loaded = [...loadedWith(`${PLAY}/entry.tsx`)].map((f) => path.normalize(f));
+  it("plays.tsx loads none of the lesson's four files, and the entry no store, UI kit, three, GL stage, board or Pause part", () => {
+    const arcade = loadedWith("src/arcade/plays.tsx");
+    expect(arcade).toContain(path.normalize(`${PLAY}/entry.tsx`));
+    expect(arcade).toContain(path.normalize(`${PLAY}/Round3D.tsx`));
+    for (const f of LESSON_FILES) expect(arcade, `plays.tsx loads ${f}`).not.toContain(path.normalize(f));
+    const loaded = loadedWith(`${PLAY}/entry.tsx`);
     expect(loaded).toContain(path.normalize(`${PLAY}/choose.ts`));
     for (const f of loaded) {
-      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|\/three\/|GLStage|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|Surface[\w.]*)\.tsx$|reef-builder\/play\/lesson\.ts$/);
+      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|\/three\/|GLStage|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|Surface[\w.]*)\.tsx$|reef-builder\/play\/(?:lesson|lessonView|lessonModes)\.ts$/);
       // Packages are named, not resolved: none of the 3D ones is among what loads.
-      for (const spec of staticSpecs(f)) expect(spec, `${f} imports ${spec}`).not.toMatch(/^(?:three|expo-gl|expo-constants)(?:\/|$)/);
+      for (const spec of packagesOf(f)) expect(spec, `${f} imports ${spec}`).not.toMatch(/^(?:three|expo-gl|expo-constants)(?:\/|$)/);
     }
   });
 });
@@ -207,7 +201,7 @@ describe("(d) only ArcadePlay's own fields plus savedRound", () => {
     expect(declared.has("savedRound")).toBe(true);
     expect(declared.has("edgeToEdge")).toBe(true);
     const { entry, Board3D, Pause3D, Teach3D } = parts();
-    const allowed = ["Board", "levels", "level", "goal", "speech", "headerMode", "ownLesson", "Teach", "PauseExtra", "onMap", "heroWithIslander", "ownWeather", "helperDetail", "helperDetailInFreePlay", "savedRound"];
+    const allowed = ["Board", "levels", "level", "goal", "speech", "headerMode", "ownLesson", "Teach", "teachingDetail", "PauseExtra", "onMap", "heroWithIslander", "ownWeather", "helperDetail", "helperDetailInFreePlay", "savedRound"];
     for (const on of [new Set<"w1" | "endless">(["w1", "endless"]), new Set<"w1">(["w1"]), new Set<never>()]) {
       const wrapped = withReef3D(entry, { on, Board3D, Pause3D, Teach3D });
       for (const k of Object.keys(wrapped)) expect(declared.has(k), k).toBe(true);

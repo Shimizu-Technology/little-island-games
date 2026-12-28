@@ -3,7 +3,9 @@
  * and the lagoon stand in: the lesson's own round (play/lesson.ts) plays on the real engine, and every scene the lagoon
  * is handed is checked.
  *
- * - In motion: the hand lifts, carries and drops the coral, the lesson loops on a fresh lagoon, and it makes no sound.
+ * - In motion: the hand comes to the coral, lifts, carries and drops it, the lesson loops on a fresh lagoon behind a
+ *   cover that fades out and back in on the lesson's own frames, and it makes no sound.
+ * - Reduce Motion's fades: closing the sheet part way through one cancels it and every still to come.
  * - Every 3D source goes when the sheet closes or the app leaves, and when the picture goes.
  * - Reduce Motion: four still poses with fades, each drawn once; nothing in a still moves.
  * - A screen reader: each step said once, in order, each at least the lead after the last.
@@ -21,13 +23,27 @@ const app = vi.hoisted(() => ({
   worlds: [] as { scenes: ReefSceneFrame[]; renders: number; disposed: boolean }[],
   said: [] as { line: string; at: number }[],
   now: (): number => 0,
+  /** When set, a fade waits to be finished (or cut off by `stopAnimation`) instead of finishing at once. */
+  holdFades: false,
+  fades: [] as { to: number; done: (r: { finished: boolean }) => void }[],
 }));
 vi.mock("react-native", () => {
-  class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} }
+  class Value {
+    constructor(public value: number) {}
+    setValue(v: number) { this.value = v; }
+    // As React Native does: stopping a fade under way tells it it did not finish.
+    stopAnimation() { const cut = app.fades.splice(0); for (const f of cut) f.done({ finished: false }); }
+  }
   return {
     View: "View",
     Platform: { OS: "ios" },
-    Animated: { View: "AnimatedView", Value, timing: (v: Value, to: { toValue: number }) => ({ start: (cb?: () => void) => { v.setValue(to.toValue); cb?.(); } }) },
+    Animated: {
+      View: "AnimatedView", Value,
+      timing: (v: Value, to: { toValue: number }) => ({ start: (cb?: (r: { finished: boolean }) => void) => {
+        if (app.holdFades) app.fades.push({ to: to.toValue, done: (r) => { if (r.finished) v.setValue(to.toValue); cb?.(r); } });
+        else { v.setValue(to.toValue); cb?.({ finished: true }); }
+      } }),
+    },
     AccessibilityInfo: {
       isScreenReaderEnabled: async () => app.reader,
       addEventListener: () => ({ remove() {} }),
@@ -59,7 +75,7 @@ let root: TestRenderer.ReactTestRenderer | undefined;
 const onTone = vi.fn();
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  app.gl = null; app.reduced = false; app.reader = false; app.worlds = []; app.said = []; app.now = () => 0;
+  app.gl = null; app.reduced = false; app.reader = false; app.worlds = []; app.said = []; app.now = () => 0; app.holdFades = false; app.fades = [];
   onTone.mockClear();
 });
 afterEach(async () => {
@@ -74,14 +90,21 @@ async function mount(active = true) { await act(async () => { root = TestRendere
 /** Frames as the GL stage gives them: no time while it rests. */
 async function frames(n: number, dt = 1 / 60) { await act(async () => { for (let i = 0; i < n; i++) app.gl!.onFrame({} as never, 0, 0, app.gl!.active ? dt : 0); }); }
 const hands = () => root!.root.findAll((n) => n.props.testID === "reef-lesson-hand");
+/** How covered the picture is now. */
+const coverNow = () => (root!.root.findAll((n) => (n.type as unknown) === "AnimatedView")[0]!.props.style.opacity as { value: number }).value;
+const stillNow = () => root!.root.findAll((n) => typeof n.props.testID === "string" && n.props.testID.startsWith("reef-lesson-still-"))[0]!.props.testID as string;
 const lastScene = () => app.worlds.at(-1)!.scenes.at(-1)!;
 
 describe("in motion", () => {
   it("lifts the coral with the hand on it, carries it, drops it into the gap, then loops on a fresh lagoon, with no sound", async () => {
     await mount();
     expect(app.gl!.active).toBe(true);
-    await frames(30);
+    await frames(20);
     expect(hands()).toHaveLength(0);
+    expect(lastScene().held).toBeNull();
+    // The hand comes to the tray coral before it presses: there, with nothing lifted yet.
+    await frames(10);
+    expect(hands()).toHaveLength(1);
     expect(lastScene().held).toBeNull();
     let held = 0, landing = 0, glow = 0, handAndHeld = 0;
     for (let i = 0; i < 60 * 6; i++) {
@@ -105,6 +128,29 @@ describe("in motion", () => {
     expect(app.worlds[0]!.disposed).toBe(true);
     expect(app.worlds[1]!.disposed).toBe(false);
     expect(onTone).not.toHaveBeenCalled();
+  });
+
+  it("loops behind a soft cover: it fades out over the rest's end, the next showing starts fully covered, and it fades back in", async () => {
+    await mount();
+    const covers: { v: number; worlds: number }[] = [];
+    for (let i = 0; i < 60 * 9; i++) {
+      await frames(1);
+      covers.push({ v: coverNow(), worlds: app.worlds.length });
+    }
+    expect(covers[0]!.v).toBe(0);
+    const swap = covers.findIndex((c) => c.worlds === 2);
+    expect(swap).toBeGreaterThan(0);
+    // The old lagoon goes only under the full cover, and the new one starts under it.
+    expect(covers[swap - 1]!.v).toBeLessThan(1);
+    expect(covers[swap]!.v).toBe(1);
+    // Out: rising frame by frame to the cover, over the fade's 18 frames, never a jump.
+    const out = covers.slice(0, swap + 1).filter((c, i, all) => c.v > 0 && (i === 0 || all[i - 1]!.v < 1));
+    expect(out.length).toBeGreaterThanOrEqual(17);
+    // In: falling frame by frame back to clear.
+    const back = covers.slice(swap).filter((c) => c.v > 0 && c.v < 1);
+    expect(back.length).toBeGreaterThanOrEqual(16);
+    expect(covers.at(-1)!.v).toBe(0);
+    for (let i = 1; i < covers.length; i++) expect(Math.abs(covers[i]!.v - covers[i - 1]!.v), `frame ${i}`).toBeLessThanOrEqual(1 / 18 + 1e-9);
   });
 });
 
@@ -150,6 +196,31 @@ describe("Reduce Motion", () => {
     }
     expect(seen).toEqual(stills.map((s) => s.beat));
     expect(onTone).not.toHaveBeenCalled();
+  });
+});
+
+describe("Reduce Motion's fades when the sheet closes", () => {
+  it("closing part way through a fade cancels it and every still to come, a fade cut off or reported late included", async () => {
+    vi.useFakeTimers();
+    app.reduced = true;
+    app.holdFades = true;
+    await mount();
+    await frames(1);
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(stillNow()).toBe("reef-lesson-still-0");
+    // The fade to the second still is under way when the sheet closes.
+    await act(async () => { vi.advanceTimersByTime(2200); });
+    expect(app.fades.map((f) => f.to)).toEqual([1]);
+    const late = app.fades[0]!.done;
+    await act(async () => { root!.update(lessonOf(false)); });
+    // Cut off: told it did not finish, and nothing follows it.
+    expect(app.fades).toEqual([]);
+    expect(stillNow()).toBe("reef-lesson-still-0");
+    // Even a fade that reports finishing after the close brings nothing, and no timer brings another still.
+    await act(async () => { late({ finished: true }); });
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(stillNow()).toBe("reef-lesson-still-0");
+    expect(app.fades).toEqual([]);
   });
 });
 

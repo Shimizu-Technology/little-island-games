@@ -28,8 +28,14 @@ export const REEF3D_PRAISE = "Splendid!";
 export const REEF3D_CLEAN_REEF = "Clean Reef!";
 /**
  * The spoken intros for a level that plays 3D (RB1.17, issue #591; keys in scripts/arcade-speech.json): the worlds and
- * Free Play hear the Islander building, the landing light, and hearts and tides; Make Ten hears its totals. A level
- * that plays 2D keeps today's `arcade-reef-intro` and `arcade-reef-ten`.
+ * Free Play hear the Islander building, a drag or the tap, the light and the second tap, and rows and columns setting
+ * fish free; Make Ten hears its totals. A level that plays 2D keeps today's `arcade-reef-intro` and `arcade-reef-ten`.
  */
 export const REEF3D_INTRO_SPEECH = "arcade-reef-intro-3d";
 export const REEF3D_TEN_SPEECH = "arcade-reef-ten-3d";
+/**
+ * The world intro's words under the "Show me" lesson, so a child who can't hear it (a clip not yet recorded, the sound
+ * off) reads the same: `arcade-reef-intro-3d` in scripts/arcade-speech.json word for word
+ * (tests/reef-3d-speech-lines.test.tsx compares them). Make Ten's comes with its own lesson (RB1.21).
+ */
+export const REEF3D_INTRO_WORDS = "Help your Islander build a reef. Drag a coral to a spot. Or tap a coral, tap a spot to see the light, and tap again. Full rows and columns set fish free. Take your time.";

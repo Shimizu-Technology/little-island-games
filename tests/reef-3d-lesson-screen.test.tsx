@@ -7,8 +7,10 @@
  *
  * The arcade's real speech layer (audio.ts `useArcadeAudio`) decides what plays; only the voice player under it stands
  * in. So the 3D keys, which wait in src/arcade/unrecorded.ts for their recordings, are asked for and play nothing, while
- * the sheet's words (its goal and "Hear how to play") stay on screen.
+ * the sheet's words stay on screen: its goal, the world intro's own words (read from scripts/arcade-speech.json) and
+ * "Hear how to play".
  */
+import { readFileSync } from "node:fs";
 import React, { createContext } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -140,6 +142,8 @@ vi.mock("../src/arcade/games/lagoon-run/three/LagoonWorld", () => ({ LagoonWorld
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
 const game = arcadeGames.find(g => g.id === "reef-builder")!;
+/** The words the 3D world intro speaks, as the speech manifest has them. */
+const INTRO_WORDS = (JSON.parse(readFileSync("scripts/arcade-speech.json", "utf8")) as Record<string, string>)["arcade-reef-intro-3d"]!;
 const PRODUCTION: ArcadePlay = arcadePlays["reef-builder"];
 const { savedRound: _shipped, ...BASE } = PRODUCTION;
 let root: ReturnType<typeof TestRenderer.create> | undefined;
@@ -209,7 +213,8 @@ it("a 3D World 1 level and 3D Free Play: Reef Builder's own lesson inside PlayTe
     const drawn = await showMeOn(id);
     // The 3D intro waits for its recording: asked for twice (the sheet, then "Hear how to play"), it plays nothing,
     // with no other line in its place, and the sheet's words stay on screen.
-    expect(drawn, id).toEqual({ own: true, builtIn: false, said: ["arcade-reef-intro-3d", "arcade-reef-intro-3d"], played: [], words: expect.arrayContaining(["Fill a line. Let the fish swim free.", "Hear how to play"]) });
+    // The words a child could have heard are there to read: the world intro's, word for word the spoken line's.
+    expect(drawn, id).toEqual({ own: true, builtIn: false, said: ["arcade-reef-intro-3d", "arcade-reef-intro-3d"], played: [], words: expect.arrayContaining(["Fill a line. Let the fish swim free.", INTRO_WORDS, "Hear how to play"]) });
   }
 });
 

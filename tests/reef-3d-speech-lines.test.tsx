@@ -3,7 +3,10 @@
  * voices are recorded.
  *
  * - The words are written out here by value: short, for a young child, saying what the 2D lines say for the 3D board
- *   (the Islander building, the landing light, hearts and tides; Make Ten's totals). Today's 2D lines are unchanged.
+ *   (the Islander building, a drag or the tap, the light and the second tap, rows and columns; Make Ten's totals).
+ *   The world line is the lead's wording (review 1 of #676): no hearts or tides, which the board explains when one
+ *   comes. Today's 2D lines are unchanged.
+ * - The world line's words are the ones the "Show me" sheet shows (words.ts `REEF3D_INTRO_WORDS`), word for word.
  * - Until the lead records both voices at integration, the two keys wait in src/arcade/unrecorded.ts, and no recording
  *   is claimed for them: no row in scripts/learn/arcade.json (the manifest both voices are made from), no clip and no
  *   row in src/content/neuralAudio.ts.
@@ -37,7 +40,7 @@ vi.mock("expo-haptics", () => ({ impactAsync: async () => {}, notificationAsync:
 
 const { useArcadeAudio } = await import("../src/arcade/audio");
 const { UNRECORDED } = await import("../src/arcade/unrecorded");
-const { REEF3D_INTRO_SPEECH, REEF3D_TEN_SPEECH } = await import("../src/arcade/games/reef-builder/play/words");
+const { REEF3D_INTRO_SPEECH, REEF3D_INTRO_WORDS, REEF3D_TEN_SPEECH } = await import("../src/arcade/games/reef-builder/play/words");
 const { withReef3D } = await import("../src/arcade/games/reef-builder/play/entry");
 const { reefLevel, reefLevels } = await import("../src/arcade/games/reef-builder/engine");
 const { REEF_3D } = await import("../src/arcade/games/reef-builder/play/choose");
@@ -64,19 +67,26 @@ afterEach(async () => {
 describe("the two 3D lines", () => {
   it("are these words, short, for a young child, and today's 2D lines are unchanged", () => {
     expect(KEYS).toEqual(["arcade-reef-intro-3d", "arcade-reef-ten-3d"]);
-    expect(lines["arcade-reef-intro-3d"]).toBe("Help your Islander build a reef. Drag a coral, or tap it, then its spot. A light shows where it lands. Full rows and columns set little fish free. If the reef fills up, one heart brings a tide to make room. Take your time.");
+    expect(lines["arcade-reef-intro-3d"]).toBe("Help your Islander build a reef. Drag a coral to a spot. Or tap a coral, tap a spot to see the light, and tap again. Full rows and columns set fish free. Take your time.");
     expect(lines["arcade-reef-ten-3d"]).toBe("These corals have numbers. Help your Islander put six beside four. Watch the total. A line that makes ten clears, and the fish swims free.");
     expect(lines["arcade-reef-intro"]).toBe("Let’s build a reef. Drag a coral piece into an open space. You can also tap a piece, then tap its spot. Full rows or columns release little fish. There is no hurry.");
     expect(lines["arcade-reef-ten"]).toBe("These corals have numbers. Put six beside four. Together they make ten, and the fish can swim free.");
     for (const key of KEYS) {
-      for (const s of lines[key]!.split(/(?<=[.!?])\s+/)) expect(s.split(/\s+/).length, s).toBeLessThanOrEqual(13);
+      for (const s of lines[key]!.split(/(?<=[.!?])\s+/)) expect(s.split(/\s+/).length, s).toBeLessThanOrEqual(14);
       expect(lines[key]!.split(/\s+/).length, key).toBeLessThanOrEqual(45);
     }
-    // The world intro names the Islander building, the landing light, hearts and tides; Make Ten's names its totals.
+    // The world intro names the Islander building, the drag, the tap that shows the light and the tap that places it,
+    // and rows and columns; it promises nothing about hearts or tides. Make Ten's names its totals.
     expect(lines["arcade-reef-intro-3d"]).toMatch(/Islander build/);
-    expect(lines["arcade-reef-intro-3d"]).toMatch(/light shows where it lands/);
-    expect(lines["arcade-reef-intro-3d"]).toMatch(/heart.*tide/);
+    expect(lines["arcade-reef-intro-3d"]).toMatch(/Drag a coral to a spot\./);
+    expect(lines["arcade-reef-intro-3d"]).toMatch(/tap a coral, tap a spot to see the light, and tap again\./);
+    expect(lines["arcade-reef-intro-3d"]).toMatch(/rows and columns/);
+    expect(lines["arcade-reef-intro-3d"]).not.toMatch(/heart|tide/i);
     expect(lines["arcade-reef-ten-3d"]).toMatch(/total\. A line that makes ten/);
+  });
+
+  it("the world line is what the Show me sheet shows under the goal, word for word", () => {
+    expect(REEF3D_INTRO_WORDS).toBe(lines[REEF3D_INTRO_SPEECH]);
   });
 
   it("wait for their recordings: listed in unrecorded.ts, with no recording, clip or voice row claimed", () => {

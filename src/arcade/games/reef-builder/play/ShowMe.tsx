@@ -2,10 +2,14 @@
  * "Show me" for the 3D Reef Builder (RB1.17, issue #591): the real round on the lesson reef (lesson.ts), drawn by the
  * game's own lagoon, with the child's own Islander and Pip behind the reef and Pip in the chosen outfit. A hand lifts
  * the tray's coral, the landing light shows where it would land, the bottom row glows as it comes over the gap, and the
- * drop clears the row as a fish swims free. It loops with a soft fade.
+ * drop clears the row as a fish swims free. It loops with a soft fade, the cover drawn from the lesson's own frame time
+ * (`reefLessonVeil`), so the fade and the picture never part. The hand comes to the tray coral before it presses, the
+ * emptied slot keeps the coral's outline while it is lifted, and a quiet line joins the fingertip to the coral it
+ * carries (`ReefLessonRound.pointer` and `.cue`).
  *
  * - **Reduce Motion:** four still poses of the same round (`reefLessonStills`), each held, with a fade between. The
- *   lagoon's clock is held, so nothing drifts, and the GL surface draws each still once.
+ *   lagoon's clock is held, so nothing drifts, and the GL surface draws each still once. Closing or leaving the sheet
+ *   cancels every still still to come, a fade cut off part way included.
  * - **A screen reader:** the same stills, each held longer, and each step said once (`reefLessonSchedule`), the first a
  *   lead after the sheet opens. The lesson makes no sounds, so its words never talk over its own.
  * - **Sources:** nothing is built until the sheet draws the lesson. While it isn't active (the app in the background, or
@@ -32,30 +36,41 @@ import {
   reefLessonFor,
   reefLessonSchedule,
   reefLessonStills,
+  reefLessonVeil,
+  type ReefLessonCue,
+  type ReefLessonPointer,
   type ReefLessonScript,
 } from "./lesson";
 import { reefLessonModeOf } from "./lessonModes";
 import { reefLessonBox, reefLessonView } from "./lessonView";
+import { REEF3D_INTRO_WORDS } from "./words";
 
-/** Seconds the finished lesson rests before it fades and starts again. */
-export const REEF_LESSON_REST = 1.2;
 const INK = "#24414A";
 const PAPER = "#FFFDF8";
 const ZERO = { top: 0, bottom: 0, left: 0, right: 0 } as const;
 
-/** One showing of the lesson on its own lagoon: the round, how long it has played and rested, and whether it is covered. */
+/** One showing of the lesson on its own lagoon: the round, and how long it has played and rested (seconds). */
 class Showing {
   clock = 0;
   rest = 0;
-  covered = false;
-  constructor(readonly round: ReefLessonRound, readonly world: LagoonWorld) {}
-  /** Plays on by `dt` seconds. */
-  play(dt: number) { this.round.advance(dt * 1000); this.clock += dt; }
-  /** Rests by `dt` seconds after the lesson is done, and says how long it has rested. */
-  wait(dt: number) { this.rest += dt; return this.rest; }
-  cover() { this.covered = true; }
+  /** The first showing since the sheet opened starts clear; every later one fades in from the cover. */
+  constructor(readonly round: ReefLessonRound, readonly world: LagoonWorld, readonly first: boolean) {}
+  /** Plays on by `dt` seconds, or rests once the lesson is done. */
+  play(dt: number) {
+    if (this.round.done) this.rest += dt;
+    else { this.round.advance(dt * 1000); this.clock += dt; }
+  }
 }
-type Finger = { x: number; y: number } | null;
+/** What the picture draws over the lagoon: the hand and the two cues, in screen points. */
+type Marks = { readonly pointer: ReefLessonPointer | null } & ReefLessonCue;
+const NO_MARKS = { pointer: null, from: null, link: null } as Marks;
+const near = (a: number, b: number) => Math.abs(a - b) < 0.25;
+const sameMarks = (a: Marks, b: Marks) => {
+  const p = a.pointer, q = b.pointer, f = a.from, g = b.from, l = a.link, m = b.link;
+  return (p === q || (!!p && !!q && near(p.x, q.x) && near(p.y, q.y) && Math.abs(p.opacity - q.opacity) < 0.02))
+    && (f === g || (!!f && !!g && near(f.x, g.x) && near(f.y, g.y)))
+    && (l === m || (!!l && !!m && near(l.x, m.x) && near(l.top, m.top) && near(l.bottom, m.bottom)));
+};
 
 /** The kind of level the lesson is for: Free Play when the screen gives none. */
 export const reefLessonMode = (level: ArcadeTeachProps["level"]): Reef3DLayoutMode => reefLessonModeOf(level ?? "endless");
@@ -72,15 +87,17 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
   const stills = reduced || reader;
   const { width: screenW, height: screenH, fontScale } = useWindowDimensions();
   const safe = useContext(SafeAreaInsetsContext) ?? ZERO;
-  const box = useMemo(() => reefLessonBox({ width: screenW, height: screenH, insets: { top: safe.top, bottom: safe.bottom }, fontScale: fontScale ?? 1, goal }),
+  // The sheet shows the world intro's words under the goal (entry.tsx `teachingDetail`): the picture leaves them room.
+  const box = useMemo(() => reefLessonBox({ width: screenW, height: screenH, insets: { top: safe.top, bottom: safe.bottom }, fontScale: fontScale ?? 1, goal, detail: REEF3D_INTRO_WORDS }),
     [screenW, screenH, safe.top, safe.bottom, fontScale, goal]);
-  const view = useMemo(() => reefLessonView(box.width, box.height, mode), [box.width, box.height, mode]);
+  const view = useMemo(() => reefLessonView(box.width, box.height, mode, box.compact), [box.width, box.height, box.compact, mode]);
   // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every render.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
   const [cover] = useState(() => new Animated.Value(0));
-  const [finger, setFinger] = useState<Finger>(null);
-  const shownFinger = useRef<Finger>(null);
+  const coverNow = useRef(0);
+  const [marks, setMarks] = useState<Marks>(NO_MARKS);
+  const shownMarks = useRef<Marks>(NO_MARKS);
   const showing = useRef<Showing | null>(null);
   // Stills: which one shows, and whether the surface still has to draw it.
   const [still, setStill] = useState(0);
@@ -93,14 +110,16 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
   useLayoutEffect(() => () => {
     showing.current?.world.dispose();
     showing.current = null;
-    shownFinger.current = null;
-    setFinger(null);
+    shownMarks.current = NO_MARKS;
+    setMarks(NO_MARKS);
     cover.stopAnimation();
     cover.setValue(0);
+    coverNow.current = 0;
   }, [lesson, view, look, outfit, stills, active, cover]);
 
+  // A still's fade: what follows it runs only once the fade has finished, never after one cut off part way.
   const fade = useCallback((to: number, then?: () => void) => {
-    Animated.timing(cover, { toValue: to, duration: REEF_LESSON_FADE_MS, useNativeDriver: nativeDriver }).start(() => then?.());
+    Animated.timing(cover, { toValue: to, duration: REEF_LESSON_FADE_MS, useNativeDriver: nativeDriver }).start((result) => { if (result?.finished) then?.(); });
   }, [cover]);
   const showStill = useCallback((i: number) => {
     stillNow.current = i;
@@ -115,12 +134,15 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
     if (!stills || !active) return;
     const schedule = reefLessonSchedule(lesson, reader);
     const timers: ReturnType<typeof setTimeout>[] = [];
+    // Closing or leaving the sheet cancels every still to come: the timers, and what a fade under way would bring.
+    let live = true;
+    const then = (next: () => void) => () => { if (live) next(); };
     // The first still: the surface's refs at once, so no frame draws another; the screen's state on the next tick.
     stillNow.current = 0;
     drawNow.current = true;
     timers.push(setTimeout(() => showStill(0), 0));
     schedule.forEach((s, i) => {
-      if (i > 0) timers.push(setTimeout(() => fade(1, () => { showStill(i); fade(0); }), s.start - REEF_LESSON_FADE_MS));
+      if (i > 0) timers.push(setTimeout(() => fade(1, then(() => { showStill(i); fade(0); })), s.start - REEF_LESSON_FADE_MS));
       if (s.line) {
         const line = s.line;
         timers.push(setTimeout(() => announce(line), s.start));
@@ -128,62 +150,68 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal }: { lesson: Ree
     });
     if (!reader) {
       const last = schedule[schedule.length - 1]!;
-      timers.push(setTimeout(() => fade(1, () => setCycle((n) => n + 1)), last.start + REEF_LESSON_STILL_MS));
+      timers.push(setTimeout(() => fade(1, then(() => setCycle((n) => n + 1))), last.start + REEF_LESSON_STILL_MS));
     }
-    return () => { timers.forEach(clearTimeout); cover.stopAnimation(); };
+    return () => { live = false; timers.forEach(clearTimeout); cover.stopAnimation(); };
   }, [stills, reader, active, lesson, cycle, fade, showStill, cover]);
   // A new loop of the stills starts on a fresh round, faded in.
   useEffect(() => { if (cycle > 0) fade(0); }, [cycle, fade]);
 
-  const publish = useCallback((next: Finger) => {
-    const was = shownFinger.current;
-    if (was === next || (was && next && Math.abs(was.x - next.x) < 0.25 && Math.abs(was.y - next.y) < 0.25)) return;
-    shownFinger.current = next;
-    setFinger(next);
+  const publish = useCallback((next: Marks) => {
+    if (sameMarks(shownMarks.current, next)) return;
+    shownMarks.current = next;
+    setMarks(next);
   }, []);
+  /** The moving lesson's cover, from its own frame time: set only when it changes. */
+  const veil = useCallback((to: number) => {
+    if (to === coverNow.current) return;
+    coverNow.current = to;
+    cover.setValue(to);
+  }, [cover]);
 
   const frame = useCallback((renderer: WebGLRenderer, _w: number, _h: number, dt: number) => {
     let s = showing.current;
-    const fresh = () => new Showing(new ReefLessonRound(lesson, view.frame), new LagoonWorld(look, { outfit }));
-    if (!s) s = showing.current = fresh();
+    const fresh = (first: boolean) => new Showing(new ReefLessonRound(lesson, view.frame), new LagoonWorld(look, { outfit }), first);
+    if (!s) s = showing.current = fresh(true);
     if (stills) {
       const want = reefLessonStills(lesson)[stillNow.current]!;
       // The round only plays on: going back to the first still is a new round.
       if (s.round.time > want.at) {
         s.world.dispose();
-        s = showing.current = fresh();
+        s = showing.current = fresh(true);
       }
       s.round.seek(want.at);
-    } else if (s.round.done) {
-      const rested = s.wait(dt);
-      if (!s.covered && rested >= REEF_LESSON_REST) {
-        s.cover();
-        fade(1);
-      } else if (s.covered && rested >= REEF_LESSON_REST + REEF_LESSON_FADE_MS / 1000) {
-        s.world.dispose();
-        s = showing.current = fresh();
-        fade(0);
-      }
     } else {
       s.play(dt);
+      // Fully covered after its rest: the next showing starts under the cover, and fades in as it plays.
+      if (reefLessonVeil(s) >= 1 && s.round.done) {
+        s.world.dispose();
+        s = showing.current = fresh(false);
+      }
+      veil(reefLessonVeil(s));
     }
     s.world.update(s.round.scene(s.clock, stills, outfit));
     s.world.render(renderer);
-    publish(s.round.finger);
+    publish({ pointer: s.round.pointer, ...s.round.cue });
     if (stills && drawNow.current) {
       drawNow.current = false;
       setDrawing(false);
     }
-  }, [lesson, view, look, outfit, stills, fade, publish]);
+  }, [lesson, view, look, outfit, stills, veil, publish]);
 
-  const k = view.scale, arena = view.arena;
-  // Scaled about its middle: placed so its top-left, past the cut bar, is the picture's.
-  const left = (arena.width * (k - 1)) / 2, top = -view.crop * k + (arena.height * (k - 1)) / 2;
+  const k = view.scale, arena = view.arena, o = view.frame.origin;
+  // Scaled about its middle: placed so its top-left, past the cut bar, is the picture's (or centred in it).
+  const left = view.offset.x + (arena.width * (k - 1)) / 2, top = view.offset.y - view.crop * k + (arena.height * (k - 1)) / 2;
+  const { pointer, from, link } = marks;
   return <View testID="reef-lesson" accessible accessibilityRole="image" accessibilityLabel={REEF_LESSON_LABEL}
     style={{ width: box.width, height: box.height, borderRadius: 20, overflow: "hidden", backgroundColor: "#BFE6F2", alignSelf: "center" }}>
     {active ? <View pointerEvents="none" testID="reef-lesson-arena" style={{ position: "absolute", left, top, width: arena.width, height: arena.height, transform: [{ scale: k }] }}>
       <GLStage onFrame={frame} active={stills ? drawing : true} testID="reef-lesson-gl"/>
-      {finger ? <Hand x={finger.x - view.frame.origin.x} y={finger.y - view.frame.origin.y} room={arena.height - (finger.y - view.frame.origin.y)}/> : null}
+      {from || link ? <Svg testID="reef-lesson-cue" width={arena.width} height={arena.height} style={{ position: "absolute", left: 0, top: 0 }}>
+        {from ? <Path testID="reef-lesson-from" d={roundRect(from.x - o.x - 3, from.y - o.y - 3, from.width + 6, from.height + 6, 8)} fill="#FFFFFF" fillOpacity={0.22} stroke="#FFFFFF" strokeOpacity={0.9} strokeWidth={3} strokeDasharray="7 6"/> : null}
+        {link ? <Path testID="reef-lesson-link" d={`M${link.x - o.x} ${link.top - o.y}V${link.bottom - o.y}`} stroke="#FFFFFF" strokeOpacity={0.85} strokeWidth={4} strokeLinecap="round" strokeDasharray="1 9"/> : null}
+      </Svg> : null}
+      {pointer ? <Hand x={pointer.x - o.x} y={pointer.y - o.y} room={arena.height - (pointer.y - o.y)} opacity={pointer.opacity}/> : null}
     </View> : null}
     <Animated.View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: PAPER, opacity: cover }}/>
     {/* Which still shows, for the screen's tests and the look stills. */}
@@ -202,11 +230,15 @@ const HAND_TILT = 80;
  * picture's bottom edge would cut it (`room` arena points under the fingertip), it turns about its fingertip, so it is
  * whole over the bottom row too.
  */
-function Hand({ x, y, room }: { x: number; y: number; room: number }) {
+/** A rounded rectangle's outline (an Svg path). */
+const roundRect = (x: number, y: number, w: number, h: number, r: number) =>
+  `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
+
+function Hand({ x, y, room, opacity }: { x: number; y: number; room: number; opacity: number }) {
   const tilt = HAND_TILT * Math.min(1, Math.max(0, (HAND_REACH - room) / (HAND_REACH - HAND_LOW)));
   // Turned about the fingertip, (15, 3) in its 40 × 50 box, which is (-5, -22) from the box's middle.
   const turn = tilt > 0 ? [{ translateX: -5 }, { translateY: -22 }, { rotate: `${-tilt}deg` }, { translateY: 22 }, { translateX: 5 }] : undefined;
-  return <View testID="reef-lesson-hand" pointerEvents="none" style={{ position: "absolute", left: x - 15, top: y - 3, transform: turn }}>
+  return <View testID="reef-lesson-hand" pointerEvents="none" style={{ position: "absolute", left: x - 15, top: y - 3, opacity, transform: turn }}>
     <Svg width={40} height={50} viewBox="0 0 40 50">
       <Path d="M11 22V7a4 4 0 0 1 8 0v13h2v-3a4 4 0 0 1 8 0v4a4 4 0 0 1 7 2.5V35c0 7-5 12-12 12h-3c-6 0-10-3-13-8l-5-8a3.6 3.6 0 0 1 6-4z" fill="#FFFFFF" stroke={INK} strokeWidth={2.4} strokeLinejoin="round"/>
     </Svg>
