@@ -526,10 +526,11 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   useEffect(() => {
     if (Platform.OS !== "web" || !active || typeof window === "undefined") return;
     const onKey = (e: KeyboardEvent) => {
+      // A key landing as Pause opens is the page's again: neither taken nor prevented (review 1 on #673).
       const action = reef3DKeyAction(e);
-      if (!action) return;
+      if (!action || !feelNow.current.active) return;
       e.preventDefault();
-      if (feelNow.current.active) keyAction(action);
+      keyAction(action);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -705,7 +706,13 @@ const pressPoint = (e: PressEvent | undefined): ReefPressStart => {
  */
 function BandButton({ testID, rect, label, glowing, hidden, onPress, children }: { testID: string; rect: Reef3DRect; label: string; glowing: boolean; hidden: boolean; onPress: () => void; children: React.ReactNode }) {
   const start = useRef<ReefPressStart | null>(null);
-  return <View testID={testID} accessible accessibilityRole="button" accessibilityLabel={label}
+  // The web draws this as a <button>: Enter or Space on it (and a screen reader's click) sends one click with no
+  // pointer behind it (`detail` 0), which presses it once (review 1 on #673). A pointer's click (`detail` 1 or more)
+  // has already pressed through the responder above, and a click while a press is under way leaves that press its own.
+  const webClick = Platform.OS === "web"
+    ? { onClick: (e: { detail?: number }) => { if (!e.detail && start.current === null) onPress(); } }
+    : {};
+  return <View testID={testID} accessible accessibilityRole="button" accessibilityLabel={label} {...(webClick as object)}
     onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false}
     onResponderGrant={(e: PressEvent) => { start.current = pressPoint(e); }}
     onResponderRelease={(e: PressEvent) => {

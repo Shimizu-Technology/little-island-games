@@ -213,12 +213,15 @@ describe("RB1.16 the web keyboard", () => {
     expect(lit()).toEqual([4 * 8 + 3]);
     // A key already on its way as Pause opens: the board's listener, called after the round turned inactive.
     const [queued] = [...listeners];
-    hoisted.windowAction = () => { for (const k of ["Enter", "ArrowRight", "2", "Escape", "p"]) queued!(keyEvent({ key: k, code: CODES[k] })); };
+    const late = ["Enter", "ArrowRight", "2", "Escape", "p"].map(k => keyEvent({ key: k, code: CODES[k] }));
+    hoisted.windowAction = () => { for (const e of late) queued!(e); };
     await rerender({ ...p, active: false });
     expect(hoisted.windowAction).toBeNull();
     await frames(5);
     expect(saves).toHaveLength(1);
     expect(pauses).toBe(0);
+    // Not taken, and not kept from the page either: the Pause sheet's own buttons and the page's scroll still get them.
+    expect(late.map(e => e.prevented)).toEqual([false, false, false, false, false]);
     // Under Pause the board listens to no key at all.
     expect(listeners.size).toBe(0);
     for (const k of ["Enter", "1", "ArrowRight", "Escape", "p"]) queued!(keyEvent({ key: k, code: CODES[k] }));
@@ -229,6 +232,52 @@ describe("RB1.16 the web keyboard", () => {
     expect(listeners.size).toBe(1);
     await press("Enter");
     expect(saves).toHaveLength(2);
+  });
+});
+
+describe("RB1.16 the band's buttons on the web (review 1 on #673)", () => {
+  it("presses Show a fit with Enter and Finish with Space on the focused button, once each, with no pointer at all", async () => {
+    const reef = craft("endless", [0], [polyp(), polyp(1), polyp(3)], { moves: 1, score: 10 });
+    await mount({ level: "endless" as never, helper: true, savedReef: { ...reef, helper: true, helped: true, hearts: reef.rules.helperHearts } as never });
+    expect(lit()).toEqual([]);
+    await keyOnButton("reef3d-show-fit", "Enter");
+    const fit = showReef3DFit(last())!, shape = last().pieces[fit.slot]!.shape;
+    expect(lit(), "Show a fit's light").toEqual(cover(shape, fit.row, fit.col));
+    expect(saves).toHaveLength(1);
+    await keyOnButton("reef3d-show-fit", " ");
+    expect(lit()).toEqual(cover(shape, fit.row, fit.col));
+    expect(ends).toHaveLength(0);
+    await keyOnButton("reef3d-finish", " ");
+    expect(last().status).toBe("stopped");
+    expect(ends).toHaveLength(1);
+  });
+
+  it("leaves a pointer's click to the press it ends: a mouse on Finish finishes once, and a click mid-press does nothing", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [0], [polyp(), polyp(1), polyp(3)], { moves: 1, score: 10 }) as never });
+    const button = host("reef3d-finish")[0]!, at = { nativeEvent: { locationX: 20, locationY: 20, pageX: 200, pageY: 100 } };
+    // A pointer's click (detail 1) on its own presses nothing: the responder's release does.
+    await act(async () => { button.props.onClick({ detail: 1 }); });
+    await frames(2);
+    expect(ends).toHaveLength(0);
+    // A keyboard click while a finger holds the button down leaves that press its own.
+    await act(async () => { button.props.onResponderGrant(at); button.props.onClick({ detail: 0 }); });
+    await frames(2);
+    expect(ends).toHaveLength(0);
+    await act(async () => { button.props.onResponderRelease(at); button.props.onClick({ detail: 1 }); });
+    await frames(2);
+    expect(ends).toHaveLength(1);
+    expect(last().status).toBe("stopped");
+  });
+
+  it("presses nothing from a keyboard click while the round isn't active", async () => {
+    const p = { level: "endless" as never, savedReef: craft("endless", [0], [polyp(), polyp(1), polyp(3)], { moves: 1, score: 10 }) as never };
+    await mount(p);
+    const click = host("reef3d-finish")[0]!.props.onClick;
+    hoisted.windowAction = () => click({ detail: 0 });
+    await rerender({ ...p, active: false });
+    await frames(5);
+    expect(ends).toHaveLength(0);
+    expect(last().status).toBe("playing");
   });
 });
 
@@ -308,6 +357,18 @@ async function playOut(drop: (m: { slot: number; row: number; col: number }) => 
   }
   return drops;
 }
+/**
+ * A key on a focused band button, as the browser runs it: the keydown reaches the page first (the board must leave it
+ * alone), and then, unprevented, the <button> clicks itself with no pointer behind the click (`detail` 0).
+ */
+async function keyOnButton(id: string, key: "Enter" | " ") {
+  const button = host(id)[0]!, focused = { closest: (sel: string) => sel.includes("button") };
+  const prevented = await press({ key, code: CODES[key], target: focused });
+  expect(prevented, `${key} on ${id} left to the button`).toBe(false);
+  await act(async () => { button.props.onClick({ detail: 0 }); });
+  await frames(2);
+}
+async function keyFinish() { await keyOnButton("reef3d-finish", "Enter"); }
 async function tapFinish() {
   const button = host("reef3d-finish")[0]!, at = { nativeEvent: { locationX: 20, locationY: 20, pageX: 200, pageY: 100 } };
   await act(async () => { button.props.onResponderGrant(at); button.props.onResponderRelease(at); });
@@ -315,7 +376,7 @@ async function tapFinish() {
 }
 
 describe("RB1.16 World 1 and Free Play, end to end on the web", () => {
-  for (const [how, drop] of [["keys", keyDrop], ["the mouse", mouseDrop]] as const) {
+  for (const [how, drop, end] of [["keys", keyDrop, keyFinish], ["the mouse", mouseDrop, tapFinish]] as const) {
     it(`World 1 level 1 by ${how} alone, to its win`, async () => {
       await mount({ seed: winningSeed() });
       const drops = await playOut(drop, () => ends.length > 0);
@@ -329,7 +390,7 @@ describe("RB1.16 World 1 and Free Play, end to end on the web", () => {
       await playOut(drop, () => saves.filter(s => s.moves > 0).length >= 10 || ends.length > 0, 10);
       expect(last().status).toBe("playing");
       expect(last().moves).toBeGreaterThanOrEqual(10);
-      await tapFinish();
+      await end();
       expect(last().status).toBe("stopped");
       expect(ends).toHaveLength(1);
     });
