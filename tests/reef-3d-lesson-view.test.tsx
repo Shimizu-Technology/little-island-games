@@ -16,6 +16,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import type { ReefSceneFrame } from "../src/arcade/games/reef-builder/three/frame";
+import type { LevelId } from "../src/arcade/types";
 
 const app = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
@@ -94,8 +95,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const lessonOf = (active = true, held?: boolean) => <ReefLesson learning={false} together={false} goal="Fill a line. Let the fish swim free." onTone={onTone} outfit="sunhat" active={active} level={reefLevel("w1-1")} {...held === undefined ? {} : { held }}/>;
-async function mount(active = true) { await act(async () => { root = TestRenderer.create(lessonOf(active)); }); }
+const lessonOf = (active = true, held?: boolean, level: LevelId = "w1-1") => <ReefLesson learning={false} together={false} goal="Fill a line. Let the fish swim free." onTone={onTone} outfit="sunhat" active={active} level={reefLevel(level)} {...held === undefined ? {} : { held }}/>;
+async function mount(active = true, level?: LevelId) { await act(async () => { root = TestRenderer.create(lessonOf(active, undefined, level)); }); }
 /** Frames as the GL stage gives them: no time while it rests. */
 async function frames(n: number, dt = 1 / 60) { await act(async () => { for (let i = 0; i < n; i++) app.gl!.onFrame({} as never, 0, 0, app.gl!.active ? dt : 0); }); }
 const hands = () => root!.root.findAll((n) => n.props.testID === "reef-lesson-hand");
@@ -422,7 +423,7 @@ describe("the stills' timetable on a steady surface", () => {
   }
   /** When each fade up (to the cover) began, as the fades are handed out. */
   const fadeUps = (into: number[]) => () => { for (const f of app.fades) if (f.to === 1 && !into.includes(f.at)) into.push(f.at); };
-  async function start(reader: boolean) {
+  async function start(reader: boolean, level?: LevelId) {
     vi.useFakeTimers();
     app.reader = reader;
     app.reduced = !reader;
@@ -430,7 +431,7 @@ describe("the stills' timetable on a steady surface", () => {
     const clock = { t: 0 };
     app.now = () => clock.t;
     app.drawnAt = drawnNow;
-    await mount();
+    await mount(true, level);
     await act(async () => { await Promise.resolve(); });
     return clock;
   }
@@ -441,6 +442,18 @@ describe("the stills' timetable on a steady surface", () => {
     const planned = reefLessonSchedule(REEF_WORLD_LESSON, true).map((s) => s.start);
     expect(app.said).toHaveLength(planned.length);
     app.said.forEach((s, i) => expect(Math.abs(s.at - planned[i]!), s.line).toBeLessThanOrEqual(20));
+  });
+
+  it("in the W4 lesson, reads that the rock stays put once the clear pose with the rock has drawn", async () => {
+    const clock = await start(true, "w4-1");
+    await paced(clock, 14_000);
+    expect(app.said.map(({ line, drawn }) => [line, drawn?.beat])).toEqual([
+      [REEF_LESSON_LINES.lift, "lift"],
+      [REEF_LESSON_LINES.light, "light"],
+      [REEF_LESSON_LINES.glow, "glow"],
+      [`${REEF_LESSON_LINES.clear} The rock stays put.`, "clear"],
+    ]);
+    expect(app.worlds.at(-1)!.rendered?.rocks).toEqual([60]);
   });
 
   it("under Reduce Motion: each still drawn within a frame of its planned time, loop after loop", async () => {

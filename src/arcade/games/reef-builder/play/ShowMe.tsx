@@ -33,11 +33,11 @@ import type { Reef3DLayoutMode } from "./layout";
 import {
   REEF_LESSON_FADE_MS,
   REEF_LESSON_FRAME_SLACK_MS,
-  REEF_LESSON_LABEL,
   REEF_LESSON_READER_LEAD_MS,
   REEF_LESSON_STILL_MS,
   ReefLessonRound,
   reefLessonFor,
+  reefLessonLabel,
   reefLessonSchedule,
   reefLessonStills,
   reefLessonVeil,
@@ -82,8 +82,9 @@ const sameMarks = (a: Marks, b: Marks) => {
 export const reefLessonMode = (level: ArcadeTeachProps["level"]): Reef3DLayoutMode => reefLessonModeOf(level ?? "endless");
 
 export function ReefLesson({ level, outfit = "island", active = true, goal = "", held = false }: ArcadeTeachProps) {
-  const lesson = reefLessonFor(reefLessonMode(level));
-  return lesson ? <ReefLessonPicture lesson={lesson} mode={reefLessonMode(level)} outfit={outfit} active={active} goal={goal} held={held}/> : null;
+  const mode = reefLessonMode(level);
+  const lesson = reefLessonFor(mode, level === "endless" ? undefined : level?.world);
+  return lesson ? <ReefLessonPicture lesson={lesson} mode={mode} outfit={outfit} active={active} goal={goal} held={held}/> : null;
 }
 
 function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesson: ReefLessonScript; mode: Reef3DLayoutMode; outfit: NonNullable<ArcadeTeachProps["outfit"]>; active: boolean; goal: string; held: boolean }) {
@@ -322,7 +323,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
   // Scaled about its middle: placed so its top-left, past the cut bar, is the picture's (or centred in it).
   const left = view.offset.x + (arena.width * (k - 1)) / 2, top = view.offset.y - view.crop * k + (arena.height * (k - 1)) / 2;
   const { pointer, from, link } = marks;
-  return <View testID="reef-lesson" accessible accessibilityRole="image" accessibilityLabel={REEF_LESSON_LABEL}
+  return <View testID="reef-lesson" accessible accessibilityRole="image" accessibilityLabel={reefLessonLabel(lesson)}
     style={{ width: box.width, height: box.height, borderRadius: 20, overflow: "hidden", backgroundColor: "#BFE6F2", alignSelf: "center" }}>
     {active ? <View pointerEvents="none" testID="reef-lesson-arena" style={{ position: "absolute", left, top, width: arena.width, height: arena.height, transform: [{ scale: k }] }}>
       <GLStage onFrame={frame} active={stills ? drawing : true} testID="reef-lesson-gl"/>

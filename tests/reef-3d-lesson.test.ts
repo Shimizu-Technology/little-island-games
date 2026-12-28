@@ -4,7 +4,7 @@
  * restates a lesson constant as the answer.
  */
 import { describe, expect, it } from "vitest";
-import { CORALS } from "../src/arcade/games/reef-builder/play/corals";
+import { CORALS, ROCK_VALUE } from "../src/arcade/games/reef-builder/play/corals";
 import { createReef3D } from "../src/arcade/games/reef-builder/play/engine3d";
 import { reef3DTrayCoralRect } from "../src/arcade/games/reef-builder/play/gesture";
 import { REEF3D_INTRO_WORDS } from "../src/arcade/games/reef-builder/play/words";
@@ -75,6 +75,47 @@ describe("the lesson reef", () => {
     const trio = CORALS[reef.pieces[REEF_WORLD_LESSON.slot]!.shape]!;
     expect(open.length).toBe(trio.cells.length);
     expect(reef.board.filter((v, i) => v !== 0 && !BOTTOM.includes(i))).toEqual([]);
+  });
+
+  it("keeps the original lesson for Worlds 1–3 and Free Play", () => {
+    for (const world of ["w1", "w2", "w3"] as const) expect(reefLessonFor("world", world)).toBe(REEF_WORLD_LESSON);
+    expect(reefLessonFor("free")).toBe(REEF_WORLD_LESSON);
+  });
+
+  it.each(["w4", "w5", "w6"] as const)("%s clears the lesson row around a permanent rock beside the gap", (world) => {
+    const lesson = reefLessonFor("world", world)!;
+    const round = new ReefLessonRound(lesson, reefLessonFrame(340, 440, "world"));
+    const opening = round.run.runtime.round;
+    const original = reefLessonReef(REEF_WORLD_LESSON);
+    const rock = 60;
+    expect(opening.board).toEqual(original.board.map((value, space) => space === rock ? ROCK_VALUE : value));
+    expect(opening.rules.rocks).toEqual([rock]);
+    expect(opening.pieces).toEqual(original.pieces);
+    expect(opening.fish).toEqual(original.fish);
+
+    const stills = reefLessonStills(lesson);
+    expect(stills).toEqual(reefLessonStills(REEF_WORLD_LESSON));
+    for (const { at, beat } of stills) {
+      round.seek(at);
+      expect(round.beat).toBe(beat);
+      const scene = round.scene(1, true);
+      expect(scene.rocks, `rock in the ${beat} pose`).toEqual([rock]);
+      expect(scene.board[rock]).toBe(ROCK_VALUE);
+    }
+
+    const { drop, end } = lesson.times;
+    const moving = new ReefLessonRound(lesson, round.frame);
+    for (const at of [drop - 1, drop, drop + 200, end]) {
+      moving.seek(at);
+      const result = moving.run.runtime.round;
+      expect(result.board[rock], `board rock at ${at} ms`).toBe(ROCK_VALUE);
+      expect(moving.scene(at / 1000, false).rocks, `drawn rock at ${at} ms`).toEqual([rock]);
+    }
+    const result = moving.run.runtime.round;
+    expect(result).toMatchObject({ moves: 1, lines: 1, rescued: 1, lastFishCells: opening.fish });
+    const cleared = BOTTOM.filter(space => space !== rock);
+    expect([...result.lastClear].sort((a, b) => a - b)).toEqual(cleared);
+    expect(cleared.map(space => result.board[space])).toEqual(cleared.map(() => 0));
   });
 });
 

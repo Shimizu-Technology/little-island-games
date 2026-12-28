@@ -232,6 +232,16 @@ it("a 3D World 1 level and 3D Free Play: Reef Builder's own lesson inside PlayTe
   }
 });
 
+it("a 3D World 4 level shows the rock heading and describes the rock in the Reef lesson picture", async () => {
+  await mount(withReef3D(BASE, { on: new Set(["w4"]), ...reef3DParts }));
+  await openLevel("w4-1", "World 4");
+  await press(showMeButton(), "Show me on w4-1");
+  await untilReefPicture();
+  expect(framed()[0]!.props.goal).toBe("Fill a line around the rocks. Rocks stay put.");
+  expect(reefLesson()[0]!.props.accessibilityLabel).toMatch(/The rock stays put\.$/);
+  expect(seen.builtIn).toHaveLength(0);
+});
+
 it("in the same build, a 2D World 2 level and Make Ten keep the screen's own lesson with today's props and today's intros", async () => {
   await mount(withReef3D(BASE, { on: new Set(["w1", "endless"]), ...reef3DParts }));
   const w2 = await showMeOn("w2-3", "World 2");
