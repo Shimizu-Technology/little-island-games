@@ -52,6 +52,8 @@ const rt = vi.hoisted(() => ({
   /** The tones heard (through the arcade audio's gate), the keys that reached the lesson, and the tones the lesson and board were handed. */
   tones: [] as string[],
   lessonKeys: 0,
+  /** The lesson's `held` on each draw: its value, or 'absent' when the screen left the key out. */
+  lessonHeld: [] as (boolean | 'absent')[],
   /** Key releases that reached the round's board. */
   keyups: 0,
   lessonTone: null as null | ((key: string) => void),
@@ -178,8 +180,9 @@ vi.mock('../src/arcade/plays', async importOriginal => {
       createElement('PressableScale', { testID: 'board-control', accessibilityLabel: 'Board control', onPress: () => {} }));
   }
   // The Show me lesson: draws nothing, says whether it plays, and takes its keys on the window as the 3D lessons do.
-  function TestLesson({ active, onTone }: { active: boolean; onTone: (key: string) => void }) {
-    rt.lesson.push(active); rt.lessonTone = onTone;
+  function TestLesson(props: { active: boolean; onTone: (key: string) => void; held?: boolean }) {
+    const { active, onTone } = props;
+    rt.lesson.push(active); rt.lessonTone = onTone; rt.lessonHeld.push('held' in props ? props.held! : 'absent');
     useEffect(() => {
       if (rt.os !== 'web' || !active) return;
       const key = () => { rt.lessonKeys++; };
@@ -275,10 +278,13 @@ function pageWindow() {
 }
 
 beforeEach(() => {
+  // The 400 ms limit, and every other timeout, runs only when a test moves the clock: a busy machine's late real timer
+  // must never end a hold a test is still looking at.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, stopped: 0, lesson: [], tones: [], lessonKeys: 0, keyups: 0, lessonTone: null, boardTone: null, dom: false, nodes: {} });
+  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, stopped: 0, lesson: [], lessonHeld: [], tones: [], lessonKeys: 0, keyups: 0, lessonTone: null, boardTone: null, dom: false, nodes: {} });
   dialog.attrs.clear();
 });
 afterEach(async () => {
@@ -386,7 +392,6 @@ describe('a round drawn on the shared GLStage keeps the start card up until its 
   it(`a stage whose context never comes: the round shows at the limit (${ARCADE_FIRST_FRAME_LIMIT} ms), never a frozen screen`, async () => {
     rt.kind = 'gl';
     await openCard(true);
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await act(async () => { buttonText('Let’s play')!.props.onPress(); });
     expect(cover()).toHaveLength(1);
     await act(async () => { vi.advanceTimersByTime(ARCADE_FIRST_FRAME_LIMIT - 1); });
@@ -400,7 +405,6 @@ describe('a round drawn on the shared GLStage keeps the start card up until its 
     rt.kind = 'gl';
     await openCard(false);
     await act(async () => { buttonText('Show me & play')!.props.onPress(); });
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await act(async () => { pressButton('Teach play'); });
     expect(sheets()).toHaveLength(1);
     await act(async () => { vi.advanceTimersByTime(ARCADE_FIRST_FRAME_LIMIT); });
@@ -531,16 +535,21 @@ describe('nothing reaches a round while it is held', () => {
     rt.kind = 'gl';
     await openCard(false);
     await act(async () => { buttonText('Show me & play')!.props.onPress(); });
-    // Before the round starts the sheet is the child's: the lesson plays and "Hear how to play" speaks.
+    // Before the round starts the sheet is the child's: the lesson plays, is not told it is held (the key is left out,
+    // so the lesson's props are as they always were), and "Hear how to play" speaks.
     expect(rt.lesson.at(-1)).toBe(true);
+    expect(rt.lessonHeld.length).toBeGreaterThan(0);
+    expect(rt.lessonHeld.every(held => held === 'absent')).toBe(true);
     await act(async () => { pressButton('Teach hear'); });
     expect(rt.said).toBeGreaterThan(0);
     await act(async () => { pressButton('Teach play'); });
     const board = boards()[0], contexts = rt.creates.length, said = rt.said;
     expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
-    // Held: the lesson keeps moving (its picture never goes), the sheet is still handed the lesson itself, and a cover
-    // over the whole sheet takes every touch.
+    // Held: the lesson keeps moving (its picture never goes) and is told it is held, so a lesson with its own voices or
+    // announcements keeps quiet; the sheet is still handed the lesson itself, and a cover over the whole sheet takes
+    // every touch.
     expect(rt.lesson.at(-1)).toBe(true);
+    expect(rt.lessonHeld.at(-1)).toBe(true);
     expect(sheets()[0].props.children.type).toBe(PlayTeaching);
     const hold = all('arcade-show-me-hold')[0];
     expect([hold.props.onStartShouldSetResponder(), hold.props.onResponderTerminationRequest(), hold.props.accessibilityElementsHidden]).toEqual([true, false, true]);
@@ -628,7 +637,6 @@ describe('nothing reaches a round while it is held', () => {
   it('going to the background under the cover: the cover goes for good, with its limit, and only Pause is up', async () => {
     rt.kind = 'gl';
     await openCard(true);
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await act(async () => { buttonText('Let’s play')!.props.onPress(); });
     expect(cover()).toHaveLength(1);
     const waiting = vi.getTimerCount();
@@ -674,7 +682,6 @@ describe('nothing reaches a round while it is held', () => {
   it('a round shown before the limit lets go of the limit\'s timer', async () => {
     rt.kind = 'gl';
     await openCard(true);
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await act(async () => { buttonText('Let’s play')!.props.onPress(); });
     const waiting = vi.getTimerCount();
     expect(waiting).toBeGreaterThan(0);
