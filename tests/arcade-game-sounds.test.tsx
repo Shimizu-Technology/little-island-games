@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
-import type { ArcadeId } from '../src/arcade/types';
+import type { ArcadeId, ArcadeLevel } from '../src/arcade/types';
 import { arcadeIds } from '../src/arcade/types';
 import type { GameSounds } from '../src/arcade/gameSounds';
 import { useArcadeAudio } from '../src/arcade/audio';
@@ -28,7 +28,7 @@ await vi.hoisted(async () => {
   };
 });
 type Player = { source: string; play: ReturnType<typeof vi.fn> };
-const mock = vi.hoisted(() => ({ players: [] as Player[] }));
+const mock = vi.hoisted(() => ({ players: [] as Player[], beds: [] as string[] }));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: (source: unknown) => {
     const player = {
@@ -39,7 +39,10 @@ vi.mock('expo-audio', () => ({
     mock.players.push(player);
     return player;
   },
-  useAudioPlayer: () => ({ play() {}, pause() {}, loop: false, volume: 0 }),
+  useAudioPlayer: (source: unknown) => {
+    mock.beds.push(String(source));
+    return { play() {}, pause() {}, loop: false, volume: 0 };
+  },
 }));
 vi.mock('../src/components/Audio', () => ({ useSoundControls: () => ({ play() {}, stop() {} }) }));
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
@@ -63,13 +66,13 @@ vi.mock('../src/arcade/gameSounds', async importOriginal => {
 beach.clips = beachClips;
 
 let tree: ReactTestRenderer | undefined, audio: ReturnType<typeof useArcadeAudio>;
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; mock.beds.length = 0; });
 afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
 
 const on: Settings = { sound: true, help: true };
-function Host({ game }: { game: ArcadeId }) {
+function Host({ game, level }: { game: ArcadeId; level?: ArcadeLevel | 'endless' | null }) {
   // eslint-disable-next-line react-hooks/globals -- the test reads the hook's latest value.
-  audio = useArcadeAudio(game, on, false, true, false);
+  audio = useArcadeAudio(game, on, false, true, false, false, level);
   return null;
 }
 /** Opens a game and returns every voice it loaded, in order, by its clip (a repo path, or a data URI's hash). */
@@ -156,6 +159,24 @@ describe('a game brings its own sounds', () => {
       loaded[game] = { voices: clips.length, sha256: createHash('sha256').update(clips.join('\n')).digest('hex') };
     }
     expect(loaded).toEqual(TODAY_NINE);
+  });
+});
+
+describe('existing sound banks and beds with the Shell and Reef switches empty', () => {
+  const card: ArcadeLevel = { id: 'w1-1', world: 'w1', index: 0, name: 'First level', goals: ['First', 'Second', 'Third'] };
+  it.each(arcadeIds)('%s loads at map mount and keeps the same voices and bed on card open', async game => {
+    const clips = await bank(game);
+    expect(clips).toHaveLength(TODAY_NINE[game]?.voices ?? (game === 'fruit-splash' ? 24 : 27));
+    const players = [...mock.players];
+    const bed = game === 'shell-song' ? '/song-loop.wav' : '/reef-loop.wav';
+    expect(mock.beds).toEqual([expect.stringContaining(bed)]);
+
+    await act(async () => { tree!.update(<Host game={game} level={card}/>); });
+    await act(async () => { tree!.update(<Host game={game} level="endless"/>); });
+    await act(async () => { tree!.update(<Host game={game} level={null}/>); });
+    expect(mock.players.every((player, index) => player === players[index])).toBe(true);
+    expect(mock.players).toHaveLength(players.length);
+    expect(mock.beds).toEqual(Array.from({ length: 4 }, () => expect.stringContaining(bed)));
   });
 });
 

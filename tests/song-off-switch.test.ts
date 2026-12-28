@@ -18,7 +18,7 @@ import { withSong3D } from '../src/arcade/games/shell-song/play/entry';
 import { createSong, songLevel, songLevels } from '../src/arcade/games/shell-song/engine';
 import { SongBoard } from '../src/arcade/games/shell-song/View';
 import { arcadePlays, type ArcadeBoardProps, type ArcadePlay } from '../src/arcade/plays';
-import type { ArcadeLevel, LevelId } from '../src/arcade/types';
+import type { ArcadeLevel, LevelId, WorldId } from '../src/arcade/types';
 
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({ View: 'View' }));
@@ -67,13 +67,13 @@ describe('SS1.17 lesson and speech with the switch empty', () => {
 });
 
 describe('the Shell Song off switch, empty', () => {
-  it('switches nothing on, and only the wrapper, the difficulty table and the gated sound table read it', () => {
+  it('switches nothing on, and only the wrapper, difficulty tables and sound registration read it', () => {
     expect(SONG_3D).toBeInstanceOf(Set);
     expect(SONG_3D.size).toBe(0);
     for (const id of [...new Set(songLevels.map(l => l.world)), 'endless' as const]) expect(SONG_3D.has(id), id).toBe(false);
     const song = join('src', 'arcade', 'games', 'shell-song');
     const readers = walk('src').filter(f => /\.(tsx?|mjs)$/.test(f) && (/shell-song\/play\/choose/.test(readFileSync(f, 'utf8')) || (f.startsWith(song) && /\.\/(play\/)?choose['"]/.test(readFileSync(f, 'utf8')))));
-    expect(readers.sort()).toEqual(['src/arcade/boundaries.ts', 'src/arcade/gameSounds.ts', 'src/arcade/games/shell-song/play/entry.tsx', 'src/arcade/restBeats.ts'].map(f => join(...f.split('/'))).sort());
+    expect(readers.sort()).toEqual(['src/arcade/boundaries.ts', 'src/arcade/gameSounds.ts', 'src/arcade/games/shell-song/play/entry.tsx', 'src/arcade/games/shell-song/play/tones.ts', 'src/arcade/restBeats.ts'].map(f => join(...f.split('/'))).sort());
     // The shared screen never reads the switch or any Shell Song module.
     expect(readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8')).not.toMatch(/games\/shell-song|SONG_3D|withSong3D/);
   });
@@ -152,6 +152,30 @@ describe('withSong3D with a mixed switch decides by level', () => {
     const mixed = withSong3D(entry, { on: new Set(on) });
     for (const level of songLevels) expect(mixed.quietDuringPlay!(level), level.id).toBe((quiet as readonly string[]).includes(level.world));
     expect(mixed.quietDuringPlay!('endless')).toBe(free);
+  });
+});
+
+describe('Shell Song audio follows the same switch as the board', () => {
+  const stages: [string, readonly (WorldId | 'endless')[]][] = [
+    ['empty', []],
+    ['checkpoint', ['w1', 'endless']],
+    ['all worlds', ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless']],
+  ];
+  it.each(stages)('agrees on every level and Free Play with the %s switch', async (_stage, worlds) => {
+    const on = new Set(worlds);
+    const entry = withSong3D(arcadePlays['shell-song'], { on });
+    vi.resetModules();
+    vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: on }));
+    try {
+      const { songGameSounds } = await import('../src/arcade/games/shell-song/play/tones');
+      expect(songLevels).toHaveLength(56);
+      for (const level of [...songLevels, 'endless' as const]) {
+        expect(songGameSounds.forLevel!(level), name(level)).toBe(entry.ownLesson?.(level) ?? false);
+      }
+    } finally {
+      vi.doUnmock('../src/arcade/games/shell-song/play/choose');
+      vi.resetModules();
+    }
   });
 });
 
@@ -239,11 +263,11 @@ describe('SS1.14: Shell Song 3D sounds stay gated off while SONG_3D is empty', (
     expect(gameSounds['shell-song']).toBeUndefined();
     expect(Object.keys(gameSounds).sort()).toEqual(['fruit-splash', 'tall-order']);
 
-    // play/tones.ts declares only imports, types and lazy loaders: nothing executes at module import.
+    // play/tones.ts reads only the switch and declares lazy loaders. No clip loads at module import.
     const tonesSrc = readFileSync('src/arcade/games/shell-song/play/tones.ts', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const top = tonesSrc.split('\n').filter(l => l.length && !/^\s/.test(l) && !l.startsWith('}') && !l.startsWith(']'));
     expect(top.length).toBeGreaterThan(0);
-    for (const line of top) expect(line).toMatch(/^(import type |export type |export const )/);
+    for (const line of top) expect(line).toMatch(/^(import type |import \{ SONG_3D \} from '\.\/choose';$|export type |export const )/);
     expect(tonesSrc).not.toMatch(/['"]shell-\d['"]/);
   });
 
