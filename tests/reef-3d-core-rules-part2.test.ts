@@ -917,6 +917,26 @@ describe("RB1.05 zero-lockout animations and Pause rules", () => {
 });
 
 describe("RB1.05 Helper forgiving drop and mid-round toggle", () => {
+  it("uses the same R16 neighbours when the rounded footprint covers a rock", () => {
+    const polyp: Reef3DTrayPiece = { shape: 0, value: 1, color: 1, source: "dealt" };
+    const pieces = [polyp, null, null];
+    const reef = makeCustomState("w4-1", [], pieces, { helper: true });
+    expect(reef.board[18]).toBe(ROCK_VALUE);
+    expect(resolveDropSpot(reef, polyp, 1.7, 2)).toEqual({ row: 1, col: 2, forgiven: true });
+    expect(resolveDropSpot(reef, polyp, 2, 2)).toEqual({ row: 3, col: 2, forgiven: true });
+    const diagonal = makeCustomState("w4-1", [10, 17, 19, 26], pieces, { helper: true });
+    expect(resolveDropSpot(diagonal, polyp, 2, 2)).toEqual({ row: 3, col: 1, forgiven: true });
+
+    const after = reduceReef3D(reef, { type: "place", slot: 0, row: 2, col: 2 });
+    expect([after.moves, after.hearts, after.board[18], after.board[26]]).toEqual([1, reef.hearts, ROCK_VALUE, 1]);
+    const withoutHelper = makeCustomState("w4-1", [], pieces);
+    const noNeighbour = makeCustomState("w4-1", [9, 10, 11, 17, 19, 25, 26, 27], pieces, { helper: true });
+    for (const rejected of [withoutHelper, noNeighbour]) {
+      expect(resolveDropSpot(rejected, polyp, 2, 2)).toBeNull();
+      expect(reduceReef3D(rejected, { type: "place", slot: 0, row: 2, col: 2 })).toEqual(rejected);
+    }
+  });
+
   it("searches only the 8 adjacent spots around a blocked on-board spot, picks nearest Euclidean, breaks ties larger r then smaller c, never reaches > 0.5 off board", () => {
     const polyp: Reef3DTrayPiece = { shape: 0, value: 1, color: 1, source: "dealt" };
     const block: Reef3DTrayPiece = { shape: 6, value: 1, color: 2, source: "dealt" };

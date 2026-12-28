@@ -27,9 +27,8 @@ import { showReef3DFit } from "../src/arcade/games/reef-builder/play/hint";
 import { ROCK_VALUE } from "../src/arcade/games/reef-builder/play/corals";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
 import { createReef3D, reduceReef3D } from "../src/arcade/games/reef-builder/play/engine3d";
-import type { Reef3DState, Reef3DTrayPiece } from "../src/arcade/games/reef-builder/play/state";
+import type { Reef3DLevelId, Reef3DState, Reef3DTrayPiece } from "../src/arcade/games/reef-builder/play/state";
 import { accessibleTestReef, craft, polyp, preTide, rowCells } from "./helpers/reef-3d-fx";
-import type { Reef3DLevelId } from "../src/arcade/games/reef-builder/play/state";
 
 const hoisted = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
@@ -139,14 +138,14 @@ beforeEach(() => {
 afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.unstubAllGlobals(); });
 
 describe("RB1.16 the tray and the reef, read as buttons", () => {
-  it("reads each tray coral by number, name, size and fit, and each space by row, column and what it holds", async () => {
-    await mount({ level: "endless" as never, savedReef: craft("endless", [0, 9], [polyp(), BOOT, polyp(1)], { fish: [9] }) as never });
+  it.each(["endless", "w1-1"] as const)("%s reads the tray and names placed corals by color", async id => {
+    await mount({ level: id === "endless" ? id : reef3DLevel(id)!, savedReef: craft(id, [0, 9], [polyp(), BOOT, polyp(1)], { fish: [9] }) as never });
     expect([0, 1, 2].map(s => labelOf(coral(s)))).toEqual([
       "Coral 1 of 3, Polyp, one space, fits", "Coral 2 of 3, Boot, four spaces, fits", "Coral 3 of 3, Polyp, one space, fits",
     ]);
     for (const s of [0, 1, 2]) expect(coral(s).props).toMatchObject({ accessible: true, accessibilityRole: "button" });
-    expect(labelOf(space(0, 0))).toBe("Row 1, column 1, coral");
-    expect(labelOf(space(1, 1))).toBe("Row 2, column 2, coral with a fish");
+    expect(labelOf(space(0, 0))).toBe("Row 1, column 1, pink coral");
+    expect(labelOf(space(1, 1))).toBe("Row 2, column 2, orange coral with a fish");
     expect(labelOf(space(2, 4))).toBe("Row 3, column 5, empty");
     expect(host("reef3d-reader").length).toBe(1);
     const spaces = root!.root.findAll(n => typeof n.type === "string" && /^reef3d-reader-space-\d+$/.test(String(n.props.testID)));
@@ -216,7 +215,7 @@ describe("RB1.16 the reader's tray and reef come and go with the screen reader (
     await frames(2);
     expect(host("reef3d-reader")).toHaveLength(1);
     expect(spaces()).toHaveLength(64);
-    expect(labelOf(space(1, 1))).toBe("Row 2, column 2, coral");
+    expect(labelOf(space(1, 1))).toBe("Row 2, column 2, orange coral");
     expect(labelOf(coral(1))).toBe("Coral 2 of 3, Boot, four spaces, fits");
     // A choice while it runs is said; once it is off, the buttons go and nothing more is said.
     heard();
@@ -296,7 +295,7 @@ describe("RB1.16 choosing, aiming and placing", () => {
     await iosDoubleTap(space(3, 0));
     await frames(1);
     expect(heard()).toEqual(["say: doesn't fit here"]);
-    expect(labelOf(space(3, 0))).toBe("Row 4, column 1, coral with a fish, doesn't fit here");
+    expect(labelOf(space(3, 0))).toBe("Row 4, column 1, pink coral with a fish, doesn't fit here");
     expect(saves).toHaveLength(1);
     // Back to the space that fits: the first double tap aims, the second places.
     await iosDoubleTap(space(3, 7));
@@ -325,7 +324,7 @@ describe("RB1.16 choosing, aiming and placing", () => {
     await action(space(0, 4), "right");
     await frames(1);
     expect(heard()).toEqual(["focus: reef3d-reader-space-5"]);
-    expect(labelOf(space(0, 5))).toBe("Row 1, column 6, coral, doesn't fit here");
+    expect(labelOf(space(0, 5))).toBe("Row 1, column 6, orange coral, doesn't fit here");
     await action(space(0, 5), "down");
     await frames(1);
     expect(heard()).toEqual(["focus: reef3d-reader-space-13"]);
@@ -444,7 +443,7 @@ describe("RB1.16 the reader's spot and its light are one pair (review 1 on #673)
     await frames(30);
     heard();
     expect(last().helper).toBe(false);
-    expect(labelOf(space(2, 2))).toBe("Row 3, column 3, coral, doesn't fit here");
+    expect(labelOf(space(2, 2))).toBe("Row 3, column 3, green coral, doesn't fit here");
     // The one double tap on that spot: nothing placed, and the spot's line as it is now.
     await iosDoubleTap(space(2, 2));
     await frames(1);
@@ -611,20 +610,24 @@ describe("RB1.16 inactive means inactive, and lines never talk over the screen",
   });
 });
 
-describe("RB1.16 VoiceOver finishes World 1 level 1", () => {
-  it.each(["w1-1", "w4-1"] as const)("%s plays a whole round by double taps alone, hearing each drop and the result", async id => {
+describe("VoiceOver finishes a Reef Builder level", () => {
+  it.each([["w1-1", 1], ["w4-1", 1], ["w4-1", 3]] as const)("%s from seed %i plays a whole round by double taps alone", async (id, firstSeed) => {
     // A seed the planning bot wins with, played out first on the pure engine.
-    let seed = 1;
+    let seed: number = firstSeed;
     for (; seed < 60; seed++) {
       let s = createReef3D(id, seed, false);
       for (let i = 0; i < 300 && s.status === "playing"; i++) s = reduceReef3D(s, { type: "place", ...showReef3DFit(s)! });
       if (s.status === "cleared") break;
     }
+    expect(seed).toBeLessThan(60);
+    if (firstSeed === 1) expect(seed).toBe(1);
     await mount({ seed, level: reef3DLevel(id)! });
     let drops = 0;
+    let rockAnchors = 0;
     for (let i = 0; i < 300 && !ends.length; i++) {
       const round = last(), m = showReef3DFit(round);
       expect(m, `drop ${drops}`).toBeTruthy();
+      if (round.rules.rocks.includes(m!.space)) rockAnchors++;
       const before = saves.length;
       await placeBy(m!.slot, m!.row, m!.col);
       // Mid-clear or mid-tide the tray waits: let the moment pass and try again.
@@ -639,6 +642,7 @@ describe("RB1.16 VoiceOver finishes World 1 level 1", () => {
     const stars = ends[0]!.result.stars;
     expect(said.at(-1)).toMatch(new RegExp(`A happier little reef, ${stars} stars?$`));
     expect(drops).toBeGreaterThan(3);
+    if (firstSeed === 3) expect(rockAnchors).toBeGreaterThan(0);
   });
 });
 
@@ -657,7 +661,7 @@ describe("RB1.20 reading Worlds 2–6", () => {
       await frames(1);
       expect(heard()).toEqual([`say: ${name} chosen`]);
     }
-    const occupied = ["pink coral", "yellow coral", "green coral with a fish", "purple coral"];
+    const occupied = ["pink coral", "orange coral", "green coral with a fish", "purple coral"];
     for (let s = 0; s < 64; s++) {
       const row = Math.floor(s / 8), col = s % 8, view = space(row, col);
       const status = (rocks as readonly number[]).includes(s) ? "rock" : occupied[s] ?? "empty";
@@ -674,8 +678,8 @@ describe("RB1.20 reading Worlds 2–6", () => {
 
   it("moves through a rock one space at a time in rows and columns, with a no-fit on the rock", async () => {
     const id = "w4-1";
-    const reef = helped(craft(id, [], [polyp(), polyp(1), polyp(3)]));
-    await mount({ level: reef3DLevel(id)!, savedReef: reef as never, helper: true });
+    const reef = craft(id, [], [polyp(), polyp(1), polyp(3)]);
+    await mount({ level: reef3DLevel(id)!, savedReef: reef as never });
     await iosDoubleTap(coral(0));
     await iosDoubleTap(space(2, 1));
     await frames(1);
@@ -698,40 +702,101 @@ describe("RB1.20 reading Worlds 2–6", () => {
     }
   });
 
-  it("refuses a direct rock tap even when a Fan could fit around that point", async () => {
-    const id = "w4-1", reef = craft(id, [], [{ ...polyp(), shape: 11 }, polyp(1), polyp(3)]);
+  it("stops at the bottom and right edges when moving past W6's edge rock", async () => {
+    const id = "w6-1";
+    const reef = craft(id, [], [polyp(), polyp(1), polyp(3)]);
     await mount({ level: reef3DLevel(id)!, savedReef: reef as never });
-    await placeBy(0, 2, 2);
-    expect(heard()).toEqual(["say: Fan chosen", "say: doesn't fit here", "say: doesn't fit here"]);
-    expect(labelOf(space(2, 2))).toBe("Row 3, column 3, rock, doesn't fit here");
-    expect(saves).toHaveLength(1);
-    // The rock stays visible and the Fan can still move past it and settle on empty spaces.
-    await action(space(2, 2), "right");
+    await iosDoubleTap(coral(0));
+    await iosDoubleTap(space(7, 5));
     await frames(1);
-    expect(heard()).toEqual(["focus: reef3d-reader-space-19"]);
-    await iosDoubleTap(space(2, 4));
-    expect(last().moves).toBe(1);
-    expect(last().board[18]).toBe(ROCK_VALUE);
+    heard();
+    await action(space(7, 5), "right");
+    await frames(1);
+    expect(heard()).toEqual(["focus: reef3d-reader-space-62"]);
+    expect(labelOf(space(7, 6))).toBe("Row 8, column 7, rock, doesn't fit here");
+    await action(space(7, 6), "down");
+    await frames(1);
+    expect(heard()).toEqual(["say: Edge of the reef"]);
+    await action(space(7, 6), "right");
+    await frames(1);
+    expect(heard()).toEqual(["focus: reef3d-reader-space-63"]);
+    expect(labelOf(space(7, 7))).toBe("Row 8, column 8, empty, landing light, fits here");
+    await action(space(7, 7), "right");
+    await frames(1);
+    expect(heard()).toEqual(["say: Edge of the reef"]);
+    await action(space(7, 7), "up");
+    await frames(1);
+    expect(heard()).toEqual(["focus: reef3d-reader-space-55"]);
+    await action(space(6, 7), "left");
+    await frames(1);
+    expect(heard()).toEqual(["focus: reef3d-reader-space-54"]);
+    expect(saves).toHaveLength(1);
   });
 
-  it("refuses a pair that would cover a rock even with Helper on, then lights Show a fit and ends the first-drop hint", async () => {
-    const id = "w4-1";
-    const seed = 2, reef = createReef3D(id, seed, true);
-    const fit = showReef3DFit(reef)!;
-    await mount({ level: reef3DLevel(id)!, seed, helper: true, firstDropHint: true });
-    expect(host("reef3d-first-drop")).toHaveLength(1);
-    await placeBy(2, 1, 2);
-    expect(heard()).toEqual(["say: Pair, up chosen", "say: doesn't fit here", "say: doesn't fit here"]);
+  it("moves a Fan's gap corner over a rock and confirms by double-tapping that anchor", async () => {
+    const id = "w4-1", reef = craft(id, [], [{ ...polyp(), shape: 11 }, polyp(1), polyp(3)]);
+    await mount({ level: reef3DLevel(id)!, savedReef: reef as never });
+    await iosDoubleTap(coral(0));
+    await iosDoubleTap(space(2, 3));
+    await frames(1);
+    heard();
+    await action(space(2, 3), "left");
+    await frames(1);
+    expect(heard()).toEqual(["focus: reef3d-reader-space-18"]);
+    const anchor = space(2, 2);
+    expect(labelOf(anchor)).toBe("Row 3, column 3, rock, fits around it");
+    expect(labelOf(space(2, 3))).toBe("Row 3, column 4, empty, landing light");
     expect(saves).toHaveLength(1);
-    expect(last().hearts).toBe(reef.hearts);
-    expect(labelOf(space(1, 2))).toBe("Row 2, column 3, empty, doesn't fit here");
+    await iosDoubleTap(anchor);
+    await frames(1);
+    expect(last().moves).toBe(1);
+    expect(last().board[18]).toBe(ROCK_VALUE);
+    expect([19, 26, 27, 28].map(cell => last().board[cell])).toEqual([1, 1, 1, 1]);
+  });
+
+  it("lights and confirms Show a fit when its seed-3 Fan is anchored on rock 45", async () => {
+    const id = "w4-1", seed = 3;
+    let reef = createReef3D(id, seed, true);
+    for (let i = 0; i < 11; i++) {
+      const { slot, row, col } = showReef3DFit(reef)!;
+      reef = reduceReef3D(reef, { type: "place", slot, row, col });
+    }
+    expect(reef.moves).toBe(11);
+    const fit = showReef3DFit(reef)!;
+    expect(fit).toMatchObject({ row: 5, col: 5, preview: { cells: [46, 53, 54, 55] } });
+    expect(reef.pieces[fit.slot]?.shape).toBe(11);
+    await mount({ level: reef3DLevel(id)!, seed, helper: true, savedReef: reef as never });
     await iosDoubleTap(host("reef3d-show-fit")[0]!);
     await frames(1);
-    const lit = space(fit.row, fit.col);
-    expect(labelOf(lit)).toMatch(/landing light, fits here/);
+    const anchor = space(5, 5);
+    expect(labelOf(anchor)).toMatch(/^Row 6, column 6, rock, fits around it(?:,|$)/);
+    for (const cell of [46, 53, 54, 55]) {
+      expect(labelOf(space(Math.floor(cell / 8), cell % 8))).toContain("landing light");
+    }
+    expect(last().moves).toBe(11);
+    await iosDoubleTap(anchor);
+    expect(last().moves).toBe(12);
+    expect(last().board[45]).toBe(ROCK_VALUE);
+  });
+
+  it("reads the Helper redirect from a rock footprint and ends the hint on the first saved drop", async () => {
+    const id = "w4-1";
+    const seed = 2, reef = createReef3D(id, seed, true);
+    await mount({ level: reef3DLevel(id)!, seed, helper: true, firstDropHint: true });
+    expect(host("reef3d-first-drop")).toHaveLength(1);
+    await iosDoubleTap(coral(2));
+    await frames(1);
+    await iosDoubleTap(space(1, 2));
+    await frames(1);
+    expect(heard()).toEqual(["say: Pair, up chosen", "say: fits nearby"]);
     expect(saves).toHaveLength(1);
-    await iosDoubleTap(lit);
+    expect(last().hearts).toBe(reef.hearts);
+    expect(labelOf(space(1, 2))).toBe("Row 2, column 3, empty, fits nearby");
+    expect(labelOf(space(1, 1))).toContain("landing light");
+    expect(labelOf(space(2, 1))).toContain("landing light");
+    await iosDoubleTap(space(1, 2));
     expect(last().moves).toBe(1);
+    expect([last().board[9], last().board[17], last().board[18], last().hearts]).toEqual([1, 1, ROCK_VALUE, reef.hearts]);
     expect(host("reef3d-first-drop")).toHaveLength(0);
     await frames(30);
     expect(host("reef3d-first-drop")).toHaveLength(0);

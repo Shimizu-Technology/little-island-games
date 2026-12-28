@@ -60,10 +60,10 @@ export function reef3DCoralLabel(slot: number, piece: Pick<Reef3DTrayPiece, "sha
 /** What a reef space holds, as spoken. */
 type SpaceReef = {
   readonly board: readonly number[];
-  readonly appearance?: readonly number[];
+  readonly appearance: readonly number[];
   readonly rules: Pick<Reef3DState["rules"], "rocks" | "targetSum">;
 };
-const CORAL_BY_COLOR = ["pink coral", "yellow coral", "green coral", "purple coral"] as const;
+const CORAL_BY_COLOR = ["pink coral", "orange coral", "green coral", "purple coral"] as const;
 
 function contents(round: SpaceReef, fish: readonly number[], space: number): string {
   if (round.rules.rocks.includes(space)) return "rock";
@@ -71,7 +71,7 @@ function contents(round: SpaceReef, fish: readonly number[], space: number): str
   if (v <= 0) return "empty";
   const coral = round.rules.targetSum !== undefined
     ? `coral, number ${v}`
-    : CORAL_BY_COLOR[round.appearance?.[space] ?? -1] ?? "coral";
+    : CORAL_BY_COLOR[round.appearance[space] ?? -1] ?? "coral";
   return fish.includes(space) ? `${coral} with a fish` : coral;
 }
 
@@ -90,15 +90,15 @@ function clearsLine(rows: number, cols: number): string {
 }
 
 /**
- * What a chosen coral would do with its top-left on (row, col): "fits here", "fits here, clears one row" (and "Clean
- * Reef" when the reef would be empty), "fits nearby" where Helper's forgiving drop moves it one space, or "doesn't fit
- * here". The same preview as the landing light and the drop.
+ * What a chosen coral would do with its top-left on (row, col), from the same preview as the landing light and drop.
+ * A gap corner can fit around a rock. Helper can show a fit nearby when the footprint is blocked.
  */
-export function reef3DFitLine(round: Reef3DState, slot: number, row: number, col: number, rockTap = false): string {
+export function reef3DFitLine(round: Reef3DState, slot: number, row: number, col: number): string {
   const piece = round.pieces[slot];
-  const placed = piece && !rockTap ? previewReef3DPlacement(round, piece, row, col) : null;
+  const placed = piece ? previewReef3DPlacement(round, piece, row, col) : null;
   if (!placed) return "doesn't fit here";
-  const parts = [placed.forgiven ? "fits nearby" : "fits here"];
+  const exactFit = round.rules.rocks.includes(row * BOARD_SIZE + col) ? "fits around it" : "fits here";
+  const parts = [placed.forgiven ? "fits nearby" : exactFit];
   if (placed.clear.count > 0) parts.push(clearsLine(placed.clear.rows.length, placed.clear.cols.length));
   if (placed.cleanReef) parts.push("Clean Reef");
   return parts.join(", ");

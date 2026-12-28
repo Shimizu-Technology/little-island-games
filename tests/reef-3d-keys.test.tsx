@@ -31,6 +31,7 @@ type Scene = { held: { left: number; top: number } | null; landing: number[]; tr
 const hoisted = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
   scene: null as null | Scene,
+  reader: false,
   windowAction: null as null | (() => void),
 }));
 vi.mock("react-native", () => ({ View: "View", Text: "Text", Platform: { OS: "web" }, AccessibilityInfo: {}, useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }) }));
@@ -41,6 +42,10 @@ vi.mock("react-native-safe-area-context", async () => {
 });
 vi.mock("expo-haptics", () => ({ impactAsync: async () => {}, notificationAsync: async () => {}, selectionAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock("../src/components/motion", () => ({ useReducedMotion: () => false }));
+vi.mock("../src/components/screenReader", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/components/screenReader")>(),
+  useScreenReader: () => hoisted.reader,
+}));
 vi.mock("../src/islander/active", () => ({ useActiveIslanderLook: () => defaultLook }));
 vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => false }));
 // The web build's surface, as the browser loads it.
@@ -119,7 +124,7 @@ const lit = () => [...(hoisted.scene?.landing ?? [])].sort((a, b) => a - b);
 const cover = (shape: number, row: number, col: number) => CORALS[shape]!.cells.map(([r, c]) => (row + r) * 8 + col + c).sort((a, b) => a - b);
 
 beforeEach(() => {
-  hoisted.gl = null; hoisted.scene = null; hoisted.windowAction = null;
+  hoisted.gl = null; hoisted.scene = null; hoisted.reader = false; hoisted.windowAction = null;
   saves.length = 0; tones.length = 0; ends.length = 0; pauses = 0; listeners.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("window", page);
@@ -539,12 +544,10 @@ describe("RB1.16 World 1 and Free Play, end to end on the web", () => {
 
 describe("RB1.20 keyboard and mouse around rocks", () => {
   const rockyLevel = reef3DLevel("w4-1")!;
-  const reef = () => craft("w4-1", [], [polyp(), { ...polyp(1), shape: 1 }, polyp(3)], {
-    helper: true, helped: true, hearts: rockyLevel.helperHearts,
-  });
 
   it("takes one Arrow step onto a rock, one past it, and never wraps", async () => {
-    await mount({ level: rockyLevel, savedReef: reef() as never, helper: true });
+    const reef = craft("w4-1", [], [polyp(), polyp(1), polyp(3)]);
+    await mount({ level: rockyLevel, savedReef: reef as never });
     await press("1");
     await press("ArrowUp");
     await press("ArrowUp");
@@ -554,7 +557,7 @@ describe("RB1.20 keyboard and mouse around rocks", () => {
     expect(host("reef3d-key-spot")).toHaveLength(1);
     await press("Enter");
     expect(saves).toHaveLength(1);
-    expect(last().hearts).toBe(rockyLevel.helperHearts);
+    expect(last().hearts).toBe(reef.hearts);
     await press("ArrowLeft");
     expect(lit()).toEqual([17]);
     await press("ArrowLeft");
@@ -571,7 +574,7 @@ describe("RB1.20 keyboard and mouse around rocks", () => {
     expect(last().moves).toBe(1);
   });
 
-  it("floats a pair home after a mouse release over a rock, then saves its first legal drop", async () => {
+  it("shows and saves the Helper redirect when the mouse aims a pair over a rock", async () => {
     await mount({ level: rockyLevel, seed: 2, helper: true, firstDropHint: true });
     const round = last(), frame = boardFrameOf(W, H, round);
     const { down, at } = fingerPath(frame, round, 2, 1, 2);
@@ -580,18 +583,42 @@ describe("RB1.20 keyboard and mouse around rocks", () => {
     await mouse("move", 1, at.x, at.y);
     await frames(1);
     expect(host("reef3d-first-drop")).toHaveLength(0);
-    expect(lit()).toEqual([]);
+    expect(lit()).toEqual([9, 17]);
+    expect(saves).toHaveLength(1);
     await mouse("up", 1, at.x, at.y);
     await frames(12);
-    expect(saves).toHaveLength(1);
+    expect(saves).toHaveLength(2);
     expect(last().hearts).toBe(rockyLevel.helperHearts);
     expect(last().board[18]).toBe(ROCK_VALUE);
-    expect(host("reef3d-first-drop")).toHaveLength(1);
-    await mouseDrop({ slot: 2, row: 1, col: 3 });
     expect(last().moves).toBe(1);
-    expect([last().board[18], last().board[11], last().board[19]]).toEqual([ROCK_VALUE, 1, 1]);
+    expect([last().board[18], last().board[9], last().board[17], last().board[10]]).toEqual([ROCK_VALUE, 1, 1, 0]);
     expect(host("reef3d-first-drop")).toHaveLength(0);
     await frames(30);
     expect(host("reef3d-first-drop")).toHaveLength(0);
+  });
+
+  it.each([
+    ["Fan", 11, [19, 26, 27, 28]], ["Nook", 8, [19, 26, 27]],
+  ] as const)("keys and reader agree on the same rock-anchored %s", async (_name, shape, cells) => {
+    const reef = craft("w4-1", [], [{ ...polyp(), shape }, polyp(1), polyp(3)]);
+    const props = { level: rockyLevel, savedReef: reef as never };
+    await mount(props);
+    await keyDrop({ slot: 0, row: 2, col: 2 });
+    const byKeys = last();
+    expect(byKeys.moves).toBe(1);
+    expect(byKeys.board[18]).toBe(ROCK_VALUE);
+    expect(cells.map(cell => byKeys.board[cell])).toEqual(cells.map(() => 1));
+    await act(async () => { root!.unmount(); });
+
+    hoisted.reader = true;
+    await mount(props);
+    const tap = (id: string) => act(async () => { host(id)[0]!.props.onAccessibilityTap(); });
+    await tap("reef3d-reader-coral-0");
+    await tap("reef3d-reader-space-18");
+    await frames(1);
+    expect(lit()).toEqual(cells);
+    expect(last().moves).toBe(0);
+    await tap("reef3d-reader-space-18");
+    expect(last()).toEqual(byKeys);
   });
 });

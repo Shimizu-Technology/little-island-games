@@ -73,13 +73,7 @@ export type Reef3DBoardRun = {
 };
 
 /** A chosen coral's top-left space as the keyboard or the screen reader moved it. */
-export type Reef3DAim = {
-  readonly slot: number;
-  readonly row: number;
-  readonly col: number;
-  /** An explicit reader tap on a rock, even if this coral has a gap at its top-left. */
-  readonly rockTap?: true;
-};
+export type Reef3DAim = { readonly slot: number; readonly row: number; readonly col: number };
 
 export type Reef3DRunStep = {
   readonly run: Reef3DBoardRun;
@@ -301,21 +295,18 @@ export function reef3DPutBack(run: Reef3DBoardRun): Reef3DBoardRun {
  * tap on that space does (Helper's forgiving drop included). Where it can't, the light goes and the spot stays, so the
  * next move goes on from it. `keepOn` keeps the whole coral on the reef for the keyboard.
  */
-export function reef3DAim(
-  run: Reef3DBoardRun, row: number, col: number,
-  { keepOn = false, rockTap = false }: { keepOn?: boolean; rockTap?: boolean } = {},
-): Reef3DBoardRun {
+export function reef3DAim(run: Reef3DBoardRun, row: number, col: number, keepOn = false): Reef3DBoardRun {
   const slot = run.gesture.selectedSlot, round = run.runtime.round;
   const piece = slot === null ? null : round.pieces[slot];
   const coral = piece ? CORALS[piece.shape] : undefined;
   if (slot === null || !piece || !coral || !reef3DAccessOpen(run)) return run;
   const r = keepOn ? clamp(Math.round(row), 0, BOARD_SIZE - coral.rows) : clamp(Math.round(row), 0, BOARD_SIZE - 1);
   const c = keepOn ? clamp(Math.round(col), 0, BOARD_SIZE - coral.cols) : clamp(Math.round(col), 0, BOARD_SIZE - 1);
-  const landing = rockTap ? null : reef3DResolveLanding(round, piece, r, c);
+  const landing = reef3DResolveLanding(round, piece, r, c);
   return {
     ...run,
     fitShown: false,
-    aim: { slot, row: r, col: c, ...(rockTap ? { rockTap: true } : {}) },
+    aim: { slot, row: r, col: c },
     gesture: { ...run.gesture, boardTap: null, tapTarget: landing ? { ...landing, slot, anchorRow: r, anchorCol: c } : null },
   };
 }
@@ -324,7 +315,7 @@ export function reef3DAim(
 export function reef3DNudge(run: Reef3DBoardRun, dRow: number, dCol: number): Reef3DBoardRun {
   const at = reef3DAimOf(run) ?? reef3DStartAim(run);
   if (!at) return run;
-  return reef3DAim(run, at.row + dRow, at.col + dCol, { keepOn: true });
+  return reef3DAim(run, at.row + dRow, at.col + dCol, true);
 }
 
 /**
@@ -365,7 +356,6 @@ export function reef3DStartAim(run: Reef3DBoardRun): Reef3DAim | null {
 
 /** Where the chosen coral's spot lands now, as the light it should show: null where it can't land. */
 function landingNow(run: Reef3DBoardRun, at: Reef3DAim): Reef3DBoardRun["gesture"]["tapTarget"] {
-  if (at.rockTap) return null;
   const piece = run.runtime.round.pieces[at.slot];
   const landing = piece ? reef3DResolveLanding(run.runtime.round, piece, at.row, at.col) : null;
   return landing ? { ...landing, slot: at.slot, anchorRow: at.row, anchorCol: at.col } : null;
