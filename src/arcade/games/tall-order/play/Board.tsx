@@ -330,7 +330,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
     : ended ? endWordsPlace(frame, s.tray.x, 1, { tall: fruitTall(s.height), picnic: PICNIC_TIME }, fontScale ?? 1, END_TEXT_MAX, left, right, 'wider') : null;
   return (
     <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>
-      {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat} atmosphere={atmosphere} design={outfit} endZoom={fit?.zoom}/> : null}
+      {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat} atmosphere={atmosphere} design={outfit} endZoom={fit?.zoom} endShift={fit?.shift} endLower={fit?.lower}/> : null}
       {/* Everything the board writes over the beach stands above every GL pixel, a falling fruit's included. */}
       <View testID="order-overlay" pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height, zIndex: 1 }}>
         {stage === 'stand-in' ? <>
