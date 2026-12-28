@@ -408,16 +408,18 @@ describe("Reduce Motion's fades when the picture is reframed", () => {
 describe("the stills' timetable on a steady surface", () => {
   /** A 50 Hz surface: each tick the clock moves 20 ms, the GL frame draws, and only then does a fade that has run its
    * time report finishing, so each new pose draws a frame after its fade (the latency a real surface has). */
-  async function paced(clock: { t: number }, until: number, each: (t: number) => void) {
+  async function paced(clock: { t: number }, until: number, each: (t: number) => void | Promise<void> = () => {}, drawsAt: (t: number) => boolean = () => true) {
     while (clock.t < until) {
       clock.t += 20;
       await act(async () => { vi.advanceTimersByTime(20); });
-      if (app.gl?.active) await frames(1, 0.02);
+      if (app.gl?.active && drawsAt(clock.t)) await frames(1, 0.02);
       const ended = app.fades.filter((f) => clock.t - f.at >= 300);
       if (ended.length) await act(async () => { for (const f of ended) { app.fades.splice(app.fades.indexOf(f), 1); f.done({ finished: true }); } });
-      each(clock.t);
+      await each(clock.t);
     }
   }
+  /** When each fade up (to the cover) began, as the fades are handed out. */
+  const fadeUps = (into: number[]) => () => { for (const f of app.fades) if (f.to === 1 && !into.includes(f.at)) into.push(f.at); };
   async function start(reader: boolean) {
     vi.useFakeTimers();
     app.reader = reader;
@@ -454,7 +456,52 @@ describe("the stills' timetable on a steady surface", () => {
     });
     const planned = [0, 1, 2].flatMap((k) => schedule.map((s) => k * loop + s.start));
     expect(drawn.length).toBeGreaterThanOrEqual(planned.length);
-    planned.forEach((p, i) => expect(Math.abs(drawn[i]! - p), `pose ${i}`).toBeLessThanOrEqual(40));
+    planned.forEach((p, i) => expect(Math.abs(drawn[i]! - p), `pose ${i}`).toBeLessThanOrEqual(20));
+  });
+
+  it("a rotation whose new surface draws again within a few frames of the plan: the still still gets its full hold after its line", async () => {
+    const clock = await start(true);
+    const ups: number[] = [];
+    const seen = fadeUps(ups);
+    // The fade to the light begins at 4.4 s and the phone turns then; the sideways surface draws from 4.76 s, only 60 ms
+    // past the light's planned 4.7 s: an interruption all the same, so no frame latency is taken off its hold.
+    await paced(clock, 14_000, async (t) => {
+      seen();
+      if (t === 4400) {
+        app.window = { width: 852, height: 393, fontScale: 1 };
+        await act(async () => { root!.update(lessonOf()); });
+      }
+    }, (t) => t < 4400 || t >= 4760);
+    expect(app.said[1]!.drawn?.beat).toBe("light");
+    expect(app.said[1]!.at).toBeGreaterThanOrEqual(4760);
+    const next = ups.find((at) => at > app.said[1]!.at)!;
+    expect(next - app.said[1]!.at).toBeGreaterThanOrEqual(2600);
+  });
+
+  it("under Reduce Motion, a loop's last fade finishing as the app leaves: back again, the lesson starts fresh, not on the old loop's time", async () => {
+    const clock = await start(false);
+    const schedule = reefLessonSchedule(REEF_WORLD_LESSON, false);
+    const loop = schedule.at(-1)!.start + REEF_LESSON_STILL_MS + REEF_LESSON_FADE_MS;
+    await paced(clock, loop - 20);
+    // The tick the last fade finishes on: it finishes, and the app goes to the background, in the same batch.
+    clock.t += 20;
+    await act(async () => { vi.advanceTimersByTime(20); });
+    await frames(1, 0.02);
+    const ended = app.fades.filter((f) => f.to === 1 && clock.t - f.at >= 300);
+    expect(ended).toHaveLength(1);
+    await act(async () => {
+      app.fades.splice(app.fades.indexOf(ended[0]!), 1);
+      ended[0]!.done({ finished: true });
+      root!.update(lessonOf(false));
+    });
+    // Back 60 ms later: the first fade up comes a full still after the return.
+    for (let i = 0; i < 3; i++) { clock.t += 20; await act(async () => { vi.advanceTimersByTime(20); }); }
+    const back = clock.t;
+    await act(async () => { root!.update(lessonOf(true)); });
+    const ups: number[] = [];
+    await paced(clock, back + loop, fadeUps(ups));
+    expect(ups[0]! - back).toBeGreaterThanOrEqual(REEF_LESSON_STILL_MS);
+    expect(ups[0]! - back).toBeLessThanOrEqual(REEF_LESSON_STILL_MS + 20);
   });
 });
 

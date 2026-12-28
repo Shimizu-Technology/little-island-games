@@ -123,7 +123,9 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
   const drawnPose = useRef(-1);
   const poseDrawn = useRef<((i: number) => void) | null>(null);
   /** When the next loop of the stills was planned to start (Reduce Motion), so frame latency never builds up loop to loop. */
-  const loopDue = useRef<number | null>(null);
+  const loopDue = useRef<{ cycle: number; at: number } | null>(null);
+  /** Counts the lagoons discarded (a reframe, a new look, the background): a step whose lagoon went is interrupted. */
+  const lagoons = useRef(0);
 
   // A new lesson, framing, look, outfit or motion setting, or coming back from inactive, starts a new showing on the
   // next drawn frame, and the old lagoon goes. A layout effect, so no frame draws the old showing in between.
@@ -131,6 +133,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
     showing.current?.world.dispose();
     showing.current = null;
     drawnPose.current = -1;
+    lagoons.current += 1;
     shownMarks.current = NO_MARKS;
     setMarks(NO_MARKS);
     cover.stopAnimation();
@@ -152,7 +155,8 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
   // The stills' timetable: each held, a fade between, a screen reader's line as each comes. Reduce Motion alone loops;
   // a screen reader hears it once.
   useEffect(() => {
-    if (!stills || !active) return;
+    // A showing that stops (closed, the background) keeps no loop deadline: it starts fresh when it shows again.
+    if (!stills || !active) { loopDue.current = null; return; }
     const schedule = reefLessonSchedule(lesson, reader);
     const timers: ReturnType<typeof setTimeout>[] = [];
     // Closing or leaving the sheet cancels every still to come: the timers, and what a fade under way would bring.
@@ -190,13 +194,20 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
     // still to still or loop to loop. A step that is really held (a late draw, a line waiting for the gap) moves the plan
     // on: the still after it still gets its full hold.
     const sheetAt = monotonicNow();
-    const loopStart = loopDue.current;
+    // Only the loop this showing asked for keeps its deadline: any other start (a new lesson, a change of setting) is fresh.
+    const loop = loopDue.current;
     loopDue.current = null;
+    const loopStart = loop && loop.cycle === cycle ? loop.at : null;
     let planned = loopStart !== null && Math.abs(sheetAt - loopStart) <= REEF_LESSON_FRAME_SLACK_MS ? loopStart : sheetAt;
+    // A step whose lagoon was discarded on the way (a reframe) was interrupted, however soon it drew again: its still
+    // gets its full hold from then.
+    let lagoon = lagoons.current;
     const hold = (ms: number) => {
       const at = monotonicNow();
       const late = at - planned;
-      if (Math.abs(late) > REEF_LESSON_FRAME_SLACK_MS) { planned = at; return ms; }
+      const interrupted = lagoons.current !== lagoon;
+      lagoon = lagoons.current;
+      if (interrupted || Math.abs(late) > REEF_LESSON_FRAME_SLACK_MS) { planned = at; return ms; }
       return Math.max(0, ms - late);
     };
     // A step after a fade up: run when the fade has finished, or at once if the picture is reframed part way.
@@ -223,7 +234,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
         } else if (!reader) {
           const wait = hold(REEF_LESSON_STILL_MS);
           const due = planned + REEF_LESSON_STILL_MS + REEF_LESSON_FADE_MS;
-          timers.push(setTimeout(then(() => step(() => { loopDue.current = due; setCycle((n) => n + 1); })), wait));
+          timers.push(setTimeout(then(() => step(() => { loopDue.current = { cycle: cycle + 1, at: due }; setCycle((n) => n + 1); })), wait));
         }
       };
       const due = i === 0 ? Math.max(0, planned + s.start - monotonicNow()) : 0;
