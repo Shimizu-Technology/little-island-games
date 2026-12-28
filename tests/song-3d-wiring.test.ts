@@ -132,7 +132,7 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
         const songs = level.index <= 4 ? 2 : 3;
         expect(shown.goals, id).toEqual([`Repeat ${songs} growing songs`, 'Finish with 1 slip or fewer', 'Finish with no slips']);
         expect({ id: shown.id, world: shown.world, index: shown.index, name: shown.name }, id)
-          .toEqual({ id: level.id, world: level.world, index: level.index, name: level.name });
+          .toEqual({ id: level.id, world: level.world, index: level.index, name: level.name.replace(' · ', '\u00a0·\u00a0') });
         expect(mixed.goal!(level, false), id).toBe(SONG3D_GOAL_SHORE);
         expect(helper(false, level), id).toBe(SONG3D_HELPER_WORLDS);
       } else {
