@@ -101,6 +101,22 @@
     "arcade/rail-sfx/swoosh-right.wav": "51b913a76d4d6b5250204a543294f0fc040d0ec98b4543557f6041db648e9b04",
     "arcade/rail-sfx/swoosh-up.wav": "d35f4f5ef735cffa0dcd887acfa1a4977c7299426e75ff9481445240c44fb062",
     "arcade/reef-loop.wav": "76294e0d02f3ca58ca02958f4a3d851309c343d92ac0564459ad0228b391a818",
+    "arcade/reef-sfx/chime-1.wav": "ddb95441c1192ef13907b72e556a84bef8f7dbe8dd0e000911006fd050a7e50c",
+    "arcade/reef-sfx/chime-2.wav": "ad362fb065f30023ea02ed044eccf401137c906f1080ac90b4caba6af5fa4f3e",
+    "arcade/reef-sfx/chime-3.wav": "85e8910a1657e992970aaa6aef82216b2208c275b3eef13963a95d84bc9740da",
+    "arcade/reef-sfx/chime-4.wav": "1ef71018df5b9717780b9390d212d710d795f3f020271c841f3a7c4ab6dcfc7c",
+    "arcade/reef-sfx/clean.wav": "7545b08e6368f8bec8aacb840635b704da5b8cd6a72b6418b87d62369c1b0287",
+    "arcade/reef-sfx/lagoon-wash.wav": "f551ebac6dee9f4cdf17a337c553e4b4e7ed03e1503438dedb785c038f9eb22a",
+    "arcade/reef-sfx/pick.wav": "32af141a6896c80c20906701e106df63fac9a0bf0284082924376ddd08def9f8",
+    "arcade/reef-sfx/pip.wav": "8228e6891a3413fdd2267f3366fe13348c5899039583b7068da65569ab0b27ba",
+    "arcade/reef-sfx/place.wav": "426d9982fe1954018baf53dd8baa7055607f85549f3c17385578c56f2054e8de",
+    "arcade/reef-sfx/streak-1.wav": "7cd9b7e46cd8d6a85afc4b2bb3804b24a400d608dc93afce6437ef854e165c47",
+    "arcade/reef-sfx/streak-2.wav": "4285f2772d6a81c0ec2ff9546cae8e8a04fc38151ec292b3da3b591f21784986",
+    "arcade/reef-sfx/streak-3.wav": "d14c5d8968e651c09863e4e22d01ea945374395eb9a75da3feff30e4a29db2e1",
+    "arcade/reef-sfx/streak-4.wav": "30e237449f133ca8e7094538a48f342a360a23628c8904ed93089dbe2ff0bff4",
+    "arcade/reef-sfx/streak-5.wav": "9884acea366a39583ece587c4bdfcf864192431a34c41d7a6a8053cd92c7a7bc",
+    "arcade/reef-sfx/streak-6.wav": "2211e554416284e4de28ef461502c421b60d862eb54429a85483bab6f1c4d18c",
+    "arcade/reef-sfx/tide.wav": "4202a2134e0fdb57567aa86978cbf06caa888a65be110bce576b948d4e153283",
     "arcade/shell-0.wav": "89f0f527b3f55b8a660d73adda87ac6eb37516e2747f0eba45c72c63a1dccc58",
     "arcade/shell-1.wav": "b2c6f5e4a6d0bddfb22be63a96fc7969a4d1ca69dcf2f4066812fca41004bfb7",
     "arcade/shell-2.wav": "b8a004f38f000ec6a57808dfc7cb6a183a06e8ae34c60335674e216dcf4e67bf",
@@ -7223,6 +7239,301 @@
     "listeningAcceptance": "Operator assessment on family hardware remains separate."
   },
   "sources": {
+    "arcade/reef-sfx/chime-1.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-chime-1",
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 1,
+        "targetRms": 0.055999999999999994,
+        "timbre": "struck-shell-chime",
+        "notes": [
+          {
+            "hz": 415.3,
+            "at": 0
+          }
+        ],
+        "decay": 4.2,
+        "sparkle": false
+      }
+    },
+    "arcade/reef-sfx/chime-2.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-chime-2",
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 1,
+        "targetRms": 0.06,
+        "timbre": "struck-shell-chime",
+        "notes": [
+          {
+            "hz": 415.3,
+            "at": 0
+          },
+          {
+            "hz": 523.25,
+            "at": 0.07
+          }
+        ],
+        "decay": 4.2,
+        "sparkle": false
+      }
+    },
+    "arcade/reef-sfx/chime-3.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-chime-3",
+      "seeds": [
+        "0x5eef03"
+      ],
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 1,
+        "targetRms": 0.064,
+        "timbre": "struck-shell-chime",
+        "notes": [
+          {
+            "hz": 415.3,
+            "at": 0
+          },
+          {
+            "hz": 523.25,
+            "at": 0.06
+          },
+          {
+            "hz": 622.25,
+            "at": 0.12
+          }
+        ],
+        "decay": 4.2,
+        "sparkle": true
+      }
+    },
+    "arcade/reef-sfx/chime-4.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-chime-4",
+      "seeds": [
+        "0x5eef04"
+      ],
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 1,
+        "targetRms": 0.068,
+        "timbre": "struck-shell-chime",
+        "notes": [
+          {
+            "hz": 415.3,
+            "at": 0
+          },
+          {
+            "hz": 523.25,
+            "at": 0.05
+          },
+          {
+            "hz": 622.25,
+            "at": 0.1
+          },
+          {
+            "hz": 830.61,
+            "at": 0.15
+          }
+        ],
+        "decay": 4.2,
+        "sparkle": true
+      }
+    },
+    "arcade/reef-sfx/clean.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-clean",
+      "seeds": [
+        "0xc1ea9e"
+      ],
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 1.15,
+        "targetRms": 0.06,
+        "timbre": "rising-scale-flourish",
+        "scaleHz": [
+          415.3,
+          466.16,
+          523.25,
+          622.25,
+          698.46,
+          830.61
+        ],
+        "stepSeconds": 0.075,
+        "endsInsideMs": 1200
+      }
+    },
+    "arcade/reef-sfx/lagoon-wash.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "music",
+      "seeds": [
+        "0x1a6007",
+        "0x1a6008"
+      ],
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 24,
+        "targetRmsDbfs": -32,
+        "rmsToleranceDb": 1,
+        "peakMaxDbfs": -12,
+        "seamSeconds": 2,
+        "swellPeriodsSeconds": [
+          6,
+          8,
+          12
+        ],
+        "shellTones": [
+          {
+            "at": 3,
+            "hz": 207.65
+          },
+          {
+            "at": 9,
+            "hz": 261.625
+          },
+          {
+            "at": 15,
+            "hz": 311.125
+          },
+          {
+            "at": 19.5,
+            "hz": 233.08
+          }
+        ]
+      }
+    },
+    "arcade/reef-sfx/pick.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-pick",
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 0.07,
+        "targetRms": 0.04,
+        "timbre": "rising-bubble",
+        "fromHz": 470,
+        "toHz": 860
+      }
+    },
+    "arcade/reef-sfx/pip.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-pip",
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 0.36,
+        "targetRms": 0.05,
+        "timbre": "two-chirp-cheer",
+        "notesHz": [
+          1046.5,
+          1396.92
+        ]
+      }
+    },
+    "arcade/reef-sfx/place.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-place",
+      "seeds": [
+        "0x7e1c01"
+      ],
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 0.075,
+        "targetRms": 0.038,
+        "timbre": "coral-tik",
+        "partialsHz": [
+          1480,
+          2310,
+          3530
+        ]
+      }
+    },
+    "arcade/reef-sfx/streak-1.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-streak-1",
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 0.45,
+        "targetRms": 0.05,
+        "timbre": "bamboo-marimba-pluck",
+        "hz": 415.3,
+        "decay": 9
+      }
+    },
+    "arcade/reef-sfx/streak-2.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-streak-2",
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 0.45,
+        "targetRms": 0.05,
+        "timbre": "bamboo-marimba-pluck",
+        "hz": 466.16,
+        "decay": 9
+      }
+    },
+    "arcade/reef-sfx/streak-3.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-streak-3",
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 0.45,
+        "targetRms": 0.05,
+        "timbre": "bamboo-marimba-pluck",
+        "hz": 523.25,
+        "decay": 9
+      }
+    },
+    "arcade/reef-sfx/streak-4.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-streak-4",
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 0.45,
+        "targetRms": 0.05,
+        "timbre": "bamboo-marimba-pluck",
+        "hz": 622.25,
+        "decay": 9
+      }
+    },
+    "arcade/reef-sfx/streak-5.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-streak-5",
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 0.45,
+        "targetRms": 0.05,
+        "timbre": "bamboo-marimba-pluck",
+        "hz": 698.46,
+        "decay": 9
+      }
+    },
+    "arcade/reef-sfx/streak-6.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-streak-6",
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 0.45,
+        "targetRms": 0.05,
+        "timbre": "bamboo-marimba-pluck",
+        "hz": 830.61,
+        "decay": 9
+      }
+    },
+    "arcade/reef-sfx/tide.wav": {
+      "generator": "scripts/art/reef-premium-sounds.mjs",
+      "key": "reef3d-tide",
+      "seeds": [
+        "0x71de01",
+        "0x71de02"
+      ],
+      "parameters": {
+        "sampleRate": 22050,
+        "seconds": 0.95,
+        "targetRms": 0.05,
+        "timbre": "soft-surf-swell",
+        "lowHz": 140
+      }
+    },
     "arcade/song-sfx/hmm.wav": {
       "generator": "scripts/art/song-premium-sounds.mjs",
       "key": "song3d-hmm",
