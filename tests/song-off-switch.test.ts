@@ -174,7 +174,7 @@ describe('Shell Song audio follows the same switch as the board', () => {
         expect(songGameSounds.forLevel!(level), name(level)).toBe(entry.ownLesson?.(level) ?? false);
       }
     } finally {
-      vi.doUnmock('../src/arcade/games/shell-song/play/choose');
+      vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
       vi.resetModules();
     }
   });
@@ -286,7 +286,7 @@ describe('SS1.14: Shell Song 3D sounds stay gated off while SONG_3D is empty', (
         'song3d-wave',
       ]);
     } finally {
-      vi.doUnmock('../src/arcade/games/shell-song/play/choose');
+      vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
       vi.resetModules();
     }
   });
