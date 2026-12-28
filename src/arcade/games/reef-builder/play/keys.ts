@@ -35,6 +35,13 @@ export const REEF3D_SPOT_DASH_WIDTH = 2;
  * light one inside it (the first shadow is drawn on top), as the outline's dark edge and light dash.
  */
 export const REEF3D_FOCUS_RING = `inset 0 0 0 3px ${REEF3D_SPOT_EDGE}, inset 0 0 0 6px ${REEF3D_SPOT_DASH}`;
+/**
+ * The ring as a live style rule on the play surface's own attribute (review 2 on #673): the browser draws it whenever
+ * the surface is `:focus-visible`, including when a reef already focused by a click or by the screen's Resume becomes
+ * keyboard-focused on a key press, with no focus event to hear.
+ */
+export const REEF3D_RING_ATTRIBUTE = "data-reef-ring";
+export const REEF3D_FOCUS_RING_CSS = `[${REEF3D_RING_ATTRIBUTE}]:focus-visible{box-shadow:${REEF3D_FOCUS_RING}}`;
 
 /** Fields a key types into. */
 export const REEF3D_TEXT_FIELDS = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';

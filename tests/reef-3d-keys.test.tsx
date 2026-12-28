@@ -18,7 +18,7 @@ import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import type { ReefBoard3DProps } from "../src/arcade/games/reef-builder/play/Board3D";
 import type { ArcadeLevel } from "../src/arcade/types";
 import { CORALS } from "../src/arcade/games/reef-builder/play/corals";
-import { REEF3D_FOCUS_RING, REEF3D_SPOT_DASH, REEF3D_SPOT_DASH_WIDTH, REEF3D_SPOT_EDGE, REEF3D_SPOT_EDGE_WIDTH } from "../src/arcade/games/reef-builder/play/keys";
+import { REEF3D_FOCUS_RING, REEF3D_FOCUS_RING_CSS, REEF3D_RING_ATTRIBUTE, REEF3D_SPOT_DASH, REEF3D_SPOT_DASH_WIDTH, REEF3D_SPOT_EDGE, REEF3D_SPOT_EDGE_WIDTH } from "../src/arcade/games/reef-builder/play/keys";
 import { createReef3D, reduceReef3D } from "../src/arcade/games/reef-builder/play/engine3d";
 import { showReef3DFit } from "../src/arcade/games/reef-builder/play/hint";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
@@ -292,21 +292,39 @@ describe("RB1.16 the first-drop hint and the keyboard (review 1 on #673)", () =>
   });
 });
 
-describe("RB1.16 the play surface's keyboard focus ring (review 1 on #673)", () => {
-  it("shows a two-tone ring (dark edge, light inside) while the keyboard has the play surface, none for a click's focus, and none once it leaves", async () => {
+describe("RB1.16 the play surface's keyboard focus ring (reviews 1 and 2 on #673)", () => {
+  /** The style rules the surface renders, as the browser reads them. */
+  const rules = () => surface().findAll(n => n.type === "style").map(n => String(n.props.children));
+  it("draws a two-tone ring (dark edge, light inside) from a live :focus-visible rule on the surface's own attribute", async () => {
     await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });
-    const ring = () => surface().props.style.boxShadow;
-    expect(ring()).toBeUndefined();
-    expect(surface().props.style.outline).toBe("none");
-    await act(async () => { surface().props.onFocus({ currentTarget: { matches: (sel: string) => sel === ":focus-visible" } }); });
-    expect(ring()).toBe(REEF3D_FOCUS_RING);
-    // Dark at the edge (the first shadow, drawn on top), light inside it.
     expect(REEF3D_FOCUS_RING).toBe(`inset 0 0 0 3px ${REEF3D_SPOT_EDGE}, inset 0 0 0 6px ${REEF3D_SPOT_DASH}`);
+    expect(rules()).toEqual([REEF3D_FOCUS_RING_CSS]);
+    expect(REEF3D_FOCUS_RING_CSS).toBe(`[${REEF3D_RING_ATTRIBUTE}]:focus-visible{box-shadow:${REEF3D_FOCUS_RING}}`);
+    // The rule's selector is the surface's own attribute, and nothing else on the board carries it.
+    expect(surface().props[REEF3D_RING_ATTRIBUTE]).toBe("");
+    expect(root!.root.findAll(n => typeof n.type === "string" && n.props[REEF3D_RING_ATTRIBUTE] !== undefined)).toHaveLength(1);
+    // The default outline stays off, and no inline shadow is ever set: one would hide the rule.
+    expect(surface().props.style.outline).toBe("none");
+    expect(surface().props.style.boxShadow).toBeUndefined();
+  });
+
+  it("leaves the ring to the browser when a reef focused by a pointer is then played by keys: no focus event is needed", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });
+    // Nothing on the surface listens for focus to decide the ring, so a switch to keys with focus already on the reef
+    // (a click, or Resume handing focus back) cannot miss it.
+    expect(surface().props.onFocus).toBeUndefined();
+    const round = last(), frame = boardFrameOf(W, H, round), { down } = fingerPath(frame, round, 0, 0, 0);
+    await mouse("down", 1, down.x, down.y);
+    await mouse("up", 1, down.x, down.y);
+    await frames(1);
+    expect(surface().props.style.boxShadow, "after the pointer").toBeUndefined();
+    expect(rules(), "after the pointer").toEqual([REEF3D_FOCUS_RING_CSS]);
+    expect(await press("2")).toBe(true);
+    expect(await press("ArrowLeft")).toBe(true);
+    expect(surface().props.style.boxShadow, "after the keys").toBeUndefined();
+    expect(rules(), "after the keys").toEqual([REEF3D_FOCUS_RING_CSS]);
     await act(async () => { surface().props.onBlur({}); });
-    expect(ring()).toBeUndefined();
-    // A click's focus (not :focus-visible): no ring.
-    await act(async () => { surface().props.onFocus({ currentTarget: { matches: () => false } }); });
-    expect(ring()).toBeUndefined();
+    expect(rules(), "after blur").toEqual([REEF3D_FOCUS_RING_CSS]);
   });
 });
 
