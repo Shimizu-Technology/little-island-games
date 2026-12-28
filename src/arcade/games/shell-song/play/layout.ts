@@ -253,8 +253,8 @@ export function song3DLayout(width: number, height: number, insets: Song3DInsets
   const fieldHeight = layoutRows.length * touch + (layoutRows.length - 1) * SONG3D_ROW_GAP;
   // The picture screen keeps the scene and re-lays only the reserved field and band (spec: "The picture screen").
   const band = screen === "picture" ? reserve : bandOf(buttonRows.length);
-  // Sound a Word keeps the table's scene on two-row windows; the field takes whatever the band leaves.
-  const field = screen === "picture" ? fullField : screen === "word" && rows === 2 ? fullField + reserve - band : fieldHeight;
+  // Sound a Word keeps the same scene on both screens. The field takes whatever the band leaves.
+  const field = screen === "picture" ? fullField : screen === "word" ? fullField + reserve - band : fieldHeight;
   const controls = rect(arena.x, arenaBottom - SONG3D_GAP - band, arena.width, band);
   const fieldRect = rect(arena.x, controls.y - SONG3D_GAP - field, arena.width, field);
   const scene = rect(arena.x, sceneTop, arena.width, fieldRect.y - SONG3D_GAP - sceneTop);

@@ -259,8 +259,10 @@ describe('Sound a Word\'s picture screen layout on 568×320 with real measuremen
   it('makes the region follow the measured band when the band is taller', () => {
     // Labels measured far wider than the model's: the pair no longer fits one 544 pt row, so the band is 128.
     const wide = (b: keyof typeof SONG3D_BUTTON_LABELS, s: number) => (b === 'hear-word' || b === 'show-picture' ? 300 : measure(b, s));
+    const letters = song3DLayout(row.width, row.height, row.insets, 1, 3, 'word', { measure: wide, measureLine });
     const l = song3DLayout(row.width, row.height, row.insets, 1, 3, 'picture', { measure: wide, measureLine });
     expect(l.reserve).toBe(128);
+    expect(l.scene).toEqual(letters.scene);
     const p = l.picture!;
     if (p.kind !== 'side') throw new Error('side layout');
     expect(p.region.height).toBe(l.touch + 8 + 128);
