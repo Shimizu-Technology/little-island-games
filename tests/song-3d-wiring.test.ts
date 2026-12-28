@@ -45,6 +45,9 @@ import type { ArcadeBoardProps, ArcadePlay } from '../src/arcade/plays';
 import type { ArcadeLevel } from '../src/arcade/types';
 import { edgesOf } from './helpers/import-graph';
 
+// Let the AST assertion report a planted eager import before React Native can load.
+vi.mock('../src/arcade/games/shell-song/play/ShowMe', () => ({ SongLesson: () => null }));
+
 const PLAY = 'src/arcade/games/shell-song/play';
 const pauseOf = (p: ArcadePlay, level: ArcadeLevel | 'endless') =>
   (p.PauseExtra as (props: { level: ArcadeLevel | 'endless' }) => React.ReactElement | null)({ level });

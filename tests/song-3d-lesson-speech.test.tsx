@@ -85,9 +85,9 @@ describe('SS1.17 level speech while clips wait for switch-on', () => {
     expect(root!.root.findByType('Copy' as never).children).toContain(lines['arcade-song-intro-3d']);
     root!.root.findByType('Button' as never).props.onPress();
     for (const key of KEYS) {
+      expect(say!(key), key).toBe(false);
       expect(UNRECORDED.has(key), key).toBe(true);
       expect(recorded, key).not.toHaveProperty(key);
-      expect(say!(key), key).toBe(false);
     }
     expect(playClip).not.toHaveBeenCalled();
     const off = withSong3D(BASE);
