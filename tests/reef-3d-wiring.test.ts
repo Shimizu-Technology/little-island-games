@@ -168,8 +168,11 @@ describe("(c) plays.tsx loads the 3D round light", () => {
   it("the 3D round's store reads, board, Pause part and lesson load lazily, so tests and the arcade that load plays.tsx load none of them", () => {
     const loaded = loadedWith(`${PLAY}/Round3D.tsx`);
     expect(loaded).toContain(path.normalize(`${PLAY}/proved.ts`));
+    // The one kit3d file it loads is the round cover's first-frame wait (#675), which loads only React.
+    expect(loaded).toContain(path.normalize("src/arcade/kit3d/firstFrame.ts"));
+    expect(packagesOf("src/arcade/kit3d/firstFrame.ts")).toEqual(["react"]);
     for (const f of loaded) {
-      expect(f, `Round3D.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|Surface[\w.]*)\.tsx$|kit3d|\/three\//);
+      expect(f, `Round3D.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|Surface[\w.]*)\.tsx$|kit3d\/(?!firstFrame\.ts$)|\/three\//);
     }
     // Each drawn part is one edge, and that edge is an `import()` React.lazy waits on.
     for (const lazy of ["RoundStore", "Board3D", "PauseExtra", "ShowMe"]) {

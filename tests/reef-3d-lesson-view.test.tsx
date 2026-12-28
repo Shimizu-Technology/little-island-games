@@ -92,7 +92,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const lessonOf = (active = true) => <ReefLesson learning={false} together={false} goal="Fill a line. Let the fish swim free." onTone={onTone} outfit="sunhat" active={active} level={reefLevel("w1-1")}/>;
+const lessonOf = (active = true, held?: boolean) => <ReefLesson learning={false} together={false} goal="Fill a line. Let the fish swim free." onTone={onTone} outfit="sunhat" active={active} level={reefLevel("w1-1")} {...held === undefined ? {} : { held }}/>;
 async function mount(active = true) { await act(async () => { root = TestRenderer.create(lessonOf(active)); }); }
 /** Frames as the GL stage gives them: no time while it rests. */
 async function frames(n: number, dt = 1 / 60) { await act(async () => { for (let i = 0; i < n; i++) app.gl!.onFrame({} as never, 0, 0, app.gl!.active ? dt : 0); }); }
@@ -455,6 +455,35 @@ describe("the stills' timetable on a steady surface", () => {
     const planned = [0, 1, 2].flatMap((k) => schedule.map((s) => k * loop + s.start));
     expect(drawn.length).toBeGreaterThanOrEqual(planned.length);
     planned.forEach((p, i) => expect(Math.abs(drawn[i]! - p), `pose ${i}`).toBeLessThanOrEqual(40));
+  });
+});
+
+describe("held over a starting round", () => {
+  it("says no line while held, keeps drawing and keeps time, and speaks again once it is no longer held", async () => {
+    vi.useFakeTimers();
+    app.reader = true;
+    let t = 0;
+    app.now = () => t;
+    await act(async () => { root = TestRenderer.create(lessonOf(true, true)); });
+    await act(async () => { await Promise.resolve(); });
+    const run = async (ms: number) => {
+      for (let i = 0; i < ms; i += 100) {
+        t += 100;
+        await act(async () => { vi.advanceTimersByTime(100); });
+        if (app.gl) await frames(1);
+      }
+    };
+    // Past the first line's time and on into the second still's: nothing said, the lagoon drawn and the stills moving.
+    await run(5000);
+    expect(app.said).toEqual([]);
+    expect(app.worlds.at(-1)!.renders).toBeGreaterThan(0);
+    expect(stillNow()).toBe("reef-lesson-still-1");
+    expect(onTone).not.toHaveBeenCalled();
+    // No longer held: the next still's line is said in its turn.
+    await act(async () => { root!.update(lessonOf(true)); });
+    await run(5000);
+    expect(app.said.length).toBeGreaterThan(0);
+    expect(onTone).not.toHaveBeenCalled();
   });
 });
 
