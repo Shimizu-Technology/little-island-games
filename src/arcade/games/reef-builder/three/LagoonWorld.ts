@@ -715,8 +715,8 @@ export class LagoonWorld {
       if (frame.makeTen) this.pushTop(cx, cy, cz, v, 1);
       if (fish.has(s)) {
         const [fx, fy, fz] = cellToWorld(row, col, FISH_Z);
-        const scale = frame.makeTen ? 0.67 : 0.9;
-        const below = frame.makeTen ? 0.385 : 0.16;
+        const scale = frame.makeTen ? 0.52 : 0.9;
+        const below = frame.makeTen ? 0.37 : 0.16;
         pushOutlined(this.fish, fx + 0.06, fy - below * ROW_STRETCH, fz, 0, 0, 0.08, scale, scale * ROW_STRETCH, scale);
       }
     }
