@@ -4,8 +4,12 @@
  * first frame is drawn, and while the board itself loads, the round's whole place shows the lagoon's plain sky colour
  * for Home's sky (three/sky.ts `plainSky`), opaque, under the GL surface, so the reef never shows through.
  *
+ * While the board's code loads, its Suspense fallback also holds the arcade screen's first-frame cover (kit3d/firstFrame.ts
+ * `FirstFrameWait`), so the view the round started from stays until the lagoon's first picture (#675).
+ *
  * Planted faults (each fails a test here): the loading fallback put back to nothing (`fallback={null}`); the board's
- * backdrop removed; the backdrop drawn over the GL surface instead of under it; a see-through backdrop.
+ * backdrop removed; the backdrop drawn over the GL surface instead of under it; a see-through backdrop; `FirstFrameWait`
+ * left out of the loading fallback.
  */
 import React, { isValidElement, type ReactElement } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -28,6 +32,7 @@ vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circl
 
 const { SplashBoard } = await import('../src/arcade/games/fruit-splash/play/Board');
 const { LazySplashBoard } = await import('../src/arcade/games/fruit-splash/play/lazy');
+const { FirstFrame, FirstFrameWait } = await import('../src/arcade/kit3d/firstFrame');
 
 let root: ReactTestRenderer | undefined;
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); });
@@ -62,6 +67,19 @@ describe('the frame before the lagoon', () => {
       act(() => root!.unmount());
       root = undefined;
     }
+  });
+
+  it('while the board loads, its fallback holds the first-frame cover, and lets it go as the fallback goes', () => {
+    const suspense = LazySplashBoard(props('day')) as ReactElement<{ fallback: ReactElement }>;
+    let holds = 0, releases = 0;
+    const hold = () => { holds++; return () => { releases++; }; };
+    act(() => { root = create(<FirstFrame.Provider value={hold}>{suspense.props.fallback}</FirstFrame.Provider>); });
+    expect(root!.root.findAllByType(FirstFrameWait), 'the loading fallback mounts FirstFrameWait').toHaveLength(1);
+    expect(holds, 'the cover is held while the code loads').toBe(1);
+    expect(releases).toBe(0);
+    act(() => root!.unmount());
+    root = undefined;
+    expect(releases, 'the hold is let go as the board replaces the fallback').toBe(1);
   });
 
   it('the board\'s first render, before any GL frame, lies the plain lagoon sky under the GL surface over its whole place', () => {
