@@ -3,10 +3,15 @@ import type { ReefSurfaceProps } from "./touchSurface";
 
 type Pointer = { pointerId: number; clientX: number; clientY: number; currentTarget: HTMLElement; button?: number; preventDefault(): void };
 
-/** Pointer events: every pointer reaches the board, which lets the first one own a coral until it lifts. */
+/**
+ * Pointer events: every pointer reaches the board, which lets the first one own a coral until it lifts. A mouse is a
+ * pointer like a finger: its press lifts the coral, its drag shows the landing light, its release drops it or floats it
+ * home, exactly as touch.
+ */
 export const ReefSurface = memo(function ReefSurface({ children, active, label, onTouch }: ReefSurfaceProps) {
   const at = (e: Pointer) => { const r = e.currentTarget.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  return <div data-testid="reef-touch" data-play-surface="" aria-label={label}
+  // Focusable and named, so the keys play on it when Pause closes (the shared screen sends the keyboard here).
+  return <div data-testid="reef-touch" data-play-surface="" role="application" aria-label={label} aria-roledescription="reef" tabIndex={0}
     style={{ position: "absolute", inset: 0, touchAction: "none", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none", outline: "none" }}
     onPointerDown={e => {
       if (!active || e.button !== 0) return;

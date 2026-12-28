@@ -39,11 +39,13 @@
  *   on (`haptics`), the round is active and motion isn't reduced. A bad drop gives nothing at all.
  */
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Text, useWindowDimensions, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
+import { Platform, Text, useWindowDimensions, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
 import type { WebGLRenderer } from "three";
 import { useReducedMotion } from "../../../../components/motion";
+import { sendReaderTo } from "../../../../components/readerFocus";
+import { announce, useScreenReader } from "../../../../components/screenReader";
 import { useActiveIslanderLook } from "../../../../islander/active";
 import { useNunitoLoaded } from "../../../../ui/fonts";
 import { GLStage } from "../../../kit3d/GLStage";
@@ -64,8 +66,18 @@ import type { Reef3DState } from "./state";
 import { REEF3D_FIRST_DROP } from "./words";
 import { createReef3DFx, reef3DCelebration, reef3DFxLabels, reef3DFxOn, reef3DFxPassedBest, reef3DFxPrune, type Reef3DFx, type ReefFxLabels } from "./celebrate";
 import { reef3DCues, reef3DVibrate } from "./sounds";
+import { REEF3D_CHOOSE_FIRST, reef3DChosenLine, reef3DCoralLabel, reef3DEventLines, reef3DFitLine, Reef3DReaderQueue, reef3DSpaceLabel, type Reef3DSpoken } from "./a11y";
+import { reef3DKeyAction, type Reef3DKeyAction } from "./keys";
+import { Reef3DReaderReef } from "./ReaderReef";
 import {
   createReef3DBoardRun,
+  reef3DAimOf,
+  reef3DAim,
+  reef3DChoose,
+  reef3DNudge,
+  reef3DPlaceAimed,
+  reef3DPutBack,
+  reef3DStartAim,
   reef3DCancel,
   reef3DHintKey,
   reef3DFitGlowing,
@@ -133,6 +145,8 @@ type Hud = {
   readonly playing: boolean;
   /** Band controls the held coral is passing over, drawn aside for now. */
   readonly aside: string;
+  /** What the reader's buttons and the keyboard's spot read (RB1.16): the reef, the tray, the chosen coral, its spot and light. */
+  readonly access: string;
 };
 
 function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null): Hud {
@@ -160,7 +174,14 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null): Hud {
     selectedShape: run.gesture.drag || run.gesture.selectedSlot === null ? null : (round.pieces[run.gesture.selectedSlot]?.shape ?? null),
     playing: round.status === "playing",
     aside: aside.join(","),
+    access: accessKey(run),
   };
+}
+
+/** Changes whenever a reader's label or the keyboard's spot would: a drop, a tide, the tray, the choice, the spot, the light. */
+function accessKey(run: Reef3DBoardRun): string {
+  const g = run.gesture, aim = reef3DAimOf(run), d = reef3DDisplay(run.runtime);
+  return [reef3DHintKey(run.runtime), d.dimmed.join(""), d.washingRows.join(","), run.runtime.timeline.stage.kind, g.selectedSlot ?? "-", aim ? `${aim.row}.${aim.col}` : "-", g.tapTarget && !g.drag ? g.tapTarget.cells.map((c) => c.row * 8 + c.col).join(",") : "-"].join("|");
 }
 const sameHud = (a: Hud, b: Hud) => (Object.keys(a) as (keyof Hud)[]).every((k) => a[k] === b[k]);
 
@@ -208,7 +229,32 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   useEffect(() => { callbacks.current = { onEnd, onResult, onSaveReef, onFirstDrop, onPassedBest, onRefusedSave, best, onTone }; }, [onEnd, onResult, onSaveReef, onFirstDrop, onPassedBest, onRefusedSave, best, onTone]);
   // What may sound and vibrate now: only while the round is active (never under Pause, a sheet or the background).
   const feelNow = useRef({ active, haptics, reduced });
-  useLayoutEffect(() => { feelNow.current = { active, haptics, reduced }; }, [active, haptics, reduced]);
+  // RB1.16: VoiceOver and TalkBack. The board speaks only while a screen reader runs. Its lines wait while the round
+  // isn't active, from this same moment, and for a short lead after it comes back, so the shared screen's move to
+  // Pause is read first (a11y.ts).
+  const reader = useScreenReader();
+  const readerNow = useRef(reader);
+  const speech = useRef(new Reef3DReaderQueue());
+  useLayoutEffect(() => {
+    feelNow.current = { active, haptics, reduced };
+    readerNow.current = reader;
+    speech.current.hold(!active);
+  }, [active, haptics, reduced, reader]);
+  // What the queue let out, performed after the board has drawn it: the focus move first (its button drawn with its
+  // latest label), then the line.
+  const [spoken, setSpoken] = useState<{ n: number; out: Reef3DSpoken } | null>(null);
+  const speak = useCallback((ms = 0) => {
+    const out = speech.current.take(ms);
+    if (out && readerNow.current) setSpoken((prev) => ({ n: (prev?.n ?? 0) + 1, out }));
+  }, []);
+  const coralNodes = useRef<(View | null)[]>([null, null, null]);
+  const spaceNodes = useRef<(View | null)[]>([]);
+  useLayoutEffect(() => {
+    if (!spoken || !readerNow.current) return;
+    const { focus, line } = spoken.out;
+    if (focus) sendReaderTo(focus.kind === "coral" ? coralNodes.current[focus.slot] ?? null : spaceNodes.current[focus.space] ?? null);
+    if (line) announce(line);
+  }, [spoken]);
   const fx = useRef<Reef3DFx>(createReef3DFx());
   const streaks = mode !== "make-ten";
   const clockMs = useRef(0);
@@ -224,6 +270,12 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
           if (cue.tone) callbacks.current.onTone(cue.tone, false);
           if (cue.feel && now.haptics && !now.reduced) void reef3DVibrate(cue.feel, { reduceMotion: now.reduced });
         }
+      }
+      if (readerNow.current) {
+        speech.current.say(...reef3DEventLines(run.current.runtime, events, { streaks }));
+        // After a tide, the reader goes to the fresh tray's first coral.
+        const slot = run.current.runtime.round.pieces.findIndex((p) => p !== null);
+        if (slot >= 0 && events.some((e) => e.kind === "tide-done")) speech.current.focus({ kind: "coral", slot });
       }
     }
     for (const e of events) {
@@ -286,7 +338,8 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     const next = hudOf(step.run, frameRef.current);
     setHud((prev) => (sameHud(prev, next) ? prev : next));
     setFloating(step.run.runtime.timeline.floatHomes.length > 0);
-  }, [handle, sendRound]);
+    speak();
+  }, [handle, sendRound, speak]);
 
   // Pause, a sheet and the background: the drag goes home and the reef freezes. Coming back plays on at once. A board
   // that opens inactive (under a sheet, or in the background) opens frozen: the runtime starts playing, so it pauses.
@@ -363,6 +416,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     setHud((prev) => (sameHud(prev, next) ? prev : next));
     const still = run.current.runtime.timeline.floatHomes.length > 0;
     if (still !== floating) setFloating(still);
+    speak(ms);
   };
 
   const onTouch = useCallback((kind: ReefTouchKind, id: number, x: number, y: number) => {
@@ -374,6 +428,88 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     if (kind === "cancel") apply(reef3DTouch(run.current, f.layout, id < 0 ? { kind: "cancel" } : { kind: "cancel", fingerId: id }));
     else apply(reef3DTouch(run.current, f.layout, { kind, fingerId: id, x: sx, y: sy }));
   }, [apply]);
+  // RB1.16: the keyboard and the screen reader choose, aim and place as two taps do, through the run (run.ts). Like
+  // a touch, each stops the idle prompt, and none does anything while the round isn't active.
+  const stirred = useCallback(() => { idle.current = reef3DIdleTouched(idle.current); idleStill.current = null; setIdlePose(null); }, []);
+  const readerCoral = useCallback((slot: number) => {
+    if (!feelNow.current.active) return;
+    const cur = run.current, piece = cur.runtime.round.pieces[slot], next = reef3DChoose(cur, slot);
+    if (!piece || next.gesture.selectedSlot !== slot) return;
+    stirred();
+    speech.current.say(reef3DChosenLine(piece));
+    apply({ run: next, events: [], outcome: "selected" });
+  }, [apply, stirred]);
+  const readerSpace = useCallback((row: number, col: number) => {
+    if (!feelNow.current.active) return;
+    const cur = run.current, slot = cur.gesture.selectedSlot;
+    if (slot === null || cur.gesture.drag || !cur.runtime.round.pieces[slot]) {
+      speech.current.say(REEF3D_CHOOSE_FIRST);
+      speak();
+      return;
+    }
+    stirred();
+    const aim = reef3DAimOf(cur), t = cur.gesture.tapTarget;
+    const onLight = (aim !== null && aim.row === row && aim.col === col) || (t !== null && t.slot === slot && t.cells.some((c) => c.row === row && c.col === col));
+    // A second double tap on the spot or its light places the coral; a first one shows the light and says if it fits.
+    if (onLight && t) { apply(reef3DPlaceAimed(cur, frameRef.current.layout, "voiceover")); return; }
+    const next = reef3DAim(cur, row, col);
+    if (next === cur) return;
+    speech.current.say(reef3DFitLine(next.runtime.round, slot, row, col));
+    apply({ run: next, events: [], outcome: "tap-preview" });
+  }, [apply, speak, stirred]);
+  const readerMove = useCallback((dRow: number, dCol: number) => {
+    if (!feelNow.current.active) return;
+    const cur = run.current, from = reef3DAimOf(cur), next = reef3DNudge(cur, dRow, dCol), to = reef3DAimOf(next);
+    if (next === cur || !to) return;
+    stirred();
+    // The reader follows the spot, whose label says whether the coral fits there; at the reef's edge it stays.
+    if (from && from.row === to.row && from.col === to.col) speech.current.say("Edge of the reef");
+    else speech.current.focus({ kind: "space", space: to.row * 8 + to.col });
+    apply({ run: next, events: [], outcome: "tap-preview" });
+  }, [apply, stirred]);
+  const pauseNow = useRef(props.onPause);
+  useLayoutEffect(() => { pauseNow.current = props.onPause; }, [props.onPause]);
+  const keyAction = useCallback((a: Reef3DKeyAction) => {
+    const layout = frameRef.current.layout;
+    stirred();
+    switch (a.kind) {
+      case "pause": pauseNow.current?.(); return;
+      case "back":
+        // A mouse drag goes home with nothing placed, and the chosen coral is put back.
+        if (run.current.gesture.drag || run.current.gesture.activeFinger !== null) apply(reef3DCancel(run.current, layout, "pause"));
+        apply({ run: reef3DPutBack(run.current), events: [], outcome: "cancelled" });
+        return;
+      case "choose": {
+        const chosen = reef3DChoose(run.current, a.slot);
+        if (chosen.gesture.selectedSlot !== a.slot) return;
+        const start = reef3DAimOf(chosen) ?? reef3DStartAim(chosen);
+        apply({ run: start ? reef3DAim(chosen, start.row, start.col, true) : chosen, events: [], outcome: "selected" });
+        return;
+      }
+      case "move":
+        if (run.current.gesture.selectedSlot !== null) apply({ run: reef3DNudge(run.current, a.dRow, a.dCol), events: [], outcome: "tap-preview" });
+        return;
+      case "place":
+        apply(reef3DPlaceAimed(run.current, layout, "keyboard"));
+        return;
+    }
+  }, [apply, stirred]);
+  // The web's keys, heard only while the round is active (and checked again as each arrives, so a key landing as
+  // Pause opens does nothing).
+  useEffect(() => {
+    if (Platform.OS !== "web" || !active || typeof window === "undefined") return;
+    const onKey = (e: KeyboardEvent) => {
+      const action = reef3DKeyAction(e);
+      if (!action) return;
+      e.preventDefault();
+      if (feelNow.current.active) keyAction(action);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, keyAction]);
+  const readerView = useMemo(() => (reader ? readerLabels(run.current) : null), [reader, hud.access]); // eslint-disable-line react-hooks/exhaustive-deps
+  const aimCells = useMemo(() => aimOutline(run.current), [hud.access]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The band's buttons do nothing while the round isn't active (a press can land as Pause opens).
   const showFit = useCallback(() => { if (feelNow.current.active) apply({ run: reef3DShowFit(run.current), events: [], outcome: "ignored" }); }, [apply]);
   const finish = useCallback(() => { if (feelNow.current.active) apply(reef3DSend(run.current, frameRef.current.layout, { type: "finish" })); }, [apply]);
@@ -412,7 +548,14 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         </View> : null}
         {idlePose ? <IdlePrompt pose={idlePose} origin={frame.origin}/> : null}
         <FxLabels labels={labels} frame={frame} font={font}/>
-        <ReefSurface active={active} label={label} onTouch={onTouch}/>
+        {aimCells ? <View testID="reef3d-key-spot" pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
+          {aimCells.map((c) => <View key={`${c.row}.${c.col}`} style={{ position: "absolute", left: frame.board.x + c.col * frame.layout.space + 2, top: frame.board.y + c.row * frame.layout.space + 2, width: frame.layout.space - 4, height: frame.layout.space - 4, borderRadius: Math.max(3, frame.layout.space * 0.2), borderWidth: 2, borderColor: "#FFFFFF", borderStyle: "dashed" }}/>)}
+        </View> : null}
+        <ReefSurface active={active} label={label} onTouch={onTouch}>
+          {readerView ? <Reef3DReaderReef slots={frame.slots} board={frame.board} corals={readerView.corals} spaces={readerView.spaces} chosen={readerView.chosen}
+            onCoral={readerCoral} onSpace={readerSpace} onMove={readerMove}
+            coralRef={(slot, node) => { coralNodes.current[slot] = node; }} spaceRef={(space, node) => { spaceNodes.current[space] = node; }}/> : null}
+        </ReefSurface>
         {frame.showFit && hud.playing ? <BandButton testID="reef3d-show-fit" rect={frame.showFit} label={SHOW_A_FIT} glowing={hud.glowing} hidden={aside.has("fit")} onPress={showFit}><SparkIcon/></BandButton> : null}
         {frame.finish && hud.playing ? <BandButton testID="reef3d-finish" rect={frame.finish} label={FINISH} glowing={false} hidden={aside.has("finish")} onPress={finish}><FlagIcon/></BandButton> : null}
       </View>
@@ -421,6 +564,26 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
 }
 
 const NO_LABELS: ReefFxLabels = { points: [], praise: null, cleanReef: null };
+
+/** The reader's labels (RB1.16): each tray coral, and each reef space with the chosen coral's light and spot. */
+function readerLabels(run: Reef3DBoardRun) {
+  const rt = run.runtime, round = rt.round, d = reef3DDisplay(rt), makeTen = round.rules.targetSum !== undefined;
+  const g = run.gesture, aim = reef3DAimOf(run), selected = g.drag ? null : g.selectedSlot;
+  const corals = d.pieces.map((p, slot) => (p ? reef3DCoralLabel(slot, p, !d.dimmed[slot], { makeTen, chosen: selected === slot }) : null));
+  const lit = new Set(g.tapTarget && !g.drag ? g.tapTarget.cells.map((c) => c.row * 8 + c.col) : []);
+  const aimSpace = aim ? aim.row * 8 + aim.col : -1;
+  const aimLine = aim && selected !== null ? reef3DFitLine(round, selected, aim.row, aim.col) : null;
+  const spaces = Array.from({ length: 64 }, (_, s) => reef3DSpaceLabel({ board: d.board, rules: round.rules }, d.fish, Math.floor(s / 8), s % 8, { lit: lit.has(s), aimLine: s === aimSpace ? aimLine : null }));
+  return { corals, spaces, chosen: selected !== null };
+}
+
+/** The keyboard's spot where the chosen coral can't land (no light there): its spaces, outlined. Null otherwise. */
+function aimOutline(run: Reef3DBoardRun): { row: number; col: number }[] | null {
+  const aim = run.aim, g = run.gesture;
+  if (!aim || g.drag || g.selectedSlot !== aim.slot || g.tapTarget) return null;
+  const coral = CORALS[run.runtime.round.pieces[aim.slot]?.shape ?? -1];
+  return coral ? coral.cells.map(([r, c]) => ({ row: aim.row + r, col: aim.col + c })).filter((c) => c.row < 8 && c.col < 8) : null;
+}
 const round2 = (v: number) => Math.round(v * 50) / 50;
 const sameLabels = (a: ReefFxLabels, b: ReefFxLabels) =>
   a.points.length === b.points.length && a.points.every((p, i) => p.text === b.points[i]!.text && p.space === b.points[i]!.space && round2(p.opacity) === round2(b.points[i]!.opacity) && round2(p.rise) === round2(b.points[i]!.rise))
