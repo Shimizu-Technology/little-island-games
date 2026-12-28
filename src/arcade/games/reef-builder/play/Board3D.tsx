@@ -77,6 +77,7 @@ import {
   reef3DNudge,
   reef3DPlaceAimed,
   reef3DAimFresh,
+  reef3DReaderMove,
   reef3DFreshAim,
   reef3DPutBack,
   reef3DStartAim,
@@ -486,14 +487,15 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   }, [apply, speak, stirred]);
   const readerMove = useCallback((dRow: number, dCol: number) => {
     if (!feelNow.current.active) return;
-    const cur = run.current, from = reef3DAimOf(cur), next = reef3DNudge(cur, dRow, dCol), to = reef3DAimOf(next);
-    if (next === cur || !to) return;
+    const cur = run.current, moved = reef3DReaderMove(cur, dRow, dCol), to = reef3DAimOf(moved.run);
+    if (!moved.edge && (moved.run === cur || !to)) return;
     stirred();
-    // The reader follows the spot, whose label says whether the coral fits there; at the reef's edge it stays.
-    if (from && from.row === to.row && from.col === to.col) speech.current.say("Edge of the reef");
-    else speech.current.focus({ kind: "space", space: to.row * 8 + to.col });
-    apply({ run: next, events: [], outcome: "tap-preview" });
-  }, [apply, stirred]);
+    // The reader follows the spot to the next space, whose label says whether the coral fits there; at the reef's
+    // edge it stays, and says so.
+    if (moved.edge || !to) { speech.current.say("Edge of the reef"); speak(); return; }
+    speech.current.focus({ kind: "space", space: to.row * 8 + to.col });
+    apply({ run: moved.run, events: [], outcome: "tap-preview" });
+  }, [apply, speak, stirred]);
   const pauseNow = useRef(props.onPause);
   useLayoutEffect(() => { pauseNow.current = props.onPause; }, [props.onPause]);
   const keyAction = useCallback((a: Reef3DKeyAction) => {

@@ -317,6 +317,20 @@ export function reef3DNudge(run: Reef3DBoardRun, dRow: number, dCol: number): Re
 }
 
 /**
+ * The reader's Move (its custom actions): the chosen coral's spot goes one space up, down, left or right on the reef's
+ * 8 by 8 spaces, as a double tap on that space would, so the reader lands on the space next to the one it was on
+ * (review 1 on #673). Off the reef's edge it stays (`edge`). The keyboard's arrows keep the whole coral on the reef
+ * instead (`reef3DNudge`).
+ */
+export function reef3DReaderMove(run: Reef3DBoardRun, dRow: number, dCol: number): { readonly run: Reef3DBoardRun; readonly edge: boolean } {
+  const at = reef3DAimOf(run) ?? reef3DStartAim(run);
+  if (!at || !reef3DAccessOpen(run)) return { run, edge: false };
+  const row = at.row + dRow, col = at.col + dCol;
+  if (row < 0 || row >= BOARD_SIZE || col < 0 || col >= BOARD_SIZE) return { run, edge: true };
+  return { run: reef3DAim(run, row, col), edge: false };
+}
+
+/**
  * Where the keyboard's light starts for a newly chosen coral: the spot nearest the reef's middle where it can land
  * (ties to the larger row, then the smaller column), or the middle itself when it fits nowhere.
  */

@@ -278,6 +278,61 @@ describe("RB1.16 choosing, aiming and placing", () => {
 
 /** A crafted round with Helper on, as a saved one carries it (Helper's own hearts). */
 const helped = (s: Reef3DState): Reef3DState => ({ ...s, helper: true, helped: true, hearts: s.rules.helperHearts });
+describe("RB1.16 the reader's Move goes one space on the reef's 8 by 8 (review 1 on #673)", () => {
+  const LONG: Reef3DTrayPiece = { shape: 7, value: 1, color: 1, source: "converted" };
+  it("moves a tall Boot up from the bottom row to the row above it, then down to the bottom row and no further", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [], [BOOT, polyp(1), polyp(3)]) as never });
+    await iosDoubleTap(coral(0));
+    await frames(1);
+    await iosDoubleTap(space(7, 2));
+    await frames(1);
+    heard();
+    await action(space(7, 2), "up");
+    await frames(1);
+    // Row 8 to row 7, not to the highest row the whole Boot fits on.
+    expect(heard()).toEqual(["focus: reef3d-reader-space-50"]);
+    expect(labelOf(space(6, 2))).toBe("Row 7, column 3, empty, doesn't fit here");
+    await action(space(6, 2), "down");
+    await frames(1);
+    expect(heard()).toEqual(["focus: reef3d-reader-space-58"]);
+    await action(space(7, 2), "down");
+    await frames(1);
+    expect(heard()).toEqual(["say: Edge of the reef"]);
+    // Up to where it fits, and its double tap places there.
+    for (const s of [50, 42]) { await action(space(Math.floor(s / 8), 2), "up"); await frames(1); }
+    expect(heard()).toEqual(["focus: reef3d-reader-space-50", "focus: reef3d-reader-space-42"]);
+    expect(labelOf(space(5, 2))).toBe("Row 6, column 3, empty, landing light, fits here");
+  });
+
+  it("moves a wide Long coral left and right along the last column, and says the edge past column 8", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [], [LONG, polyp(1), polyp(3)]) as never });
+    await iosDoubleTap(coral(0));
+    await frames(1);
+    await iosDoubleTap(space(3, 7));
+    await frames(1);
+    heard();
+    await action(space(3, 7), "left");
+    await frames(1);
+    expect(heard()).toEqual(["focus: reef3d-reader-space-30"]);
+    await action(space(3, 6), "right");
+    await frames(1);
+    expect(heard()).toEqual(["focus: reef3d-reader-space-31"]);
+    await action(space(3, 7), "right");
+    await frames(1);
+    expect(heard()).toEqual(["say: Edge of the reef"]);
+    expect(labelOf(space(3, 7))).toBe("Row 4, column 8, empty, doesn't fit here");
+    // The top-left corner's edges, up and left.
+    await iosDoubleTap(space(0, 0));
+    await frames(1);
+    heard();
+    await action(space(0, 0), "up");
+    await frames(1);
+    await action(space(0, 0), "left");
+    await frames(1);
+    expect(heard()).toEqual(["say: Edge of the reef", "say: Edge of the reef"]);
+  });
+});
+
 describe("RB1.16 the reader's spot and its light are one pair (review 1 on #673)", () => {
   it("a Helper switch under Pause works the light out again: the spot that fitted nearby now doesn't fit, and its double tap places nothing", async () => {
     const p = { level: "endless" as never, helper: true, savedReef: helped(craft("endless", [2 * 8 + 2], [polyp(), polyp(1), polyp(3)])) as never };
