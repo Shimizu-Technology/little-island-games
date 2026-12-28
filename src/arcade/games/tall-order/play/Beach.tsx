@@ -39,7 +39,7 @@ type EndClock = { t: number; h: number; from: number; beat: 0 | 1 | 2; wall: num
 /** The most one gap between drawn frames moves the end's clock, in seconds: a long stall or a resume never jumps it far. */
 export const END_STEP_MOST = 0.5;
 
-export function OrderBeach({ state, framing, active, onBeat, atmosphere, design = 'island', measure = true, endZoom }: { state: MutableRefObject<OrderState>; framing: ViewFrame; active: boolean; onBeat?: (beat: EndBeat) => void; atmosphere?: Atmosphere; design?: TrayDesignId; measure?: boolean; endZoom?: number }) {
+export function OrderBeach({ state, framing, active, onBeat, atmosphere, design = 'island', measure = true, endZoom, endShift, endLower }: { state: MutableRefObject<OrderState>; framing: ViewFrame; active: boolean; onBeat?: (beat: EndBeat) => void; atmosphere?: Atmosphere; design?: TrayDesignId; measure?: boolean; endZoom?: number; endShift?: number; endLower?: number }) {
   const reduced = useReducedMotion();
   const look = useActiveIslanderLook();
   // One beach per round: the board is keyed by round, and the Islander keeps the look and the tray the round started with.
@@ -68,7 +68,7 @@ export function OrderBeach({ state, framing, active, onBeat, atmosphere, design 
         if (dt > 0) { e.t += Math.min(END_STEP_MOST, Math.max(dt, resumed.current ? 0 : (wall - e.wall) / 1000)); resumed.current = false; }
         e.wall = wall;
       }
-      const at = endSceneAt(e.h, e.t, reduced, e.from, endZoom);
+      const at = endSceneAt(e.h, e.t, reduced, e.from, endZoom, endShift, endLower);
       endFrame = at.scene;
       if (e.beat < 1 && at.beat >= 1) { e.beat = 1; beat.current?.('picnic'); }
       if (e.beat < 2 && at.beat >= 2) { e.beat = 2; beat.current?.('done'); }

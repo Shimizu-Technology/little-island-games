@@ -11,10 +11,17 @@
  */
 import React, { Suspense } from 'react';
 import type { ArcadeBoardProps } from '../../../plays';
+import type { ArcadeTeachProps } from '../../../PlayTeaching';
 import type { ArcadeLevel } from '../../../types';
 
 const SongRoundBoardLazy = React.lazy(() => import('./RoundBoard').then(m => ({ default: m.SongRoundBoard })));
 const SongPauseExtraLazy = React.lazy(() => import('./PauseExtra').then(m => ({ default: m.SongPauseExtra })));
+const SongLessonLazy = React.lazy(() => import('./ShowMe').then(m => ({ default: m.SongLesson })));
+
+/** Shared teaching frame content. The screen picks this only when the entry's ownLesson is true. */
+export function song3DLesson(props: ArcadeTeachProps): React.ReactElement {
+  return <Suspense fallback={null}><SongLessonLazy {...props}/></Suspense>;
+}
 
 /** The board `withSong3D` plays for a level that plays 3D. */
 export function song3DRound(p: ArcadeBoardProps): React.ReactElement {
