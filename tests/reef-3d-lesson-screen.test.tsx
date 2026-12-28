@@ -196,7 +196,7 @@ async function showMeOn(id: string | "endless", tab = "World 1") {
     await press(hear(), "Hear how to play");
     drawn.said = [...seen.said];
     drawn.played = [...seen.played];
-    drawn.words = framed().flatMap(n => n.findAll(c => c.type === "Text").map(textOf)).filter(Boolean);
+    drawn.words = framed().flatMap(n => n.findAll(c => (c.type as unknown) === "Text").map(textOf)).filter(Boolean);
   }
   await press(closeButton(), "Close Show me");
   await press(mapButton(), "Back to the map");
