@@ -6,8 +6,9 @@
  * A test file mocks each module itself (mocks lift to the top of the file that names them) and takes the stand-ins from
  * here: `vi.mock('react-native', async () => (await import('./helpers/song-3d-mounted')).reactNative)`.
  */
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import type { WebGLRenderer } from 'three';
 import { vi } from 'vitest';
 import type { GLFrame } from '../../src/arcade/kit3d/GLStage';
 import type { ArcadeFixedResult } from '../../src/arcade/plays';
@@ -41,7 +42,25 @@ export const motion = { useReducedMotion: () => runtime.reduced };
 export const screenReader = { useScreenReader: () => runtime.reader, announce: () => {} };
 export const fonts = { useNunitoLoaded: () => runtime.nunito };
 export const islander = { useActiveIslanderLook: () => ({ skinTone: 'earth', hairStyle: 'curls', hairColor: 'auburn', outfit: 'sundress', hat: 'none', accessory: 'none' }) };
-export const glStage = { GLStage: (p: { onFrame: GLFrame; active: boolean }) => { runtime.gl = p; return null; } };
+/** Exercise the stage's startup without a native GL surface. */
+export function drawOpeningShore(onFrame: GLFrame) {
+  const renderer = { render() {} } as unknown as WebGLRenderer;
+  onFrame(renderer, 393, 759, 1 / 60);
+  onFrame(renderer, 393, 759, 1 / 60);
+}
+
+export const glStage = {
+  GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
+    runtime.gl = p;
+    const started = useRef(false);
+    useLayoutEffect(() => {
+      if (!p.active || started.current) return;
+      started.current = true;
+      drawOpeningShore(p.onFrame);
+    }, [p.active, p.onFrame]);
+    return null;
+  },
+};
 export const haptics = { impactAsync: () => {}, notificationAsync: () => {}, selectionAsync: () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} };
 export const feelModule = async (original: () => Promise<object>) => ({ ...(await original()), feel: (kind: string) => { runtime.felt.push(kind); } });
 

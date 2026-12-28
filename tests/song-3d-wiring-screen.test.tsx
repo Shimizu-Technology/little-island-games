@@ -280,11 +280,11 @@ async function frames(n: number, dt = 1 / 60, shown?: () => number[] | undefined
   await act(async () => { for (let i = 0; i < n; i++) app.gl!.onFrame({} as never, 393, 852, app.gl!.active ? dt : 0, shown); });
 }
 async function boardUp(size?: { width: number; height: number }) {
-  for (let i = 0; i < 40 && !(board3D().length === 1 && app.gl); i++) { await flush(); await tick(10); }
+  for (let i = 0; i < 40 && board3D().length !== 1; i++) { await flush(); await tick(10); }
   expect(board3D(), 'real Song3DBoard mounted').toHaveLength(1);
-  expect(app.gl, 'GLStage mounted').not.toBeNull();
   if (size) measureArena(root!, size);
   measureText(root!, false, 1, !size);
+  expect(app.gl, 'GLStage mounted').not.toBeNull();
   await frames(2);
 }
 async function startRound(size?: { width: number; height: number }) {

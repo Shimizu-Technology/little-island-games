@@ -107,8 +107,10 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const fontKey = roundNunito ? 'nunito' : 'system';
   const [measured, setMeasured] = useState<Readonly<Record<string, number>>>({});
   const onMeasure = useCallback((text: string, w: number) => setMeasured(m => m[text] === w ? m : { ...m, [text]: w }), []);
-  const ready = size !== null && SONG3D_MEASURED_TEXTS.every(text => measured[text] !== undefined);
-  const stageActive = active && ready;
+  const measuredLayout = size !== null && SONG3D_MEASURED_TEXTS.every(text => measured[text] !== undefined);
+  const [firstDrawn, setFirstDrawn] = useState(false);
+  const onFirstDraw = useCallback(() => setFirstDrawn(true), []);
+  const ready = measuredLayout && firstDrawn;
 
   // The round tells the shared screen its result once, as it is fixed, and once more when the card may open.
   // Screen-reader announcements run only while a screen reader is active.
@@ -231,8 +233,9 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
     return hud.screen === 'parts-open' && !hud.partPlaying;
   }, [hud]);
 
-  const activeRef = useRef(stageActive);
-  useLayoutEffect(() => { activeRef.current = stageActive; }, [stageActive]);
+  const playing = active && ready && !hud.over;
+  const activeRef = useRef(active && ready);
+  useLayoutEffect(() => { activeRef.current = active && ready; }, [active, ready]);
   const overRef = useRef(hud.over);
   useLayoutEffect(() => { overRef.current = hud.over; }, [hud.over]);
   const frameClockMs = useRef(0);
@@ -248,13 +251,12 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
     // Under Reduce Motion the Islander's reach is dropped; every light, the dots and the guide's ring stay exact.
     return { layout, ...f, reach: reduced ? null : f.reach, reducedMotion: reduced, atmosphere, islanderLook, outfit, seatNearShells: true };
   }, [layout, run, reduced, atmosphere, islanderLook, outfit]);
-  const playing = stageActive && !hud.over;
   const dots = song3DDotRects(layout, hud.dots.count);
   const line = song3DHudRect(layout);
 
   return <View style={styles.fill} onLayout={onLayout} testID="song3d-board">
     <View style={[styles.fill, !ready && styles.measuring]} pointerEvents={ready ? 'auto' : 'none'} accessibilityElementsHidden={!ready} importantForAccessibility={ready ? 'auto' : 'no-hide-descendants'}>
-      <Stage3D layout={layout} read={read} active={stageActive} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick}/>
+      {measuredLayout && <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick} onFirstDraw={onFirstDraw}/>}
       {reader
         ? <Song3DReaderShells areas={layout.shells.map(s => s.area)} play={readerPlay}/>
         : <View testID="song3d-field" style={at(field)}><Song3DSurface active={playing} onTouch={onTouch} onLost={onLost}/></View>}

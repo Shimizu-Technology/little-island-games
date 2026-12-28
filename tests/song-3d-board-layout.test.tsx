@@ -11,6 +11,7 @@
  * checked here at the layout seam with the same real measurement, as the lead note asks.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useLayoutEffect } from 'react';
 import { act } from 'react-test-renderer';
 import { wait } from './helpers/song-3d-audio';
 import { hostsById, inside, measureArena, measureText, mountBoard, overlaps, rectOf, runtime, styleOf, textOf, type Mounted } from './helpers/song-3d-mounted';
@@ -19,7 +20,7 @@ import { SONG3D_SHELL_COUNTS, SONG3D_TEXT_SIZES, SONG3D_WINDOWS, type Song3DWind
 import type { Song3DLayout, Song3DRect } from '../src/arcade/games/shell-song/play/layout';
 import type { Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
 
-const stage = vi.hoisted(() => ({ last: null as null | { layout: Song3DLayout; read: () => Song3DStageFrame } }));
+const stage = vi.hoisted(() => ({ ready: true, last: null as null | { layout: Song3DLayout; read: () => Song3DStageFrame; onFirstDraw: () => void } }));
 vi.mock('react-native', async () => (await import('./helpers/song-3d-mounted')).reactNative);
 vi.mock('react-native-svg', async () => (await import('./helpers/song-3d-mounted')).svg);
 vi.mock('../src/components/Text', async () => (await import('./helpers/song-3d-mounted')).text);
@@ -29,7 +30,13 @@ vi.mock('../src/islander/active', async () => (await import('./helpers/song-3d-m
 vi.mock('../src/ui/fonts', async () => (await import('./helpers/song-3d-mounted')).fonts);
 vi.mock('expo-haptics', async () => (await import('./helpers/song-3d-mounted')).haptics);
 vi.mock('../src/components/feel', async original => (await import('./helpers/song-3d-mounted')).feelModule(original as () => Promise<object>));
-vi.mock('../src/arcade/games/shell-song/scene/Stage3D', () => ({ Stage3D: (p: { layout: Song3DLayout; read: () => Song3DStageFrame }) => { stage.last = p; return null; } }));
+vi.mock('../src/arcade/games/shell-song/scene/Stage3D', () => ({
+  Stage3D: (p: NonNullable<typeof stage.last>) => {
+    stage.last = p;
+    useLayoutEffect(() => { if (stage.ready) p.onFirstDraw(); }, [p.onFirstDraw]);
+    return null;
+  },
+}));
 vi.mock('../src/arcade/games/shell-song/play/Surface', () => import('../src/arcade/games/shell-song/play/Surface.web'));
 
 const { song3DLevel } = await import('../src/arcade/games/shell-song/song/levels3d');
@@ -44,6 +51,8 @@ const arenaOf = (row: Song3DWindowRow) => ({ width: row.width - row.insets.left 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   Object.assign(runtime, { os: 'web', reader: false, reduced: false, fontScale: 1, nunito: true, felt: [], gl: null });
+  stage.ready = true;
+  stage.last = null;
 });
 let board: Mounted | null = null;
 afterEach(() => { board?.unmount(); board = null; vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -309,18 +318,23 @@ describe('the labels and the font they are drawn in', () => {
   });
 });
 
-it('keeps the opening clock stopped until the real arena and text are measured, without a rotate on the first size', async () => {
+it('starts the opening clock after the measured shore draws, without a rotate on the first size', async () => {
   const apply = vi.spyOn(Song3DRun.prototype, 'apply');
   try {
+    stage.ready = false;
     const width = 393, height = 759;
     board = await mountBoard({ level: song3DLevel('w1-1'), width, height: height - 62 });
     await wait(2500);
     expect(board.audio.calls).toEqual([]);
     measureArena(board.tree, { width, height });
-    expect(stage.last!.layout.window).toEqual({ width, height });
+    expect(stage.last).toBeNull();
     await wait(2500);
     expect(board.audio.calls).toEqual([]);
     measureText(board.tree, false, 1, false);
+    expect(stage.last!.layout.window).toEqual({ width, height });
+    await wait(2500);
+    expect(board.audio.calls).toEqual([]);
+    act(() => stage.last!.onFirstDraw());
     const readyAt = Date.now();
     await wait(2399);
     expect(board.audio.calls).toEqual([]);
