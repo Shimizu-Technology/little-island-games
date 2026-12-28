@@ -147,9 +147,14 @@ type Hud = {
   readonly aside: string;
   /** What the reader's buttons and the keyboard's spot read (RB1.16): the reef, the tray, the chosen coral, its spot and light. */
   readonly access: string;
+  /** A screen reader is running: the reader's buttons are drawn. */
+  readonly reader: boolean;
+  /** Made from the run only when the hud changes (`withAccess`): the reader's labels, and the keyboard's outline. */
+  readonly readerView: ReaderView | null;
+  readonly aimCells: readonly { readonly row: number; readonly col: number }[] | null;
 };
 
-function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null): Hud {
+function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = false): Hud {
   const round = run.runtime.round, display = reef3DDisplay(run.runtime), stage = run.runtime.timeline.stage;
   // Out of hearts, the streak is over: its badge goes as the last heart does, through the hold, the settle and after.
   // Display only: the round keeps its streak as it was (the stored state, its moves and replays are unchanged).
@@ -175,15 +180,21 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null): Hud {
     playing: round.status === "playing",
     aside: aside.join(","),
     access: accessKey(run),
+    reader,
+    readerView: null,
+    aimCells: null,
   };
 }
+/** The hud with the reader's labels and the keyboard's outline made for it, from the same run. */
+const withAccess = (h: Hud, run: Reef3DBoardRun): Hud => ({ ...h, readerView: h.reader ? readerLabels(run) : null, aimCells: aimOutline(run) });
 
 /** Changes whenever a reader's label or the keyboard's spot would: a drop, a tide, the tray, the choice, the spot, the light. */
 function accessKey(run: Reef3DBoardRun): string {
   const g = run.gesture, aim = reef3DAimOf(run), d = reef3DDisplay(run.runtime);
   return [reef3DHintKey(run.runtime), d.dimmed.join(""), d.washingRows.join(","), run.runtime.timeline.stage.kind, g.selectedSlot ?? "-", aim ? `${aim.row}.${aim.col}` : "-", g.tapTarget && !g.drag ? g.tapTarget.cells.map((c) => c.row * 8 + c.col).join(",") : "-"].join("|");
 }
-const sameHud = (a: Hud, b: Hud) => (Object.keys(a) as (keyof Hud)[]).every((k) => a[k] === b[k]);
+/** The same hud: every field but the two made from `access` and `reader`, which follow them. */
+const sameHud = (a: Hud, b: Hud) => (Object.keys(a) as (keyof Hud)[]).every((k) => k === "readerView" || k === "aimCells" || a[k] === b[k]);
 
 export function ReefBoard3D(props: ReefBoard3DProps) {
   const { level, seed, helper, active, width, height, outfit, atmosphere, onResult, onEnd } = props;
@@ -208,7 +219,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   // A saved round was handed over, but it can't be played: a new round opened in its place.
   const [refused] = useState(() => !!props.savedReef && opening.opened === "new");
   const run = useRef<Reef3DBoardRun>(initial);
-  const [hud, setHud] = useState<Hud>(() => hudOf(initial, null));
+  const [hud, setHud] = useState<Hud>(() => withAccess(hudOf(initial, null), initial));
   // The first-time hint, only on a new round of a learner's first round; the ms since the first drop once it fades.
   const hinting = !!props.firstDropHint && opening.opened === "new";
   const [hintFade, setHintFade] = useState<number | null>(null);
@@ -335,8 +346,8 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     run.current = step.run;
     handle(step.events, before);
     sendRound();
-    const next = hudOf(step.run, frameRef.current);
-    setHud((prev) => (sameHud(prev, next) ? prev : next));
+    const next = hudOf(step.run, frameRef.current, readerNow.current);
+    setHud((prev) => (sameHud(prev, next) ? prev : withAccess(next, step.run)));
     setFloating(step.run.runtime.timeline.floatHomes.length > 0);
     speak();
   }, [handle, sendRound, speak]);
@@ -412,8 +423,8 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     // "Show a fit" is planned after the frame is drawn, once the new tray's bud is over, so the bud never stalls; a tap
     // inside the bud plans then.
     if (reef3DHintDue(run.current)) run.current = reef3DPlanHint(run.current);
-    const next = hudOf(run.current, f);
-    setHud((prev) => (sameHud(prev, next) ? prev : next));
+    const now = run.current, next = hudOf(now, f, readerNow.current);
+    setHud((prev) => (sameHud(prev, next) ? prev : withAccess(next, now)));
     const still = run.current.runtime.timeline.floatHomes.length > 0;
     if (still !== floating) setFloating(still);
     speak(ms);
@@ -507,8 +518,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active, keyAction]);
-  const readerView = useMemo(() => (reader ? readerLabels(run.current) : null), [reader, hud.access]); // eslint-disable-line react-hooks/exhaustive-deps
-  const aimCells = useMemo(() => aimOutline(run.current), [hud.access]); // eslint-disable-line react-hooks/exhaustive-deps
+  const readerView = reader ? hud.readerView : null, aimCells = hud.aimCells;
 
   // The band's buttons do nothing while the round isn't active (a press can land as Pause opens).
   const showFit = useCallback(() => { if (feelNow.current.active) apply({ run: reef3DShowFit(run.current), events: [], outcome: "ignored" }); }, [apply]);
@@ -565,8 +575,9 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
 
 const NO_LABELS: ReefFxLabels = { points: [], praise: null, cleanReef: null };
 
+type ReaderView = { readonly corals: readonly (string | null)[]; readonly spaces: readonly string[]; readonly chosen: boolean };
 /** The reader's labels (RB1.16): each tray coral, and each reef space with the chosen coral's light and spot. */
-function readerLabels(run: Reef3DBoardRun) {
+function readerLabels(run: Reef3DBoardRun): ReaderView {
   const rt = run.runtime, round = rt.round, d = reef3DDisplay(rt), makeTen = round.rules.targetSum !== undefined;
   const g = run.gesture, aim = reef3DAimOf(run), selected = g.drag ? null : g.selectedSlot;
   const corals = d.pieces.map((p, slot) => (p ? reef3DCoralLabel(slot, p, !d.dimmed[slot], { makeTen, chosen: selected === slot }) : null));
