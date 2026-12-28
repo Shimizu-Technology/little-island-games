@@ -82,35 +82,45 @@ def stop_if_unknown(items, records, receipt, root=ROOT):
                      'Start from the newest full-bank receipt, or pass --record-again to replace them on purpose.')
 
 def _top_level_sections(text):
-    """Each top-level (key, value text) of a JSON object, the value exactly as written."""
+    """Each top-level (key, key text, value text) of a JSON object, the texts exactly as written."""
     decoder, space = json.JSONDecoder(), re.compile(r'[ \t\n\r]*')
+    def close(i):
+        if space.match(text, i+1).end() != len(text): raise ValueError('The public audio receipt has text after its closing }')
     i = space.match(text, 0).end()
     if text[i:i+1] != '{': raise ValueError('The public audio receipt must be a JSON object')
     i = space.match(text, i+1).end()
-    sections = []
-    if text[i:i+1] == '}': return sections
+    sections, seen = [], set()
+    if text[i:i+1] == '}':
+        close(i); return sections
     while True:
+        key_start = i
         key, i = decoder.raw_decode(text, i)
+        if not isinstance(key, str): raise ValueError('The public audio receipt is not a JSON object')
+        if key in seen: raise ValueError(f'The public audio receipt has {key!r} more than once')
+        seen.add(key); key_text = text[key_start:i]
         i = space.match(text, i).end()
-        if not isinstance(key, str) or text[i:i+1] != ':': raise ValueError('The public audio receipt is not a JSON object')
+        if text[i:i+1] != ':': raise ValueError('The public audio receipt is not a JSON object')
         start = space.match(text, i+1).end()
         _, i = decoder.raw_decode(text, start)
-        sections.append((key, text[start:i]))
+        sections.append((key, key_text, text[start:i]))
         i = space.match(text, i).end()
-        if text[i:i+1] == '}': return sections
+        if text[i:i+1] == '}':
+            close(i); return sections
         if text[i:i+1] != ',': raise ValueError('The public audio receipt is not a JSON object')
         i = space.match(text, i+1).end()
 
 def public_receipt_text(previous_text, written):
     """The public receipt with the sections in `written` replaced. Every other top-level
-    section (such as `sources`) stays where it was, byte for byte."""
+    section (such as `sources`) stays where it was, key and value byte for byte."""
+    def fresh(value): return json.dumps(value, indent=2).replace('\n', '\n  ')
     lines, done = [], set()
-    for key, raw in (_top_level_sections(previous_text) if previous_text else []):
+    for key, key_text, raw in (_top_level_sections(previous_text) if previous_text else []):
         if key in written:
-            raw = json.dumps(written[key], indent=2).replace('\n', '\n  '); done.add(key)
-        lines.append(f'  {json.dumps(key)}: {raw}')
+            done.add(key); lines.append(f'  {json.dumps(key)}: {fresh(written[key])}')
+        else:
+            lines.append(f'  {key_text}: {raw}')
     for key, value in written.items():
-        if key not in done: lines.append(f'  {json.dumps(key)}: ' + json.dumps(value, indent=2).replace('\n', '\n  '))
+        if key not in done: lines.append(f'  {json.dumps(key)}: {fresh(value)}')
     return '{\n' + ',\n'.join(lines) + '\n}\n' if lines else '{}\n'
 
 def generate(item):
@@ -291,7 +301,7 @@ def main():
     # docs/ is not exported publicly, so the test fixture and the public export receipt carry the same facts.
     (ROOT/'tests/fixtures/neural-audio.json').write_text(json.dumps(evidence,indent=2)+'\n')
     public=ROOT/'scripts/public-audio-receipt.json'
-    previous_text=public.read_text() if public.exists() else ''
+    previous_text=public.read_text(encoding='utf-8') if public.exists() else ''
     previous=json.loads(previous_text) if previous_text else {'sha256':{}}
     hashes={k:v for k,v in previous.get('sha256',{}).items() if k.endswith('.wav')}
     for voice in voices:
@@ -299,7 +309,7 @@ def main():
             rel=f'audio/{"" if voice=="warm" else "calm/"}{key}.m4a'
             hashes[rel]=hashlib.sha256((ROOT/'assets'/rel).read_bytes()).hexdigest()
     # Sections this script doesn't write, such as `sources`, come through unchanged.
-    public.write_text(public_receipt_text(previous_text, {'provenance':'Kokoro-82M v1.0; neural hashes verified against local generation receipt. WAV files are original synthesized tones/loops.','sha256':dict(sorted(hashes.items())),'speechReceipt':evidence}))
+    public.write_text(public_receipt_text(previous_text, {'provenance':'Kokoro-82M v1.0; neural hashes verified against local generation receipt. WAV files are original synthesized tones/loops.','sha256':dict(sorted(hashes.items())),'speechReceipt':evidence}), encoding='utf-8')
     print('Published both complete offline voice maps',flush=True)
     shared = Path(args.model_dir)/'generated.json'
     if receipt.resolve() != shared.resolve(): print(f'When these clips merge, copy {receipt} over {shared}, so the next run knows them',flush=True)
