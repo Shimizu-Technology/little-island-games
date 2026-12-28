@@ -417,6 +417,16 @@ const sameLabels = (a: ReefFxLabels, b: ReefFxLabels) =>
  * empty reef. Each sits on a cream pill so it reads on sand and coral alike, stays inside the board, and takes no
  * touches: play goes on under them.
  */
+/**
+ * Where "Clean Reef!" sits, in board rows from the top: the middle, unless the points (at their line's end) or the
+ * praise word (above its line) are there; then the upper or lower quarter, whichever is farther from them.
+ */
+export function cleanReefRow(labels: ReefFxLabels): number {
+  const taken = [...labels.points.map((p) => Math.floor(p.space / 8) + 0.5), ...(labels.praise ? [labels.praise.row - 1.5] : [])];
+  const room = (row: number) => Math.min(...taken.map((t) => Math.abs(t - row)), Infinity);
+  return [4, 2, 6].reduce((best, row) => (room(best) >= 2.5 ? best : room(row) > room(best) ? row : best));
+}
+
 function FxLabels({ labels, frame, font }: { labels: ReefFxLabels; frame: Reef3DBoardFrame; font: boolean }) {
   if (!labels.points.length && !labels.praise && !labels.cleanReef) return null;
   const b = frame.board, space = frame.layout.space;
@@ -435,7 +445,7 @@ function FxLabels({ labels, frame, font }: { labels: ReefFxLabels; frame: Reef3D
     {labels.praise ? <View testID="reef3d-praise" style={{ position: "absolute", left: b.x, width: b.width, top: Math.max(b.y, b.y + (labels.praise.row + 0.5) * space - size * 2.6), alignItems: "center", opacity: labels.praise.opacity }}>
       <Text allowFontScaling={false} numberOfLines={1} style={{ ...pill, fontSize: size * 1.15, lineHeight: size * 1.5 }}>{labels.praise.text}</Text>
     </View> : null}
-    {labels.cleanReef ? <View testID="reef3d-clean-reef" style={{ position: "absolute", left: b.x, width: b.width, top: b.y + b.height / 2 - size * 1.2, alignItems: "center", opacity: labels.cleanReef.opacity }}>
+    {labels.cleanReef ? <View testID="reef3d-clean-reef" style={{ position: "absolute", left: b.x, width: b.width, top: b.y + cleanReefRow(labels) * space - size * 1.2, alignItems: "center", opacity: labels.cleanReef.opacity }}>
       <Text allowFontScaling={false} numberOfLines={1} style={{ ...pill, paddingHorizontal: 16, fontSize: size * 1.4, lineHeight: size * 1.85 }}>{labels.cleanReef.text}</Text>
     </View> : null}
   </View>;

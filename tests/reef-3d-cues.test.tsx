@@ -6,6 +6,7 @@
  *   synthesis, each on the public export's list, and the generator byte-identical on a second run.
  * - **Which cue each moment plays** (play/sounds.ts `reef3DCues`), from the real runtime's events: a bad drop plays
  *   nothing and vibrates nothing.
+ * - **"Clean Reef!"** sits in the board's middle unless the points or the praise word are there, then a quarter away.
  * - **The real board** (play/Board3D.tsx, the lagoon stood in): its cues through `onTone` with no haptic there, and its
  *   own haptics through the app's real `feel()` (expo-haptics stood in): a light tick on a pick-up, a soft thud on
  *   placing, a warm pulse on a clear, none for a bad drop, and none while the round isn't active, the haptics setting is
@@ -332,5 +333,23 @@ describe("RB1.14 the real board's cues and haptics", () => {
     expect(hoisted.worlds).toBe(3);
     expect(hoisted.disposed).toBe(3);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("RB1.14 the Clean Reef label keeps clear of the points and the praise word", () => {
+  it("sits at least 1.5 rows from the points wherever the line was, and from the praise word above it", async () => {
+    const { cleanReefRow } = await import("../src/arcade/games/reef-builder/play/Board3D");
+    const rows: number[] = [];
+    for (let row = 0; row < 8; row++) {
+      const points = [{ text: "+540", space: row * 8 + 7, opacity: 1, rise: 0 }];
+      const at = cleanReefRow({ points, praise: null, cleanReef: { text: "Clean Reef!", opacity: 1 } } as never);
+      rows.push(at);
+      expect(Math.abs(at - (row + 0.5)), `points on row ${row}`).toBeGreaterThanOrEqual(1.5);
+      const praised = cleanReefRow({ points, praise: { text: "Splendid!", row, opacity: 1 }, cleanReef: { text: "Clean Reef!", opacity: 1 } } as never);
+      expect(Math.abs(praised - (row + 0.5)), `points and praise on row ${row}`).toBeGreaterThanOrEqual(1.5);
+      expect(Math.abs(praised - (row - 1.5)), `praise above row ${row}`).toBeGreaterThanOrEqual(1);
+    }
+    // The middle whenever it is free.
+    expect(rows).toEqual([4, 4, 6, 6, 2, 2, 4, 4]);
   });
 });
