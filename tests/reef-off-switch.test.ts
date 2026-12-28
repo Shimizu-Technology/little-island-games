@@ -16,6 +16,10 @@
  * RB1.14 (issue #588) lets `src/arcade/gameSounds.ts` read the switch for one gate: Reef Builder's own island cues and
  * lagoon wash register only with a world on. With the switch empty the arcade has no Reef entry there, so the 2D reef
  * plays today's clips and today's shared loop (tests/reef-3d-sounds.test.tsx pins both, byte for byte).
+ *
+ * RB1.16 (issue #590) adds the 3D board's screen-reader words, web keys and accessible tray and reef (play/a11y.ts,
+ * play/keys.ts, play/ReaderReef.tsx). Only the 3D board uses them, so with the switch empty the 2D reef reads, listens
+ * and plays exactly as today.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -130,6 +134,14 @@ describe('the Reef Builder off switch, empty', () => {
     expect(outfitIds.map(id => outfitStars[id])).toEqual([0, 12, 30, 60]);
     // "alone" draws Pip's own picture, never Kiko: Reef Builder is in `companionArt`.
     expect(readFileSync('src/arcade/Art.tsx', 'utf8')).toMatch(/const companionArt[^\n]*"reef-builder": ReefCompanionArt/);
+  });
+  it('keeps RB1.16\'s reader words, web keys and accessible reef to the 3D board: the 2D reef takes none of them', () => {
+    const access = /reef-builder\/play\/(a11y|keys|ReaderReef)['"]|\.\/(a11y|keys|ReaderReef)['"]/;
+    const reef = join('src', 'arcade', 'games', 'reef-builder');
+    const users = walk('src').filter(f => /\.(tsx?|mjs)$/.test(f) && (f.startsWith(reef) || /reef-builder/.test(readFileSync(f, 'utf8'))) && access.test(readFileSync(f, 'utf8'))).sort();
+    expect(users).toEqual([join(reef, 'play', 'Board3D.tsx')]);
+    // The 2D board's own files import nothing from the 3D play folder, so none of its labels or keys change.
+    for (const f of ['View.tsx', 'engine.ts', 'geometry.ts', 'illustrated.ts']) expect(readFileSync(join(reef, f), 'utf8'), f).not.toMatch(/\.\/play\//);
   });
   it('the wrapper runs nothing when it loads', () => {
     // Only imports, types and declarations at the top level of play/entry.tsx: nothing it could run as it loads.

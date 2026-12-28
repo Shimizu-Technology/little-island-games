@@ -36,6 +36,9 @@ const app = vi.hoisted(() => ({
   actions: [] as unknown[],
   gl: null as null | { onFrame: GLFrame; active: boolean },
   meter: true,
+  /** RB1.16: a screen reader running, and what reached it ("say: <words>", "focus: <label>"). */
+  reader: false,
+  heard: [] as string[],
 }));
 
 vi.mock("../src/state/storage", async () => ({ storage: (await import("./helpers/reef-family-disk")).familyStorage }));
@@ -59,7 +62,11 @@ vi.mock("react-native", () => {
     Pressable: "Pressable", Modal: "Modal", KeyboardAvoidingView: "KeyboardAvoidingView",
     Keyboard: { dismiss: () => {} },
     BackHandler: { addEventListener: () => ({ remove: () => {} }) },
-    AccessibilityInfo: { sendAccessibilityEvent: () => {}, announceForAccessibility: () => {} },
+    AccessibilityInfo: {
+      isScreenReaderEnabled: () => Promise.resolve(app.reader), addEventListener: () => ({ remove() {} }),
+      sendAccessibilityEvent: (node: { label?: string } | null, kind: string) => { app.heard.push(`${kind}: ${node?.label ?? "?"}`); },
+      announceForAccessibility: (words: string) => { app.heard.push(`say: ${words}`); },
+    },
     StyleSheet: { create: (s: object) => s, absoluteFill: {}, flatten: (s: unknown) => (Array.isArray(s) ? Object.assign({}, ...s.flat(9).filter(Boolean)) : s) },
     PanResponder: { create: () => ({ panHandlers: {} }) },
     Platform: { OS: "ios", select: (o: Record<string, unknown>) => o.ios },
@@ -173,10 +180,14 @@ let root: ReactTestRenderer | undefined;
 const seen: { store?: ReturnType<typeof useStore> } = {};
 function Probe() { const s = useStore(); React.useLayoutEffect(() => { seen.store = s; }, [s]); return null; }
 const store = () => seen.store!;
-async function launch() {
+/** RB1.16: host views as nodes that carry their label, so the reader's focus moves can be read back. */
+const labelled = {
+  createNodeMock: (el: { props: { accessibilityLabel?: string } }) => new Proxy({ label: el.props.accessibilityLabel }, { get: (t, k) => (k === "label" ? t.label : k === "then" ? undefined : () => {}) }),
+};
+async function launch(options?: typeof labelled) {
   arcadePlays["reef-builder"] = checkpoint();
   seen.store = undefined;
-  await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
+  await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe)), options); });
   await waitFor(() => !!seen.store?.ready);
   await settle();
 }
@@ -305,7 +316,7 @@ function activeIs(raw: string, learner: string) { const v = JSON.parse(raw); v.l
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("__DEV__", false);
-  Object.assign(app, { refuse: false, actions: [], gl: null, meter: true });
+  Object.assign(app, { refuse: false, actions: [], gl: null, meter: true, reader: false, heard: [] });
   double.reset(); family.reset(SAVE);
   double.data.set(COVE, COVE_ROW);
   forgetReef3DFirstDrops(); resetReef3DTally();
@@ -842,5 +853,30 @@ describe("RB1.13 fix round 1: the frame meter, a refused round's note, and a ref
     await selectLearner(STAR);
     expect(preserved()).toHaveLength(1);
     expect(preserved()[0][1]).toBe(raw);
+  });
+});
+
+describe("RB1.16 VoiceOver on the shared screen: Pause is read first when the sheet closes, then the board's line", () => {
+  it("sends the reader to Pause as the sheet closes, and says the Helper switch only after it, once", async () => {
+    app.reader = true;
+    await launch(labelled);
+    await selectLearner(STAR);
+    await pickLevel("w1-1");
+    await startRound();
+    await frames(30);
+    // The board's buttons are there for the reader.
+    expect(shown("reef3d-reader")).toHaveLength(1);
+    app.heard.length = 0;
+    await press(/^Pause$/);
+    await flip(/^Helper$/, true);
+    await frames(60);
+    expect(app.heard.filter(l => l.startsWith("say: "))).toEqual([]);
+    await press(/^Resume play$/);
+    expect(app.heard).toEqual(["focus: Pause"]);
+    await seconds(0.5);
+    const hearts = roundOf(STAR).hearts;
+    expect(app.heard).toEqual(["focus: Pause", `say: Helper on, ${hearts} hearts left`]);
+    await seconds(1);
+    expect(app.heard).toHaveLength(2);
   });
 });

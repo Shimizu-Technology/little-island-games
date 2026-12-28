@@ -504,6 +504,89 @@ describe("RB1.14 Reduce Motion: the same timings, with nothing left moving", () 
   });
 });
 
+describe("RB1.16 Reduce Motion, through a whole round's moments: nothing left moving", () => {
+  type Pool = { count: number; getMatrixAt(i: number, m: unknown): void };
+  /** Everything the lagoon could move: each pool's drawn instances, Pip, the Islander and the camera. */
+  function motion(r: FxRun) {
+    const w = inside(r.world), c = r.draw();
+    const pools: Record<string, number[][]> = {
+      lights: positions(w.lights.mesh), sparkles: positions(w.sparkles.mesh as unknown as Pool), ripples: positions(w.ripples.mesh), weather: positions(w.weather.mesh),
+      fish: positions(w.swimming.lit.mesh), school: positions(w.school.lit.mesh),
+      ...Object.fromEntries(w.tideCoral.map((t, i) => [`tide ${i}`, positions(t.lit.mesh)])),
+    };
+    const pip = r.world.pip, cam = r.world.camera.position;
+    return {
+      moving: w.bubbles.mesh.count + w.puffs.mesh.count,
+      pools,
+      poses: `${c.islander?.kind ?? "-"}/${c.pip?.kind ?? "-"}`,
+      pip: [pip.root.position.x, pip.root.position.y, pip.root.position.z, pip.body.rotation.x, pip.body.rotation.y, pip.body.rotation.z, pip.root.parent!.position.y].map(v => Math.round(v * 1e6) / 1e6),
+      islander: islanderPose(r.world),
+      camera: [cam.x, cam.y, cam.z],
+    };
+  }
+  /** Plays `ms` after the drop in 10 ms frames: no bubble or puff ever, and nothing drawn moves from one frame to the next. */
+  function stillThrough(r: FxRun, at: number, ms: number, label: string) {
+    let prev = motion(r);
+    for (let t = 10; t <= ms; t += 10) {
+      until(r, at, t);
+      const now = motion(r), where = `${label} at +${t} ms`;
+      expect(now.moving, `${where}: bubbles and puffs`).toBe(0);
+      for (const [pool, at2] of Object.entries(now.pools)) {
+        // A pool may fade in or out (its count changes); what it draws never moves.
+        if (at2.length === prev.pools[pool]!.length) expect(at2, `${where}: ${pool}`).toEqual(prev.pools[pool]);
+      }
+      // Pip and the Islander hold each pose still; a new moment may change the pose once.
+      if (now.poses === prev.poses) {
+        expect(now.pip, `${where}: Pip (${now.poses})`).toEqual(prev.pip);
+        expect(now.islander, `${where}: the Islander (${now.poses})`).toEqual(prev.islander);
+      }
+      expect(now.camera, `${where}: the camera`).toEqual(prev.camera);
+      prev = now;
+    }
+  }
+  const night = { timeOfDay: "night", weather: "fireflies" } as const;
+
+  it("a clear that raises the streak and frees a fish", () => {
+    const r = play(oneLine({ fish: [26], streak: 2 }), { reduced: true, atmosphere: night });
+    r.step(200);
+    const at = placeAt(r, 0, 3, 7);
+    expect(r.events.some(e => e.kind === "clear-start")).toBe(true);
+    stillThrough(r, at, 1500, "streak clear");
+  });
+
+  it("a Clean Reef", () => {
+    const r = play(craft("endless", rowCells(3, 0, 6), [polyp(), polyp(1), polyp(3)], { fish: [26], streak: 2 }), { reduced: true, atmosphere: night });
+    r.step(200);
+    const at = placeAt(r, 0, 3, 7);
+    expect(r.events.some(e => e.kind === "place" && e.cleanReef)).toBe(true);
+    stillThrough(r, at, 1600, "Clean Reef");
+  });
+
+  it("a tide", () => {
+    const r = play(preTide(3), { reduced: true, atmosphere: night });
+    r.step(200);
+    const at = placeAt(r, 0, 6, 6);
+    stillThrough(r, at, 1800, "tide");
+    expect(r.events.some(e => e.kind === "tide-done")).toBe(true);
+  });
+
+  it("out of hearts, to the result", () => {
+    const r = play(preTide(1), { reduced: true, atmosphere: night });
+    r.step(200);
+    const at = placeAt(r, 0, 6, 6);
+    stillThrough(r, at, 1800, "out of hearts");
+    expect(r.events.some(e => e.kind === "result-ready")).toBe(true);
+  });
+
+  it("the win, to the result", () => {
+    const r = play(craft("w1-1", [...rowCells(3, 0, 6), 56], [polyp(), polyp(1), polyp(3)], { lines: 2 }), { reduced: true, atmosphere: night });
+    r.step(200);
+    const at = placeAt(r, 0, 3, 7);
+    stillThrough(r, at, 1400, "win");
+    expect(r.events.some(e => e.kind === "result-ready")).toBe(true);
+  });
+});
+
 describe("RB1.14 nothing moves while the round isn't active", () => {
   it("freezes every celebration under Pause and plays on from where it was", () => {
     const r = play(oneLine({ fish: [26] }));

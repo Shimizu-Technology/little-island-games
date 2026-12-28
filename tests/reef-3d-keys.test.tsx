@@ -1,0 +1,337 @@
+/**
+ * RB1.16 (issue #590): Reef Builder 3D on the web with a keyboard and a mouse, on the real board (play/Board3D.tsx)
+ * and its real web surface (play/Surface.web.tsx); the lagoon and the GL stage stood in, the page's `window` stood in
+ * by one that keeps the board's key listener.
+ *
+ * - **Keys**: 1, 2 and 3 choose a coral and light its landing spot; the arrows move the light one space; Enter or
+ *   Space places it; Escape puts it back; P pauses. Enter and Space on a button press the button, and nothing at all
+ *   happens while the round isn't active, even a key landing as Pause opens.
+ * - **The mouse**: a press lifts the coral at once, the landing light shows after 8 pt, a release drops it or floats it
+ *   home in silence: exactly as a finger.
+ * - **End to end**: World 1 level 1 and a Free Play round played and finished by keys alone, and by the mouse alone.
+ */
+import React from "react";
+import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultLook } from "../src/islander/look";
+import type { GLFrame } from "../src/arcade/kit3d/GLStage";
+import type { ReefBoard3DProps } from "../src/arcade/games/reef-builder/play/Board3D";
+import type { ArcadeLevel } from "../src/arcade/types";
+import { CORALS } from "../src/arcade/games/reef-builder/play/corals";
+import { createReef3D, reduceReef3D } from "../src/arcade/games/reef-builder/play/engine3d";
+import { showReef3DFit } from "../src/arcade/games/reef-builder/play/hint";
+import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
+import type { Reef3DState } from "../src/arcade/games/reef-builder/play/state";
+import { boardFrameOf, dragCoral, fingerPath } from "./helpers/reef-3d-finger";
+import { craft, polyp } from "./helpers/reef-3d-fx";
+
+type Scene = { held: { left: number; top: number } | null; landing: number[]; tray: unknown[] };
+const hoisted = vi.hoisted(() => ({
+  gl: null as null | { onFrame: GLFrame; active: boolean },
+  scene: null as null | Scene,
+  windowAction: null as null | (() => void),
+}));
+vi.mock("react-native", () => ({ View: "View", Text: "Text", Platform: { OS: "web" }, AccessibilityInfo: {}, useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }) }));
+vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path", Circle: "Circle" }));
+vi.mock("react-native-safe-area-context", async () => {
+  const R = await import("react");
+  return { SafeAreaInsetsContext: R.createContext(null) };
+});
+vi.mock("expo-haptics", () => ({ impactAsync: async () => {}, notificationAsync: async () => {}, selectionAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
+vi.mock("../src/components/motion", () => ({ useReducedMotion: () => false }));
+vi.mock("../src/islander/active", () => ({ useActiveIslanderLook: () => defaultLook }));
+vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => false }));
+// The web build's surface, as the browser loads it.
+vi.mock("../src/arcade/games/reef-builder/play/Surface", async () => await vi.importActual("../src/arcade/games/reef-builder/play/Surface.web"));
+vi.mock("../src/arcade/kit3d/GLStage", async () => {
+  const R = await import("react");
+  return {
+    GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
+      hoisted.gl = p;
+      // A child's effects run before the board's own: a key run here lands after the board has marked itself inactive
+      // and before its Pause effect has frozen the reef.
+      R.useEffect(() => { if (!p.active && hoisted.windowAction) { const a = hoisted.windowAction; hoisted.windowAction = null; a(); } }, [p.active]);
+      return null;
+    },
+  };
+});
+vi.mock("../src/arcade/games/reef-builder/three/LagoonWorld", () => ({
+  LagoonWorld: class { update(f: Scene) { hoisted.scene = f; } render() {} dispose() {} },
+}));
+
+const W = 393, H = 852 - 59 - 34;
+let root: TestRenderer.ReactTestRenderer | undefined;
+const saves: Reef3DState[] = [];
+const tones: string[] = [];
+const ends: { result: { stars: number } }[] = [];
+let pauses = 0;
+/** The page: the board's key listeners, as the browser keeps them. */
+const listeners = new Set<(e: unknown) => void>();
+const page = {
+  addEventListener: (type: string, f: (e: unknown) => void) => { if (type === "keydown") listeners.add(f); },
+  removeEventListener: (type: string, f: (e: unknown) => void) => { if (type === "keydown") listeners.delete(f); },
+};
+async function element(p: Partial<ReefBoard3DProps>) {
+  const { ReefBoard3D } = await import("../src/arcade/games/reef-builder/play/Board3D");
+  const props = {
+    level: reef3DLevel("w1-1")! as ArcadeLevel, seed: 9, helper: false, active: true, width: W, height: H, outfit: "island", haptics: false,
+    onResult: () => {}, onEnd: (e: never) => { ends.push(e); }, onSaveReef: (s: unknown) => { saves.push(s as Reef3DState); },
+    onTone: ((key: string) => { tones.push(key); }) as never, onSay: (() => false) as never, debug: false, family: { mode: "solo", strength: "gentle", names: ["Tester"] }, scores: [],
+    onPause: () => { pauses++; },
+    ...p,
+  } as ReefBoard3DProps;
+  return <ReefBoard3D {...props}/>;
+}
+async function mount(p: Partial<ReefBoard3DProps> = {}) { const el = await element(p); await act(async () => { root = TestRenderer.create(el); }); await frames(12); }
+async function rerender(p: Partial<ReefBoard3DProps>) { const el = await element(p); await act(async () => { root!.update(el); }); }
+async function frames(n: number) { await act(async () => { for (let i = 0; i < n; i++) hoisted.gl!.onFrame({} as never, 0, 0, hoisted.gl!.active ? 1 / 60 : 0); }); }
+const last = () => saves[saves.length - 1]!;
+const host = (id: string) => root!.root.findAll(n => n.props.testID === id && typeof n.type === "string");
+
+/** A keydown as the browser sends it. Returns whether the board took it (prevented the page's own use). */
+type Key = { key: string; code?: string; repeat?: boolean; target?: unknown; ctrlKey?: boolean };
+const keyEvent = (k: Key) => {
+  const e = { key: k.key, code: k.code ?? "", repeat: !!k.repeat, ctrlKey: !!k.ctrlKey, metaKey: false, altKey: false, target: k.target ?? null, prevented: false, preventDefault() { e.prevented = true; } };
+  return e;
+};
+async function press(k: Key | string) {
+  const e = keyEvent(typeof k === "string" ? { key: k, code: CODES[k] } : k);
+  await act(async () => { for (const f of [...listeners]) f(e); });
+  await frames(1);
+  return e.prevented;
+}
+const CODES: Record<string, string> = { 1: "Digit1", 2: "Digit2", 3: "Digit3", Enter: "Enter", " ": "Space", Escape: "Escape", p: "KeyP", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight" };
+
+/** The mouse: pointer events on the real web surface, at the surface's own points (it sits at the page's top-left). */
+function surface(): ReactTestInstance { return root!.root.find(n => n.type === "div" && n.props["data-testid"] === "reef-touch"); }
+const target = { getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {} };
+async function mouse(kind: "down" | "move" | "up" | "cancel", _id: number, x: number, y: number) {
+  const handler = { down: "onPointerDown", move: "onPointerMove", up: "onPointerUp", cancel: "onPointerCancel" }[kind];
+  await act(async () => { surface().props[handler]({ pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y, currentTarget: target, preventDefault() {} }); });
+}
+/** The light's spaces as the lagoon was last asked to draw them. */
+const lit = () => [...(hoisted.scene?.landing ?? [])].sort((a, b) => a - b);
+/** The spaces the chosen coral covers with its top-left on (row, col). */
+const cover = (shape: number, row: number, col: number) => CORALS[shape]!.cells.map(([r, c]) => (row + r) * 8 + col + c).sort((a, b) => a - b);
+
+beforeEach(() => {
+  hoisted.gl = null; hoisted.scene = null; hoisted.windowAction = null;
+  saves.length = 0; tones.length = 0; ends.length = 0; pauses = 0; listeners.clear();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("window", page);
+});
+afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.unstubAllGlobals(); });
+
+describe("RB1.16 the web keyboard", () => {
+  it("chooses with 1, 2 and 3, lights the fit nearest the middle, moves the light with the arrows, and places with Enter and Space", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });
+    expect(listeners.size).toBe(1);
+    expect(await press("2")).toBe(true);
+    expect(host("reef3d-selected")).toHaveLength(1);
+    // A Polyp on an empty reef: the middle's four spaces tie; the larger row, then the smaller column.
+    expect(lit()).toEqual([4 * 8 + 3]);
+    await press("ArrowRight");
+    expect(lit()).toEqual([4 * 8 + 4]);
+    await press("ArrowUp");
+    await press({ key: "ArrowUp", code: "ArrowUp", repeat: true });
+    expect(lit()).toEqual([2 * 8 + 4]);
+    await press("ArrowLeft");
+    expect(lit()).toEqual([2 * 8 + 3]);
+    await press("ArrowDown");
+    expect(lit()).toEqual([3 * 8 + 3]);
+    expect(saves).toHaveLength(1);
+    expect(await press("Enter")).toBe(true);
+    expect(saves).toHaveLength(2);
+    expect(last().board[3 * 8 + 3]).toBeGreaterThan(0);
+    expect(last().pieces[1]).toBeNull();
+    expect(lit()).toEqual([]);
+    // Space places too, and a held Enter or Space places once.
+    await press("1");
+    await press("ArrowLeft");
+    expect(await press(" ")).toBe(true);
+    expect(saves).toHaveLength(3);
+    await press("3");
+    await press({ key: "Enter", code: "Enter", repeat: true });
+    expect(saves).toHaveLength(3);
+  });
+
+  it("keeps the light on the reef at its edges, shows an outline where the coral can't land, and places nothing there", async () => {
+    const block = { shape: 6, value: 1, color: 2, source: "converted" as const };
+    await mount({ level: "endless" as never, savedReef: craft("endless", [0, 1, 8, 9], [block, polyp(1), polyp(3)], { moves: 1 }) as never });
+    await press("1");
+    for (let i = 0; i < 10; i++) await press("ArrowUp");
+    for (let i = 0; i < 10; i++) await press("ArrowLeft");
+    // On the coral in the top-left corner: no light, the dashed outline instead.
+    expect(lit()).toEqual([]);
+    const outline = host("reef3d-key-spot");
+    expect(outline).toHaveLength(1);
+    expect(outline[0]!.children).toHaveLength(4);
+    await press("Enter");
+    expect(saves).toHaveLength(1);
+    for (let i = 0; i < 10; i++) await press("ArrowRight");
+    // The Block's right column stops at the reef's edge: columns 6 and 7.
+    expect(lit()).toEqual(cover(6, 0, 6));
+    expect(host("reef3d-key-spot")).toHaveLength(0);
+  });
+
+  it("puts the coral back with Escape and pauses with P, once a press", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });
+    await press("1");
+    expect(host("reef3d-selected")).toHaveLength(1);
+    expect(await press("Escape")).toBe(true);
+    expect(host("reef3d-selected")).toHaveLength(0);
+    expect(lit()).toEqual([]);
+    await press("Enter");
+    expect(saves).toHaveLength(1);
+    expect(await press("p")).toBe(true);
+    expect(pauses).toBe(1);
+    await press({ key: "P", code: "KeyP" });
+    expect(pauses).toBe(2);
+    await press({ key: "p", code: "KeyP", repeat: true });
+    expect(pauses).toBe(2);
+  });
+
+  it("leaves Enter and Space on a button, typing in a field and browser shortcuts to the page", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });
+    await press("1");
+    const button = { closest: (s: string) => s.includes("button") };
+    expect(await press({ key: "Enter", code: "Enter", target: button })).toBe(false);
+    expect(await press({ key: " ", code: "Space", target: button })).toBe(false);
+    expect(saves).toHaveLength(1);
+    const field = { closest: (s: string) => s.includes("input") };
+    expect(await press({ key: "2", code: "Digit2", target: field })).toBe(false);
+    expect(await press({ key: "p", code: "KeyP", ctrlKey: true })).toBe(false);
+    expect(pauses).toBe(0);
+    expect(await press("Enter")).toBe(true);
+    expect(saves).toHaveLength(2);
+  });
+
+  it("does nothing while the round isn't active, even a key landing as Pause opens, and plays on once it is", async () => {
+    const p = { level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never };
+    await mount(p);
+    await press("1");
+    expect(lit()).toEqual([4 * 8 + 3]);
+    // A key already on its way as Pause opens: the board's listener, called after the round turned inactive.
+    const [queued] = [...listeners];
+    hoisted.windowAction = () => { for (const k of ["Enter", "ArrowRight", "2", "Escape", "p"]) queued!(keyEvent({ key: k, code: CODES[k] })); };
+    await rerender({ ...p, active: false });
+    expect(hoisted.windowAction).toBeNull();
+    await frames(5);
+    expect(saves).toHaveLength(1);
+    expect(pauses).toBe(0);
+    // Under Pause the board listens to no key at all.
+    expect(listeners.size).toBe(0);
+    for (const k of ["Enter", "1", "ArrowRight", "Escape", "p"]) queued!(keyEvent({ key: k, code: CODES[k] }));
+    await frames(5);
+    expect(saves).toHaveLength(1);
+    expect(pauses).toBe(0);
+    await rerender({ ...p, active: true });
+    expect(listeners.size).toBe(1);
+    await press("Enter");
+    expect(saves).toHaveLength(2);
+  });
+});
+
+describe("RB1.16 the mouse", () => {
+  it("lifts the coral on the press, shows the landing light after 8 pt of drag, and drops it on release", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });
+    const round = last(), frame = boardFrameOf(W, H, round), { down, at } = fingerPath(frame, round, 0, 2, 5);
+    await mouse("down", 1, down.x, down.y);
+    await frames(1);
+    expect(hoisted.scene?.held, "lifted on the press").toBeTruthy();
+    expect(tones).toEqual(["reef3d-pick"]);
+    await mouse("move", 1, down.x + 5, down.y);
+    await frames(1);
+    expect(lit(), "under 8 pt: no light").toEqual([]);
+    await mouse("move", 1, at.x, at.y);
+    await frames(1);
+    expect(lit()).toEqual([2 * 8 + 5]);
+    await mouse("up", 1, at.x, at.y);
+    await frames(1);
+    expect(saves).toHaveLength(2);
+    expect(last().board[2 * 8 + 5]).toBeGreaterThan(0);
+  });
+
+  it("floats a coral let go off the reef home in silence, placing nothing", async () => {
+    await mount({ level: "endless" as never, savedReef: craft("endless", [], [polyp(), polyp(1), polyp(3)]) as never });
+    const round = last(), frame = boardFrameOf(W, H, round), { down } = fingerPath(frame, round, 1, 0, 0);
+    await mouse("down", 1, down.x, down.y);
+    await mouse("move", 1, down.x, 4);
+    await frames(1);
+    expect(lit()).toEqual([]);
+    await mouse("up", 1, down.x, 4);
+    await frames(3);
+    expect(saves).toHaveLength(1);
+    // Floating home: drawn in the hand on its way back to slot 2.
+    expect(hoisted.scene?.held).toBeTruthy();
+    await frames(60);
+    expect(hoisted.scene?.held).toBeNull();
+    expect(tones).toEqual(["reef3d-pick"]);
+  });
+});
+
+/** A seed the planning bot wins World 1 level 1 with, played out first on the pure engine. */
+function winningSeed() {
+  for (let seed = 1; seed < 60; seed++) {
+    let s = createReef3D("w1-1" as never, seed, false);
+    for (let i = 0; i < 300 && s.status === "playing"; i++) s = reduceReef3D(s, { type: "place", ...showReef3DFit(s)! });
+    if (s.status === "cleared") return seed;
+  }
+  throw new Error("no seed");
+}
+/** One drop by keys: the coral's number, arrows from where its light starts to (row, col), then Enter. */
+async function keyDrop(m: { slot: number; row: number; col: number }) {
+  const shape = last().pieces[m.slot]!.shape, coral = CORALS[shape]!;
+  await press(String(m.slot + 1));
+  const first = lit()[0]!, [r0, c0] = coral.cells[0]!;
+  let row = Math.floor(first / 8) - r0, col = (first % 8) - c0;
+  while (row !== m.row) { await press(row < m.row ? "ArrowDown" : "ArrowUp"); row += row < m.row ? 1 : -1; }
+  while (col !== m.col) { await press(col < m.col ? "ArrowRight" : "ArrowLeft"); col += col < m.col ? 1 : -1; }
+  expect(lit(), `light for ${JSON.stringify(m)}`).toEqual(cover(shape, m.row, m.col));
+  await press("Enter");
+}
+async function mouseDrop(m: { slot: number; row: number; col: number }) {
+  const round = last();
+  await dragCoral(mouse, boardFrameOf(W, H, round), round, m);
+  await frames(1);
+}
+async function playOut(drop: (m: { slot: number; row: number; col: number }) => Promise<void>, until: () => boolean, most = 300) {
+  let drops = 0;
+  for (let i = 0; i < most && !until(); i++) {
+    const m = showReef3DFit(last())!, before = saves.length;
+    await drop(m);
+    // Mid-clear or mid-tide the tray waits: let the moment pass and try again.
+    for (let tries = 0; saves.length === before && tries < 12; tries++) { await frames(20); await press("Escape"); await drop(m); }
+    expect(saves.length, `drop ${drops}`).toBeGreaterThan(before);
+    drops++;
+    await frames(40);
+  }
+  return drops;
+}
+async function tapFinish() {
+  const button = host("reef3d-finish")[0]!, at = { nativeEvent: { locationX: 20, locationY: 20, pageX: 200, pageY: 100 } };
+  await act(async () => { button.props.onResponderGrant(at); button.props.onResponderRelease(at); });
+  await frames(2);
+}
+
+describe("RB1.16 World 1 and Free Play, end to end on the web", () => {
+  for (const [how, drop] of [["keys", keyDrop], ["the mouse", mouseDrop]] as const) {
+    it(`World 1 level 1 by ${how} alone, to its win`, async () => {
+      await mount({ seed: winningSeed() });
+      const drops = await playOut(drop, () => ends.length > 0);
+      expect(drops).toBeGreaterThan(3);
+      expect(last().status).toBe("cleared");
+      expect(ends[0]!.result.stars).toBeGreaterThan(0);
+    });
+
+    it(`Free Play by ${how}, ten drops and Finish`, async () => {
+      await mount({ level: "endless" as never, seed: 4242 });
+      await playOut(drop, () => saves.filter(s => s.moves > 0).length >= 10 || ends.length > 0, 10);
+      expect(last().status).toBe("playing");
+      expect(last().moves).toBeGreaterThanOrEqual(10);
+      await tapFinish();
+      expect(last().status).toBe("stopped");
+      expect(ends).toHaveLength(1);
+    });
+  }
+});
