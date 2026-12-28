@@ -100,6 +100,8 @@ function playBeat(r: ReturnType<typeof finishWith>, reduced: boolean, pauseAt?: 
     if (r.dones.length) doneAt = frames.length;
     frames.push({ after: r.run.afterEnd, frame: splashFrame(r.run.state, view, 60 + f * DT, reduced, [], undefined, r.run.afterEnd) });
   }
+  // A pause asked for really happened inside the beat, so its checks above ran.
+  if (pauseAt !== undefined) expect(paused, `the beat reached ${pauseAt} s before the card`).toBe(true);
   return { frames, doneAt };
 }
 
@@ -269,16 +271,18 @@ describe('Free Play\'s Finish: the air clears before the card', () => {
     expect(counts(r.run.state)).toEqual(r.before);
   });
 
-  it('when the cap fade starts, everything it fades is well above the water, so it fades with no ring', () => {
+  it('when the cap fade starts, everything it fades is well above the water, so it fades with no ring, then or in the rest', () => {
     const from = END_CLEAR_SECONDS - END_FADE_SECONDS;
-    let checked = 0;
     for (const helper of [false, true]) {
+      // `checked`: objects the cap fade fades; `rested`: those due down inside the rest window, after they are gone.
+      let checked = 0, rested = 0;
       for (let seed = 1; seed <= 4; seed++) {
         const run = new SplashRun({ level: 'endless', seed, helper });
         run.configure({ active: true, helper, onHud: noop, onEnd: noop, onDone: noop });
         for (let k = 0; k < 60 * TICKS_PER_SECOND; k++) {
           const s = run.state;
-          if (s.tick % 12 === 0) {
+          // Every 0.05 s, and Free Play seed 1's tick 499, a known toss due down inside the rest window.
+          if (s.tick % 12 === 0 || s.tick === 499) {
             const done = { ...s, phase: 'done' as const };
             for (const o of s.objects.filter(o => endFade(o, s, from + 0.01, false) < 1)) {
               checked++;
@@ -289,13 +293,32 @@ describe('Free Play\'s Finish: the air clears before the card', () => {
                 const at = objectAt(o, s.tick + after * TICKS_PER_SECOND), f = splashFrame(done, view, 60, false, [], undefined, after);
                 expect(f.splashes.some(sp => Math.abs(sp.x - at.x) < 1e-9)).toBe(false);
               }
+              // Due down in the rest window, after it faded out: no ring where it would have gone in.
+              const land = (o.land - s.tick) / TICKS_PER_SECOND;
+              if (land <= END_CAP_SECONDS) {
+                rested++;
+                const f = splashFrame(done, view, 60, false, [], undefined, Math.min(END_CAP_SECONDS, land + 0.02)), x = objectAt(o, o.land).x;
+                expect(f.splashes.some(sp => Math.abs(sp.x - x) < 1e-9), `seed ${seed} tick ${s.tick} object ${o.id}: a ring after it faded`).toBe(false);
+              }
+            }
+            // Through the rest window, every ring is a fruit or puffer fish that really went in: a miss before Finish,
+            // or one down by END_CLEAR_SECONDS that was never faded. None where nothing landed.
+            const went = [
+              ...s.events.filter(e => e.kind === 'splash').map(e => e.x),
+              ...s.objects.filter(o => (o.land - s.tick) / TICKS_PER_SECOND <= END_CLEAR_SECONDS).map(o => objectAt(o, o.land).x),
+            ];
+            for (const after of [END_CLEAR_SECONDS, END_CLEAR_SECONDS + END_REST_SECONDS / 2, END_CAP_SECONDS]) {
+              for (const sp of splashFrame(done, view, 60, false, [], undefined, after).splashes) {
+                expect(went.some(x => Math.abs(sp.x - x) < 1e-9), `seed ${seed} tick ${s.tick} at ${after} s: a ring where nothing went in`).toBe(true);
+              }
             }
           }
           run.step(TICK);
         }
       }
+      expect(checked, `Helper ${helper ? 'on' : 'off'}: objects the cap fade fades`).toBeGreaterThan(50);
+      expect(rested, `Helper ${helper ? 'on' : 'off'}: objects due down in the rest window`).toBeGreaterThan(5);
     }
-    expect(checked).toBeGreaterThan(50);
   });
 
   it('a level round has nothing in the air at its end, so its beat is unchanged', () => {
