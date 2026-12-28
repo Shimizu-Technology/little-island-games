@@ -590,7 +590,11 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const columnsRoom = Math.min(960, usableWidth - 32) - 2 * (shortSide ? 12 : 22) - 3 - (shortSide ? 16 : 24);
   // The pill's text stops growing at 2x, the start card's `headerTextMax` (defined with the header below).
   const pillScale = Math.min(Math.max(1, fontScale), 2);
-  const levelNow = !playing && !result ? level : null;
+  // The round whose board is up, and whether the start card's copy (`cover`) or the Show me sheet is held over it.
+  const boardRound = level && playing ? round : "";
+  const coverOn = !!cover && cover.round === boardRound, teachHeld = !!teachHold && teachHold === boardRound;
+  // The level the start card shows: its own, and the cover's copy of it until the round's first picture is drawn.
+  const levelNow = (!playing && !result) || coverOn ? level : null;
   const pillNow = levelNow === "endless" ? "Free play" : levelNow ? `${game.worlds.find(w => w.id === levelNow.world)?.name} · Level\u00a0${levelNow.index}` : "";
   const splitFits = (flex: number) => columnsRoom / (1 + flex) >= START_WORDS_MIN && textLines(pillNow, 13 * pillScale, columnsRoom / (1 + flex) - 30) === 1;
   const splitKey = twoColumns && shortSide && fontScale < LARGE_TEXT && levelNow ? `${levelNow === "endless" ? "endless" : levelNow.id}|${usableWidth}|${fontScale}` : "";
@@ -715,7 +719,6 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const overlayHeight = headerHeight.top === undefined || headerHeight.top === headerTop ? headerHeight.height : headerHeight.height - headerHeight.top + headerTop;
   const board = level && playing ? <FirstFrame.Provider value={firstFrame}><play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : helperOn} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} dare={roundDare !== null ? arcadeDare(roundDare) : undefined} {...arena} overlayTop={arcadeOverlayTop(headerMode, overlayHeight, topSafe)} overlayInsets={edgeChrome ? insets : undefined} family={family} onPause={pause} firstFrame={firstFrame}/></FirstFrame.Provider> : null;
   // The round shows once every picture its board asked to wait for is drawn, or at the limit, whichever comes first.
-  const boardRound = level && playing ? round : "";
   useLayoutEffect(() => {
     // After the round's first commit, the board's own layout effects included: nothing asked, and it shows as it is.
     const gate = firstFrames.current;
@@ -727,7 +730,6 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     const limit = setTimeout(() => reveal(boardRound), ARCADE_FIRST_FRAME_LIMIT);
     return () => clearTimeout(limit);
   }, [boardRound, reveal]);
-  const coverOn = !!cover && cover.round === boardRound, teachHeld = !!teachHold && teachHold === boardRound;
   // Touches never reach the round under the cover, and on the web nor does a key: every board listens on the window.
   const holding = coverOn || teachHeld;
   useLayoutEffect(() => {

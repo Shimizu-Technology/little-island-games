@@ -22,7 +22,10 @@ import type { ArcadeBoardProps } from '../src/arcade/plays';
 const rt = vi.hoisted(() => ({
   os: 'ios' as 'ios' | 'web',
   /** What the test board draws: on the real GLStage, a first frame asked for through the prop, or no 3D picture. */
-  kind: '2d' as 'gl' | 'prop' | '2d',
+  kind: '2d' as 'gl' | 'prop' | '2d' | 'lazy' | 'lazy-bare',
+  /** For 'lazy' and 'lazy-bare': the board's 3D part, loaded with React.lazy behind a Suspense whose fallback holds the
+   * first frame (FirstFrameWait) or does not, as Fruit Splash's and Tall Order's do today. */
+  Lazy: null as unknown,
   /** Each GL view's context handler, in mount order. */
   creates: [] as ((gl: unknown) => void)[],
   /** Display frames waiting (requestAnimationFrame). */
@@ -124,8 +127,9 @@ vi.mock('../src/arcade/action/Art', () => ({ Scene: () => null }));
 // Crab Crossing's real entry, with a test board, the built-in lesson and no Pause extras.
 vi.mock('../src/arcade/plays', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/plays')>();
-  const { createElement, useEffect, useLayoutEffect } = await import('react');
+  const { createElement, Suspense, useEffect, useLayoutEffect } = await import('react');
   const { GLStage } = await import('../src/arcade/kit3d/GLStage');
+  const { FirstFrameWait } = await import('../src/arcade/kit3d/firstFrame');
   function TestBoard(props: ArcadeBoardProps) {
     rt.active.push(props.active);
     const ask = props.firstFrame;
@@ -144,6 +148,8 @@ vi.mock('../src/arcade/plays', async importOriginal => {
     }, []);
     return createElement('test-board', { active: props.active },
       rt.kind === 'gl' ? createElement(GLStage, { testID: 'test-gl', active: props.active, onFrame: () => { rt.drawn++; } }) : null,
+      rt.kind === 'lazy' || rt.kind === 'lazy-bare'
+        ? createElement(Suspense, { fallback: rt.kind === 'lazy' ? createElement(FirstFrameWait) : null }, createElement(rt.Lazy as React.ComponentType)) : null,
       createElement('PressableScale', { testID: 'board-control', accessibilityLabel: 'Board control', onPress: () => {} }));
   }
   const crossing = actual.arcadePlays['crab-crossing'];
@@ -152,6 +158,7 @@ vi.mock('../src/arcade/plays', async importOriginal => {
 
 const { ARCADE_FIRST_FRAME_LIMIT, ArcadeGameScreen, RESULT_ENTRANCE_MS, RESULT_FADE_MS, RESULT_RISE } = await import('../src/arcade/ArcadeScreen');
 const { arcadeGames } = await import('../src/arcade/registry');
+const { GLStage } = await import('../src/arcade/kit3d/GLStage');
 const { StoreProvider } = await import('../src/state/Store');
 const { emptySave } = await import('../src/state/validation');
 const { addLearner, selectLearner } = await import('../src/learn/learners');
@@ -160,7 +167,7 @@ const { emptyArcade, emptyArcadeLearner, emptyGameProgress } = await import('../
 const crab = arcadeGames.find(g => g.id === 'crab-crossing')!;
 const textOf = (n: ReactTestInstance): string => n.children.map(c => typeof c === 'string' ? c : textOf(c)).join('');
 const flat = (style: unknown): Record<string, unknown> => Array.isArray(style) ? Object.assign({}, ...style.flat(9).filter(Boolean)) : (style ?? {}) as Record<string, unknown>;
-let root: TestRenderer.ReactTestRenderer | undefined;
+let root: TestRenderer.ReactTestRenderer | undefined, cardText = '';
 const all = (testID: string) => root!.root.findAll(n => typeof n.type === 'string' && n.props.testID === testID);
 const cover = () => all('arcade-round-cover');
 const sheets = () => root!.root.findAll(n => String(n.type) === 'sheet');
@@ -182,6 +189,7 @@ async function openCard(coached: boolean) {
   await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={crab}/></StoreProvider>); });
   await act(async () => { pressButton('Choose w1-1'); });
   expect(all('arcade-start-card')).toHaveLength(1);
+  cardText = textOf(all('arcade-start-card')[0]);
 }
 /** "Let’s play" on the start card. */
 async function playFromCard() {
@@ -201,7 +209,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { os: 'ios', kind: '2d', creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [] });
+  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [] });
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -225,6 +233,9 @@ describe('a round drawn on the shared GLStage keeps the start card up until its 
     expect(textOf(copy)).toContain('Settings');
     expect(textOf(copy)).toContain('Let’s play');
     expect(textOf(copy)).toContain(crab.name);
+    // The level's card word for word, its level pill included.
+    expect(cardText).toContain('Level\u00a01');
+    expect(textOf(copy)).toContain(cardText);
     // Only drawn: hidden from screen readers, its controls untouchable, and over everything, header included, so no
     // touch reaches the round below it.
     expect(copy.props.accessibilityElementsHidden).toBe(true);
@@ -264,6 +275,41 @@ describe('a round drawn on the shared GLStage keeps the start card up until its 
     expect(cover()).toHaveLength(0);
     expect(underSheets().props.accessibilityElementsHidden).toBe(false);
     expect(rt.sent).toHaveLength(1);
+  });
+
+  it('a board whose 3D part loads lazily, with FirstFrameWait as its fallback: the card stays through the load and the first frame', async () => {
+    let load = () => {};
+    const loaded = new Promise<void>(done => { load = done; });
+    rt.kind = 'lazy';
+    rt.Lazy = React.lazy(() => loaded.then(() => ({ default: () => <GLStage testID="test-gl" active onFrame={() => { rt.drawn++; }}/> })));
+    await playFromCard();
+    // The round's first commit is the fallback's: no stage yet, and the card is held.
+    expect(boards()).toHaveLength(1);
+    expect(rt.creates).toHaveLength(0);
+    expect(cover()).toHaveLength(1);
+    // The code arrives: the fallback goes and the stage asks in that same commit, so the card stays.
+    await act(async () => { load(); await loaded; });
+    expect(rt.creates).toHaveLength(1);
+    expect(cover()).toHaveLength(1);
+    await act(async () => { rt.creates.at(-1)!(context); });
+    await frame();
+    expect(rt.drawn).toBe(1);
+    expect(cover()).toHaveLength(1);
+    await frame();
+    expect(cover()).toHaveLength(0);
+  });
+
+  it('a lazily loaded 3D part behind a fallback that asks nothing (Fruit Splash and Tall Order today) shows at once', async () => {
+    let load = () => {};
+    const loaded = new Promise<void>(done => { load = done; });
+    rt.kind = 'lazy-bare';
+    rt.Lazy = React.lazy(() => loaded.then(() => ({ default: () => <GLStage testID="test-gl" active onFrame={() => { rt.drawn++; }}/> })));
+    await playFromCard();
+    expect(cover()).toHaveLength(0);
+    // Its stage asks a commit too late, and asks for nothing: the round is not covered again.
+    await act(async () => { load(); await loaded; });
+    expect(rt.creates).toHaveLength(1);
+    expect(cover()).toHaveLength(0);
   });
 
   it(`a stage whose context never comes: the round shows at the limit (${ARCADE_FIRST_FRAME_LIMIT} ms), never a frozen screen`, async () => {
