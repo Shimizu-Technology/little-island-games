@@ -155,7 +155,8 @@ export function reef3DBoardFrame(input: Reef3DBoardInput): Reef3DBoardFrame {
   // The score line (spec "The score line"): goal left, the score 8 pt after the goal group, the hearts right.
   const sl = layout.band.scoreLine, slRect = at(layout.band.scoreLineRect);
   const scale = sl.multiplier, fontSize = REEF3D_SCORE_FONT_SIZE * scale;
-  const goalW = reef3DTextWidthWithMargin(input.goalText, fontSize), scoreW = reef3DTextWidthWithMargin(input.scoreText, fontSize);
+  const goalW = reef3DTextWidthWithMargin(input.goalText, fontSize);
+  const scoreW = reef3DTextWidthWithMargin(input.scoreText, fontSize) + (input.mode === "make-ten" ? 6 : 0);
   const mid = slRect.y + REEF3D_SCORE_LINE_HEIGHT / 2;
   const icon = { x: slRect.x, y: mid - REEF3D_GOAL_ICON / 2, width: REEF3D_GOAL_ICON, height: REEF3D_GOAL_ICON };
   const goal = { x: icon.x + REEF3D_GOAL_ICON + REEF3D_GOAL_ICON_GAP, y: slRect.y, width: goalW, height: REEF3D_SCORE_LINE_HEIGHT };

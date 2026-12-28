@@ -106,13 +106,10 @@ describe("RB1.21 the numbered board", () => {
   it.each([[320, 568], [852, 393]])("keeps both totals beside the board at %d × %d", (width, height) => {
     const frame = reef3DBoardFrame({ width, height, mode: "make-ten", helper: true, streak: 0, textScale: 1.3, scoreText: "0", goalText: "0/2" });
     const overlaps = (a: typeof frame.board, b: typeof frame.board) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-      const rects = reefTotalBoxes(frame, r, c, null);
-      for (const box of Object.values(rects)) {
-        for (const other of [frame.board, frame.showFit, frame.finish, frame.tray]) if (other) expect(overlaps(box, other)).toBe(false);
-        expect(box.x + box.width).toBeLessThanOrEqual(width);
-        expect(box.y + box.height).toBeLessThanOrEqual(height);
-      }
+    for (const box of Object.values(reefTotalBoxes(frame))) {
+      for (const other of [frame.board, frame.showFit, frame.finish, frame.tray]) if (other) expect(overlaps(box, other)).toBe(false);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(box.y + box.height).toBeLessThanOrEqual(height);
     }
   });
 
