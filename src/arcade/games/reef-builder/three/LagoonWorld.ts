@@ -589,11 +589,17 @@ export class LagoonWorld {
     const [x, y] = screenToWorld(f, rootX, bottom + this.pip.minY * s * f.cell * COS_PITCH, z);
     this.pipHolder.position.set(x, y, z);
     this.pipHolder.scale.setScalar(s);
+    this.pip.body.position.set(0, 0, 0);
     if (!mood) this.pip.body.rotation.set(0, 0, still ? 0 : Math.sin(clock * 3.3) * 0.04);
     else if (mood.kind === 'nuzzle') this.pip.body.rotation.set(0, 0, mood.still ? 0.12 : 0.12 * Math.sin(Math.PI * clamp(mood.t, 0, 1)) + 0.04 * Math.sin(clock * 3));
     // Pip's nose (-x) tips up for a cheer; a loop rolls Pip once around its own length.
     else if (mood.still) this.pip.body.rotation.set(0, 0, -0.22);
-    else if (mood.kind === 'loop') { const t = clamp(mood.t, 0, 1); this.pip.body.rotation.set(Math.PI * 2 * t * t * (3 - 2 * t), 0, -0.22 * arc); }
+    else if (mood.kind === 'loop') {
+      // The roll turns about Pip's own middle, so Pip never dips below its line as it goes over.
+      const t = clamp(mood.t, 0, 1), roll = Math.PI * 2 * t * t * (3 - 2 * t), cy = (this.pip.minY + this.pip.maxY) / 2;
+      this.pip.body.rotation.set(roll, 0, 0);
+      this.pip.body.position.set(0, cy - cy * Math.cos(roll), -cy * Math.sin(roll));
+    }
     else this.pip.body.rotation.set(0, 0, -0.22 * arc);
   }
 

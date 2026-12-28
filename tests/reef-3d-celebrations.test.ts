@@ -1,0 +1,407 @@
+/**
+ * RB1.14 (issue #588): what the 3D lagoon draws of Reef Builder's live animations and celebrations, and when. Each
+ * round is crafted, played through the real runtime on a fake clock in 10 ms frames, and drawn by the real lagoon
+ * (three/LagoonWorld.ts) through the real scene frame: the checks read the lagoon's own pools, the Islander's rig and
+ * Pip's model, never the constants.
+ * - the empty slot's 270 ms bubble ring and the settle's sand puff, with no board motion;
+ * - a clear: the glow at 0 ms, the lift at +120 ms, the drift over the rim from 0.15 to 0.75 s, the points at the line's
+ *   end at +0.60 s, the praise word only for 2 or more lines or a streak of 3, and a sparkle fading in 80 ms under a new
+ *   coral;
+ * - fish swimming free over the rim in 580 ms, Clean Reef's school and sunlight ripples for 1.2 s, the tide's 0.6 s
+ *   hold and 0.9 s wash, the out-of-hearts settle, the 1.2 s win cheer, and Pip strictly inside the band;
+ * - Reduce Motion: every one of those still, faded or gone, with the same timings; Home's rain, snow and leaves gone and
+ *   fireflies still;
+ * - nothing moves under Pause, and the frame stays within 120 draw calls with everything at once.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
+vi.mock("react-native", () => ({ Platform: { OS: "ios" }, AccessibilityInfo: {} }));
+vi.mock("react-native-svg", () => ({ default: "svg", G: "g", Path: "path", Circle: "circle" }));
+
+import { craft, colCells, fxRun, inside, islanderPose, pipOnScreen, polyp, positions, rowCells, type FxRun } from "./helpers/reef-3d-fx";
+
+const SIZES = [
+  { label: "iPhone upright", w: 393, h: 852 - 59 - 34 },
+  { label: "iPhone sideways", w: 852 - 59 - 59, h: 393 - 21 },
+  { label: "iPad upright", w: 820, h: 1180 - 24 - 20 },
+  { label: "iPad sideways", w: 1180, h: 820 - 24 - 20 },
+  { label: "320 x 568", w: 320, h: 568 - 20 },
+];
+
+let open: FxRun[] = [];
+const play = (...a: Parameters<typeof fxRun>) => { const r = fxRun(...a); open.push(r); return r; };
+afterEach(() => { for (const r of open) r.dispose(); open = []; });
+
+/** Free Play with row 3 one Polyp short of full (and a coral elsewhere, so it isn't a Clean Reef). */
+const oneLine = (overrides = {}) => craft("endless", [...rowCells(3, 0, 6), 56], [polyp(), polyp(1), polyp(3)], overrides);
+/** Row 3 and column 7 each one Polyp short at (3, 7): two lines at once. */
+const twoLines = () => craft("endless", [...rowCells(3, 0, 6), ...colCells(7, [0, 1, 2, 4, 5, 6, 7]), 56], [polyp(), polyp(1), polyp(3)]);
+/** After `place`, the play time of its event. */
+const placeAt = (r: FxRun, slot: number, row: number, col: number) => {
+  const e = r.send({ type: "place", slot, row, col }).find(x => x.kind === "place");
+  if (!e) throw new Error("the drop did not land");
+  return e.at;
+};
+/** Steps to `ms` after `from`. */
+const until = (r: FxRun, from: number, ms: number) => { const left = from + ms - r.now(); if (left > 0) r.step(left); r.draw(); };
+
+describe("RB1.14 picking up and placing", () => {
+  it("rings the empty slot with small rising bubbles for 270 ms on a pick-up, and never under Reduce Motion", () => {
+    for (const reduced of [false, true]) {
+      const r = play(oneLine(), { reduced });
+      r.step(200); // the opening tray's bud is over
+      const at = r.send({ type: "pick", slot: 1 }).find(e => e.kind === "pick")!.at;
+      until(r, at, 100);
+      expect(inside(r.world).bubbles.mesh.count, `reduced ${reduced}`).toBe(reduced ? 0 : 6);
+      until(r, at, 260);
+      expect(inside(r.world).bubbles.mesh.count).toBe(reduced ? 0 : 6);
+      until(r, at, 280);
+      expect(inside(r.world).bubbles.mesh.count).toBe(0);
+    }
+  });
+
+  it("puffs a little sand around a settled coral, moves no coral already on the reef, and puffs nothing under Reduce Motion", () => {
+    for (const reduced of [false, true]) {
+      const r = play(oneLine(), { reduced });
+      r.step(200);
+      const reef = () => inside(r.world).board.flatMap(b => positions(b.lit.mesh as never));
+      const before = reef();
+      const at = placeAt(r, 0, 0, 0);
+      until(r, at, 10);
+      const settled = reef();
+      expect(settled.length).toBe(before.length + 1);
+      expect(inside(r.world).puffs.mesh.count).toBe(reduced ? 0 : 4);
+      // No bounce and no shake: every coral stays exactly on its space, frame after frame.
+      for (const ms of [40, 120, 250]) { until(r, at, ms); expect(reef()).toEqual(settled); }
+      until(r, at, 330);
+      expect(inside(r.world).puffs.mesh.count).toBe(0);
+    }
+  });
+});
+
+describe("RB1.14 a line clear", () => {
+  it("glows at 0 ms, lifts as soft light at +120 ms, drifts over the side rim from 0.15 s and is gone by 0.75 s", () => {
+    const r = play(oneLine());
+    r.step(200);
+    const coralBefore = inside(r.world).board.reduce((n, b) => n + b.lit.mesh.count, 0);
+    const at = placeAt(r, 0, 3, 7);
+    until(r, at, 0);
+    // The rules cleared at once (the spaces are free), but the line's 8 coral still glow on their spaces.
+    expect(r.runtime.round.board.slice(24, 32)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    let c = r.draw();
+    expect(c.glowing.map(g => g.space).sort((a, b) => a - b)).toEqual(rowCells(3));
+    expect(inside(r.world).board.reduce((n, b) => n + b.lit.mesh.count, 0)).toBe(coralBefore - 7 + 8);
+    expect(inside(r.world).halo.mesh.count).toBe(8);
+    expect(inside(r.world).lights.mesh.count).toBe(0);
+    until(r, at, 110);
+    expect(r.draw().glowing).toHaveLength(8);
+    until(r, at, 130);
+    c = r.draw();
+    expect(c.glowing).toHaveLength(0);
+    expect(inside(r.world).lights.mesh.count).toBe(8);
+    expect(c.lights.every(l => l.lift > 0)).toBe(true);
+    // Until 0.15 s the light only lifts; then it drifts out over the nearer side rim.
+    until(r, at, 150);
+    const lifted = r.draw().lights.map(l => l.col);
+    expect(lifted).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    until(r, at, 450);
+    const drifting = r.draw().lights;
+    drifting.forEach((l, i) => expect(Math.abs(l.col - 3.5), `light ${i}`).toBeGreaterThan(Math.abs(i - 3.5)));
+    expect(drifting[0]!.col).toBeLessThan(0);
+    expect(drifting[7]!.col).toBeGreaterThan(7);
+    expect(positions(inside(r.world).lights.mesh as never)).not.toEqual([]);
+    until(r, at, 740);
+    expect(r.draw().lights.length).toBe(8);
+    until(r, at, 760);
+    expect(r.draw().lights).toHaveLength(0);
+    expect(inside(r.world).lights.mesh.count).toBe(0);
+  });
+
+  it("shows the points at the line's end at +0.60 s, and no praise word for a single line", () => {
+    const r = play(oneLine());
+    r.step(200);
+    const e = r.send({ type: "place", slot: 0, row: 3, col: 7 }).find(x => x.kind === "place")!;
+    until(r, e.at, 590);
+    expect(r.labels().points).toEqual([]);
+    until(r, e.at, 610);
+    const l = r.labels();
+    expect(l.points).toHaveLength(1);
+    expect(l.points[0]).toMatchObject({ text: `+${e.kind === "place" ? e.points : 0}`, space: 31 });
+    expect(l.praise).toBeNull();
+    until(r, e.at, 1310);
+    expect(r.labels().points).toEqual([]);
+  });
+
+  it("shows our own praise word with the points for 2 lines at once and for a streak of 3, never for a single line on a streak of 2", () => {
+    const two = play(twoLines());
+    two.step(200);
+    const at2 = placeAt(two, 0, 3, 7);
+    until(two, at2, 610);
+    expect(two.labels().praise?.text).toBe(REEF3D_PRAISE);
+    const streak3 = play(oneLine({ streak: 2 }));
+    streak3.step(200);
+    const at3 = placeAt(streak3, 0, 3, 7);
+    expect(streak3.runtime.round.streak).toBe(3);
+    until(streak3, at3, 610);
+    expect(streak3.labels().praise?.text).toBe(REEF3D_PRAISE);
+    const streak2 = play(oneLine({ streak: 1 }));
+    streak2.step(200);
+    const at4 = placeAt(streak2, 0, 3, 7);
+    expect(streak2.runtime.round.streak).toBe(2);
+    until(streak2, at4, 610);
+    expect(streak2.labels().points).toHaveLength(1);
+    expect(streak2.labels().praise).toBeNull();
+  });
+
+  it("takes the next coral at once, even onto a sparkling space, and fades that space's sparkle in 80 ms", () => {
+    const r = play(oneLine());
+    r.step(200);
+    const at = placeAt(r, 0, 3, 7);
+    until(r, at, 50);
+    expect(r.draw().sparkles.map(s => s.space)).toContain(24);
+    // Zero lockout: the next coral lands on space 24 at once.
+    const second = placeAt(r, 1, 3, 0);
+    expect(r.runtime.round.board[24]).toBe(1);
+    until(r, second, 40);
+    const half = r.draw().sparkles.find(s => s.space === 24)!;
+    const other = r.draw().sparkles.find(s => s.space === 25)!;
+    expect(half.opacity).toBeLessThan(other.opacity * 0.7);
+    until(r, second, 80);
+    expect(r.draw().sparkles.map(s => s.space)).not.toContain(24);
+    expect(r.draw().sparkles.map(s => s.space)).toContain(25);
+  });
+
+  it("lets a freed fish swim free over the rim in 580 ms", () => {
+    const r = play(oneLine({ fish: [26] }));
+    r.step(200);
+    const at = placeAt(r, 0, 3, 7);
+    until(r, at, 100);
+    const early = r.draw().swimming;
+    expect(early).toHaveLength(1);
+    expect(inside(r.world).swimming.lit.mesh.count).toBe(1);
+    until(r, at, 500);
+    const late = r.draw().swimming[0]!;
+    expect(late.col).toBeLessThan(early[0]!.col);
+    expect(late.col).toBeLessThan(0);
+    until(r, at, 590);
+    expect(r.draw().swimming).toHaveLength(0);
+    expect(inside(r.world).swimming.lit.mesh.count).toBe(0);
+  });
+});
+
+describe("RB1.14 Clean Reef", () => {
+  it("draws \"Clean Reef!\", a school sweeping the band and sunlight ripples for 1.2 s, never changing the sky", () => {
+    const r = play(craft("endless", rowCells(3, 0, 6), [polyp(), polyp(1), polyp(3)]));
+    r.step(200);
+    const look = r.world.currentLook;
+    const e = r.send({ type: "place", slot: 0, row: 3, col: 7 }).find(x => x.kind === "place")!;
+    expect(e.kind === "place" && e.cleanReef).toBe(true);
+    until(r, e.at, 300);
+    const a = positions(inside(r.world).school.lit.mesh as never);
+    expect(inside(r.world).ripples.mesh.count).toBeGreaterThan(0);
+    expect(r.labels().cleanReef?.text).toBe(REEF3D_CLEAN_REEF);
+    until(r, e.at, 700);
+    expect(positions(inside(r.world).school.lit.mesh as never)).not.toEqual(a);
+    until(r, e.at, 1190);
+    expect(r.draw().clean).not.toBeNull();
+    until(r, e.at, 1210);
+    expect(r.draw().clean).toBeNull();
+    expect(inside(r.world).ripples.mesh.count).toBe(0);
+    expect(inside(r.world).school.lit.mesh.count).toBe(0);
+    expect(r.labels().cleanReef).toBeNull();
+    expect(r.world.currentLook).toBe(look);
+  });
+});
+
+/** Rows 2, 4 and 6 fullest; a Polyp at (6, 6) leaves a Block that fits nowhere: a tide (from the engine's own test). */
+function preTide(hearts: number) {
+  const cells: number[] = [];
+  for (const r of [0, 3, 7]) for (const c of [0, 2, 4, 6]) cells.push(r * 8 + c);
+  for (const r of [1, 5]) for (const c of [1, 3, 5, 7]) cells.push(r * 8 + c);
+  for (const c of [1, 2, 3, 4, 5, 6]) cells.push(16 + c);
+  for (const c of [0, 2, 3, 4, 5, 6]) cells.push(32 + c);
+  for (const c of [0, 1, 2, 3, 4, 5]) cells.push(48 + c);
+  return craft("endless", cells, [polyp(1), { shape: 6, value: 1, color: 2, source: "dealt" }, null], { seed: 515, hearts, tides: 3 - hearts, fish: [0, 48], moves: 1, streak: 3, emptyDrops: 1 });
+}
+
+describe("RB1.14 the tide and the endings", () => {
+  it("holds 0.6 s, then the Islander waves while the coral of the three fullest rows rolls off and their fish swim away, over 0.9 s", () => {
+    const r = play(preTide(3));
+    r.step(200);
+    const at = placeAt(r, 0, 6, 6);
+    until(r, at, 300);
+    expect(r.draw().tide).toBeNull();
+    until(r, at, 610);
+    const start = r.draw();
+    expect(start.tide).not.toBeNull();
+    const washed = start.tide!.coral.length;
+    expect(washed).toBeGreaterThan(15);
+    expect(inside(r.world).tideCoral.reduce((n, b) => n + b.lit.mesh.count, 0)).toBe(washed);
+    expect(start.islander?.kind).toBe("wave");
+    expect(start.swimming.length).toBe(1);
+    until(r, at, 1100);
+    const mid = r.draw();
+    expect(mid.tide!.coral[0]!.col).toBeGreaterThan(start.tide!.coral[0]!.col);
+    until(r, at, 1510);
+    expect(r.draw().tide).toBeNull();
+    expect(inside(r.world).tideCoral.reduce((n, b) => n + b.lit.mesh.count, 0)).toBe(0);
+  });
+
+  it("settles calmly out of hearts: a 0.6 s hold, then still water with Pip nuzzling a hopeful Islander, and nothing shakes", () => {
+    const r = play(preTide(1));
+    r.step(200);
+    const at = placeAt(r, 0, 6, 6);
+    until(r, at, 300);
+    expect(r.draw().islander?.kind).toBe("hopeful");
+    expect(r.draw().pip).toBeNull();
+    until(r, at, 610);
+    const settle = r.draw();
+    expect(settle.calm).toBe(true);
+    expect(settle.pip?.kind).toBe("nuzzle");
+    const x0 = pipOnScreen(r.world).left;
+    const body: number[] = [];
+    for (const ms of [700, 900, 1100, 1300, 1550]) { until(r, at, ms); body.push(r.world.rig.body.position.y, r.world.rig.body.position.x); }
+    expect(new Set(body.map(v => v.toFixed(6))).size).toBe(1);
+    expect(pipOnScreen(r.world).left).toBeLessThan(x0);
+  });
+
+  it("cheers for the whole 1.2 s win: the Islander's biggest cheer and Pip's loop", () => {
+    const r = play(craft("w1-1", [...rowCells(3, 0, 6), 56], [polyp(), polyp(1), polyp(3)], { lines: 2 }));
+    r.step(200);
+    const at = placeAt(r, 0, 3, 7);
+    expect(r.runtime.timeline.stage.kind).toBe("ending");
+    for (const ms of [50, 300, 600, 1190]) {
+      until(r, at, ms);
+      expect(r.draw().islander, `${ms} ms`).toMatchObject({ kind: "cheer", size: 3 });
+      if (ms === 300) expect(r.draw().pip?.kind).toBe("loop");
+    }
+  });
+});
+
+describe("RB1.14 Pip and the Islander stay in their places", () => {
+  it("keeps Pip strictly inside the band through a loop, a cheer and a nuzzle, on every screen", () => {
+    for (const s of SIZES) {
+      for (const [label, make, slot, row, col, ms] of [
+        ["loop (streak 3)", () => oneLine({ streak: 2 }), 0, 3, 7, [60, 150, 300, 450, 590]],
+        ["cheer (single line)", () => oneLine(), 0, 3, 7, [60, 150, 250, 400, 490]],
+        ["nuzzle (out of hearts)", () => preTide(1), 0, 6, 6, [700, 1000, 1300, 1590]],
+      ] as const) {
+        const r = play(make(), { width: s.w, height: s.h });
+        r.step(200);
+        const at = placeAt(r, slot, row, col);
+        for (const t of ms) {
+          until(r, at, t);
+          const p = pipOnScreen(r.world), band = r.world.layout.band, room = r.world.standing;
+          const where = `${s.label} ${label} ${t} ms`;
+          expect(p.left, where).toBeGreaterThan(band.x);
+          expect(p.right, where).toBeLessThan(band.x + band.width);
+          expect(p.top, where).toBeGreaterThan(room.standTop);
+          expect(p.bottom, where).toBeLessThan(band.y + band.height);
+        }
+      }
+    }
+  });
+});
+
+describe("RB1.14 Reduce Motion: the same timings, with nothing left moving", () => {
+  it("fades a clear's light in place over 0.3 s from +120 ms instead of drifting", () => {
+    const r = play(oneLine(), { reduced: true });
+    r.step(200);
+    const at = placeAt(r, 0, 3, 7);
+    until(r, at, 50);
+    expect(r.draw().glowing).toHaveLength(8);
+    until(r, at, 200);
+    const a = positions(inside(r.world).lights.mesh as never), oa = inside(r.world).lightMat.opacity;
+    expect(r.draw().lights.map(l => l.col)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    until(r, at, 350);
+    expect(positions(inside(r.world).lights.mesh as never)).toEqual(a);
+    expect(inside(r.world).lightMat.opacity).toBeLessThan(oa);
+    until(r, at, 430);
+    expect(inside(r.world).lights.mesh.count).toBe(0);
+  });
+
+  it("fades freed fish where they were, stills the Clean Reef school and ripples, holds Pip's loop as a still cheer pose and the Islander's cheer as one pose", () => {
+    const r = play(craft("endless", rowCells(3, 0, 6), [polyp(), polyp(1), polyp(3)], { fish: [26], streak: 2 }), { reduced: true });
+    r.step(200);
+    const at = placeAt(r, 0, 3, 7);
+    until(r, at, 100);
+    const fish = positions(inside(r.world).swimming.lit.mesh as never), fishOpacity = inside(r.world).swimLit.opacity;
+    const school = positions(inside(r.world).school.lit.mesh as never), ripples = positions(inside(r.world).ripples.mesh as never);
+    const pip = [r.world.pip.body.rotation.x, r.world.pip.body.rotation.z, r.world.pip.root.parent!.position.y];
+    const pose = islanderPose(r.world);
+    expect(school.length).toBeGreaterThan(0);
+    expect(r.draw().pip).toMatchObject({ kind: "loop", still: true });
+    until(r, at, 400);
+    expect(positions(inside(r.world).swimming.lit.mesh as never)).toEqual(fish);
+    expect(inside(r.world).swimLit.opacity).toBeLessThan(fishOpacity);
+    expect(positions(inside(r.world).school.lit.mesh as never)).toEqual(school);
+    expect(positions(inside(r.world).ripples.mesh as never)).toEqual(ripples);
+    expect([r.world.pip.body.rotation.x, r.world.pip.body.rotation.z, r.world.pip.root.parent!.position.y]).toEqual(pip);
+    expect(islanderPose(r.world)).toEqual(pose);
+  });
+
+  it("fades the tide's coral where it was in 0.3 s, and keeps the wave still", () => {
+    const r = play(preTide(3), { reduced: true });
+    r.step(200);
+    const at = placeAt(r, 0, 6, 6);
+    until(r, at, 610);
+    const start = positions(inside(r.world).tideCoral[0]!.lit.mesh as never), o = inside(r.world).tideLit.opacity, pose = islanderPose(r.world);
+    until(r, at, 800);
+    expect(positions(inside(r.world).tideCoral[0]!.lit.mesh as never)).toEqual(start);
+    expect(inside(r.world).tideLit.opacity).toBeLessThan(o);
+    expect(islanderPose(r.world)).toEqual(pose);
+    until(r, at, 920);
+    expect(r.draw().tide).toBeNull();
+  });
+
+  it("removes Home's rain, snow and leaves, and holds the fireflies still", () => {
+    for (const weather of ["rain", "snow", "leaves", "fireflies"] as const) {
+      const r = play(oneLine(), { reduced: true, atmosphere: { timeOfDay: "night", weather } });
+      r.step(100);
+      const a = positions(inside(r.world).weather.mesh as never);
+      r.step(500);
+      const b = positions(inside(r.world).weather.mesh as never);
+      if (weather === "fireflies") { expect(a.length).toBeGreaterThan(0); expect(b).toEqual(a); }
+      else expect(a, weather).toEqual([]);
+      const moving = play(oneLine(), { reduced: false, atmosphere: { timeOfDay: "night", weather } });
+      moving.step(100);
+      expect(inside(moving.world).weather.mesh.count, `${weather} with motion`).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("RB1.14 nothing moves while the round isn't active", () => {
+  it("freezes every celebration under Pause and plays on from where it was", () => {
+    const r = play(oneLine({ fish: [26] }));
+    r.step(200);
+    const at = placeAt(r, 0, 3, 7);
+    until(r, at, 300);
+    const held = r.draw(), now = r.now();
+    r.send({ type: "pause" });
+    r.step(2000);
+    expect(r.now()).toBe(now);
+    expect(r.draw()).toEqual(held);
+    r.send({ type: "resume" });
+    r.step(100);
+    expect(r.now()).toBe(now + 100);
+    expect(r.draw().lights.length).toBe(8);
+  });
+});
+
+describe("RB1.14 the frame budget with every celebration at once", () => {
+  it("stays within 120 draw calls and 120,000 triangles on every screen", () => {
+    for (const s of SIZES) {
+      const r = play(craft("endless", [...rowCells(3, 0, 6), ...colCells(7, [0, 1, 2, 4, 5, 6, 7])], [polyp(), polyp(1), polyp(3)], { fish: [26, 15], streak: 2 }), { width: s.w, height: s.h, atmosphere: { timeOfDay: "night", weather: "fireflies" } });
+      r.step(200);
+      const at = placeAt(r, 0, 3, 7);
+      r.send({ type: "pick", slot: 1 });
+      until(r, at, 30);
+      const c = r.draw();
+      expect(c.clean).not.toBeNull();
+      expect(c.bubbles.length + c.puffs.length + c.glowing.length + c.swimming.length).toBeGreaterThan(0);
+      const st = r.world.measureFrameStats();
+      expect(st.drawCalls, s.label).toBeLessThanOrEqual(120);
+      expect(st.triangles, s.label).toBeLessThanOrEqual(120_000);
+    }
+  });
+});
