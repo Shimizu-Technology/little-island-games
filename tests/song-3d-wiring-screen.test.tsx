@@ -31,6 +31,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import type { ArcadeAction } from '../src/arcade/progress';
+import type { WorldId } from '../src/arcade/types';
 import type { Save } from '../src/state/validation';
 import type { Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
 import type { SongView } from './helpers/song-saves-view';
@@ -200,6 +201,7 @@ const { provedSong, songScoredSeed } = await import('../src/arcade/games/shell-s
 const { createSong3DState } = await import('../src/arcade/games/shell-song/song/state');
 const { createReef, reefLevel } = await import('../src/arcade/games/reef-builder/engine');
 const { StoreProvider, useStore } = await import('../src/state/Store');
+const { personFor } = await import('../src/personalization/model');
 const validation = await import('../src/state/validation');
 const previous = await import('./fixtures/song-saves/previous-rules.mjs');
 
@@ -217,7 +219,7 @@ const storeReady = () => Boolean(seen.store?.ready);
 const tick = (ms = 20) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 
-async function launch(worlds?: readonly ('w1' | 'w3' | 'endless')[]) {
+async function launch(worlds?: readonly (WorldId | 'endless')[]) {
   arcadePlays['shell-song'] = worlds ? withSong3D(PRODUCTION, { on: new Set(worlds) }) : PRODUCTION;
   seen.store = undefined;
   await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
@@ -332,6 +334,7 @@ async function tapFinishButton() {
   await tick(20);
 }
 const resultCard = () => pressables(/^(Try again|Play again|Next level)$/).length > 0;
+const WORLDS_ON = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless'] as const;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'], now: new Date('2026-12-28T10:00:00Z') });
@@ -848,6 +851,84 @@ describe('SS1.16 real-board Phase 1 save scenarios (on SS1.09 fixtures, zero res
       expect(family.raw === visitedRaw, `${name} stored bytes untouched`).toBe(true);
       await close();
     }
+  });
+});
+
+describe('SS1.19 real-screen world twists and saves with the test switch', () => {
+  it('keeps the W3 card and board in 2D at the checkpoint', async () => {
+    await launch();
+    await pickLevel('w3-1');
+    expect(screenText()).not.toContain('Repeat 4 growing songs');
+    expect(screenText()).not.toContain('Shorter, slower songs and a longer look at the right shell. Same stars.');
+    await press(/Let.s play|Show me & play/);
+    if (pressables(/I.m ready/).length) await press(/I.m ready/);
+    expect(board3D()).toHaveLength(0);
+    expect(root!.root.findAll(n => String(n.type) === 'mock-song-2d')).toHaveLength(1);
+  });
+
+  it.each([
+    { id: 'w2-1', shells: 4, goal: 'Repeat 3 growing songs', lengths: [2, 3, 4] },
+    { id: 'w3-1', shells: 5, goal: 'Repeat 4 growing songs', lengths: [2, 3, 4, 5] },
+    { id: 'w3-6', shells: 6, goal: 'Repeat 4 growing songs', lengths: [2, 2, 3, 4], helper: true, dare: 'Listen-only chorus' },
+    { id: 'w4-8', shells: 6, goal: 'Echo 4 new songs', lengths: [2, 3, 4, 4], helper: true },
+    { id: 'w5-8', shells: 6, goal: 'Echo 4 songs that repeat', lengths: [4, 6, 8, 10] },
+    { id: 'w6-8', shells: 6, goal: 'Repeat 5 growing songs', lengths: [2, 3, 4, 5, 6] },
+  ] as const)('$id plays its twist and saves through the existing Store', async row => {
+    const { id, shells, goal, lengths } = row;
+    const helper = 'helper' in row && row.helper;
+    const dare = 'dare' in row ? row.dare : undefined;
+    await launch(WORLDS_ON);
+    await selectLearner('family');
+    const { save, epoch } = store();
+    const { home } = personFor(save);
+    if (home.version !== 4) throw new Error('Expected a migrated Home save');
+    const atmosphere = { timeOfDay: 'night', weather: 'rain' } as const;
+    await act(async () => { store().personalize({ home: { ...home, atmosphere } }, { learner: 'family', epoch }); });
+    await tick(20);
+    const before = songView(onDisk());
+    await pickLevel(id);
+    for (const line of [goal, 'Finish with 1 slip or fewer', 'Finish with no slips', 'Shorter, slower songs and a longer look at the right shell. Same stars.']) {
+      expect(screenText(), id).toContain(line);
+    }
+    if (id === 'w5-8') expect(screenText()).toContain('Songs that repeat · 8');
+    await flip(/^Helper$/, helper);
+    if (dare) await flip(new RegExp(`^Dare: ${dare}`), true);
+    app.weatherDraws = 0;
+    await startRound();
+    expect(hosts('arcade-header-middle')).toHaveLength(1);
+    expect(app.weatherDraws).toBe(0);
+    expect(stageFrame().atmosphere).toEqual(atmosphere);
+    expect(stageFrame().layout.shells).toHaveLength(shells);
+
+    let lastSong: number[] = [];
+    for (const length of lengths) {
+      const song = await watchSong();
+      expect(song, id).toHaveLength(length);
+      if (id === 'w4-8') expect(song.slice(0, 2)).not.toEqual(lastSong.slice(0, 2));
+      else if (id === 'w5-8') expect(song.slice(0, length / 2)).toEqual(song.slice(length / 2));
+      else expect(song.slice(0, lastSong.length)).toEqual(lastSong);
+      for (const note of song) await tapShell(note);
+      lastSong = song;
+    }
+    if (id === 'w2-1' || id === 'w3-1' || id === 'w6-8') expect(new Set(lastSong).size).toBe(shells);
+    await tick(1400);
+    expect(resultCard()).toBe(true);
+    const score = lengths.reduce<number>((sum, length) => sum + 10 * length, 0);
+    expect(finishes()).toHaveLength(1);
+    expect(finishes()[0]).toMatchObject({ level: id, stars: 3, score, facts: { replays: 0 } });
+    expect(finishes()[0].helped).toBe(dare ? helper : undefined);
+    expect(finishes()[0].dare).toBe(dare ? SONG_DARES[1].slot : undefined);
+
+    const saved = onDisk(), after = songView(saved);
+    expect(previous.validArcade(saved.arcade)).toBe(true);
+    expect(previous.migrateArcade(saved.arcade!)).toBe(saved.arcade);
+    expectOnlyRises(before, after, id);
+    expect(after.people.family.song.stars).toEqual({ ...before.people.family.song.stars, [id]: 3 });
+    expect(after.people.family.song.best).toBe(Math.max(before.people.family.song.best, score));
+    expect(after.people.family.helper).toBe(helper);
+    expect(after.people.family.dares).toEqual(dare ? [before.people.family.dares[0], true] : before.people.family.dares);
+    expect(after.people.family.session).toBeNull();
+    expect(after.scores).toEqual(before.scores);
   });
 });
 

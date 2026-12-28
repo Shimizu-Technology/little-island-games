@@ -28,6 +28,8 @@ vi.mock('../src/components/feel', async original => (await import('./helpers/son
 vi.mock('../src/arcade/games/shell-song/play/Surface', () => import('../src/arcade/games/shell-song/play/Surface.web'));
 
 const { song3DLevel } = await import('../src/arcade/games/shell-song/song/levels3d');
+const { provedSong } = await import('../src/arcade/games/shell-song/song/proved');
+const songEngine = await import('../src/arcade/games/shell-song/song/engine');
 const { ShoreWorld } = await import('../src/arcade/games/shell-song/scene/shore');
 
 const W11 = song3DLevel('w1-1');
@@ -91,6 +93,62 @@ async function watchSong(): Promise<number[]> {
   return seen;
 }
 const voiceCalls = (from = 0) => board!.audio.calls.filter(c => c.t >= from && c.key.startsWith('song3d-voice-'));
+
+describe('SS1.19: certified seeds and World 5 practice on the mounted board', () => {
+  it('starts all 40 later levels with their SS1.07 certified seeds', async () => {
+    const start = vi.spyOn(songEngine, 'createSong3DEngine');
+    try {
+      for (const world of ['w2', 'w3', 'w4', 'w5', 'w6'] as const) {
+        for (let index = 1; index <= 8; index++) {
+          const level = song3DLevel(`${world}-${index}` as Parameters<typeof song3DLevel>[0]);
+          // Select a different pool entry on each level. Entropy itself is outside the served pool.
+          const entropy = 0x12345678 + index - 1;
+          const pool = provedSong.levels[level.id];
+          expect(pool, level.id).toHaveLength(8);
+          expect(pool, level.id).not.toContain(entropy);
+          await mount({ level, seed: entropy });
+          expect(start.mock.lastCall?.[1], level.id).toBe(pool[entropy % 8]);
+          board!.unmount(); board = null;
+        }
+      }
+      expect(start).toHaveBeenCalledTimes(40);
+    } finally {
+      start.mockRestore();
+    }
+  });
+
+  it('offers In parts from seven taps and plays one copy at a time before Whole song', async () => {
+    await mount({ level: song3DLevel('w5-8') });
+    for (const taps of [4, 6]) {
+      const song = await watchSong();
+      expect(song).toHaveLength(taps);
+      expect(has('song3d-button-in-parts')).toBe(false);
+      for (const slot of song) await tapShell(slot);
+    }
+    const song = await watchSong();
+    const tune = song.slice(0, 4);
+    expect(song).toEqual([...tune, ...tune]);
+    expect(tune[0]).not.toBe(tune.at(-1));
+
+    const press = (button: string) => act(() => one(`song3d-button-${button}`).props.onPress());
+    press('in-parts');
+    for (const part of [1, 2]) {
+      expect(textOf(one('song3d-hud-line'))).toBe(`Part ${part} of 2`);
+      const from = Date.now();
+      press('this-part');
+      await pass(6000);
+      expect(voiceCalls(from).map(call => call.key)).toEqual(tune.map(slot => `song3d-voice-${slot}`));
+      if (part === 1) press('next-part');
+    }
+    press('whole-song');
+    expect(await watchSong()).toEqual(song);
+    for (const slot of song) await tapShell(slot);
+    for (const slot of await watchSong()) await tapShell(slot);
+    await pass(1300);
+    expect(board!.ends).toHaveLength(1);
+    expect(board!.ends[0].result).toMatchObject({ stars: 3, score: 280, facts: { replays: 1 } });
+  });
+});
 
 describe('the touch layer: one surface over the shells, and nothing a reader could find over it', () => {
   it('draws one gesture surface over the shell field, with no accessibility element over it when no screen reader runs', async () => {

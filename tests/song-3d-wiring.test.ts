@@ -100,6 +100,34 @@ describe('(a) with SONG_3D empty, today\'s exact 2D entry unchanged (real withSo
 });
 
 describe('(b) every swapped field decides by level (mixed switch)', () => {
+  it('gates all 40 later cards, names, Helper and speech on each individual world', () => {
+    const { entry } = parts();
+    const worlds = ['w2', 'w3', 'w4', 'w5', 'w6'] as const;
+    for (const on of worlds) {
+      const mixed = withSong3D(entry, { on: new Set([on]) });
+      const helper = mixed.helperDetail as (learning: boolean, level: ArcadeLevel) => string;
+      for (const flat of songLevels) {
+        const level = mixed.level(flat.id);
+        expect(mixed.levels.find(l => l.id === flat.id)).toBe(level);
+        if (flat.world !== on) {
+          expect(level, flat.id).toBe(flat);
+          expect(helper(false, level), flat.id).toBe(SONG2D_HELPER_DEFAULT);
+          continue;
+        }
+        const goal = on === 'w2' ? 'Repeat 3 growing songs'
+          : on === 'w4' ? 'Echo 4 new songs'
+            : on === 'w5' ? `Echo ${flat.index === 8 ? 4 : 3} songs that repeat`
+              : `Repeat ${on === 'w6' && flat.index > 4 ? 5 : 4} growing songs`;
+        expect(level.goals, flat.id).toEqual([goal, 'Finish with 1 slip or fewer', 'Finish with no slips']);
+        expect(level.name, flat.id).toBe(on === 'w5' ? `Songs that repeat · ${flat.index}` : flat.name);
+        expect(level.world, flat.id).toBe(flat.world);
+        expect(helper(false, level), flat.id).toBe('Shorter, slower songs and a longer look at the right shell. Same stars.');
+        expect(mixed.startSpeech?.(false, false, level), flat.id).toBe('arcade-song-start-3d');
+        expect(mixed.speech(false, false, level), flat.id).toBe('arcade-song-intro-3d');
+      }
+    }
+  });
+
   it('World 1 on and every other world off: board, cards, controls, lesson and speech', () => {
     const { entry, drawn, Board3D, Pause3D } = parts();
     const mixed = withSong3D(entry, { on: new Set(['w1']), Board3D, Pause3D });
@@ -208,7 +236,7 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
 describe('(c) zero import side effects and light loading from plays.tsx', () => {
   it('the entry, 3D round wrappers, Pause part and pure modules declare only imports, types, functions, classes and constants', () => {
     const declaration = /^(import |export type |type |export const [\w$]+(?::[^=]+)? = |const [\w$]+(?::[^=]+)? = |let [\w$]+(?::[^=]+)? = |export function |function |export class |class |export \{ )/;
-    for (const file of ['entry.tsx', 'Round3D.tsx', 'RoundBoard.tsx', 'PauseExtra.tsx', 'PauseMeter.tsx', 'words.ts', 'meter.ts', 'choose.ts', 'dare.ts']) {
+    for (const file of ['entry.tsx', 'Round3D.tsx', 'RoundBoard.tsx', 'PauseExtra.tsx', 'PauseMeter.tsx', 'words.ts', 'meter.ts', 'choose.ts', 'dare.ts', 'whole.ts']) {
       const src = readFileSync(`${PLAY}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       const top = src.split('\n').filter(l => l.length && !/^\s/.test(l) && !/^[})\]]/.test(l));
       for (const line of top) expect(line, `${file}: ${line}`).toMatch(declaration);
@@ -254,6 +282,12 @@ describe('(c) zero import side effects and light loading from plays.tsx', () => 
     }
     return seen;
   };
+
+  it('the registry wrapper has only the switch as an eager dependency', () => {
+    const file = `${PLAY}/whole.ts`;
+    expect(staticSpecs(file)).toEqual(['./choose']);
+    expect([...loadedWith(file)].sort()).toEqual([`${PLAY}/choose.ts`, file]);
+  });
 
   it('Round3D.tsx loads React eagerly and the board, Pause part and lesson lazily', () => {
     const { staticSpecs: eager, dynamicSpecs: lazy } = runtimeEdgeKinds(`${PLAY}/Round3D.tsx`);
