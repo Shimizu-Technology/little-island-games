@@ -13,7 +13,7 @@ import {
   REEF3D_BAND_MIN,
   REEF3D_BUTTON_SIZE,
   REEF3D_ISLANDER_WIDTH,
-  REEF3D_NUMBER_ROW_HEIGHT,
+  REEF3D_NUMBER_BAND_HEIGHT,
   REEF3D_OVERLAY_TOP,
   REEF3D_PIP_WIDTH,
   REEF3D_SCORE_LINE_FIXED,
@@ -443,7 +443,7 @@ describe("Lower-band geometry, streak badge and zero overlap across every row at
             expect(l.bar.height, tag).toBe(48);
             expect(l.overlayTop, tag).toBe(48);
 
-            const extra = mode === "make-ten" ? 2 * REEF3D_NUMBER_ROW_HEIGHT : 0;
+            const extra = mode === "make-ten" ? REEF3D_NUMBER_BAND_HEIGHT : 0;
             expect(l.band.rect.height, tag).toBeGreaterThanOrEqual(REEF3D_BAND_MIN + extra - 1e-6);
             expect(l.band.rect.height, tag).toBeLessThanOrEqual(REEF3D_BAND_MAX + extra + 1e-6);
 

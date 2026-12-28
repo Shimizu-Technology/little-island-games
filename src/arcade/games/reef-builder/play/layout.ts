@@ -65,7 +65,8 @@ export const REEF3D_SCORE_LINE_HEIGHT = 28;
 export const REEF3D_SCORE_LINE_INSET = 12;
 /** Make Ten reserves two rows under its score for totals and any sums that don't fit alongside the score. */
 export const REEF3D_NUMBER_ROW_HEIGHT = REEF3D_SCORE_LINE_HEIGHT + 4;
-const MAKE_TEN_FEEDBACK_HEIGHT = 2 * REEF3D_NUMBER_ROW_HEIGHT;
+/** The bodies sit against the reef's rim, with the Islander's hair projecting above the character strip. */
+export const REEF3D_NUMBER_BAND_HEIGHT = 2 * REEF3D_NUMBER_ROW_HEIGHT + 18;
 /** Fixed icon, gaps and five hearts on the score line: 20 + 4 + 8 + 8 + 88 = 128 pt. */
 export const REEF3D_SCORE_LINE_FIXED = 128;
 export const REEF3D_SCORE_FONT_SIZE = 15;
@@ -761,7 +762,7 @@ export function reef3DLayout(
   const bar = rect(arena.x, arena.y, arena.width, REEF3D_OVERLAY_TOP);
   const lift = reef3DLiftOffset(height);
 
-  const feedbackHeight = mode === "make-ten" && options.numberFeedback !== false ? MAKE_TEN_FEEDBACK_HEIGHT : 0;
+  const feedbackHeight = mode === "make-ten" && options.numberFeedback !== false ? REEF3D_NUMBER_BAND_HEIGHT : 0;
   const upright = solveUprightCandidate(width, height, insets, arena, lift, feedbackHeight);
   const sideways = solveSidewaysCandidate(width, height, insets, arena, lift, feedbackHeight);
 
