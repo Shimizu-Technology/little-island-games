@@ -1,18 +1,13 @@
 /**
- * RB1.17 (issue #591): Reef Builder 3D's two spoken intro lines, and what the speech layer does with them before both
- * voices are recorded.
+ * Reef Builder 3D's two spoken intro lines and their recordings in both voices.
  *
  * - The words are written out here by value: short, for a young child, saying what the 2D lines say for the 3D board
  *   (the Islander building, a drag or the tap, the light and the second tap, rows and columns; Make Ten's totals).
  *   The world line is the lead's wording (review 1 of #676): no hearts or tides, which the board explains when one
  *   comes. Today's 2D lines are unchanged.
  * - The world line's words are the ones the "Show me" sheet shows (words.ts `REEF3D_INTRO_WORDS`), word for word.
- * - Until the lead records both voices at integration, the two keys wait in src/arcade/unrecorded.ts, and no recording
- *   is claimed for them: no row in scripts/learn/arcade.json (the manifest both voices are made from), no clip and no
- *   row in src/content/neuralAudio.ts.
- * - With the 3D switch on, a 3D level resolves its 3D key, and the arcade's speech says nothing for it ("Hear how to
- *   play" stays quiet and the words stay on screen), with no fallback to the 2D clip. With the switch off, as shipped,
- *   no player ever reaches these keys (tests/reef-3d-lesson-wiring.test.ts and tests/arcade-speech-keys.test.ts).
+ * - A test switch enables the 3D levels so the speech layer can exercise their recorded keys.
+ *   The shipped switch still routes all levels to their 2D lines.
  * Only Reef Builder's own `UNRECORDED` keys are read here.
  */
 import React from "react";
@@ -89,12 +84,14 @@ describe("the two 3D lines", () => {
     expect(REEF3D_INTRO_WORDS).toBe(lines[REEF3D_INTRO_SPEECH]);
   });
 
-  it("wait for their recordings: listed in unrecorded.ts, with no recording, clip or voice row claimed", () => {
+  it("are recorded word for word in both voices", () => {
     for (const key of KEYS) {
-      expect(UNRECORDED.has(key), key).toBe(true);
-      expect(recorded, key).not.toHaveProperty(key);
-      expect(voices, key).not.toContain(`"${key}"`);
-      for (const clip of [`assets/audio/${key}.m4a`, `assets/audio/calm/${key}.m4a`]) expect(existsSync(clip), clip).toBe(false);
+      expect(UNRECORDED.has(key), key).toBe(false);
+      expect(recorded[key], key).toBe(lines[key]);
+      for (const clip of [`assets/audio/${key}.m4a`, `assets/audio/calm/${key}.m4a`]) {
+        expect(existsSync(clip), clip).toBe(true);
+        expect(voices).toContain(`"${key}": require("../../${clip}")`);
+      }
     }
     // Today's 2D lines are recorded word for word, in both voices, and are not waiting.
     for (const key of ["arcade-reef-intro", "arcade-reef-ten"]) {
@@ -108,15 +105,13 @@ describe("the two 3D lines", () => {
 
 describe("switching on", () => {
   it("is held until both lines are recorded: the shipped REEF_3D stays empty while either key waits in unrecorded.ts", () => {
-    // Switching a level on without the recordings breaks the build here. The recording commit at switch-on removes
-    // the keys from UNRECORDED and adds their manifest rows and clips; then REEF_3D may list levels.
     const waiting = KEYS.filter(key => UNRECORDED.has(key));
     if (waiting.length > 0) expect([...REEF_3D], `REEF_3D lists levels while ${waiting.join(" and ")} have no recording`).toEqual([]);
   });
 });
 
 describe("the speech layer, with the 3D switch on", () => {
-  it("resolves the 3D key for a 3D level and says nothing for it, with no fallback; a 2D level's line plays as before", async () => {
+  it("plays the recorded key for each 3D level and the original key for a 2D level", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     let say: (key: string) => boolean = () => false;
     function Probe() {
@@ -127,19 +122,19 @@ describe("the speech layer, with the 3D switch on", () => {
     const entry = onEntry();
     const world = entry.speech(false, false, reefLevel("w1-2")), ten = entry.speech(true, false, reefLevel("learn-2"));
     expect([world, ten]).toEqual(["arcade-reef-intro-3d", "arcade-reef-ten-3d"]);
-    expect(say(world)).toBe(false);
-    expect(say(ten)).toBe(false);
-    expect(spoken).toEqual([]);
+    expect(say(world)).toBe(true);
+    expect(say(ten)).toBe(true);
+    expect(spoken).toEqual([world, ten]);
     // A 2D level in the same build hears today's recorded line.
     const twoD = entry.speech(false, false, reefLevel("w2-2"));
     expect(twoD).toBe("arcade-reef-intro");
     expect(say(twoD)).toBe(true);
-    expect(spoken).toEqual(["arcade-reef-intro"]);
+    expect(spoken).toEqual([world, ten, "arcade-reef-intro"]);
   });
 
-  it("the voice player has no clip for either key in either voice, so it would play nothing rather than another line", async () => {
+  it("the voice player has each 3D and 2D line in both voices", async () => {
     const { hasSpeech } = await vi.importActual<typeof import("../src/components/Audio")>("../src/components/Audio");
-    for (const key of KEYS) for (const voice of ["warm", "calm"] as const) expect(hasSpeech(key, voice), `${key} ${voice}`).toBe(false);
+    for (const key of KEYS) for (const voice of ["warm", "calm"] as const) expect(hasSpeech(key, voice), `${key} ${voice}`).toBe(true);
     for (const key of ["arcade-reef-intro", "arcade-reef-ten"]) for (const voice of ["warm", "calm"] as const) expect(hasSpeech(key, voice), `${key} ${voice}`).toBe(true);
   });
 });
