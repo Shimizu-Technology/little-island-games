@@ -621,12 +621,12 @@ export class LagoonWorld implements SplashWorld {
       this.m.compose(this.v.set(at.x, at.y, at.z), this.q.identity(), this.s.set(grow * at.scale, grow * at.scale * (1 - s.age), 1));
       this.spray.setMatrixAt(n++, this.m);
     }
-    // Flip's rings: at his depth on the water's surface, just in front of him and far behind the halves, so none ever
-    // covers a whole fruit, a puffer fish or a half. Each grows out and settles flat by the end of its life.
+    // Flip's rings: at his depth on the water's surface, just behind him (his body covers the ring's middle) and far
+    // behind the halves, so none ever covers a whole fruit, a puffer fish or a half. Each grows out and settles flat.
     let k = 0;
     for (const r of f.flipRings) {
       if (k++ >= FLIP_RING_SLOTS) break;
-      // `r.x` is at his depth; the ring stands a little nearer, under the same point on screen.
+      // `r.x` is at his depth; the ring stands a little farther, under the same point on screen.
       const u = Math.min(1, Math.max(0, r.age / r.life)), at = (CAMERA_DISTANCE - FLIP_RING_Z) / CAMERA_DISTANCE, grow = (FLIP_RING_SIZE[0] + (FLIP_RING_SIZE[1] - FLIP_RING_SIZE[0]) * u) * at;
       this.m.compose(this.v.set((r.x * (CAMERA_DISTANCE - FLIP_RING_Z)) / (CAMERA_DISTANCE - FLIP_Z), 0, FLIP_RING_Z), this.q.identity(), this.s.set(grow, grow * (1 - u), 1));
       this.spray.setMatrixAt(n++, this.m);

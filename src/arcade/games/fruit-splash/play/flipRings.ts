@@ -10,7 +10,7 @@
  * - **Before the card:** the round's end beat (endBeat.ts) has him dive back in at `END_LEAP_SECONDS`; that ring is
  *   quicker, so it has settled `FLIP_RING_CLEAR` before the shortest beat ends and the card opens. Every ring from
  *   earlier in the round has ended by then too.
- * - **Never over a fruit:** each is drawn at his own depth in the waves, just in front of him and behind the halves'
+ * - **Never over a fruit:** each is drawn at his own depth in the waves, just behind him and far behind the halves'
  *   plane (`FLIP_RING_Z`), so with the depth test no ring covers a whole fruit, a puffer fish or a half, as Flip never
  *   does (LagoonWorld.ts).
  * - **Reduce Motion:** none, as a missed fruit's splash is dropped.
@@ -28,8 +28,11 @@ export const FLIP_RING_SECONDS = 0.5;
 export const FLIP_RING_CLEAR = 0.1;
 /** His last ring of the round, back in the water in the end beat, settles `FLIP_RING_CLEAR` before the shortest beat with a leap ends (Reduce Motion's has none). */
 export const FLIP_LAST_RING_SECONDS = Math.min(FLIP_RING_SECONDS, END_BEAT_SECONDS - END_LEAP_SECONDS - FLIP_RING_CLEAR);
-/** His ring's depth: just in front of every point of him (none is farther than a quarter of his length from his middle), and far behind the halves. */
-export const FLIP_RING_Z = FLIP_Z + 0.25 * FLIP_LENGTH + 0.01;
+/**
+ * His ring's depth: just behind every point of him (none is farther than a quarter of his length from his middle), so
+ * his body covers its middle and the spray shows round him, never painted across him, and far behind the halves.
+ */
+export const FLIP_RING_Z = FLIP_Z - 0.25 * FLIP_LENGTH - 0.01;
 
 /** One of Flip's rings: where it is (world x at his depth), how long ago it began and how long it lasts, and why. */
 export type FlipRing = { readonly x: number; readonly age: number; readonly life: number; readonly kind: 'out' | 'in' };
