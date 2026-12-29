@@ -9,7 +9,7 @@
  * surface lit with its own triangle's normal; and the fruit lit straight on and as the camera sees their faces.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { Box3, Color, Matrix4, Vector3, type BufferAttribute, type BufferGeometry, type InstancedMesh, type InterleavedBufferAttribute, type Material, type Mesh, type MeshBasicMaterial } from 'three';
+import { Box3, Color, Matrix4, SRGBColorSpace, Vector3, type BufferAttribute, type BufferGeometry, type InstancedMesh, type InterleavedBufferAttribute, type Material, type Mesh, type MeshBasicMaterial } from 'three';
 import { defaultLook } from '../src/islander/look';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { cameraBottom, cameraEase, catchLine, followBottom, followCamera, createCamera } from '../src/arcade/games/tall-order/order/camera';
@@ -282,6 +282,14 @@ describe('every Home sky and weather, drawn in 3D', () => {
   });
 });
 
+/**
+ * The starfruit's golden yellow sits between the banana's yellow and the mango's orange (order p1.23). Those two pairs
+ * stay clearly apart in colour, at least GOLDEN_APART in CIEDE2000 (about 2 is a just-noticeable difference), though
+ * nearer than the 10 every other pair keeps; the star's five points tell the starfruit from both by shape alone.
+ */
+const GOLDEN_NEIGHBOURS = ['mango/starfruit', 'banana/starfruit'];
+const GOLDEN_APART = 6;
+
 describe('the six fruit, told apart without colour vision under every sky', () => {
   /** A fruit's outline as the camera sees it: its triangles filled on a grid over its box. */
   function silhouette(kind: FruitKind, n = 48): boolean[] {
@@ -317,7 +325,7 @@ describe('the six fruit, told apart without colour vision under every sky', () =
   });
 
   it('and in colour under every sky, for normal sight; for colour-blind sight the shapes above still tell them apart', () => {
-    const world = new StandWorld(defaultLook), report: Record<string, string> = {};
+    const world = new StandWorld(defaultLook), report: Record<string, string> = {}, golden: Record<string, string> = {};
     for (const timeOfDay of timesOfDay) {
       world.update({ state: busy(0), framing: framingOf(viewNamed('iPhone 15 upright')), reducedMotion: false, dt: 1 / 60, atmosphere: { timeOfDay, weather: 'clear' } });
       // Straight on against straight on, and as seen against as seen.
@@ -325,16 +333,77 @@ describe('the six fruit, told apart without colour vision under every sky', () =
       for (const sight of SIGHT_NAMES) {
         let least = Infinity;
         for (const which of [0, 1]) for (let i = 0; i < looks.length; i++) for (let j = i + 1; j < looks.length; j++) {
-          const by = apart(looks[i][which].colour, looks[j][which].colour, sight);
+          const by = apart(looks[i][which].colour, looks[j][which].colour, sight), pair = `${FRUIT_KINDS[i]}/${FRUIT_KINDS[j]}`;
+          // The golden starfruit sits between the banana and the mango (order p1.23): those two pairs have their own floor.
+          if (GOLDEN_NEIGHBOURS.includes(pair)) { if (sight === 'normal') golden[`${timeOfDay} ${pair}`] = Math.min(by, Number(golden[`${timeOfDay} ${pair}`] ?? Infinity)).toFixed(1); continue; }
           least = Math.min(least, by);
         }
         report[`${timeOfDay} ${sight}`] = least.toFixed(1);
       }
     }
     console.log('least CIEDE2000 between two fruit:', report);
+    console.log('the golden starfruit and its neighbours (CIEDE2000):', golden);
     for (const timeOfDay of timesOfDay) expect(Number(report[`${timeOfDay} normal`]), timeOfDay).toBeGreaterThanOrEqual(10);
+    for (const [where, by] of Object.entries(golden)) expect(Number(by), where).toBeGreaterThanOrEqual(GOLDEN_APART);
     world.dispose();
     // Planted fault: the lime and starfruit as they were (#3E8E41, #C9D94A) fail it by day at 8.6 (breadfruit/lime).
+    // Planted fault: a starfruit in the banana's own yellow (#F2D33A) fails the golden pairs' floor at 0.0.
+  });
+});
+
+/**
+ * The starfruit is golden yellow, never brown (order p1.23): its colour as drawn under each sky, on the facet the
+ * light finds most and on the one it finds least, stays in GOLDEN's hue band and over that sky's lightness floor; the
+ * card's flat colour too. Hue and lightness are the screen's (sRGB HSL), as a colour picker reads a still. The fruit's
+ * outline is its sky's ink, and keeps at least 3:1 against everything behind the play envelope.
+ */
+const GOLDEN = {
+  /** Golden yellow: past orange (about 30°), short of lemon yellow (about 55°). */
+  hue: [32, 52],
+  /** The least lightness, in %, on the lit facet and on the shaded one: the night sky is dimmer for every fruit. */
+  lit: { day: 45, sunset: 45, night: 37 },
+  shade: { day: 32, sunset: 32, night: 25 },
+  card: 45,
+} as const;
+const hslOf = (c: Rgb) => {
+  const o = { h: 0, s: 0, l: 0 };
+  new Color(...(c.map(v => Math.min(1, Math.max(0, v))) as [number, number, number])).getHSL(o, SRGBColorSpace);
+  return { h: o.h * 360, s: o.s * 100, l: o.l * 100 };
+};
+const shownHex = (c: Rgb) => `#${new Color(...(c.map(v => Math.min(1, Math.max(0, v))) as [number, number, number])).getHexString().toUpperCase()}`;
+
+describe('the starfruit is golden yellow under every sky (order p1.23)', () => {
+  it('its lit and shaded facets stay golden yellow over each sky\'s lightness floor, and its outline keeps 3:1', () => {
+    const world = new StandWorld(defaultLook), report: Record<string, string> = {};
+    for (const timeOfDay of timesOfDay) {
+      world.update({ state: busy(0), framing: framingOf(viewNamed('iPhone 15 upright')), reducedMotion: false, dt: 1 / 60, atmosphere: { timeOfDay, weather: 'clear' } });
+      // The facets the camera sees, each lit with its own normal; slivers under 2% of the fruit's face left out.
+      const seen = fruitSeen(world, 'starfruit'), total = seen.reduce((sum, f) => sum + f.area, 0);
+      const facets = seen.filter(f => f.area >= 0.02 * total).map(f => ({ ...hslOf(f.colour), hex: shownHex(f.colour), colour: f.colour })).sort((a, b) => a.l - b.l);
+      const shade = facets[0], lit = facets[facets.length - 1], ink = colourOf(world.fruitInk);
+      // The outline against the backdrop, under every weather of this sky, on every checked view, low and high.
+      let outline = Infinity;
+      for (const weather of weatherKinds) for (const v of CONTRAST_VIEWS.map(viewNamed)) for (const n of [0, 30]) {
+        const f = framingOf(v, true);
+        world.update({ state: busy(n), framing: f, reducedMotion: false, dt: 1 / 60, atmosphere: { timeOfDay, weather } });
+        for (const b of backdrop(world, f)) outline = Math.min(outline, contrast(ink, b.colour));
+      }
+      report[timeOfDay] = `lit ${lit.hex} (hue ${lit.h.toFixed(0)}°, L ${lit.l.toFixed(0)}%), shade ${shade.hex} (hue ${shade.h.toFixed(0)}°, L ${shade.l.toFixed(0)}%), outline ${outline.toFixed(2)}:1 against the backdrop, ${contrast(ink, lit.colour).toFixed(2)}:1 and ${contrast(ink, shade.colour).toFixed(2)}:1 against the lit and shaded fill`;
+      for (const [name, facet] of [['lit', lit], ['shade', shade]] as const) {
+        expect(facet.h, `${timeOfDay} ${name} hue`).toBeGreaterThanOrEqual(GOLDEN.hue[0]);
+        expect(facet.h, `${timeOfDay} ${name} hue`).toBeLessThanOrEqual(GOLDEN.hue[1]);
+        expect(facet.l, `${timeOfDay} ${name} lightness`).toBeGreaterThanOrEqual(GOLDEN[name][timeOfDay]);
+      }
+      expect(outline, `${timeOfDay} outline`).toBeGreaterThanOrEqual(ISSUE.outline);
+    }
+    const card = hslOf(rgb(FRUIT_COLOURS.starfruit));
+    console.log('the starfruit by sky:', report, `card ${FRUIT_COLOURS.starfruit} (hue ${card.h.toFixed(0)}°, L ${card.l.toFixed(0)}%)`);
+    expect(card.h).toBeGreaterThanOrEqual(GOLDEN.hue[0]);
+    expect(card.h).toBeLessThanOrEqual(GOLDEN.hue[1]);
+    expect(card.l).toBeGreaterThanOrEqual(GOLDEN.card);
+    world.dispose();
+    // Planted faults: the old base colour (#C29A0E) fails the lit floor by day (38%); the star without its lean toward
+    // the sun (STAR_LEAN 0) fails the shaded floor by day (27%).
   });
 });
 

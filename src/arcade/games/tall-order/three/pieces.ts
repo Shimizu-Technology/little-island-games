@@ -15,11 +15,13 @@ import { TRAY_DESIGNS, type TrayDesign } from './trayLook';
 
 /**
  * Each kind's colour. Hex only (patches/three+0.187.0.patch). The three greens are told apart by colour and shape
- * (order p1.18): the yellow-gold starfruit, the dull olive breadfruit with its bumps and the bright, fresh lime are each
- * at least 15 apart (CIEDE2000) in day light, and the lime stays light (tests/order-alive.test.ts).
+ * (order p1.18): the starfruit, the dull olive breadfruit with its bumps and the bright, fresh lime are each at least 15
+ * apart (CIEDE2000) in day light, and the lime stays light (tests/order-alive.test.ts). The starfruit is a clear golden
+ * yellow on its lit and its shaded facets under every sky (order p1.23, tests/order-sky.test.ts); it sits between the
+ * banana's yellow and the mango's orange, nearer in colour than the other kinds are, and its star tells it apart.
  */
 export const FRUIT_COLOURS: Record<FruitKind, string> = {
-  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#C29A0E', breadfruit: '#7F8C38', lime: '#6FCF45',
+  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#FFBE0B', breadfruit: '#7F8C38', lime: '#6FCF45',
 };
 const LEAF = '#2F7A3A', STEM = '#6B4A2B';
 
@@ -43,9 +45,17 @@ function fit(g: BufferGeometry, w: number, h: number, d: number): BufferGeometry
 /** The starfruit's inner rim points, as a share of its tips' reach (order p1.17): five deep points, as the card's star. */
 export const STAR_INNER = 0.55;
 /**
+ * How far the starfruit's front leans toward the sun, in radians (order p1.23), before it is fitted to FRUIT_DEPTH.
+ * Its facets then all catch some sun, so its shaded ridges stay golden rather than brown under every sky
+ * (tests/order-sky.test.ts). The sun is the beach's (kit3d/scene.ts `addLights`): up and to the left, seen end on.
+ */
+export const STAR_LEAN = (25 * Math.PI) / 180;
+const SUN_SIDE = [-7 / Math.hypot(7, 9), 9 / Math.hypot(7, 9)] as const;
+/**
  * A star's prism, end on: ten rim points round its axis (toward the camera), every even one a tip at radius 1 and every
  * odd one drawn in to STAR_INNER, chosen by the point's own index, never by a rounded angle. Its first tip points up, as
- * the order card's star does (play/cardLook.ts). Closed: a low-peaked front, a low-peaked back and ten sides.
+ * the order card's star does (play/cardLook.ts `starRim`). Closed: a low-peaked front, a low-peaked back and ten sides,
+ * all leaning STAR_LEAN toward the sun.
  */
 export function starPrism(color: string): BufferGeometry {
   const rim = Array.from({ length: 10 }, (_, i) => {
@@ -53,7 +63,7 @@ export function starPrism(color: string): BufferGeometry {
     return [Math.cos(a) * r, Math.sin(a) * r] as const;
   });
   // Each face rises to a low point at its middle, as a starfruit's ridges do, so its facets catch the light.
-  const pos: number[] = [], half = 0.3, peak = half + 0.25;
+  const pos: number[] = [], half = 0.3, peak = half + 0.25, lean = Math.tan(STAR_LEAN);
   const face = (a: readonly number[], b: readonly number[], c: readonly number[], out: readonly number[]) => {
     // Each triangle wound so its normal points away from the middle (`out`): the star is star-shaped round its axis.
     const n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
@@ -68,6 +78,9 @@ export function starPrism(color: string): BufferGeometry {
     face(f0, b0, b1, out);
     face(f0, b1, f1, out);
   }
+  // The whole star leans its front toward the sun (STAR_LEAN): every point moves straight back or forward, never
+  // sideways, so its outline end on and its ten sides, parallel to its axis, stay as they were.
+  for (let i = 0; i < pos.length; i += 3) pos[i + 2] -= lean * (SUN_SIDE[0] * pos[i] + SUN_SIDE[1] * pos[i + 1]);
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   return paint(g, color);

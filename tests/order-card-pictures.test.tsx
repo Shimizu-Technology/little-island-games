@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FRUIT_KINDS, orderLevels, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { FREE_LONGEST } from '../src/arcade/games/tall-order/order/free';
 import { FRUIT_COLOURS } from '../src/arcade/games/tall-order/three/pieces';
-import { CARD_BACKGROUND, CARD_FRUIT_COLOURS, CARD_INK, CARD_OUTLINE, CARD_PICTURES, CARD_TEXT, CARD_UNITS, pictureParts, type PictureBox, type CardPicture } from '../src/arcade/games/tall-order/play/cardLook';
+import { CARD_BACKGROUND, CARD_FRUIT_COLOURS, CARD_INK, CARD_OUTLINE, CARD_PICTURES, CARD_TEXT, CARD_UNITS, inkOf, isTriangle, partCovers, pictureParts, triangleView, type CardPicture, type PicturePart } from '../src/arcade/games/tall-order/play/cardLook';
 import { CARD, CARD_NUMBER, cardHeight, cardLeast, cardScoreSize, cardSlots, cardTextWidth, orderFraming, overlaps, type Box, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import type { CardPart } from '../src/arcade/games/tall-order/order/orders';
@@ -38,13 +38,14 @@ const LARGEST = 3.12, TEXT_SIZES = [1, 1.3, 2, LARGEST];
 /** Samples per picture unit, and the grid's reach past the picture's own 40-unit box on each side. */
 const RES = 4, MARGIN = 6;
 
-/** Whether a point (in units) is inside a part grown by `grow` all round: a turned rounded box. */
-function insidePart(p: PictureBox, grow: number, x: number, y: number) {
-  const a = (-p.turn * Math.PI) / 180, dx = x - p.x, dy = y - p.y;
-  const lx = Math.abs(dx * Math.cos(a) - dy * Math.sin(a)), ly = Math.abs(dx * Math.sin(a) + dy * Math.cos(a));
-  const r = p.r + grow, qx = lx - (p.w / 2 + grow - r), qy = ly - (p.h / 2 + grow - r);
-  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r <= 0;
-}
+/** Whether a point (in units) is inside a part grown by `grow` all round: a turned rounded box, or a triangle. */
+const insidePart = (p: PicturePart, grow: number, x: number, y: number) => partCovers(p, grow, x, y);
+/** A part's area, in square units. */
+const areaOf = (p: PicturePart) => {
+  if (!isTriangle(p)) return p.w * p.h;
+  const [a, b, c] = p.points;
+  return Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2;
+};
 /** A picture's silhouette, its outline's outer edge, sampled over its box and MARGIN units round it. */
 function silhouette(picture: CardPicture) {
   const parts = pictureParts(picture), n = (CARD_UNITS + 2 * MARGIN) * RES, cells: boolean[] = [];
@@ -95,7 +96,7 @@ describe('each kind\'s picture on the card', () => {
     expect(CARD_FRUIT_COLOURS).toEqual(FRUIT_COLOURS);
     for (const kind of FRUIT_KINDS) {
       // The fruit's own colour is its largest part's.
-      const body = pictureParts(CARD_PICTURES[kind]).reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
+      const body = pictureParts(CARD_PICTURES[kind]).reduce((a, b) => (areaOf(b) > areaOf(a) ? b : a));
       expect(body.fill, kind).toBe(FRUIT_COLOURS[kind]);
       const e = extent(MASKS[kind]);
       expect(e.x0, kind).toBeGreaterThanOrEqual(0);
@@ -122,6 +123,44 @@ describe('each kind\'s picture on the card', () => {
     // The two green kinds the stand-in rounds mixed up differ by shape: the star's points against the small oval.
     expect(Math.max(...shared['starfruit/lime'])).toBeLessThanOrEqual(0.7);
     // Planted fault: drawing the lime with the starfruit's star, in the lime's colour, fails the first check in the loop.
+  });
+});
+
+describe('the card\'s crisp star (order p1.23)', () => {
+  const star = pictureParts(CARD_PICTURES.starfruit), tris = star.filter(isTriangle);
+  it('each triangle\'s view, turned about its middle, puts its corners on the triangle\'s', () => {
+    expect(tris).toHaveLength(5);
+    for (const t of tris) {
+      const v = triangleView(t), a = (v.turn * Math.PI) / 180, cx = v.x + v.width / 2, cy = v.y + v.height / 2;
+      // The box's bottom left, bottom right and its top corner `left` in, turned about the box's middle.
+      const at = ([x, y]: readonly [number, number]) => [cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a), cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a)];
+      const drawn = [at([v.x, v.y + v.height]), at([v.x + v.width, v.y + v.height]), at([v.x + v.left, v.y])];
+      expect(v.left).toBeGreaterThanOrEqual(0);
+      expect(v.right).toBeGreaterThanOrEqual(0);
+      expect(v.height).toBeGreaterThan(0);
+      for (const p of t.points) expect(Math.min(...drawn.map(d => Math.hypot(d[0] - p[0], d[1] - p[1]))), JSON.stringify(p)).toBeLessThan(1e-9);
+    }
+    // Planted fault: turning each view the other way (turn negated) puts the corners off the triangle's.
+  });
+  it('shows no seam inside the star: every edge of a part inside it lies well inside another part', () => {
+    // Along each part's own edge, every point more than 0.6 units inside the star must be covered by another part,
+    // 0.5 units in, so the ink drawn beneath never shows through between two parts.
+    const inStar = (x: number, y: number, by: number) => star.some(q => partCovers(q, 0, x, y)) && [0, 1, 2, 3, 4, 5, 6, 7].every(k => star.some(q => partCovers(q, 0, x + by * Math.cos(k * Math.PI / 4), y + by * Math.sin(k * Math.PI / 4))));
+    const coveredBy = (q: PicturePart, x: number, y: number, by: number) => [0, 1, 2, 3, 4, 5, 6, 7].every(k => partCovers(q, 0, x + by * Math.cos(k * Math.PI / 4), y + by * Math.sin(k * Math.PI / 4)));
+    let seams = 0, checked = 0;
+    star.forEach((p, i) => {
+      const edge: (readonly [number, number])[] = [];
+      if (isTriangle(p)) p.points.forEach((a, k) => { const b = p.points[(k + 1) % 3]; for (let s = 0; s <= 60; s++) edge.push([a[0] + ((b[0] - a[0]) * s) / 60, a[1] + ((b[1] - a[1]) * s) / 60]); });
+      else for (let s = 0; s < 120; s++) edge.push([p.x + (p.w / 2) * Math.cos((s * Math.PI) / 60), p.y + (p.h / 2) * Math.sin((s * Math.PI) / 60)]);
+      for (const [x, y] of edge) {
+        if (!inStar(x, y, 0.6)) continue;
+        checked++;
+        if (!star.some((q, j) => j !== i && coveredBy(q, x, y, 0.5))) seams++;
+      }
+    });
+    expect(checked).toBeGreaterThan(200);
+    expect(seams).toBe(0);
+    // Planted fault: the star as ten thin triangles round its middle, each meeting the next edge to edge, fails here.
   });
 });
 
@@ -262,9 +301,10 @@ describe('contrast on the card', () => {
     // Every outline the pictures draw is the one ink, and every number the one text colour.
     for (const { kind } of LARGEST_ORDERS[1].parts) {
       const picture = card.findAll(n => host(n) && n.props.testID === `order-card-fruit-${kind}`)[0];
-      const colours = picture.findAll(m => host(m) && m !== picture).map(m => m.props.style.backgroundColor);
-      // One ink box drawn under each box of the picture: every edge a child sees is the ink.
-      expect(colours.filter(c => c === CARD_INK).length, kind).toBe(pictureParts(CARD_PICTURES[kind]).length);
+      const colours = picture.findAll(m => host(m) && m !== picture).map(m => m.props.style.backgroundColor ?? m.props.style.borderBottomColor);
+      // The ink drawn under each part of the picture (a grown box, or a triangle's sides and corners): every edge a
+      // child sees is the ink.
+      expect(colours.filter(c => c === CARD_INK).length, kind).toBe(pictureParts(CARD_PICTURES[kind]).flatMap(p => inkOf(p, CARD_OUTLINE, CARD_INK)).length);
     }
     for (const t of card.findAll(n => host(n) && (n.props.testID === 'order-card-count' || n.props.testID === 'order-card-score'))) expect(t.props.style.color).toBe(CARD_TEXT);
     // Planted fault: an outline in the starfruit's own green (#BBD655, 1.5:1 on the card) fails the 3:1 check in the loop.
