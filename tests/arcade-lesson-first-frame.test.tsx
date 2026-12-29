@@ -52,6 +52,18 @@ const rt = vi.hoisted(() => ({
   preloads: [] as string[],
   /** The lesson never mounts in the sheet (it failed to): no frame attaches to the gate. */
   noLesson: false,
+  /** The test entry's `lesson3D`: whether its own lesson draws in 3D (covered, its intro waiting for the picture). */
+  lesson3D: true,
+  /** What had been said when the Show me sheet first drew, before its content (and so the lesson's frame) was there. */
+  spokenAtSheetOpen: null as null | string[],
+  /** The arena's laid-out size, as its host reads (undefined: a host that can't be read, so the first guess stands). */
+  arena: undefined as undefined | { width: number; height: number },
+  /** The size each draw of the round's board got. */
+  boardSizes: [] as [number, number][],
+  /** Where the lesson's own box sits in its frame, as the host reads it (undefined: the host can't say). */
+  lessonRect: undefined as undefined | { left: number; top: number; width: number; height: number },
+  /** The entry's preloads reject (an offline load), to show the screen ignores it and tries again next time. */
+  preloadFails: false,
   /** For a 'preloaded' board: its loader's gate. */
   boardLoad: null as null | (() => void),
 }));
@@ -100,7 +112,7 @@ vi.mock('../src/components/ui', async () => {
   const Sheet = ({ visible, title, onClose, children }: { visible: boolean; title?: string; onClose: () => void; children: React.ReactNode }) => {
     const [shown, setShown] = useState(visible);
     useEffect(() => { if (visible) setShown(true); else rt.fades.push(() => setShown(false)); }, [visible]);
-    if (visible && !shown) rt.sheetFirstCommits++;
+    if (visible && !shown) { rt.sheetFirstCommits++; rt.spokenAtSheetOpen ??= [...rt.spoken]; }
     return shown ? createElement('sheet', { title, onClose, closing: !visible }, children) : null;
   };
   return { Button: 'Button', Chip: 'Chip', Copy: 'Copy', Heading: 'Heading', IconButton: 'IconButton', PressableScale: 'PressableScale', ToggleRow: 'ToggleRow', styles: {}, Sheet };
@@ -159,6 +171,7 @@ vi.mock('../src/arcade/plays', async importOriginal => {
   }
   function TestBoard(props: ArcadeBoardProps) {
     rt.boardRenders++;
+    rt.boardSizes.push([props.width, props.height]);
     return createElement('test-board', { active: props.active }, createElement(Which.Provider, { value: 'board' },
       rt.board === 'gl' ? createElement(GLStage, { testID: 'board-gl', active: props.active, onFrame: () => {} })
         : rt.board === 'lazy' || rt.board === 'preloaded' ? createElement(Suspense, { fallback: createElement(Fallback) }, createElement(rt.LazyBoard as React.ComponentType)) : null));
@@ -173,13 +186,18 @@ vi.mock('../src/arcade/plays', async importOriginal => {
   }
   (globalThis as { __lessonDrawn?: unknown }).__lessonDrawn = Drawn;
   const crossing = actual.arcadePlays['crab-crossing'];
-  const preloadBoard = () => { rt.preloads.push('board'); const lazy = rt.LazyBoard as { preload?: () => Promise<void> } | null; void lazy?.preload?.(); };
-  return { ...actual, arcadePlays: { ...actual.arcadePlays, 'crab-crossing': { ...crossing, Board: TestBoard, Teach: TestLesson, ownLesson: (level: unknown) => !rt.ownLesson || !!level, preloadBoard, preloadLesson: () => { rt.preloads.push('lesson'); }, PauseExtra: undefined, Scene: undefined, onMap: undefined } } };
+  const preloadBoard = () => {
+    rt.preloads.push('board');
+    if (rt.preloadFails) return Promise.reject(new Error('offline'));
+    const lazy = rt.LazyBoard as { preload?: () => Promise<void> } | null;
+    return lazy?.preload?.();
+  };
+  return { ...actual, arcadePlays: { ...actual.arcadePlays, 'crab-crossing': { ...crossing, Board: TestBoard, Teach: TestLesson, ownLesson: (level: unknown) => !rt.ownLesson || !!level, lesson3D: () => rt.lesson3D, preloadBoard, preloadLesson: () => { rt.preloads.push('lesson'); }, PauseExtra: undefined, Scene: undefined, onMap: undefined } } };
 });
 
 const { ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');
 const { LESSON_FIRST_FRAME_LIMIT, LESSON_HINT_DELAY } = await import('../src/arcade/lessonGate');
-const { LESSON_BACKDROPS, LESSON_HINT, LESSON_SKY } = await import('../src/arcade/LessonFirstFrame');
+const { LESSON_BACKDROPS, LESSON_HINT, LESSON_RADII, LESSON_RADIUS, LESSON_SKY } = await import('../src/arcade/LessonFirstFrame');
 const { preloadableLazy } = await import('../src/arcade/kit3d/preload');
 const { Profiler } = React;
 const { arcadeGames } = await import('../src/arcade/registry');
@@ -216,9 +234,19 @@ async function lessonDraws(create = rt.creates[0]) {
 }
 
 /** The lesson's frame is a page or native element that can count its children, as React Native's DOM-like elements do. */
-const createNodeMock = (element: React.ReactElement) => (element.props as { testID?: string }).testID === 'arcade-lesson-box'
-  ? { get childElementCount() { return all('test-lesson').length + lessonCover().length + blank().length; } }
-  : { scrollTo() {}, focus() {}, measure() {} };
+const createNodeMock = (element: React.ReactElement) => {
+  const testID = (element.props as { testID?: string }).testID;
+  if (testID === 'arcade-lesson-box') return {
+    get childElementCount() { return all('test-lesson').length + lessonCover().length + blank().length; },
+    // Only when the test lays the lesson box out: React Native's elements read their rects as the page's do.
+    ...rt.lessonRect && {
+      getBoundingClientRect: () => ({ left: 0, top: 100, width: 390, height: 480 }),
+      get firstElementChild() { const at = rt.lessonRect!; return { getBoundingClientRect: () => ({ ...at, top: at.top + 100 }) }; },
+    },
+  };
+  if (testID === 'arcade-arena' && rt.arena) { const size = rt.arena; return { getBoundingClientRect: () => ({ left: 0, top: 0, ...size }) }; }
+  return { scrollTo() {}, focus() {}, measure() {} };
+};
 
 async function openCard(coached: boolean, strict = false) {
   const one = addLearner(undefined, 'Tester', 'tester'), learning = selectLearner(rt.twoLearners ? addLearner(one, 'Other', 'other') : one, 'tester');
@@ -247,7 +275,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { noLesson: false, fallbacks: 0, sheetFirstCommits: 0, ownLesson: false, twoLearners: false, store: null, preloads: [], boardLoad: null, board: '2d', LazyBoard: null, boardRenders: 0, lesson: 'gl', Lazy: null, creates: [], boardCreates: [], raf: [], lessonDrawn: 0, foreground: true, narration: true, spoken: [], announced: [], fades: [] });
+  Object.assign(rt, { noLesson: false, lesson3D: true, spokenAtSheetOpen: null, arena: undefined, boardSizes: [], lessonRect: undefined, preloadFails: false, fallbacks: 0, sheetFirstCommits: 0, ownLesson: false, twoLearners: false, store: null, preloads: [], boardLoad: null, board: '2d', LazyBoard: null, boardRenders: 0, lesson: 'gl', Lazy: null, creates: [], boardCreates: [], raf: [], lessonDrawn: 0, foreground: true, narration: true, spoken: [], announced: [], fades: [] });
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -564,13 +592,23 @@ describe('round 1 review (#694)', () => {
     expect(rt.spoken).toEqual([introKey()]);
   });
 
-  it('B1: a 2D own lesson speaks in the press that opens it, before any display frame, as before', async () => {
-    rt.lesson = '2d';
+  it('B1: a 2D own lesson (its entry says it isn\'t 3D) speaks in the press, before its frame is there, as before', async () => {
+    rt.lesson = '2d'; rt.lesson3D = false;
     await openCard(true);
     rt.raf.length = 0;
     await act(async () => { buttonText('How to play · show me')!.props.onPress(); });
+    // Said by the press itself: already said when the sheet first drew, a commit before its lesson's frame.
+    expect(rt.spokenAtSheetOpen).toEqual([introKey()]);
     expect(rt.spoken).toEqual([introKey()]);
     expect(rt.raf).toHaveLength(0);
+  });
+
+  it('B1: a 3D own lesson that shows at once still says its intro only once its frame shows it, not in the press', async () => {
+    rt.lesson = '2d';
+    await openCard(true);
+    await act(async () => { buttonText('How to play · show me')!.props.onPress(); });
+    expect(rt.spokenAtSheetOpen).toEqual([]);
+    expect(rt.spoken).toEqual([introKey()]);
   });
 
   it('B1: the shared lesson (no own lesson for this level) speaks at once, as before, with no frame round it', async () => {
@@ -603,16 +641,12 @@ describe('round 1 review (#694)', () => {
     expect(rt.spoken).toEqual([]);
   });
 
-  it('a lesson the screen knows can\'t be covered (an own lesson with no 3D backdrop) speaks in the press, even with no frame', async () => {
-    const table = LESSON_BACKDROPS as Record<string, string | undefined>, backdrop = table['crab-crossing'];
-    delete table['crab-crossing'];
-    try {
-      rt.lesson = '2d'; rt.noLesson = true;
-      await openCard(true);
-      await act(async () => { buttonText('How to play · show me')!.props.onPress(); });
-      expect(all('arcade-lesson-box')).toHaveLength(0);
-      expect(rt.spoken).toEqual([introKey()]);
-    } finally { table['crab-crossing'] = backdrop; }
+  it('a lesson the screen knows can\'t be covered (its entry says it isn\'t 3D) speaks in the press, even with no frame', async () => {
+    rt.lesson = '2d'; rt.noLesson = true; rt.lesson3D = false;
+    await openCard(true);
+    await act(async () => { buttonText('How to play · show me')!.props.onPress(); });
+    expect(all('arcade-lesson-box')).toHaveLength(0);
+    expect(rt.spoken).toEqual([introKey()]);
   });
 
   it('a 3D lesson that never mounts still says its intro, when the limit ends', async () => {
@@ -711,6 +745,117 @@ describe('round 1 review (#694)', () => {
     await act(async () => { root = TestRenderer.create(<React.Suspense fallback={<View testID="fallback"/>}><Comp/></React.Suspense>); });
     expect(all('fallback')).toHaveLength(0);
     expect(all('loaded')).toHaveLength(1);
+  });
+
+  it('S4: preloadableLazy before its code is in: suspends as React.lazy, shows a failed load, then tries it again', async () => {
+    let tries = 0, fail: (error: Error) => void = () => {}, arrive = () => {};
+    const Loaded: React.ComponentType<object> = () => <View testID="loaded"/>;
+    const Comp = preloadableLazy<object>(() => {
+      tries++;
+      return tries === 1
+        ? new Promise<{ default: React.ComponentType<object> }>((_, no) => { fail = no; })
+        : new Promise<{ default: React.ComponentType<object> }>(yes => { arrive = () => yes({ default: Loaded }); });
+    });
+    class Boundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+      state = { failed: false };
+      static getDerivedStateFromError() { return { failed: true }; }
+      render() { return this.state.failed ? <View testID="failed"/> : this.props.children; }
+    }
+    const tree = () => <Boundary><React.Suspense fallback={<View testID="fallback"/>}><Comp/></React.Suspense></Boundary>;
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // Unloaded, it suspends under its fallback, as React.lazy does.
+      await act(async () => { root = TestRenderer.create(tree()); });
+      expect(all('fallback')).toHaveLength(1);
+      expect(all('loaded')).toHaveLength(0);
+      // The load fails while it draws: the boundary shows it, as it would React.lazy's.
+      await act(async () => { fail(new Error('offline')); });
+      expect(all('failed')).toHaveLength(1);
+      expect(Comp.loaded).toBe(false);
+      // A draw never loads again by itself (offline, that would loop): drawn again, it shows the same failure.
+      await act(async () => { root!.unmount(); });
+      await act(async () => { root = TestRenderer.create(tree()); });
+      expect(tries).toBe(1);
+      expect(all('failed')).toHaveLength(1);
+      // The next preload (the next start card) tries again. A draw while that load is still out waits for it under its
+      // fallback, as a fresh React.lazy would, never showing the old failure, and draws once the code is in.
+      await act(async () => { root!.unmount(); });
+      let retry: Promise<void> | undefined;
+      await act(async () => { retry = Comp.preload(); });
+      expect(tries).toBe(2);
+      await act(async () => { root = TestRenderer.create(tree()); });
+      expect(all('failed')).toHaveLength(0);
+      expect(all('fallback')).toHaveLength(1);
+      await act(async () => { arrive(); await retry; });
+      expect(all('loaded')).toHaveLength(1);
+      expect(Comp.loaded).toBe(true);
+    } finally { quiet.mockRestore(); }
+  });
+
+  it('S2: a loader that throws at once rejects preload() as one that fails later, and never throws from it', async () => {
+    let tries = 0;
+    const Comp = preloadableLazy<object>(() => { tries++; if (tries === 1) throw new Error('offline'); return Promise.resolve({ default: () => null }); });
+    let started: Promise<void> | undefined;
+    expect(() => { started = Comp.preload(); }).not.toThrow();
+    await expect(started).rejects.toThrow('offline');
+    await Comp.preload();
+    expect(Comp.loaded).toBe(true);
+  });
+
+  it('S2: a preload that rejects is ignored by the screen: no unhandled rejection', async () => {
+    const unhandled: unknown[] = [], note = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', note);
+    try {
+      rt.preloadFails = true;
+      await openCard(true);
+      await act(async () => { await new Promise(done => setImmediate(done)); });
+      expect(rt.preloads.filter(p => p === 'board')).toHaveLength(1);
+      expect(unhandled).toEqual([]);
+    } finally { process.off('unhandledRejection', note); }
+  });
+
+  it('N1: the screen going drops an intro still waiting for a lesson that never mounted', async () => {
+    rt.noLesson = true;
+    await showMe();
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    await act(async () => { vi.advanceTimersByTime(LESSON_FIRST_FRAME_LIMIT * 2); });
+    expect(rt.spoken).toEqual([]);
+  });
+
+  it('N2: the cover is drawn in the lesson box\'s own bounds and corner, not the whole frame', async () => {
+    rt.lessonRect = { left: 45, top: 10, width: 300, height: 380 };
+    await showMe();
+    const look = Object.assign({}, ...[lessonCover()[0].props.style].flat(9).filter(Boolean)) as Record<string, unknown>;
+    expect(look).toMatchObject({ position: 'absolute', left: 45, top: 10, width: 300, height: 380, borderRadius: LESSON_RADII['crab-crossing'] ?? LESSON_RADIUS });
+    expect(look.right).toBeUndefined();
+    await act(async () => { root!.unmount(); });
+    // A lesson that says its own corner gets it.
+    const play = arcadePlays['crab-crossing'] as { lessonRadius?: number };
+    play.lessonRadius = 16;
+    try {
+      await showMe();
+      const own = Object.assign({}, ...[lessonCover()[0].props.style].flat(9).filter(Boolean)) as Record<string, unknown>;
+      expect(own.borderRadius).toBe(16);
+    } finally { delete play.lessonRadius; }
+  });
+
+  it('S1: no board mounts before the arena is measured: every draw of it gets the measured size', async () => {
+    rt.arena = { width: 321, height: 654 }; rt.board = 'gl';
+    await openCard(true);
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
+    expect(rt.boardSizes.length).toBeGreaterThan(0);
+    expect(new Set(rt.boardSizes.map(size => size.join('x')))).toEqual(new Set(['321x654']));
+  });
+
+  it('S1: the same for a round started under the Show me sheet, with the round still held until its first frame', async () => {
+    rt.arena = { width: 321, height: 654 }; rt.board = 'gl';
+    await showMe(true);
+    await act(async () => { pressButton('Teach play'); });
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    expect(rt.boardSizes.length).toBeGreaterThan(0);
+    expect(new Set(rt.boardSizes.map(size => size.join('x')))).toEqual(new Set(['321x654']));
+    expect(rt.boardCreates.length).toBeGreaterThan(0);
   });
 
   it('B3: a learner switch while the round is held under an own lesson never silences the next learner\'s intro', async () => {
