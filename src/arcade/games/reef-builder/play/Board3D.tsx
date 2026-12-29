@@ -64,7 +64,7 @@ import { reef3DOpening, type Reef3DSaved } from "./resume";
 import type { Reef3DState } from "./state";
 import { REEF3D_FIRST_DROP } from "./words";
 import { createReef3DFx, reef3DCelebration, reef3DFxLabels, reef3DFxOn, reef3DFxPassedBest, reef3DFxPrune, type Reef3DFx, type ReefFxLabels } from "./celebrate";
-import { reef3DCues, reef3DVibrate } from "./sounds";
+import { reef3DCues, reef3DVibrate } from "./cues";
 import { REEF3D_CHOOSE_FIRST, reef3DChosenLine, reef3DCoralLabel, reef3DEventLines, reef3DFitLine, Reef3DReaderQueue, reef3DSpaceLabel } from "./a11y";
 import { REEF3D_SPOT_DASH, REEF3D_SPOT_DASH_WIDTH, REEF3D_SPOT_EDGE, REEF3D_SPOT_EDGE_WIDTH, reef3DKeyAction, type Reef3DKeyAction } from "./keys";
 import { Reef3DReaderReef } from "./ReaderReef";

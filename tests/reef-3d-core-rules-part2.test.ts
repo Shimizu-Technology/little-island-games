@@ -235,7 +235,7 @@ describe("RB1.05 isolation and the Phase 1 switch", () => {
     // RB1.17 (issue #591) adds the Show me lesson's picture (ShowMe.tsx: React, the GL stage, its stills' timers), loaded
     // only by Round3D.tsx's lazy import; its round, framing and modes (lesson.ts, lessonView.ts, lessonModes.ts) stay pure.
     const screenWiring = ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];
-    // The sound wiring imports the switch and only the engine's event type.
+    // The sound registry reads the switch. The board cues stay independent of the registry.
     const wiring = new Set(["choose.ts", "sounds.ts", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     expect(playFiles.map((f) => path.basename(f))).toEqual(expect.arrayContaining(["engine3d.ts", "dealer.ts"]));
