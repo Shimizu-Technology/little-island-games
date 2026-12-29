@@ -167,8 +167,15 @@ export function inkOf(p: PicturePart, grow: number, ink: string): PicturePart[] 
   return [{ points: p.points, fill: ink }, ...sides, ...p.points.map(([x, y]) => round(x, y, 2 * grow, ink))];
 }
 
-/** A length in points rounded to whole device pixels at `scale` pixels a point, as React Native's PixelRatio.roundToNearestPixel rounds. */
-export const toDevicePixels = (points: number, scale: number) => Math.round(points * scale) / scale;
+/**
+ * A length in points rounded to whole device pixels at `scale` pixels a point, as React Native's
+ * PixelRatio.roundToNearestPixel rounds. A scale that is missing, 0, negative or not finite counts as 1, so a host
+ * that reports none still draws whole points, never NaN.
+ */
+export const toDevicePixels = (points: number, scale: number | undefined) => {
+  const s = typeof scale === 'number' && Number.isFinite(scale) && scale > 0 ? scale : 1;
+  return Math.round(points * s) / s;
+};
 
 /**
  * A triangle's view on a picture drawn `k` points a unit, on a screen of `scale` pixels a point (order p1.23 review): a
@@ -177,7 +184,7 @@ export const toDevicePixels = (points: number, scale: number) => Math.round(poin
  * same triangle and iOS never stretches a fractional border. The box is placed so its middle stays the triangle view's
  * middle, and it turns about that middle.
  */
-export function triangleStyle(t: PictureTriangle, k: number, scale: number): { left: number; top: number; bottomWidth: number; leftWidth: number; rightWidth: number; turn: number } {
+export function triangleStyle(t: PictureTriangle, k: number, scale: number | undefined): { left: number; top: number; bottomWidth: number; leftWidth: number; rightWidth: number; turn: number } {
   const v = triangleView(t), bottomWidth = toDevicePixels(v.height * k, scale), leftWidth = toDevicePixels(v.left * k, scale), rightWidth = toDevicePixels(v.right * k, scale);
   const cx = (v.x + v.width / 2) * k, cy = (v.y + v.height / 2) * k;
   return { left: cx - (leftWidth + rightWidth) / 2, top: cy - bottomWidth / 2, bottomWidth, leftWidth, rightWidth, turn: v.turn };

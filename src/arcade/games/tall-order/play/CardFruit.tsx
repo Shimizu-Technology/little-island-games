@@ -12,8 +12,9 @@ import type { FruitKind } from '../order/levels';
 import { CARD_INK, CARD_OUTLINE, CARD_PICTURES, CARD_UNITS, inkOf, isTriangle, triangleStyle, type PicturePart } from './cardLook';
 
 export function CardFruit({ kind, size }: { kind: FruitKind; size: number }) {
-  // The screen's pixels a point (PixelRatio.get()'s value), read with the window: 1 where a host gives none.
-  const scale = useWindowDimensions().scale || 1;
+  // The screen's pixels a point (PixelRatio.get()'s value), read with the window; toDevicePixels takes 1 where a host
+  // gives none.
+  const scale = useWindowDimensions().scale;
   const k = size / CARD_UNITS;
   const draw = (p: PicturePart, key: string) => {
     if (isTriangle(p)) {

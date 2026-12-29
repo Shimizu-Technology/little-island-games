@@ -321,7 +321,7 @@ describe('contrast on the card', () => {
  */
 type Drawn = { colour: string; part: PicturePart; style: Record<string, unknown> };
 function drawnParts(root: ReactTestInstance, k: number): Drawn[] {
-  const picture = root.findAll(n => host(n) && String(n.props.testID ?? '').startsWith('order-card-fruit-'))[0];
+  const picture = root.findAll(n => host(n) && n.props.testID === 'order-card-fruit-starfruit')[0];
   return picture.findAll(n => host(n) && n !== picture).map(n => {
     const st = n.props.style, turn = Number(/^(-?[\d.e-]+)deg$/.exec(st.transform[0].rotate)![1]);
     if (st.backgroundColor !== undefined) {
@@ -376,6 +376,27 @@ describe('the card star as CardFruit draws it (order p1.23 review)', () => {
     const k = CARD.picture / CARD_UNITS, fills = drawnParts(root!.root, k).filter(d => isTriangle(d.part) && d.colour === FRUIT_COLOURS.starfruit);
     expect(fills).toHaveLength(5);
     STAR_TRIANGLES.forEach((t, i) => { for (const p of t.points) expect(Math.min(...(fills[i].part as PictureTriangle).points.map(q => near(q, p))) * k).toBeLessThanOrEqual(1 / 3 + 1e-9); });
+  });
+});
+
+describe('a screen that reports no pixel scale (order p1.23 review)', () => {
+  afterEach(() => { win.scale = undefined; });
+  /** The card's star triangles' placings and border widths, drawn by OrderCard with the window reporting `scale`. */
+  async function starStyles(scale: number | undefined) {
+    win.scale = scale;
+    const f = orderFraming(393, 852, { top: 59, bottom: 34 }, 1, true);
+    await act(async () => { root = TestRenderer.create(<OrderCard frame={f} parts={LARGEST_ORDERS[1].parts} score={12} rio={{ cheering: false, lift: 0 }}/>); });
+    const out = drawnParts(root!.root, CARD.picture / CARD_UNITS).filter(d => isTriangle(d.part)).map(d => [d.style.left, d.style.top, d.style.borderBottomWidth, d.style.borderLeftWidth, d.style.borderRightWidth] as number[]);
+    act(() => root?.unmount()); root = undefined;
+    return out;
+  }
+  it.each([[0], [undefined], [-2], [Number.NaN], [Number.POSITIVE_INFINITY]])('with a scale of %s the star draws as at 1x: every placing and border finite and the same', async scale => {
+    const one = await starStyles(1), got = await starStyles(scale);
+    expect(got).toHaveLength(10);
+    for (const v of got.flat()) expect(Number.isFinite(v), `${scale}: ${v}`).toBe(true);
+    expect(got).toEqual(one);
+    // Planted fault: toDevicePixels without its guard (rounding at the scale as given) draws NaN at scale 0 and with
+    // no scale: fails the finite check.
   });
 });
 
