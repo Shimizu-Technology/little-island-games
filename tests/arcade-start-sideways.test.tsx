@@ -24,7 +24,7 @@ import React, { createContext } from "react";
 import { StyleSheet } from "react-native";
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRendererJSON } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ArcadeGameScreen, START_FADE, START_MORE_SIZE } from "../src/arcade/ArcadeScreen";
+import { ArcadeGameScreen, START_FADE, START_MORE_SIZE, startFirstView } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress } from "../src/arcade/progress";
 import { CHROME_MAX, wordWidth } from "../src/components/wordFit";
@@ -313,12 +313,23 @@ async function layoutPass(): Promise<Omit<Screen, "passes">> {
       const column = allByTestID(id)[0];
       if (column) column.props.onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: frameOf(column).width, height: frameOf(column).bottom - frameOf(column).top } } });
     }
+    // On a short sideways window in one column, the card's first pieces report their heights (hub/card-entrance).
+    for (const piece of firstPieces()) piece.props.onLayout?.({ nativeEvent: { layout: { x: 0, y: frameOf(piece).top - card.top, width: frameOf(piece).width, height: frameOf(piece).bottom - frameOf(piece).top } } });
     // …and again after the card: the scroll view also reports when the dock appears and it shrinks.
     mapLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screenW, height: viewBottom - viewTop } } });
   });
   const howTo = root!.root.findAll(n => String(n.type) === "Pressable" && n.props.accessibilityRole === "button" && textOf(n) === "How to play · show me")[0];
   const scrollEnd = containerTop + containerH + num(content.paddingBottom);
   return { viewTop, viewBottom, dockTop, floor, cue: allByTestID("arcade-start-more").length > 0, card, howTo, scrollEnd };
+}
+/** The card's first pieces that report their heights: its level pill, name and goal, and the star goals' box. */
+function firstPieces() {
+  const card = byTestID("arcade-start-card");
+  const words = card.findAll(n => isText(n) && (textOf(n).includes("Level\u00a0") || textOf(n) === "Free play"))[0];
+  let pill = words?.parent ?? undefined;
+  while (pill && !(host(pill) && flat(pill.props.style).borderRadius === 999)) pill = pill.parent ?? undefined;
+  const goals = card.findAll(n => host(n) && String(n.type) === "Svg").length || card.findAll(n => isText(n) && textOf(n).startsWith("Your own pace")).length ? goalsBox() : undefined;
+  return [pill, ...allByTestID("arcade-start-name"), ...allByTestID("arcade-start-words"), goals].filter((n): n is ReactTestInstance => !!n && frames.has(n));
 }
 /** The choices column's share of the card held sideways (1.5 or 2), or 0 in one column. */
 const split = () => { const c = allByTestID("arcade-start-choices")[0]; return c ? num(flat(c.props.style).flex) : 0; };
@@ -572,6 +583,79 @@ describe("arcade start card on a phone held sideways", () => {
     if (f.bottom > s.viewBottom) expect(s.cue).toBe(true);
     else expect(f.bottom).toBeLessThanOrEqual(s.viewBottom - (s.cue ? START_FADE : 0));
     expectNothingCut(s, "free 844x390");
+  });
+});
+
+describe("the start card's first view on a short sideways window at large text ends on a whole line (hub/card-entrance)", () => {
+  /** Lay the screen out until the strip's height settles too (its room below the words is measured from the pieces). */
+  async function settled() {
+    let s = await layout(), was = -1;
+    for (let i = 0; i < 6; i++) {
+      const strip = allByTestID("arcade-start-more")[0], now = strip ? num(flat(strip.props.style).paddingBottom) : 0;
+      if (now === was) return s;
+      was = now; s = await layout();
+    }
+    throw new Error("the strip never settled");
+  }
+  // The start card is the shared screen's: the same for every game (Fruit Splash's own stills are in the PR's evidence).
+  for (const [width, height] of [[844, 390], [667, 375], [932, 430], [568, 320]] as const) for (const game of ["crab-crossing", "beach-ball"] as const) for (const card of ["w1-1", "free"] as const) {
+    it(`${game} ${card} at ${width} x ${height}, largest text: the pill and the whole name, no line cut, More below under a whole line`, async () => {
+      at(width, height, LARGEST, width < 800 ? noInsets : undefined);
+      db.raw = saveWith({ game, coached: true });
+      await openCard(card, game);
+      const s = await settled();
+      const cardNode = byTestID("arcade-start-card"), label = `${game} ${card} ${width}x${height}`;
+      // One column; no picture above the card, so the card starts at the top of the view.
+      expect(flat(cardNode.props.style).flexDirection).toBeUndefined();
+      const area = root!.root.find(n => host(n) && hostKids(n).includes(cardNode));
+      expect(hostKids(area)[0], `${label}: nothing above the card`).toBe(cardNode);
+      // The pill and the whole name are in the first view, above the scroll view's edge.
+      const name = byTestID("arcade-start-name"), pill = firstPieces()[0];
+      expect(firstPieces()).toHaveLength(4);
+      expect(frameOf(pill).top, `${label}: the pill starts in view`).toBeGreaterThanOrEqual(s.viewTop);
+      expect(frameOf(pill).bottom, `${label}: the pill is whole`).toBeLessThanOrEqual(s.viewBottom + 0.5);
+      // The name is whole wherever the view reaches its end without the snap (in the browser at 844 x 390 and 667 x 375 it
+      // does; this layout's lines and dock are drawn taller than a device's, so here it may not, and then only the pill shows).
+      const room = num(flat(byTestID("arcade-start-more").props.style).paddingBottom) - 3, natural = s.viewBottom + room;
+      if (frameOf(name).bottom <= natural + 0.5) expect(frameOf(name).bottom, `${label}: the name ends at ${frameOf(name).bottom.toFixed(0)}, the view at ${s.viewBottom.toFixed(0)}`).toBeLessThanOrEqual(s.viewBottom + 0.5);
+      // No line of the card, nor a box in it, is cut by the scroll view's edge: "More below" sits under a whole line.
+      expect(s.cue, `${label}: More below shows`).toBe(true);
+      for (const n of cardNode.findAll(k => host(k) && frames.has(k) && (isText(k) || k === goalsBox()))) {
+        const f = frameOf(n);
+        expect(f.top < s.viewBottom - 0.5 && f.bottom > s.viewBottom + 0.5, `${label}: "${labelOf(n)}" (${f.top.toFixed(0)}–${f.bottom.toFixed(0)}) is cut by the edge at ${s.viewBottom.toFixed(0)}`).toBe(false);
+      }
+      const strip = byTestID("arcade-start-more");
+      expect(frameOf(strip).top).toBeCloseTo(s.viewBottom, 5);
+      expectNothingCut(s, label);
+    });
+  }
+
+  it("at default text on a phone held sideways (844 x 390, 667 x 375) the card keeps its two columns, its picture and the plain strip", async () => {
+    for (const [width, height] of [[844, 390], [667, 375]] as const) {
+      at(width, height, 1, width < 800 ? noInsets : undefined);
+      db.raw = saveWith({ coached: true });
+      await openCard("w1-1");
+      await layout();
+      expect(flat(byTestID("arcade-start-card").props.style).flexDirection).toBe("row");
+      expect(allByTestID("arcade-start-name")).toHaveLength(0);
+      expect(allByTestID("arcade-start-words")).toHaveLength(0);
+      for (const strip of allByTestID("arcade-start-more")) expect(num(flat(strip.props.style).paddingBottom)).toBe(3);
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+  });
+
+  it("where the edge falls: at a cut piece's top, never on a whole piece, never past the first", () => {
+    const pieces = [[24, 69], [83, 149], [163, 213], [227, 400]] as const;
+    expect(startFirstView(206, pieces)).toBe(206 - 163);
+    expect(startFirstView(240, pieces)).toBe(240 - 227);
+    expect(startFirstView(160, pieces)).toBe(0);
+    expect(startFirstView(150, pieces)).toBe(0);
+    expect(startFirstView(140, pieces)).toBe(140 - 83);
+    expect(startFirstView(50, pieces)).toBe(0);
+    expect(startFirstView(500, pieces)).toBe(0);
+    expect(startFirstView(206, [[24, 69], [83, 83]])).toBe(0);
+    expect(startFirstView(0, pieces)).toBe(0);
   });
 });
 
