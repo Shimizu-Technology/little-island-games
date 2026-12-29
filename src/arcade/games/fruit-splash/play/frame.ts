@@ -9,7 +9,7 @@ import type { SplashState } from '../splash/engine';
 import { TICKS_PER_SECOND } from '../splash/tuning';
 import { weatherPieces, type SkyId, type WeatherId, type WeatherPiece } from '../three/sky';
 import { dolphinAt, type Dolphin } from './dolphin';
-import { END_BEAT_REDUCED_SECONDS } from './endBeat';
+import { END_BEAT_REDUCED_SECONDS, endFade } from './endBeat';
 import { halfAt, type Half } from './halves';
 import { TRAIL_SECONDS, TRAIL_SLOTS, trailPoints } from './trail';
 import { screenToLagoon, type SplashView } from './view';
@@ -38,7 +38,11 @@ export const JUICE_SECONDS = 0.35;
  * flat, oldest toss first, so a fruit rising from the next toss is drawn over one still falling from the one before
  * (spec change 1; design note §3, "Crossing fruit").
  */
-export type FrameObject = { readonly id: number; readonly kind: 'fruit' | 'puffer'; readonly look: number; readonly toss: number; readonly x: number; readonly y: number; readonly r: number; readonly spin: number };
+export type FrameObject = {
+  readonly id: number; readonly kind: 'fruit' | 'puffer'; readonly look: number; readonly toss: number; readonly x: number; readonly y: number; readonly r: number; readonly spin: number;
+  /** How much of it shows, 1 to 0: below 1 only as it fades out in the round's end beat (endBeat.ts, `endFade`). Absent is 1. */
+  readonly fade?: number;
+};
 export type FrameTrail = { readonly finger: number; readonly points: readonly { readonly x: number; readonly y: number; readonly age: number }[] };
 export type SplashFrame = {
   readonly camera: SplashView['camera'];
@@ -50,6 +54,7 @@ export type SplashFrame = {
   readonly basket: { readonly x: number; readonly y: number };
   /** Where the Islander stands, in lagoon units: the feet's point and the place's size. Never over the band (view.ts). */
   readonly islander: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  /** Missed fruit going back into the water, and those that land through the end beat. */
   readonly splashes: readonly { readonly x: number; readonly age: number }[];
   /** Big splashes in the last second: how many fruit, where the last one was cut, and how long ago. Flip cheers them (splash p1.15). */
   readonly bigSplashes: readonly { readonly fruit: number; readonly x: number; readonly y: number; readonly age: number }[];
@@ -77,19 +82,34 @@ export type SplashFrame = {
  * `afterEnd` is the seconds of the round's end beat drawn so far (endBeat.ts, splash p1.21), drawing only: the engine's
  * state stays as the round ended. Through the beat the halves glide on into the basket, the juice, splashes and the last
  * swipe's trail play out,
- * anything still in the air (Free Play's Finish) falls on along its arc into the water, and Flip leaps once. Under Reduce
- * Motion the halves stay where they are and fade out over the beat.
+ * anything still in the air (Free Play's Finish) falls on along its arc into the water with a missed fruit's ring, and
+ * Flip leaps once. An object that would still be in the air near the beat's cap fades out where it is (endBeat.ts,
+ * splash p1.24). Under Reduce Motion the halves and anything still in the air stay where they are and fade out (the
+ * objects a little sooner, so they are gone before the card).
  */
 export function splashFrame(s: SplashState, view: SplashView, clock: number, reduced: boolean, lifted: readonly FrameTrail[] = [], atmosphere?: Atmosphere, afterEnd?: number): SplashFrame {
   const after = s.phase === 'done' ? Math.max(0, afterEnd ?? 0) : 0, later = after * TICKS_PER_SECOND;
   // Oldest toss first; within a toss, in launch order (the state keeps both already, and the sort keeps them so).
   // Through the end beat, an object still in the air falls on along its arc and goes once it is down in the water.
-  const objects = [...s.objects].filter(o => s.tick + later < o.land).sort((a, b) => a.toss - b.toss || a.id - b.id).map(o => {
-    const at = objectAt(o, s.tick + later);
+  // Under Reduce Motion it holds where the round left it instead, and fades out there. Near the beat's cap, one that
+  // would still be up fades out where it is (endBeat.ts, `endFade`).
+  const ending = s.phase === 'done' && after > 0, moved = reduced ? 0 : later;
+  const splashes: { x: number; age: number }[] = [];
+  const objects: FrameObject[] = [];
+  for (const o of [...s.objects].sort((a, b) => a.toss - b.toss || a.id - b.id)) {
+    const fade = ending ? endFade(o, s, after, reduced) : 1;
+    if (ending && !reduced) {
+      const down = (later - (o.land - s.tick)) / TICKS_PER_SECOND;
+      // Down in the water through the beat, as a missed fruit goes: its ring where it went in. Not a miss: the engine never sees it.
+      if (down >= 0 && fade > 0 && down < SPLASH_SECONDS) splashes.push({ x: objectAt(o, o.land).x, age: down });
+    }
+    if (s.tick + moved >= o.land || fade <= 0) continue;
+    const at = objectAt(o, s.tick + moved);
     // Spin is a picture only: each fruit turns slowly, its way set by its id, and keeps turning as it falls through the end beat.
-    return { id: o.id, kind: o.kind, look: o.look, toss: o.toss, x: at.x, y: at.y, r: o.r, spin: reduced ? 0 : ((o.id % 2 ? 1 : -1) * (s.tick + later - o.launch)) / TICKS_PER_SECOND };
-  });
-  const halves: Half[] = [], splashes: { x: number; age: number }[] = [], bigSplashes: SplashFrame['bigSplashes'][number][] = [], puffs: SplashFrame['puffs'][number][] = [];
+    const spin = reduced ? 0 : ((o.id % 2 ? 1 : -1) * (s.tick + moved - o.launch)) / TICKS_PER_SECOND;
+    objects.push(fade < 1 ? { id: o.id, kind: o.kind, look: o.look, toss: o.toss, x: at.x, y: at.y, r: o.r, spin, fade } : { id: o.id, kind: o.kind, look: o.look, toss: o.toss, x: at.x, y: at.y, r: o.r, spin });
+  }
+  const halves: Half[] = [], bigSplashes: SplashFrame['bigSplashes'][number][] = [], puffs: SplashFrame['puffs'][number][] = [];
   const juice: SplashFrame['juice'][number][] = [];
   for (const e of s.events) {
     // Under Reduce Motion the halves hold where the round left them through the end beat; everything else plays on.

@@ -105,6 +105,10 @@ export class StandInWorld implements SplashWorld {
       m.position.set(o.x, o.y, DEPTH.whole);
       m.scale.set(o.r, o.r, 1);
       m.rotation.z = o.spin;
+      // Fading out in the round's end beat (endBeat.ts): see-through by its share.
+      const fade = Math.min(1, Math.max(0, o.fade ?? 1));
+      if (m.material.transparent !== fade < 1) { m.material.transparent = fade < 1; m.material.needsUpdate = true; }
+      m.material.opacity = fade;
       m.material.color.set(o.kind === 'puffer' ? PUFFER_COLOR : FRUIT_COLORS[o.look] ?? FRUIT_COLORS[0]);
     });
     this.halves.forEach((m, i) => {

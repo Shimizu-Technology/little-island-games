@@ -13,6 +13,7 @@
  *   freezes: every touch ends as if lifted, and play goes on (`flip`).
  * - The round's end (splash p1.21): the result is fixed at the last cut or Finish (`onEnd`), and the card opens
  *   (`onDone`) only after the end beat (endBeat.ts), counted in drawn seconds of play, so a held board's beat waits.
+ *   After Free Play's Finish the beat waits for what is still in the air to be down, within its cap (splash p1.24).
  *   The card is handed the result fixed at the last cut; the engine's result is never read again.
  */
 import { createSplash, splashReduce, splashResult, splashStep, type SplashInput, type SplashResult, type SplashState } from '../splash/engine';
@@ -171,7 +172,7 @@ export class SplashRun {
     // is. A held board (dt 0), or a frame with no real time, adds nothing and never opens the card.
     if (this.fixed && !this.done && !playing && Number.isFinite(dt) && dt > 0) {
       this.beat += Math.min(MAX_STEP_SECONDS, dt);
-      if (this.beat >= endBeatSeconds(this.reduced) - 1e-9) {
+      if (this.beat >= endBeatSeconds(this.reduced, this.state) - 1e-9) {
         this.done = true;
         this.onDone(this.fixed.result);
       }
