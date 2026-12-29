@@ -112,4 +112,32 @@ describe('B1: the first GL picture holds the beach', () => {
     const kinds = React.Children.toArray(el.props.fallback.props.children).map(c => ((c as React.ReactElement).type as { name?: string }).name);
     expect(kinds).toEqual(['OrderLoadingBeach', 'FirstFrameWait']);
   });
+  it.each([['day', 'clear'], ['sunset', 'rain'], ['night', 'fireflies'], ['night', 'snow']] as const)('the painted beach takes the round\'s sky: %s, %s, on the board and while it loads', async (timeOfDay, weather) => {
+    const { OrderBackdrop, BACKDROP_LOOKS } = await import('../src/arcade/games/tall-order/play/Backdrop');
+    const { OrderLoadingBeach } = await import('../src/arcade/games/tall-order/play/loadingBeach');
+    const { SKY_LOOKS } = await import('../src/arcade/games/tall-order/three/sky');
+    const atmosphere = { timeOfDay, weather }, look = BACKDROP_LOOKS[timeOfDay];
+    for (const el of [<OrderBackdrop key="b" frame={orderFraming(W, H, insets, 1, false)} atmosphere={atmosphere}/>, <OrderLoadingBeach key="l" level={orderLevel('w1-1')!} width={W} height={H} overlayInsets={insets} atmosphere={atmosphere}/>]) {
+      let r!: TestRenderer.ReactTestRenderer;
+      await act(async () => { r = TestRenderer.create(el); });
+      const colour = (id: string) => r.root.findByProps({ testID: id }).props.style.backgroundColor;
+      expect(colour('order-backdrop')).toBe(SKY_LOOKS[timeOfDay].beach);
+      expect([colour('order-backdrop-sea'), colour('order-backdrop-sand'), colour('order-backdrop-foam')]).toEqual([look.sea, look.sand, look.foam]);
+      await act(async () => { r.unmount(); });
+    }
+  });
+
+  // Endless keeps two lines free for its card, which moves the beach only on a short screen: those cases are on an iPhone SE's.
+  it.each([['endless', undefined, 320, 568], ['w1-1', 140, W, H], ['endless', 140, 320, 568]] as const)('while it loads, a %s round under a header %s points tall, on a %s by %s screen, paints the beach where that board will draw it', async (level, overlayTop, w, h) => {
+    const { OrderLoadingBeach } = await import('../src/arcade/games/tall-order/play/loadingBeach');
+    const ins = w === W ? insets : { top: 20, bottom: 0, left: 0, right: 0 }, endless = level === 'endless';
+    const lines = beachLines(orderFraming(w, h, ins, 1, endless, overlayTop)), plain = beachLines(orderFraming(w, h, ins, 1, false));
+    // Each case is worth its name only if that board's beach sits elsewhere than a plain level's.
+    expect(Math.abs(lines.horizon - plain.horizon) + Math.abs(lines.foam - plain.foam)).toBeGreaterThan(1);
+    let r!: TestRenderer.ReactTestRenderer;
+    await act(async () => { r = TestRenderer.create(<OrderLoadingBeach level={endless ? 'endless' : orderLevel(level)!} width={w} height={h} overlayTop={overlayTop} overlayInsets={ins}/>); });
+    expect(r.root.findByProps({ testID: 'order-backdrop-sea' }).props.style.top).toBeCloseTo(Math.max(0, lines.horizon), 6);
+    expect(r.root.findByProps({ testID: 'order-backdrop-sand' }).props.style.top).toBeCloseTo(lines.foam, 6);
+    await act(async () => { r.unmount(); });
+  });
 });

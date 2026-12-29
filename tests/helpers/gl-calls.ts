@@ -8,14 +8,23 @@
  * clear, and none at all after the first frame.
  */
 export const BLOCKING = new Set([
-  'getProgramParameter', 'getShaderParameter', 'getProgramInfoLog', 'getShaderInfoLog', 'getActiveUniform', 'getActiveAttrib',
-  'getUniformLocation', 'getAttribLocation', 'getUniformBlockIndex', 'getActiveUniformBlockParameter', 'getParameter', 'getError',
-  'getExtension', 'getSupportedExtensions', 'getShaderPrecisionFormat', 'getContextAttributes', 'checkFramebufferStatus', 'isContextLost',
-  'getActiveUniforms', 'getBufferParameter', 'getFramebufferAttachmentParameter', 'getRenderbufferParameter', 'getTexParameter', 'getIndexedParameter',
+  // Methods whose own body calls addBlockingToNextBatch (node_modules/expo-gl/common/EXWebGLMethods.cpp,
+  // EXWebGLMethodsDraw.cpp, EXWebGLMethodsTextures.cpp; expo-gl 57.0.5).
+  'checkFramebufferStatus', 'flushEXP', 'getActiveUniformBlockName', 'getActiveUniforms', 'getAttachedShaders', 'getAttribLocation',
+  'getBufferParameter', 'getError', 'getFragDataLocation', 'getInternalformatParameter', 'getParameter', 'getProgramInfoLog',
+  'getProgramParameter', 'getQuery', 'getQueryParameter', 'getSamplerParameter', 'getShaderInfoLog', 'getShaderParameter',
+  'getShaderPrecisionFormat', 'getShaderSource', 'getUniformBlockIndex', 'getUniformIndices', 'getUniformLocation', 'isEnabled', 'readPixels',
+  // Through exglGetActiveInfo and exglIsObject (EXWebGLMethodsHelpers.h).
+  'getActiveAttrib', 'getActiveUniform', 'getTransformFeedbackVarying',
+  'isBuffer', 'isFramebuffer', 'isProgram', 'isQuery', 'isRenderbuffer', 'isSampler', 'isShader', 'isTexture', 'isTransformFeedback', 'isVertexArray',
+  // Through EXGLContext::maybeReadAndCacheSupportedExtensions (EXGLNativeContext.cpp), on the context's first read.
+  'getExtension', 'getSupportedExtensions',
 ]);
 
 export type GLCall = { name: string; args: unknown[] };
 
+/** A linked program's active uniforms and attributes, about as many as a lit, instanced, clipped mesh's in three. */
+const ACTIVE_UNIFORMS = 28, ACTIVE_ATTRIBUTES = 6;
 /** Each GL constant is a number of its own, given as three first reads it; the getters answer by its name. */
 const NAMES = new Map<number, string>(), NUMBERS = new Map<string, number>();
 const constant = (name: string) => { let n = NUMBERS.get(name); if (n === undefined) { n = 0x10000 + NUMBERS.size; NUMBERS.set(name, n); NAMES.set(n, name); } return n; };
@@ -40,11 +49,15 @@ export function recordingGL(w = 780, h = 1280) {
     getSupportedExtensions: () => [],
     getContextAttributes: () => ({ alpha: false, antialias: true, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'default', failIfMajorPerformanceCaveat: false, xrCompatible: false }),
     getShaderPrecisionFormat: () => ({ precision: 23, rangeMin: 127, rangeMax: 127 }),
-    getProgramParameter: (_p: unknown, q: number) => (named(q) === 'LINK_STATUS' || named(q) === 'DELETE_STATUS' ? true : 0),
+    // As a linked program of three's answers: linked, with about as many active uniforms and attributes as a lit,
+    // instanced, clipped mesh's (WebGLUniforms and fetchAttributeLocations then ask about each, as on a device).
+    getProgramParameter: (_p: unknown, q: number) => (named(q) === 'LINK_STATUS' || named(q) === 'DELETE_STATUS' ? true : named(q) === 'ACTIVE_UNIFORMS' ? ACTIVE_UNIFORMS : named(q) === 'ACTIVE_ATTRIBUTES' ? ACTIVE_ATTRIBUTES : 0),
     getShaderParameter: () => true,
     getProgramInfoLog: () => '', getShaderInfoLog: () => '',
-    getActiveUniform: () => null, getActiveAttrib: () => null,
-    getUniformLocation: () => ({}), getAttribLocation: () => -1,
+    // GL_FLOAT_VEC4 (0x8B52) and GL_FLOAT (0x1406): three's setters and attribute sizes read the real numbers.
+    getActiveUniform: (_p: unknown, i: number) => ({ name: `u${i}`, type: 0x8b52, size: 1 }),
+    getActiveAttrib: (_p: unknown, i: number) => ({ name: `a${i}`, type: 0x1406, size: 1 }),
+    getUniformLocation: () => ({}), getAttribLocation: (_p: unknown, name: string) => Number(name.slice(1)),
     getError: () => 0, isContextLost: () => false,
     checkFramebufferStatus: () => constant('FRAMEBUFFER_COMPLETE'),
   };
