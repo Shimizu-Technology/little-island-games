@@ -2,6 +2,7 @@
 import React, { createContext } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import { StoreProvider } from '../src/state/Store';
 import { ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { emptySave } from '../src/state/validation';
@@ -55,7 +56,7 @@ for(const id of ['lagoon-run','reef-builder'] as const) it(`${id}: the board get
   db.raw=JSON.stringify({...emptySave(),learning:selectLearner(addLearner(undefined,'A','a'),'a')});
   let root!:ReturnType<typeof TestRenderer.create>;
   try{
-    await act(async()=>{root=TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game(id)}/></StoreProvider>);});
+    await act(async()=>{root=TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game(id)}/></StoreProvider>, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) });});
     await act(async()=>{root.root.findAllByType('button').find(n=>n.children.includes('Choose w1-1'))!.props.onClick();});
     // Largest text: before a round, the header (title and Settings) stops growing at 2x so the level map stays on screen.
     expect(root.root.find(n=>String(n.type)==='Heading'&&n.props.children==='Lagoon Run').props.maxFontSizeMultiplier).toBe(2);

@@ -119,9 +119,10 @@ vi.mock('react-native', async () => {
       return () => { if (page.watched.get(id) === handler) page.watched.delete(id); };
       // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only, as react-native-web observes: a later test ID or handler is never watched.
     }, []);
-    // Yoga: after each commit, a view with an `onLayout` whose laid-out size changed reports it, its padding included.
+    // Yoga: after each commit, a view with an `onLayout` whose laid-out size changed reports it, its padding included:
+    // any view with a size on the page (the arena's too), not only those measured from a content box.
     useLayoutEffect(() => {
-      if (!page.native || !id || !page.contents.has(id) || typeof handler.current !== 'function') return;
+      if (!page.native || !id || !page.layoutOf(id) || typeof handler.current !== 'function') return;
       const height = page.layoutOf(id)?.height;
       if (page.laid.has(id) && height === page.laid.get(id)) return;
       page.laid.set(id, height);

@@ -1,15 +1,21 @@
 /**
  * The screen covers a game's own Show me lesson, and holds its intro, only where the lesson draws in 3D (`lesson3D` on
- * the entry, else the hub's `LESSON_3D`, LessonFirstFrame.tsx). That answer is the screen's, so it must match what each
+ * the entry, else the hub's `LESSON_3D_BY_GAME`, lessonTables.ts). That answer is the screen's, so it must match what each
  * real lesson draws: here every real play entry's own lesson is drawn on every level it is shown for (`ownLesson`), and
  * Free Play, with the 3D stage replaced by a counter. A lesson that draws a GLStage must be coverable on that level, and
  * one that draws none (Lagoon Run's 2D rehearsal) must not be.
+ *
+ * Each lesson is drawn alone and together (two players), its views are laid out (their onLayout fires) and a few
+ * display frames run before its stages are counted, so a stage that waits for its box's size or a frame is seen.
+ * What this cannot see: a stage gated on something later than that (an effect after a timer, a sound finishing, a
+ * press, the app's real layout pass or a GL context), or one only a real device's layout would bring up. Those would
+ * read as "no GLStage" here; a game's own screen tests and the on-screen checks cover them.
  */
 import React, { createContext, Suspense } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const stage = vi.hoisted(() => ({ mounts: 0, loading: 0 }));
+const stage = vi.hoisted(() => ({ mounts: 0, loading: 0, frames: [] as ((t: number) => void)[] }));
 // Shell Song's lesson plays recorded notes: a sound file resolves to its path, as an illustration does.
 await vi.hoisted(async () => {
   const { default: Module } = await import('node:module');
@@ -24,17 +30,16 @@ vi.mock('react', async importOriginal => {
 });
 
 // Reef Builder and Shell Song ship with their 3D switches empty (no own lesson yet). Here every world is switched on,
-// so the lessons those games will show are held to the table too, before they ship.
+// so the lessons those games will show are held to the table too, before they ship. Each mock hands every importer a
+// new Set, and the real module's own Set is never changed.
 const allWorlds = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'learn', 'endless'] as const;
 vi.mock('../src/arcade/games/reef-builder/play/choose', async importOriginal => {
   const real = await importOriginal<typeof import('../src/arcade/games/reef-builder/play/choose')>();
-  for (const world of allWorlds) (real.REEF_3D as Set<string>).add(world);
-  return real;
+  return { ...real, REEF_3D: new Set<string>(allWorlds) };
 });
 vi.mock('../src/arcade/games/shell-song/play/choose', async importOriginal => {
   const real = await importOriginal<typeof import('../src/arcade/games/shell-song/play/choose')>();
-  for (const world of allWorlds) (real.SONG_3D as Set<string>).add(world);
-  return real;
+  return { ...real, SONG_3D: new Set<string>(allWorlds) };
 });
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
   FIRST_PRESENT_FRAMES: 3,
@@ -117,7 +122,7 @@ vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
 vi.mock('../src/components/Audio', () => ({ AudioPreferences: createContext({}), useSoundControls: () => ({ play() {}, stop() {} }), hasSpeech: () => false, useSounds: () => () => {} }));
 
 const { arcadePlays } = await import('../src/arcade/plays');
-const { LESSON_3D } = await import('../src/arcade/LessonFirstFrame');
+const { LESSON_3D_BY_GAME } = await import('../src/arcade/lessonTables');
 
 type Play = import('../src/arcade/plays').ArcadePlay;
 type Level = import('../src/arcade/types').ArcadeLevel | 'endless';
@@ -125,7 +130,8 @@ let root: TestRenderer.ReactTestRenderer | undefined;
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('requestAnimationFrame', () => 0);
+  stage.frames = [];
+  vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => stage.frames.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
 });
 afterEach(async () => {
@@ -134,16 +140,25 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-/** Draws the entry's own lesson for a level, its lazy code included, and says how many GL stages it mounted. */
-async function stagesDrawn(Teach: NonNullable<Play['Teach']>, level: Level) {
+/**
+ * Draws the entry's own lesson for a level, alone or together, its lazy code included, lays its views out and runs a
+ * few display frames, and says how many GL stages it mounted.
+ */
+async function stagesDrawn(Teach: NonNullable<Play['Teach']>, level: Level, together: boolean) {
   stage.mounts = 0;
   const learning = level !== 'endless' && level.world === 'learn';
-  const lesson = <Suspense fallback={null}><Teach learning={learning} together={false} goal="" onTone={() => {}} active level={level}/></Suspense>;
+  const lesson = <Suspense fallback={null}><Teach learning={learning} together={together} goal="" onTone={() => {}} active level={level}/></Suspense>;
   await act(async () => { root = TestRenderer.create(lesson, { createNodeMock: () => ({}) }); });
-  // A lesson whose code loads lazily (perhaps in steps) mounts its stage once its code is in: wait until no load is left.
-  for (let quiet = 0, i = 0; quiet < 3 && i < 2000; i++) {
-    await act(async () => { await new Promise(done => setTimeout(done, 5)); });
-    quiet = stage.loading === 0 ? quiet + 1 : 0;
+  const layout = { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 480 } } };
+  for (let pass = 0; pass < 3; pass++) {
+    // A lesson whose code loads lazily (perhaps in steps) mounts its stage once its code is in: wait until no load is left.
+    for (let quiet = 0, i = 0; quiet < 3 && i < 2000; i++) {
+      await act(async () => { await new Promise(done => setTimeout(done, 5)); });
+      quiet = stage.loading === 0 ? quiet + 1 : 0;
+    }
+    // Its views are laid out, as a device lays them out, and a few display frames run.
+    await act(async () => { for (const view of root!.root.findAll(n => typeof n.props.onLayout === 'function')) view.props.onLayout(layout); });
+    for (let frame = 0; frame < 4; frame++) await act(async () => { for (const run of stage.frames.splice(0)) run(performance.now()); });
   }
   expect(stage.loading).toBe(0);
   await act(async () => { root!.unmount(); });
@@ -163,11 +178,11 @@ describe('which own lessons the screen covers', () => {
     const own = levels.filter(level => !play.ownLesson || play.ownLesson(level));
     expect(own.length).toBeGreaterThan(0);
     const wrong: string[] = [];
-    for (const level of own) {
-      const drawn = await stagesDrawn(play.Teach!, level) > 0;
-      const coverable = !!(play.lesson3D ?? LESSON_3D[id])?.(level);
-      if (drawn !== coverable) wrong.push(`${level === 'endless' ? level : level.id}: draws 3D ${drawn}, coverable ${coverable}`);
+    for (const level of own) for (const together of [false, true]) {
+      const drawn = await stagesDrawn(play.Teach!, level, together) > 0;
+      const coverable = !!(play.lesson3D ?? LESSON_3D_BY_GAME[id])?.(level);
+      if (drawn !== coverable) wrong.push(`${level === 'endless' ? level : level.id}${together ? ' (together)' : ''}: draws 3D ${drawn}, coverable ${coverable}`);
     }
     expect(wrong.join('\n')).toBe('');
-  }, 120_000);
+  }, 400_000);
 });

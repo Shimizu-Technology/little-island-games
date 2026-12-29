@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import type { Mesh, Object3D } from "three";
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { OutfitCloset } from "../src/arcade/Collection";
@@ -354,7 +355,7 @@ describe("step 2: the shelf and Home icon, the tagline and the hero line", () =>
 describe("step 2: no hat on Tavi anywhere", () => {
   it("draws the level card, Pause sheet and result with Tavi bare, in every world and Endless", async () => {
     saveWith(progressWith(60, "sunhat"));
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     for (const [tab, level] of [["World 1", "w1-1"], ["World 2", "w2-1"]] as const) {
       await pressTab(tab);
       const banner = root!.root.findByProps({ testID: "arcade-hero-banner" });
@@ -379,7 +380,7 @@ describe("step 2: no hat on Tavi anywhere", () => {
       expect(byPrefix(result, "flight-ride-tavi-sunhat"), level).toHaveLength(1);
       taviBare(result);
       await unmount();
-      await act(async () => { root = TestRenderer.create(screen()); });
+      await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     }
   });
 
@@ -563,7 +564,7 @@ describe("earned items are never lost", () => {
     /** Opens the real screen (Nova is the active learner), opens the closet and presses `label`; returns the save as written. */
     const choose = async (title: string, label: string) => {
       db.raw = raw;
-      await act(async () => { root = TestRenderer.create(screen()); });
+      await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
       await settle();
       const visited = db.raw!, writes = db.writes;
       const open = root!.root.findAll(n => typeof n.props.onPress === "function" && textOf(n).includes(title))[0];

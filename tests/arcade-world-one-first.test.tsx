@@ -12,6 +12,7 @@
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import { StoreProvider } from '../src/state/Store';
 import { ArcadeGameScreen, ArcadeLobby } from '../src/arcade/ArcadeScreen';
 import { arcadePlays } from '../src/arcade/plays';
@@ -125,7 +126,7 @@ const weatherInArena = () => arena().findAll(n => String(n.type) === 'weather-la
 const scenes = () => root!.root.findAll(n => String(n.type) === 'play-scene').length;
 
 async function open(g: ArcadeGame) {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={g}/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={g}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 47, bottom: 34, left: 0, right: 0 })) }); });
   await settle();
 }
 /** From the level map into a round of this level. */

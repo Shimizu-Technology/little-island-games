@@ -15,6 +15,7 @@
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 
 const page = vi.hoisted(() => ({
   os: 'web' as 'web' | 'ios',
@@ -317,7 +318,7 @@ function standIn(id: Id, withSurface: boolean) {
 async function playing(id: Id, level = 'w1-1', withSurface = true) {
   standIn(id, withSurface);
   const game = arcadeGames.find(g => g.id === id)!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock }); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 47, bottom: 34, left: 0, right: 0 }), createNodeMock) }); });
   const world = level.split('-')[0];
   if (world !== 'w1') await act(async () => { button(new RegExp(`^World ${world.slice(1)}$`)).props.onPress(); });
   await act(async () => { host(n => n.props.testID === `level-${level}` && typeof n.props.onPress === 'function')[0].props.onPress(); });
@@ -528,7 +529,7 @@ describe('every other way out of Pause keeps the sheet\'s usual return', () => {
 describe('a sheet with no return target', () => {
   it('Settings, opened from the game\'s header, gives the focus back to the button that opened it', async () => {
     const game = arcadeGames.find(g => g.id === 'fruit-bat-flight')!;
-    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock }); });
+    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 47, bottom: 34, left: 0, right: 0 }), createNodeMock) }); });
     const opener = button(/^Settings$/);
     await click(opener);
     await wait(SHEET_MS);

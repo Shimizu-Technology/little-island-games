@@ -9,6 +9,7 @@
 import React, { createContext } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays, type ArcadePlay } from "../src/arcade/plays";
@@ -168,7 +169,7 @@ async function check(level: string, helper: string) {
 }
 
 it("gives a level-reading entry the level the child chose, and Free Play as endless, on the level card and in the Pause sheet", async () => {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await wait(50);
 
   // A level in the first world.
@@ -185,7 +186,7 @@ it("gives a level-reading entry the level the child chose, and Free Play as endl
 });
 
 it("starts the round from the level card's lesson, but goes back to the card when the lesson is closed", async () => {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await wait(50);
   await act(async () => { root!.root.findAll(n => n.props.testID === "level-w1-2" && typeof n.props.onPress === "function")[0].props.onPress(); });
   const started = () => pressables(/^Pause$/).length > 0;

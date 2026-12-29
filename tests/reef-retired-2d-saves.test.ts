@@ -16,6 +16,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 import type { ArcadeBoardProps, ArcadePlay } from '../src/arcade/plays';
 import type { ArcadeAction, GameProgress, ReefSession } from '../src/arcade/progress';
@@ -256,7 +257,7 @@ const store = () => seen.store!;
 async function launch(on?: readonly (WorldId | 'endless')[]) {
   arcadePlays['reef-builder'] = on ? withReef3D(BASE, { on: new Set(on), Board3D: TestBoard3D }) : PRODUCTION;
   seen.store = undefined;
-  await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
+  await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe)), { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await waitFor(() => !!seen.store?.ready);
   await settle();
 }
@@ -1125,7 +1126,7 @@ describe('loaded before ready, failed reads and slow writes (Z3, Z4, Z7)', () =>
       double.next('get', 'hold', 'hold', 'hold');
       arcadePlays['reef-builder'] = on ? withReef3D(BASE, { on: new Set(on), Board3D: TestBoard3D }) : PRODUCTION;
       seen.store = undefined;
-      await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
+      await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe)), { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
       await sleep(60);
       expect(store().ready).toBe(false);
       expect(screenText()).toContain('Getting the arcade ready…');
@@ -1574,7 +1575,7 @@ describe('today\'s half-built reef finishes in 3D (Q7, RB1.10)', () => {
 
     arcadePlays['reef-builder'] = withReef3D(BASE, { on: new Set(['w1', 'w5', 'endless']), Board3D: BotBoard3D });
     seen.store = undefined;
-    await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
+    await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe)), { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     await waitFor(() => !!seen.store?.ready);
     await settle();
 

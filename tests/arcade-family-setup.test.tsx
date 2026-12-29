@@ -8,6 +8,7 @@
 import React, { createContext, useEffect, useState } from 'react';
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import { FamilySetup, type FamilySetupLearners } from '../src/arcade/FamilySetup';
 import { coralIslander, type PartnerChoice } from '../src/arcade/familyLearners';
 import { ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
@@ -113,7 +114,7 @@ function Harness({ learners, initial, seen }: { learners?: Omit<FamilySetupLearn
 }
 let root: ReactTestRenderer | undefined;
 async function render(element: React.ReactElement) {
-  await act(async () => { root = TestRenderer.create(element); });
+  await act(async () => { root = TestRenderer.create(element, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 47, bottom: 34, left: 0, right: 0 })) }); });
   return root!;
 }
 

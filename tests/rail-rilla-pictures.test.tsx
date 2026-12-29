@@ -9,6 +9,7 @@ import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeArt } from "../src/arcade/Art";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { LevelMap } from "../src/arcade/LevelMap";
@@ -275,7 +276,7 @@ describe("Rilla in Rail Parade's pictures", () => {
 
   it("World 1's card, pause and result show the Islander leading Rilla in the saved outfit; the round gets that outfit", async () => {
     saveWith(starlightProgress());
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     await pressTab("World 1");
     await act(async () => { root!.root.findByProps({ testID: "level-w1-1" }).props.onPress(); });
     const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
@@ -315,7 +316,7 @@ describe("Rilla in Rail Parade's pictures", () => {
 
   it("Endless shows the Islander leading Rilla on its card", async () => {
     saveWith(emptyGameProgress(), true);
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     const free = root!.root.findByProps({ testID: "arcade-free-play-card" });
     await act(async () => { free.findAll(n => textOf(n).includes("Play") && typeof n.props.onPress === "function").at(-1)!.props.onPress(); });
     const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;

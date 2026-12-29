@@ -1,6 +1,7 @@
 import React, { useSyncExternalStore, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import { createRequire } from 'node:module';
 import { mkdtemp, readFile, rm, mkdir, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -95,7 +96,7 @@ beforeEach(() => {
   h.personalize.mockImplementation((patch, expected) => { const next = applyPersonalization(h.save, patch, expected, h.epoch); publish(parseSave(encodeSave(next))); return true; });
 });
 afterEach(async () => { if (tree) await act(() => tree!.unmount()); tree = undefined; h.listeners.clear(); vi.clearAllMocks(); });
-const render = async (node: React.ReactElement) => { await act(async () => { tree = create(node, { createNodeMock: element => element.type === 'Heading' ? {} : null }); }); return tree!; };
+const render = async (node: React.ReactElement) => { await act(async () => { tree = create(node, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 }), element => element.type === 'Heading' ? {} : null) }); }); return tree!; };
 const nodes = (testID: string) => tree!.root.findAll(n => typeof n.type === 'string' && n.props.testID === testID);
 const nightSnow: Atmosphere = { timeOfDay: 'night', weather: 'snow' };
 const sunsetLeaves: Atmosphere = { timeOfDay: 'sunset', weather: 'leaves' };

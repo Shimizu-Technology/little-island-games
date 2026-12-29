@@ -24,6 +24,7 @@ import React, { createContext } from "react";
 import { StyleSheet } from "react-native";
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRendererJSON } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeGameScreen, START_FADE, START_MORE_SIZE } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress } from "../src/arcade/progress";
@@ -369,7 +370,7 @@ async function openScreen(game: GameId = "crab-crossing", entry = arcadeGames.fi
   entryNow = entry; offset.y = 0;
   const createNodeMock = (element: { type: unknown }) => String(element.type) === "ScrollView"
     ? { scrollTo: ({ y }: { y: number }) => { offset.y = y; }, scrollToEnd: () => {} } : null;
-  await act(async () => { root = TestRenderer.create(tree(), { createNodeMock }); });
+  await act(async () => { root = TestRenderer.create(tree(), { createNodeMock: arenaHost(() => arenaOf(viewport, safe), createNodeMock) }); });
   catchMapLayout();
 }
 /** The child scrolls the card's scroll view to `y`. */

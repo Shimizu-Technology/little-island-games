@@ -3,40 +3,10 @@ import { Platform, Text, View } from 'react-native';
 import { announce } from '../components/screenReader';
 import { FirstFrame } from './kit3d/firstFrame';
 import { LESSON_HINT_DELAY, type LessonGate } from './lessonGate';
-import type { ArcadeLevel } from './types';
+import { LESSON_HINT, LESSON_RADIUS, LESSON_SKY } from './lessonTables';
 
-/** The words the cover shows (and says once to a screen reader) while a lesson's first picture is still to come. */
-export const LESSON_HINT = 'Getting ready';
 /** The teaching frame's own paper (PlayTeaching.tsx): what a 3D lesson's box shows while it has no picture. */
 const PAPER = '#FFFDF8';
-/** The cover's colour for a lesson whose entry gives no `lessonBackdrop` (plays.tsx): the calm sky most lessons draw on. */
-export const LESSON_SKY = '#BFE6F2';
-/**
- * Each 3D lesson's own backdrop, as its lesson box draws it (games/<game>/play/ShowMe.tsx), for the cover: kept here so
- * the games' entries stay as they are. Only the colour; an entry's own `lessonBackdrop` (plays.tsx) comes first.
- */
-export const LESSON_BACKDROPS: Readonly<Partial<Record<string, string>>> = {
-  'beach-ball': '#F3DDA8', 'canoe-cargo': '#9FD8E8', 'crab-crossing': '#BFE6DF', 'fruit-bat-flight': '#F6C98B',
-  'fruit-splash': '#BFE6F2', 'palm-patrol': '#BFE6B0', 'rail-parade': '#BFE6B0', 'reef-builder': '#BFE6F2',
-  'shell-song': '#9FDCEA', 'tall-order': '#BFE6F2',
-};
-/** Every level's own lesson draws a GLStage. */
-const always = () => true;
-/**
- * Whether a game's own lesson (`Teach`, on a level `ownLesson` gives it) draws a GLStage, by level: what the screen
- * covers, and whose intro waits for the first picture. An entry's own `lesson3D` (plays.tsx) comes first. Each game here
- * draws its lesson in 3D on every level it is shown for (Reef and Shell Song show it only on their 3D levels, by
- * `ownLesson`); Lagoon Run's 2D rehearsal is not here. tests/arcade-lesson-first-frame.test.tsx draws every game's
- * lesson on every level and holds this table to it.
- */
-export const LESSON_3D: Readonly<Partial<Record<string, (level: ArcadeLevel | 'endless' | undefined) => boolean>>> = {
-  'beach-ball': always, 'canoe-cargo': always, 'crab-crossing': always, 'fruit-bat-flight': always, 'fruit-splash': always,
-  'palm-patrol': always, 'rail-parade': always, 'reef-builder': always, 'shell-song': always, 'tall-order': always,
-};
-/** Each 3D lesson box's corner radius (games/<game>/play/ShowMe.tsx), for the cover; an entry's `lessonRadius` comes first. */
-export const LESSON_RADII: Readonly<Partial<Record<string, number>>> = { 'fruit-splash': 16, 'shell-song': 16, 'tall-order': 16 };
-/** The corner most lesson boxes have. */
-export const LESSON_RADIUS = 20;
 const FILL = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 } as const;
 
 /** What a page element or a native element (React Native's DOM-like host instance) says about its children, if anything. */
@@ -44,30 +14,32 @@ type CountsChildren = { childElementCount?: unknown };
 type Rect = { left: number; top: number; width: number; height: number };
 type HostNode = {
   firstElementChild?: unknown; offsetLeft?: unknown; offsetTop?: unknown; offsetWidth?: unknown; offsetHeight?: unknown;
-  getBoundingClientRect?: () => Partial<Rect> | undefined;
+  measureLayout?: (relativeTo: unknown, done: (left: number, top: number, width: number, height: number) => void, fail?: () => void) => void;
 };
+const isRect = (r: Partial<Rect>): r is Rect => typeof r.left === 'number' && typeof r.top === 'number' && typeof r.width === 'number'
+  && typeof r.height === 'number' && r.width > 0 && r.height > 0;
 /**
- * Where the lesson's own box (the box's first child: the lesson's root) sits inside the frame, if the host can say: a
- * lesson box may be narrower than the frame and centred in it (Shell Song sideways, Reef). On the web from its offsets
- * (react-native-web views are positioned, so they are the frame's); on native from both rects.
+ * Where the lesson's own box (the frame's first child: the lesson's root) is laid out inside the frame, if the host can
+ * say: a lesson box may be narrower than the frame and centred in it (Shell Song sideways, Reef). Always its layout,
+ * never a transformed rect: the sheet the frame is in may still be scaling in (its wide-screen entrance starts at 0.96),
+ * and a rect read then would be that much small, for the whole wait. On the web from its offsets (react-native-web views
+ * are positioned, so they are the frame's, and its onLayout reads the same); on native from `measureLayout` against the
+ * frame, which React Native answers from the layout, without transforms, at once. Given to `done`; nothing for a host
+ * that can't say, or a box not laid out yet (0 x 0).
  */
-const lessonBounds = (frame: unknown): Rect | undefined => {
+const lessonBounds = (frame: unknown, done: (bounds: Rect | undefined) => void) => {
   const box = frame as HostNode | null, first = box?.firstElementChild as HostNode | null | undefined;
-  if (!box || !first) return undefined;
+  if (!box || !first) return done(undefined);
   if (Platform.OS === 'web') {
-    const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = first;
-    return typeof left === 'number' && typeof top === 'number' && typeof width === 'number' && typeof height === 'number' ? { left, top, width, height } : undefined;
+    const at = { left: first.offsetLeft, top: first.offsetTop, width: first.offsetWidth, height: first.offsetHeight } as Partial<Rect>;
+    return done(isRect(at) ? at : undefined);
   }
-  if (typeof box.getBoundingClientRect !== 'function' || typeof first.getBoundingClientRect !== 'function') return undefined;
-  const outer = box.getBoundingClientRect(), inner = first.getBoundingClientRect();
-  const read = (r: Partial<Rect> | undefined): r is Rect => !!r && [r.left, r.top, r.width, r.height].every(n => typeof n === 'number');
-  return read(outer) && read(inner) ? { left: inner.left - outer.left, top: inner.top - outer.top, width: inner.width, height: inner.height } : undefined;
+  if (typeof first.measureLayout !== 'function') return done(undefined);
+  first.measureLayout(box, (left, top, width, height) => { const at = { left, top, width, height }; done(isRect(at) ? at : undefined); }, () => done(undefined));
 };
 const sameRect = (a: Rect | undefined, b: Rect | undefined) => a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
-const remeasure = (frame: unknown, set: React.Dispatch<React.SetStateAction<Rect | undefined>>) => {
-  const next = lessonBounds(frame);
-  set(now => sameRect(now, next) ? now : next);
-};
+const remeasure = (frame: unknown, set: React.Dispatch<React.SetStateAction<Rect | undefined>>) =>
+  lessonBounds(frame, next => set(now => sameRect(now, next) ? now : next));
 const childCount = (node: unknown) => {
   const n = (node as CountsChildren | null)?.childElementCount;
   return typeof n === 'number' ? n : undefined;

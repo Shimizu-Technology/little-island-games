@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import React, { createContext, useRef } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 
 const disk = vi.hoisted(() => ({ raw: null as string | null, writes: [] as string[], records: [] as string[] }));
 
@@ -147,7 +148,7 @@ const digest = () => createHash("sha256").update(JSON.stringify({ writes: disk.w
 
 it("with REEF_3D empty, a 2D W1-4 round and a 2D Free Play reef write the very bytes dd8065e8 wrote", async () => {
   const game = arcadeGames.find(g => g.id === "reef-builder")!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await wait(50);
   await act(async () => { root!.root.findAll(n => n.props.testID === "level-w1-4" && typeof n.props.onPress === "function")[0].props.onPress(); });
   await press(/Show me & play/);
@@ -164,7 +165,7 @@ it("with REEF_3D empty, a 2D W1-4 round and a 2D Free Play reef write the very b
 
   // Free Play: three drops by the 2D engine's own first legal move, then back to the map with the reef half built.
   await act(async () => { root!.unmount(); });
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await wait(50);
   const free = root!.root.findByProps({ testID: "arcade-free-play-card" }).findAll(n => typeof n.props.onPress === "function" && !n.props.disabled)[0];
   await act(async () => { free.props.onPress(); });

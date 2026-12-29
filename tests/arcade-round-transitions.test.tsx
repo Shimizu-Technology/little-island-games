@@ -19,6 +19,7 @@ import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import type { ArcadeBoardProps } from '../src/arcade/plays';
 
 const rt = vi.hoisted(() => ({
@@ -265,7 +266,7 @@ async function openCard(coached: boolean) {
   // On the web the screen's views are page elements, and an open Show me sheet is the page's one modal.
   const createNodeMock = (element: React.ReactElement) => { const node = fakeNode(), { testID } = element.props as { testID?: string }; if (testID) rt.nodes[testID] = node; if (String(element.type) === 'ScrollView') rt.nodes.ScrollView = node; return node; };
   if (rt.dom) vi.stubGlobal('document', { querySelectorAll: (selector: string) => selector === '[role="dialog"]' && root?.root.findAll(n => n.props.title === 'Show me' && n.props.visible === true).length ? [dialog] : [] });
-  await act(async () => { root = TestRenderer.create(screen(), rt.dom ? { createNodeMock } : undefined); });
+  await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 47, bottom: 34, left: 0, right: 0 }), rt.dom ? createNodeMock : undefined) }); });
   await act(async () => { pressButton('Choose w1-1'); });
   expect(all('arcade-start-card')).toHaveLength(1);
   cardText = textOf(all('arcade-start-card')[0]);

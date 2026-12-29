@@ -5,6 +5,7 @@
 import React, { createContext, useEffect, useRef } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays, type ArcadeBoardProps, type ArcadePlay } from "../src/arcade/plays";
@@ -175,7 +176,7 @@ const isOwn = (player: Player) => player.source.includes("/song-sfx/");
 const liveOwn = () => live().filter(isOwn);
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(50); });
 async function open() {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await settle();
 }
 async function close() {

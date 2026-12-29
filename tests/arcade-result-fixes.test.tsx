@@ -5,6 +5,7 @@ import React, { createContext } from "react";
 import { StyleSheet, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { StoreProvider } from "../src/state/Store";
@@ -151,7 +152,7 @@ const pressable = (label: string) => root!.root.find(n => String(n.type) === "Pr
 
 async function clearFirstLevel(stars = 3) {
   const canoe = arcadeGames.find(g => g.id === "canoe-cargo")!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={canoe} /></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={canoe} /></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await act(async () => { root!.root.findByProps({ testID: "level-w1-1" }).props.onPress(); });
   const dock = root!.root.findByProps({ testID: "arcade-start-dock" });
   await act(async () => { dock.findAll(n => typeof n.props.onPress === "function")[0].props.onPress(); });

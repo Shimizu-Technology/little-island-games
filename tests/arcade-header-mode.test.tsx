@@ -7,6 +7,7 @@
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRendererJSON } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import { StoreProvider } from '../src/state/Store';
 import { ARCADE_CONTROLS_BAR, ArcadeGameScreen, arcadeOverlayTop } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
@@ -130,7 +131,7 @@ const createNodeMock = (element: React.ReactElement<{ accessibilityLabel?: strin
 // The before/after baseline records refs as the renderer leaves them, so only the reader tests fill them in.
 const nodes = vi.hoisted(() => ({ mock: false }));
 async function mount(game: ArcadeGame, stage: Stage, together = false) {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, nodes.mock ? { createNodeMock } : undefined); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, safe), nodes.mock ? createNodeMock : undefined) }); });
   if (stage === 'map') return root!;
   await act(async () => { press(root!, `Choose ${stage}`); });
   if (together) await act(async () => { press(root!, 'Play together'); });

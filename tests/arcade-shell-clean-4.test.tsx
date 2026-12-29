@@ -2,6 +2,7 @@ import React, { createContext } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from "./helpers/arena";
 import Svg from "react-native-svg";
 import { ArcadeArt, StarDisplay, StickerArt, stickerNames, stickerThemes } from "../src/arcade/Art";
 import { OutfitCloset, StickerBook } from "../src/arcade/Collection";
@@ -179,7 +180,7 @@ describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
     fonts.loaded = true;
     const canoe = arcadeGames.find(g => g.id === "canoe-cargo")!;
     await act(async () => {
-      root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={canoe} /></StoreProvider>);
+      root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={canoe} /></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) });
     });
 
     // LevelMap checks
@@ -299,7 +300,7 @@ describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
     fonts.loaded = true;
     const canoe = arcadeGames.find(g => g.id === "canoe-cargo")!;
     await act(async () => {
-      root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={canoe} /></StoreProvider>);
+      root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={canoe} /></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) });
     });
     await act(async () => { root!.root.findByProps({ testID: "level-w1-1" }).props.onPress(); });
     const startDock = root!.root.findByProps({ testID: "arcade-start-dock" });
@@ -335,7 +336,7 @@ describe("Wave 1A Clean 4.0 Arcade shell overhaul", () => {
     fonts.loaded = true;
     const canoe = arcadeGames.find(g => g.id === "canoe-cargo")!;
     await act(async () => {
-      root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={canoe} /></StoreProvider>);
+      root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={canoe} /></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) });
     });
     await act(async () => { root!.root.findByProps({ testID: "level-w1-1" }).props.onPress(); });
     const startDock = root!.root.findByProps({ testID: "arcade-start-dock" });

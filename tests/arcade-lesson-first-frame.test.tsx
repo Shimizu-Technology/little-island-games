@@ -56,8 +56,10 @@ const rt = vi.hoisted(() => ({
   lesson3D: true,
   /** What had been said when the Show me sheet first drew, before its content (and so the lesson's frame) was there. */
   spokenAtSheetOpen: null as null | string[],
-  /** The arena's laid-out size, as its host reads (undefined: a host that can't be read, so the first guess stands). */
+  /** The arena's laid-out size, as its host reads (undefined: a host that can't be read, so the screen waits for onLayout). */
   arena: undefined as undefined | { width: number; height: number },
+  /** The scale the Show me sheet is drawn at as it is read (its wide-screen entrance starts at 0.96): rects include it. */
+  sheetScale: 1,
   /** The size each draw of the round's board got. */
   boardSizes: [] as [number, number][],
   /** Where the lesson's own box sits in its frame, as the host reads it (undefined: the host can't say). */
@@ -192,12 +194,12 @@ vi.mock('../src/arcade/plays', async importOriginal => {
     const lazy = rt.LazyBoard as { preload?: () => Promise<void> } | null;
     return lazy?.preload?.();
   };
-  return { ...actual, arcadePlays: { ...actual.arcadePlays, 'crab-crossing': { ...crossing, Board: TestBoard, Teach: TestLesson, ownLesson: (level: unknown) => !rt.ownLesson || !!level, lesson3D: () => rt.lesson3D, preloadBoard, preloadLesson: () => { rt.preloads.push('lesson'); }, PauseExtra: undefined, Scene: undefined, onMap: undefined } } };
+  return { ...actual, arcadePlays: { ...actual.arcadePlays, 'crab-crossing': { ...crossing, Board: TestBoard, Teach: TestLesson, ownLesson: (level: unknown) => !rt.ownLesson || !!level, lesson3D: () => rt.lesson3D, preloadBoard, preloadLesson: () => { rt.preloads.push('lesson'); return (rt.Lazy as { preload?: () => Promise<void> } | null)?.preload?.(); }, PauseExtra: undefined, Scene: undefined, onMap: undefined } } };
 });
 
-const { ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');
+const { ARCADE_FIRST_FRAME_LIMIT, ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');
 const { LESSON_FIRST_FRAME_LIMIT, LESSON_HINT_DELAY } = await import('../src/arcade/lessonGate');
-const { LESSON_BACKDROPS, LESSON_HINT, LESSON_RADII, LESSON_RADIUS, LESSON_SKY } = await import('../src/arcade/LessonFirstFrame');
+const { LESSON_BACKDROPS, LESSON_HINT, LESSON_RADII, LESSON_RADIUS, LESSON_SKY } = await import('../src/arcade/lessonTables');
 const { preloadableLazy } = await import('../src/arcade/kit3d/preload');
 const { Profiler } = React;
 const { arcadeGames } = await import('../src/arcade/registry');
@@ -220,6 +222,8 @@ const hint = () => all('arcade-lesson-hint');
 const sheets = () => root!.root.findAll(n => String(n.type) === 'sheet');
 const buttonText = (text: string) => root!.root.findAll(n => String(n.type) === 'Button' && textOf(n) === text)[0] as ReactTestInstance | undefined;
 const pressButton = (label: string) => root!.root.findAllByType('button').find(n => n.children.includes(label))!.props.onClick();
+/** The arena's own layout arrives (its onLayout), as it always does on a device a moment after it mounts. */
+const arenaLaidOut = (width: number, height: number) => act(async () => { all('arcade-arena')[0].props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height } } }); });
 /** One display frame, for every stage waiting on one. */
 const frame = () => act(async () => { for (const run of rt.raf.splice(0)) run(performance.now()); });
 const screen = () => <StoreProvider><ArcadeGameScreen game={crab}/></StoreProvider>;
@@ -238,10 +242,17 @@ const createNodeMock = (element: React.ReactElement) => {
   const testID = (element.props as { testID?: string }).testID;
   if (testID === 'arcade-lesson-box') return {
     get childElementCount() { return all('test-lesson').length + lessonCover().length + blank().length; },
-    // Only when the test lays the lesson box out: React Native's elements read their rects as the page's do.
+    // Only when the test lays the lesson box out. A React Native element's rect includes its ancestors' transforms (the
+    // sheet scaling in); its layout, as measureLayout gives it, never does.
     ...rt.lessonRect && {
-      getBoundingClientRect: () => ({ left: 0, top: 100, width: 390, height: 480 }),
-      get firstElementChild() { const at = rt.lessonRect!; return { getBoundingClientRect: () => ({ ...at, top: at.top + 100 }) }; },
+      getBoundingClientRect: () => ({ left: 0, top: 100 * rt.sheetScale, width: 390 * rt.sheetScale, height: 480 * rt.sheetScale }),
+      get firstElementChild() {
+        const at = rt.lessonRect!, k = rt.sheetScale;
+        return {
+          getBoundingClientRect: () => ({ left: at.left * k, top: (at.top + 100) * k, width: at.width * k, height: at.height * k }),
+          measureLayout: (_frame: unknown, done: (left: number, top: number, width: number, height: number) => void) => done(at.left, at.top, at.width, at.height),
+        };
+      },
     },
   };
   if (testID === 'arcade-arena' && rt.arena) { const size = rt.arena; return { getBoundingClientRect: () => ({ left: 0, top: 0, ...size }) }; }
@@ -275,7 +286,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { noLesson: false, lesson3D: true, spokenAtSheetOpen: null, arena: undefined, boardSizes: [], lessonRect: undefined, preloadFails: false, fallbacks: 0, sheetFirstCommits: 0, ownLesson: false, twoLearners: false, store: null, preloads: [], boardLoad: null, board: '2d', LazyBoard: null, boardRenders: 0, lesson: 'gl', Lazy: null, creates: [], boardCreates: [], raf: [], lessonDrawn: 0, foreground: true, narration: true, spoken: [], announced: [], fades: [] });
+  Object.assign(rt, { noLesson: false, lesson3D: true, spokenAtSheetOpen: null, arena: { width: 390, height: 701 }, sheetScale: 1, boardSizes: [], lessonRect: undefined, preloadFails: false, fallbacks: 0, sheetFirstCommits: 0, ownLesson: false, twoLearners: false, store: null, preloads: [], boardLoad: null, board: '2d', LazyBoard: null, boardRenders: 0, lesson: 'gl', Lazy: null, creates: [], boardCreates: [], raf: [], lessonDrawn: 0, foreground: true, narration: true, spoken: [], announced: [], fades: [] });
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -943,3 +954,180 @@ describe('round 1 review (#694)', () => {
     expect(await commits(true)).toBe(await commits(false));
   });
 });
+
+describe('round 3: the cover\'s bounds, failed warm loads, and the arena\'s size', () => {
+  const roundCover = () => all('arcade-round-cover');
+  const startCard = () => all('arcade-start-card');
+  const BoardGL: React.ComponentType<object> = () => <GLStage testID="board-gl" active onFrame={() => {}}/>;
+  /** A preloadable part whose first load fails (offline) and every later one comes in. */
+  const offlineOnce = <P extends object>(Part: React.ComponentType<P>) => {
+    const loads = { tries: 0 };
+    const Comp = preloadableLazy<P>(async () => { loads.tries++; if (loads.tries === 1) throw new Error('offline'); return { default: Part }; });
+    return Object.assign(Comp, { loads });
+  };
+  const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise(done => setImmediate(done)); });
+
+  it('S1: the cover takes the lesson box\'s layout, never its rect, while the sheet is still scaling in (0.96)', async () => {
+    rt.lessonRect = { left: 45, top: 10, width: 300, height: 380 };
+    rt.sheetScale = 0.96;
+    await showMe();
+    const look = Object.assign({}, ...[lessonCover()[0].props.style].flat(9).filter(Boolean)) as Record<string, unknown>;
+    expect(look).toMatchObject({ position: 'absolute', left: 45, top: 10, width: 300, height: 380 });
+  });
+
+  it('S1: a lesson box not laid out yet (0 x 0) is never taken for its bounds: the cover fills the frame', async () => {
+    rt.lessonRect = { left: 0, top: 0, width: 0, height: 0 };
+    await showMe();
+    const look = Object.assign({}, ...[lessonCover()[0].props.style].flat(9).filter(Boolean)) as Record<string, unknown>;
+    expect(look).toMatchObject({ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 });
+  });
+
+  it('S2: a warm load that failed is never what a draw sees: it loads afresh, suspending as React.lazy does', async () => {
+    const Loaded: React.ComponentType<object> = () => <View testID="loaded"/>;
+    let arrive = () => {}, tries = 0;
+    const back = new Promise<void>(done => { arrive = done; });
+    // Warmed offline; online again, but the code not in yet: drawn with no preload between, it waits under its fallback.
+    const Slow = preloadableLazy<object>(async () => { if (++tries === 1) throw new Error('offline'); await back; return { default: Loaded }; });
+    await expect(Slow.preload()).rejects.toThrow('offline');
+    class Boundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+      state = { failed: false };
+      static getDerivedStateFromError() { return { failed: true }; }
+      render() { return this.state.failed ? <View testID="failed"/> : this.props.children; }
+    }
+    await act(async () => { root = TestRenderer.create(<Boundary><React.Suspense fallback={<View testID="fallback"/>}><Slow/></React.Suspense></Boundary>); });
+    expect(all('failed')).toHaveLength(0);
+    expect(all('fallback')).toHaveLength(1);
+    expect(tries).toBe(2);
+    await act(async () => { arrive(); await back; });
+    await settle();
+    expect(all('loaded')).toHaveLength(1);
+    expect(all('failed')).toHaveLength(0);
+  });
+
+  it('S2: a draw that starts while a warm load is out, and that load then fails, loads afresh: never the warm failure', async () => {
+    const Loaded: React.ComponentType<object> = () => <View testID="loaded"/>;
+    let tries = 0, failWarm: (error: Error) => void = () => {}, arrive = () => {};
+    const Comp = preloadableLazy<object>(() => {
+      tries++;
+      return tries === 1
+        ? new Promise<{ default: React.ComponentType<object> }>((_, no) => { failWarm = no; })
+        : new Promise<{ default: React.ComponentType<object> }>(yes => { arrive = () => yes({ default: Loaded }); });
+    });
+    class Boundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+      state = { failed: false };
+      static getDerivedStateFromError() { return { failed: true }; }
+      render() { return this.state.failed ? <View testID="failed"/> : this.props.children; }
+    }
+    const warm = Comp.preload().catch(() => 'offline');
+    await act(async () => { root = TestRenderer.create(<Boundary><React.Suspense fallback={<View testID="fallback"/>}><Comp/></React.Suspense></Boundary>); });
+    expect(all('fallback')).toHaveLength(1);
+    // The warm load fails under the draw: the draw starts its own load and keeps waiting.
+    await act(async () => { failWarm(new Error('offline')); await warm; });
+    expect(tries).toBe(2);
+    expect(all('failed')).toHaveLength(0);
+    expect(all('fallback')).toHaveLength(1);
+    await act(async () => { arrive(); });
+    await settle();
+    expect(all('loaded')).toHaveLength(1);
+  });
+
+  it('S2: the card warms the board offline; online again, Let\'s play loads it and the round plays', async () => {
+    const Board = offlineOnce(BoardGL);
+    rt.board = 'preloaded'; rt.LazyBoard = Board; rt.lesson = '2d';
+    await openCard(true);
+    await settle();
+    expect(Board.loads.tries).toBe(1);
+    expect(Board.loaded).toBe(false);
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
+    await settle();
+    expect(Board.loads.tries).toBe(2);
+    expect(Board.loaded).toBe(true);
+    expect(rt.boardCreates.length).toBeGreaterThan(0);
+    expect(root!.root.findAll(n => String(n.type) === 'test-board')).toHaveLength(1);
+  });
+
+  it('S2: the card warms a lazy lesson offline; online again, Show me loads it and it draws', async () => {
+    const Lesson = offlineOnce(({ active }: { active: boolean }) => <Drawn active={active} gl/>);
+    rt.lesson = 'lazy-gl'; rt.Lazy = Lesson;
+    await openCard(true);
+    await settle();
+    expect(Lesson.loads.tries).toBe(1);
+    await act(async () => { buttonText('How to play · show me')!.props.onPress(); });
+    await settle();
+    expect(Lesson.loads.tries).toBe(2);
+    expect(all('test-lesson')).toHaveLength(1);
+    expect(all('lesson-gl')).toHaveLength(1);
+    expect(lessonCover()).toHaveLength(1);
+  });
+
+  it('S2: the preloads run as the card opens, as Show me opens, and as each round starts', async () => {
+    await openCard(true);
+    const counted = () => rt.preloads.length;
+    const atCard = counted();
+    expect(rt.preloads).toEqual(['board', 'lesson']);
+    await act(async () => { buttonText('How to play · show me')!.props.onPress(); });
+    expect(counted()).toBeGreaterThan(atCard);
+    await act(async () => { sheets()[0].props.onClose(); });
+    await act(async () => { for (const end of rt.fades.splice(0)) end(); });
+    const beforeRound = counted();
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
+    expect(counted()).toBeGreaterThan(beforeRound);
+    expect(rt.preloads.slice(beforeRound)).toEqual(expect.arrayContaining(['board', 'lesson']));
+  });
+
+  it('S3: an arena read at 0 x 0 waits: no board until its onLayout, which it mounts at', async () => {
+    rt.arena = { width: 0, height: 0 }; rt.board = 'gl';
+    await openCard(true);
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
+    expect(rt.boardSizes).toEqual([]);
+    expect(roundCover()).toHaveLength(1);
+    // An onLayout at 0 x 0 is no size either.
+    await arenaLaidOut(0, 0);
+    expect(rt.boardSizes).toEqual([]);
+    await arenaLaidOut(333, 600);
+    expect(rt.boardSizes.length).toBeGreaterThan(0);
+    expect(new Set(rt.boardSizes.map(size => size.join('x')))).toEqual(new Set(['333x600']));
+  });
+
+  it('S3: an arena with no rect to read waits for its onLayout, with the round cover up meanwhile', async () => {
+    rt.arena = undefined; rt.board = 'gl';
+    await openCard(true);
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
+    expect(rt.boardSizes).toEqual([]);
+    expect(roundCover()).toHaveLength(1);
+    await act(async () => { vi.advanceTimersByTime(ARCADE_FIRST_FRAME_LIMIT - 1); });
+    expect(rt.boardSizes).toEqual([]);
+    await arenaLaidOut(350, 610);
+    expect(new Set(rt.boardSizes.map(size => size.join('x')))).toEqual(new Set(['350x610']));
+  });
+
+  it(`S3: with neither a rect nor an onLayout by ${ARCADE_FIRST_FRAME_LIMIT} ms, the board mounts at the best size known`, async () => {
+    rt.arena = undefined; rt.board = 'gl';
+    await openCard(true);
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
+    await act(async () => { vi.advanceTimersByTime(ARCADE_FIRST_FRAME_LIMIT - 1); });
+    expect(rt.boardSizes).toEqual([]);
+    await act(async () => { vi.advanceTimersByTime(1); });
+    // The first guess: the window less the safe areas and the header.
+    expect(new Set(rt.boardSizes.map(size => size.join('x')))).toEqual(new Set([`390x${844 - 47 - 34 - 62}`]));
+  });
+
+  it('N1: the round cover is up in the very commit that leaves the start card, while the board waits', async () => {
+    rt.arena = undefined; rt.board = 'gl';
+    const seen: { card: number; cover: number; arena: number }[] = [];
+    const one = addLearner(undefined, 'Tester', 'tester'), learning = selectLearner(one, 'tester');
+    db.raw = JSON.stringify({ ...emptySave(), learning, arcade: { ...emptyArcade(), people: { tester: { ...emptyArcadeLearner(), games: { 'crab-crossing': { ...emptyGameProgress(), coached: true } } } } } });
+    const look = () => { if (root) seen.push({ card: startCard().length, cover: roundCover().length, arena: all('arcade-arena').length }); };
+    await act(async () => { root = TestRenderer.create(<Profiler id="screen" onRender={look}>{screen()}</Profiler>, { createNodeMock }); });
+    await act(async () => { pressButton('Choose w1-1'); });
+    seen.length = 0;
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
+    const left = seen.find(commit => commit.card === 0);
+    expect(left).toBeDefined();
+    expect(left).toMatchObject({ cover: 1, arena: 1 });
+    // No commit shows the arena bare (no card, no cover) before the board is there.
+    expect(seen.filter(commit => commit.arena === 1 && commit.card === 0 && commit.cover === 0)).toEqual([]);
+    expect(rt.boardSizes).toEqual([]);
+  });
+});
+

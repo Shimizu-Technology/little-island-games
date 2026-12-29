@@ -26,7 +26,8 @@ import { FamilySetup, type ArcadeFamily } from "./FamilySetup";
 import { partnerChips, partnerFor, savedLearners, type PartnerChoice } from "./familyLearners";
 import { PlayScene } from "./PlayScene";
 import { PlayTeaching } from "./PlayTeaching";
-import { LESSON_3D, LESSON_BACKDROPS, LESSON_RADII, LessonFirstFrame } from "./LessonFirstFrame";
+import { LessonFirstFrame } from "./LessonFirstFrame";
+import { LESSON_3D_BY_GAME, LESSON_BACKDROPS, LESSON_RADII } from "./lessonTables";
 import { LessonGate } from "./lessonGate";
 import { router, useNavigation } from "expo-router";
 import { Button, Chip, Copy, Heading, IconButton, PressableScale, Sheet, ToggleRow, styles } from "../components/ui";
@@ -119,17 +120,20 @@ const openDialogs = () => typeof document === "undefined" || typeof document.que
 const HOLD_TOUCHES = { onStartShouldSetResponder: () => true, onMoveShouldSetResponder: () => true, onResponderTerminationRequest: () => false } as const;
 /** What the held sheet's Close, "Hear how to play" and "I'm ready" do while the round is still to show: nothing. */
 const stayHeld = () => {};
+/** A side of a measured size that is really laid out: a number more than 0. */
+const laidOut = (n: unknown): n is number => typeof n === "number" && n > 0;
 /**
  * The arena's size as its onLayout would give it, read straight from its host: react-native-web's onLayout reports a
  * view's offset size, and native reports the element's layout, which `getBoundingClientRect` reads synchronously in a
- * layout effect. Undefined where neither can be read (a test renderer's host).
+ * layout effect (the arena has no transform of its own or above it). Undefined unless both sides are more than 0: a
+ * host that can't be read (a test renderer's), or one not laid out yet, gives no size, and the screen waits for onLayout.
  */
 function measuredArena(node: View | null): { width: number; height: number } | undefined {
   const host = node as unknown as { offsetWidth?: unknown; offsetHeight?: unknown; getBoundingClientRect?: () => { width?: unknown; height?: unknown } | undefined } | null;
   if (!host) return undefined;
-  if (Platform.OS === "web") return typeof host.offsetWidth === "number" && typeof host.offsetHeight === "number" ? { width: host.offsetWidth, height: host.offsetHeight } : undefined;
-  const rect = typeof host.getBoundingClientRect === "function" ? host.getBoundingClientRect() : undefined;
-  return rect && typeof rect.width === "number" && typeof rect.height === "number" ? { width: rect.width, height: rect.height } : undefined;
+  const rect = Platform.OS === "web" ? { width: host.offsetWidth, height: host.offsetHeight }
+    : typeof host.getBoundingClientRect === "function" ? host.getBoundingClientRect() : undefined;
+  return rect && laidOut(rect.width) && laidOut(rect.height) ? { width: rect.width, height: rect.height } : undefined;
 }
 /** The result's entrance: a fade with a small rise (pt), in about a quarter second. */
 export const RESULT_ENTRANCE_MS = 250, RESULT_RISE = 8;
@@ -483,14 +487,14 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // then (a line that is not recorded, or narration off, stays quiet as it would from the card).
   const pendingIntro = useRef<string | null>(null);
   // A game's own Show me lesson (`Teach`) always draws inside LessonFirstFrame, a commit after the sheet opens. When
-  // this level's lesson draws in 3D (the entry's `lesson3D`, else the hub's LESSON_3D), its intro waits there for the
+  // this level's lesson draws in 3D (the entry's `lesson3D`, else the hub's LESSON_3D_BY_GAME), its intro waits there for the
   // lesson's first picture (lessonGate.ts), with the voice as it is then, and at the latest until
   // LESSON_FIRST_FRAME_LIMIT ends should the lesson never mount. Every other lesson can't be covered: a 2D own lesson
   // and the shared one (`Teaching`) speak at once, as before. The backdrop and radius are only how the cover looks.
   const speak = sound.say, [lessonGate] = useState(() => new LessonGate()), sayNow = useRef(speak);
   useLayoutEffect(() => { sayNow.current = speak; }, [speak]);
   const ownTeach = !!play.Teach && (!play.ownLesson || (!!level && play.ownLesson(level)));
-  const coverable = ownTeach && !!(play.lesson3D ?? LESSON_3D[game.id])?.(level ?? undefined);
+  const coverable = ownTeach && !!(play.lesson3D ?? LESSON_3D_BY_GAME[game.id])?.(level ?? undefined);
   const sayIntro = useCallback((key: string) => { if (coverable) lessonGate.say(() => sayNow.current(key)); else speak(key); }, [coverable, lessonGate, speak]);
   // The gate's only source for `held`, and what drops an intro that waits while the sheet is closed or the app is away
   // (a frame not mounted yet has nothing to drop it). Declared before the effect that says the intro from Pause.
@@ -498,15 +502,17 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     lessonGate.setHeld(teachHeld);
     if (sheet !== "teach" || !foreground) lessonGate.dropIntro();
   });
-  // A level's start card (and its Show me sheet) start loading the round's and the lesson's code, for an entry that can
-  // (`preloadBoard`, `preloadLesson`): by the time Start is pressed the board draws at once and never suspends.
-  // A load that fails is only warming: it is ignored here, and the next card, the round or the lesson tries again.
+  // A level's start card, its Show me sheet opening, and each round starting load the round's and the lesson's code,
+  // for an entry that can (`preloadBoard`, `preloadLesson`): by the time Start is pressed the board draws at once and
+  // never suspends. A load that fails is only warming: it is ignored here, a draw never sees it (kit3d/preload.ts), and
+  // the next of these tries again, so a card opened again after a blip warms again.
+  const showMeOpen = sheet === "teach";
   useEffect(() => {
     if (!level) return;
     for (const preload of [play.preloadBoard, play.preloadLesson]) {
       try { void Promise.resolve(preload?.(level)).catch(() => {}); } catch { /* the same: tried again later */ }
     }
-  }, [play, level]);
+  }, [play, level, showMeOpen, round]);
   // The screen going drops an intro still waiting for its lesson, and the gate's own limit with it.
   useEffect(() => () => lessonGate.dropIntro(), [lessonGate]);
   useLayoutEffect(() => {
@@ -621,6 +627,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     // drawn, if the board asks (`firstFrame`). The sheet is kept from this very commit, so it never closes and opens again.
     const fromCard = startShown, heldTeach = fromCard && sheet === "teach";
     firstFrames.current = { round, open: fromCard, covering: false, waiting: 0, cover: fromCard ? { round, view: coverView(startBox.current.y, startTracked && moreBelow, p.coached) } : null, teach: heldTeach, limit: undefined };
+    // The card's cover is up from the very commit that leaves the start card, while the board waits for the arena's
+    // size, so no frame shows the empty arena and the round's header first. It goes as the board shows (`reveal`).
+    setCover(firstFrames.current.cover);
     setTeachHold(heldTeach ? round : "");
     // Dares are personal marks: none in a two-player match, and young-child mode hides them.
     launchDare.current = !together && !comfort.youngChild && dare !== null && level !== "endless" && arcadeDare(dare)?.level === level.id ? dare : null; setRoundDare(launchDare.current);
@@ -860,16 +869,22 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // The choice lasts from Resume, Close or Escape until the sheet asks for it once it has gone; Pause opening again, or
   // the screen leaving, lets go of it.
   const web = Platform.OS === "web", arenaRef = useRef<View>(null), backToPlay = useRef(false);
-  // The arena is measured as it mounts, in a layout effect, so the board mounts in the next commit of the same task (no
-  // frame is drawn in between) at the size it plays at: never at the first guess, then resized when the arena's first
-  // onLayout arrives, which a board takes for a real change of size (Tall Order holds its round for one). The reading is
-  // the one onLayout gives: react-native-web's offsets on the web, the element's layout on native. Where the host can't
-  // be read (a test renderer), the guess stands.
+  // The arena is measured as it mounts, in a layout effect, so the board mounts in the next commit of the same task at
+  // the size it plays at: never at the first guess, then resized when the arena's first onLayout arrives, which a board
+  // takes for a real change of size (Tall Order holds its round for one). The reading is the one onLayout gives:
+  // react-native-web's offsets on the web, the element's layout on native. A reading that gives nothing laid out (no
+  // host to read, or 0 x 0) waits for the arena's onLayout, which always comes, with the start card's cover up
+  // meanwhile. Should neither come by ARCADE_FIRST_FRAME_LIMIT, the board mounts at the best size known.
   useLayoutEffect(() => {
     if (!playing || arenaSized) return;
     const size = measuredArena(arenaRef.current);
-    if (size) setArena(previous => previous.width === size.width && previous.height === size.height ? previous : size);
-    setArenaSized(true);
+    if (size) {
+      setArena(previous => previous.width === size.width && previous.height === size.height ? previous : size);
+      setArenaSized(true);
+      return;
+    }
+    const bound = setTimeout(() => setArenaSized(true), ARCADE_FIRST_FRAME_LIMIT);
+    return () => clearTimeout(bound);
   }, [playing, arenaSized]);
   const resume = () => { backToPlay.current = !finishError; setPaused(false); };
   const playFocus = useCallback(() => {
@@ -1486,6 +1501,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     {playing ? <View key="arena" ref={arenaRef} testID="arcade-arena" {...web && { tabIndex: -1 as const }} style={[{ flex: 1, minHeight: 0, overflow: "hidden" }, web && { outlineWidth: 0 }]} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setArena(previous => previous.width === width && previous.height === height ? previous : { width, height });
+      // The arena's own layout: the size a board waiting for one mounts at (see `arenaSized`).
+      if (laidOut(width) && laidOut(height)) setArenaSized(true);
     }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <View key="start" testID="arcade-start-area" style={{ flex: 1, minHeight: 0 }}><View style={{ flex: 1, minHeight: 0 }}><ScrollView ref={scroll}
       // Always reported, from the level map on: a scroll view reports its size only when it changes, which may be before the card opens.
       onLayout={(event: LayoutChangeEvent) => { startBox.current.view = event.nativeEvent.layout.height; measureMore(); }}

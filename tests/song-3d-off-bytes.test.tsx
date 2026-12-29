@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import React, { createContext, useRef } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 
 const disk = vi.hoisted(() => ({ raw: null as string | null, writes: [] as string[] }));
 
@@ -161,7 +162,7 @@ const digest = () => createHash('sha256').update(JSON.stringify(disk.writes)).di
 it('with SONG_3D empty, a played 2D W1-1 round and 2D Free Play round write the exact same bytes as today', async () => {
   expect(SONG_3D.size).toBe(0);
   const game = arcadeGames.find(g => g.id === 'shell-song')!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await wait(60);
 
   // Real 2D W1-1 round: 3 growing phrases (2, 3, 4 notes).

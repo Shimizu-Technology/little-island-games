@@ -10,6 +10,7 @@ import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { arcadeShelfArt } from "../src/arcade/shelfArt";
 import { LevelMap } from "../src/arcade/LevelMap";
@@ -295,7 +296,7 @@ describe("Palm Patrol's pictures", () => {
 
   it("World 1's card, Show me, Pause and result show the Islander with the saved launcher; the round gets that design", async () => {
     saveWith(starlightProgress());
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     await pressTab("World 1");
     await act(async () => { root!.root.findByProps({ testID: "level-w1-1" }).props.onPress(); });
     const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
@@ -335,7 +336,7 @@ describe("Palm Patrol's pictures", () => {
 
   it("Endless shows the Islander with the launcher on its card", async () => {
     saveWith(emptyGameProgress(), true);
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     const free = root!.root.findByProps({ testID: "arcade-free-play-card" });
     await act(async () => { free.findAll(n => textOf(n).includes("Play") && typeof n.props.onPress === "function").at(-1)!.props.onPress(); });
     const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
@@ -345,7 +346,7 @@ describe("Palm Patrol's pictures", () => {
 
   it("a later world's card, Show me, Pause and result show the same pictures and words on the 3D board", async () => {
     saveWith(starlightProgress());
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     await pressTab("World 2");
     await act(async () => { root!.root.findByProps({ testID: "level-w2-1" }).props.onPress(); });
     const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;

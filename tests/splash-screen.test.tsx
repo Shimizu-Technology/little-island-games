@@ -10,6 +10,7 @@
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import { StoreProvider } from '../src/state/Store';
 import { ArcadeGameScreen, ArcadeLobby } from '../src/arcade/ArcadeScreen';
 import { arcadeGames, arcadeShelfGames } from '../src/arcade/registry';
@@ -129,7 +130,7 @@ const saved = () => JSON.parse(db.raw!);
 const tester = () => saved().arcade.people.tester;
 
 async function open() {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={splash()}/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={splash()}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 47, bottom: 34, left: 0, right: 0 })) }); });
   await settle();
 }
 /** From the level map to the level card, then one tap on its start button (through "Show me" on a first round). */

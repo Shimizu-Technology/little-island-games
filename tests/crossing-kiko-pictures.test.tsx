@@ -9,6 +9,7 @@ import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeArt } from "../src/arcade/Art";
 import { OutfitCloset } from "../src/arcade/Collection";
 import { LevelMap } from "../src/arcade/LevelMap";
@@ -199,7 +200,7 @@ describe("Kiko beside the Islander in Crab Crossing's pictures", () => {
   });
 
   it("on the level card and pause: the Islander with Kiko; on the result: Kiko beside the Islander already there, never a second one", async () => {
-    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={crab} /></StoreProvider>); });
+    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={crab} /></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     const banner = root!.root.findByProps({ testID: "arcade-hero-banner" });
     expect(count(banner, "Islander")).toBe(1);
 
@@ -237,7 +238,7 @@ describe("Kiko beside the Islander in Crab Crossing's pictures", () => {
     const play = arcadePlays["crab-crossing"];
     for (const w of crab.worlds) expect(!!play.heroWithIslander?.(w.id) !== !!play.islanderAlone?.(w.id), w.id).toBe(true);
     db.raw = JSON.stringify({ ...JSON.parse(db.raw!), arcade: { ...emptyArcade(), unlockAll: true } });
-    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={crab} /></StoreProvider>); });
+    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={crab} /></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     const tabs = root!.root.findByProps({ testID: "arcade-world-tabs" });
     await act(async () => { tabs.findAll(n => textOf(n) === "Discover" && typeof n.props.onPress === "function")[0].props.onPress(); });
     await act(async () => { root!.root.findByProps({ testID: "level-learn-1" }).props.onPress(); });

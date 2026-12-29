@@ -13,6 +13,7 @@ import React, { createContext, useEffect, useRef } from "react";
 import { readFileSync } from "node:fs";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeDareBank, daresFor } from "../src/arcade/dares";
@@ -174,7 +175,7 @@ function dareCompletion() {
 
 it("Reef Builder: a round left mid-play and continued counts Helper again; a round won and left during its clear beat is saved then", async () => {
   const game = arcadeGames.find(g => g.id === "reef-builder")!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await act(async () => { root!.root.findAll(n => n.props.testID === "level-w1-4" && typeof n.props.onPress === "function")[0].props.onPress(); });
   await flip(/^Dare: /, true);
   await press(/Show me & play/);
@@ -210,7 +211,7 @@ it("Reef Builder: a round left mid-play and continued counts Helper again; a rou
   // Round 2: the child opens the game again, Helper off, and wins the whole reef. The screen never plays the same seed
   // twice in a row, so a fresh screen plays the fixture's reef again.
   await act(async () => { root!.unmount(); });
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await act(async () => { root!.root.findAll(n => n.props.testID === "level-w1-4" && typeof n.props.onPress === "function")[0].props.onPress(); });
   await flip(/^Dare: /, true);
   await flip(/^Helper$/, false);

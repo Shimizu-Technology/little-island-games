@@ -10,6 +10,7 @@
 import React, { createContext, useEffect } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, emptyArcadeLearner, openedOutfits, openedWorlds } from "../src/arcade/progress";
@@ -182,7 +183,7 @@ const openSheet = () => root!.root.findAll(n => n.props.testID === "sheet-over-g
 const lessons = () => root!.root.findAll(n => n.props.testID === "parade-lesson");
 const surfaces = () => gl.stages.map(s => s.testID).sort();
 const open = async () => {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={rail} /></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={rail} /></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   // The game is open, on its map, and nothing waits to be closed.
   expect(root!.root.findAll(n => n.props.testID === "sheet-over-game")).toHaveLength(0);
 };

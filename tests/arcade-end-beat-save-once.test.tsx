@@ -18,6 +18,7 @@ import React, { createContext, useEffect, useRef } from "react";
 import { readFileSync } from "node:fs";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeDareBank, daresFor, dareRef } from "../src/arcade/dares";
@@ -257,7 +258,7 @@ function dareCompletion(save: Save, gameId: "crab-crossing" | "reef-builder" | "
 
 async function openGame(gameId: string) {
   const game = arcadeGames.find(g => g.id === gameId)!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
 }
 /** On the level map: the level's world, the level, and its dare when the level has one. */
 async function pickLevel(gameId: string, level: string, dare = true) {

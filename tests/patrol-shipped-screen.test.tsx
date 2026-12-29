@@ -12,6 +12,7 @@ import React, { createContext } from "react";
 import { View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import * as previous from "./fixtures/crossing-saves/previous-rules.mjs";
 import { ARCADE_CONTROLS_BAR, ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
@@ -154,7 +155,7 @@ function saveWith(helper = false) {
 }
 /** Opens the level from the map, hears and reads "Show me", and starts the round. Returns what the lesson said: the intro as it opens, on Hear, and as the round starts. */
 async function startLevel(id: LevelId) {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={palm} /></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={palm} /></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   const tab = id.startsWith("learn-") ? "Discover" : `World ${id[1]}`;
   const tabs = root!.root.findByProps({ testID: "arcade-world-tabs" });
   await act(async () => { tabs.findAll(n => textOf(n) === tab && typeof n.props.onPress === "function")[0].props.onPress(); });
