@@ -398,7 +398,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const [idlePose, setIdlePose] = useState<Reef3DIdlePose | null>(null);
   // Under Reduce Motion the prompt rests still: drawn once for its coral and layout, not again every frame.
   const idleStill = useRef<{ key: string; layout: Reef3DLayout } | null>(null);
-  const [meter] = useState(() => (props.measureFrames ? new Reef3DFrameClock() : null));
+  const meter = useMemo(() => props.measureFrames ? new Reef3DFrameClock() : null, [props.measureFrames]);
   // The points, the praise word and "Clean Reef!" over the reef (celebrate.ts), redrawn only when they change.
   const [labels, setLabels] = useState<ReefFxLabels>(NO_LABELS);
   const onFrame = (renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: () => number[] | undefined) => {
