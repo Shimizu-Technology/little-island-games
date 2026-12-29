@@ -23,7 +23,7 @@ import { dolphinAt, END_SECONDS, type Dolphin } from '../src/arcade/games/fruit-
 import type { SplashState } from '../src/arcade/games/fruit-splash/splash/engine';
 import { BAND_HALF, TICKS_PER_SECOND } from '../src/arcade/games/fruit-splash/splash/tuning';
 import { LagoonWorld } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { dolphinGeometry, facets, FLIP_COLOURS, flipOutline, FLUKE_NOTCH, FLUKE_TIP, flukesGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
+import { dolphinGeometry, facets, FLIP_COLOURS, flipOutline, FLUKE_NOTCH, FLUKE_TIP, flukesGeometry, TAIL, tailLine, type TailSet } from '../src/arcade/games/fruit-splash/three/pieces';
 import { devices, viewOf } from './helpers/splash-devices';
 import { frameOn } from './helpers/splash-3d';
 
@@ -34,21 +34,36 @@ vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circl
  * `NOTCH` (pt) short of the lobes. Where he rolls most (top, roll), the notch shows at least `NOTCH_ROLLED` deep.
  */
 const THIN = 9, NOTCH = 0.15, NOTCH_ROLLED = 3;
+/**
+ * Where it must read as two lobes (round 2: resting, the pose children see most, and the level cheer leap, as well as
+ * top and roll), each lobe reaches at least `LOBE` (pt) out from his tail's line on its own side, past the stock and
+ * its outline (about 2.5 pt), and the notch shows at least `NOTCH_ROLLED` deep.
+ */
+const LOBE = 4;
+/** Today's tail before round 2 (257dab30): the flukes flat across a level stock, edge-on from the side. */
+const FLAT: TailSet = { roll: 0, lift: 0 };
 /** The raster's cell (pt), the band down his middle where the notch is read (pt), and where the tail begins along him. */
 const CELL = 0.25, MIDDLE = 0.75, TAIL_FROM = -0.576;
 const PHONE = devices.find(d => d.label === 'phone with one 48 pt cutout, left')!;
 
 const state = (phase: 'play' | 'done', x0: number, tick: number) => ({ phase, toss: [{ x0, launch: 0 }], tick }) as unknown as SplashState;
 const tossAt = (x0: number, u: number) => dolphinAt(state('play', x0, Math.round(u * 1.1 * TICKS_PER_SECOND)), 0, null, false);
-/** The named poses of the brief and the #568 close-ups. */
-const named = (x0: number): { tag: string; pose: Dolphin; rolled: boolean }[] => [
-  { tag: 'toss', pose: tossAt(x0, 0.16), rolled: false },
-  { tag: 'rising', pose: tossAt(x0, 0.25), rolled: false },
-  { tag: 'top', pose: tossAt(x0, 0.5), rolled: true },
-  { tag: 'roll (the cheer\'s first rock)', pose: dolphinAt(state('play', x0, 999), 0, 0.25, false), rolled: true },
-  { tag: 'dive', pose: tossAt(x0, 0.85), rolled: false },
-  { tag: 'cheer', pose: dolphinAt(state('play', x0, 999), 0, 0.5, false), rolled: false },
+const restAt = (x0: number, clock: number) => dolphinAt(state('play', x0, -9999), clock, null, false);
+/**
+ * The named poses of the brief and the #568 close-ups, and resting (round 2). `reads`: where the two lobes and the notch
+ * must show (top and roll, where he rolls most; resting, level in the waves between bobs; the level cheer leap).
+ */
+const named = (x0: number): { tag: string; pose: Dolphin; reads: boolean }[] => [
+  { tag: 'toss', pose: tossAt(x0, 0.16), reads: false },
+  { tag: 'rising', pose: tossAt(x0, 0.25), reads: false },
+  { tag: 'top', pose: tossAt(x0, 0.5), reads: true },
+  { tag: 'roll (the cheer\'s first rock)', pose: dolphinAt(state('play', x0, 999), 0, 0.25, false), reads: true },
+  { tag: 'dive', pose: tossAt(x0, 0.85), reads: false },
+  { tag: 'cheer', pose: dolphinAt(state('play', x0, 999), 0, 0.5, false), reads: true },
+  { tag: 'rest', pose: restAt(x0, 0), reads: true },
 ];
+/** Resting through his bob and rock (2.6 s and 3.1 s), where the lobes must keep showing: every 0.1 s for 8 s. */
+const resting = (x0: number) => Array.from({ length: 81 }, (_, k) => ({ tag: `resting ${(k / 10).toFixed(1)} s`, pose: restAt(x0, k / 10) }));
 function everyPose(x0: number): { tag: string; pose: Dolphin }[] {
   const out: { tag: string; pose: Dolphin }[] = [];
   for (let t = 0; t <= 1.1 * TICKS_PER_SECOND; t += 2) out.push({ tag: `toss leap tick ${t}`, pose: dolphinAt(state('play', x0, t), 0, null, false) });
@@ -58,16 +73,18 @@ function everyPose(x0: number): { tag: string; pose: Dolphin }[] {
   return out;
 }
 
-type Tail = { width: number; notch: number; cells: number };
+type Tail = { width: number; notch: number; cells: number; up: number; down: number };
 /**
  * His tail as drawn: every triangle of him wholly behind the tail stock's end, rasterised on screen where it is above
  * the water, measured in his body line's own frame on screen (`s` back along him from the stock's end, `t` across).
  */
-function tailOnScreen(world: LagoonWorld, width: number, height: number): Tail {
+function tailOnScreen(world: LagoonWorld, width: number, height: number, tail: TailSet = TAIL): Tail {
   world.scene.updateMatrixWorld(true);
   const g: BufferGeometry = world.flip.geometry, p = g.getAttribute('position'), m = world.flip.matrixWorld;
   const screen = (v: Vector3) => { const q = v.clone().project(world.camera); return { x: ((q.x + 1) / 2) * width, y: ((1 - q.y) / 2) * height }; };
-  const A = screen(new Vector3(TAIL_FROM, 0.005, 0).applyMatrix4(m)), B = screen(new Vector3(-0.75, 0.005, 0).applyMatrix4(m));
+  // His tail's line: the stock's, on past its end.
+  const line = tailLine(tail), along = (d: number) => new Vector3(line.root.x - d * Math.cos(line.slope), line.root.y + d * Math.sin(line.slope), 0);
+  const A = screen(along(0).applyMatrix4(m)), B = screen(along(0.15).applyMatrix4(m));
   const len = Math.hypot(B.x - A.x, B.y - A.y), ax = (B.x - A.x) / len, ay = (B.y - A.y) / len;
   const cells: { s: number; t: number }[] = [], seen = new Set<string>(), w = [new Vector3(), new Vector3(), new Vector3()];
   for (let i = 0; i < p.count; i += 3) {
@@ -88,35 +105,44 @@ function tailOnScreen(world: LagoonWorld, width: number, height: number): Tail {
       }
     }
   }
-  if (!cells.length) return { width: 0, notch: 0, cells: 0 };
+  if (!cells.length) return { width: 0, notch: 0, cells: 0, up: 0, down: 0 };
   const across = Math.max(...cells.map(c => Math.abs(c.t))), wide = Math.max(...cells.map(c => c.t)) - Math.min(...cells.map(c => c.t));
   const rear = (keep: (t: number) => boolean) => Math.max(-Infinity, ...cells.filter(c => keep(c.t)).map(c => c.s));
   const middle = rear(t => Math.abs(t) <= MIDDLE), lobes = rear(t => Math.abs(t) >= 0.5 * across);
-  return { width: wide, notch: Number.isFinite(middle) ? lobes - middle : lobes, cells: cells.length };
+  const up = Math.max(0, ...cells.map(c => -c.t)), down = Math.max(0, ...cells.map(c => c.t));
+  return { width: wide, notch: Number.isFinite(middle) ? lobes - middle : lobes, cells: cells.length, up, down };
 }
 
-function survey(drawn?: BufferGeometry) {
-  const world = new LagoonWorld(defaultLook), v = viewOf(PHONE), base = frameOn(v), knobs: string[] = [], names: { tag: string; tail: Tail; rolled: boolean }[] = [];
+/** Where a pose that must read as two lobes falls short, or '' where it reads. */
+const shortOf = (t: Tail) => (t.cells === 0 ? 'no tail above the water' : t.notch < NOTCH_ROLLED ? `notch ${t.notch.toFixed(1)} pt` : Math.min(t.up, t.down) < LOBE ? `lobes ${t.up.toFixed(1)} / ${t.down.toFixed(1)} pt` : '');
+
+function survey(drawn?: BufferGeometry, tail0: TailSet = TAIL) {
+  const world = new LagoonWorld(defaultLook), v = viewOf(PHONE), base = frameOn(v), knobs: string[] = [], names: { tag: string; tail: Tail; reads: boolean }[] = [], restShort: string[] = [];
   if (drawn) world.flip.geometry = drawn;
   let poses = 0, least = Infinity;
   for (const x0 of [-BAND_HALF * 0.8, 0, BAND_HALF * 0.8]) {
     for (const { tag, pose } of everyPose(x0)) {
       world.update({ ...base, flip: pose });
-      const tail = tailOnScreen(world, v.width, v.height);
+      const tail = tailOnScreen(world, v.width, v.height, tail0);
       poses++;
       if (tail.cells && tail.width > THIN) least = Math.min(least, tail.notch);
       if (tail.cells && tail.width > THIN && tail.notch < NOTCH) knobs.push(`x ${x0.toFixed(2)} ${tag}: ${tail.width.toFixed(1)} pt wide, notch ${tail.notch.toFixed(1)} pt`);
     }
+    for (const { tag, pose } of resting(x0)) {
+      world.update({ ...base, flip: pose });
+      const short = shortOf(tailOnScreen(world, v.width, v.height, tail0));
+      if (short) restShort.push(`x ${x0.toFixed(2)} ${tag}: ${short}`);
+    }
     if (x0 !== 0) continue;
-    for (const { tag, pose, rolled } of named(x0)) { world.update({ ...base, flip: pose }); names.push({ tag, tail: tailOnScreen(world, v.width, v.height), rolled }); }
+    for (const { tag, pose, reads } of named(x0)) { world.update({ ...base, flip: pose }); names.push({ tag, tail: tailOnScreen(world, v.width, v.height, tail0), reads }); }
   }
   world.dispose();
-  return { poses, knobs, names, least };
+  return { poses, knobs, names, least, restShort };
 }
 
 /** The old flukes: one flattened ellipsoid, with its outline, in place of the two lobes. */
 function oldFlukes(): BufferGeometry {
-  const g = dolphinGeometry(), p = g.getAttribute('position'), keep: number[] = [];
+  const g = dolphinGeometry(FLAT), p = g.getAttribute('position'), keep: number[] = [];
   for (let i = 0; i < p.count; i += 3) if (![0, 1, 2].every(k => p.getX(i + k) < TAIL_FROM)) keep.push(i, i + 1, i + 2);
   const kept = new BufferGeometry();
   for (const name of ['position', 'normal', 'color']) {
@@ -158,7 +184,8 @@ describe('Flip\'s flukes', () => {
 
   it('read as flukes at every pose on a phone, never a knob, and show their notch where he rolls most', () => {
     const got = survey();
-    for (const n of got.names) console.log(`phone 844×390, ${n.tag}: tail ${n.tail.width.toFixed(1)} pt wide across his line, notch ${n.tail.notch.toFixed(1)} pt`);
+    for (const n of got.names) console.log(`phone 844×390, ${n.tag}: tail ${n.tail.width.toFixed(1)} pt wide across his line, notch ${n.tail.notch.toFixed(1)} pt, lobes ${n.tail.up.toFixed(1)} pt up and ${n.tail.down.toFixed(1)} pt down`);
+    console.log(`resting through the bob, 3 places × 81 samples: ${got.restShort.length} short, e.g. ${got.restShort[0] ?? 'none'}`);
     const g = dolphinGeometry(), old = oldFlukes();
     console.log(`Flip: 1 draw, ${g.getAttribute('position').count / 3} triangles (the old flukes: ${old.getAttribute('position').count / 3})`);
     expect(g.getAttribute('position').count / 3).toBeLessThanOrEqual(old.getAttribute('position').count / 3 + 40);
@@ -168,12 +195,21 @@ describe('Flip\'s flukes', () => {
     expect(got.knobs).toEqual([]);
     for (const n of got.names) {
       expect(n.tail.cells, n.tag).toBeGreaterThan(0);
-      if (n.rolled) { expect(n.tail.width, n.tag).toBeGreaterThan(THIN); expect(n.tail.notch, n.tag).toBeGreaterThanOrEqual(NOTCH_ROLLED); }
+      if (n.reads) { expect(n.tail.width, n.tag).toBeGreaterThan(THIN); expect(shortOf(n.tail), n.tag).toBe(''); }
     }
+    expect(got.restShort).toEqual([]);
+  });
+
+  it('planted fault: today\'s flat tail (257dab30), edge-on from the side, fails resting and in the cheer', () => {
+    const got = survey(dolphinGeometry(FLAT), FLAT), short = got.names.filter(n => n.reads && shortOf(n.tail)).map(n => `${n.tag}: ${shortOf(n.tail)}`);
+    console.log(`flat tail: ${short.join('; ')}; resting through the bob ${got.restShort.length} short`);
+    expect(short.some(s => s.startsWith('rest:'))).toBe(true);
+    expect(short.some(s => s.startsWith('cheer:'))).toBe(true);
+    expect(got.restShort.length).toBeGreaterThan(0);
   });
 
   it('planted fault: the old ellipsoid flukes show a knob', () => {
-    const got = survey(oldFlukes());
+    const got = survey(oldFlukes(), FLAT);
     console.log(`old flukes: ${got.knobs.length} knob poses, e.g. ${got.knobs[0]}`);
     expect(got.knobs.length).toBeGreaterThan(0);
   });
