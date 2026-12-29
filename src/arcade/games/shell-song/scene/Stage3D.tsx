@@ -21,10 +21,8 @@ export type Stage3DProps = {
   readonly islanderLook?: IslanderLook;
   /** Optional default Mina star outfit when `read()` omits `outfit`. */
   readonly outfit?: OutfitId;
-  /** Optional per-frame callback for the test-build frame meter (dt in seconds, plus shown-frame reader when present). */
+  /** The board sees the context's first tick and can feed its test-build meter (seconds and the shown-frame reader). */
   readonly onTick?: (dt: number, shown?: ShownFrames) => void;
-  /** Called when Expo supplies the GL context, even if the first picture is still to come. */
-  readonly onContextCreate?: () => void;
   /** Called once when the first shore frame has reached the display surface. */
   readonly onFirstDraw?: () => void;
   readonly testID?: string;
@@ -41,7 +39,7 @@ type ExpoGLFrames = {
  * never shows through. Touch is never read here: the board hit-tests SS1.06's rectangles, and this view
  * lets every touch pass.
  */
-export function Stage3D({ layout, read, active, islanderLook, outfit, onTick, onContextCreate, onFirstDraw, testID = 'song3d-stage' }: Stage3DProps) {
+export function Stage3D({ layout, read, active, islanderLook, outfit, onTick, onFirstDraw, testID = 'song3d-stage' }: Stage3DProps) {
   const world = useMemo(() => new ShoreWorld({ islanderLook, outfit }), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => world.dispose(), [world]);
   useEffect(() => { if (islanderLook) world.setIslanderLook(islanderLook); }, [world, islanderLook]);
@@ -58,8 +56,8 @@ export function Stage3D({ layout, read, active, islanderLook, outfit, onTick, on
     world.update(reader.current());
     world.render(renderer);
     if (firstDraw.current) {
-      // Expo's first iOS presentation report marks a handoff to the native layer. The compositor can still show
-      // the shared beach over that first handoff, so allow a second presentation before opening the controls.
+      // On the iOS 18.5 simulator, the first presentation report preceded the visible shore. Wait for a second.
+      // Opening trace: https://github.com/Shimizu-Technology/little-island-games/pull/679#opening-trace
       const native = Platform.OS === 'ios'
         ? (globalThis as { expo?: { modules?: { ExpoGL?: ExpoGLFrames } } }).expo?.modules?.ExpoGL
         : undefined;
@@ -76,6 +74,6 @@ export function Stage3D({ layout, read, active, islanderLook, outfit, onTick, on
   }, [world]);
   const box: ViewStyle = { position: 'absolute', left: 0, top: 0, width: layout.arena.width, height: layout.arena.height };
   return <View style={box} pointerEvents="none" testID={`${testID}-box`}>
-    <GLStage onFrame={onFrame} onContextCreate={onContextCreate} active={active} testID={testID}/>
+    <GLStage onFrame={onFrame} active={active} testID={testID}/>
   </View>;
 }

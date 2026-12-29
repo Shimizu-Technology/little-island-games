@@ -23,7 +23,7 @@ import type { Stage3DProps } from '../src/arcade/games/shell-song/scene/Stage3D'
 
 type BoardStageProps = Omit<Stage3DProps, 'layout'> & { layout: Song3DLayout };
 const stage = vi.hoisted(() => ({
-  ready: true, real: false, last: null as BoardStageProps | null, createContext: undefined as (() => void) | undefined,
+  ready: true, real: false, last: null as BoardStageProps | null,
 }));
 vi.mock('react-native', async () => (await import('./helpers/song-3d-mounted')).reactNative);
 vi.mock('react-native-svg', async () => (await import('./helpers/song-3d-mounted')).svg);
@@ -35,9 +35,8 @@ vi.mock('../src/ui/fonts', async () => (await import('./helpers/song-3d-mounted'
 vi.mock('expo-haptics', async () => (await import('./helpers/song-3d-mounted')).haptics);
 vi.mock('../src/components/feel', async original => (await import('./helpers/song-3d-mounted')).feelModule(original as () => Promise<object>));
 vi.mock('../src/arcade/kit3d/GLStage', () => ({
-  GLStage: (props: NonNullable<typeof runtime.gl> & { onContextCreate?: () => void }) => {
+  GLStage: (props: NonNullable<typeof runtime.gl>) => {
     runtime.gl = props;
-    stage.createContext = props.onContextCreate;
     return null;
   },
 }));
@@ -69,7 +68,6 @@ beforeEach(() => {
   stage.ready = true;
   stage.real = false;
   stage.last = null;
-  stage.createContext = undefined;
 });
 let board: Mounted | null = null;
 afterEach(() => { board?.unmount(); board = null; vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -465,7 +463,6 @@ it('waits through the first iOS presentation report before showing controls or s
   await mount(song3DLevel('w1-1'), SONG3D_WINDOWS.find(row => row.width === 390)!, 1);
   const renderer = { render() {}, getContext: () => ({ contextId: 7 }) } as unknown as WebGLRenderer;
   const draw = () => act(() => runtime.gl!.onFrame(renderer, 390, 763, 1 / 60));
-  act(() => stage.createContext!());
   draw();
   draw();
   await act(async () => { await wait(3999); });
@@ -513,7 +510,7 @@ it('keeps Finish and the reader shells out of reach before presentation', async 
 });
 
 it('opens a measured board after 2 s when the shore has no GL context', async () => {
-  stage.ready = false;
+  stage.real = true;
   const row = SONG3D_WINDOWS.find(row => row.width === 390)!;
   board = await mountBoard({ level: song3DLevel('w1-1'), ...arenaOf(row) });
   await wait(2500);
@@ -524,7 +521,12 @@ it('opens a measured board after 2 s when the shore has no GL context', async ()
   expect(all('song3d-button-replay')).toEqual([]);
   await act(async () => { await wait(1); });
   expect(all('song3d-button-replay')).toHaveLength(1);
-  await wait(2400);
+  // A first GL callback that arrives late does not restart the round after the fallback.
+  await wait(700);
+  const renderer = { render() {} } as unknown as WebGLRenderer;
+  act(() => runtime.gl!.onFrame(renderer, 390, 763, 1 / 60));
+  act(() => runtime.gl!.onFrame(renderer, 390, 763, 1 / 60));
+  await wait(1700);
   expect(board.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(measuredAt + 4400);
 });
 
@@ -533,7 +535,8 @@ it('opens the measured board at 10 s if a GL context never presents', async () =
   const row = SONG3D_WINDOWS.find(row => row.width === 390)!;
   await mount(song3DLevel('w1-1'), row, 1);
   const measuredAt = Date.now();
-  act(() => stage.createContext!());
+  const renderer = { render() {} } as unknown as WebGLRenderer;
+  act(() => runtime.gl!.onFrame(renderer, 390, 763, 1 / 60));
   await act(async () => { await wait(9999); });
   expect(all('song3d-hud')).toHaveLength(0);
   expect(all('song3d-button-replay')).toHaveLength(0);
