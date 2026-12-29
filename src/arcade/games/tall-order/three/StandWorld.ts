@@ -172,10 +172,11 @@ export class StandWorld {
   /**
    * Taken once as the end view begins (order p1.22 round 2), and dropped in play: the misses still in the air then, by
    * miss number, and each fruit not yet judged's entry scale. Neither is judged again against the end's moving sand,
-   * so nothing faded comes back, and nothing hidden or half in view grows. `t` is the end's clock at its last frame: a
-   * clock that runs back is a new end.
+   * so nothing faded comes back, and nothing hidden or half in view grows. A frame with no end is the one place it is
+   * let go of: each new round has a new world (play/Beach.tsx, one per round), and an end never runs back within one
+   * (order p1.22 round 4).
    */
-  private endLatch: { t: number; readonly misses: Set<number>; readonly entry: Map<number, number> } | null = null;
+  private endLatch: { readonly misses: Set<number>; readonly entry: Map<number, number> } | null = null;
 
   private readonly extraMaterials: Material[] = [];
   private readonly fixedGeometries: BufferGeometry[] = [];
@@ -594,11 +595,11 @@ export class StandWorld {
     // flight is let go of on the frame it lands, so every one left was in the air on the last play frame), and the
     // fruit not yet judged at the size the last play frame drew them.
     if (!end) this.endLatch = null;
-    else if (!this.endLatch || end.t < this.endLatch.t) {
+    else if (!this.endLatch) {
       const misses = new Set<number>();
       s.sand.forEach((_, j) => { if (this.misses.flightOf(first + j)) misses.add(first + j); });
-      this.endLatch = { t: end.t, misses, entry: new Map(this.playEntry) };
-    } else this.endLatch.t = end.t;
+      this.endLatch = { misses, entry: new Map(this.playEntry) };
+    }
     const latch = this.endLatch;
     const line = catchLine(s.height), w = this.window, fade = end ? endFade(end.t) : 1;
     if (!end) this.playEntry.clear();

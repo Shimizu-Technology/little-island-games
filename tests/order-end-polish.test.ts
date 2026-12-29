@@ -4,15 +4,14 @@
  * - **G1, sky under the beach.** The end view draws its own beach, fitted to the end camera's view at every depth
  *   (three/StandWorld.ts, `fitEndBeach`): every ray through the lower screen that meets the ground in front of the sea's
  *   far edge meets the beach, and no part of the beach lies far past the view, where the iOS Simulator's GL dropped
- *   triangles at the screen's bottom-left (build 40). Checked on every frame of the end, with the board's own end camera
- *   (play/endWords.ts, `endFit`: its zoom and its moves sideways and down) at short heights, the tray at the envelope's
- *   left, middle and right, on every view, at text 1 and 1.3, with and without Reduce Motion.
+ *   triangles at the screen's bottom-left (build 40). The sweep over the end's frames is in tests/order-end-beach-*.test.ts
+ *   (tests/order-end-beach-sweep.ts); here, that play keeps its own beach.
  * - **G2, missed fruit hang in the sky.** A fruit still in the air as the round ends fades away over END_FADE_SECONDS
  *   as the end begins, a miss on its way down to the sand and a fruit not yet judged alike, under Reduce Motion as well.
  *   The end picture never holds a fruit in the air. Drawing only: the round's state is never changed.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { Matrix4, Raycaster, Vector2, Vector3, type InstancedMesh } from 'three';
+import { Matrix4, Vector3, type InstancedMesh } from 'three';
 import { defaultLook } from '../src/islander/look';
 import { catchLine } from '../src/arcade/games/tall-order/order/camera';
 import type { OrderFruit, OrderState } from '../src/arcade/games/tall-order/order/engine';
@@ -22,15 +21,12 @@ import { FINISH_TEXT_MAX, type OrderFraming } from '../src/arcade/games/tall-ord
 import { endFit } from '../src/arcade/games/tall-order/play/endWords';
 import { SAND_DEPTH } from '../src/arcade/games/tall-order/three/alive';
 import { endSceneAt, endSeconds, PICNIC_SECONDS, PICNIC_WALK } from '../src/arcade/games/tall-order/three/endView';
-import { SAND_FAR } from '../src/arcade/games/tall-order/three/pieces';
-import { BEACH_EDGE, END_FADE_SECONDS, endFade, StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
-import { framingOf, ORDER_VIEWS, roundAt, towerOf, viewNamed } from './helpers/order-3d';
+import { END_FADE_SECONDS, endFade, StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
+import { framingOf, roundAt, towerOf, viewNamed } from './helpers/order-3d';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
 
 const SLOW = process.env.LITTLE_ISLAND_SLOW_HOST ? 1_800_000 : 600_000;
-/** The tray's end places the brief names: the envelope's left, its middle and its right. */
-const TRAYS = [-0.12, 0, 0.12] as const;
 /** One frame at 60 frames a second. */
 const FRAME = 1 / 60;
 /** The board's own end camera for a tower `n` fruit tall over a tray at `tray` (play/Board.tsx: endFit). */
@@ -42,57 +38,7 @@ const endFrames = (n: number, rm: boolean, fps = 60) => {
   return [...Array.from({ length: Math.floor(last * fps) + 1 }, (_, i) => i / fps), last];
 };
 
-describe('G1: the end view\'s beach covers the screen below the horizon on every frame', () => {
-  /** Where the screen is checked, in normalised device terms: its bottom corners and middle, and up its sides. */
-  const LOOKS: readonly [number, number][] = [[-1, -1], [0, -1], [1, -1], [-1, -0.6], [1, -0.6], [-1, -0.2], [1, -0.2], [-1, 0.2], [1, 0.2]];
-  // The short towers on every frame at 60 a second; the tall ones (order p1.22 round 2) at 15 a second, the zoom and
-  // the dip included.
-  it.each([[2, 60], [10, 60], [22, 60], [40, 60], [60, 60], [79, 60], [90, 15], [120, 15], [600, 15]] as const)('%s fruit at %s frames a second: every view, the tray left, middle and right, text 1 and 1.3, with and without Reduce Motion', (n, fps) => {
-    const world = new StandWorld(defaultLook), cast = new Raycaster(), at = new Vector3(), ndc = new Vector2(), plane = new Vector3();
-    let frames = 0, widest = 0, widestAt = '';
-    for (const v of ORDER_VIEWS) for (const fontScale of [1, 1.3]) for (const rm of [false, true]) for (const tray of TRAYS) {
-      const f = framingOf(v, true, fontScale), aim = aimFor(f, n, tray, fontScale, v.left ?? 0, v.right ?? 0), state = roundAt(tray, towerOf(n));
-      for (const t of endFrames(n, rm, fps)) {
-        const end = endSceneAt(n * STEP_HEIGHT, t, rm, undefined, aim.zoom, aim.shift, aim.lower).scene;
-        world.update({ state, framing: f, reducedMotion: rm, dt: 1 / fps, end });
-        const c = world.camera, sand = world.sand, g = sand.position.y, far = SAND_FAR * sand.scale.z;
-        c.updateMatrixWorld(true);
-        sand.updateMatrixWorld(true);
-        frames++;
-        const tag = `${v.label}, text ${fontScale}${rm ? ', Reduce Motion' : ''}, ${n} fruit, tray ${tray}, t ${t.toFixed(3)}`;
-        // Every look down through the lower screen that meets the ground in front of the sea's far edge meets the beach.
-        for (const [sx, sy] of LOOKS) {
-          cast.setFromCamera(ndc.set(sx, sy), c);
-          const r = cast.ray;
-          if (r.direction.y >= 0) continue;
-          r.at((g - r.origin.y) / r.direction.y, plane);
-          if (plane.z < far) continue;
-          const hits = cast.intersectObject(sand, false);
-          expect(hits.length, `${tag}: the look at (${sx}, ${sy}) meets the ground at (${plane.x.toFixed(2)}, ${plane.z.toFixed(2)}) but not the beach`).toBeGreaterThan(0);
-        }
-        // The beach is the view's own: no part of it lies further past either side of the view than BEACH_EDGE of
-        // the view's width at its depth.
-        const p = sand.geometry.getAttribute('position'), slope = Math.tan((c.fov * Math.PI) / 360) * c.aspect;
-        for (let i = 0; i < p.count; i++) {
-          at.fromBufferAttribute(p, i).applyMatrix4(sand.matrixWorld);
-          // Every vertex lies in front of the camera, so the view's half-width at its depth is a real one.
-          const ahead = c.position.z - at.z;
-          expect(ahead, `${tag}: a beach vertex at depth ${at.z.toFixed(3)} is not in front of the camera at ${c.position.z.toFixed(3)}`).toBeGreaterThan(c.near);
-          const half = slope * ahead, out = Math.abs(at.x - c.position.x) / half - 1;
-          if (out > widest) { widest = out; widestAt = tag; }
-          expect(out, `${tag}: the beach reaches ${(out * 100).toFixed(1)}% of the view's half-width past its side`).toBeLessThanOrEqual(BEACH_EDGE + 1e-6);
-        }
-      }
-    }
-    console.log(`${n} fruit: ${frames} end frames; the beach reaches at most ${(widest * 100).toFixed(1)}% past the view's side (${widestAt})`);
-    world.dispose();
-    // Planted fault: 93429ab1's beach (the 40 H plane, scaled by sandGrowth) reaches 4,264% of the view's half-width
-    // past its side at 320 × 800 on the end's first frame, and fails the second check there. It meets every look of the
-    // first check: in the web's geometry it covered the corners, and the Simulator dropped its triangles.
-    // Planted fault (order p1.22 round 2): a beach whose near edge reaches past the camera passes the width check alone
-    // (a depth behind the camera gives a negative half-width) and fails the depth check, at every height here.
-  }, SLOW);
-
+describe('G1: the end view\'s beach (its sweep: tests/order-end-beach-*.test.ts)', () => {
   it('play keeps the beach as built, and the end view\'s beach is its own each frame', () => {
     const world = new StandWorld(defaultLook), f = framingOf(viewNamed('iPhone 15 upright'), true), state = roundAt(0.12, towerOf(22));
     world.update({ state, framing: f, reducedMotion: false, dt: FRAME });
@@ -357,7 +303,7 @@ describe('G2: no fruit is in the air in the end picture', () => {
       // end view's window) fails here: the half lime is drawn at another size from the turn on.
     }, SLOW);
 
-    it.each([['play resumes', 1], ['a new round starts', -1]] as const)('is let go of when %s: a fruit in play is drawn at its own size, and the next end holds afresh; Reduce Motion both', (_, dir) => {
+    it.each([['play resumes', 1], ['a new round starts', -1]] as const)('on one world, is let go of when %s (a frame with no end, the one place it is): a fruit in play is drawn at its own size, and the next end holds afresh; Reduce Motion both', (_, dir) => {
       for (const rm of [false, true]) {
         const world = new StandWorld(defaultLook), r1 = roundWith(base.tick, 0, [], -0.2, 950, 951, rm);
         playUntil(world, r1, 1, rm);
@@ -388,6 +334,30 @@ describe('G2: no fruit is in the air in the end picture', () => {
       }
       // Planted fault: keeping the end's hold when play resumes (no `if (!end) this.endLatch = null`) fails here in
       // play: the new lime is not drawn, the stale hold having no size for it.
+    }, SLOW);
+
+    it.each([false, true])('a new round\'s end holds afresh on the round\'s own world (Start, Play again, Next level: play/Beach.tsx makes one per round); Reduce Motion %s', rm => {
+      // order p1.22 round 4: the ways a new round's end can begin. Each Start, Play again and Next level gives the round
+      // a new id, the board is keyed by it (ArcadeScreen.tsx), and play/Beach.tsx makes the round's StandWorld once per
+      // mount, its end clock with it; Tall Order's engine has no input that starts a round again in place. So a new
+      // round's end comes either on a new world (this test) or, on one world, after a frame with no end (the two tests
+      // above). An end's clock never runs back within one world.
+      const first = new StandWorld(defaultLook), r1 = roundWith(base.tick, 0, [], -0.2, 950, 951, rm);
+      playUntil(first, r1, 1, rm);
+      for (const t of endFrames(n, rm, 15)) {
+        first.update({ state: r1.after, framing: upright, reducedMotion: rm, dt: 1 / 15, end: endOn(upright, t, rm) });
+        expectEnd(first, r1, -0.2, t, `first round's end, t ${t.toFixed(3)}`);
+      }
+      first.dispose();
+      const second = new StandWorld(defaultLook), r2 = roundWith(base.tick - 600, 0, [], -0.26, 960, 961, rm);
+      playUntil(second, r2, 2, rm);
+      expect(second.misses.flightOf(0), 'the new round\'s miss is falling as its end begins').toBeDefined();
+      for (const t of endFrames(n, rm, 15)) {
+        second.update({ state: r2.after, framing: upright, reducedMotion: rm, dt: 1 / 15, end: endOn(upright, t, rm) });
+        expectEnd(second, r2, -0.26, t, `second round's end, t ${t.toFixed(3)}`);
+        expect(at(second, 'mango', -0.2), 'nothing of the first round').toHaveLength(0);
+      }
+      second.dispose();
     }, SLOW);
   });
 
