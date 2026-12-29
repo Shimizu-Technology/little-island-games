@@ -253,11 +253,16 @@ describe("quietDuringPlay pauses the music loop only while a round plays", () =>
     }
   });
 
-  it("is asked about the level being played, and no playable game sets it yet", async () => {
+  it("is asked about the level being played, and only Shell Song sets it", async () => {
     const asked: (ArcadeLevel | "endless")[] = [];
     arcadePlays[game.id] = { ...entry("omitted"), quietDuringPlay: level => { asked.push(level); return true; } };
     for (const [id, play] of Object.entries(arcadePlays)) if (id !== game.id) expect(play.quietDuringPlay, id).toBeUndefined();
-    expect(original.quietDuringPlay).toBeUndefined();
+    expect(original.quietDuringPlay?.(original.level("w1-1"))).toBe(true);
+    expect(original.quietDuringPlay?.("endless")).toBe(true);
+    const flat = original.levels.find(level => original.quietDuringPlay?.(level) === false);
+    expect(flat, "Shell Song needs a 2D level for the shared music probe").toBeDefined();
+    expect(original.quietDuringPlay?.(flat!)).toBe(false);
+    expect(original.quietDuringPlay?.(original.level("learn-1"))).toBe(false);
     const save = emptySave();
     db.raw = JSON.stringify({ ...save, learning: selectLearner(addLearner(undefined, "Tester", "tester"), "tester"), arcade: { ...emptyArcade(), music: true } });
     await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });

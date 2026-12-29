@@ -5,11 +5,12 @@
  * - **Everything loads with the first 3D round**, never with the arcade: the board with the shore, three and the GL
  *   surface (`RoundBoard.tsx` -> `Board3D.tsx`), and the Pause sheet part (`PauseExtra.tsx`) load the first time they
  *   draw, and stay loaded, so Try again opens the next shore at once (well inside 0.15 s). This file itself imports
- *   only React, so loading `plays.tsx` loads no store, no UI kit, no GL stage and no board.
+ *   React and the round-cover context, which has no other runtime dependency.
  * - **Proved seeds** (SS1.07): `Board3D.tsx` maps each world level's start entropy to one of its 8 proved seeds
  *   through `songScoredSeed`, and keeps Free Play's raw entropy.
  */
 import React, { Suspense } from 'react';
+import { FirstFrameWait } from '../../../kit3d/firstFrame';
 import type { ArcadeBoardProps } from '../../../plays';
 import type { ArcadeTeachProps } from '../../../PlayTeaching';
 import type { ArcadeLevel } from '../../../types';
@@ -25,7 +26,7 @@ export function song3DLesson(props: ArcadeTeachProps): React.ReactElement {
 
 /** The board `withSong3D` plays for a level that plays 3D. */
 export function song3DRound(p: ArcadeBoardProps): React.ReactElement {
-  return <Suspense fallback={null}><SongRoundBoardLazy {...p}/></Suspense>;
+  return <Suspense fallback={<FirstFrameWait/>}><SongRoundBoardLazy {...p}/></Suspense>;
 }
 
 /** The Pause sheet part `withSong3D` shows for a level that plays 3D: the place line and, in Little Island Dev, the frame meter. */

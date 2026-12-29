@@ -39,14 +39,26 @@ function lessonLayout(width: number, height: number): Song3DShoreLayout {
 }
 
 /** The sheet owns the controls. Mount the picture and its sources only while the lesson is active. */
-export function SongLesson({ active = true, outfit }: ArcadeTeachProps) {
-  // SS1.20 adds the Sound a Word showing here, inside the same sheet frame.
-  return active ? <ShoreLesson outfit={outfit}/> : null;
-}
-
-function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
+export function SongLesson({ active = true, held = false, outfit }: ArcadeTeachProps) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const availableWidth = Math.max(100, (windowWidth >= 600 ? Math.min(560, windowWidth - 48) : windowWidth) - 76);
+  const usableHeight = windowHeight - insets.top - insets.bottom;
+  const compactSideways = windowWidth > windowHeight && usableHeight < 500;
+  const height = compactSideways
+    ? Math.max(150, Math.min(180, usableHeight - 213))
+    : Math.max(132, Math.min(300, Math.round(availableWidth * 0.68), usableHeight - 300));
+  const width = compactSideways ? Math.min(availableWidth, Math.round(height * 1.9)) : availableWidth;
+  const layout = useMemo(() => lessonLayout(width, height), [width, height]);
+
+  // SS1.20 adds the Sound a Word showing here, inside the same sheet frame.
+  return <View testID="song3d-lesson" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+    style={{ width, height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#9FDCEA' }}>
+    {active ? <ShoreLesson layout={layout} outfit={outfit} held={held}/> : null}
+  </View>;
+}
+
+function ShoreLesson({ held, layout, outfit }: { held: boolean; layout: Song3DShoreLayout; outfit: ArcadeTeachProps['outfit'] }) {
   const reduced = useReducedMotion();
   const reader = useScreenReader();
   const islanderLook = useActiveIslanderLook();
@@ -56,14 +68,17 @@ function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
   const [resting, setResting] = useState(false);
   const session = useRef<ReturnType<typeof playSongLesson> | null>(null);
   const readerNow = useRef(reader);
-  const soundNow = useRef(sound && effects !== false);
+  const heldNow = useRef(held);
+  const enabled = sound && effects !== false && !held;
+  const soundNow = useRef(enabled);
   const pools = useRef(new Map<string, ReturnType<typeof createVoicePool>>());
-  const enabled = sound && effects !== false;
   useLayoutEffect(() => { readerNow.current = reader; }, [reader]);
   useLayoutEffect(() => {
+    heldNow.current = held;
     soundNow.current = enabled;
+    // Disabling also stops active clips and drops waiting voices while the picture keeps running.
     for (const pool of pools.current.values()) pool.setEnabled(enabled);
-  }, [enabled]);
+  }, [enabled, held]);
 
   useLayoutEffect(() => {
     // The game's effects bank is muted while the shared sheet is up. The lesson owns just the clips it uses.
@@ -83,7 +98,8 @@ function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
     const tone = Object.assign((key: string) => { hold(key); }, { hold });
     const showing = playSongLesson(tone, {
       dots: setDots, tap: setHand, resting: setResting,
-      reader: () => readerNow.current, announce,
+      reader: () => readerNow.current,
+      announce: line => { if (!heldNow.current) announce(line); },
     });
     if (soundNow.current) {
       for (const shell of showing.run.engine.round.pattern) poolFor(song3DVoice(shell));
@@ -98,14 +114,6 @@ function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
     };
   }, []);
 
-  const availableWidth = Math.max(100, (windowWidth >= 600 ? Math.min(560, windowWidth - 48) : windowWidth) - 76);
-  const usableHeight = windowHeight - insets.top - insets.bottom;
-  const compactSideways = windowWidth > windowHeight && usableHeight < 500;
-  const height = compactSideways
-    ? Math.max(150, Math.min(180, usableHeight - 213))
-    : Math.max(132, Math.min(300, Math.round(availableWidth * 0.68), usableHeight - 300));
-  const width = compactSideways ? Math.min(availableWidth, Math.round(height * 1.9)) : availableWidth;
-  const layout = useMemo(() => lessonLayout(width, height), [width, height]);
   const read = useCallback((): Song3DStageFrame<Song3DShoreLayout> => ({
     clock: 0, phase: 'rest',
     ...session.current?.frame(),
@@ -113,8 +121,7 @@ function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
   }), [layout, reduced, islanderLook, outfit]);
   const tapped = hand === null ? undefined : layout.shells[hand]?.area;
 
-  return <View testID="song3d-lesson" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-    style={{ width, height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#9FDCEA' }}>
+  return <>
     <Stage3D layout={layout} read={read} active={!resting} outfit={outfit} islanderLook={islanderLook} testID="song3d-lesson-stage"/>
     <View testID={resting ? 'song3d-lesson-rest' : 'song3d-lesson-dots'} style={{ position: 'absolute', top: 8, alignSelf: 'center', flexDirection: 'row', gap: 5 }}>
       {Array.from({ length: dots.count }, (_, i) => <View key={i} testID={dots.lit === i ? 'song3d-lesson-dot-lit' : i < dots.filled ? 'song3d-lesson-dot-filled' : 'song3d-lesson-dot'}
@@ -127,5 +134,5 @@ function ShoreLesson({ outfit }: Pick<ArcadeTeachProps, 'outfit'>) {
         <Path d="M8 15V4a2 2 0 0 1 4 0v7a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v6c0 4-3 6-6 6h-2a6 6 0 0 1-5-3l-4-6a2 2 0 0 1 3-2z" fill="#FFF5DE" stroke="#173D4A" strokeWidth={1.5}/>
       </Svg>
     </View> : null}
-  </View>;
+  </>;
 }

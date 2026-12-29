@@ -37,7 +37,7 @@ describe('the 3D Shell Song layout and touch math', () => {
   });
 });
 
-describe('SS1.12 / SS1.16: the 3D board stays lazily wired behind an empty SONG_3D', () => {
+describe('the 3D board stays lazily wired at the Phase 1 checkpoint', () => {
   const WIRING = [`${DIR}/PauseExtra.tsx`, `${DIR}/dare.ts`, `${DIR}/dots.ts`, `${DIR}/PauseMeter.tsx`, `${DIR}/Round3D.tsx`, `${DIR}/RoundBoard.tsx`, `${DIR}/meter.ts`, `${DIR}/words.ts`];
 
   it('has exactly its own files in play/, beside the layout, the touch math, the entry, the switch, the tones and the SS1.16 wiring', () => {
@@ -74,10 +74,10 @@ describe('SS1.12 / SS1.16: the 3D board stays lazily wired behind an empty SONG_
       ts.forEachChild(n, visit);
     };
     visit(tree);
-    expect(eager.sort()).toEqual(['react']);
+    expect(eager.sort()).toEqual(['../../../kit3d/firstFrame', 'react']);
     expect(lazy.sort()).toEqual(['./PauseExtra', './RoundBoard', './ShowMe']);
-    // The switch stays empty and the entry doesn't name the board.
-    expect(readFileSync(`${DIR}/choose.ts`, 'utf8')).toContain('new Set()');
+    // The entry still does not name the board with World 1 and Free Play enabled.
+    expect(readFileSync(`${DIR}/choose.ts`, 'utf8')).toContain("new Set(['w1', 'endless'])");
     expect(edgesOf('.', `${DIR}/entry.tsx`).map(e => e.to).filter(t => t && SONG3D_BOARD_FILES.includes(t))).toEqual([]);
   });
 
@@ -90,7 +90,7 @@ describe('SS1.12 / SS1.16: the 3D board stays lazily wired behind an empty SONG_
       if (e.to === undefined) continue;
       expect(twoD(e.to), `${file} -> ${e.to}`).toBe(false);
       expect(/^src\/arcade\/games\/(?!shell-song\/)/.test(e.to), `${file} -> ${e.to}`).toBe(false);
-      expect(e.to.startsWith('src/arcade/kit3d/'), `${file} -> ${e.to}`).toBe(false);
+      if (e.to.startsWith('src/arcade/kit3d/')) expect(e.to, file).toBe('src/arcade/kit3d/firstFrame.ts');
     }
   });
 });

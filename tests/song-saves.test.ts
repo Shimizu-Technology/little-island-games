@@ -27,6 +27,7 @@ import type { SongView } from './helpers/song-saves-view';
 
 const app = vi.hoisted(() => ({ actions: [] as unknown[], credits: [] as unknown[] }));
 
+vi.mock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
 vi.mock('../src/state/storage', async () => ({ storage: (await import('./helpers/reef-family-disk')).familyStorage }));
 vi.mock('../src/arcade/saveAction', async importOriginal => {
   const real = await importOriginal<typeof import('../src/arcade/saveAction')>();
@@ -141,10 +142,10 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const lessRevision = (raw: string) => { const id = JSON.parse(raw).saveRevision; return id ? raw.split(id).join('') : raw; };
 const PRODUCTION = arcadePlays['shell-song'];
 type On = readonly (WorldId | 'endless')[];
-/** The three stages of the switch: as it ships, the checkpoint, and every world. */
+/** The three stages of the switch: empty, the checkpoint, and every world. */
 const STAGES: [string, On | null][] = [['SONG_3D empty', null], ['the checkpoint', ['w1', 'endless']], ['every world', [...types.worldIds, 'endless']]];
 const where = (level: ArcadeBoardProps['level']) => (level === 'endless' ? 'endless' : level.world);
-/** The entry for a stage: the shipped one, or `withSong3D` with the test's switch and its minimal 3D board. */
+/** The entry for a stage: the isolated 2D one, or `withSong3D` with the test's switch and its minimal 3D board. */
 function entryFor(on: On | null): ArcadePlay {
   if (!on) return PRODUCTION;
   const wrapped = withSong3D(PRODUCTION, { on: new Set(on) });
@@ -519,7 +520,7 @@ describe('what the new build writes', () => {
 });
 
 describe('the switch is the test\'s own', () => {
-  it('SONG_3D ships empty, and the shipped entry is today\'s', () => {
+  it('an empty switch uses the exact 2D entry', () => {
     expect(SONG_3D.size).toBe(0);
     expect(withSong3D(PRODUCTION)).toBe(PRODUCTION);
     expect(entryFor(null)).toBe(PRODUCTION);

@@ -75,8 +75,8 @@ function parts() {
 }
 
 describe('(a) with SONG_3D empty, today\'s exact 2D entry unchanged (real withSong3D, no stubs)', () => {
-  it('plays.tsx gives withSong3D f3fa34e3\'s exact 2D entry, byte for byte, and SONG_3D stays empty', () => {
-    expect(SONG_3D.size).toBe(0);
+  it('plays.tsx gives withSong3D f3fa34e3\'s exact 2D entry, byte for byte, and Phase 1 enables only World 1 and Free Play', () => {
+    expect([...SONG_3D]).toEqual(['w1', 'endless']);
     const plays = readFileSync('src/arcade/plays.tsx', 'utf8');
     const at = plays.indexOf('"shell-song": withSong3D({');
     const end = plays.indexOf('}),\n  "canoe-cargo"', at);
@@ -86,12 +86,10 @@ describe('(a) with SONG_3D empty, today\'s exact 2D entry unchanged (real withSo
     expect(createHash('sha256').update(text).digest('hex')).toBe(ENTRY_AT_F3FA34E3);
   });
 
-  it('returns the exact same object reference with identical keys and values, with default or explicit empty switch', () => {
+  it('returns the exact same object reference with identical keys and values, with an explicit empty switch', () => {
     const { entry, Board3D, Pause3D } = parts();
     for (const wrapped of [
-      withSong3D(entry),
       withSong3D(entry, { on: new Set() }),
-      withSong3D(entry, { Board3D, Pause3D }),
       withSong3D(entry, { on: new Set(), Board3D, Pause3D }),
     ]) {
       expect(wrapped).toBe(entry);
@@ -134,7 +132,7 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
         const songs = level.index <= 4 ? 2 : 3;
         expect(shown.goals, id).toEqual([`Repeat ${songs} growing songs`, 'Finish with 1 slip or fewer', 'Finish with no slips']);
         expect({ id: shown.id, world: shown.world, index: shown.index, name: shown.name }, id)
-          .toEqual({ id: level.id, world: level.world, index: level.index, name: level.name });
+          .toEqual({ id: level.id, world: level.world, index: level.index, name: level.name.replace(' · ', '\u00a0·\u00a0') });
         expect(mixed.goal!(level, false), id).toBe(SONG3D_GOAL_SHORE);
         expect(helper(false, level), id).toBe(SONG3D_HELPER_WORLDS);
       } else {
@@ -257,12 +255,14 @@ describe('(c) zero import side effects and light loading from plays.tsx', () => 
     return seen;
   };
 
-  it('Round3D.tsx loads React eagerly and the board, Pause part and lesson lazily', () => {
+  it('Round3D.tsx loads React and the round-cover context eagerly and the rest lazily', () => {
     const { staticSpecs: eager, dynamicSpecs: lazy } = runtimeEdgeKinds(`${PLAY}/Round3D.tsx`);
-    expect(eager.sort()).toEqual(['react']);
+    expect(eager.sort()).toEqual(['../../../kit3d/firstFrame', 'react']);
     expect(lazy.sort()).toEqual(['./PauseExtra', './RoundBoard', './ShowMe']);
     const loaded = [...loadedWith(`${PLAY}/Round3D.tsx`)].map(f => path.normalize(f));
-    expect(loaded).toEqual([path.normalize(`${PLAY}/Round3D.tsx`)]);
+    const firstFrame = 'src/arcade/kit3d/firstFrame.ts';
+    expect(loaded).toEqual([path.normalize(`${PLAY}/Round3D.tsx`), path.normalize(firstFrame)]);
+    expect(runtimeEdgeKinds(firstFrame)).toEqual({ staticSpecs: ['react'], dynamicSpecs: [] });
   });
 
   it('entry.tsx statically loads no store, UI kit, three, expo-gl, expo-constants, GLStage, Stage3D, Board3D, PauseExtra or proved.ts', () => {

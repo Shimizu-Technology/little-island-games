@@ -48,6 +48,7 @@ import {
   ShoreWorld,
   type Song3DShellLook,
   type Song3DStageFrame,
+  type ShoreFraming,
 } from '../src/arcade/games/shell-song/scene/shore';
 import { SONG3D_SHELL_COUNTS, SONG3D_WINDOWS } from './helpers/song-3d-windows';
 import { hexOf, lightOn, type Rgb } from './helpers/crossing-colour';
@@ -62,6 +63,7 @@ const frameOf = (layout: Song3DLayout, extra: Partial<Song3DStageFrame> = {}): S
   layout,
   clock: 1,
   reducedMotion: false,
+  seatNearShells: true,
   ...extra,
 });
 const oneLit = (n: number, slot: number, since = 0.1): Song3DShellLook[] =>
@@ -69,6 +71,16 @@ const oneLit = (n: number, slot: number, since = 0.1): Song3DShellLook[] =>
 
 let shared: ShoreWorld | null = null;
 const theWorld = () => (shared ??= new ShoreWorld());
+
+/** In rounds the character uses the scene, the forward band, or its own protected flank. */
+function seatBounds(layout: Song3DLayout, f: ShoreFraming) {
+  const bottom = f.seatAdvance > 0 ? Math.min(...layout.shells.map(shell => shell.area.y)) - 8 : f.sceneBottom;
+  return { x: layout.arena.x, y: f.sceneTop, width: layout.arena.width, height: bottom - f.sceneTop };
+}
+function inFlank(box: Box, f: ShoreFraming, side: 'left' | 'right') {
+  const flank = f.flanks?.[side];
+  return !!flank && insideRect(box, flank);
+}
 afterAll(() => { shared?.dispose(); shared = null; });
 
 type Box = { minX: number; maxX: number; minY: number; maxY: number; cx: number; cy: number };
@@ -580,13 +592,13 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           const layout = layoutOf(row, count, 'world');
           world.update(frameOf(layout, { phase: 'turn', reducedMotion: false, reach: null }));
           const f = world.framing!;
-          const strip: Song3DRect = { x: layout.arena.x, y: f.sceneTop, width: layout.arena.width, height: f.sceneBottom - f.sceneTop };
+          const strip = seatBounds(layout, f);
           const dots = dotsRectOf(layout);
           const islBox = projectedExtents(world, world.islander.rig.root);
           const minaBox = projectedExtents(world, world.mina.root);
 
           // Inside the scene strip (below bar, HUD & dots, above every shell).
-          if (!insideRect(islBox, strip)) faults.push(`${label} ${row.name} ${count}: Islander ${JSON.stringify(islBox)} outside scene strip ${JSON.stringify(strip)}`);
+          if (!insideRect(islBox, strip) && !inFlank(islBox, f, 'left')) faults.push(`${label} ${row.name} ${count}: Islander ${JSON.stringify(islBox)} outside scene strip ${JSON.stringify(strip)}`);
           if (islBox.minY <= f.barBottom || overlapsRect(islBox, layout.bar) || overlapsRect(islBox, dots) || overlapsRect(islBox, layout.hud.line)) {
             faults.push(`${label} ${row.name}: Islander crosses bar/HUD/dots (${islBox.minY.toFixed(1)} <= ${f.barBottom})`);
           }
@@ -597,7 +609,7 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           // Seated cross-legged on the wet sand: root base sits on sand (between shore and sceneBottom),
           // knees out wide and no higher than hips, shins within 30° of horizontal, soles angled down, toes low.
           const seatScreenY = world.islander.rig.root.parent!.position.z * Math.SQRT1_2;
-          if (!(seatScreenY > f.shore && seatScreenY <= f.sceneBottom)) faults.push(`${label} ${row.name}: Islander seat ${seatScreenY.toFixed(1)} not on wet sand (${f.shore}..${f.sceneBottom})`);
+          if (!inFlank(islBox, f, 'left') && !(seatScreenY > f.shore && seatScreenY <= strip.y + strip.height)) faults.push(`${label} ${row.name}: Islander seat ${seatScreenY.toFixed(1)} not on wet sand (${f.shore}..${f.sceneBottom})`);
           world.islander.rig.root.updateMatrixWorld(true);
           const hipL = new Vector3().setFromMatrixPosition(world.islander.rig.thighL.matrixWorld);
           const hipR = new Vector3().setFromMatrixPosition(world.islander.rig.thighR.matrixWorld);
@@ -835,7 +847,7 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
         for (let slot = 0; slot < count; slot++) {
           world.update(frameOf(layout, { phase: 'turn', reducedMotion: false, reach: { slot, strength: 1 } }));
           const f = world.framing!;
-          const strip: Song3DRect = { x: layout.arena.x, y: f.sceneTop, width: layout.arena.width, height: f.sceneBottom - f.sceneTop };
+          const strip = seatBounds(layout, f);
           const islBox = projectedExtents(world, world.islander.rig.root);
           const handL = projectedExtents(world, world.islander.rig.foreL);
           const handR = projectedExtents(world, world.islander.rig.foreR);
@@ -881,12 +893,12 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           }
 
           // Reach never leaves the scene strip, never covers ANY shell/touch area, and never overlaps Mina or a palm.
-          if (!insideRect(islBox, strip)) faults.push(`${row.name} ${count} slot ${slot}: reaching Islander outside scene strip`);
+          if (!insideRect(islBox, strip) && !inFlank(islBox, f, 'left')) faults.push(`${row.name} ${count} slot ${slot}: reaching Islander outside scene strip`);
           if (overlapsRect(islBox, spot.area) || overlapsRect(islBox, spot.hit) || overlapsBox(islBox, shellBox)) {
             faults.push(`${row.name} ${count} slot ${slot}: reach covers tapped shell`);
           }
           // Every vertex of both forearms stays strictly BEHIND the tapped shell along camera depth (never drawn in front of it).
-          if (!(handL.nearD > shellBox.farD && handR.nearD > shellBox.farD)) {
+          if (!inFlank(islBox, f, 'left') && !(handL.nearD > shellBox.farD && handR.nearD > shellBox.farD)) {
             faults.push(`${row.name} ${count} slot ${slot}: reaching hand drawn in front of shell (hand nearD=${Math.min(handL.nearD, handR.nearD).toFixed(1)} vs shell farD=${shellBox.farD.toFixed(1)})`);
           }
           const minaBox = projectedExtents(world, world.mina.root);
@@ -948,12 +960,12 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
           ] as const) {
             world.update(frameOf(layout, { outfit, phase, cheerTime, reducedMotion }));
             const f = world.framing!;
-            const strip: Song3DRect = { x: layout.arena.x, y: f.sceneTop, width: layout.arena.width, height: f.sceneBottom - f.sceneTop };
+            const strip = seatBounds(layout, f);
             const dots = dotsRectOf(layout);
             const minaBox = projectedExtents(world, world.mina.root);
             const islBox = projectedExtents(world, world.islander.rig.root);
 
-            if (!insideRect(minaBox, strip)) faults.push(`${outfit} ${row.name} ${screen} ${phase}: Mina outside scene strip`);
+            if (!insideRect(minaBox, strip) && !inFlank(minaBox, f, 'right')) faults.push(`${outfit} ${row.name} ${screen} ${phase}: Mina outside scene strip`);
             if (minaBox.minY <= f.barBottom || overlapsRect(minaBox, layout.bar) || overlapsRect(minaBox, dots) || overlapsRect(minaBox, layout.hud.line)) {
               faults.push(`${outfit} ${row.name}: Mina overlaps bar/HUD/dots`);
             }
@@ -1034,11 +1046,13 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     for (const row of SONG3D_WINDOWS) {
       const wordLayout = layoutOf(row, 3, 'word');
       const picLayout = layoutOf(row, 3, 'picture');
-      world.update(frameOf(wordLayout, { phase: 'turn', reducedMotion: true }));
+      // Sound a Word keeps its lesson framing across the transition, separate from the scored board.
+      const lesson = { reducedMotion: true, seatNearShells: false } as const;
+      world.update(frameOf(wordLayout, { ...lesson, phase: 'turn' }));
       const islWord = projectedExtents(world, world.islander.rig.root);
       const minaWord = projectedExtents(world, world.mina.root);
 
-      world.update(frameOf(picLayout, { phase: 'picture', reducedMotion: true }));
+      world.update(frameOf(picLayout, { ...lesson, phase: 'picture' }));
       const islPic = projectedExtents(world, world.islander.rig.root);
       const minaPic = projectedExtents(world, world.mina.root);
       // Picture screen replaces the shell field: shells, rings, sand symbols and shell shadows stay hidden.
@@ -1057,6 +1071,81 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
     }
     expect(faults).toEqual([]);
   });
+
+  it('uses spare scene space in portrait and on a sideways tablet while keeping lesson framing', () => {
+    const world = theWorld();
+    try {
+      const bounds = () => [world.islander.rig.root, world.mina.root].map(model => projectedExtents(world, model));
+      for (const [width, height] of [[393, 852], [820, 1180], [320, 568], [1180, 820]]) {
+        const layout = song3DLayout(width, height, { top: 0, bottom: 0, left: 0, right: 0 }, 1, 3, 'world');
+        world.update(frameOf(layout, { reducedMotion: true, seatNearShells: false }));
+        expect(world.framing!.seatAdvance).toBe(0);
+        const before = bounds();
+        world.update(frameOf(layout, { reducedMotion: true, seatNearShells: true }));
+        const advance = world.framing!.seatAdvance;
+        if (width === 393) expect(advance).toBeGreaterThan(100);
+        if (width === 1180) expect(advance).toBeGreaterThan(80);
+        for (const [index, after] of bounds().entries()) {
+          const previous = before[index];
+          expect(after.maxY - previous.maxY).toBeCloseTo(advance, 3);
+          expect(after.minY - previous.minY).toBeCloseTo(advance, 3);
+          expect(after.maxY).toBeLessThan(layout.shells[0].area.y - 8);
+        }
+      }
+    } finally {
+      world.dispose();
+    }
+  });
+
+  const sidewaysWindows = [
+    { name: '852×393 web', width: 852, height: 393, insets: { top: 0, bottom: 0, left: 0, right: 0 } },
+    { name: '852×393 iPhone', width: 852, height: 393, insets: { top: 0, bottom: 21, left: 59, right: 59 } },
+    SONG3D_WINDOWS.find(row => row.width === 844 && row.height === 390)!,
+  ];
+  it.each([
+    ...sidewaysWindows.flatMap(window => [3, 4].map(count => ({ ...window, count }))),
+    { ...sidewaysWindows[1], count: 6 },
+  ])(
+    'fits both figures beside or above $count shells on $name through the real poses',
+    ({ width, height, insets, count }) => {
+      const world = theWorld();
+      world.setIslanderLook(defaultLook);
+      world.setOutfit('island');
+      const layout = song3DLayout(width, height, insets, 1, count, 'world');
+      world.update(frameOf(layout, { phase: 'rest', seatNearShells: false }));
+      const models = [world.islander.rig.root, world.mina.root] as const;
+      const drawnHeight = (box: Box) => box.maxY - box.minY;
+      const before = models.map(model => drawnHeight(projectedExtents(world, model)));
+      const dots = dotsRectOf(layout);
+      let usesFlanks = false;
+      for (const phase of ['rest', 'playback', 'turn', 'slip', 'cheer'] as const) {
+        world.update(frameOf(layout, { phase, cheerTime: 0.11, reach: phase === 'turn' ? { slot: 0 } : null }));
+        const f = world.framing!;
+        const [isl, mina] = models.map(model => projectedExtents(world, model));
+        const pairs = [inFlank(isl, f, 'left'), inFlank(mina, f, 'right')];
+        if (phase === 'rest') {
+          usesFlanks = pairs[0];
+          if (width === 852) expect(usesFlanks).toBe(count < 6);
+          const gain = usesFlanks ? 1.1 : 1.08;
+          expect(drawnHeight(isl)).toBeGreaterThanOrEqual(gain * before[0] - 1e-6);
+          expect(drawnHeight(mina)).toBeGreaterThanOrEqual(gain * before[1] - 1e-6);
+          if (usesFlanks) expect(drawnHeight(mina)).toBeLessThanOrEqual(0.8 * drawnHeight(isl) + 1e-6);
+        }
+        expect(pairs, phase).toEqual([usesFlanks, usesFlanks]);
+        expect(overlapsBox(isl, mina)).toBe(false);
+        for (const box of [isl, mina]) {
+          if (!usesFlanks) expect(insideRect(box, seatBounds(layout, f))).toBe(true);
+          expect(overlapsRect(box, dots)).toBe(false);
+          expect(overlapsRect(box, layout.controls)).toBe(false);
+          for (const shell of layout.shells) {
+            expect(overlapsRect(box, shell.area)).toBe(false);
+            expect(overlapsRect(box, shell.hit)).toBe(false);
+          }
+          for (const palm of palmBoxes(world)) expect(overlapsBox(box, palm)).toBe(false);
+        }
+      }
+    },
+  );
 
   it('sizes the Islander around 135–145 pt on the 393×852 upright phone (Mina ~0.65×) with zero palm overlap across all 17 rows', () => {
     const world = theWorld();
@@ -1088,10 +1177,10 @@ describe('Shell Song 3D (SS1.11): child\'s saved Islander and 3D Mina placement 
       const islH0 = isl0.maxY - isl0.minY;
       const pLH = palmL0.maxY - palmL0.minY;
       const pRH = palmR0.maxY - palmR0.minY;
-      if (!(palmL0.minY <= isl0.minY && pLH >= islH0)) {
+      if (!inFlank(isl0, world.framing!, 'left') && !(palmL0.minY <= isl0.minY && pLH >= islH0)) {
         faults.push(`${row.name}: left palm shorter than seated child (crown diff ${(isl0.minY - palmL0.minY).toFixed(1)} pt, height diff ${(pLH - islH0).toFixed(1)} pt)`);
       }
-      if (!(palmR0.minY <= isl0.minY && pRH >= islH0)) {
+      if (!inFlank(isl0, world.framing!, 'left') && !(palmR0.minY <= isl0.minY && pRH >= islH0)) {
         faults.push(`${row.name}: right palm shorter than seated child (crown diff ${(isl0.minY - palmR0.minY).toFixed(1)} pt, height diff ${(pRH - islH0).toFixed(1)} pt)`);
       }
 

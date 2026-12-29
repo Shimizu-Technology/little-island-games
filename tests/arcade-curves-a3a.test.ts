@@ -52,7 +52,7 @@ describe("AR-02 Shell Song: motif units, new phrases, paired echoes, a long fina
       expect(r[i].values.noteMs!).toBeLessThanOrEqual(r[i - 1].values.noteMs!);
       expect(r[i].values.noteMsPeak!).toBeLessThanOrEqual(r[i - 1].values.noteMsPeak!);
     }
-    expect(easings().filter(e => e.game === "shell-song").map(e => `${e.level} ${e.metric}`)).toEqual(["w2-1 units", "w3-1 units", "w4-1 units", "w5-1 units"]);
+    expect(easings().filter(e => e.game === "shell-song").map(e => `${e.level} ${e.metric}`)).toEqual(["w3-1 units", "w4-1 units", "w5-1 units"]);
     expect(songLevel("w6-8").rounds).toBe(5);
     expect(noteDuration({ ...createSong(songLevel("w3-1"), 1), rounds: 1 })).toBe(songLevel("w3-1").noteMs - SONG_PHRASE_STEP);
   });

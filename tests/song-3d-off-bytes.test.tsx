@@ -14,6 +14,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const disk = vi.hoisted(() => ({ raw: null as string | null, writes: [] as string[] }));
 
+vi.mock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
 vi.mock('../src/state/storage', () => ({
   storage: {
     get: async () => disk.raw,
