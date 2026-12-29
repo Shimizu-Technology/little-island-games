@@ -321,16 +321,16 @@ async function layoutPass(): Promise<Omit<Screen, "passes">> {
   // What a device reports, in groups: the scroll view's size, the card's container and the card, each column, the
   // card's pieces, and the start area and the strip's row. On native a view's children lay out before it
   // (`childrenFirst`): the pieces report before the container gives its place in the content.
-  const scrollSize = () => mapLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screenW, height: viewBottom - viewTop } } });
+  const scrollSize = () => reportScroll({ nativeEvent: { layout: { x: 0, y: 0, width: screenW, height: viewBottom - viewTop } } });
   const containerAndCard = () => {
-    hostContainer.props.onLayout?.({ nativeEvent: { layout: { x: 0, y: containerTop - viewTop, width: screenW, height: containerH } } });
-    byTestID("arcade-start-card").props.onLayout?.({ nativeEvent: { layout: { x: 0, y: card.top - containerTop, width: screenW, height: card.bottom - card.top } } });
+    report(hostContainer, "onLayout", { nativeEvent: { layout: { x: 0, y: containerTop - viewTop, width: screenW, height: containerH } } });
+    report(byTestID("arcade-start-card"), "onLayout", { nativeEvent: { layout: { x: 0, y: card.top - containerTop, width: screenW, height: card.bottom - card.top } } });
   };
   const columns = () => {
     // Each column's own height (the card's columns start at its top and keep their content's height).
     for (const id of ["arcade-start-about", "arcade-start-choices"]) {
       const column = allByTestID(id)[0];
-      if (column) column.props.onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: frameOf(column).width, height: frameOf(column).bottom - frameOf(column).top } } });
+      if (column) report(column, "onLayout", { nativeEvent: { layout: { x: 0, y: 0, width: frameOf(column).width, height: frameOf(column).bottom - frameOf(column).top } } });
     }
   };
   const pieces = () => {
@@ -376,6 +376,14 @@ const mounted = new WeakMap<object, Record<string, ((event: unknown) => void) | 
 const reported = new WeakMap<object, Record<string, string>>();
 /** How many reports a device would not make (`changedOnly`). */
 let unreported = 0;
+/** The scroll view's size, through the callback the level map gave it (`mapLayout`): with `changedOnly`, only when it changes. */
+let lastScroll = "";
+function reportScroll(event: unknown) {
+  const now = JSON.stringify(event);
+  if (changedOnly && now === lastScroll) { unreported++; return; }
+  lastScroll = now;
+  mapLayout?.(event);
+}
 function report(n: ReactTestInstance, prop: "onLayout" | "onTextLayout", event: unknown) {
   // A view is known by its ref (the test renderer makes a new node each time it is asked for one).
   const key = typeof n.props.ref === "object" || typeof n.props.ref === "function" ? n.props.ref as object | null : null;
@@ -538,7 +546,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
-  root = undefined; mapLayout = undefined; banner.shown = false; childrenFirst = false; asked.length = 0;
+  root = undefined; mapLayout = undefined; banner.shown = false; childrenFirst = false; asked.length = 0; lastScroll = "";
   vi.unstubAllGlobals();
 });
 

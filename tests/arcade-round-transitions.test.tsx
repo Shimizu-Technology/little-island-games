@@ -381,8 +381,9 @@ describe('a round drawn on the shared GLStage keeps the start card up until its 
     // The copy is never measured: none of its pieces reports a layout or its lines (hub/card-entrance), so the card the
     // start area draws next is measured from its own pieces.
     expect(copy.findAll(n => typeof n.type === 'string' && (!!n.props.onLayout || !!n.props.onTextLayout))).toEqual([]);
-    // …and none of its parts is handed the measures (Helper's row, a dare, the family setup).
-    expect(copy.findAll(n => typeof n.type !== 'string' && n.props.measure !== undefined)).toEqual([]);
+    // …and none of its parts is handed the measures: Helper's row (ui is mocked here, so ToggleRow is a stand-in element
+    // whose props are its own), a dare and the family setup (components).
+    expect(copy.findAll(n => n.props.measure !== undefined).map(n => String(typeof n.type === 'string' ? n.type : (n.type as { name?: string }).name))).toEqual([]);
     // The GL context comes, and the stage draws its first frame: the cover stays for that frame to reach the screen.
     await act(async () => { rt.creates.at(-1)!(context); });
     await frame();
