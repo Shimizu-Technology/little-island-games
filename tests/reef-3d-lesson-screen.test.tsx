@@ -6,9 +6,8 @@
  * lesson is the real lazily loaded ShowMe.tsx; only the GL surface and the lagoon picture stand in.
  *
  * The arcade's real speech layer (audio.ts `useArcadeAudio`) decides what plays; only the voice player under it stands
- * in. So the 3D keys, which wait in src/arcade/unrecorded.ts for their recordings, are asked for and play nothing, while
- * the sheet's words stay on screen: its goal, the world intro's own words (read from scripts/arcade-speech.json) and
- * "Hear how to play".
+ * in. The test switch lets the sheet play its recorded 3D line alongside the goal, the world intro's own words
+ * (read from scripts/arcade-speech.json) and "Hear how to play".
  */
 import { readFileSync } from "node:fs";
 import React, { createContext } from "react";
@@ -225,10 +224,8 @@ it("a 3D World 1 level and 3D Free Play: Reef Builder's own lesson inside PlayTe
   await mount(withReef3D(BASE, { on: new Set(["w1", "endless"]), ...reef3DParts }));
   for (const id of ["w1-1", "w1-6", "endless"] as const) {
     const drawn = await showMeOn(id, "World 1", true);
-    // The 3D intro waits for its recording: asked for twice (the sheet, then "Hear how to play"), it plays nothing,
-    // with no other line in its place, and the sheet's words stay on screen.
-    // The words a child could have heard are there to read: the world intro's, word for word the spoken line's.
-    expect(drawn, id).toEqual({ own: true, builtIn: false, said: ["arcade-reef-intro-3d", "arcade-reef-intro-3d"], played: [], words: expect.arrayContaining(["Fill a line. Let the fish swim free.", INTRO_WORDS, "Hear how to play"]) });
+    // The same line plays when the sheet opens and when "Hear how to play" is pressed.
+    expect(drawn, id).toEqual({ own: true, builtIn: false, said: ["arcade-reef-intro-3d", "arcade-reef-intro-3d"], played: ["arcade-reef-intro-3d", "arcade-reef-intro-3d"], words: expect.arrayContaining(["Fill a line. Let the fish swim free.", INTRO_WORDS, "Hear how to play"]) });
   }
 });
 
@@ -244,7 +241,7 @@ it("in the same build, a 2D World 2 level and Make Ten keep the screen's own les
 it("Make Ten switched on keeps the screen's own lesson until RB1.21 brings its own, and hears its 3D totals line", async () => {
   await mount(withReef3D(BASE, { on: new Set(["learn"]), ...reef3DParts }));
   const drawn = await showMeOn("learn-1", "Discover");
-  expect(drawn).toEqual({ own: false, builtIn: true, said: ["arcade-reef-ten-3d"], played: [], words: [] });
+  expect(drawn).toEqual({ own: false, builtIn: true, said: ["arcade-reef-ten-3d"], played: ["arcade-reef-ten-3d"], words: [] });
 });
 
 it("with REEF_3D empty, as shipped: every world's level and Free Play show Teaching.tsx and hear today's intro", async () => {

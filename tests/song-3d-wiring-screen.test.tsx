@@ -553,7 +553,7 @@ describe('Sound a Word lesson narration at the screen boundary', () => {
     expect(app.speech).toEqual([{ key: SONG3D_WORD_SPEECH, played }]);
   });
 
-  it('keeps another game’s How to play silent when opened from Pause', async () => {
+  it('narrates another game’s How to play when opened from Pause and when replayed', async () => {
     app.game = 'beach-ball';
     const original = arcadePlays['beach-ball'];
     arcadePlays['beach-ball'] = { ...original, Board: () => h('View') };
@@ -566,9 +566,9 @@ describe('Sound a Word lesson narration at the screen boundary', () => {
       await pauseOnCard();
       await press(/^How to play$/);
       await tick(500);
-      expect(app.speech).toEqual([{ key, played: false }]);
+      expect(app.speech).toEqual([{ key, played: true }]);
       await press(/^Hear how to play$/);
-      expect(app.speech).toEqual([{ key, played: false }, { key, played: false }]);
+      expect(app.speech).toEqual([{ key, played: true }, { key, played: true }]);
     } finally { arcadePlays['beach-ball'] = original; }
   });
 
