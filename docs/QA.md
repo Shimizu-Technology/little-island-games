@@ -494,3 +494,14 @@ How launch, the error boundaries and save status behave is described in [PROFILE
 | Fast Refresh or a development double effect | The same Store keeps accepted changes, its queue and ownership, reads storage once, and never writes stale settings over a newer save | Component tests through the real React Refresh runtime and a replayed effect (`launch-followups-refresh`, `launch-followups`). Development only; not run in Metro on a device |
 
 Still open: the launch-log ring is best effort; reopening restores one screen, not the whole stack; a Store-failure restart can't wait for a write still draining.
+
+## Reef Builder Phase 1 family trial (RB1.18)
+
+Reef Builder: World 1 and Free Play now play on the new 3D lagoon with your Islander and Pip.
+
+| Family Try | Check | Status |
+| --- | --- | --- |
+| World 1 and Free Play, iPhone and iPad | Start from Show me, lift a coral, see its landing light, clear a line and ride a tide. Pause and Continue a partly built reef. Finish Free Play and check the family board. On a sideways iPad, check that the lagoon fills the round and the tray stays in reach. | Waiting for the family trial |
+| Music and narration | Going into Reef from another game with Music on, does the music seem to drop out? Hear the 3D intro in both voices. With VoiceOver on, open Show me, tap Hear how to play, then close the sheet. Check that the spoken instructions stay clear. | Not checked on a device |
+| Touch, animation and haptics | Check a lift and a clear at normal speed, the feel of a tide, and the Pause frame meter near the end of Free Play. | Device frame rate and touch delay unmeasured. Haptics not checked on a device. |
+| Earlier progress | Continue a saved World 1 reef. Check that previous stars, best scores, outfits and dare marks are still there. Open World 2 and Make Ten to check they still play as 2D rounds. | Waiting for the family trial |

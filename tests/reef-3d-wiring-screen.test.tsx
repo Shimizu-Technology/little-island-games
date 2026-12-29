@@ -1,6 +1,6 @@
 /**
  * RB1.13 (issue #587): the 3D Reef board wired into the shared arcade screen, with a test-supplied
- * `REEF_3D = new Set(["w1", "endless"])` (the shipped switch stays empty).
+ * `REEF_3D = new Set(["w1", "endless"])` and an isolated empty switch for rollback.
  *
  * The real arcade route, Store and game screen run with plays.tsx's real entry, rebuilt with the switch on:
  * `withReef3D(BASE, { on, ...reef3DParts })`, so the round is the real `ReefRound3D` and the real 3D board, driven by a
@@ -42,6 +42,9 @@ const app = vi.hoisted(() => ({
   heard: [] as string[],
 }));
 
+vi.mock("../src/arcade/games/reef-builder/play/choose", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/arcade/games/reef-builder/play/choose")>(), REEF_3D: new Set(),
+}));
 vi.mock("../src/state/storage", async () => ({ storage: (await import("./helpers/reef-family-disk")).familyStorage }));
 vi.mock("../src/state/reefRecordStorage", async () => {
   const { double } = await import("./helpers/reef-record-double");

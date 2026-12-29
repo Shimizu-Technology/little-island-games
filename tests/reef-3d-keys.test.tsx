@@ -174,10 +174,11 @@ describe("RB1.16 the web keyboard", () => {
     for (const cell of outline[0]!.children as ReactTestInstance[]) {
       expect(cell.props.style).toMatchObject({ borderWidth: REEF3D_SPOT_EDGE_WIDTH, borderColor: REEF3D_SPOT_EDGE });
       expect(cell.props.style.borderStyle ?? "solid").toBe("solid");
-      const dash = cell.children as ReactTestInstance[];
+      const dash = (cell.children as ReactTestInstance[]).filter(child => child.props.style?.borderStyle === "dashed");
       expect(dash).toHaveLength(1);
       expect(dash[0]!.props.style).toMatchObject({ borderWidth: REEF3D_SPOT_DASH_WIDTH, borderColor: REEF3D_SPOT_DASH, borderStyle: "dashed", left: 0, top: 0, right: 0, bottom: 0 });
     }
+    expect(root!.root.findAll(n => n.props.testID === "reef3d-no-fit-mark").length).toBeGreaterThan(0);
     await press("Enter");
     expect(saves).toHaveLength(1);
     for (let i = 0; i < 10; i++) await press("ArrowRight");

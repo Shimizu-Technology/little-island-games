@@ -4,7 +4,7 @@
  * Follows `tests/reef-3d-play-imports.test.ts`: parses every app file whose text mentions
  * `bot` or `hint` through `edgesOf` (static, export-from, `require()`, dynamic `import()`,
  * from any folder, by any relative path), checks exact `ALLOWED_EDGES` and runtime `closure`
- * for `play/rulesFast.ts`, `play/bot.ts`, and `play/hint.ts`, verifies `REEF_3D` stays empty,
+ * for `play/rulesFast.ts`, `play/bot.ts`, and `play/hint.ts`, pins the shipped `REEF_3D` checkpoint,
  * and proves with isolated temp probes that imports from `reef-builder/View.tsx`'s folder and
  * `reef-builder/three/` are caught loudly.
  */
@@ -85,7 +85,7 @@ describe("RB1.08 SF3 strong import-graph isolation, purity and unwired guard", (
     const live = findBotOrHintImporters(".");
     expect(live.botUsers).toEqual([]);
     expect(live.hintUsers).toEqual([]);
-    expect(REEF_3D.size).toBe(0);
+    expect([...REEF_3D]).toEqual(["w1", "endless"]);
 
     // Prove the guard catches static, dynamic import(), and require() probes in View.tsx's folder and three/.
     const probeRoot = mkdtempSync(path.join(tmpdir(), "reef-rb108-import-probe-"));

@@ -709,6 +709,22 @@ describe('Reef Builder 3D: coral on the grid, batched by colour', () => {
 });
 
 describe('Reef Builder 3D: every Home sky and weather', () => {
+  it('draws the W4–W6 lesson palettes under day, sunset and night', () => {
+    const world = new LagoonWorld(defaultLook);
+    const samples = [
+      ['w4', '#5DA9A0', '#61968F', '#36635F'],
+      ['w5', '#83C59A', '#79AD88', '#477969'],
+      ['w6', '#8F96D1', '#A383B8', '#5B619D'],
+    ] as const;
+    for (const [scenery, day, sunset, night] of samples) {
+      for (const [timeOfDay, colour] of [['day', day], ['sunset', sunset], ['night', night]] as const) {
+        world.update(frame(IPHONE, { scenery, atmosphere: { timeOfDay, weather: 'clear' } }));
+        expect(world.currentLook.sky.lagoonNear, `${scenery} ${timeOfDay}`).toBe(colour);
+      }
+    }
+    world.dispose();
+  });
+
   it('keeps coral readable at its boundary (outline 3:1 on lit sand, coral 3:1 on its outline) and Make Ten numbers at 4.5:1 under every sky', () => {
     const world = new LagoonWorld(defaultLook);
     const w = inside(world);

@@ -166,6 +166,7 @@ describe('own weather', () => {
 
   it('every game today that is not Fruit Bat Flight or Tall Order still has the layer over its board, in a level and in Free Play', async () => {
     for (const g of arcadeGames.filter(g => g.id !== 'fruit-bat-flight' && g.id !== 'tall-order')) {
+      if (g.id === 'reef-builder') continue;
       expect(arcadePlays[g.id].ownWeather, g.id).toBeUndefined();
       await open(g);
       await play('w1-1');
@@ -175,6 +176,15 @@ describe('own weather', () => {
       expect(weatherInArena(), `${g.id} endless`).toBe(1);
       await act(async () => { root!.unmount(); });
       root = undefined;
+    }
+  });
+
+  it('Reef draws its weather in World 1 and Free Play and keeps shared weather in World 2', async () => {
+    await open(game('reef-builder'));
+    for (const [level, layers] of [['w1-1', 0], ['endless', 0], ['w2-1', 1]] as const) {
+      await play(level);
+      expect(weatherInArena(), level).toBe(layers);
+      await clear(); await backToMap();
     }
   });
 });

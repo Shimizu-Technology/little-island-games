@@ -78,12 +78,13 @@ describe('every game resolves the speech keys it did before the level argument',
       for (const level of places) for (const learning of [false, true]) for (const together of [false, true]) {
         const at = `${id} ${level === undefined ? 'no level' : level === 'endless' ? 'endless' : level.id} ${learning},${together}`;
         const key = `${learning},${together}` as keyof Keys;
+        const reef3D = id === 'reef-builder' && (level === 'endless' || level?.world === 'w1');
         // The teaching sheet and "Hear how to play" pass the level the screen has (or undefined).
-        expect(play.speech(learning, together, level), at).toBe(SPEECH[id][key]);
+        expect(play.speech(learning, together, level), at).toBe(reef3D ? 'arcade-reef-intro-3d' : SPEECH[id][key]);
         // A call the old way, with no level, still gives the same.
         expect(play.speech(learning, together), at).toBe(SPEECH[id][key]);
         // The start of a round.
-        expect((play.startSpeech ?? play.speech)(learning, together, level), `${at} start`).toBe(START[id][key]);
+        expect((play.startSpeech ?? play.speech)(learning, together, level), `${at} start`).toBe(reef3D ? 'arcade-reef-intro-3d' : START[id][key]);
         checked++;
       }
     }

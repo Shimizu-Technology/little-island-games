@@ -150,7 +150,7 @@ describe("Reef Builder difficulty table across REEF_3D stages (RB1.10)", () => {
     vi.resetModules();
   });
 
-  it("pins every other game's boundary rows and Reef Builder's 2D rows byte-identical to 750efea8", () => {
+  it("pins every other game's boundary rows and Reef Builder's 2D rows byte-identical to 750efea8", async () => {
     // N2: assert the pin covers every playable game except Reef Builder so any newly playable game fails until pinned.
     const nonReefPlayable = playableArcadeIds.filter(id => id !== "reef-builder").sort();
     expect(Object.keys(PINNED_NON_REEF_TABLES).sort()).toEqual(nonReefPlayable);
@@ -163,14 +163,15 @@ describe("Reef Builder difficulty table across REEF_3D stages (RB1.10)", () => {
       expect(t, game).toBeDefined();
       expect(tableHash(t!), `${game} rows moved`).toBe(hash);
     }
-    const reef = tables.find(t => t.game === "reef-builder")!;
-    expect(tableHash(reef)).toBe(PINNED_REEF_2D_TABLE);
+    const empty = await buildReefStage(REEF_EMPTY);
+    expect(tableHash(empty.reef)).toBe(PINNED_REEF_2D_TABLE);
     if (!exportedTree) {
       const md = readFileSync(file, "utf8");
       const split = md.indexOf("## shell-song");
       expect(split).toBeGreaterThan(0);
       expect(sha(md.slice(split))).toBe(PINNED_NON_REEF_MD);
-      expect(sha(md.slice(md.indexOf("## reef-builder"), split))).toBe(PINNED_REEF_2D_MD);
+      const emptyMd = empty.boundaries.boundaryMarkdown(empty.stageNotes, empty.tables);
+      expect(sha(emptyMd.slice(emptyMd.indexOf("## reef-builder"), emptyMd.indexOf("## shell-song")))).toBe(PINNED_REEF_2D_MD);
     }
   });
 

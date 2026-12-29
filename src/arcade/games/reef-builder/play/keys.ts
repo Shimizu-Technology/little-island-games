@@ -28,7 +28,7 @@ export type Reef3DKeyEvent = Pick<KeyboardEvent, "key" | "code" | "repeat" | "ct
 export const REEF3D_SPOT_EDGE = "#17323B";
 export const REEF3D_SPOT_DASH = "#FFFFFF";
 /** The outline's widths, in points: the dark edge, then the light dash inside it. */
-export const REEF3D_SPOT_EDGE_WIDTH = 1.5;
+export const REEF3D_SPOT_EDGE_WIDTH = 2;
 export const REEF3D_SPOT_DASH_WIDTH = 2;
 /**
  * The play surface's keyboard focus ring, drawn inside its edge: 3 pt of the dark tone at the edge, then 3 pt of the

@@ -11,9 +11,8 @@
  *   lagoon's clock is held, so nothing drifts, and the GL surface draws each still once. Closing or leaving the sheet
  *   cancels every still still to come, a fade cut off part way included. Reframed part way (a rotation), the picture
  *   draws the pose it shows on the new framing and finishes the step under way at once.
- * - **A screen reader:** the same stills, each held longer, and each step said once (`reefLessonSchedule`), the first a
- *   lead after the sheet opens, and only once the GL surface has drawn its own pose (a slow first draw, or a new
- *   lagoon after a reframe, holds the line). The lesson makes no sounds, so its words never talk over its own.
+ * - **A screen reader:** the same stills, each held longer. With recorded narration enabled, the sheet's intro is
+ *   the automatic narration and Hear replays it. With narration disabled, the reader says each drawn step once.
  * - **Sources:** nothing is built until the sheet draws the lesson. While it isn't active (the app in the background, or
  *   the sheet closing) there is no GL surface at all, and the lagoon, its geometry and materials are disposed; becoming
  *   active again starts the lesson from the beginning.
@@ -23,11 +22,13 @@ import { Animated, useWindowDimensions, View } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import type { WebGLRenderer } from "three";
+import { AudioPreferences } from "../../../../components/Audio";
 import { nativeDriver, useReducedMotion } from "../../../../components/motion";
 import { announce, useScreenReader } from "../../../../components/screenReader";
 import { useActiveIslanderLook } from "../../../../islander/active";
 import { GLStage } from "../../../kit3d/GLStage";
 import type { ArcadeTeachProps } from "../../../PlayTeaching";
+import type { WorldId } from "../../../types";
 import { LagoonWorld } from "../three/LagoonWorld";
 import type { Reef3DLayoutMode } from "./layout";
 import {
@@ -82,17 +83,21 @@ const sameMarks = (a: Marks, b: Marks) => {
 export const reefLessonMode = (level: ArcadeTeachProps["level"]): Reef3DLayoutMode => reefLessonModeOf(level ?? "endless");
 
 export function ReefLesson({ level, outfit = "island", active = true, goal = "", held = false }: ArcadeTeachProps) {
-  const lesson = reefLessonFor(reefLessonMode(level));
-  return lesson ? <ReefLessonPicture lesson={lesson} mode={reefLessonMode(level)} outfit={outfit} active={active} goal={goal} held={held}/> : null;
+  const mode = reefLessonMode(level);
+  const lesson = reefLessonFor(mode);
+  const scenery = level === "endless" ? "w1" : level?.world;
+  return lesson ? <ReefLessonPicture lesson={lesson} mode={mode} scenery={scenery} outfit={outfit} active={active} goal={goal} held={held}/> : null;
 }
 
-function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesson: ReefLessonScript; mode: Reef3DLayoutMode; outfit: NonNullable<ArcadeTeachProps["outfit"]>; active: boolean; goal: string; held: boolean }) {
+function ReefLessonPicture({ lesson, mode, scenery, outfit, active, goal, held }: { lesson: ReefLessonScript; mode: Reef3DLayoutMode; scenery?: WorldId; outfit: NonNullable<ArcadeTeachProps["outfit"]>; active: boolean; goal: string; held: boolean }) {
   // Held over a round that is starting (the hub's `held`): the picture keeps drawing and its timetable keeps time, but no
   // line is said. The lesson makes no sound of its own, so its lines are all there is to hold.
   const heldNow = useRef(held);
   useLayoutEffect(() => { heldNow.current = held; }, [held]);
   const reduced = useReducedMotion();
   const reader = useScreenReader();
+  const { sound, narration, narrationVolume } = useContext(AudioPreferences);
+  const recordedNarration = sound !== false && narration !== false && narrationVolume !== 0;
   // Reduce Motion and a screen reader see the stills.
   const stills = reduced || reader;
   const { width: screenW, height: screenH, fontScale } = useWindowDimensions();
@@ -189,7 +194,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
         queued = null;
         if (live) retry?.();
       }, REEF_LESSON_READER_LEAD_MS));
-      if (!heldNow.current) announce(line);
+      if (!heldNow.current && !recordedNarration) announce(line);
       next();
     };
     // Each step keeps to its planned time across the frame or two a draw takes, so ordinary latency never builds up from
@@ -254,7 +259,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
     timers.push(setTimeout(() => showStill(0), 0));
     at(0);
     return () => { live = false; pendingStep.current = null; poseDrawn.current = null; timers.forEach(clearTimeout); cover.stopAnimation(); };
-  }, [stills, reader, active, lesson, cycle, fade, showStill, cover]);
+  }, [stills, reader, active, lesson, cycle, fade, showStill, cover, recordedNarration]);
   // Reframed while the stills show (a rotation, a new text size): the old lagoon has gone with its framing (above), so
   // the pose showing is drawn again on the new one, and a step whose fade was cut off by the reframe runs at once.
   // Closing and the background are not reframes: they cancel (the timetable's cleanup).
@@ -303,7 +308,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
       }
       veil(reefLessonVeil(s));
     }
-    s.world.update(s.round.scene(s.clock, stills, outfit));
+    s.world.update({ ...s.round.scene(s.clock, stills, outfit), scenery });
     s.world.render(renderer);
     drawnLagoon.current = lagoons.current;
     // Drawn: a line waiting for this very pose may now be said.
@@ -316,7 +321,7 @@ function ReefLessonPicture({ lesson, mode, outfit, active, goal, held }: { lesso
       drawNow.current = false;
       setDrawing(false);
     }
-  }, [lesson, view, look, outfit, stills, veil, publish]);
+  }, [lesson, view, look, outfit, stills, scenery, veil, publish]);
 
   const k = view.scale, arena = view.arena, o = view.frame.origin;
   // Scaled about its middle: placed so its top-left, past the cut bar, is the picture's (or centred in it).

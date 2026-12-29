@@ -169,10 +169,35 @@ describe("one play table for the arcade", () => {
       const lesson = cargo.props.children as { type: unknown; props: Record<string, unknown> };
       expect(lesson.type).toBe(CargoLesson3D);
       expect(lesson.props).toEqual({ learning, sum: undefined, outfit: "sunhat", active: true, goal: "Goal" });
-      for (const id of ["reef-builder", "shell-song"] as const) expect(teach(id, learning), id).toBeNull();
+      const reef = arcadePlays["reef-builder"];
+      expect(reef.Teach).toBeDefined();
+      expect(reef.ownLesson?.(reef.level("w1-4"))).toBe(true);
+      expect(reef.ownLesson?.(reef.level("w2-4"))).toBe(false);
+      expect(reef.ownLesson?.("endless")).toBe(true);
+      for (const id of ["shell-song"] as const) expect(teach(id, learning), id).toBeNull();
     }
     // The intro keeps its keys; the new words replace the clips in place (tests/arcade-unrecorded.test.tsx).
     const crab = arcadePlays["crab-crossing"];
     expect([crab.speech(false), crab.speech(true)]).toEqual(["arcade-crab-intro", "arcade-crab-learn"]);
   });
+});
+
+it("Reef with an empty switch keeps every 2D level and the shared lesson", async () => {
+  vi.resetModules();
+  vi.doMock("../src/arcade/games/reef-builder/play/choose", async (importOriginal) => ({
+    ...await importOriginal<typeof import("../src/arcade/games/reef-builder/play/choose")>(),
+    REEF_3D: new Set(),
+  }));
+  try {
+    const { arcadePlays: empty } = await import("../src/arcade/plays");
+    const { reefLevels } = await import("../src/arcade/games/reef-builder/engine");
+    const reef = empty["reef-builder"];
+    expect(reef.levels).toBe(reefLevels);
+    expect(reef.Teach).toBeUndefined();
+    expect(reef.ownLesson).toBeUndefined();
+    for (const level of [...reefLevels, "endless" as const]) expect(reef.savedRound?.plays3D(level)).toBe(false);
+  } finally {
+    vi.doUnmock("../src/arcade/games/reef-builder/play/choose");
+    vi.resetModules();
+  }
 });

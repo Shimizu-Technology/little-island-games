@@ -24,6 +24,7 @@ import { addLearner, selectLearner } from "../src/learn/learners";
 import { withReef3D } from "../src/arcade/games/reef-builder/play/entry";
 import { reef3DParts } from "../src/arcade/games/reef-builder/play/Round3D";
 import { REEF_3D } from "../src/arcade/games/reef-builder/play/choose";
+import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 
 await vi.hoisted(async () => {
   const { default: Module } = await import("node:module");
@@ -31,9 +32,14 @@ await vi.hoisted(async () => {
   // The arcade's clips resolve to their paths, as Metro resolves them to asset ids.
   for (const ext of [".wav", ".m4a", ".mp3"]) extensions[ext] = (m, path) => { m.exports = path; };
 });
-const seen = vi.hoisted(() => ({ builtIn: [] as Record<string, unknown>[], said: [] as string[], played: [] as string[] }));
+const seen = vi.hoisted(() => ({ builtIn: [] as Record<string, unknown>[], said: [] as string[], played: [] as string[], reader: false, announced: [] as string[], frame: null as GLFrame | null }));
 const fade = vi.hoisted(() => ({ hold: false, pending: [] as (() => void)[] }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
+
+vi.mock("../src/arcade/games/reef-builder/play/choose", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/arcade/games/reef-builder/play/choose")>(),
+  REEF_3D: new Set(),
+}));
 
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("../src/state/storage", () => ({
@@ -47,7 +53,7 @@ vi.mock("react-native", () => {
     Pressable: "Pressable", Modal: "Modal", KeyboardAvoidingView: "KeyboardAvoidingView",
     Keyboard: { dismiss: () => {} },
     BackHandler: { addEventListener: () => ({ remove: () => {} }) },
-    AccessibilityInfo: { sendAccessibilityEvent: () => {}, announceForAccessibility: () => {} },
+    AccessibilityInfo: { sendAccessibilityEvent: () => {}, isScreenReaderEnabled: async () => seen.reader, announceForAccessibility: (line: string) => { seen.announced.push(line); } },
     StyleSheet: {
       create: (s: object) => s,
       absoluteFill: {},
@@ -134,7 +140,7 @@ vi.mock("../src/arcade/games/scrolling/Art", () => ({ Scenery: () => null }));
 vi.mock("../src/arcade/games/scrolling/Teaching", () => ({ Rehearsal: () => null }));
 vi.mock("../src/arcade/games/grid/Art", () => ({ GridBackdrop: () => null }));
 vi.mock("../src/arcade/action/Art", () => ({ Scene: () => null }));
-vi.mock("../src/arcade/kit3d/GLStage", () => ({ GLStage: () => null }));
+vi.mock("../src/arcade/kit3d/GLStage", () => ({ GLStage: ({ onFrame }: { onFrame: GLFrame }) => { seen.frame = onFrame; return null; } }));
 vi.mock("../src/arcade/games/crab-crossing/play/scene", () => ({ CrossingStage: class { update() {} render() {} dispose() {} } }));
 vi.mock("../src/arcade/games/crab-crossing/play/Surface", () => ({ CrossingSurface: () => null }));
 vi.mock("../src/arcade/games/lagoon-run/three/LagoonWorld", () => ({ LagoonWorld: class { update() {} render() {} dispose() {} } }));
@@ -151,7 +157,7 @@ const wait = (ms: number) => act(async () => { await new Promise(done => setTime
 beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  seen.builtIn = []; seen.said = []; seen.played = []; fade.hold = false; fade.pending = [];
+  seen.builtIn = []; seen.said = []; seen.played = []; seen.reader = false; seen.announced = []; seen.frame = null; fade.hold = false; fade.pending = [];
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
   db.raw = JSON.stringify({ ...emptySave(), learning });
 });
@@ -242,6 +248,27 @@ it("Make Ten switched on keeps the screen's own lesson until RB1.21 brings its o
   await mount(withReef3D(BASE, { on: new Set(["learn"]), ...reef3DParts }));
   const drawn = await showMeOn("learn-1", "Discover");
   expect(drawn).toEqual({ own: false, builtIn: true, said: ["arcade-reef-ten-3d"], played: ["arcade-reef-ten-3d"], words: [] });
+});
+
+it("VoiceOver gets one narration path on open, Hear and Close while the stills keep drawing", async () => {
+  seen.reader = true;
+  const save = JSON.parse(db.raw!);
+  db.raw = JSON.stringify({ ...save, settings: { ...save.settings, sound: true, narration: true } });
+  await mount(withReef3D(BASE, { on: new Set(["w1", "endless"]), ...reef3DParts }));
+  await openLevel("w1-1", "World 1");
+  await press(showMeButton(), "Show me");
+  await untilReefPicture();
+  expect(seen.played).toEqual(["arcade-reef-intro-3d"]);
+  expect(seen.frame).toBeTypeOf("function");
+  await act(async () => { seen.frame!({} as never, 390, 844, 0); });
+  await wait(1900);
+  expect(seen.announced).toEqual([]);
+  await press(hear(), "Hear how to play");
+  expect(seen.played).toEqual(["arcade-reef-intro-3d", "arcade-reef-intro-3d"]);
+  await press(closeButton(), "Close Show me");
+  await wait(1900);
+  expect(seen.announced).toEqual([]);
+  expect(seen.played).toHaveLength(2);
 });
 
 it("with REEF_3D empty, as shipped: every world's level and Free Play show Teaching.tsx and hear today's intro", async () => {

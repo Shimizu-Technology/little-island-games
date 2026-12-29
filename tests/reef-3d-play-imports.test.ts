@@ -107,7 +107,7 @@ describe("RB1.07 Reef 3D layout and gesture purity and unwired guard", () => {
     expect(gestureUsers).toEqual(LESSON.gesture);
   });
 
-  it("keeps REEF_3D empty", () => {
-    expect(REEF_3D.size).toBe(0);
+  it("switches on exactly World 1 and Free Play", () => {
+    expect([...REEF_3D]).toEqual(["w1", "endless"]);
   });
 });

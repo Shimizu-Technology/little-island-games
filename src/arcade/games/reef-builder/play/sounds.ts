@@ -3,8 +3,8 @@
  * *Controls and access*, haptics).
  *
  * - **The clips** register through `src/arcade/gameSounds.ts` as `"reef-builder": reefGameSounds`, only while
- *   `REEF_3D` is non-empty. Each loader runs only when Reef Builder opens with a world switched on, so with the switch
- *   empty no clip here loads, today's clips and `reef-loop.wav` play exactly as before, and nothing runs at import.
+ *   `REEF_3D` is non-empty. The arcade loads these clips only for a selected 3D level. The map and 2D levels use
+ *   today's clips and `reef-loop.wav`.
  * - **The music bed** (`music`) is the 24 s lagoon wash. The arcade player plays it in place of the shared
  *   `reef-loop.wav`, at the same volume (0.2) and under the same rules: the screen active, no sheet, Music and Sound on.
  * - **Every clip** is synthesized offline by `scripts/art/reef-premium-sounds.mjs`: no outside sample, no network.
@@ -15,6 +15,7 @@
  */
 import type { Feel } from '../../../../components/feel';
 import type { GameSounds } from '../../../gameSounds';
+import { plays3D } from './choose';
 import type { Reef3DEvent } from './engine3d';
 
 /** Every cue key Reef Builder 3D registers when switched on, in the order the player loads them. */
@@ -32,6 +33,7 @@ export const REEF3D_STREAK_STEPS = 6;
 export const REEF3D_CHIME_STEPS = 4;
 
 export const reefGameSounds: GameSounds = {
+  forLevel: plays3D,
   tones: {
     'reef3d-pick': () => require('../../../../../assets/arcade/reef-sfx/pick.wav'),
     'reef3d-place': () => require('../../../../../assets/arcade/reef-sfx/place.wav'),

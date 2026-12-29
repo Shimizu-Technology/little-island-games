@@ -585,11 +585,15 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         {idlePose ? <IdlePrompt pose={idlePose} origin={frame.origin}/> : null}
         <FxLabels labels={labels} frame={frame} font={font}/>
         {aimCells ? <View testID="reef3d-key-spot" pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
-          {aimCells.map((c) => {
-            // A dark edge with a light dash inside it, so the outline reads on pale day sand and on night's (review 1).
+          {aimCells.map((c, i) => {
+            // The first space gets a cross so the blocked spot reads over coral as well as over sand.
             const radius = Math.max(3, frame.layout.space * 0.2);
-            return <View key={`${c.row}.${c.col}`} style={{ position: "absolute", left: frame.board.x + c.col * frame.layout.space + 2, top: frame.board.y + c.row * frame.layout.space + 2, width: frame.layout.space - 4, height: frame.layout.space - 4, borderRadius: radius, borderWidth: REEF3D_SPOT_EDGE_WIDTH, borderColor: REEF3D_SPOT_EDGE }}>
+            return <View key={`${c.row}.${c.col}`} style={{ position: "absolute", left: frame.board.x + c.col * frame.layout.space + 2, top: frame.board.y + c.row * frame.layout.space + 2, width: frame.layout.space - 4, height: frame.layout.space - 4, alignItems: "center", justifyContent: "center", borderRadius: radius, borderWidth: REEF3D_SPOT_EDGE_WIDTH, borderColor: REEF3D_SPOT_EDGE }}>
               <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, borderRadius: Math.max(1, radius - REEF3D_SPOT_EDGE_WIDTH), borderWidth: REEF3D_SPOT_DASH_WIDTH, borderColor: REEF3D_SPOT_DASH, borderStyle: "dashed" }}/>
+              {i === 0 ? <Svg testID="reef3d-no-fit-mark" width={14} height={14} viewBox="0 0 14 14">
+                <Path d="M3 3l8 8m0-8-8 8" stroke={REEF3D_SPOT_DASH} strokeWidth={5} strokeLinecap="round"/>
+                <Path d="M3 3l8 8m0-8-8 8" stroke={REEF3D_SPOT_EDGE} strokeWidth={2} strokeLinecap="round"/>
+              </Svg> : null}
             </View>;
           })}
         </View> : null}

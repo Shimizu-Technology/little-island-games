@@ -19,6 +19,7 @@ import { readFileSync } from "node:fs";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
+import { arcadePlays } from "../src/arcade/plays";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadeDareBank, daresFor, dareRef } from "../src/arcade/dares";
 import { dareMarked } from "../src/arcade/saveAction";
@@ -41,6 +42,12 @@ import type { PatrolSurfaceProps } from "../src/arcade/games/palm-patrol/play/to
 import { groveFraming, groveToScreen } from "../src/arcade/games/palm-patrol/three/view";
 import { aimFor, real as patrol } from "./helpers/patrol";
 import type { ArcadeResult } from "../src/arcade/types";
+import { reefRecordKey } from "../src/state/reefRecords";
+import { withReef3D } from "../src/arcade/games/reef-builder/play/entry";
+import { reef3DParts } from "../src/arcade/games/reef-builder/play/Round3D";
+import { double } from "./helpers/reef-record-double";
+import { boardFrameOf, dragCoral } from "./helpers/reef-3d-finger";
+import { reefBeforeWin } from "./reef-3d-finish-scenario";
 
 const gl = vi.hoisted(() => ({ stages: [] as { testID?: string; onFrame: GLFrame; active: boolean }[], crossing: null as null | { state: unknown }, lagoon: null as unknown, sand: null as null | PatrolSurfaceProps }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
@@ -52,9 +59,14 @@ const saves = vi.hoisted(() => ({ finishes: [] as Extract<ArcadeAction, { type: 
 const beach = vi.hoisted(() => ({ win: null as null | ((winner: 0 | 1, rally: number) => void), helper: null as null | boolean }));
 
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
+vi.mock("../src/arcade/games/reef-builder/play/choose", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/arcade/games/reef-builder/play/choose")>(), REEF_3D: new Set(),
+}));
 vi.mock("../src/state/storage", () => ({
   storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} },
 }));
+vi.mock("../src/state/reefRecordStorage", async () => ({ reefRecordStorage: (await import("./helpers/reef-record-double")).double.storage }));
+vi.mock("../src/arcade/games/reef-builder/three/LagoonWorld", () => ({ LagoonWorld: class { update() {} render() {} dispose() {} } }));
 vi.mock("../src/arcade/saveAction", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/saveAction")>();
   return {
@@ -94,7 +106,7 @@ vi.mock("react-native", () => {
     AppState: { addEventListener: () => ({ remove() {} }) },
   };
 });
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }), SafeAreaInsetsContext: createContext(null) }));
 vi.mock("react-native-svg", () => ({
   default: "Svg", Circle: "Circle", Defs: "Defs", Ellipse: "Ellipse", G: "G", LinearGradient: "LinearGradient", Path: "Path", Rect: "Rect", Stop: "Stop", Text: "SvgText",
 }));
@@ -197,8 +209,11 @@ vi.mock("../src/arcade/games/palm-patrol/play/scene", () => ({
 vi.mock("../src/arcade/games/palm-patrol/play/Surface", () => ({ PatrolSurface: (p: PatrolSurfaceProps) => { gl.sand = p; return null; } }));
 vi.mock("../src/arcade/games/palm-patrol/play/ShowMe", () => ({ PalmLesson: () => null }));
 
-/** The recorded W1-4 solution (tests/fixtures/puzzle-feel.json): seed 42, ten moves, the dare met. */
-const reefFixture = (JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf8")) as { reef: { id: string; seed: number; moves: { slot: number; row: number; col: number }[] }[] }).reef.find(f => f.id === "w1-4")!;
+const reefFixtures = (JSON.parse(readFileSync("tests/fixtures/puzzle-feel.json", "utf8")) as { reef: { id: string; seed: number; moves: { slot: number; row: number; col: number }[] }[] }).reef;
+const reefFixture = reefFixtures.find(f => f.id === "w1-4")!;
+const reefW2Fixture = reefFixtures.find(f => f.id === "w2-4")!;
+const reefEmpty = arcadePlays["reef-builder"];
+const reefCheckpoint = () => withReef3D(reefEmpty, { ...reef3DParts, on: new Set(["w1", "endless"]) });
 
 const textOf = (n: ReactTestInstance): string => n.children.map(c => (typeof c === "string" ? c : textOf(c))).join("");
 const latest = { save: null as Save | null, store: null as null | ReturnType<typeof useStore> };
@@ -212,6 +227,7 @@ beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   gl.stages = []; gl.crossing = null; gl.lagoon = null; gl.sand = null; latest.save = null; saves.finishes = []; saves.refuse = false; beach.win = null; beach.helper = null;
+  double.data.clear();
   // A child on their own profile, with Helper off.
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
   db.raw = JSON.stringify({ ...emptySave(), learning });
@@ -220,6 +236,7 @@ afterEach(async () => {
   // The screen goes while its timers are still this clock's, and the next test starts clean even if it can't go.
   try { if (root) await act(async () => { root!.unmount(); }); } finally {
     root = undefined;
+    arcadePlays["reef-builder"] = reefEmpty;
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -382,12 +399,13 @@ const games: Beat[] = [
     },
   },
   {
-    game: "reef-builder", level: "w1-4", beatMs: 220,
+    game: "reef-builder", level: "w2-4", beatMs: 220,
     async toBeat() {
+      arcadePlays["reef-builder"] = reefCheckpoint();
       // The round's entropy: the screen's seed is then the fixture's.
-      vi.spyOn(Math, "random").mockReturnValue((reefFixture.seed + 0.5) / 0x100000000);
-      await openGame("reef-builder"); await pickLevel("reef-builder", "w1-4"); await showMeAndPlay();
-      for (const m of reefFixture.moves) await move(m);
+      vi.spyOn(Math, "random").mockReturnValue((reefW2Fixture.seed + 0.5) / 0x100000000);
+      await openGame("reef-builder"); await pickLevel("reef-builder", "w2-4", false); await showMeAndPlay();
+      for (const m of reefW2Fixture.moves) await move(m);
     },
   },
   {
@@ -420,10 +438,13 @@ describe.each(games)("$game: a round whose result was fixed by onEnd is saved ex
     expect(resultCard()).toHaveLength(1);
     expect(saves.finishes).toHaveLength(1);
     const finish = saved()[0];
-    expect(finish).toMatchObject({ game, level, dare: daresFor(game, level as never)[0].slot, helped: false });
+    if (game === "reef-builder") {
+      expect(finish).toMatchObject({ game, level });
+      expect(finish).not.toHaveProperty("dare");
+    } else expect(finish).toMatchObject({ game, level, dare: daresFor(game, level as never)[0].slot, helped: false });
     expect(finish.stars).toBeGreaterThan(0);
     expect(cardStars()).toEqual([finish.stars]);
-    expect(dareCompletion(latest.save!, game, level)).toEqual({ marked: true, completion: 5 });
+    if (game !== "reef-builder") expect(dareCompletion(latest.save!, game, level)).toEqual({ marked: true, completion: 5 });
     return { finish, stars: person().games[game]!.stars[level as never] };
   }
   /** Plays a fresh screen to the end with nothing in the way, and returns what it saved. */
@@ -440,7 +461,7 @@ describe.each(games)("$game: a round whose result was fixed by onEnd is saved ex
     expect(person().games[game]!.stars[level as never]).toBe(expected.stars);
     expect(person().rounds).toHaveLength(1);
     expect(person().session).toBeUndefined();
-    expect(dareCompletion(latest.save!, game, level)).toEqual({ marked: true, completion: 5 });
+    if (game !== "reef-builder") expect(dareCompletion(latest.save!, game, level)).toEqual({ marked: true, completion: 5 });
   }
 
   it("a normal finish saves once, with the result card", async () => {
@@ -525,7 +546,7 @@ describe.each(games)("$game: a round whose result was fixed by onEnd is saved ex
     expect(learner.rounds).toContain(round);
     expect(learner.games[game]!.stars[level as never]).toBe(expected.stars);
     expect(learner.session).toBeUndefined();
-    expect(dareCompletion(kept, game, level)).toEqual({ marked: true, completion: 5 });
+    if (game !== "reef-builder") expect(dareCompletion(kept, game, level)).toEqual({ marked: true, completion: 5 });
   });
 
   it("going to the background, then leaving to the map, saves once", async () => {
@@ -625,9 +646,10 @@ describe("Beach Ball stand-in: a two-player match counts the win exactly once", 
   });
 });
 
-describe("Reef Builder: a won reef left during its beat, and the reef still in play", () => {
+describe("Reef Builder with an empty switch: a won reef left during its beat, and the reef still in play", () => {
   const leaveSheetText = () => root!.root.findAll(n => n.props.testID === undefined && String(n.type) === "Text" && /next time|will be saved/.test(textOf(n))).map(textOf);
   async function toLastMove() {
+    expect(arcadePlays["reef-builder"].savedRound?.plays3D(arcadePlays["reef-builder"].level("w1-4"))).toBe(false);
     vi.spyOn(Math, "random").mockReturnValue((reefFixture.seed + 0.5) / 0x100000000);
     await openGame("reef-builder"); await pickLevel("reef-builder", "w1-4"); await showMeAndPlay();
     for (const m of reefFixture.moves.slice(0, -1)) await move(m);
@@ -727,6 +749,36 @@ describe("Reef Builder: a won reef left during its beat, and the reef still in p
     expect(pressables(/Try saving again|Save my result/)).toHaveLength(0);
     expect(saves.finishes).toHaveLength(0);
   });
+});
+
+it("Reef checkpoint 3D: Continue reaches W1-4 and leaving during the 1.2 s win saves once", async () => {
+  arcadePlays["reef-builder"] = reefCheckpoint();
+  const { record, move: placed, result } = reefBeforeWin(parseSave(db.raw!), "tester");
+  double.data.set(reefRecordKey(record.learner), JSON.stringify(record));
+  await openGame("reef-builder");
+  await wait(50);
+  await press(/Continue saved Reef Builder round/);
+  const { ReefBoard3D } = await import("../src/arcade/games/reef-builder/play/Board3D");
+  await act(async () => { await import("../src/arcade/games/reef-builder/play/RoundStore"); });
+  for (let i = 0; i < 4 && !stage("reef3d-gl"); i++) await wait(100);
+  expect(stage("reef3d-gl")).toBeDefined();
+  const draw = (n: number) => act(async () => { for (let i = 0; i < n; i++) stage("reef3d-gl")!.onFrame({} as never, 390, 844, 1 / 60); });
+  await draw(2);
+  const drawn = root!.root.findByType(ReefBoard3D);
+  expect(drawn.props.level.id).toBe("w1-4");
+  expect(drawn.props.savedReef).toEqual(record.state);
+  const touch = drawn.findAll(n => typeof n.props.onTouch === "function")[0];
+  await dragCoral((...args) => act(async () => { touch.props.onTouch(...args); }), boardFrameOf(drawn.props.width, drawn.props.height, record.state, drawn.props.textScale), record.state, placed);
+  await draw(71);
+  expect(saves.finishes).toHaveLength(0);
+  await press(/^Map$/);
+  await press(/Leave round · back to map/);
+  expect(onMap()).toBe(true);
+  expect(saves.finishes).toHaveLength(1);
+  expect(person().games["reef-builder"]).toMatchObject({ stars: { "w1-4": result.stars }, best: result.score });
+  await wait(1300);
+  expect(pressables(/Continue saved Reef Builder round/)).toHaveLength(0);
+  expect(saves.finishes).toHaveLength(1);
 });
 
 // ── Canoe Cargo (CC1.19, issue #431) ───────────────────────────────────────────────────────────

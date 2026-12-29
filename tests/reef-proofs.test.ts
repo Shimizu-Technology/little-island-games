@@ -710,7 +710,7 @@ describe("isolation, purity and unwired guard", () => {
     expect(provedSrc).not.toMatch(/\bMath\.random\b|\bDate\.now\b|\bnew\s+Date\b|\bperformance\.now\b/);
     // RB1.13 (issue #587): the 3D round serves a proved seed (`reefScoredSeed`), and nothing else in the app reads the pool.
     expect(findProvedImporters(".")).toEqual(["src/arcade/games/reef-builder/play/Round3D.tsx"]);
-    expect(REEF_3D.size).toBe(0);
+    expect([...REEF_3D]).toEqual(["w1", "endless"]);
 
     // Temp probe: verify static, dynamic import(), and require() importers are caught.
     const probeRoot = mkdtempSync(join(tmpdir(), "reef-rb109-proved-probe-"));

@@ -27,7 +27,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { boundaryTables } from '../src/arcade/boundaries';
 import { REEF_3D } from '../src/arcade/games/reef-builder/play/choose';
 import { withReef3D } from '../src/arcade/games/reef-builder/play/entry';
@@ -37,6 +37,11 @@ import * as frozen from '../src/arcade/games/reef-builder/legacy/v2';
 import { arcadeTransition, emptyArcade, outfitIds, outfitStars, validReefSession, type ReefSession } from '../src/arcade/progress';
 import { closetCopy, closetWords } from '../src/arcade/presentation';
 import { arcadeGames } from '../src/arcade/registry';
+
+vi.mock("../src/arcade/games/reef-builder/play/choose", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/arcade/games/reef-builder/play/choose")>(),
+  REEF_3D: new Set(),
+}));
 
 const walk = (dir: string): string[] => readdirSync(dir).flatMap(f => { const p = join(dir, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
 /** A whole 2D round on one level: the engine's own legal moves, picked by a fixed rule, to its end or 60 drops. */
@@ -62,6 +67,7 @@ describe('the Reef Builder off switch, empty', () => {
       join('src', 'arcade', 'boundaries.ts'),
       join('src', 'arcade', 'gameSounds.ts'),
       join('src', 'arcade', 'games', 'reef-builder', 'play', 'entry.tsx'),
+      join('src', 'arcade', 'games', 'reef-builder', 'play', 'sounds.ts'),
     ]);
     // The sound gate: Reef's entry is spread in only while a world is on, and nothing else there reads the switch.
     const sounds = readFileSync('src/arcade/gameSounds.ts', 'utf8');

@@ -33,6 +33,11 @@ const emptied = vi.hoisted(() => [] as string[]);
 // so the play entries in plays.tsx, which read some switches while they are built, are built from empty switches.
 // Every test file loads its own copy of these modules, so no other file sees the emptied switches.
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
+vi.mock("../src/arcade/games/reef-builder/play/choose", async importOriginal => {
+  const real = await importOriginal<typeof import("../src/arcade/games/reef-builder/play/choose")>();
+  (real.REEF_3D as Set<string>).clear();
+  return real;
+});
 vi.mock("../src/arcade/games/crab-crossing/play/choose", async importOriginal => {
   const real = await importOriginal<typeof import("../src/arcade/games/crab-crossing/play/choose")>();
   (real.CROSSING_3D as Set<string>).clear(); emptied.push("crab-crossing"); return real;

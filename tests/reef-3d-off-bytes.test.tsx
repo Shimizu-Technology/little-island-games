@@ -15,6 +15,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const disk = vi.hoisted(() => ({ raw: null as string | null, writes: [] as string[], records: [] as string[] }));
 
+vi.mock("../src/arcade/games/reef-builder/play/choose", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/arcade/games/reef-builder/play/choose")>(),
+  REEF_3D: new Set(),
+}));
+
 vi.mock("../src/state/storage", () => ({
   storage: { get: async () => disk.raw, set: async (raw: string) => { disk.raw = raw; disk.writes.push(raw); }, preserve: async () => {} },
 }));

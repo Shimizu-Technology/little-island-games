@@ -660,10 +660,10 @@ export class LagoonWorld {
 
   update(frame: ReefSceneFrame): void {
     const layout = frame.layout ?? reefStageLayout(frame.width, frame.height, frame.insets);
-    const lk = lookKey(frame.atmosphere ?? defaultAtmosphere);
+    const lk = `${lookKey(frame.atmosphere ?? defaultAtmosphere)}:${frame.scenery ?? 'w1'}`;
     if (lk !== this.lookAt) {
       this.lookAt = lk;
-      this.applyLook(resolveReefLook(frame.atmosphere ?? defaultAtmosphere));
+      this.applyLook(resolveReefLook(frame.atmosphere ?? defaultAtmosphere, frame.scenery));
     }
     const fk = layoutKey(layout);
     if (fk !== this.layoutAt) {

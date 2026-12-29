@@ -171,6 +171,18 @@ describe('existing sound banks and beds with the Shell and Reef switches empty',
     const bed = game === 'shell-song' ? '/song-loop.wav' : '/reef-loop.wav';
     expect(mock.beds).toEqual([expect.stringContaining(bed)]);
 
+    if (game === 'reef-builder') {
+      const w2: ArcadeLevel = { ...card, id: 'w2-1', world: 'w2' };
+      await act(async () => { tree!.update(<Host game={game} level={w2}/>); });
+      expect(mock.players).toEqual(players);
+      await act(async () => { tree!.update(<Host game={game} level={card}/>); });
+      await act(async () => { tree!.update(<Host game={game} level="endless"/>); });
+      expect(mock.players).toHaveLength(27);
+      expect(mock.players.slice(0, players.length)).toEqual(players);
+      expect(mock.beds).toEqual([expect.stringContaining(bed), expect.stringContaining(bed), ...Array.from({ length: 2 }, () => expect.stringContaining('/lagoon-wash.wav'))]);
+      return;
+    }
+
     await act(async () => { tree!.update(<Host game={game} level={card}/>); });
     await act(async () => { tree!.update(<Host game={game} level="endless"/>); });
     await act(async () => { tree!.update(<Host game={game} level={null}/>); });
@@ -221,7 +233,7 @@ describe('Shell Song 3D gated gameSounds snapshot and audio.ts tone-table stabil
     expect(SONG_3D.size).toBe(0);
     const { gameSounds: offTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
     expect(offTable['shell-song']).toBeUndefined();
-    expect(Object.keys(offTable).sort()).toEqual(['fruit-splash', 'tall-order']);
+    expect(Object.keys(offTable).sort()).toEqual(['fruit-splash', 'reef-builder', 'tall-order']);
 
     const root = process.cwd();
     const resolveFiles = (entry: GameSounds) => ({
@@ -240,7 +252,7 @@ describe('Shell Song 3D gated gameSounds snapshot and audio.ts tone-table stabil
     try {
       const { gameSounds: onTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
       expect(onTable['shell-song']).toBeDefined();
-      expect(Object.keys(onTable).sort()).toEqual(['fruit-splash', 'shell-song', 'tall-order']);
+      expect(Object.keys(onTable).sort()).toEqual(['fruit-splash', 'reef-builder', 'shell-song', 'tall-order']);
       expect(resolveFiles(onTable['shell-song']!)).toEqual(SHELL_SONG_3D_SNAPSHOT);
     } finally {
       vi.doUnmock('../src/arcade/games/shell-song/play/choose');
