@@ -69,6 +69,28 @@ describe("lesson and Helper copy by level", () => {
     }
     expect(checked).toBe(lessonCount(["tall-order"], gameMarks));
   });
+  it("gives Fruit Splash the same words at every World 1 level, Free Play its own, alone and together, and tells its lesson the level", () => {
+    const play = arcadePlays["fruit-splash"];
+    const places: (ArcadeLevel | "endless")[] = [...play.levels, "endless"];
+    expect(play.levels.map(l => l.id)).toEqual(shippedLevelIds("fruit-splash", gameMarks));
+    const world = play.teachingDetail?.(false, false, play.levels[0]) ?? "", free = play.teachingDetail?.(false, false, "endless") ?? "";
+    // Free Play's words name the puffer fish to leave alone, so they are World 1's and more.
+    expect(free).not.toBe(world);
+    let checked = 0;
+    for (const level of places) for (const together of [false, true]) {
+      const where = `fruit-splash ${level === "endless" ? level : level.id} ${together ? "together" : "alone"}`;
+      // No learning level: the words are the same at every World 1 level, and Free Play's are its own.
+      expect(play.teachingDetail?.(false, together, level) ?? "", where).toBe(level === "endless" ? free : world);
+      const helper = (lv?: ArcadeLevel | "endless") => typeof play.helperDetail === "function" ? play.helperDetail(false, lv) : play.helperDetail;
+      expect(helper(level), where).toBe(helper());
+      // The lesson plays World 1's Show me or Free Play's, so it is handed the level the screen has.
+      const lesson = play.Teach as (props: ArcadeTeachProps) => React.ReactElement<{ level?: unknown }>;
+      const goal = play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]);
+      expect(lesson({ learning: false, together, goal, onTone, outfit: "island", active: true, level }).props.level, where).toBe(level);
+      checked++;
+    }
+    expect(checked).toBe(lessonCount(["fruit-splash"], gameMarks));
+  });
   it("counts the test World-1-first entry's own World 1 and Free Play, and fails a game that isn't marked and lacks levels", () => {
     const checked = checkGame(WORLD_ONE_FIRST_ID, worldOneFirst(arcadePlays[WORLD_ONE_FIRST_ID]), new Set());
     expect(checked).toBe(lessonCount([WORLD_ONE_FIRST_ID], worldOneFirstMarks()));
@@ -81,8 +103,8 @@ const ownWords: readonly ArcadeId[] = ["rail-parade", "palm-patrol", "canoe-carg
 /** Each game's own levels (56, or World 1's 8 for a game marked World-1-first) and Free Play, alone and together. */
 const lessonCount = (ids: readonly ArcadeId[], marks: GameMarks) => ids.reduce((n, id) => n + (shippedLevelIds(id, marks).length + 1) * 2, 0);
 
-/** Tall Order is new since program/4.0, and its lesson is told the level on purpose; it has its own case below. */
-const newGames: readonly ArcadeId[] = ["tall-order"];
+/** Tall Order and Fruit Splash are new since program/4.0, and their lessons are told the level on purpose; each has its own case above. */
+const newGames: readonly ArcadeId[] = ["tall-order", "fruit-splash"];
 
 /** Checks every game, and gives back each place whose Helper words were compared. */
 function checkEveryGame() {

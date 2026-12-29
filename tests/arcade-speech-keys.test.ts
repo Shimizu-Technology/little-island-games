@@ -64,6 +64,9 @@ const SPEECH: Record<Checked, Keys> = {
   // Tall Order, new since program/4.0: World 1 and Free Play only, with no learning level, so every place hears its
   // one playing intro.
   'tall-order': same('arcade-order-intro', 'arcade-order-intro'),
+  // Fruit Splash, new since program/4.0: World 1 and Free Play only, with no learning level, so every place hears its
+  // one playing intro.
+  'fruit-splash': same('arcade-splash-intro', 'arcade-splash-intro'),
 };
 /** The start of a round: a game's `startSpeech` where it has one, else `speech`. */
 const START: Record<Checked, Keys> = SPEECH;
@@ -88,8 +91,8 @@ describe('every game resolves the speech keys it did before the level argument',
       }
     }
     // Seven games, 56 levels each (Crab Crossing serves its own count), plus Endless and no level, four ways each,
-    // and Tall Order's eight levels, Endless and no level.
-    expect(checked).toBeGreaterThan(7 * 57 * 4 + 9 * 4);
+    // and Tall Order's and Fruit Splash's eight levels, Endless and no level each.
+    expect(checked).toBeGreaterThan(7 * 57 * 4 + 2 * 9 * 4);
   });
 
   it('Fruit Bat: the ride\'s flying intro in every flying world and Endless, its math intro in Number Canopy; with no level, the math intro when learning', () => {

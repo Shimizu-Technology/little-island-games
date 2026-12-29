@@ -61,8 +61,8 @@ describe('four woven tray designs, under the arcade\'s four outfit ids', () => {
     expect(openedOutfits(all)).toHaveLength(ISSUE.earnable);
     // An unknown choice draws the first tray.
     expect(trayDesignFor(undefined)).toBe(TRAY_DESIGNS.island);
-    // The game is switched on; only Fruit Splash stays off.
-    expect([...arcadeOffIds]).toEqual(['fruit-splash']);
+    // The game is switched on, and so is Fruit Splash since its switch-on (splash p1.19): no game stays off.
+    expect([...arcadeOffIds]).toEqual([]);
   });
 
   it('a save from before the Trays closet loads with every mark unchanged, and a choice writes only the outfit id', () => {

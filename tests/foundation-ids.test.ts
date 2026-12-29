@@ -48,10 +48,10 @@ describe('the ids', () => {
 });
 
 describe('the off switch is a constant in the build', () => {
-  it('lists Fruit Splash, and turning a game on meant deleting it from the list, as Tall Order\'s was', () => {
-    expect([...arcadeOffIds]).toEqual(['fruit-splash']);
-    expect(readFileSync('src/arcade/types.ts', 'utf8')).toContain('export const arcadeOffIds = ["fruit-splash"] as const');
-    expect([...playableArcadeIds]).toEqual([...TODAY, 'tall-order']);
+  it('lists no game: turning a game on meant deleting it from the list, as Tall Order\'s and Fruit Splash\'s were', () => {
+    expect([...arcadeOffIds]).toEqual([]);
+    expect(readFileSync('src/arcade/types.ts', 'utf8')).toContain('export const arcadeOffIds = [] as const');
+    expect([...playableArcadeIds]).toEqual([...TODAY, 'fruit-splash', 'tall-order']);
     for (const id of arcadeOffIds) expect(playableArcade(id), id).toBe(false);
   });
 
@@ -59,7 +59,7 @@ describe('the off switch is a constant in the build', () => {
     const shown = [arcadeGames.map(g => g.id), arcadeShelfGames().map(g => g.id), shelfGames.map(g => g.id), registeredDestinations.map(r => r.id), boundaryTables().map(t => t.game)];
     for (const list of shown) for (const id of arcadeOffIds) expect(list as string[]).not.toContain(id);
     for (const id of arcadeOffIds) expect(hasArcadeArt(id), id).toBe(false);
-    // The full list is every finished entry: Fruit Splash's, switched off, and Tall Order's, now on.
+    // The full list is every finished entry: Fruit Splash's and Tall Order's, both now on.
     expect(allArcadeGames.map(g => g.id).sort()).toEqual([...TODAY, 'fruit-splash', 'tall-order'].sort());
   });
 });
@@ -96,7 +96,10 @@ describe('Continue and "Back to"', () => {
 
 describe('the Word Hunt and Anagrams word list', () => {
   const frozen = readFileSync('tests/fixtures/word-lexicon-4.0.0-21.txt', 'utf8').trim().split(/\s+/).sort();
-  /** A finished entry for Fruit Splash, with words the list has never had. */
+  /**
+   * A finished entry under a switched-off game's id, with words the list has never had. Every game is on in this build,
+   * so the switched-off case lists Tall Order's id off itself, as a fixture of a build with a game off.
+   */
   const fake: ArcadeGame<ArcadeId> = { id: 'fruit-splash', name: 'Quokka Zipline', tagline: 'Kumquats whoosh. Zesty quokkas zigzag!', color: '#000000', surface: '#FFFFFF', subject: 'math', twoPlayer: false, worlds: [{ id: 'w1', name: 'Zesty Quay', detail: 'Quokkas zigzag over kumquats.', stars: 0 }], hero: 'Zuzu the quokka' };
   const newWords = ['QUOKKA', 'QUOKKAS', 'ZIPLINE', 'KUMQUATS', 'WHOOSH', 'ZESTY', 'ZIGZAG', 'QUAY', 'ZUZU'];
   async function words(on: boolean) {
@@ -106,13 +109,15 @@ describe('the Word Hunt and Anagrams word list', () => {
       const all = [...actual.allArcadeGames, fake], types = await import('../src/arcade/types');
       return { ...actual, allArcadeGames: all, arcadeGames: all.filter(g => types.playableArcade(g.id)) };
     });
-    if (on) vi.doMock('../src/arcade/types', async () => {
+    vi.doMock('../src/arcade/types', async () => {
       const actual = await vi.importActual<typeof import('../src/arcade/types')>('../src/arcade/types');
-      // Both deleted from the off list: every known game is playable.
-      return { ...actual, arcadeOffIds: [], playableArcade: (id: unknown) => actual.arcadeIds.includes(id as ArcadeId), playableArcadeIds: [...actual.arcadeIds] };
+      // On: every known game is playable. Off: the entry's id listed off, every other game on.
+      const off: string[] = on ? [] : [fake.id];
+      const playable = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
+      return { ...actual, arcadeOffIds: off, playableArcade: playable, playableArcadeIds: actual.arcadeIds.filter(playable) };
     });
     const registry = await import('../src/arcade/registry');
-    expect(registry.arcadeGames.some(g => (g.id as string) === 'fruit-splash'), on ? 'on' : 'off').toBe(on);
+    expect(registry.arcadeGames.some(g => (g.id as string) === 'fruit-splash' && g.name === fake.name), on ? 'on' : 'off').toBe(on);
     return [...(await import('../src/wordgames/lexicon')).getWordLexicon()].sort();
   }
   it('reads the nine games 4.0.0 (21) had, by their place in the append-only id list, each with its entry', async () => {
@@ -134,7 +139,7 @@ describe('the Word Hunt and Anagrams word list', () => {
   it('has none of the fake entry\'s words', () => {
     for (const w of newWords) expect(frozen, w).not.toContain(w);
   });
-  it('is exactly 4.0.0 (21)\'s with both new games switched off, even with an entry for one', async () => {
+  it('is exactly 4.0.0 (21)\'s with a game switched off, even with an entry for it', async () => {
     expect(await words(false)).toEqual(frozen);
   });
   it('is exactly 4.0.0 (21)\'s with both new games turned on, and that entry shown', async () => {
@@ -143,9 +148,12 @@ describe('the Word Hunt and Anagrams word list', () => {
 });
 
 /**
- * Per-game tables, checked by `npm run typecheck`: each `@ts-expect-error` below must be an error, or the type check
- * fails. Never called; the test only keeps the function in the build.
+ * Per-game tables, checked by `npm run typecheck`: each `@ts-expect-error` below must be an error, and each `Holds`
+ * must be true, or the type check fails. Never called; the test only keeps the function in the build.
  */
+type Holds<T extends true> = T;
+/** The switched-off ids: none since Fruit Splash's switch-on, so the off-game checks hold until a game is listed again. */
+type Off = typeof arcadeOffIds[number];
 function tableTyping(plays: typeof import('../src/arcade/plays').arcadePlays, someId: ArcadeId) {
   type Table = typeof plays;
   const { 'reef-builder': _reef, ...missing } = plays;
@@ -156,12 +164,14 @@ function tableTyping(plays: typeof import('../src/arcade/plays').arcadePlays, so
   const withoutOff: Table = { ...missing, 'reef-builder': plays['reef-builder'] };
   // A game from the shelf list indexes it with no missing-row check.
   const fromShelf: ArcadePlay[] = arcadeGames.map(g => plays[g.id]);
-  // @ts-expect-error any arcade id may be switched off, so its row may be missing
-  const maybe: ArcadePlay = plays[someId];
-  // @ts-expect-error a shelf game is a playable game
-  const offGame: ArcadeGame = { ...arcadeGames[0], id: 'fruit-splash' };
+  // Once a game is listed off, any arcade id may be a switched-off one, so its row may be missing.
+  type MaybeMissing = Holds<[Off] extends [never] ? true : undefined extends (typeof plays)[ArcadeId] ? true : false>;
+  const maybe = plays[someId];
+  // Once a game is listed off, a shelf game is never it: a shelf game is a playable game.
+  type ShelfPlayable = Holds<[Off] extends [never] ? true : [Extract<ArcadeGame['id'], Off>] extends [never] ? true : false>;
   const playable: PlayableArcadeId[] = arcadeGames.map(g => g.id);
-  return [_reef, lacking, withOff, withoutOff, fromShelf, maybe, offGame, playable];
+  const held: [MaybeMissing, ShelfPlayable] = [true, true];
+  return [_reef, lacking, withOff, withoutOff, fromShelf, maybe, held, playable];
 }
 
 describe('per-game tables', () => {

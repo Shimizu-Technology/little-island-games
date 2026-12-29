@@ -42,8 +42,9 @@ describe("feel v2 save compatibility", () => {
     for (const id of allLevelIds) expect(validLevelId(id)).toBe(true);
     for (const id of ["w0-1", "w7-1", "w6-0", "w4-9", "w4-01", "learn-9", "w4-1junk"]) expect(validLevelId(id)).toBe(false);
     for (const game of arcadeGames) {
-      // A World-1-first game (tests/helpers/game-marks.ts) lists World 1 alone until its later worlds ship.
-      expect(game.worlds.map(w => w.id), game.id).toEqual(isWorldOneFirst(game.id) ? ["w1"] : worldIds);
+      // A World-1-first game (tests/helpers/game-marks.ts) lists World 1 alone until its later worlds ship. Fruit Splash
+      // names all seven, and its map shows World 1 alone (tests/arcade-world-one-first-map.test.tsx).
+      expect(game.worlds.map(w => w.id), game.id).toEqual(isWorldOneFirst(game.id) && game.id !== "fruit-splash" ? ["w1"] : worldIds);
       expect(game.worlds.filter(w => /^w[456]$/.test(w.id)).every(w => w.palette?.length === 3 && !!w.detail && !!w.name)).toBe(true);
     }
     for (const total of [0, 11, 12, 29, 30, 49, 50, 74, 75, 99, 100]) {

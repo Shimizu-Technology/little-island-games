@@ -31,7 +31,8 @@ const ISSUE = { freePlaySeconds: 30, owner: 'nova' } as const;
 
 const switchedOn = async () => {
   const actual = await vi.importActual<typeof import('../src/arcade/types')>('../src/arcade/types');
-  const off = ['fruit-splash'];
+  // Every other game as this build ships it, read from types.ts.
+  const off = actual.arcadeOffIds.filter(id => id !== ID) as string[];
   const playableArcade = (id: unknown) => actual.arcadeIds.includes(id as ArcadeId) && !off.includes(id as string);
   return { ...actual, arcadeOffIds: off, playableArcade, playableArcadeIds: actual.arcadeIds.filter(playableArcade), keptArcadeId: (id: unknown) => actual.keptArcadeId(id) && !playableArcade(id) };
 };

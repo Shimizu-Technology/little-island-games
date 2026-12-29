@@ -95,16 +95,17 @@ beforeEach(() => {
 afterEach(async () => { if (screen) await act(async () => screen.unmount()); vi.unstubAllGlobals(); });
 
 /**
- * Switched-off games whose illustration is already bundled for the day they are turned on: Fruit Splash's. Tall
- * Order's was here from order p1.14 until its switch-on. A stray illustration still fails the folder check below.
+ * Switched-off games whose illustration is already bundled for the day they are turned on: none today. Tall Order's
+ * was here from order p1.14 until its switch-on, and Fruit Splash's until its own (splash p1.19). A stray illustration
+ * still fails the folder check below.
  */
-const OFF_WITH_ART = ['fruit-splash'] as const satisfies readonly ArcadeId[];
+const OFF_WITH_ART = [] as const satisfies readonly ArcadeId[];
 /** The folder holds exactly the shelf games' illustrations and the switched-off games' listed above, nothing else. */
 const expectArtFiles = (files: readonly string[]) =>
   expect([...files].sort()).toEqual([...games.map(game => game.id), ...OFF_WITH_ART].map(id => `${id}.webp`).sort());
 
-it('bundles exactly the ten shelf illustrations, and the switched-off games\' own, as 512×512 WebPs with alpha', () => {
-  expect(games).toHaveLength(10);
+it('bundles exactly the eleven shelf illustrations, and the switched-off games\' own, as 512×512 WebPs with alpha', () => {
+  expect(games).toHaveLength(11);
   expectArtFiles(readdirSync(artDir));
   // An illustration with no game behind it still fails the folder check.
   expect(() => expectArtFiles([...readdirSync(artDir), 'coconut-drop.webp'])).toThrow();
@@ -119,7 +120,6 @@ it('bundles exactly the ten shelf illustrations, and the switched-off games\' ow
     // No larger than the largest shelf illustration (Crab Crossing's, 52,860 bytes).
     expect(bytes.length, id).toBeLessThanOrEqual(52_860);
   }
-  expect(hasArcadeArt('fruit-splash')).toBe(false);
   for (const { id } of games) {
     expect(hasArcadeArt(id), id).toBe(true);
     const header = readFileSync(artPath(id)).subarray(0, 30);
@@ -169,6 +169,11 @@ it('shows Palm Patrol\'s own shelf picture, and every other game\'s as before', 
       expect(icon.findAllByType(PalmShelfArt), id).toHaveLength(0);
       expect(icon.findAll(n => n.props.testID === 'order-shelf-art' && typeof n.type === 'string'), id).toHaveLength(1);
       expect(icon.findAllByType(Image), id).toHaveLength(0);
+    } else if (id === 'fruit-splash') {
+      // Fruit Splash draws its own picture, the Islander with the basket, not its painted one.
+      expect(icon.findAllByType(PalmShelfArt), id).toHaveLength(0);
+      expect(icon.findAll(n => n.props.testID === 'splash-shelf-art' && typeof n.type === 'string'), id).toHaveLength(1);
+      expect(icon.findAllByType(Image), id).toHaveLength(0);
     } else if (id === 'rail-parade') {
       // Rail Parade ships with every mode on (p1.12, issue #221), so it draws its own picture, not a painted one.
       expect(icon.findAllByType(PalmShelfArt), id).toHaveLength(0);
@@ -187,7 +192,7 @@ it('matches the lobby canvas at the route safe area when no game is selected', a
   expect(StyleSheet.flatten(screen.root.findByType(SafeAreaView).props.style).backgroundColor).toBe('#FFF4DE');
 });
 
-it.each([false, true])('styles the lobby heading and all ten tile titles when Nunito loaded is %s', async (loaded) => {
+it.each([false, true])('styles the lobby heading and all eleven tile titles when Nunito loaded is %s', async (loaded) => {
   fixture.nunitoLoaded = loaded;
   await mount(<Arcade/>);
 
@@ -200,7 +205,7 @@ it.each([false, true])('styles the lobby heading and all ten tile titles when Nu
   }
 });
 
-it.each([[1, 'row'], [2, 'column']] as const)('keeps all ten cards and lobby actions at %s× text', async (fontScale, direction) => {
+it.each([[1, 'row'], [2, 'column']] as const)('keeps all eleven cards and lobby actions at %s× text', async (fontScale, direction) => {
   viewport.fontScale = fontScale;
   const learner = emptyArcadeLearner();
   learner.stickers = ['flying-fox'];
@@ -217,9 +222,9 @@ it.each([[1, 'row'], [2, 'column']] as const)('keeps all ten cards and lobby act
   expect(sentence.props.accessibilityLabel).toBe('Mina · 1 island sticker');
   expect(screen.root.findAll(node => String(node.type) === 'SaveStatus')).toHaveLength(1);
   // A game that draws its own still (Rail Parade since p1.12, Palm Patrol since PP1.16, Fruit Bat at its step 2, Tall
-  // Order) shows no illustrated image.
+  // Order, and Fruit Splash from its switch-on) shows no illustrated image.
   const own = (id: string) => !!arcadeShelfArt(id as never, 120);
-  expect(games.filter(game => own(game.id)).map(game => game.id)).toEqual(['fruit-bat-flight', 'rail-parade', 'palm-patrol', 'tall-order']);
+  expect(games.filter(game => own(game.id)).map(game => game.id)).toEqual(['fruit-bat-flight', 'rail-parade', 'palm-patrol', 'fruit-splash', 'tall-order']);
   expect(screen.root.findAllByType(Image).map(art => art.props.source)).toEqual(games.filter(game => !own(game.id)).map(game => artPath(game.id)));
   for (const game of games) {
     const play = button(`Play ${game.name}, open level map`);

@@ -440,7 +440,7 @@ export const arcadePlays: Record<PlayableArcadeId, ArcadePlay> & Partial<Record<
     // Every level and Free Play draw the 3D board.
     Board: p => beach3DBoard(p),
   },
-  // Switched off in arcadeOffIds; its own entry is play/entry.tsx.
+  // Its own entry is play/entry.tsx.
   "fruit-splash": splashPlay(),
   // Its own entry is play/entry.tsx.
   "tall-order": orderPlay,

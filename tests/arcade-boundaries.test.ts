@@ -110,6 +110,8 @@ const tableHash = (t: GameTable) => sha(JSON.stringify({ metrics: t.metrics, row
  * Pinned at 750efea8: every non-Reef game's rows and Reef Builder's 2D rows must stay byte-identical.
  * To re-pin at a re-merge (for example when another playable game lands), compute `tableHash(t)` per
  * non-Reef game and `sha(md.slice(md.indexOf("## shell-song")))` for the Markdown slice below.
+ * Fruit Splash's row was added at its switch-on (splash p1.19); that re-pin also moved the non-Reef
+ * Markdown hash, by Fruit Splash's own section, and left every other hash as it was.
  */
 const PINNED_NON_REEF_TABLES: Readonly<Record<string, string>> = {
   "shell-song": "9f30d9563dd637540563a88fec2c5ebba4b3b7f82949982654c0577e33ace272",
@@ -120,10 +122,11 @@ const PINNED_NON_REEF_TABLES: Readonly<Record<string, string>> = {
   "fruit-bat-flight": "efa4ff4c71cf93f9dd8f079a85f0f10057b8d509c702d963a3d45ca6777b8327",
   "lagoon-run": "2322896234acc160545b71a69812f37a12f91388e1b6524ba624517c5884c87e",
   "canoe-cargo": "0823573f2bc70198aebe1b6d42cc6ae51d3a54df1ab29eff252079b044391274",
+  "fruit-splash": "b82ea398f7eecc135d15f3e9c4e02acc70a728f95ed78626854a0750b91ca40c",
   "tall-order": "bcf6a447c97765bb2e8d15e0840c36ae16be523487940564f2cf661da38fd944",
 };
 const PINNED_REEF_2D_TABLE = "fa931a852d921b4d081d15c58a1b3d48490e92d4d55c941f2e00dc7397d8c671";
-const PINNED_NON_REEF_MD = "e6a4666038146648d158556f2ed0a6c9523544c4c43966b491b6451f85c7007a";
+const PINNED_NON_REEF_MD = "47b08deb87dc18250c94a9839e7e2d3dd608d05d4f67e15c12d627d4080704f3";
 const PINNED_REEF_2D_MD = "8edd466a97fb1ead5c845b20e0cf5c5ecc7d54c3dce28f93f53ab9c0871161fa";
 
 const REEF_CHOOSE = "../src/arcade/games/reef-builder/play/choose";
@@ -155,7 +158,7 @@ describe("Reef Builder difficulty table across REEF_3D stages (RB1.10)", () => {
     const nonReefPlayable = playableArcadeIds.filter(id => id !== "reef-builder").sort();
     expect(Object.keys(PINNED_NON_REEF_TABLES).sort()).toEqual(nonReefPlayable);
     // Break probe (N2): an unpinned newly playable game fails the coverage check.
-    expect(Object.keys(PINNED_NON_REEF_TABLES).sort()).not.toEqual([...nonReefPlayable, "fruit-splash"].sort());
+    expect(Object.keys(PINNED_NON_REEF_TABLES).sort()).not.toEqual([...nonReefPlayable, "next-game"].sort());
 
     const tables = boundaryTables();
     for (const [game, hash] of Object.entries(PINNED_NON_REEF_TABLES)) {

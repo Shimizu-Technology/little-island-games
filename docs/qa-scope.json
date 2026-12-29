@@ -1462,6 +1462,18 @@
       "firstAction": "Choose Paddling (or first supported mode); make one legal block slide action"
     },
     {
+      "id": "fruit-splash",
+      "name": "Fruit Splash",
+      "family": "arcade",
+      "strata": [
+        "W1",
+        "Learn"
+      ],
+      "door": "Arcade",
+      "maxBoard": "W1-8, Helper on/off; Free Play two fingers with a puffer fish under rain",
+      "firstAction": "Open W1 level 1, make one swipe, then open Free Play"
+    },
+    {
       "id": "tall-order",
       "name": "Tall Order",
       "family": "arcade",
@@ -1811,6 +1823,7 @@
         "fruit-bat-flight",
         "lagoon-run",
         "canoe-cargo",
+        "fruit-splash",
         "tall-order"
       ],
       "maxBoard": "W6 last scored level, Helper on/off; Lagoon W1-8 rain stress"

@@ -195,9 +195,25 @@ describe('the lesson, drawn', () => {
     let sh = startShowing(script), every = 0;
     for (let i = 0; i < 5; i++) { const next = showingStep(sh, 1 / 60); if (sh !== next) every++; sh = next; }
     expect(every).toBe(5);
-    // And Show me hands the loop this rule, not one that publishes every frame.
-    const source = readFileSync('src/arcade/games/fruit-splash/play/ShowMe.tsx', 'utf8');
-    expect(source.match(/shouldPublish: ([^,})\s]+)/g)).toEqual(['shouldPublish: showingChanged']);
+  });
+
+  it('as drawn, renders again only when the rule says so: far fewer times than the frames it plays (#569 review N2)', async () => {
+    // The rule, played on its own at the screen's 60 frames a second: how many frames it would draw.
+    const script: SplashLessonScript = WORLD_1_LESSON, seconds = Math.ceil(lessonLength(script) / 240 + 1.3);
+    let current = startShowing(script), published = current, ruled = 0;
+    for (let i = 0; i < seconds * 60; i++) { current = showingStep(current, 1 / 60); if (showingChanged(published, current)) { ruled++; published = current; } }
+    // Show me itself, live, counting every time its picture renders again (React's Profiler counts each commit).
+    let commits = 0;
+    const tree = await draw(<React.Profiler id="show-me" onRender={() => { commits++; }}><SplashShowMe level={splashLevels[0]}/></React.Profiler>);
+    const mounted = commits;
+    expect(mounted).toBeGreaterThan(0);
+    expect(lagoon(tree).props.state.current.seed).toBe(WORLD_1_LESSON.seed);
+    await play(seconds);
+    const drawn = commits - mounted;
+    // It draws while the finger moves, never on every frame, and no more often than the rule allows.
+    expect(drawn).toBeGreaterThan(0);
+    expect(drawn).toBeLessThanOrEqual(ruled + 2);
+    expect(drawn).toBeLessThan(seconds * 60 - 60);
   });
 
   it('never ends its round, and its own modules load no save, store, progress, meter or board module', async () => {
