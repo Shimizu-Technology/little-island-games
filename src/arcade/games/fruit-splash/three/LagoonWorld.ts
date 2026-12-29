@@ -47,8 +47,9 @@ import { createMaterials, inflate, type SceneMaterials } from '../../../kit3d/pa
 import { addLights } from '../../../kit3d/scene';
 import type { IslanderLook } from '../../../../islander/look';
 import type { OutfitId } from '../../../progress';
-import { FLIP_LENGTH } from '../play/dolphin';
+import { FLIP_LENGTH, FLIP_Z } from '../play/dolphin';
 import { DEPTH, JUICE_SECONDS, PUFF_SECONDS, TRAIL_SLOTS, TRAIL_TICKS, type SplashFrame } from '../play/frame';
+import { FLIP_RING_Z } from '../play/flipRings';
 import { TRAIL_SECONDS, trailRibbon } from '../play/trail';
 import { PUFFER_SIZE, TICKS_PER_SECOND } from '../splash/tuning';
 import type { SplashWorld } from '../play/world';
@@ -85,6 +86,13 @@ export const PUFF_SLOTS = 4;
 export const PUFF_GROW = 1.35, PUFF_GROW_SECONDS = 0.2, PUFF_ROLL_FROM = 0.25;
 /** Juice drops from each sliced fruit, and drops drawn at once. */
 export const JUICE_DROPS = 6, JUICE_SLOTS = 48;
+/** Flip's own rings drawn at once (play/flipRings.ts), on the missed fruit's spray mesh after theirs. */
+export const FLIP_RING_SLOTS = 3;
+/**
+ * Flip's ring's width as it begins and as it settles, in H as drawn (a missed fruit's grows from 0.08 to 0.23): wide
+ * and tall enough that, behind him as he lies back in the waves, its spray arches well clear of his back.
+ */
+export const FLIP_RING_SIZE = [0.16, 0.36] as const;
 /** The juice's depth: just behind the halves' plane, so behind every whole object. */
 const JUICE_Z = DEPTH.halves - 0.01;
 
@@ -112,6 +120,8 @@ export class LagoonWorld implements SplashWorld {
   readonly halves: InstancedMesh[] = [];
   readonly trails: Mesh<BufferGeometry, MeshBasicMaterial>[] = [];
   readonly spray: InstancedMesh;
+  /** Every ring's colour under the sky (`LagoonSky.ring`), a missed fruit's and Flip's, multiplying the spray's own. */
+  readonly ringTint = new Color('#FFFFFF');
   readonly water: Mesh;
   readonly sky: Mesh;
   readonly shore: Mesh;
@@ -149,7 +159,8 @@ export class LagoonWorld implements SplashWorld {
 
   private readonly fixedGeometries: BufferGeometry[] = [];
   private readonly extraMaterials: Material[] = [];
-  private readonly halvesLit: Material;
+  /** Every half's material: unlit, its vertex colours multiplied by the sky's `halves` tint. */
+  readonly halvesMat: MeshBasicMaterial;
   private readonly fruitGeos: { lit: BufferGeometry; ink: BufferGeometry }[] = [];
   private readonly pufferGeo: { lit: BufferGeometry; ink: BufferGeometry };
   private readonly puffedGeo: BufferGeometry;
@@ -181,9 +192,11 @@ export class LagoonWorld implements SplashWorld {
     this.fadeLit = this.wholeLit.clone();
     this.fadeInk = this.wholeInk.clone();
     for (const mat of [this.fadeLit, this.fadeInk]) { mat.clippingPlanes = [this.waterline]; mat.transparent = true; }
-    // The halves' own copy of the lit material, so Reduce Motion's end beat can fade them alone (splash p1.21).
-    this.halvesLit = m.lit.clone();
-    this.extraMaterials.push(this.wholeLit, this.wholeInk, this.fadeLit, this.fadeInk, this.basketLit, this.halvesLit);
+    // The halves' own material, so Reduce Motion's end beat can fade them alone (splash p1.21). Unlit (splash p1.25):
+    // a cut face turned to the camera caught the low sun edge-on and half the sky's brown ground light, so it drew at
+    // under half its colour, mango gold as #B99138. Each sky now sets the halves' tint instead (three/sky.ts `halves`).
+    this.halvesMat = new MeshBasicMaterial({ vertexColors: true });
+    this.extraMaterials.push(this.wholeLit, this.wholeInk, this.fadeLit, this.fadeInk, this.basketLit, this.halvesMat);
     // A sky mesh, never a background colour: a Color background clears the picture on every pass.
     this.scene.background = null;
     addLights(this.scene);
@@ -215,10 +228,10 @@ export class LagoonWorld implements SplashWorld {
       this.whole.push({ lit, ink });
     }
 
-    // Halves: one instanced mesh per fruit look, on the scene's lit material (never clipped: a half may glide below
+    // Halves: one instanced mesh per fruit look, on their own unlit material (never clipped: a half may glide below
     // the waterline to a basket on the shore).
     for (let k = 0; k < FRUIT_LOOKS; k++) {
-      const mesh = new InstancedMesh(own(halfGeometry(k)), this.halvesLit, HALF_SLOTS);
+      const mesh = new InstancedMesh(own(halfGeometry(k)), this.halvesMat, HALF_SLOTS);
       mesh.count = 0;
       mesh.frustumCulled = false;
       this.scene.add(mesh);
@@ -265,10 +278,12 @@ export class LagoonWorld implements SplashWorld {
     this.weather.frustumCulled = false;
     this.scene.add(this.weather);
 
-    // A missed fruit's spray on the water.
+    // A missed fruit's spray on the water, and Flip's own rings where he leaves it and goes back in (splash p1.25).
     const sprayMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, side: DoubleSide });
     this.extraMaterials.push(sprayMat);
-    this.spray = new InstancedMesh(own(sprayGeometry()), sprayMat, WHOLE_SLOTS);
+    this.spray = new InstancedMesh(own(sprayGeometry()), sprayMat, WHOLE_SLOTS + FLIP_RING_SLOTS);
+    // Each ring's own colour multiplies the spray's: the sky's `ring`, set as each ring is placed.
+    for (let i = 0; i < WHOLE_SLOTS + FLIP_RING_SLOTS; i++) this.spray.setColorAt(i, this.ringTint);
     this.spray.count = 0;
     this.spray.frustumCulled = false;
     this.scene.add(this.spray);
@@ -331,6 +346,8 @@ export class LagoonWorld implements SplashWorld {
       this.lights.sun.color.set(L.sun.color);
       this.lights.sun.intensity = L.sun.intensity;
       this.flip.material.color.set(L.flip);
+      this.halvesMat.color.set(L.halves);
+      this.ringTint.set(L.ring);
       this.wholeInk.color.set(L.ink);
       this.fadeInk.color.set(L.ink);
       this.seaInk.color.set(L.ink);
@@ -599,7 +616,7 @@ export class LagoonWorld implements SplashWorld {
     }
     this.halves.forEach((mesh, k) => { mesh.count = counts[k]; mesh.instanceMatrix.needsUpdate = true; });
     // Reduce Motion's end beat fades the halves where they are; otherwise they are solid, as every other piece.
-    const fade = Math.min(1, Math.max(0, f.halvesFade ?? 1)), see = fade < 1, mat = this.halvesLit;
+    const fade = Math.min(1, Math.max(0, f.halvesFade ?? 1)), see = fade < 1, mat = this.halvesMat;
     if (mat.transparent !== see) { mat.transparent = see; mat.needsUpdate = true; }
     mat.opacity = fade;
   }
@@ -610,10 +627,24 @@ export class LagoonWorld implements SplashWorld {
       if (n >= WHOLE_SLOTS) break;
       const grow = 0.08 + 0.3 * s.age, at = atDepth(s.x, 0, DEPTH.whole);
       this.m.compose(this.v.set(at.x, at.y, at.z), this.q.identity(), this.s.set(grow * at.scale, grow * at.scale * (1 - s.age), 1));
+      // In the sky's ring colour, as Flip's (round 2): white by day, toward the water at sunset and night.
+      this.spray.setColorAt(n, this.ringTint);
+      this.spray.setMatrixAt(n++, this.m);
+    }
+    // Flip's rings: at his depth on the water's surface, just behind him (his body covers the ring's middle) and far
+    // behind the halves, so none ever covers a whole fruit, a puffer fish or a half. Each grows out and settles flat.
+    let k = 0;
+    for (const r of f.flipRings) {
+      if (k++ >= FLIP_RING_SLOTS) break;
+      // `r.x` is at his depth; the ring stands a little farther, under the same point on screen.
+      const u = Math.min(1, Math.max(0, r.age / r.life)), at = (CAMERA_DISTANCE - FLIP_RING_Z) / CAMERA_DISTANCE, grow = (FLIP_RING_SIZE[0] + (FLIP_RING_SIZE[1] - FLIP_RING_SIZE[0]) * u) * at;
+      this.m.compose(this.v.set((r.x * (CAMERA_DISTANCE - FLIP_RING_Z)) / (CAMERA_DISTANCE - FLIP_Z), 0, FLIP_RING_Z), this.q.identity(), this.s.set(grow, grow * (1 - u), 1));
+      this.spray.setColorAt(n, this.ringTint);
       this.spray.setMatrixAt(n++, this.m);
     }
     this.spray.count = n;
     this.spray.instanceMatrix.needsUpdate = true;
+    if (this.spray.instanceColor) this.spray.instanceColor.needsUpdate = true;
   }
 
   /** Each trail as a ribbon on the launch plane, drawn at DEPTH.trail where its points are: wide and bright at the head. */
