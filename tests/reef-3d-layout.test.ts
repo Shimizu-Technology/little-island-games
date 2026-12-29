@@ -121,12 +121,12 @@ describe("Table 2: upright web and iPad Split View rows (5 rows)", () => {
 });
 
 const wideRows: Record<number, { bandBottom: number; slotWidth: number; slotHeight: number; trayTop: number; trayBottom: number; trayScale: number }> = {
-  1000: { bandBottom: 273.5, slotWidth: 202.3, slotHeight: 155.7, trayTop: 325.0, trayBottom: 636.5, trayScale: 0.691 },
-  1024: { bandBottom: 309.8, slotWidth: 207.4, slotHeight: 159.6, trayTop: 373.3, trayBottom: 692.5, trayScale: 0.692 },
-  1080: { bandBottom: 320, slotWidth: 219.4, slotHeight: 168.6, trayTop: 390.4, trayBottom: 727.6, trayScale: 0.695 },
-  1180: { bandBottom: 300, slotWidth: 240.9, slotHeight: 184.6, trayTop: 369.4, trayBottom: 738.6, trayScale: 0.7 },
-  1133: { bandBottom: 297.5, slotWidth: 257.2, slotHeight: 163.7, trayTop: 341.1, trayBottom: 668.4, trayScale: 0.7 },
-  1280: { bandBottom: 300, slotWidth: 283.2, slotHeight: 188.6, trayTop: 355.4, trayBottom: 732.6, trayScale: 0.7 },
+  1000: { bandBottom: 273.5, slotWidth: 202.3, slotHeight: 155.7, trayTop: 321.0, trayBottom: 640.5, trayScale: 0.691 },
+  1024: { bandBottom: 309.8, slotWidth: 207.4, slotHeight: 159.6, trayTop: 369.3, trayBottom: 696.5, trayScale: 0.692 },
+  1080: { bandBottom: 320, slotWidth: 219.4, slotHeight: 168.6, trayTop: 386.4, trayBottom: 731.6, trayScale: 0.695 },
+  1180: { bandBottom: 300, slotWidth: 240.9, slotHeight: 184.6, trayTop: 365.4, trayBottom: 742.6, trayScale: 0.7 },
+  1133: { bandBottom: 297.5, slotWidth: 257.2, slotHeight: 163.7, trayTop: 337.1, trayBottom: 672.4, trayScale: 0.7 },
+  1280: { bandBottom: 300, slotWidth: 283.2, slotHeight: 188.6, trayTop: 351.4, trayBottom: 736.6, trayScale: 0.7 },
 };
 
 describe("Table 3: all 11 sideways phone, iPad, web and desktop rows", () => {
@@ -165,7 +165,7 @@ describe("Table 3: all 11 sideways phone, iPad, web and desktop rows", () => {
   );
 });
 
-it.each([[1180, 820, 80.3, 369.4, 738.6], [1366, 1024, 93.6, 443.5, 868.5]])(
+it.each([[1180, 820, 80.3, 365.4, 742.6], [1366, 1024, 93.6, 439.5, 872.5]])(
   "%i × %i spreads the band and the larger tray through the right column",
   (width, height, cell, trayTop, trayBottom) => {
     const l = reef3DLayout(width, height, { top: 0, bottom: 0, left: 0, right: 0 }, 1, "free", true, 12);
@@ -177,7 +177,7 @@ it.each([[1180, 820, 80.3, 369.4, 738.6], [1366, 1024, 93.6, 443.5, 868.5]])(
     expect(l.tray.scale).toBeCloseTo(0.7);
     expect(l.band.lower.islander.width).toBe(96);
     expect(l.band.lower.pip.width).toBe(54);
-    expect(l.tray.slots[2].y).toBeGreaterThan(l.tray.slots[0].y);
+    expect(l.tray.slots[2].y - bottom(l.tray.slots[0])).toBeCloseTo(8, 9);
     expect(overlapArea(l.tray.rect, l.board)).toBe(0);
     expect(l.tray.rect.y - bottom(l.band.rect)).toBeLessThan(column.height / 4);
     expect(bottom(column) - bottom(l.tray.rect)).toBeLessThan(column.height / 4);

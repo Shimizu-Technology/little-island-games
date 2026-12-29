@@ -166,7 +166,7 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
     // RB1.16 adds the accessible tray and reef (ReaderReef.tsx), a board view file.
     const board = ["Board3D.tsx", "ReaderReef.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
     // RB1.17's Show me picture (ShowMe.tsx) is screen-facing too; its round, framing and modes stay pure and are checked here.
-    const screenWiring = ["Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx", "sounds.ts"];
+    const screenWiring = ["Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "useFrameMeter.ts", "meter.ts", "ShowMe.tsx", "sounds.ts"];
     const wiring = new Set(["choose.ts", "entry.tsx", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     const forbidden = [

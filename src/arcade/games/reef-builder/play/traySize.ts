@@ -46,10 +46,12 @@ export function reefWideColumn(width: number, height: number, cell: number) {
   const slotWidth = width / 2;
   const scale = Math.min(REEF3D_SIDEWAYS_PHONE_TRAY_SCALE, (slotWidth - 2 * REEF3D_TRAY_MARGIN) / (MAX_CORAL_COLS * cell));
   const slotHeight = MAX_CORAL_ROWS * scale * cell + 2 * REEF3D_TRAY_MARGIN;
-  const bandHeight = Math.min(240, height * 0.34, height - 2 * slotHeight - 36);
+  // Keep the slots vertically inclusive without giving their row edges the same touch coordinate.
+  const rowGap = 8, trayHeight = 2 * slotHeight + rowGap;
+  const bandHeight = Math.min(240, height * 0.34, height - trayHeight - 36);
   if (bandHeight < 156 || scale <= 0.45) return null;
-  const gap = (height - bandHeight - 2 * slotHeight) / 2;
-  return { bandHeight, slotWidth, slotHeight, scale, trayOffset: bandHeight + gap };
+  const gap = (height - bandHeight - trayHeight) / 2;
+  return { bandHeight, slotWidth, slotHeight, scale, rowGap, trayHeight, trayOffset: bandHeight + gap };
 }
 
 /** The band is taller only when the wide sideways layout has room for larger characters. */

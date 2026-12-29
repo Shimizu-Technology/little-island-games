@@ -121,12 +121,12 @@ function sideways(W: number, H: number, insets: ReefInsets): ReefStageLayout | n
   const wide = reefWideColumn(colW, bottom - top, c);
   const band = rect(colX, top, colW, wide?.bandHeight ?? BAND_MAX_PT);
   const slotH = wide?.slotHeight ?? reef3DSidewaysSlotHeight(H, c, TRAY_SLOT_SPACES * c, bottom - top - BAND_MAX_PT - 12);
-  const tray = rect(colX, wide ? top + wide.trayOffset : bottom - slotH, colW, slotH * (wide ? 2 : 1));
+  const tray = rect(colX, wide ? top + wide.trayOffset : bottom - slotH, colW, wide?.trayHeight ?? slotH);
   const trayScale = wide?.scale ?? reef3DSidewaysTrayScale(H, c, colW / 3, slotH, TRAY_SCALE);
   const traySlots = wide ? [
     rect(colX, tray.y, wide.slotWidth, slotH),
     rect(colX + wide.slotWidth, tray.y, wide.slotWidth, slotH),
-    rect(colX + wide.slotWidth / 2, tray.y + slotH, wide.slotWidth, slotH),
+    rect(colX + wide.slotWidth / 2, tray.y + slotH + wide.rowGap, wide.slotWidth, slotH),
   ] : undefined;
   return { width: W, height: H, insets, orientation: 'sideways', cell: c, board, band, tray, traySlots, trayScale, ...bandSpots(band) };
 }

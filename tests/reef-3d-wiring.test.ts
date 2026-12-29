@@ -152,7 +152,7 @@ describe("(b) every swapped field decides by level (mixed switch)", () => {
 describe("(c) nothing runs when the wiring loads", () => {
   it("the entry, the 3D round, its Pause part and the pure modules declare only: imports, types, functions and constants", () => {
     const declaration = /^(import |export type |type |export const [\w$]+ = |const [\w$]+ = |let [\w$]+ = |export function |function |export class |class |export \{ )/;
-    for (const file of ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "words.ts", "meter.ts", "idle.ts", "firstDrop.ts", "best.ts", "resume.ts", "lesson.ts", "lessonModes.ts", "lessonView.ts", "ShowMe.tsx"]) {
+    for (const file of ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "useFrameMeter.ts", "words.ts", "meter.ts", "idle.ts", "firstDrop.ts", "best.ts", "resume.ts", "lesson.ts", "lessonModes.ts", "lessonView.ts", "ShowMe.tsx"]) {
       const src = readFileSync(`${PLAY}/${file}`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       const top = src.split("\n").filter(l => l.length && !/^\s/.test(l) && !/^[})\]]/.test(l));
       for (const line of top) expect(line, `${file}: ${line}`).toMatch(declaration);

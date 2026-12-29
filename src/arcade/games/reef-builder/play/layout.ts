@@ -604,7 +604,7 @@ function solveSidewaysCandidate(
   const wide = reefWideColumn(colWidth, rightColumn.height, safeC);
   const slotHeight = wide?.slotHeight ?? reef3DSidewaysSlotHeight(height, safeC, REEF3D_TRAY_SLOT_HEIGHT_SPACES * safeC, columnBottom - boardTop - REEF3D_BAND_MAX - REEF3D_GAP);
   const trayTop = wide ? boardTop + wide.trayOffset : columnBottom - slotHeight;
-  const trayHeight = slotHeight * (wide ? 2 : 1);
+  const trayHeight = wide?.trayHeight ?? slotHeight;
   const trayCentreY = trayTop + trayHeight / 2;
   const bandHeight = wide?.bandHeight ?? Math.min(REEF3D_BAND_MAX, trayTop - REEF3D_GAP - boardTop);
   const band = rect(colX, boardTop, Math.max(0, colWidth), Math.max(0, bandHeight));
@@ -612,7 +612,7 @@ function solveSidewaysCandidate(
   const slotWidth = wide?.slotWidth ?? Math.max(0, colWidth) / TRAY_SIZE;
   const slots = Array.from({ length: TRAY_SIZE }, (_, i) => {
     const secondRow = !!wide && i === 2;
-    return rect(colX + (secondRow ? slotWidth / 2 : i * slotWidth), trayTop + (secondRow ? slotHeight : 0), slotWidth, slotHeight);
+    return rect(colX + (secondRow ? slotWidth / 2 : i * slotWidth), trayTop + (secondRow ? slotHeight + (wide?.rowGap ?? 0) : 0), slotWidth, slotHeight);
   });
 
   const scoreCheck = reef3DScoreLineBudget(
