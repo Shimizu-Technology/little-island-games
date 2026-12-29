@@ -16,6 +16,9 @@ export function DareMark({ earned, size = 30 }: { earned: boolean; size?: number
   </Svg>;
 }
 
+/** A dare row's padding, and its border when it is off (2 when on): the start card's first view lets the row lose this
+ * much of its bottom, less a margin, never its words (`startPieceInset`). */
+export const DARE_ROW_PADDING = 14, DARE_ROW_BORDER = 1;
 /** Optional dares before Start, as switches like Helper. Off is the default and changes nothing. */
 export function DareChoice({ dares, selected, marked, onSelect, measure }: { dares: readonly ArcadeDare[]; selected: number | null; marked: (slot: number) => boolean; onSelect: (slot: number | null) => void; measure?: Measure }) {
   // At large text the words get the row's full width: the mark and switch sit on their own line above them.
@@ -31,7 +34,7 @@ export function DareChoice({ dares, selected, marked, onSelect, measure }: { dar
         <Copy style={{ fontSize: 13, lineHeight: 18 }}>{d.detail}{earned ? " You already have this mark." : ""}</Copy>
       </View>;
       const toggle = <Switch accessibilityLabel={`${label}. ${d.detail}`} value={on} onValueChange={value => onSelect(value ? d.slot : null)} trackColor={{ true: "#B9792C", false: "#CBD3CA" }} thumbColor="#FFFFFF" ios_backgroundColor="#CBD3CA"/>;
-      return <View key={d.slot} {...measure?.view(String(d.slot))} testID={`dare-${d.slot}`} style={{ flexDirection: stacked ? "column" : "row", alignItems: stacked ? "stretch" : "flex-start", gap: stacked ? 8 : 12, padding: 14, borderRadius: 16, borderWidth: on ? 2 : 1, borderColor: on ? "#C98D33" : C.line, backgroundColor: on ? "#F9E2AE" : C.paper }}>
+      return <View key={d.slot} {...measure?.view(String(d.slot))} testID={`dare-${d.slot}`} style={{ flexDirection: stacked ? "column" : "row", alignItems: stacked ? "stretch" : "flex-start", gap: stacked ? 8 : 12, padding: DARE_ROW_PADDING, borderRadius: 16, borderWidth: on ? DARE_ROW_BORDER + 1 : DARE_ROW_BORDER, borderColor: on ? "#C98D33" : C.line, backgroundColor: on ? "#F9E2AE" : C.paper }}>
         {stacked ? <><View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><DareMark earned={earned} size={32}/>{toggle}</View>{words}</> : <><DareMark earned={earned} size={32}/>{words}{toggle}</>}
       </View>;
     })}

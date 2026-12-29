@@ -380,7 +380,9 @@ describe('a round drawn on the shared GLStage keeps the start card up until its 
     expect(underSheets().props.accessibilityElementsHidden).toBe(true);
     // The copy is never measured: none of its pieces reports a layout or its lines (hub/card-entrance), so the card the
     // start area draws next is measured from its own pieces.
-    expect(copy.findAll(n => typeof n.type === 'string' && (!!n.props.onLayout || !!n.props.onTextLayout || !!n.props.measure))).toEqual([]);
+    expect(copy.findAll(n => typeof n.type === 'string' && (!!n.props.onLayout || !!n.props.onTextLayout))).toEqual([]);
+    // …and none of its parts is handed the measures (Helper's row, a dare, the family setup).
+    expect(copy.findAll(n => typeof n.type !== 'string' && n.props.measure !== undefined)).toEqual([]);
     // The GL context comes, and the stage draws its first frame: the cover stays for that frame to reach the screen.
     await act(async () => { rt.creates.at(-1)!(context); });
     await frame();
@@ -904,15 +906,20 @@ describe('the result card\'s entrance', () => {
     });
   }
 
-  it('the round is saved once, and its card makes one entrance: a repeated result and a redraw add neither', async () => {
+  it('the round is saved once, and its card makes one entrance: the board reporting its result twice, and a redraw, add neither', async () => {
     rt.kind = '2d';
     await playFromCard();
-    rt.finishes = 0;
-    await endRound();
+    rt.finishes = 0; rt.tones.length = 0; rt.timings.length = 0; rt.froms.length = 0; rt.drawnOpacity.length = 0;
+    // The board's own onResult, called twice before the screen draws again (a board that reports its end twice).
+    const onResult = root!.root.findAll(n => typeof n.props.onResult === 'function')[0].props.onResult as (r: ArcadeResult) => void;
+    const result: ArcadeResult = { cleared: true, stars: 3, score: 420, detail: 'Cleared' };
+    await act(async () => { onResult(result); onResult(result); });
     expect(rt.finishes).toBe(1);
+    expect(rt.tones.filter(t => t === 'clear'), 'the clear tone, once').toHaveLength(1);
     expect(rt.froms).toEqual([RESULT_ENTRANCE_FROM]);
-    const board = root!.root.findAll(n => typeof n.props.onResult === 'function');
-    expect(board).toHaveLength(0);
+    expect(root!.root.findAll(n => typeof n.props.onResult === 'function')).toHaveLength(0);
+    await act(async () => { onResult(result); });
+    expect(rt.finishes).toBe(1);
     await act(async () => { root!.update(screen()); });
     await act(async () => { root!.update(screen()); });
     expect(rt.finishes).toBe(1);
@@ -920,6 +927,23 @@ describe('the result card\'s entrance', () => {
     expect(rt.froms).toEqual([RESULT_ENTRANCE_FROM]);
     // The rise is made from the fade once, not on every draw.
     expect(rt.interpolations).toBe(1);
+  });
+
+  it('a round whose fixed result was saved as the app went to the background is not saved again when its result comes', async () => {
+    rt.kind = '2d';
+    await playFromCard();
+    rt.finishes = 0;
+    const board = () => root!.root.findAll(n => typeof n.props.onResult === 'function')[0];
+    const result: ArcadeResult = { cleared: true, stars: 2, score: 300, detail: 'Cleared' };
+    // The board fixes its result at its end, and the app goes to the background during the ending's beat: it is saved.
+    await act(async () => { board().props.onEnd({ result, helped: false }); });
+    await toForeground(false);
+    expect(rt.finishes).toBe(1);
+    await toForeground(true);
+    // The board's result then comes: the card opens, and nothing is saved twice.
+    await endRound(result);
+    expect(rt.finishes).toBe(1);
+    expect(entrance()).toHaveLength(1);
   });
 
   it('a save the device refuses keeps the round open; "Try saving again" saves it, and the card enters from half drawn then', async () => {

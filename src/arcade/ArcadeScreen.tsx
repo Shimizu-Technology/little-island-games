@@ -56,7 +56,9 @@ import { arcadePlays, type ArcadeHeaderMode, type ArcadeFixedResult, type Arcade
 import { playSurfaceIn } from "./playSurface";
 import { arcadeLearner, gameProgress, levelOpen, endlessOpen, reefSessionHelped, withReefHelp, type ChestOffer, type ReefSession } from "./progress";
 import { type ArcadeGame, type ArcadeLevel, type ArcadeResult, type LevelId, starCount } from "./types";
-export { START_CUT_SLACK, startFirstView, startPieceGive, type StartPiece } from "./startPieces";
+export { START_CUT_SLACK, START_GIVE_MARGIN, startFirstView, startPieceGive, startPieceInset, type StartPiece } from "./startPieces";
+/** Run `then` once, at the next frame (where there are frames; otherwise once the current work is done). */
+const nextFrame = (then: () => void) => { if (typeof requestAnimationFrame === "function") requestAnimationFrame(then); else queueMicrotask(then); };
 
 const lobbyPaper = "#FFFDF7";
 const lobbyBorder = "#E4D5BF";
@@ -555,7 +557,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     // Only at the card's top: once it scrolls, the scroll view is drawn at its natural height again.
     const f = firstView.current;
     const natural = f.area - (f.row > 0 ? f.row + START_MORE_PAD_TOP + START_MORE_PAD_BOTTOM : startMoreBase(f.scale));
-    const snap = next && box.y <= 0.5 && f.area > 0 ? startFirstView(natural, pieces.intervals(f.keep)) : 0;
+    const snap = next && box.y <= 0.5 && f.area > 0 ? startFirstView(natural, pieces.intervals(f.keep, box.top)) : 0;
     setStartSnap(previous => Math.abs(previous - snap) < 0.01 ? previous : snap);
     // While the round's buttons would be below the scroll view's edge (less a margin), they ride up to sit just above it,
     // over the card, until the child scrolls to them: Next level (or Play again) is always on screen, and it is the same
@@ -1061,9 +1063,10 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     if (playing) box.view = 0;
     if (turned || resultTurned || was.level !== startLevel || (playing && !was.playing)) { box.y = 0; scroll.current?.scrollTo({ y: 0, animated: false }); }
     if (!startTracked) { box.top = 0; box.bottom = 0; }
-    // The first view's measures go with the card they were taken from: a turn, another level or the card going starts
-    // them again, and the pieces report themselves where they are drawn next.
-    if (!startTracked || turned || was.level !== startLevel) { pieces.reset(); Object.assign(firstView.current, { area: 0, row: 0 }); }
+    // The pieces' places go with the card they were taken from: a turn, another level or the card going starts them
+    // again, and the pieces are measured where they are drawn next. The start area's height and "More below"'s row stay
+    // while they are drawn (a card opened in an area of the same size reports no new layout), and go with them.
+    if (!startTracked || turned || was.level !== startLevel) pieces.reset();
     startWas.current = { level: startLevel, sideways: twoColumns, playing, result, resultShape, resultSideways: sideways };
     box.tracked = startTracked;
     if (!shownResult) Object.assign(resultBox.current, { top: 0, bottom: 0, screen: 0, column: 0, actions: 0, actionsH: 0 });
@@ -1072,33 +1075,53 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     resultBox.current.tracked = shownResult; measureMore();
   }, [startTracked, startLevel, twoColumns, playing, result, sideways, resultShape, measureMore, pieces]);
   // What the first view is measured with: whether the star goals and Helper stay in view (two columns on a phone held
-  // sideways), and the text size "More below" is drawn at. After each draw the start area's height (the scroll view and
-  // "More below" together, which the snap never changes), "More below"'s own row and every piece are measured again: on
-  // native against the start card's area (a view reports its layout only when it changes, so a card opened in an area
-  // of the same size reports nothing new), on the web from the page, as for the result. Every piece that lays out, or
-  // whose lines change, measures the first view again too.
-  const startAreaNode = useRef<View>(null), startMoreRow = useRef<View>(null);
+  // sideways), and the text size "More below" is drawn at. A sweep measures the start area's height (the scroll view
+  // and "More below" together, which the snap never changes), "More below"'s own row and every piece: on native each
+  // piece against the card's area, its ancestor, and the area and row by their own size (`measure`), each answering
+  // later and measuring the first view again when it does; on the web from the page, with the area's and the card's
+  // places, which react-native-web never reports when only they move. Every piece that lays out or whose lines change
+  // asks for a sweep, and the asks of one frame make one. The screen sweeps at once when the card's shape may have
+  // changed (another card, a turn, a new size or text size, a sheet closing, "More below" coming or going). Nothing is
+  // read while the card is scrolled (the first view is only at its top: it sweeps again on the way back) or a sheet
+  // is over it.
+  const startAreaNode = useRef<View | null>(null), startMoreRow = useRef<View | null>(null), startCardNode = useRef<View>(null);
+  const startArea = useCallback((node: View | null) => { startAreaNode.current = node; if (!node) firstView.current.area = 0; }, []);
+  const startRow = useCallback((node: View | null) => { startMoreRow.current = node; if (!node) firstView.current.row = 0; }, []);
+  const startCovered = useRef(false), startAsked = useRef(false);
   const remeasureStart = useCallback(() => {
-    if (!startBox.current.tracked) return;
+    startAsked.current = false;
+    const box = startBox.current;
+    if (!box.tracked || box.y > 0.5 || startCovered.current) return;
     const f = firstView.current;
     if (web) {
-      const height = (node: View | null) => (node as unknown as { getBoundingClientRect?: () => { height: number } } | null)?.getBoundingClientRect?.().height ?? 0;
-      f.area = height(startAreaNode.current); f.row = height(startMoreRow.current);
+      const rect = (node: unknown) => (node as { getBoundingClientRect?: () => { top: number; bottom: number; height: number } } | null)?.getBoundingClientRect?.();
+      const area = rect(pieces.area), content = rect((pieces.area as { parentElement?: unknown } | null)?.parentElement), card = rect(startCardNode.current);
+      f.area = rect(startAreaNode.current)?.height ?? 0; f.row = rect(startMoreRow.current)?.height ?? 0;
+      if (area && content) box.top = area.top - content.top;
+      if (area && card) box.bottom = card.bottom - area.top;
       pieces.readDom();
+      measureMore();
     } else {
-      pieces.measureHeight(startAreaNode.current, tall => { f.area = tall; });
-      pieces.measureHeight(startMoreRow.current, tall => { f.row = tall; });
-      pieces.measureNative(startBox.current.top);
+      StartPieces.measureHeight(startAreaNode.current, tall => { f.area = tall; measureMore(); });
+      StartPieces.measureHeight(startMoreRow.current, tall => { f.row = tall; measureMore(); });
+      pieces.measureNative(measureMore);
     }
-    measureMore();
   }, [web, pieces, measureMore]);
+  const askStart = useCallback(() => {
+    if (startAsked.current) return;
+    startAsked.current = true;
+    nextFrame(remeasureStart);
+  }, [remeasureStart]);
+  const startShape = `${startTracked}:${startLevel === "endless" ? "endless" : startLevel?.id ?? ""}:${twoColumns}:${phoneColumns}:${width}x${height}:${fontScale}:${!!sheet}:${moreBelow}`;
+  const sweptShape = useRef("");
   useLayoutEffect(() => {
     Object.assign(firstView.current, { keep: phoneColumns, scale: fontScale });
-    pieces.listen(remeasureStart);
-    remeasureStart();
+    startCovered.current = !!sheet;
+    pieces.listen(askStart);
+    if (sweptShape.current !== startShape) { sweptShape.current = startShape; remeasureStart(); }
   });
-  const onStartFrame = (event: LayoutChangeEvent) => { firstView.current.area = event.nativeEvent.layout.height; remeasureStart(); };
-  const onStartMoreRow = (event: LayoutChangeEvent) => { firstView.current.row = event.nativeEvent.layout.height; remeasureStart(); };
+  const onStartFrame = (event: LayoutChangeEvent) => { firstView.current.area = event.nativeEvent.layout.height; askStart(); };
+  const onStartMoreRow = (event: LayoutChangeEvent) => { firstView.current.row = event.nativeEvent.layout.height; askStart(); };
   // On the web a view reports its size, never its place (react-native-web watches each view's box), so the buttons'
   // place goes stale when what is above them changes height (the break reminder going, the save banner coming or going,
   // a resized window) and they keep their own size. There, while the result shows, its places are read from the page
@@ -1246,8 +1269,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // which moves the running board to a new parent, and Android then throws its 3D surface away.
   // The start card and its dock, as the start area draws them, or as the round's cover draws a copy of them (`copy`:
   // no test IDs and no measures, so the copy never stands in for the card the start area measures).
-  const onStartArea = (event: LayoutChangeEvent) => { startBox.current.top = event.nativeEvent.layout.y; measureMore(); };
-  const onStartCard = (event: LayoutChangeEvent) => { const { y, height: tall } = event.nativeEvent.layout; startBox.current.bottom = y + tall; measureMore(); };
+  // The card's area moving (the save banner, the top padding on a turn) or the card changing measures the first view again.
+  const onStartArea = (event: LayoutChangeEvent) => { startBox.current.top = event.nativeEvent.layout.y; measureMore(); askStart(); };
+  const onStartCard = (event: LayoutChangeEvent) => { const { y, height: tall } = event.nativeEvent.layout; startBox.current.bottom = y + tall; measureMore(); askStart(); };
   const onStartAbout = (event: LayoutChangeEvent) => measureSplit("about", event.nativeEvent.layout.height);
   const onStartChoices = (event: LayoutChangeEvent) => measureSplit("choices", event.nativeEvent.layout.height);
   const onDockStart = () => { if (p.coached) start(); else teach(true); };
@@ -1255,6 +1279,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         <View style={{ flexGrow: 1, minHeight: Math.max(0, height - insets.top - insets.bottom - 162), justifyContent: "center", alignItems: "center", paddingHorizontal: 16, paddingBottom: 12, gap: 12 }} ref={copy ? undefined : pieces.setArea} onLayout={copy ? undefined : onStartArea}>
           {!startColumns && !startShortWindow && <Hero game={game.id} size={cardHero} outfit={p.outfit} active={!copy && foreground && !sheet} companion={heroPicture} />}
           <View
+            {...!copy && { ref: startCardNode }}
             testID={copy ? undefined : "arcade-start-card"}
             onLayout={copy ? undefined : onStartCard}
             style={{
@@ -1490,10 +1515,16 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     {playing ? <View key="arena" ref={arenaRef} testID="arcade-arena" {...web && { tabIndex: -1 as const }} style={[{ flex: 1, minHeight: 0, overflow: "hidden" }, web && { outlineWidth: 0 }]} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setArena(previous => previous.width === width && previous.height === height ? previous : { width, height });
-    }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <View key="start" ref={startAreaNode} testID="arcade-start-area" onLayout={onStartFrame} style={{ flex: 1, minHeight: 0 }}><View style={{ flex: 1, minHeight: 0 }}><ScrollView ref={scroll}
+    }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <View key="start" ref={startArea} testID="arcade-start-area" onLayout={onStartFrame} style={{ flex: 1, minHeight: 0 }}><View style={{ flex: 1, minHeight: 0 }}><ScrollView ref={scroll}
       // Always reported, from the level map on: a scroll view reports its size only when it changes, which may be before the card opens.
       onLayout={(event: LayoutChangeEvent) => { startBox.current.view = event.nativeEvent.layout.height; measureMore(); }}
-      onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => { startBox.current.y = event.nativeEvent.contentOffset.y; if (startBox.current.tracked || resultBox.current.tracked) measureMore(); }}
+      onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
+        const box = startBox.current, down = box.y > 0.5;
+        box.y = event.nativeEvent.contentOffset.y;
+        if (box.tracked || resultBox.current.tracked) measureMore();
+        // Back at the card's top, its first view is measured again: nothing was read while it was scrolled.
+        if (box.tracked && down && box.y <= 0.5) askStart();
+      }}
       scrollEventThrottle={16}
       contentContainerStyle={{ flexGrow: 1, width: "100%", paddingTop: startShown && startColumns && sideways ? 4 : 10, paddingBottom: 24, gap: 12 }}>
       <SaveStatus/>
@@ -1730,7 +1761,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         /* Elevated Warm Storybook Start Card */
         startCard(false)
       ) : board}
-    </ScrollView>{startTracked && moreBelow && <StartFade/>}</View>{startTracked && moreBelow && <StartMore fontScale={fontScale} below={startSnap} rowRef={startMoreRow} onRow={onStartMoreRow}/>}{!startTracked && resultMore && <StartMore testID="arcade-result-more" fontScale={fontScale}/>}</View>}
+    </ScrollView>{startTracked && moreBelow && <StartFade/>}</View>{startTracked && moreBelow && <StartMore fontScale={fontScale} below={startSnap} rowRef={startRow} onRow={onStartMoreRow}/>}{!startTracked && resultMore && <StartMore testID="arcade-result-more" fontScale={fontScale}/>}</View>}
 
     {/* Coral Primary CTA Start Dock */}
     {!playing && level && !result && startDock(false)}

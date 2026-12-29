@@ -152,6 +152,11 @@ export function Heading({ children, style, maxFontSizeMultiplier, ref, onLayout,
     </Text>
   );
 }
+/** A text field's padding and border (`styles.input`), and a button's: its vertical padding, a compact one's, and a quiet
+ * button's bottom border (`styles.button`, `styles.quiet`). The start card's first view lets a box lose its own bottom
+ * padding under the edge, never its words (`startPieceInset`), so it reads them from here. */
+export const INPUT_PADDING = 15, INPUT_BORDER = 1;
+export const BUTTON_PADDING_V = 12, BUTTON_COMPACT_PADDING_V = 9, QUIET_BORDER_BOTTOM = 2;
 export function Button({
   children,
   onPress,
@@ -209,7 +214,7 @@ export function Button({
       style={[
         styles.button,
         quiet && styles.quiet,
-        compact && { minHeight: 44, paddingHorizontal: 13, paddingVertical: 9 },
+        compact && { minHeight: 44, paddingHorizontal: 13, paddingVertical: BUTTON_COMPACT_PADDING_V },
         selected && { backgroundColor: C.teal, borderColor: "#144F4B" },
         disabled && { opacity: 0.45 },
         pressed && { opacity: 0.85 },
@@ -777,7 +782,7 @@ export const styles = StyleSheet.create({
   button: {
     minHeight: 48,
     paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingVertical: BUTTON_PADDING_V,
     borderRadius: 16,
     borderWidth: 1,
     borderBottomWidth: 3,
@@ -786,7 +791,7 @@ export const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  quiet: { backgroundColor: C.paper, borderColor: C.line, borderBottomWidth: 2 },
+  quiet: { backgroundColor: C.paper, borderColor: C.line, borderBottomWidth: QUIET_BORDER_BOTTOM },
   buttonText: { fontFamily: font, fontSize: 15, fontWeight: "800", color: C.ink },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   modalBackdrop: {
@@ -802,10 +807,10 @@ export const styles = StyleSheet.create({
   status: { alignSelf: "stretch", padding: 12, borderRadius: 16, backgroundColor: C.sand, marginBottom: 12 },
   board: { alignSelf: "center", overflow: "hidden", borderRadius: 20, borderWidth: 2, borderColor: C.ink },
   input: {
-    borderWidth: 1,
+    borderWidth: INPUT_BORDER,
     borderColor: C.line,
     borderRadius: 14,
-    padding: 15,
+    padding: INPUT_PADDING,
     fontFamily: font,
     fontSize: 18,
     color: C.ink,
