@@ -415,7 +415,8 @@ const validObject = (v: unknown, tick: number): v is SplashObject => validArc(v)
 const sameArc = (a: SplashObject, b: SplashObject) => (Object.keys(a) as (keyof SplashObject)[]).every(k => a[k] === b[k]);
 const samePlan = (a: readonly SplashObject[], b: readonly SplashObject[]) => a.length === b.length && a.every((o, i) => sameArc(o, b[i]));
 
-function validHands(v: unknown, tick: number, frozen: boolean): v is Hands {
+/** A fingers part a real round can hold on `tick` (Number Splash checks its own fingers with this too). */
+export function validHands(v: unknown, tick: number, frozen: boolean): v is Hands {
   if (!exact(v, ['fingers', 'ignored', 'nextSwipe']) || !Array.isArray(v.fingers) || !Array.isArray(v.ignored) || !int(v.nextSwipe, 0, MAX_TICK)) return false;
   if (v.fingers.length > MAX_FINGERS || v.ignored.length > MAX_IGNORED || !v.ignored.every(id => int(id, -MAX_TICK, MAX_TICK))) return false;
   const ids = new Set<number>(v.ignored as number[]);
