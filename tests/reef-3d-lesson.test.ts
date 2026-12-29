@@ -28,7 +28,8 @@ import {
   type ReefLessonBeat,
 } from "../src/arcade/games/reef-builder/play/lesson";
 import { REEF_LESSON_MODES } from "../src/arcade/games/reef-builder/play/lessonModes";
-import { reefLessonBox, reefLessonOrientation, reefLessonView, type ReefLessonScreen } from "../src/arcade/games/reef-builder/play/lessonView";
+import { reefLessonBox, reefLessonScreenFrame, reefLessonView, type ReefLessonScreen } from "../src/arcade/games/reef-builder/play/lessonView";
+import { reef3DBoardFrame } from "../src/arcade/games/reef-builder/play/band";
 import { rulesForReef3DLevel, validReef3DState } from "../src/arcade/games/reef-builder/play/state";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
 
@@ -37,7 +38,7 @@ const BOTTOM = [56, 57, 58, 59, 60, 61, 62, 63];
  * The picture on an iPhone and both iPads, and on a small phone upright, with the words under the goal. The small
  * phone's is short, so it is a fitted view.
  */
-const SIZES = [{ width: 317, height: 364, compact: false }, { width: 484, height: 440, compact: false }, { width: 484, height: 275, compact: false }, { width: 122, height: 200, compact: true }];
+const SIZES = [{ width: 317, height: 364, compact: false }, { width: 484, height: 440, compact: false }, { width: 484, height: 334, compact: false }, { width: 122, height: 200, compact: true }];
 /** The screens whose picture is short: a phone held sideways, a small phone upright, and the iPhone at its largest text. */
 const SHORT: readonly (readonly [number, number, number])[] = [[852, 393, 1], [667, 375, 1], [320, 568, 1], [375, 667, 1], [393, 852, 2]];
 /** The screens the look stills are made on (pt), a small phone both ways, and the iPhone at the largest text size. */
@@ -47,10 +48,12 @@ const HAND = { tilted: 30 };
 const GOAL = "Fill a line. Let the fish swim free.";
 /** The sheet as ShowMe.tsx measures it: the goal and the world intro's words under the picture. */
 const sheet = (width: number, height: number, fontScale = 1): ReefLessonScreen => ({ width, height, insets: { top: 0, bottom: 0 }, fontScale, goal: GOAL, detail: REEF3D_INTRO_WORDS });
+const screenOf = (s: ReefLessonScreen) => reefLessonScreenFrame(s.width, s.height, { ...s.insets, left: 0, right: 0 }, "world");
+const boxFor = (s: ReefLessonScreen) => reefLessonBox(s, screenOf(s));
 /** The picture ShowMe.tsx draws on a screen. */
 const viewOn = (width: number, height: number, fontScale = 1) => {
-  const box = reefLessonBox(sheet(width, height, fontScale));
-  return reefLessonView(box.width, box.height, "world", box.compact, reefLessonOrientation(width, height, { top: 0, bottom: 0, left: 0, right: 0 }));
+  const s = sheet(width, height, fontScale), screen = screenOf(s);
+  return reefLessonView(reefLessonBox(s, screen), "world", screen);
 };
 
 /** Plays a whole showing at 60 fps, noting each change of beat and the play time it came on. */
@@ -150,7 +153,7 @@ describe("one showing on the real engine", () => {
 });
 
 describe("the picture in the sheet", () => {
-  const box = (width: number, height: number) => reefLessonBox(sheet(width, height));
+  const box = (width: number, height: number) => boxFor(sheet(width, height));
   it("fits whole above the pinned start button on a phone held sideways, where the sheet scrolls to the goal and words", () => {
     // Measured on the 852 × 393 look still: the picture starts 108 pt down, and the start button's footer at 302 pt.
     expect(108 + box(852, 393).height).toBeLessThanOrEqual(302);
@@ -161,11 +164,23 @@ describe("the picture in the sheet", () => {
   it("leaves room for the words under the goal where they fit, and keeps its size on an iPad", () => {
     expect([box(393, 852), box(820, 1180), box(1180, 820), box(320, 568)]).toEqual(SIZES);
     // The words are measured, not left to overflow: without them the small phone's picture stays the full one.
-    expect(reefLessonBox({ ...sheet(320, 568), detail: "" })).toEqual({ width: 244, height: 214, compact: false });
+    expect(boxFor({ ...sheet(320, 568), detail: "" })).toEqual({ width: 244, height: 214, compact: false });
   });
 });
 
 describe("the compact picture where the picture is short (review 1, B1)", () => {
+  it("at 1180 × 820 the lesson draws the round's two-row tray with the same slots and coral scale", () => {
+    const mode = "world";
+    const game = reef3DBoardFrame({ width: 1180, height: 820, mode, textScale: 1, helper: false, streak: 0, goalText: "0/3", scoreText: "0" });
+    const lesson = viewOn(1180, 820).frame;
+    expect(lesson.stage.traySlots).toEqual(game.slots);
+    expect(lesson.layout.tray.slots).toEqual(game.layout.tray.slots);
+    expect(lesson.stage.trayScale).toBe(game.stage.trayScale);
+    const [first, second, third] = lesson.slots;
+    expect(second.y).toBe(first.y);
+    expect(third.y).toBeCloseTo(first.y + first.height + 8, 9);
+  });
+
   it.each(SCREENS)("matches the game tray at %i × %i / %i× text and plays the whole lesson", (width, height, fontScale) => {
     const view = viewOn(width, height, fontScale), { frame } = view;
     const { board, tray, orientation, traySlots } = frame.stage;
@@ -186,7 +201,7 @@ describe("the compact picture where the picture is short (review 1, B1)", () => 
   it("is only where the picture is short: the iPhone and the iPads keep the picture as it was", () => {
     for (const [w, h, fontScale] of SCREENS) {
       const short = SHORT.some(([a, b, c]) => a === w && b === h && c === fontScale);
-      expect(reefLessonBox(sheet(w, h, fontScale)).compact, `${w}x${h} at ${fontScale}x`).toBe(short);
+      expect(boxFor(sheet(w, h, fontScale)).compact, `${w}x${h} at ${fontScale}x`).toBe(short);
     }
   });
 });

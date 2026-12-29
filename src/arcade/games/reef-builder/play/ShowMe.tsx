@@ -47,7 +47,7 @@ import {
   type ReefLessonScript,
 } from "./lesson";
 import { reefLessonModeOf } from "./lessonModes";
-import { reefLessonBox, reefLessonOrientation, reefLessonView } from "./lessonView";
+import { reefLessonBox, reefLessonScreenFrame, reefLessonView } from "./lessonView";
 import { REEF3D_INTRO_WORDS } from "./words";
 
 const INK = "#24414A";
@@ -103,10 +103,12 @@ function ReefLessonPicture({ lesson, mode, scenery, outfit, active, goal, held }
   const { width: screenW, height: screenH, fontScale } = useWindowDimensions();
   const safe = useContext(SafeAreaInsetsContext) ?? ZERO;
   // The sheet shows the world intro's words under the goal (entry.tsx `teachingDetail`): the picture leaves them room.
-  const orientation = reefLessonOrientation(screenW, screenH, safe);
-  const box = useMemo(() => reefLessonBox({ width: screenW, height: screenH, insets: { top: safe.top, bottom: safe.bottom }, fontScale: fontScale ?? 1, goal, detail: REEF3D_INTRO_WORDS }, orientation),
-    [screenW, screenH, safe.top, safe.bottom, fontScale, goal, orientation]);
-  const view = useMemo(() => reefLessonView(box.width, box.height, mode, box.compact, orientation), [box.width, box.height, box.compact, mode, orientation]);
+  const { top: safeTop, bottom: safeBottom, left: safeLeft, right: safeRight } = safe;
+  const screen = useMemo(() => reefLessonScreenFrame(screenW, screenH, { top: safeTop, bottom: safeBottom, left: safeLeft, right: safeRight }, mode),
+    [screenW, screenH, safeTop, safeBottom, safeLeft, safeRight, mode]);
+  const box = useMemo(() => reefLessonBox({ width: screenW, height: screenH, insets: { top: safeTop, bottom: safeBottom }, fontScale: fontScale ?? 1, goal, detail: REEF3D_INTRO_WORDS }, screen),
+    [screenW, screenH, safeTop, safeBottom, fontScale, goal, screen]);
+  const view = useMemo(() => reefLessonView(box, mode, screen), [box, mode, screen]);
   // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every render.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);
