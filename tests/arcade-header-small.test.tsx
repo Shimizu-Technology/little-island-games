@@ -27,6 +27,9 @@ const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const safe = vi.hoisted(() => ({ top: 47, bottom: 34, left: 0, right: 0 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 const choice = vi.hoisted(() => ({ level: 'w1-1' as string }));
+// The arcade screen reads Reduce Motion and the screen reader for its result card's entrance.
+vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: false, useReducedMotion: () => false }));
+vi.mock('../src/components/screenReader', () => ({ useScreenReader: () => false, announce() {} }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo() {} }));
 vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));

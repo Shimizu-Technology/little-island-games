@@ -37,6 +37,9 @@ const orientationModule = vi.hoisted(() => () => {
     unlockAsync: async () => { orient.calls.push('unlock'); if (orient.rejectUnlock) throw new Error('unlock refused'); },
   };
 });
+// The arcade screen reads Reduce Motion and the screen reader for its result card's entrance.
+vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: false, useReducedMotion: () => false }));
+vi.mock('../src/components/screenReader', () => ({ useScreenReader: () => false, announce() {} }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('expo-screen-orientation', orientationModule);
 vi.mock('react-native', () => ({

@@ -130,7 +130,7 @@ describe('the end view\'s path, for every tower height', () => {
 
 describe('planted faults: each rule catches its fault', () => {
   /** A straight pan of T seconds from the start to the line, with the ramps. */
-  const straight = (T: number): Path => (h, t) => { const u = panProgress(t, T); return { bottomH: endStart(h) * (1 - u), zoom: 1 + (END_ZOOM - 1) * u, dip: 0, far: false }; };
+  const straight = (T: number): Path => (h, t) => { const u = panProgress(t, T); return { bottomH: endStart(h) * (1 - u), zoom: 1 + (END_ZOOM - 1) * u, x: 0, dip: 0, far: false }; };
 
   it('the threshold at 4 H gives a 6 H tower a dip: it fails', () => {
     const early: Path = (h, t) => (h > 4 ? endView(Math.max(h, 8.06), t) : endView(h, t));
@@ -141,7 +141,7 @@ describe('planted faults: each rule catches its fault', () => {
     const fast: Path = (h, t) => {
       if (t >= 1) return endView(h, Math.min(3, 1.2 + (t - 1) * (1.8 / 2)));
       const u = panProgress(t, 1);
-      return { bottomH: endStart(h) + (h - 4 - endStart(h)) * u, zoom: 1, dip: 0, far: false };
+      return { bottomH: endStart(h) + (h - 4 - endStart(h)) * u, zoom: 1, x: 0, dip: 0, far: false };
     };
     expect(faults(fast, 12, 3).join()).toMatch(/pans at 4\.5|pans at 4\.6/);
   });

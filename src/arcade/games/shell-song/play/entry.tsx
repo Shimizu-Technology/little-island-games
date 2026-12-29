@@ -18,6 +18,7 @@
  *   - `PauseExtra`: the world and level name and Little Island Dev's frame meter (`SongPauseMeter`, `play/PauseExtra.tsx`);
  *   - `onMap`: the level map starts a new frame tally (`play/meter.ts`), which only 3D rounds count into;
  *   - `quietDuringPlay`: a 3D round plays with the music loop paused;
+ *   - `speech`, `startSpeech`, `ownLesson`, `Teach`, and `teachingDetail`: the 3D lines and the lazy real-engine lesson;
  *   - `heroWithIslander`: true only for a world that plays 3D (Islander with Mina across the switched-on world's chrome).
  * - **(c)** Nothing runs when this module loads, and loading `plays.tsx` loads no store, UI kit, GL stage, three or board.
  * - **(d)** Uses only existing `ArcadePlay` fields: no `lockUpright`, no `lockSideways`, no `edgeToEdge`, never `"hidden"`.
@@ -28,13 +29,19 @@ import type { ArcadeLevel, LevelId, WorldId } from '../../../types';
 import { song3DLevel } from '../song/levels3d';
 import { SONG_3D } from './choose';
 import { resetSong3DTally } from './meter';
-import { song3DPause, song3DRound } from './Round3D';
+import { song3DLesson, song3DPause, song3DRound } from './Round3D';
 import {
   SONG2D_HELPER_DEFAULT,
   SONG2D_HELPER_FREE_PLAY,
   SONG3D_GOAL_SHORE,
   SONG3D_HELPER_FREE_PLAY,
   SONG3D_HELPER_WORLDS,
+  SONG3D_SPEECH,
+  SONG3D_START_SPEECH,
+  SONG3D_TEACHING,
+  SONG3D_WORD_SPEECH,
+  SONG3D_WORD_START_SPEECH,
+  SONG3D_WORD_TEACHING,
 } from './words';
 
 export type Song3DSwitch = ReadonlySet<WorldId | 'endless'>;
@@ -62,6 +69,7 @@ export function withSong3D(entry: ArcadePlay, { on = SONG_3D, Board3D = song3DRo
   const helper2D = (learning: boolean, at?: ArcadeLevel | 'endless') =>
     typeof entry.helperDetail === 'function' ? entry.helperDetail(learning, at) : entry.helperDetail ?? SONG2D_HELPER_DEFAULT;
   const Extra = entry.PauseExtra;
+  const startSpeech2D = entry.startSpeech ?? entry.speech;
   // The switch is fixed for the wrapper's lifetime, so the level list is built once, on first read.
   let cachedLevels: readonly ArcadeLevel[] | undefined;
   return {
@@ -70,6 +78,17 @@ export function withSong3D(entry: ArcadePlay, { on = SONG_3D, Board3D = song3DRo
       return (cachedLevels ??= entry.levels.map(l => (plays3D(l) ? song3DLevel(l.id) : l)));
     },
     level,
+    speech: (learning, together, at) => at && plays3D(at)
+      ? (worldOf(at) === 'learn' ? SONG3D_WORD_SPEECH : SONG3D_SPEECH)
+      : entry.speech(learning, together, at),
+    startSpeech: (learning, together, at) => at && plays3D(at)
+      ? (worldOf(at) === 'learn' ? SONG3D_WORD_START_SPEECH : SONG3D_START_SPEECH)
+      : startSpeech2D(learning, together, at),
+    ownLesson: plays3D,
+    Teach: song3DLesson,
+    teachingDetail: (learning, together, at) => at && plays3D(at)
+      ? (worldOf(at) === 'learn' ? SONG3D_WORD_TEACHING : SONG3D_TEACHING)
+      : entry.teachingDetail?.(learning, together, at) ?? '',
     Board: (p: ArcadeBoardProps) => (plays3D(p.level) ? Board3D(p) : entry.Board(p)),
     goal: (at, together) => (plays3D(at)
       ? SONG3D_GOAL_SHORE

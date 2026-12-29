@@ -302,7 +302,7 @@ describe('4. the palms and the stand at the screen\'s edges', () => {
     const world = new StandWorld(defaultLook);
     for (const v of PHONES) {
       const f = framingOf(v), zoom = endZoom(0);
-      world.update({ state: roundAt(0), framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom, dip: 0, far: false, walk: 0, cheer: 0 } });
+      world.update({ state: roundAt(0), framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom, x: 0, dip: 0, far: false, walk: 0, cheer: 0, t: 2 } });
       world.scene.updateMatrixWorld(true);
       const [lo, hi] = across(world, f, (world.stand.children[0] as Mesh).geometry, world.stand.children[0].matrixWorld);
       expect(hi, v.label).toBeGreaterThan(Math.max(0, lo) + 0.15 * (hi - lo));
@@ -328,11 +328,12 @@ describe('5. the end\'s words stand clear of the tower', () => {
         const fit = endFit(f, tray, hH, words, fontScale, 1.3, inset.left, inset.right);
         const tag = `${v.label}, text ${fontScale}, ${n} fruit, tray ${tray}, lean ${lean}`;
         const ef: OrderFraming = { ...f, H: f.H / fit.zoom };
-        // The tower's top in the end frame (the drawn fruit at the top, or the merged column's top for a tall tower).
-        const topOnScreen = f.line - (hH + FRUIT_SIZE / 2) * ef.H;
+        // The tower's top in the end frame (the drawn fruit at the top, or the merged column's top for a tall tower), the
+        // tray's line raised by the end camera's move down (endFit's `lower`, order p1.21).
+        const topOnScreen = f.line - (hH + FRUIT_SIZE / 2 + fit.lower) * ef.H;
         expect(fit.bottom + END_WORDS.clear, tag).toBeLessThanOrEqual(topOnScreen + 1e-6);
         for (const walk of [0, 1]) {
-          world.update({ state, framing: f, reducedMotion: true, dt: 0, end: { bottomH: 0, zoom: fit.zoom, dip: 0, far: fit.zoom >= FAR_ZOOM, walk, cheer: 0 } });
+          world.update({ state, framing: f, reducedMotion: true, dt: 0, end: { bottomH: -fit.lower, zoom: fit.zoom, x: fit.shift, dip: 0, far: fit.zoom >= FAR_ZOOM, walk, cheer: 0, t: 2 } });
           const drawn = shownFruit(world, ef).filter(d => d.at.z === 0);
           for (const d of drawn) {
             const x0 = f.middle + d.minX * ef.H, x1 = f.middle + d.maxX * ef.H, y1 = f.line - (d.maxY - world.bottom) * ef.H;

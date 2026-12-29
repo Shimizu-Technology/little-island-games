@@ -5,17 +5,16 @@ import type { IslanderLook } from '../../../../islander/look';
 import type { OutfitId } from '../../../progress';
 import { GLStage } from '../../../kit3d/GLStage';
 import type { ShownFrames } from '../../../kit3d/shownFrames';
-import type { Song3DLayout } from '../play/layout';
-import { ShoreWorld, type Song3DStageFrame } from './shore';
+import { ShoreWorld, type Song3DShoreLayout, type Song3DStageFrame } from './shore';
 
 export type Stage3DProps = {
   /** SS1.06's layout for this window: the stage fills its arena, under the 48 pt bar too. */
-  readonly layout: Song3DLayout;
+  readonly layout: Song3DShoreLayout;
   /**
    * The frame to draw, read once per GL frame, so the board's clock (lit rings growing, the guide's ring
    * breathing, the wave) moves without a React render. The board owns every rule and clock.
    */
-  readonly read: () => Song3DStageFrame;
+  readonly read: () => Song3DStageFrame<Song3DShoreLayout>;
   /** Paused or behind a sheet: one still frame is drawn, then nothing until play resumes. */
   readonly active: boolean;
   /** Optional default saved Islander look when `read()` omits `islanderLook`. Never costumed by star unlocks. */

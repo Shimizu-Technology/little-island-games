@@ -30,6 +30,7 @@ vi.mock('three', () => ({ WebGLRenderer: class { setPixelRatio() {} setSize(w: n
   get getFramesDrawn() { return runtime.gpu && !runtime.oldPatch ? (id: number) => { runtime.drawnReads++; return runtime.gone || id !== runtime.gpu!.gl.contextId ? null : runtime.gpu!.drawn; } : undefined; },
 } } };
 const { GLStage } = await import('../src/arcade/kit3d/GLStage');
+const { FirstFrame } = await import('../src/arcade/kit3d/firstFrame');
 
 let tree: ReactTestRenderer, clock = 0;
 const drawn: number[][] = [], dts: number[] = [];
@@ -373,5 +374,52 @@ describe('GLStage while the GL thread falls behind', () => {
     expect(shown!()).toEqual([10100, 10125]);
     expect(shown!()).toEqual([]);
     expect(runtime.reads).toBe(4);
+  });
+});
+
+/**
+ * A round's first picture (kit3d/firstFrame.ts): around a round's board, the stage asks the screen to wait as it mounts,
+ * and lets go a display frame after its first frame is sent, so that frame has reached the screen before the round shows.
+ */
+describe('GLStage and a round\'s first picture', () => {
+  const asks = { made: 0, released: 0 };
+  const hold = () => { asks.made++; let done = false; return () => { if (!done) { done = true; asks.released++; } }; };
+  const held = (active: boolean) => <FirstFrame.Provider value={hold}>{stage(active)}</FirstFrame.Provider>;
+  beforeEach(() => { asks.made = 0; asks.released = 0; });
+
+  it('asks as it mounts, and lets go a display frame after its first frame is sent', async () => {
+    await act(async () => { tree = create(held(true)); });
+    expect(asks).toEqual({ made: 1, released: 0 });
+    await act(async () => runtime.create!({ drawingBufferWidth: 1488, drawingBufferHeight: 2266, endFrameEXP() {} }));
+    tick();
+    expect(drawn).toHaveLength(1);
+    expect(asks.released).toBe(0);
+    tick();
+    expect(asks.released).toBe(1);
+    tick(5);
+    expect(asks).toEqual({ made: 1, released: 1 });
+  });
+  it('lets go after its first still frame when the round is paused from the start', async () => {
+    await act(async () => { tree = create(held(false)); });
+    await act(async () => runtime.create!({ drawingBufferWidth: 1488, drawingBufferHeight: 2266, endFrameEXP() {} }));
+    tick(2);
+    expect(drawn).toHaveLength(1);
+    expect(asks.released).toBe(1);
+  });
+  it('waits while the surface has no size, and lets go as it goes if it never drew', async () => {
+    await act(async () => { tree = create(held(true)); });
+    await layout(0, 0);
+    await act(async () => runtime.create!({ drawingBufferWidth: 1488, drawingBufferHeight: 2266, endFrameEXP() {} }));
+    tick(5);
+    expect(drawn).toHaveLength(0);
+    expect(asks.released).toBe(0);
+    await act(async () => tree.update(<FirstFrame.Provider value={hold}>{null}</FirstFrame.Provider>));
+    expect(asks).toEqual({ made: 1, released: 1 });
+  });
+  it('asks nothing outside a round\'s board (a lesson, a map card)', async () => {
+    await mount(true, { drawingBufferWidth: 1488, drawingBufferHeight: 2266, endFrameEXP() {} });
+    tick(3);
+    expect(drawn).toHaveLength(3);
+    expect(asks).toEqual({ made: 0, released: 0 });
   });
 });

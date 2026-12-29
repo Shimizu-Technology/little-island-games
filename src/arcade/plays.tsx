@@ -119,6 +119,16 @@ export type ArcadeBoardProps = {
   arrows?: boolean;
   /** The dare chosen for this round, when one applies (undefined with no dare, Free Play, two-player or young-child mode). */
   dare?: import("./dares").ArcadeDare;
+  /**
+   * Keeps the view the round started from (the start card, or the Show me sheet over it) on screen until the board's
+   * first picture is drawn, so the round never opens on a frame of the board's controls over an empty scene. Call it
+   * in a layout effect as the board mounts, and call what it returns once that picture is drawn, or as the board goes.
+   * Called later, it does nothing. The screen waits `ARCADE_FIRST_FRAME_LIMIT` (ArcadeScreen) at most, and changes
+   * only what is drawn on top: the round, its saves and its timers start exactly when they did. A board that never
+   * calls it shows at once. Every GLStage inside a board already does this (kit3d/firstFrame.ts), with no change to
+   * the board, so only a board that draws its first picture some other way needs it.
+   */
+  firstFrame?: import("./kit3d/firstFrame").FirstFrameHold;
 };
 /**
  * How the shared header shows over a round. "overlay" is the see-through header over the board, with the

@@ -19,14 +19,23 @@ const MINE = [LAYOUT, GESTURE] as const;
 /**
  * RB1.12's 3D board (issue #586) and RB1.13's idle prompt (idle.ts, issue #587), which the board draws, are the only
  * places that import layout.ts and gesture.ts. Since RB1.13 the board is wired behind `REEF_3D`, reached only through
- * play/Round3D.tsx's lazy import (`tests/reef-3d-board-imports.test.ts`).
+ * play/Round3D.tsx's lazy import (`tests/reef-3d-board-imports.test.ts`). RB1.16's accessible tray and reef
+ * (ReaderReef.tsx, issue #590) reads the layout's rectangle type.
  */
-const BOARD = new Set([`${DIR}/Board3D.tsx`, `${DIR}/band.ts`, `${DIR}/run.ts`, `${DIR}/idle.ts`]);
+const BOARD = new Set([`${DIR}/Board3D.tsx`, `${DIR}/band.ts`, `${DIR}/run.ts`, `${DIR}/idle.ts`, `${DIR}/ReaderReef.tsx`]);
+/**
+ * RB1.17's Show me lesson (issue #591) plays the board's own run on a lesson reef, so its round frames the board with
+ * layout.ts and steers it with gesture.ts; its picture and modes name the layout's modes as a type. The lesson is reached
+ * only through play/Round3D.tsx's lazy `import("./ShowMe")` (tests/reef-3d-board-imports.test.ts).
+ */
+const LESSON = { layout: [`${DIR}/ShowMe.tsx`, `${DIR}/lesson.ts`, `${DIR}/lessonModes.ts`, `${DIR}/lessonView.ts`], gesture: [`${DIR}/lesson.ts`], typesOnly: [`${DIR}/ShowMe.tsx`, `${DIR}/lessonModes.ts`] };
 
 const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   [LAYOUT]: [
     `${DIR}/corals.ts`,
     `${DIR}/state.ts`,
+    // RB1.16's sideways tray rule, shared with the lagoon's framing (three/view.ts).
+    `${DIR}/traySize.ts`,
     "src/arcade/roundHeaderFit.ts",
   ],
   [GESTURE]: [
@@ -65,7 +74,7 @@ describe("RB1.07 Reef 3D layout and gesture purity and unwired guard", () => {
     expect(gestureSrc).toMatch(/\bresolveDropSpot\(/);
   });
 
-  it("no app file but the 3D board and its idle prompt imports layout.ts or gesture.ts, from any folder, static or dynamic", () => {
+  it("no app file but the 3D board, its idle prompt and the Show me lesson imports layout.ts or gesture.ts, from any folder, static or dynamic", () => {
     const allApp = appFiles(".");
     const layoutUsers = allApp.filter(
       (f) =>
@@ -77,7 +86,9 @@ describe("RB1.07 Reef 3D layout and gesture purity and unwired guard", () => {
         /layout/.test(readFileSync(f, "utf8")) &&
         edgesOf(".", f).some((e) => e.to === LAYOUT),
     );
-    expect(layoutUsers).toEqual([]);
+    expect([...layoutUsers].sort()).toEqual([...LESSON.layout].sort());
+    // The lesson's picture and its modes take only the layout's types.
+    for (const f of LESSON.typesOnly) for (const e of edgesOf(".", f).filter((x) => x.to === LAYOUT)) expect(e.typeOnly, f).toBe(true);
 
     // Even gesture.ts only imports types from layout.ts (zero runtime coupling).
     const gestureToLayout = edgesOf(".", GESTURE).filter((e) => e.to === LAYOUT);
@@ -93,7 +104,7 @@ describe("RB1.07 Reef 3D layout and gesture purity and unwired guard", () => {
         /gesture/.test(readFileSync(f, "utf8")) &&
         edgesOf(".", f).some((e) => e.to === GESTURE),
     );
-    expect(gestureUsers).toEqual([]);
+    expect(gestureUsers).toEqual(LESSON.gesture);
   });
 
   it("keeps REEF_3D empty", () => {
