@@ -39,3 +39,21 @@ export function reef3DSidewaysTrayScale(height: number, cell: number, slotWidth:
   const down = (slotHeight - 2 * REEF3D_TRAY_MARGIN) / (MAX_CORAL_ROWS * cell);
   return Math.max(usual, Math.min(REEF3D_SIDEWAYS_PHONE_TRAY_SCALE, across, down));
 }
+
+/** Tall sideways arenas give the three equal slots two rows, so the longest coral can grow too. */
+export function reefWideColumn(width: number, height: number, cell: number) {
+  if (height < 530 || cell <= 0 || width <= 0) return null;
+  const slotWidth = width / 2;
+  const scale = Math.min(REEF3D_SIDEWAYS_PHONE_TRAY_SCALE, (slotWidth - 2 * REEF3D_TRAY_MARGIN) / (MAX_CORAL_COLS * cell));
+  const slotHeight = MAX_CORAL_ROWS * scale * cell + 2 * REEF3D_TRAY_MARGIN;
+  const bandHeight = Math.min(240, height * 0.34, height - 2 * slotHeight - 36);
+  if (bandHeight < 156 || scale <= 0.45) return null;
+  const gap = (height - bandHeight - 2 * slotHeight) / 2;
+  return { bandHeight, slotWidth, slotHeight, scale, trayOffset: bandHeight + gap };
+}
+
+/** The band is taller only when the wide sideways layout has room for larger characters. */
+export function reefBandCharacterScale(bandHeight: number, bandWidth: number): number {
+  if (bandHeight < 156) return 1;
+  return bandWidth < 420 ? 1.35 : 1.5;
+}

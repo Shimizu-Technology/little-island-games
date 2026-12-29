@@ -19,7 +19,7 @@
  * - **Opening** (resume.ts): a new round, a device record's round as it was left, or today's v2 round converted once.
  *   A resumed `cleared` or `over` round replays its ending from the start, so its result is fixed there through
  *   `onEnd`; a resumed `stopped` Free Play round opens ended and hands its result over at once.
- * - **The device record**: the board sends the round's state to `onSaveReef` as it opens and every time the round
+ * - **The device record**: the board sends the round's state to `onSaveReef` after the first drop of a fresh round and every time it
  *   itself changes: each drop, a refused drop past ten, a Helper switch and a Free Play Finish. The shared screen writes
  *   it to the learner's `reef-3d-v1` record, never to the family save.
  * - **The idle prompt** (idle.ts), **the first-time hint** (firstDrop.ts), **the frame meter** (meter.ts) and Free
@@ -220,6 +220,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
 
   // One run per round: the shared screen keys the board by round. A saved round opens as it was left (resume.ts).
   const [opening] = useState(() => reef3DOpening(level === "endless" ? "endless" : level.id, seed, helper, props.savedReef as Reef3DSaved));
+  const { opened } = opening;
   const [initial] = useState(() => createReef3DBoardRun(opening.runtime));
   // A saved round was handed over, but it can't be played: a new round opened in its place.
   const [refused] = useState(() => !!props.savedReef && opening.opened === "new");
@@ -314,8 +315,8 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
       }
     }
   }, [hinting, streaks]);
-  // The device record: the round's state as it opens and after every change of the round itself (a drop, a refused
-  // drop past ten, a Helper switch, Finish). Frame steps change only the timeline, so they send nothing.
+  // A fresh Start removes the previous record. Create the next one after the first accepted drop, so the
+  // outgoing start card cannot see a record for the round it just started. Continued rounds already have progress.
   const sent = useRef<Reef3DState | null>(null);
   const passed = useRef(false);
   const sendRound = useCallback(() => {
@@ -333,12 +334,11 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         callbacks.current.onTone("reef3d-pip", false);
       }
     }
-    callbacks.current.onSaveReef?.(round);
-  }, [level]);
-  // The opening state goes to the record at once, as the 2D board's does. A resumed Free Play round that was finished
-  // opens ended: its result is fixed and handed over now (the record exists only while its finish is unsaved).
+    if (opened !== "new" || round.moves > 0) callbacks.current.onSaveReef?.(round);
+  }, [level, opened]);
+  // A resumed Free Play round that was finished opens ended. Its fixed result is handed over now.
   useEffect(() => {
-    // A saved round that can't be played opened a new round instead: noted once, before the new round is sent.
+    // A saved round that can't be played opened a new round instead: noted once, before the round begins.
     if (refused) callbacks.current.onRefusedSave?.();
     sendRound();
     const rt = run.current.runtime;
@@ -568,6 +568,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
           </View>
           <View testID="reef3d-goal-icon" style={{ ...box(sl.icon), opacity: shown("icon") }}><GoalIcon size={sl.icon.width}/></View>
           <Text testID="reef3d-goal" allowFontScaling={false} numberOfLines={1} style={{ ...line(sl.goal, sl.lineHeight), ...text, opacity: shown("goal") }}>{reef3DGoalText(hud.lines, hud.target)}</Text>
+          {level === "endless" && <View testID="reef3d-score-divider" style={{ position: "absolute", left: (sl.goal.x + sl.goal.width + sl.score.x) / 2, top: sl.rect.y + (sl.rect.height - 12) / 2, height: 12, width: 1, backgroundColor: INK, opacity: 0.45 }}/>}
           <Text testID="reef3d-score" allowFontScaling={false} numberOfLines={1} style={{ ...line(sl.score, sl.lineHeight), ...text, opacity: shown("score") }}>{reef3DNumber(hud.score)}</Text>
           {hud.maxHearts > 0 ? <View testID="reef3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.maxHearts} hearts`} style={{ ...box(sl.hearts), flexDirection: "row", justifyContent: "flex-end", gap: REEF3D_HEART_GAP, opacity: shown("hearts") }}>
             {Array.from({ length: hud.maxHearts }, (_, i) => <HeartIcon key={i} full={i < hud.hearts}/>)}

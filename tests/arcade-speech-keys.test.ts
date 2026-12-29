@@ -93,6 +93,27 @@ describe('every game resolves the speech keys it did before the level argument',
     expect(checked).toBeGreaterThan(7 * 57 * 4 + 9 * 4);
   });
 
+  it('Reef with the switch empty keeps its exact 2D keys in World 1 and Free Play', async () => {
+    vi.resetModules();
+    vi.doMock('../src/arcade/games/reef-builder/play/choose', async importOriginal => ({
+      ...await importOriginal<typeof import('../src/arcade/games/reef-builder/play/choose')>(), REEF_3D: new Set(),
+    }));
+    try {
+      const { arcadePlays: empty } = await import('../src/arcade/plays');
+      const reef = empty['reef-builder'];
+      for (const level of [reef.level('w1-1'), 'endless'] as const) {
+        for (const learning of [false, true]) for (const together of [false, true]) {
+          const key = `${learning},${together}` as keyof Keys;
+          expect(reef.speech(learning, together, level)).toBe(SPEECH['reef-builder'][key]);
+          expect((reef.startSpeech ?? reef.speech)(learning, together, level)).toBe(START['reef-builder'][key]);
+        }
+      }
+    } finally {
+      vi.doUnmock('../src/arcade/games/reef-builder/play/choose');
+      vi.resetModules();
+    }
+  });
+
   it('Fruit Bat: the ride\'s flying intro in every flying world and Endless, its math intro in Number Canopy; with no level, the math intro when learning', () => {
     const play = arcadePlays['fruit-bat-flight'];
     let canopy = 0;

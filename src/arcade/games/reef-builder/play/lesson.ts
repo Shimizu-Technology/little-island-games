@@ -92,8 +92,12 @@ export const reefLessonFor = (mode: Reef3DLayoutMode): ReefLessonScript | null =
 export function reefLessonReef(lesson: ReefLessonScript): Reef3DState {
   const opening = createReef3D(lesson.level, 0, false);
   const board = opening.board.slice();
-  for (const space of lesson.extra) board[space] = 1;
-  const appearance = board.map((value, i) => (value > 0 && value < 9 ? (i + value) % 4 : opening.appearance[i]!));
+  const appearance = opening.appearance.slice();
+  // Keep the level's opening colours and use its orange, green and purple for the two demonstration cells.
+  lesson.extra.forEach((space, index) => {
+    board[space] = 1;
+    appearance[space] = 1 + index % 3;
+  });
   const state: Reef3DState = { ...opening, board, appearance };
   if (!validReef3DState(state)) throw new Error("The Reef lesson reef is not a valid round.");
   return state;

@@ -167,10 +167,11 @@ export function frameGeometry(s: FrameSpec): Outlined {
  * edge, like the far rim upright: a pole with darker nodes and a rope wrap near each end. `width` and
  * `radius` in world units, centred on its own origin.
  */
-export function bandRailGeometry(width: number, radius: number): Outlined {
+export function bandRailGeometry(width: number, radius: number, posts = 0): Outlined {
   const a = REEF_ACTORS, shape: BufferGeometry[] = [], detail: BufferGeometry[] = [];
   shape.push(capsule(radius, Math.max(0.01, width - 2 * radius), [0, 0, 0], a.bamboo, [0, 0, Math.PI / 2], 10));
   for (const x of [-width / 2 + radius * 2.4, width / 2 - radius * 2.4]) {
+    if (posts > 0) shape.push(capsule(radius, posts, [x, -posts / 2, 0], a.bamboo, undefined, 10));
     shape.push(capsule(radius * LASHING_RADIUS, radius * 1.6, [x, 0, radius * LASHING_LIFT], a.rope, [0, 0, Math.PI / 4], 8));
     detail.push(ball(radius * 0.34, [x, 0, radius * 1.15], a.ropeDark, 8));
   }

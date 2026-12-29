@@ -18,6 +18,7 @@ import { Teaching } from "../src/arcade/Teaching";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
 import { arcadeIds, playableArcadeIds, type ArcadeGame, type ArcadeId, type ArcadeLevel, type PlayableArcadeId } from "../src/arcade/types";
+import { REEF_3D } from "../src/arcade/games/reef-builder/play/choose";
 import { CROSSING_3D } from "../src/arcade/games/crab-crossing/play/choose";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
@@ -213,6 +214,7 @@ async function lessonsOnScreen(game: ArcadeGame) {
 describe("ownLesson opt-in on the real arcade screen", () => {
   it("runs with every 3D switch empty from before the play entries are built", () => {
     expect([...emptied]).toEqual(["crab-crossing"]);
+    expect(REEF_3D.size).toBe(0);
     expect(CROSSING_3D.size).toBe(0);
   });
 

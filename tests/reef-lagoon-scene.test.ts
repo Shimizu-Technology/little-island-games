@@ -755,11 +755,15 @@ describe('Reef Builder 3D: every Home sky and weather', () => {
           const c = contrast(ink(), lit(sand, onSand));
           note(`${timeOfDay}/${weather} outline on sand`, c);
           expect(c, `outline on ${sand} at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
-          // RB1.16's keyboard no-fit outline (drawn over the reef, unlit): its dark edge or its light dash stands
-          // 3:1 off the lit sand under every sky, so the mark always reads (review 1 on #673).
-          const edge = contrast(rgb(REEF3D_SPOT_EDGE), lit(sand, onSand)), dash = contrast(rgb(REEF3D_SPOT_DASH), lit(sand, onSand));
-          note(`${timeOfDay}/${weather} key outline on sand`, Math.max(edge, dash));
-          expect(Math.max(edge, dash), `key outline on ${sand} at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
+        }
+        for (const [tones, light] of [[sandTones, onSand], [[REEF_ACTORS.rock, REEF_ACTORS.rockDark], onCoral], [coralTones, onCoral]] as const) {
+          for (const tone of tones) {
+            const face = lit(tone, light);
+            const edge = contrast(rgb(REEF3D_SPOT_EDGE), face), dash = contrast(rgb(REEF3D_SPOT_DASH), face);
+            const visible = Math.max(edge, dash);
+            note(`${timeOfDay}/${weather} key outline on ${tone}`, visible);
+            expect(visible, `key outline on ${tone} at ${timeOfDay} ${weather}`).toBeGreaterThanOrEqual(3);
+          }
         }
         coralTones.forEach((tone, i) => {
           const c = contrast(lit(tone, onCoral), ink());
@@ -903,7 +907,7 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
     world.dispose();
   });
 
-  it('draws the tray at 0.45 of a space in three slots (0.7 on a phone held sideways), and the coral in hand at full size above the band, Islander, Pip and tray', () => {
+  it('draws the tray within its three slots, and the coral in hand at full size above the band, Islander, Pip and tray', () => {
     const world = new LagoonWorld(defaultLook);
     const w = inside(world);
     for (const d of DEVICES) {
@@ -914,16 +918,17 @@ describe('Reef Builder 3D: stones, trapped fish, numbers, the landing light and 
         const pools = meshesOf((piece.dim ? w.trayDim : w.tray)[piece.color]);
         const shape = CORALS[piece.shape];
         const box = boxOf(pools.lit.flatMap(m => Array.from({ length: m.count }, (_, k) => drawnBox(world, m, k))).flatMap(b => [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }]));
-        expect((box.minX + box.maxX) / 2, `${d.label} slot ${i}`).toBeCloseTo(f.tray.x + slotW * (i + 0.5), 0);
-        // The lead's 28 Dec decision: a phone held sideways (the 844 × 390 phone here) draws its tray corals at 0.7.
-        const scale = d.label === 'sideways 844x390' ? 0.7 : TRAY_SCALE;
-        expect(f.trayScale ?? TRAY_SCALE, d.label).toBeCloseTo(scale, 9);
+        const slot = f.traySlots?.[i] ?? { x: f.tray.x + slotW * i, y: f.tray.y, width: slotW, height: f.tray.height };
+        expect((box.minX + box.maxX) / 2, `${d.label} slot ${i}`).toBeCloseTo(slot.x + slot.width / 2, 0);
+        const scale = f.trayScale ?? TRAY_SCALE;
+        if (d.label === 'sideways 844x390') expect(scale).toBeCloseTo(0.7, 9);
+        if (f.traySlots) expect(scale).toBeGreaterThan(0.6);
         expect(box.maxX - box.minX, `${d.label} slot ${i}`).toBeLessThan((shape.cols + 0.2) * scale * f.cell);
         expect(box.maxX - box.minX, `${d.label} slot ${i}`).toBeGreaterThan((shape.cols - 0.2) * scale * f.cell);
-        expect(box.minX).toBeGreaterThan(f.tray.x + slotW * i);
-        expect(box.maxX).toBeLessThan(f.tray.x + slotW * (i + 1));
-        expect(box.minY, `${d.label} slot ${i} top`).toBeGreaterThan(f.tray.y);
-        expect(box.maxY, `${d.label} slot ${i} bottom`).toBeLessThan(f.tray.y + f.tray.height);
+        expect(box.minX).toBeGreaterThan(slot.x);
+        expect(box.maxX).toBeLessThan(slot.x + slot.width);
+        expect(box.minY, `${d.label} slot ${i} top`).toBeGreaterThan(slot.y);
+        expect(box.maxY, `${d.label} slot ${i} bottom`).toBeLessThan(slot.y + slot.height);
         expect(overlaps(box, f.board)).toBe(false);
       });
       // The dimmed slot is drawn with the 0.45 materials, outline included.
@@ -1040,7 +1045,7 @@ describe('Reef Builder 3D: the child\'s Islander and Pip in the band', () => {
     world.dispose();
   });
 
-  it('ends the sideways band in one slim bamboo rail at its lower edge, with no screen or fence below it', () => {
+  it('adds short bamboo posts under the taller sideways band', () => {
     const world = new LagoonWorld(defaultLook);
     for (const d of DEVICES) {
       world.update(frame(d));
@@ -1055,9 +1060,10 @@ describe('Reef Builder 3D: the child\'s Islander and Pip in the band', () => {
       // Inside the band, at its lower edge: no taller than one slim pole and its ink.
       expect(box.minX, d.label).toBeGreaterThanOrEqual(f.band.x);
       expect(box.maxX, d.label).toBeLessThanOrEqual(f.band.x + f.band.width);
-      expect(box.maxY, d.label).toBeLessThanOrEqual(bandBottom);
-      expect(box.maxY, d.label).toBeGreaterThan(bandBottom - 3);
-      expect(box.maxY - box.minY, d.label).toBeLessThanOrEqual(2 * pole + 2 * FRAME_INK_PT + 1);
+      const posts = f.band.height >= 156 ? 32 : 0;
+      expect(box.maxY, d.label).toBeLessThanOrEqual(bandBottom + posts + 2);
+      expect(box.maxY, d.label).toBeGreaterThan(bandBottom + posts - 3);
+      expect(box.maxY - box.minY, d.label).toBeLessThanOrEqual(2 * pole + 2 * FRAME_INK_PT + posts + 1);
       // The sideways pole grows with the space size from the slim one, never past the full one.
       expect(pole, d.label).toBeGreaterThanOrEqual(SLIM_POLE_RADIUS_PT);
       expect(pole, d.label).toBeLessThanOrEqual(POLE_RADIUS_PT);

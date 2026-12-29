@@ -253,6 +253,25 @@ describe('polyphonic arcade audio', () => {
       mock.players.length = 0;
     }
   });
+  it('pins Reef at 11 players in World 1 and Free Play with the switch empty', async () => {
+    const { reefLevel } = await import('../src/arcade/games/reef-builder/engine');
+    const { REEF_3D } = await import('../src/arcade/games/reef-builder/play/choose');
+    const worlds = REEF_3D as Set<string>;
+    const saved = [...worlds];
+    worlds.clear();
+    try {
+      for (const level of [reefLevel('w1-1'), 'endless'] as const) {
+        await act(async () => { tree = create(<AudioHarness game="reef-builder" level={level}/>); });
+        expect(mock.players.length + 1).toBe(11);
+        await act(async () => tree!.unmount());
+        tree = undefined;
+        mock.players.length = 0;
+      }
+    } finally {
+      for (const world of saved) worlds.add(world);
+    }
+  });
+
   it('rotates four distinct voices and queues overflow until a finished voice has awaited rewind', async () => {
     // Fruit Bat's lift has four voices, as the 2D flap it replaced (p1.13).
     await act(async () => { tree = create(<AudioHarness game="fruit-bat-flight"/>); });

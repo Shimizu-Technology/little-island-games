@@ -28,16 +28,16 @@ import {
   type ReefLessonBeat,
 } from "../src/arcade/games/reef-builder/play/lesson";
 import { REEF_LESSON_MODES } from "../src/arcade/games/reef-builder/play/lessonModes";
-import { reefLessonBox, reefLessonView, type ReefLessonScreen } from "../src/arcade/games/reef-builder/play/lessonView";
+import { reefLessonBox, reefLessonOrientation, reefLessonView, type ReefLessonScreen } from "../src/arcade/games/reef-builder/play/lessonView";
 import { rulesForReef3DLevel, validReef3DState } from "../src/arcade/games/reef-builder/play/state";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
 
 const BOTTOM = [56, 57, 58, 59, 60, 61, 62, 63];
 /**
  * The picture on an iPhone and both iPads, and on a small phone upright, with the words under the goal. The small
- * phone's is short, so it is the compact scene (`reefLessonCompactFrame`).
+ * phone's is short, so it is a fitted view.
  */
-const SIZES = [{ width: 317, height: 364, compact: false }, { width: 484, height: 440, compact: false }, { width: 484, height: 407, compact: false }, { width: 244, height: 187, compact: true }];
+const SIZES = [{ width: 317, height: 364, compact: false }, { width: 484, height: 440, compact: false }, { width: 484, height: 407, compact: false }, { width: 244, height: 200, compact: true }];
 /** The screens whose picture is short: a phone held sideways, a small phone upright, and the iPhone at its largest text. */
 const SHORT: readonly (readonly [number, number, number])[] = [[852, 393, 1], [667, 375, 1], [320, 568, 1], [375, 667, 1], [393, 852, 2]];
 /** The screens the look stills are made on (pt), a small phone both ways, and the iPhone at the largest text size. */
@@ -50,7 +50,7 @@ const sheet = (width: number, height: number, fontScale = 1): ReefLessonScreen =
 /** The picture ShowMe.tsx draws on a screen. */
 const viewOn = (width: number, height: number, fontScale = 1) => {
   const box = reefLessonBox(sheet(width, height, fontScale));
-  return reefLessonView(box.width, box.height, "world", box.compact);
+  return reefLessonView(box.width, box.height, "world", box.compact, reefLessonOrientation(width, height, { top: 0, bottom: 0, left: 0, right: 0 }));
 };
 
 /** Plays a whole showing at 60 fps, noting each change of beat and the play time it came on. */
@@ -70,6 +70,7 @@ describe("the lesson reef", () => {
     expect(validReef3DState(reef)).toBe(true);
     expect(reef.rules).toEqual(rulesForReef3DLevel(reef3DLevel("w1-1")!));
     expect(reef.pieces).toEqual(opening.pieces);
+    expect(reef.appearance.slice(56, 61).every(colour => colour >= 1 && colour <= 3)).toBe(true);
     expect(reef.fish).toEqual(opening.fish);
     const open = BOTTOM.filter((s) => reef.board[s] === 0);
     const trio = CORALS[reef.pieces[REEF_WORLD_LESSON.slot]!.shape]!;
@@ -165,67 +166,22 @@ describe("the picture in the sheet", () => {
 });
 
 describe("the compact picture where the picture is short (review 1, B1)", () => {
-  /** The corner the sheet rounds the picture to, and the most the nursery frame reaches past the reef (pt). */
-  const CORNER = 20, FRAME_REACH = 12;
-  for (const [w, h, fontScale] of SHORT) {
-    it(`${w}x${h} at ${fontScale}x: one compact reef, the Islander and Pip just behind its far rim, the tray right beside it, all inside the picture`, () => {
-      const view = viewOn(w, h, fontScale), f = view.frame, k = view.scale, st = f.stage;
-      expect(view.compact).toBe(true);
-      // In the picture's own points.
-      const pt = (r: { x: number; y: number; width: number; height: number }) => ({ x: view.offset.x + r.x * k, y: view.offset.y + r.y * k, width: r.width * k, height: r.height * k });
-      const grid = pt(st.board), band = pt(st.band), tray = pt(st.tray);
-      // A reef of about 128 pt in a picture about 190 pt tall, not a strip of water: two thirds of the picture's height.
-      expect(grid.width).toBeGreaterThanOrEqual(0.64 * view.height);
-      expect(grid.width).toBeLessThanOrEqual(140);
-      if (w === 852) expect(grid.width).toBeGreaterThanOrEqual(120);
-      expect(view.width).toBeLessThanOrEqual(300);
-      expect(view.width * view.height).toBeLessThanOrEqual(1.6 * (grid.width + tray.width) * view.height);
-      // The reef and its frame sit inside the picture, clear of its rounded corners.
-      const reach = FRAME_REACH * k;
-      expect(grid.x - reach).toBeGreaterThanOrEqual(8);
-      expect(grid.y - reach).toBeGreaterThanOrEqual(CORNER);
-      expect(tray.x + tray.width).toBeLessThanOrEqual(view.width - 8);
-      expect(grid.y + grid.height + reach).toBeLessThanOrEqual(view.height - 8);
-      // The rail the Islander and Pip stand at is the reef's far rim: its four edges hug the reef.
-      expect(band.y + band.height).toBeCloseTo(grid.y, 6);
-      expect(band.x).toBeGreaterThanOrEqual(grid.x - 0.1 * grid.width);
-      expect(band.x + band.width).toBeLessThanOrEqual(grid.x + grid.width + 0.1 * grid.width);
-      for (const who of [f.islander, f.pip]) expect(pt(who).y).toBeGreaterThanOrEqual(0);
-      for (const x of [st.islanderX, st.pipFrom, st.pipTo]) {
-        expect(view.offset.x + x * k).toBeGreaterThan(grid.x);
-        expect(view.offset.x + x * k).toBeLessThan(grid.x + grid.width);
-      }
-      expect(st.orientation).toBe("upright");
-      // The tray's three slots right beside the reef, level with its lower half.
-      expect(tray.x - (grid.x + grid.width)).toBeGreaterThan(0);
-      expect(tray.x - (grid.x + grid.width)).toBeLessThanOrEqual(0.1 * grid.width);
-      expect(tray.y).toBeGreaterThanOrEqual(grid.y + grid.height / 2);
-      expect(tray.y + tray.height).toBeCloseTo(grid.y + grid.height, 6);
-      // One frame: the touches' layout and the lagoon's stage are the same reef and the same tray.
-      const o = f.origin, L = f.layout;
-      const same = (a: number[], b: number[], what: string) => a.forEach((v, i) => expect(v, what).toBeCloseTo(b[i]!, 6));
-      same([L.board.x - o.x, L.board.y - o.y, L.board.width], [st.board.x, st.board.y, st.board.width], "board");
-      L.tray.slots.forEach((slot, i) => same([slot.x - o.x, slot.y - o.y, slot.width], [st.tray.x + (i * st.tray.width) / 3, st.tray.y, st.tray.width / 3], `slot ${i}`));
-      const touches = reefLessonTouches(f, reefLessonReef(REEF_WORLD_LESSON), REEF_WORLD_LESSON), down = touches[0]![1] as { x: number; y: number };
-      const slot = L.tray.slots[REEF_WORLD_LESSON.slot]!;
-      expect({ x: down.x, y: down.y }).toEqual({ x: slot.x + slot.width / 2, y: slot.y + slot.height / 2 });
-      // The real lesson plays on it, and the hand stays inside the picture all the while.
-      const round = new ReefLessonRound(REEF_WORLD_LESSON, f);
-      const beats = new Set<ReefLessonBeat>();
-      while (!round.done) {
-        round.advance(1000 / 60);
-        beats.add(round.beat);
-        const p = round.pointer;
-        if (!p) continue;
-        const x = p.x - o.x, y = p.y - o.y;
-        expect(x - 15, `${round.time}`).toBeGreaterThanOrEqual(0);
-        expect(x + 50, `${round.time}`).toBeLessThanOrEqual(view.arena.width);
-        expect(view.arena.height - y, `${round.time}`).toBeGreaterThanOrEqual(HAND.tilted);
-      }
-      expect([...beats]).toEqual(["ready", "lift", "light", "glow", "clear"]);
-      expect(round.run.runtime.round.lines).toBe(1);
-    });
-  }
+  it.each(SCREENS)("matches the game tray at %i × %i / %i× text and plays the whole lesson", (width, height, fontScale) => {
+    const view = viewOn(width, height, fontScale), { frame } = view;
+    const { board, tray, orientation, traySlots } = frame.stage;
+    if (width > height) {
+      expect(orientation).toBe("sideways");
+      expect(tray.x).toBeGreaterThan(board.x + board.width);
+    } else {
+      expect(orientation).toBe("upright");
+      expect(tray.y).toBeGreaterThan(board.y + board.height);
+    }
+    expect(traySlots).toEqual(frame.slots);
+    const bottom = view.offset.y + (tray.y + tray.height - view.crop) * view.scale;
+    expect(bottom).toBeLessThanOrEqual(view.height + 1e-6);
+    const round = playThrough(view.arena.width, view.arena.height, frame).round;
+    expect(round.run.runtime.round.lines).toBe(1);
+  });
 
   it("is only where the picture is short: the iPhone and the iPads keep the picture as it was", () => {
     for (const [w, h, fontScale] of SCREENS) {

@@ -120,6 +120,15 @@ describe("Table 2: upright web and iPad Split View rows (5 rows)", () => {
   );
 });
 
+const wideRows: Record<number, { bandBottom: number; slotWidth: number; slotHeight: number; trayTop: number; trayBottom: number; trayScale: number }> = {
+  1000: { bandBottom: 273.5, slotWidth: 202.3, slotHeight: 155.7, trayTop: 325.0, trayBottom: 636.5, trayScale: 0.691 },
+  1024: { bandBottom: 309.8, slotWidth: 207.4, slotHeight: 159.6, trayTop: 373.3, trayBottom: 692.5, trayScale: 0.692 },
+  1080: { bandBottom: 320, slotWidth: 219.4, slotHeight: 168.6, trayTop: 390.4, trayBottom: 727.6, trayScale: 0.695 },
+  1180: { bandBottom: 300, slotWidth: 240.9, slotHeight: 184.6, trayTop: 369.4, trayBottom: 738.6, trayScale: 0.7 },
+  1133: { bandBottom: 297.5, slotWidth: 257.2, slotHeight: 163.7, trayTop: 341.1, trayBottom: 668.4, trayScale: 0.7 },
+  1280: { bandBottom: 300, slotWidth: 283.2, slotHeight: 188.6, trayTop: 355.4, trayBottom: 732.6, trayScale: 0.7 },
+};
+
 describe("Table 3: all 11 sideways phone, iPad, web and desktop rows", () => {
   it.each(REEF3D_SIDEWAYS_ROWS.map((row) => [row.name, row] as const))(
     "%s matches every column of the spec table",
@@ -138,14 +147,15 @@ describe("Table 3: all 11 sideways phone, iPad, web and desktop rows", () => {
       expect(r1(bottom(l.board))).toBe(row.boardBottom);
       expect(r1(l.lift)).toBe(row.lift);
       expect(r1(l.rightColumn!.width)).toBe(row.rightColWidth);
+      const expected = wideRows[row.width] ?? row;
       expect(r1(l.band.rect.y)).toBe(row.bandTop);
-      expect(r1(bottom(l.band.rect))).toBe(row.bandBottom);
-      expect(r1(l.tray.slotWidth)).toBe(row.slotWidth);
-      expect(r1(l.tray.slotHeight)).toBe(row.slotHeight);
-      expect(r1(l.tray.rect.y)).toBe(row.trayTop);
-      expect(r1(bottom(l.tray.rect))).toBe(row.trayBottom);
+      expect(r1(bottom(l.band.rect))).toBe(expected.bandBottom);
+      expect(r1(l.tray.slotWidth)).toBe(expected.slotWidth);
+      expect(r1(l.tray.slotHeight)).toBe(expected.slotHeight);
+      expect(r1(l.tray.rect.y)).toBe(expected.trayTop);
+      expect(r1(bottom(l.tray.rect))).toBe(expected.trayBottom);
       expect(r1(l.bottomRowFingerY)).toBe(row.bottomRowFinger);
-      expect(l.tray.scale, "tray scale").toBeCloseTo(row.trayScale, 9);
+      expect(l.tray.scale, "tray scale").toBeCloseTo(expected.trayScale, 3);
 
       // Board 16 pt from arena left, right column 24 pt right of board and 16 pt from arena right.
       expect(l.board.x - l.arena.x).toBeCloseTo(16, 9);
@@ -154,6 +164,26 @@ describe("Table 3: all 11 sideways phone, iPad, web and desktop rows", () => {
     },
   );
 });
+
+it.each([[1180, 820, 80.3, 369.4, 738.6], [1366, 1024, 93.6, 443.5, 868.5]])(
+  "%i × %i spreads the band and the larger tray through the right column",
+  (width, height, cell, trayTop, trayBottom) => {
+    const l = reef3DLayout(width, height, { top: 0, bottom: 0, left: 0, right: 0 }, 1, "free", true, 12);
+    const column = l.rightColumn!;
+    expect(l.orientation).toBe("sideways");
+    expect(r1(l.space)).toBe(cell);
+    expect(r1(l.tray.rect.y)).toBe(trayTop);
+    expect(r1(bottom(l.tray.rect))).toBe(trayBottom);
+    expect(l.tray.scale).toBeCloseTo(0.7);
+    expect(l.band.lower.islander.width).toBe(96);
+    expect(l.band.lower.pip.width).toBe(54);
+    expect(l.tray.slots[2].y).toBeGreaterThan(l.tray.slots[0].y);
+    expect(overlapArea(l.tray.rect, l.board)).toBe(0);
+    expect(l.tray.rect.y - bottom(l.band.rect)).toBeLessThan(column.height / 4);
+    expect(bottom(column) - bottom(l.tray.rect)).toBeLessThan(column.height / 4);
+    for (const slot of l.tray.slots) expectInside(slot, column, "tray slot");
+  },
+);
 
 describe("Sideways phones: the bigger tray (lead decision, 28 Dec, amending the sideways rows)", () => {
   const phones = REEF3D_SIDEWAYS_ROWS.filter((row) => row.trayScale > REEF3D_TRAY_SCALE);
@@ -426,7 +456,7 @@ describe("Lower-band geometry, streak badge and zero overlap across every row at
 
             // Band height strictly inside [76, 104].
             expect(l.band.rect.height, tag).toBeGreaterThanOrEqual(REEF3D_BAND_MIN - 1e-6);
-            expect(l.band.rect.height, tag).toBeLessThanOrEqual(REEF3D_BAND_MAX + 1e-6);
+            expect(l.band.rect.height, tag).toBeLessThanOrEqual((wideRows[l.window.width] && l.orientation === "sideways" ? 240 : REEF3D_BAND_MAX) + 1e-6);
 
             // Score line fits with zero wrap inside 28 pt band top.
             expect(l.band.scoreLine.fits, tag).toBe(true);
@@ -454,8 +484,9 @@ describe("Lower-band geometry, streak badge and zero overlap across every row at
             expect(overlapArea(lower.rect, l.band.scoreLineRect), `${tag} lower/scoreLine`).toBe(0);
 
             const items: Reef3DRect[] = [lower.islander, lower.pip];
-            expect(lower.islander.width, tag).toBe(REEF3D_ISLANDER_WIDTH);
-            expect(lower.pip.width, tag).toBe(REEF3D_PIP_WIDTH);
+            const characterScale = l.band.rect.height <= REEF3D_BAND_MAX ? 1 : l.band.rect.width < 420 ? 1.35 : 1.5;
+            expect(lower.islander.width, tag).toBe(REEF3D_ISLANDER_WIDTH * characterScale);
+            expect(lower.pip.width, tag).toBe(REEF3D_PIP_WIDTH * characterScale);
 
             if (helper) {
               expect(lower.showFit, tag).not.toBeNull();

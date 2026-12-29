@@ -47,7 +47,7 @@ import {
   type ReefLessonScript,
 } from "./lesson";
 import { reefLessonModeOf } from "./lessonModes";
-import { reefLessonBox, reefLessonView } from "./lessonView";
+import { reefLessonBox, reefLessonOrientation, reefLessonView } from "./lessonView";
 import { REEF3D_INTRO_WORDS } from "./words";
 
 const INK = "#24414A";
@@ -105,7 +105,8 @@ function ReefLessonPicture({ lesson, mode, scenery, outfit, active, goal, held }
   // The sheet shows the world intro's words under the goal (entry.tsx `teachingDetail`): the picture leaves them room.
   const box = useMemo(() => reefLessonBox({ width: screenW, height: screenH, insets: { top: safe.top, bottom: safe.bottom }, fontScale: fontScale ?? 1, goal, detail: REEF3D_INTRO_WORDS }),
     [screenW, screenH, safe.top, safe.bottom, fontScale, goal]);
-  const view = useMemo(() => reefLessonView(box.width, box.height, mode, box.compact), [box.width, box.height, box.compact, mode]);
+  const orientation = reefLessonOrientation(screenW, screenH, safe);
+  const view = useMemo(() => reefLessonView(box.width, box.height, mode, box.compact, orientation), [box.width, box.height, box.compact, mode, orientation]);
   // The look is kept as the sheet opened with it: a fresh profile's look is a new object on every render.
   const islander = useActiveIslanderLook();
   const [look] = useState(islander);

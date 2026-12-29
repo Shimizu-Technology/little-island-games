@@ -4,14 +4,15 @@
  */
 import React from "react";
 import { View } from "react-native";
-import Constants from "expo-constants";
 import { Copy } from "../../../../components/ui";
-import { describeReef3DTally, reef3DTally, showReef3DFrameMeter } from "./meter";
+import { describeReef3DTally, reef3DTally } from "./meter";
+
+import { useReef3DFrameMeter } from "./useFrameMeter";
 
 const INK = "#24414A";
 
 export function ReefPauseMeter() {
-  if (!showReef3DFrameMeter(Constants.expoConfig)) return null;
+  if (!useReef3DFrameMeter()) return null;
   const t = describeReef3DTally(reef3DTally());
   return <View testID="reef3d-frame-meter" style={{ padding: 10, borderRadius: 14, backgroundColor: "#F4EBDC", gap: 2 }}>
     <Copy style={{ fontWeight: "800", fontSize: 14, color: INK }}>Frame meter (test build)</Copy>

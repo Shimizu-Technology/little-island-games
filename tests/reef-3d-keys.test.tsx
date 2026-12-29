@@ -87,7 +87,12 @@ async function element(p: Partial<ReefBoard3DProps>) {
 async function mount(p: Partial<ReefBoard3DProps> = {}) { const el = await element(p); await act(async () => { root = TestRenderer.create(el); }); await frames(12); }
 async function rerender(p: Partial<ReefBoard3DProps>) { const el = await element(p); await act(async () => { root!.update(el); }); }
 async function frames(n: number) { await act(async () => { for (let i = 0; i < n; i++) hoisted.gl!.onFrame({} as never, 0, 0, hoisted.gl!.active ? 1 / 60 : 0); }); }
-const last = () => saves[saves.length - 1]!;
+const last = () => {
+  const saved = saves.at(-1);
+  if (saved) return saved;
+  const p = root!.root.findAll(n => typeof n.props.seed === "number" && typeof n.props.onSaveReef === "function")[0].props as ReefBoard3DProps;
+  return createReef3D(p.level === "endless" ? "endless" : p.level.id, p.seed, p.helper);
+};
 const host = (id: string) => root!.root.findAll(n => n.props.testID === id && typeof n.type === "string");
 
 /** A keydown as the browser sends it. Returns whether the board took it (prevented the page's own use). */

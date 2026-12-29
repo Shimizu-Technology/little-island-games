@@ -10,7 +10,7 @@
  * (read from scripts/arcade-speech.json) and "Hear how to play".
  */
 import { readFileSync } from "node:fs";
-import React, { createContext } from "react";
+import React, { createContext, useContext } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
@@ -23,6 +23,7 @@ import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
 import { withReef3D } from "../src/arcade/games/reef-builder/play/entry";
 import { reef3DParts } from "../src/arcade/games/reef-builder/play/Round3D";
+import { REEF_LESSON_FADE_MS, REEF_LESSON_LINES, REEF_LESSON_READER_LEAD_MS, REEF_LESSON_READER_STILL_MS } from "../src/arcade/games/reef-builder/play/lesson";
 import { REEF_3D } from "../src/arcade/games/reef-builder/play/choose";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 
@@ -32,7 +33,7 @@ await vi.hoisted(async () => {
   // The arcade's clips resolve to their paths, as Metro resolves them to asset ids.
   for (const ext of [".wav", ".m4a", ".mp3"]) extensions[ext] = (m, path) => { m.exports = path; };
 });
-const seen = vi.hoisted(() => ({ builtIn: [] as Record<string, unknown>[], said: [] as string[], played: [] as string[], reader: false, announced: [] as string[], frame: null as GLFrame | null }));
+const seen = vi.hoisted(() => ({ builtIn: [] as Record<string, unknown>[], said: [] as string[], played: [] as string[], reader: false, announced: [] as string[], timeline: [] as { type: "audio" | "announcement"; value: string }[], frame: null as GLFrame | null }));
 const fade = vi.hoisted(() => ({ hold: false, pending: [] as (() => void)[] }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
@@ -53,7 +54,7 @@ vi.mock("react-native", () => {
     Pressable: "Pressable", Modal: "Modal", KeyboardAvoidingView: "KeyboardAvoidingView",
     Keyboard: { dismiss: () => {} },
     BackHandler: { addEventListener: () => ({ remove: () => {} }) },
-    AccessibilityInfo: { sendAccessibilityEvent: () => {}, isScreenReaderEnabled: async () => seen.reader, announceForAccessibility: (line: string) => { seen.announced.push(line); } },
+    AccessibilityInfo: { sendAccessibilityEvent: () => {}, isScreenReaderEnabled: async () => seen.reader, announceForAccessibility: (line: string) => { seen.announced.push(line); seen.timeline.push({ type: "announcement", value: line }); } },
     StyleSheet: {
       create: (s: object) => s,
       absoluteFill: {},
@@ -94,10 +95,21 @@ vi.mock("react-native-gesture-handler", () => {
 vi.mock("expo-router", () => { const navigation = { setOptions() {} }; return { router: { replace: vi.fn(), push: vi.fn() }, useNavigation: () => navigation }; });
 vi.mock("expo-constants", () => ({ default: { expoConfig: { extra: {} } } }));
 // The voice player: it plays any line the speech layer hands it, while sound is on.
-vi.mock("../src/components/Audio", () => ({
-  AudioPreferences: createContext({}),
-  useSoundControls: (enabled: boolean) => ({ play: (key: string) => { if (!enabled) return false; seen.played.push(key); return true; }, stop() {} }),
-}));
+vi.mock("../src/components/Audio", () => {
+  const AudioPreferences = createContext<{ narration?: boolean; narrationVolume?: number }>({});
+  return {
+    AudioPreferences,
+    useSoundControls: (enabled: boolean) => {
+      const { narration, narrationVolume } = useContext(AudioPreferences);
+      return { play: (key: string) => {
+        if (!enabled || narration === false || narrationVolume === 0) return false;
+        seen.played.push(key);
+        seen.timeline.push({ type: "audio", value: key });
+        return true;
+      }, stop() {} };
+    },
+  };
+});
 vi.mock("expo-audio", () => ({
   createAudioPlayer: () => ({ play() {}, pause() {}, remove() {}, seekTo: async () => {}, addListener: () => ({ remove() {} }) }),
   useAudioPlayer: () => ({ play() {}, pause() {} }),
@@ -157,7 +169,7 @@ const wait = (ms: number) => act(async () => { await new Promise(done => setTime
 beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  seen.builtIn = []; seen.said = []; seen.played = []; seen.reader = false; seen.announced = []; seen.frame = null; fade.hold = false; fade.pending = [];
+  seen.builtIn = []; seen.said = []; seen.played = []; seen.reader = false; seen.announced = []; seen.timeline = []; seen.frame = null; fade.hold = false; fade.pending = [];
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
   db.raw = JSON.stringify({ ...emptySave(), learning });
 });
@@ -250,25 +262,56 @@ it("Make Ten switched on keeps the screen's own lesson until RB1.21 brings its o
   expect(drawn).toEqual({ own: false, builtIn: true, said: ["arcade-reef-ten-3d"], played: ["arcade-reef-ten-3d"], words: [] });
 });
 
-it("VoiceOver gets one narration path on open, Hear and Close while the stills keep drawing", async () => {
+const intro = { type: "audio", value: "arcade-reef-intro-3d" };
+const still = (i: number) => root!.root.findAll(n => typeof n.type === "string" && n.props.testID === `reef-lesson-still-${i}`);
+const drawLesson = () => act(async () => { seen.frame!({} as never, 390, 844, 0); });
+
+async function openReaderLesson(narration: boolean, narrationVolume = 0.75) {
   seen.reader = true;
   const save = JSON.parse(db.raw!);
-  db.raw = JSON.stringify({ ...save, settings: { ...save.settings, sound: true, narration: true } });
+  db.raw = JSON.stringify({ ...save, settings: { ...save.settings, sound: true, narration, narrationVolume } });
   await mount(withReef3D(BASE, { on: new Set(["w1", "endless"]), ...reef3DParts }));
   await openLevel("w1-1", "World 1");
   await press(showMeButton(), "Show me");
   await untilReefPicture();
-  expect(seen.played).toEqual(["arcade-reef-intro-3d"]);
+  expect(still(0)).toHaveLength(1);
   expect(seen.frame).toBeTypeOf("function");
-  await act(async () => { seen.frame!({} as never, 390, 844, 0); });
-  await wait(1900);
-  expect(seen.announced).toEqual([]);
+}
+
+it("VoiceOver hears only the recorded intro on open and Hear while the stills advance", async () => {
+  await openReaderLesson(true);
+  expect(seen.timeline).toEqual([intro]);
+  await drawLesson();
+  await wait(REEF_LESSON_READER_LEAD_MS + 100);
+  expect(seen.timeline).toEqual([intro]);
+
   await press(hear(), "Hear how to play");
-  expect(seen.played).toEqual(["arcade-reef-intro-3d", "arcade-reef-intro-3d"]);
+  expect(seen.timeline).toEqual([intro, intro]);
+  await wait(REEF_LESSON_READER_STILL_MS + REEF_LESSON_FADE_MS + 100);
+  expect(still(1)).toHaveLength(1);
+  await drawLesson();
+  expect(seen.timeline).toEqual([intro, intro]);
   await press(closeButton(), "Close Show me");
-  await wait(1900);
-  expect(seen.announced).toEqual([]);
-  expect(seen.played).toHaveLength(2);
+  await wait(REEF_LESSON_READER_LEAD_MS + 100);
+  expect(seen.timeline).toEqual([intro, intro]);
+});
+
+it.each([[false, 0.75], [true, 0]])("VoiceOver says the drawn steps in order with narration %s and volume %s", async (narration, volume) => {
+  await openReaderLesson(narration, volume);
+  await press(hear(), "Hear how to play");
+  expect(seen.timeline).toEqual([]);
+  await drawLesson();
+  await wait(REEF_LESSON_READER_LEAD_MS + 100);
+  const lift = { type: "announcement", value: REEF_LESSON_LINES.lift };
+  expect(seen.timeline).toEqual([lift]);
+  await wait(REEF_LESSON_READER_STILL_MS + REEF_LESSON_FADE_MS + 100);
+  expect(still(1)).toHaveLength(1);
+  expect(seen.timeline).toEqual([lift]);
+  await drawLesson();
+  await wait(40);
+  expect(seen.timeline).toEqual([lift, { type: "announcement", value: REEF_LESSON_LINES.light }]);
+  await press(closeButton(), "Close Show me");
+  expect(seen.played).toEqual([]);
 });
 
 it("with REEF_3D empty, as shipped: every world's level and Free Play show Teaching.tsx and hear today's intro", async () => {

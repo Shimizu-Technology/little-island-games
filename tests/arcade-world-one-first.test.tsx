@@ -21,6 +21,7 @@ import { addLearner, selectLearner } from '../src/learn/learners';
 import type { ArcadeGame, ArcadeLevel } from '../src/arcade/types';
 import { dressWorldOneFirst, WORLD_ONE_FIRST_BOARD, WORLD_ONE_FIRST_ID } from './helpers/world-one-first';
 import { isWorldOneFirst } from './helpers/game-marks';
+import { REEF_3D } from '../src/arcade/games/reef-builder/play/choose';
 import { orderOwnWeather } from '../src/arcade/games/tall-order/play/entry';
 
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
@@ -176,6 +177,34 @@ describe('own weather', () => {
       expect(weatherInArena(), `${g.id} endless`).toBe(1);
       await act(async () => { root!.unmount(); });
       root = undefined;
+    }
+  });
+
+  it('Reef with the switch empty has one shared weather layer in World 1 and Free Play', async () => {
+    const worlds = REEF_3D as Set<string>;
+    const saved = [...worlds];
+    worlds.clear();
+    vi.resetModules();
+    vi.doMock('../src/arcade/games/reef-builder/play/choose', async importOriginal => ({
+      ...await importOriginal<typeof import('../src/arcade/games/reef-builder/play/choose')>(), REEF_3D: worlds,
+    }));
+    const checkpoint = arcadePlays['reef-builder'];
+    try {
+      const { arcadePlays: empty } = await vi.importActual<typeof import('../src/arcade/plays')>('../src/arcade/plays');
+      const reef = empty['reef-builder'];
+      expect(reef.ownWeather).toBeUndefined();
+      arcadePlays['reef-builder'] = { ...reef, Board: checkpoint.Board };
+      await open(game('reef-builder'));
+      for (const level of ['w1-1', 'endless'] as const) {
+        await play(level);
+        expect(weatherInArena(), level).toBe(1);
+        await clear(); await backToMap();
+      }
+    } finally {
+      arcadePlays['reef-builder'] = checkpoint;
+      for (const world of saved) worlds.add(world);
+      vi.doUnmock('../src/arcade/games/reef-builder/play/choose');
+      vi.resetModules();
     }
   });
 

@@ -257,7 +257,8 @@ async function touch(kind: "down" | "move" | "up" | "cancel", id: number, x: num
 }
 /** A drop as a child makes it: the planning bot's choice (or `move`) dragged from the tray, on the board's own framing. */
 async function drop(learner: string, move?: { slot: number; row: number; col: number }, at?: Reef3DState) {
-  const p = board()[0].props, round = at ?? roundOf(learner);
+  const p = board()[0].props;
+  const round = at ?? roundOf(learner) ?? createReef3D(p.level === "endless" ? "endless" : p.level.id, p.seed, p.helper);
   const m = move ?? showReef3DFit(round) ?? legalReef3DMoves(round)[0];
   await dragCoral(touch, boardFrameOf(p.width, p.height, round, p.textScale ?? 1), round, m);
   await frames(2);
@@ -348,6 +349,8 @@ describe("RB1.13 a World 1 and a Free Play round on the real board", () => {
     if (pressables(/I.m ready/).length) await press(/I.m ready/);
     await boardUp();
     expect(provedReef.levels["w1-1"]).toContain(board()[0].props.seed);
+    expect(store().reefRecords[STAR]).toBeUndefined();
+    expect(screenText()).not.toContain("Starting a new round replaces your saved reef.");
     // The round the board opened, followed here by the same engine: the drops are the child's, whatever reaches the save.
     let mine = createReef3D("w1-1" as never, board()[0].props.seed, false);
     const writes = () => double.calls.filter(c => c.method === "set" && c.key === reefRecordKey(STAR)).length;
@@ -357,11 +360,11 @@ describe("RB1.13 a World 1 and a Free Play round on the real board", () => {
       mine = reduceReef3D(mine, { type: "place", ...move });
       expect(actionsOf("save-round"), `drop ${i}`).toEqual([]);
       expect(roundOf(STAR)?.moves, `drop ${i}`).toBe(i);
-      await waitFor(() => writes() === i + 1, 2_000);
+      await waitFor(() => writes() === i, 2_000);
       expect(JSON.parse(recordOnDisk(STAR)!).state).toEqual(JSON.parse(JSON.stringify(mine)));
     }
     await seconds(1);
-    expect(writes()).toBe(4);
+    expect(writes()).toBe(3);
     expect(actionsOf("save-round")).toEqual([]);
     // Free Play: the raw entropy, its own Helper line, and the name's saved best handed to the board.
     await press(/^Map$/); await press(/Leave round/);
@@ -517,7 +520,7 @@ describe("RB1.13 onEnd saves once", () => {
     await press(/^Try again$/);
     await boardUp();
     expect(screenText()).not.toMatch(/Get ready|Ready\?/);
-    await waitFor(() => roundOf(WAVE)?.moves === 0 && roundOf(WAVE).status === "playing", 2_000);
+    expect(store().reefRecords[WAVE]).toBeUndefined();
     await frames(1);
     await drop(WAVE);
     expect(roundOf(WAVE).moves).toBe(1);
@@ -743,6 +746,7 @@ describe("RB1.13 the four real-play save scenarios on the real board", () => {
     expect(board()[0].props.best).toBeNull();
     const learner = store().save.learning?.active ?? "family";
     let n = 0;
+    await drop(learner);
     while (roundOf(learner).score <= 900 && roundOf(learner).status === "playing" && n++ < 150) await drop(learner);
     const score = roundOf(learner).score;
     expect(score).toBeGreaterThan(880);
@@ -804,6 +808,7 @@ describe("RB1.13 fix round 1: the frame meter, a refused round's note, and a ref
       await selectLearner(STAR);
       await pickLevel("w1-2");
       await startRound();
+      await waitFor(() => board()[0].props.measureFrames === meter, 3_000);
       expect(board()[0].props.measureFrames, `meter ${meter}`).toBe(meter);
       const reads = { n: 0 };
       await act(async () => { for (let i = 0; i < 10; i++) app.gl!.onFrame({} as never, 0, 0, 1 / 60, () => { reads.n++; return undefined; }); });
@@ -878,7 +883,8 @@ describe("RB1.16 VoiceOver on the shared screen: Pause is read first when the sh
     await press(/^Resume play$/);
     expect(app.heard).toEqual(["focus: Pause"]);
     await seconds(0.5);
-    const hearts = roundOf(STAR).hearts;
+    expect(store().reefRecords[STAR]).toBeUndefined();
+    const hearts = 5;
     expect(app.heard).toEqual(["focus: Pause", `say: Helper on, ${hearts} hearts left`]);
     await seconds(1);
     expect(app.heard).toHaveLength(2);

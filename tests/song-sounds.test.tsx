@@ -624,7 +624,8 @@ describe('gated gameSounds registration and shell-N isolation', () => {
     expect(SONG_3D.size).toBe(0);
     const { gameSounds: offTable } = await import('../src/arcade/gameSounds');
     expect(offTable['shell-song']).toBeUndefined();
-    expect(Object.keys(offTable).sort()).toEqual(['fruit-splash', 'tall-order']);
+    // Reef registers through forLevel because its own switch is on.
+    expect(Object.keys(offTable).sort()).toEqual(['fruit-splash', 'reef-builder', 'tall-order']);
 
     // Simulate switching a 3D world on via a test-supplied non-empty SONG_3D.
     vi.resetModules();
@@ -632,7 +633,7 @@ describe('gated gameSounds registration and shell-N isolation', () => {
     const { gameSounds: onTable } = await import('../src/arcade/gameSounds');
     const { useArcadeAudio } = await import('../src/arcade/audio');
     expect(onTable['shell-song']).toBeDefined();
-    expect(Object.keys(onTable).sort()).toEqual(['fruit-splash', 'shell-song', 'tall-order']);
+    expect(Object.keys(onTable).sort()).toEqual(['fruit-splash', 'reef-builder', 'shell-song', 'tall-order']);
     expect(onTable['shell-song']!.fast).toEqual(SONG3D_VOICE_TONES);
     expect(Object.keys(onTable['shell-song']!.tones).sort()).toEqual([...SONG3D_TONES].sort());
     expect(registrationIssues(onTable)).toEqual([]);

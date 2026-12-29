@@ -1,3 +1,4 @@
+import { reefBandCharacterScale } from "../play/traySize";
 import {
   BackSide,
   Box3,
@@ -536,11 +537,12 @@ export class LagoonWorld {
   private placeCharacters(f: ReefStageLayout): void {
     const upright = f.orientation === 'upright';
     const standTop = f.band.y + SCORE_LINE_PT + 1, pole = poleRadiusPt(f);
+    const characterScale = reefBandCharacterScale(f.band.height, f.band.width);
     const bandBottom = f.band.y + f.band.height;
     // Sideways the rim is the band's own rail, its ink just inside the band's lower edge.
     const rimY = upright ? railTopY(f) : bandBottom - 2 * pole - FRAME_INK_PT - 0.5;
     // Fit the head, shoulders and hands between the score line and the rim, and inside the Islander's spot.
-    const ptPerM = Math.max(1, Math.min((rimY - standTop - 2) / (this.rigTop - RIM_ON_BODY), 72 / this.rigWidth));
+    const ptPerM = Math.max(1, Math.min((rimY - standTop - 2) / (this.rigTop - RIM_ON_BODY), 72 * characterScale / this.rigWidth));
     const s = ptPerM / (f.cell * COS_PITCH);
     let islanderZ: number;
     if (upright) {
@@ -564,7 +566,8 @@ export class LagoonWorld {
       const left = f.band.x + 4, right = f.band.x + f.band.width - 4;
       const rect: Rect = { x: left - FRAME_INK_PT, y: rimY - FRAME_INK_PT, width: right - left + 2 * FRAME_INK_PT, height: 2 * pole + 2 * FRAME_INK_PT };
       const z = islanderZ + 2, radius = pole / f.cell;
-      const g = bandRailGeometry((right - left) / f.cell, radius);
+      const posts = characterScale > 1 ? 32 / (f.cell * COS_PITCH) : 0;
+      const g = bandRailGeometry((right - left) / f.cell, radius, posts);
       this.swap(this.railLit, g.geometry);
       this.swap(this.railInk, inflate(g.silhouette, FRAME_INK_PT / f.cell));
       g.silhouette.dispose();
@@ -575,9 +578,9 @@ export class LagoonWorld {
     this.railLit.visible = this.railInk.visible = !!rail;
 
     // Pip: a set height, its belly skimming the lagoon just above the rim.
-    const height = Math.min(PIP_HEIGHT_PT, (rimY - standTop) * 0.7);
+    const height = Math.min(PIP_HEIGHT_PT * characterScale, (rimY - standTop) * 0.7);
     const scaleByHeight = height / (this.pip.height * f.cell * COS_PITCH);
-    const scale = Math.min(scaleByHeight, PIP_LENGTH_PT / (this.pip.length * f.cell));
+    const scale = Math.min(scaleByHeight, PIP_LENGTH_PT * characterScale / (this.pip.length * f.cell));
     this.stand = { rimY, standTop, islanderZ, pip: { scale, bottomY: rimY - 1.5, height: this.pip.height * scale * f.cell * COS_PITCH }, rail };
   }
 
@@ -787,7 +790,9 @@ export class LagoonWorld {
       if (!piece) return;
       const shape = CORALS[piece.shape] ?? CORALS[0];
       const base = f.trayScale ?? TRAY_SCALE, s = base * clamp(piece.scale ?? 1, 0.05, 1 / base), step = s * f.cell;
-      const cx = piece.at?.x ?? f.tray.x + slotW * (i + 0.5), cy = piece.at?.y ?? f.tray.y + f.tray.height / 2;
+      const slot = f.traySlots?.[i];
+      const cx = piece.at?.x ?? (slot ? slot.x + slot.width / 2 : f.tray.x + slotW * (i + 0.5));
+      const cy = piece.at?.y ?? (slot ? slot.y + slot.height / 2 : f.tray.y + f.tray.height / 2);
       const at = (r: number, c: number) => screenToWorld(f, cx + (c - (shape.cols - 1) / 2) * step, cy + (r - (shape.rows - 1) / 2) * step, z);
       const colour = clamp(Math.round(piece.color), 0, COLOURS - 1);
       this.pushCluster((piece.dim ? this.trayDim : this.tray)[colour], piece, at, s, !!piece.dim);
@@ -875,7 +880,9 @@ export class LagoonWorld {
       const f = this.layoutNow, z = this.trayZ(f), slotW = f.tray.width / 3;
       // Bubbles: a ring of small bubbles rising from the empty slot, widening and shrinking away over 270 ms.
       for (const b of fx.bubbles) {
-        const t = clamp(b.t, 0, 1), cx = f.tray.x + slotW * (b.slot + 0.5), cy = f.tray.y + f.tray.height / 2;
+        const t = clamp(b.t, 0, 1), slot = f.traySlots?.[b.slot];
+        const cx = slot ? slot.x + slot.width / 2 : f.tray.x + slotW * (b.slot + 0.5);
+        const cy = slot ? slot.y + slot.height / 2 : f.tray.y + f.tray.height / 2;
         const r = f.cell * (0.25 + 0.35 * t), size = BUBBLE_SIZE * (1 - 0.7 * t) * (0.7 + 0.3 * Math.min(1, t * 4));
         for (let i = 0; i < SLOT_BUBBLES; i++) {
           const ang = (i / SLOT_BUBBLES) * Math.PI * 2 + 0.4;
