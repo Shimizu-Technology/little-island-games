@@ -493,12 +493,13 @@ export const SHEET_END_SPACE = 16;
  * "More below", a slim strip under a sheet's scroll view while some of its content is still below the view's bottom
  * edge: an arrow and a short label in the normal layout, never over the content, so a tap there touches nothing and a
  * hidden control is never under it. It goes once the content's end is in view. A screen reader, which scrolls by itself,
- * skips it. The arcade start card's own strip (ArcadeScreen's StartMore) looks the same.
+ * skips it. The arcade start card's own strip (ArcadeScreen's StartMore) looks the same. On a phone sheet with no
+ * footer it is the sheet's last view, so it keeps clear of the home bar (`bottom`, the safe area's bottom inset).
  */
-function SheetMore() {
+function SheetMore({ bottom }: { bottom: number }) {
   const { fontScale } = useWindowDimensions();
   const scale = Math.min(Math.max(1, fontScale || 1), 1.5);
-  return <View testID="sheet-more" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingTop: 1, paddingBottom: 3, backgroundColor: C.cream }}>
+  return <View testID="sheet-more" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingTop: 1, paddingBottom: 3 + bottom, backgroundColor: C.cream }}>
     <Icon name="down" size={Math.round(14 * scale)} color={C.muted}/>
     <Text maxFontSizeMultiplier={1.5} style={{ fontFamily: font, color: C.muted, fontSize: 12, lineHeight: 16, fontWeight: "800" }}>More below</Text>
   </View>;
@@ -543,9 +544,11 @@ export function Sheet({
    */
   returnFocusTo?: () => HTMLElement | null;
   /**
-   * Where the focus goes as the sheet opens, in place of its title: a button in it, or null for the title. Asked each
-   * time the sheet opens (the Pause sheet, back from How to play, gives it the How to play button). VoiceOver and
-   * TalkBack go there once the sheet is in view; on the web, the keyboard focus does, once the browser's modal is up.
+   * A button in the sheet to give the focus to as it opens (the Pause sheet, back from How to play, gives its How to
+   * play button), asked once each time it opens; null keeps the usual focus. On iOS and Android it is used only by an
+   * `overGame` sheet: VoiceOver and TalkBack go to it, in place of the title, once the open animation has finished (a
+   * native modal sends the reader to itself, and ignores it). On the web the keyboard focus moves to it a task after the
+   * sheet opens, once the browser's modal has taken the focus; null leaves it where the modal put it.
    */
   focusOnOpen?: () => View | null;
 }) {
@@ -568,6 +571,13 @@ export function Sheet({
     const box = extent.current, next = box.view > 0 && box.content - box.y > box.view + 1;
     setMore(previous => previous === next ? previous : next);
   }, []);
+  // A sheet that closes, turns into a `fill` sheet or changes `scrollKey` gets a new scroll view, which starts at the
+  // top and reports its sizes again: what the old one reported (how far it was scrolled, above all) goes with it.
+  useLayoutEffect(() => {
+    extent.current = { view: 0, content: 0, y: 0 };
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The strip goes with the scroll view it measured.
+    setMore(false);
+  }, [shown, fill, scrollKey]);
   const [progress] = useState(() => new Animated.Value(visible ? 1 : 0));
   const focusTarget = useRef(focusOnOpen);
   useLayoutEffect(() => { focusTarget.current = focusOnOpen; }, [focusOnOpen]);
@@ -705,7 +715,7 @@ export function Sheet({
           >
             {children}
           </ScrollView>}
-          {!fill && more && <SheetMore/>}
+          {!fill && more && <SheetMore bottom={footer || wide ? 0 : insets.bottom}/>}
           {footer && (
             <View style={[styles.sheetFooter, { paddingBottom: wide ? 18 : Math.max(insets.bottom, 14) }]}>{footer}</View>
           )}

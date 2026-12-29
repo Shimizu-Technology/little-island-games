@@ -5,6 +5,8 @@
  * - while some of its content is below the scroll view's edge it shows "More below" under the scroll view, never over
  *   the content, and the cue goes once the content's end is in view;
  * - `focusOnOpen` gives the focus to a button in it as it opens (Pause, back from How to play), in place of its title.
+ * - round 1 of review: a sheet closed (or given a new `scrollKey`, or turned into a `fill` sheet and back) at the end of
+ *   its content shows the cue again on its new scroll view; and on a phone sheet with no footer the cue clears the home bar.
  */
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -46,6 +48,12 @@ const report = (view: number, content: number, y = 0) => act(async () => {
   s.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 320, height: view } } });
   s.props.onContentSizeChange(320, content);
   s.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y } } });
+});
+/** A new scroll view's first reports: its height and its content's, and no scroll (it starts at the top). */
+const sizes = (view: number, content: number) => act(async () => {
+  const s: ReactTestInstance = scroll();
+  s.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 320, height: view } } });
+  s.props.onContentSizeChange(320, content);
 });
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); Object.assign(runtime, { os: 'ios', focused: [] }); });
 afterEach(async () => { await act(async () => tree?.unmount()); tree = undefined; vi.runAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -111,4 +119,50 @@ it('on the web `focusOnOpen` gives that button the keyboard focus once the brows
   expect(focused).toBe(0);
   await wait(0);
   expect(focused).toBe(1);
+});
+
+const pause = (props: { visible?: boolean; scrollKey?: number; fill?: boolean; footer?: React.ReactNode } = {}) =>
+  <Sheet visible={props.visible ?? true} overGame title="Your game is paused" onClose={() => {}} scrollKey={props.scrollKey} fill={props.fill} footer={props.footer}>{null}</Sheet>;
+
+it('closed at the end of its content and opened again, an overflowing sheet shows "More below" from its new top', async () => {
+  await draw(pause());
+  await report(400, 560, 160);
+  expect(cues()).toHaveLength(0);
+  await draw(pause({ visible: false }));
+  await wait(300);
+  expect(tree!.root.findAll(n => String(n.type) === 'ScrollView')).toHaveLength(0);
+  await draw(pause());
+  await sizes(400, 560);
+  expect(cues()).toHaveLength(1);
+});
+
+it('a new `scrollKey` (a new scroll view at the top) shows the cue again where the old one had scrolled to the end', async () => {
+  await draw(pause({ scrollKey: 1 }));
+  await report(400, 560, 160);
+  expect(cues()).toHaveLength(0);
+  await draw(pause({ scrollKey: 2 }));
+  await sizes(400, 560);
+  expect(cues()).toHaveLength(1);
+});
+
+it('turned into a `fill` sheet and back, the new scroll view measures from its top', async () => {
+  await draw(pause());
+  await report(400, 560, 160);
+  await draw(pause({ fill: true }));
+  expect(cues()).toHaveLength(0);
+  await draw(pause());
+  await sizes(400, 560);
+  expect(cues()).toHaveLength(1);
+});
+
+it('on a phone sheet with no footer the cue is its last view, so it clears the home bar; with a footer, or on a tablet card, it does not need to', async () => {
+  await draw(pause());
+  await report(400, 560);
+  const below = () => cues()[0].props.style.paddingBottom as number;
+  expect(below()).toBe(3 + insets.bottom);
+  await act(async () => { tree!.unmount(); });
+  tree = undefined;
+  await draw(pause({ footer: <></> }));
+  await report(400, 560);
+  expect(below()).toBe(3);
 });

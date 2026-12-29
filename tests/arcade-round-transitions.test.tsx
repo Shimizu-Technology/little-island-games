@@ -16,6 +16,8 @@
  */
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArcadeBoardProps } from '../src/arcade/plays';
 
@@ -64,11 +66,16 @@ const rt = vi.hoisted(() => ({
   /** On the web: the page elements of the screen's views, by test ID, and the browser's modal they sit in. */
   dom: false,
   nodes: {} as Record<string, FakeNode>,
+  /** Whether a break is due when a result opens (the break reminder shows), and where the screen scrolled its scroll view. */
+  breakDue: false,
+  scrolledTo: [] as { y: number }[],
+  /** The arcade audio's voice gate (`active`) on each draw. */
+  voice: [] as boolean[],
 }));
-type FakeNode = { attrs: Map<string, string>; setAttribute(name: string, value: string): void; removeAttribute(name: string): void; focus(): void; scrollTo(): void };
+type FakeNode = { attrs: Map<string, string>; setAttribute(name: string, value: string): void; removeAttribute(name: string): void; focus(): void; scrollTo(to?: { y: number }): void; offsetTop?: number; offsetParent?: { clientTop: number }; getBoundingClientRect?: () => { top: number; bottom: number }; contains?: (node: unknown) => boolean };
 const fakeNode = (): FakeNode => {
   const attrs = new Map<string, string>();
-  return { attrs, setAttribute: (name, value) => { attrs.set(name, value); }, removeAttribute: name => { attrs.delete(name); }, focus() {}, scrollTo() {} };
+  return { attrs, setAttribute: (name, value) => { attrs.set(name, value); }, removeAttribute: name => { attrs.delete(name); }, focus() {}, scrollTo(to?: { y: number }) { if (to) rt.scrolledTo.push(to); } };
 };
 const dialog = fakeNode();
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
@@ -134,8 +141,8 @@ vi.mock('../src/arcade/Chest', () => ({ TreasureChest: () => null }));
 vi.mock('../src/arcade/Collection', () => ({ OutfitCloset: () => null, StickerBook: () => null }));
 // The arcade audio's gate (audio.ts): no tone while the screen is paused or in the background, or while a sheet is open.
 // Its voice plays only while the screen's voice gate (`active`) is open and narration is on, and says whether it did.
-vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: (_game: unknown, _settings: unknown, _music: unknown, active: boolean, sheetOpen = false) => ({ say(key: string) { rt.said++; if (!active || !rt.narration) return false; rt.spoken.push(key); return true; }, tone(key: string) { if (active && !sheetOpen) rt.tones.push(key); } }) }));
-vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
+vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: (_game: unknown, _settings: unknown, _music: unknown, active: boolean, sheetOpen = false) => (rt.voice.push(active), { say(key: string) { rt.said++; if (!active || !rt.narration) return false; rt.spoken.push(key); return true; }, tone(key: string) { if (active && !sheetOpen) rt.tones.push(key); } }) }));
+vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => rt.breakDue, acknowledgeArcadeBreak() {} }));
 vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => rt.foreground }));
 vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <button onClick={() => onLevel('w1-1')}>Choose w1-1</button> }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
@@ -199,7 +206,7 @@ vi.mock('../src/arcade/plays', async importOriginal => {
   return { ...actual, arcadePlays: { ...actual.arcadePlays, 'crab-crossing': { ...crossing, Board: TestBoard, Teach: TestLesson, ownLesson: undefined, PauseExtra: undefined, Scene: undefined, onMap: undefined } } };
 });
 
-const { ARCADE_FIRST_FRAME_LIMIT, ArcadeGameScreen, RESULT_ENTRANCE_MS, RESULT_FADE_MS, RESULT_RISE, RESULT_PIN_MARGIN: ARCADE_RESULT_PIN_MARGIN } = await import('../src/arcade/ArcadeScreen');
+const { ARCADE_FIRST_FRAME_LIMIT, ArcadeGameScreen, RESULT_ENTRANCE_MS, RESULT_FADE_MS, RESULT_RISE, RESULT_PIN_MARGIN: ARCADE_RESULT_PIN_MARGIN, RESULT_PIN_ABOVE: ARCADE_RESULT_PIN_ABOVE, uncoverBy } = await import('../src/arcade/ArcadeScreen');
 const { arcadeGames } = await import('../src/arcade/registry');
 const { GLStage } = await import('../src/arcade/kit3d/GLStage');
 const { StoreProvider } = await import('../src/state/Store');
@@ -289,7 +296,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, narration: true, spoken: [], stopped: 0, lesson: [], lessonHeld: [], tones: [], lessonKeys: 0, keyups: 0, lessonTone: null, boardTone: null, dom: false, nodes: {} });
+  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, narration: true, spoken: [], stopped: 0, lesson: [], lessonHeld: [], tones: [], lessonKeys: 0, keyups: 0, lessonTone: null, boardTone: null, dom: false, nodes: {}, breakDue: false, scrolledTo: [], voice: [] });
   dialog.attrs.clear();
 });
 afterEach(async () => {
@@ -437,6 +444,35 @@ describe('a board that asks through the prop', () => {
     await act(async () => { release(); });
     expect(cover()).toHaveLength(0);
     expect(boards()[0]).toBe(board);
+  });
+
+  // A full collection, from Node's own V8 (the test runner's process starts without `--expose-gc`).
+  const collect = () => { setFlagsFromString('--expose-gc'); (runInNewContext('gc') as () => void)(); };
+  /** The cover's frozen copy, held weakly: the test keeps nothing of it. */
+  const coverCopy = () => new WeakRef(cover()[0].props.children as object);
+  const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { root!.update(screen()); }); };
+
+  it('lets go of the card\'s frozen copy once the round shows (review 1 on #691)', async () => {
+    rt.kind = 'prop';
+    await playFromCard();
+    const copy = coverCopy();
+    await act(async () => { rt.done!(); });
+    expect(cover()).toHaveLength(0);
+    await settle();
+    collect();
+    expect(copy.deref()).toBeUndefined();
+  });
+
+  it('lets go of it when the round is left before it shows (Pause, then Back to level map)', async () => {
+    rt.kind = 'prop-kept';
+    await playFromCard();
+    const copy = coverCopy();
+    await toForeground(false); await toForeground(true);
+    await act(async () => { buttonText('Back to level map')!.props.onPress(); });
+    expect(boards()).toHaveLength(0);
+    await settle();
+    collect();
+    expect(copy.deref()).toBeUndefined();
   });
 });
 
@@ -782,7 +818,8 @@ describe('the result\'s next step is always on screen (hub/small-screens)', () =
     expect(lift()).toBe(487 - ARCADE_RESULT_PIN_MARGIN - 710);
     expect(all('arcade-result-pin')).toHaveLength(1);
     const pin = all('arcade-result-pin')[0];
-    expect([pin.props.pointerEvents, pin.props.accessibilityElementsHidden]).toEqual(['none', true]);
+    // The strip takes the touches on it (nothing it covers is pressed through it), and a screen reader skips it.
+    expect([pin.props.pointerEvents ?? 'auto', pin.props.accessibilityElementsHidden]).toEqual(['auto', true]);
     // The pinned box is the one in the result, holding Next level by its own name, before the rewards in the reading order.
     const next = buttonText('Next level')!;
     expect(next).toBeDefined();
@@ -798,6 +835,91 @@ describe('the result\'s next step is always on screen (hub/small-screens)', () =
     // At the content's end "More below" goes.
     await scrollTo(10 + 960 - 487);
     expect(all('arcade-result-more')).toHaveLength(0);
+  });
+
+  afterEach(() => { Object.assign(viewport, { width: 390, height: 844, fontScale: 1 }); });
+
+  it('buttons taller than the scroll view (a short window at a large text size) rise only to its top, so Next level stays in view', async () => {
+    Object.assign(viewport, { fontScale: 2 });
+    await finish();
+    // A 300 pt scroll view; the buttons' 420 pt box starts at 10 + 590 = 600 and ends at 1020.
+    await lay({ view: 300, entrance: { y: 10, height: 1200 }, actionsY: 590, actionsH: 420 });
+    expect(lift()).toBe(-600);
+    expect(all('arcade-result-pin')).toHaveLength(1);
+    await scrollTo(250);
+    expect(lift()).toBe(250 - 600);
+    // From their own place on they scroll with the card, Next level first.
+    await scrollTo(600);
+    expect(lift()).toBe(0);
+    await scrollTo(700);
+    expect(lift()).toBe(0);
+  });
+
+  it('turned sideways on the result: back at the top, the buttons at rest until they are measured in their new column', async () => {
+    await finish();
+    await lay({ view: 487, entrance: { y: 10, height: 960 }, actionsY: 590 });
+    await scrollTo(100);
+    expect(lift()).toBeLessThan(0);
+    await act(async () => { Object.assign(viewport, { width: 568, height: 320 }); root!.update(screen()); });
+    expect(all('arcade-result-next')).toHaveLength(1);
+    expect(lift()).toBe(0);
+    expect(all('arcade-result-pin')).toHaveLength(0);
+    // Sideways: a 220 pt scroll view, the buttons' column 16 pt down the screen, a 200 pt box at its top.
+    await act(async () => {
+      resultScroll().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 568, height: 220 } } });
+      all('arcade-result-next')[0].props.onLayout({ nativeEvent: { layout: { x: 290, y: 16, width: 262, height: 400 } } });
+      actions().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 262, height: 200 } } });
+    });
+    // From the top (not the 100 pt the upright card was scrolled): they end at 10 + 16 + 200 = 226.
+    expect(lift()).toBe(220 - ARCADE_RESULT_PIN_MARGIN - 226);
+    // And back upright, the column goes from the sum.
+    await act(async () => { Object.assign(viewport, { width: 390, height: 844 }); root!.update(screen()); });
+    expect(all('arcade-result-next')).toHaveLength(0);
+    await act(async () => { actions().props.onLayout({ nativeEvent: { layout: { x: 0, y: 590, width: 288, height: 110 } } }); });
+    expect(lift()).toBe(220 - ARCADE_RESULT_PIN_MARGIN - 710);
+  });
+
+  it('on the web the buttons are measured again from the page when the break reminder above them goes (their size, all react-native-web reports, is the same)', async () => {
+    Object.assign(rt, { os: 'web', dom: true, breakDue: true });
+    vi.stubGlobal('window', pageWindow());
+    await finish();
+    const thanks = () => buttonText('Thanks · I’m comfortable');
+    expect(thanks()).toBeDefined();
+    await lay({ view: 487, entrance: { y: 10, height: 960 }, actionsY: 590 });
+    expect(lift()).toBe(487 - ARCADE_RESULT_PIN_MARGIN - 710);
+    // On the page, once the reminder has gone, the buttons sit 120 pt higher.
+    Object.assign(rt.nodes['arcade-result-entrance'], { offsetTop: 10, offsetParent: { clientTop: 0 } });
+    Object.assign(rt.nodes['arcade-result-screen'], { offsetTop: 0, offsetParent: { clientTop: 0 } });
+    Object.assign(rt.nodes['arcade-result-actions'], { offsetTop: 470, offsetParent: { clientTop: 0 } });
+    await act(async () => { thanks()!.props.onPress(); });
+    expect(thanks()).toBeUndefined();
+    expect(lift()).toBe(487 - ARCADE_RESULT_PIN_MARGIN - 590);
+  });
+
+  it('on the web a control the Tab key reaches under the pinned buttons is scrolled up to clear their strip; one clear of it, and the buttons\' own, stay put', async () => {
+    Object.assign(rt, { os: 'web', dom: true, breakDue: true });
+    vi.stubGlobal('window', pageWindow());
+    await finish();
+    await lay({ view: 487, entrance: { y: 10, height: 960 }, actionsY: 590 });
+    const inside = {};
+    Object.assign(rt.nodes['arcade-result-actions'], { getBoundingClientRect: () => ({ top: 465, bottom: 575 }), contains: (node: unknown) => node === inside });
+    const focus = (target: unknown) => act(async () => { all('arcade-result-screen')[0].props.onFocus({ target }); });
+    rt.scrolledTo.length = 0;
+    // The reminder's button, its lower half under the strip.
+    await focus({ getBoundingClientRect: () => ({ top: 440, bottom: 490 }) });
+    const by = 490 - (465 - ARCADE_RESULT_PIN_ABOVE) + 8;
+    expect(rt.scrolledTo).toEqual([{ y: by, animated: false }]);
+    expect(lift()).toBe(by + 487 - ARCADE_RESULT_PIN_MARGIN - 710);
+    rt.scrolledTo.length = 0;
+    await focus({ getBoundingClientRect: () => ({ top: 100, bottom: 150 }) });
+    await focus(inside);
+    expect(rt.scrolledTo).toEqual([]);
+  });
+
+  it('how far a focused control is scrolled to clear the strip', () => {
+    expect(uncoverBy({ top: 440, bottom: 490 }, { top: 455, bottom: 587 })).toBe(43);
+    expect(uncoverBy({ top: 100, bottom: 150 }, { top: 455, bottom: 587 })).toBe(0);
+    expect(uncoverBy({ top: 600, bottom: 640 }, { top: 455, bottom: 587 })).toBe(0);
   });
 
   it('where everything fits (390 x 844, 1280 x 800, iPad) nothing moves and no cue shows', async () => {
@@ -855,6 +977,44 @@ describe('How to play narrates from Pause as it does from the level card (hub/sm
     expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
     expect(sheets()[0].props.focusOnOpen()).toBe(target);
     // Asked once: the next Pause starts at its title again.
+    expect(sheets()[0].props.focusOnOpen()).toBeNull();
+  });
+  it('the voice goes off when How to play closes back onto Pause, and when the app goes to the background mid-intro (the real audio\'s side: pause-lesson-real-audio)', async () => {
+    await paused();
+    expect(rt.voice.at(-1)).toBe(false);
+    await act(async () => { buttonText('How to play')!.props.onPress(); });
+    expect(rt.voice.at(-1)).toBe(true);
+    await act(async () => { sheets()[0].props.onClose(); });
+    expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
+    expect(rt.voice.at(-1)).toBe(false);
+    await act(async () => { buttonText('How to play')!.props.onPress(); });
+    expect(rt.voice.at(-1)).toBe(true);
+    await toForeground(false);
+    expect(rt.voice.at(-1)).toBe(false);
+  });
+  /** How to play from Pause, then closed, before the Pause sheet asks where its focus goes (it asks once it is up). */
+  async function backFromHowTo() {
+    await paused();
+    const howTo = buttonText('How to play')!;
+    (howTo.props.pressRef as { current: unknown }).current = { button: 'How to play' };
+    await act(async () => { howTo.props.onPress(); });
+    await act(async () => { sheets()[0].props.onClose(); });
+    expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
+  }
+  it('Resume lets go of the way back: the round\'s next Pause starts at its title (review 1 on #691)', async () => {
+    await backFromHowTo();
+    await act(async () => { buttonText('Resume play')!.props.onPress(); });
+    await toForeground(false); await toForeground(true);
+    expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
+    expect(sheets()[0].props.focusOnOpen()).toBeNull();
+  });
+  it('so does Back to level map: the next round\'s Pause starts at its title', async () => {
+    await backFromHowTo();
+    await act(async () => { buttonText('Back to level map')!.props.onPress(); });
+    await act(async () => { pressButton('Choose w1-1'); });
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
+    await toForeground(false); await toForeground(true);
+    expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
     expect(sheets()[0].props.focusOnOpen()).toBeNull();
   });
 });
