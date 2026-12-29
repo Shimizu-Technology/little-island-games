@@ -20,12 +20,13 @@
 // height (its `flexGrow`) and centres the card in it. The header, the strip and the dock are measured the same way; the
 // scroll view gets the height between them.
 import { createHash } from "node:crypto";
-import React, { createContext } from "react";
+import React, { createContext, Profiler } from "react";
 import { StyleSheet } from "react-native";
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRendererJSON } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ArcadeGameScreen, START_FADE, START_MORE_SIZE, startFirstView } from "../src/arcade/ArcadeScreen";
+import { ArcadeGameScreen, START_CUT_SLACK, START_FADE, START_MORE_SIZE, startFirstView, startPieceGive, type StartPiece } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
+import { StartPieces } from "../src/arcade/startPieces";
 import { emptyArcade, emptyArcadeLearner, emptyGameProgress } from "../src/arcade/progress";
 import { CHROME_MAX, wordWidth } from "../src/components/wordFit";
 import { StoreProvider } from "../src/state/Store";
@@ -169,12 +170,18 @@ const within = (n: ReactTestInstance, parent: ReactTestInstance) => { for (let p
 
 const isText = (n: ReactTestInstance) => String(n.type) === "Text";
 const absolute = (n: ReactTestInstance) => flat(n.props.style).position === "absolute";
-/** A text's drawn size and line: its own line height, or a generous 1.4 of its size, at the text scale it allows. */
+/** A text's drawn size and line, at the text scale it allows: its own line height where it names one, as a device and a
+ * browser draw it (scaled with the text), or else a generous 1.4 of its size. */
 function textMetrics(n: ReactTestInstance) {
   const style = flat(n.props.style);
   const scale = n.props.allowFontScaling === false ? 1 : Math.min(viewport.fontScale, n.props.maxFontSizeMultiplier ?? Infinity);
   const size = Number(style.fontSize ?? 14) * scale;
-  return { size, line: Math.max(size * 1.4, Number(style.lineHeight ?? 0) * scale) };
+  return { size, line: style.lineHeight != null ? Number(style.lineHeight) * scale : size * 1.4 };
+}
+/** Each line of a laid-out text, [top, bottom] on the screen. */
+function textLines(n: ReactTestInstance) {
+  const f = frameOf(n), { size, line } = textMetrics(n), count = lines(textOf(n), size, f.width);
+  return Array.from({ length: count }, (_, i) => ({ top: f.top + i * line, bottom: f.top + (i + 1) * line }));
 }
 const SPACE = 0.3;
 /** Lines a text takes in `width`, breaking only between words. */
@@ -313,8 +320,21 @@ async function layoutPass(): Promise<Omit<Screen, "passes">> {
       const column = allByTestID(id)[0];
       if (column) column.props.onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: frameOf(column).width, height: frameOf(column).bottom - frameOf(column).top } } });
     }
-    // On a short sideways window in one column, the card's first pieces report their heights (hub/card-entrance).
-    for (const piece of firstPieces()) piece.props.onLayout?.({ nativeEvent: { layout: { x: 0, y: frameOf(piece).top - card.top, width: frameOf(piece).width, height: frameOf(piece).bottom - frameOf(piece).top } } });
+    // The card's pieces report their lines and their layouts (hub/card-entrance): each measures itself against the start
+    // area (`measureLayout`, below), from the frames laid out here.
+    const own = ["arcade-start-card", "arcade-start-about", "arcade-start-choices"];
+    for (const n of byTestID("arcade-start-card").findAll(k => host(k) && frames.has(k) && !own.includes(k.props.testID) && (k.props.onTextLayout || k.props.onLayout))) {
+      if (isText(n) && n.props.onTextLayout) {
+        const top = frameOf(n).top;
+        report(n, "onTextLayout", { nativeEvent: { lines: textLines(n).map(l => ({ x: 0, y: l.top - top, width: frameOf(n).width, height: l.bottom - l.top, text: "" })) } });
+      }
+      report(n, "onLayout", { nativeEvent: { layout: { x: 0, y: 0, width: frameOf(n).width, height: frameOf(n).bottom - frameOf(n).top } } });
+    }
+    // The start area (the scroll view and the strip together) and the strip's own row.
+    const startArea = byTestID("arcade-start-area"), row = strip && hostKids(strip)[0];
+    frames.set(startArea, { top: viewTop, bottom: dockTop, width: screenW });
+    report(startArea, "onLayout", { nativeEvent: { layout: { x: 0, y: viewTop, width: screenW, height: dockTop - viewTop } } });
+    if (row) { place(row, screenW, frameOf(strip).top + pad(flat(strip.props.style), "Top")); report(row, "onLayout", { nativeEvent: { layout: { x: 0, y: 0, width: screenW, height: measure(row, screenW) } } }); }
     // …and again after the card: the scroll view also reports when the dock appears and it shrinks.
     mapLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screenW, height: viewBottom - viewTop } } });
   });
@@ -322,28 +342,72 @@ async function layoutPass(): Promise<Omit<Screen, "passes">> {
   const scrollEnd = containerTop + containerH + num(content.paddingBottom);
   return { viewTop, viewBottom, dockTop, floor, cue: allByTestID("arcade-start-more").length > 0, card, howTo, scrollEnd };
 }
-/** The card's first pieces that report their heights: its level pill, name and goal, and the star goals' box. */
-function firstPieces() {
-  const card = byTestID("arcade-start-card");
-  const words = card.findAll(n => isText(n) && (textOf(n).includes("Level\u00a0") || textOf(n) === "Free play"))[0];
+/** How a layout callback reaches the screen. A device calls the one a view has now; react-native-web watches a view's
+ * box from its mount, with the callback it was mounted with (`mountOnly`), as the level map's scroll view shows. */
+let mountOnly = false;
+/** A device reports a view's layout only when it changes (`changedOnly`): the same layout again reports nothing. */
+let changedOnly = false;
+const mounted = new WeakMap<object, Record<string, ((event: unknown) => void) | undefined>>();
+const reported = new WeakMap<object, Record<string, string>>();
+/** How many reports a device would not make (`changedOnly`). */
+let unreported = 0;
+function report(n: ReactTestInstance, prop: "onLayout" | "onTextLayout", event: unknown) {
+  // A view is known by its ref (the test renderer makes a new node each time it is asked for one).
+  const key = typeof n.props.ref === "object" || typeof n.props.ref === "function" ? n.props.ref as object | null : null;
+  // A mounted view keeps its test instance across draws; a view mounted again is a new one, and reports at its mount.
+  if (changedOnly) {
+    const last = reported.get(n) ?? {}, now = JSON.stringify(event);
+    if (last[prop] === now) { unreported++; return; }
+    last[prop] = now; reported.set(n, last);
+  }
+  if (mountOnly && key) {
+    const kept = mounted.get(key) ?? {};
+    if (!(prop in kept)) { kept[prop] = n.props[prop]; mounted.set(key, kept); }
+    kept[prop]?.(event);
+  } else n.props[prop]?.(event);
+}
+/** The view a host node's ref is: it measures itself against another from the frames of the last layout, as a device
+ * does (`measureLayout`). The test renderer makes a new one each time it is asked, so each knows its view by the ref
+ * it was given (the start card's pieces and its area keep theirs). */
+type NodeMock = { ref: unknown; measureLayout: (relativeTo: unknown, onSuccess: (x: number, y: number, width: number, height: number) => void, onFail?: () => void) => void };
+function nodeMock(ref: unknown): NodeMock {
+  const self: NodeMock = {
+    ref,
+    measureLayout(relativeTo, onSuccess, onFail) {
+      const of = (mock: unknown) => {
+        const want = (mock as NodeMock | null)?.ref;
+        return want ? root?.root.findAll(n => host(n) && n.props.ref === want && frames.has(n))[0] : undefined;
+      };
+      const n = of(self), to = of(relativeTo);
+      if (!n || !to) { onFail?.(); return; }
+      onSuccess(0, frameOf(n).top - frameOf(to).top, frameOf(n).width, frameOf(n).bottom - frameOf(n).top);
+    },
+  };
+  return self;
+}
+/** The card's level pill: the round box its words are in. */
+function startPill() {
+  const words = byTestID("arcade-start-card").findAll(n => isText(n) && (textOf(n).includes("Level\u00a0") || textOf(n) === "Free play"))[0];
   let pill = words?.parent ?? undefined;
   while (pill && !(host(pill) && flat(pill.props.style).borderRadius === 999)) pill = pill.parent ?? undefined;
-  const goals = card.findAll(n => host(n) && String(n.type) === "Svg").length || card.findAll(n => isText(n) && textOf(n).startsWith("Your own pace")).length ? goalsBox() : undefined;
-  return [pill, ...allByTestID("arcade-start-name"), ...allByTestID("arcade-start-words"), goals].filter((n): n is ReactTestInstance => !!n && frames.has(n));
+  return pill!;
 }
+/** The level's name on the card: its first heading that reports its lines (the goal is the next). */
+const nameOf = () => byTestID("arcade-start-card").findAll(n => isText(n) && n.props.accessibilityRole === "header" && !!n.props.onTextLayout)[0];
 /** The choices column's share of the card held sideways (1.5 or 2), or 0 in one column. */
 const split = () => { const c = allByTestID("arcade-start-choices")[0]; return c ? num(flat(c.props.style).flex) : 0; };
 /** Lay the screen out until it settles: "More below" may show after the first report, and showing it shortens the scroll
  * view; and the columns' measured heights may widen the choices column once. The strip must never come and go on its
  * own, and the split never changes back. */
+const room = () => { const strip = allByTestID("arcade-start-more")[0]; return strip ? num(flat(strip.props.style).paddingBottom) : -1; };
 async function layout(): Promise<Screen> {
-  let s = await layoutPass(), was = split();
-  for (let passes = 2; passes <= 5; passes++) {
-    const next = await layoutPass(), now = split();
-    if (next.cue === s.cue && now === was) return { ...next, passes };
-    s = next; was = now;
+  let s = await layoutPass(), was = split(), below = room();
+  for (let passes = 2; passes <= 6; passes++) {
+    const next = await layoutPass(), now = split(), under = room();
+    if (next.cue === s.cue && now === was && Math.abs(under - below) < 0.01) return { ...next, passes };
+    s = next; was = now; below = under;
   }
-  throw new Error(`the screen never settled over 5 layouts (More below ${s.cue}, split ${was})`);
+  throw new Error(`the screen never settled over 6 layouts (More below ${s.cue}, split ${was}, room ${below})`);
 }
 const frameOf = (n: ReactTestInstance) => frames.get(n)!;
 /** Every control in the card a child can touch: buttons, switches and the name field. */
@@ -374,12 +438,17 @@ const buttonNamed = (text: string) => root!.root.findAll(n => String(n.type) ===
 /** Where the screen's scroll views really are: a scroll the test makes, or one the screen asks for with scrollTo. */
 const offset = { y: 0 };
 let entryNow: (typeof arcadeGames)[number] | undefined;
-const tree = () => <StoreProvider><ArcadeGameScreen game={entryNow!} /></StoreProvider>;
+/** Every commit the screen makes (a draw that changed something). */
+let commits = 0;
+const tree = () => <Profiler id="arcade" onRender={() => { commits++; }}><StoreProvider><ArcadeGameScreen game={entryNow!} /></StoreProvider></Profiler>;
 /** Open the screen on the level map (for `entry`, a game's entry as the registry has it, or one given here). */
 async function openScreen(game: GameId = "crab-crossing", entry = arcadeGames.find(g => g.id === game)!) {
   entryNow = entry; offset.y = 0;
-  const createNodeMock = (element: { type: unknown }) => String(element.type) === "ScrollView"
-    ? { scrollTo: ({ y }: { y: number }) => { offset.y = y; }, scrollToEnd: () => {} } : null;
+  const createNodeMock = (element: React.ReactElement) => {
+    const props = element.props as Record<string, unknown>;
+    return String(element.type) === "ScrollView" ? { scrollTo: ({ y }: { y: number }) => { offset.y = y; }, scrollToEnd: () => {} }
+      : props.onLayout || props.onTextLayout ? nodeMock(props.ref) : null;
+  };
   await act(async () => { root = TestRenderer.create(tree(), { createNodeMock }); });
   catchMapLayout();
 }
@@ -586,76 +655,321 @@ describe("arcade start card on a phone held sideways", () => {
   });
 });
 
-describe("the start card's first view on a short sideways window at large text ends on a whole line (hub/card-entrance)", () => {
-  /** Lay the screen out until the strip's height settles too (its room below the words is measured from the pieces). */
-  async function settled() {
-    let s = await layout(), was = -1;
-    for (let i = 0; i < 6; i++) {
-      const strip = allByTestID("arcade-start-more")[0], now = strip ? num(flat(strip.props.style).paddingBottom) : 0;
-      if (now === was) return s;
-      was = now; s = await layout();
-    }
-    throw new Error("the strip never settled");
+describe("the start card's first view ends on whole lines, at every size (hub/card-entrance)", () => {
+  afterEach(() => { mountOnly = false; changedOnly = false; });
+  const area = () => root!.root.find(n => host(n) && hostKids(n).includes(byTestID("arcade-start-card")));
+  const own = ["arcade-start-card", "arcade-start-about", "arcade-start-choices"];
+  /** The card's pieces as laid out: each line of a text that reports its lines, and every other view that reports its
+   * layout. In two columns on a phone held sideways the star goals (or Free Play's line) and the Helper row are kept. */
+  function laidOutPieces(): StartPiece[] {
+    const columns = !!allByTestID("arcade-start-choices")[0] && viewport.height <= 500, goals = goalsBox(), helper = helperRow();
+    const box = (n: ReactTestInstance) => n === helper || n === goals;
+    return byTestID("arcade-start-card").findAll(k => host(k) && frames.has(k) && !own.includes(k.props.testID) && (k.props.onTextLayout || k.props.onLayout)).flatMap(n =>
+      box(n) ? columns ? [{ top: frameOf(n).top, bottom: frameOf(n).bottom, keep: true }] : []
+        : isText(n) ? n.props.onTextLayout ? textLines(n) : [] : [{ top: frameOf(n).top, bottom: frameOf(n).bottom, ...padded(n) && { give: startPieceGive(frameOf(n).bottom - frameOf(n).top) } }]);
   }
+  /** The padded boxes that may give a little at the edge: a field, a row of chips, How to play, a dare's row. */
+  const padded = (n: ReactTestInstance) => {
+    const style = flat(n.props.style);
+    return String(n.type) === "TextInput" || /^dare-\d+$/.test(String(n.props.testID ?? ""))
+      || style.flexDirection === "row" && (style.flexWrap === "wrap" || style.justifyContent === "center")
+      || n.findAll(k => String(k.type) === "Pressable" && textOf(k) === "How to play · show me").length > 0;
+  };
+  /** Where the scroll view's edge falls with "More below" at its own size. */
+  const naturalEdge = (s: Screen) => { const strip = allByTestID("arcade-start-more")[0]; return strip ? s.dockTop - measure(hostKids(strip)[0], 500) - 4 : s.viewBottom; };
+  /** The first view: drawn as much shorter as `startFirstView` gives for the pieces as laid out; and then no line of the
+   * card, nor a piece of it (its pill, a star goal, Helper's switch, a dare's row, a row of the family setup, Free Play's
+   * name field and chips, How to play), is cut by the scroll view's edge, so "More below" sits under a whole line. Only in two columns on a
+   * phone held sideways may the natural edge stay, cutting a piece, where the star goals or Helper would not be whole
+   * above any shorter edge. */
+  function expectFirstView(s: Screen, label: string) {
+    const pieces = laidOutPieces(), natural = naturalEdge(s), expected = s.cue ? startFirstView(natural, pieces) : 0;
+    if (process.env.DEBUG_EDGE) (globalThis as unknown as { process: { getBuiltinModule: (m: string) => { appendFileSync: (f: string, t: string) => void } } }).process.getBuiltinModule("node:fs").appendFileSync(process.env.DEBUG_EDGE, `${label}: view ${s.viewTop.toFixed(1)}-${s.viewBottom.toFixed(1)} natural ${natural.toFixed(1)} snap ${snap()}\n   ${pieces.map(p => `${p.top.toFixed(1)}-${p.bottom.toFixed(1)}${p.keep ? " keep" : ""}`).join(" ")}\n`);
+    expect(snap(), `${label}: drawn shorter by startFirstView's answer`).toBeCloseTo(expected, 5);
+    // A line is cut past the slack; a tall box only past its give (`startPieceGive`).
+    const edge = s.viewBottom, cut = (top: number, bottom: number, give = START_CUT_SLACK) => top < edge - START_CUT_SLACK && bottom > edge + give;
+    const cuts = pieces.filter(p => cut(p.top, p.bottom, p.give));
+    if (s.cue && expected === 0 && cuts.length) {
+      // The fallback: two columns on a phone held sideways, where the columns share no boundary above the natural edge, or
+      // the one they share would leave a kept piece cut.
+      const free = startFirstView(natural, pieces.map(p => ({ top: p.top, bottom: p.bottom })));
+      expect(allByTestID("arcade-start-choices").length && viewport.height <= 500, `${label}: a cut at ${edge.toFixed(0)} in one column`).toBeTruthy();
+      expect(free === 0 || pieces.some(p => p.keep && p.top < natural - START_CUT_SLACK && p.bottom > natural - free + START_CUT_SLACK), `${label}: the natural edge stays only where the columns share no boundary, or for a kept piece`).toBe(true);
+    } else {
+      for (const n of byTestID("arcade-start-card").findAll(k => host(k) && frames.has(k))) {
+        if (isText(n)) {
+          for (const l of textLines(n)) expect(cut(l.top, l.bottom), `${label}: a line of "${textOf(n).slice(0, 40)}" (${l.top.toFixed(0)}–${l.bottom.toFixed(0)}) is cut by the edge at ${edge.toFixed(0)}`).toBe(false);
+        } else if (["Switch", "TextInput"].includes(String(n.type)) || n.props.onLayout && !own.includes(n.props.testID) && n !== goalsBox() && n !== helperRow()) {
+          const f = frameOf(n);
+          expect(cut(f.top, f.bottom, padded(n) ? startPieceGive(f.bottom - f.top) : START_CUT_SLACK), `${label}: "${labelOf(n).slice(0, 40)}" (${f.top.toFixed(0)}–${f.bottom.toFixed(0)}) is cut by the edge at ${edge.toFixed(0)}`).toBe(false);
+        }
+      }
+    }
+    const strip = allByTestID("arcade-start-more")[0];
+    if (strip) expect(frameOf(strip).top).toBeCloseTo(s.viewBottom, 5);
+    expectNothingCut(s, label);
+  }
+  const expectWholeEdge = (s: Screen, label: string) => { expectFirstView(s, label); expect(laidOutPieces().filter(p => !p.keep && p.top < s.viewBottom - START_CUT_SLACK && p.bottom > s.viewBottom + (p.give ?? START_CUT_SLACK)), `${label}: pieces cut`).toEqual([]); };
+  /** The level pill and the whole name are in the first view. */
+  function expectPillAndName(s: Screen, label: string) {
+    const pill = frameOf(startPill()), name = frameOf(nameOf());
+    expect(pill.top, `${label}: the pill starts in view`).toBeGreaterThanOrEqual(s.viewTop);
+    expect(pill.bottom, `${label}: the pill is whole`).toBeLessThanOrEqual(s.viewBottom + START_CUT_SLACK);
+    expect(name.bottom, `${label}: the name ends at ${name.bottom.toFixed(0)}, the view at ${s.viewBottom.toFixed(0)}`).toBeLessThanOrEqual(s.viewBottom + START_CUT_SLACK);
+  }
+  /** How much shorter the scroll view is drawn at the card's top (0: its natural height). */
+  const snap = () => Math.max(0, room() - 3);
+
   // The start card is the shared screen's: the same for every game (Fruit Splash's own stills are in the PR's evidence).
-  for (const [width, height] of [[844, 390], [667, 375], [932, 430], [568, 320]] as const) for (const game of ["crab-crossing", "beach-ball"] as const) for (const card of ["w1-1", "free"] as const) {
-    it(`${game} ${card} at ${width} x ${height}, largest text: the pill and the whole name, no line cut, More below under a whole line`, async () => {
+  // At 568 x 320 the view is too short for the name at the largest text: there the pill shows whole, and the edge is above
+  // the name's first line.
+  for (const [width, height, name] of [[844, 390, true], [667, 375, true], [932, 430, true], [568, 320, false]] as const) for (const game of ["crab-crossing", "beach-ball"] as const) for (const card of ["w1-1", "free"] as const) {
+    it(`${game} ${card} at ${width} x ${height}, largest text: one column with no picture above it, the pill${name ? " and the whole name" : ""}, no line cut`, async () => {
       at(width, height, LARGEST, width < 800 ? noInsets : undefined);
       db.raw = saveWith({ game, coached: true });
       await openCard(card, game);
-      const s = await settled();
-      const cardNode = byTestID("arcade-start-card"), label = `${game} ${card} ${width}x${height}`;
-      // One column; no picture above the card, so the card starts at the top of the view.
-      expect(flat(cardNode.props.style).flexDirection).toBeUndefined();
-      const area = root!.root.find(n => host(n) && hostKids(n).includes(cardNode));
-      expect(hostKids(area)[0], `${label}: nothing above the card`).toBe(cardNode);
-      // The pill and the whole name are in the first view, above the scroll view's edge.
-      const name = byTestID("arcade-start-name"), pill = firstPieces()[0];
-      expect(firstPieces()).toHaveLength(4);
-      expect(frameOf(pill).top, `${label}: the pill starts in view`).toBeGreaterThanOrEqual(s.viewTop);
-      expect(frameOf(pill).bottom, `${label}: the pill is whole`).toBeLessThanOrEqual(s.viewBottom + 0.5);
-      // The name is whole wherever the view reaches its end without the snap (in the browser at 844 x 390 and 667 x 375 it
-      // does; this layout's lines and dock are drawn taller than a device's, so here it may not, and then only the pill shows).
-      const room = num(flat(byTestID("arcade-start-more").props.style).paddingBottom) - 3, natural = s.viewBottom + room;
-      if (frameOf(name).bottom <= natural + 0.5) expect(frameOf(name).bottom, `${label}: the name ends at ${frameOf(name).bottom.toFixed(0)}, the view at ${s.viewBottom.toFixed(0)}`).toBeLessThanOrEqual(s.viewBottom + 0.5);
-      // No line of the card, nor a box in it, is cut by the scroll view's edge: "More below" sits under a whole line.
+      const s = await layout(), label = `${game} ${card} ${width}x${height}`;
+      expect(flat(byTestID("arcade-start-card").props.style).flexDirection).toBeUndefined();
+      expect(hostKids(area())[0], `${label}: nothing above the card`).toBe(byTestID("arcade-start-card"));
       expect(s.cue, `${label}: More below shows`).toBe(true);
-      for (const n of cardNode.findAll(k => host(k) && frames.has(k) && (isText(k) || k === goalsBox()))) {
-        const f = frameOf(n);
-        expect(f.top < s.viewBottom - 0.5 && f.bottom > s.viewBottom + 0.5, `${label}: "${labelOf(n)}" (${f.top.toFixed(0)}–${f.bottom.toFixed(0)}) is cut by the edge at ${s.viewBottom.toFixed(0)}`).toBe(false);
-      }
-      const strip = byTestID("arcade-start-more");
-      expect(frameOf(strip).top).toBeCloseTo(s.viewBottom, 5);
-      expectNothingCut(s, label);
+      if (name) expectPillAndName(s, label);
+      else expect(frameOf(startPill()).bottom).toBeLessThanOrEqual(s.viewBottom + START_CUT_SLACK);
+      expectWholeEdge(s, label);
     });
   }
 
-  it("at default text on a phone held sideways (844 x 390, 667 x 375) the card keeps its two columns, its picture and the plain strip", async () => {
-    for (const [width, height] of [[844, 390], [667, 375]] as const) {
+  for (const [width, height] of [[844, 390], [667, 375]] as const) for (const game of ["crab-crossing", "beach-ball"] as const) for (const card of ["w1-1", "free"] as const) {
+    it(`${game} ${card} at ${width} x ${height}, default text: two columns and the picture, whole lines in both columns, and the star goals and Helper still in view`, async () => {
       at(width, height, 1, width < 800 ? noInsets : undefined);
-      db.raw = saveWith({ coached: true });
-      await openCard("w1-1");
-      await layout();
+      db.raw = saveWith({ game, coached: true });
+      await openCard(card, game);
+      const s = await layout(), label = `${game} ${card} ${width}x${height}`;
       expect(flat(byTestID("arcade-start-card").props.style).flexDirection).toBe("row");
-      expect(allByTestID("arcade-start-name")).toHaveLength(0);
-      expect(allByTestID("arcade-start-words")).toHaveLength(0);
-      for (const strip of allByTestID("arcade-start-more")) expect(num(flat(strip.props.style).paddingBottom)).toBe(3);
-      await act(async () => { root!.unmount(); });
-      root = undefined;
-    }
+      expectFirstView(s, label);
+      // The star goals' box and the Helper row are never pushed below the fold: they start in view, and end there where
+      // they did.
+      const kept = laidOutPieces().filter(k => k.keep);
+      expect(kept).toHaveLength(2);
+      for (const p of kept) {
+        expect(p.top, `${label}: a kept box starts in view`).toBeLessThan(s.viewBottom);
+        if (p.bottom <= naturalEdge(s) + START_CUT_SLACK) expect(p.bottom, `${label}: a kept box stays whole`).toBeLessThanOrEqual(s.viewBottom + START_CUT_SLACK);
+      }
+    });
+  }
+
+  for (const [width, height] of [[1133, 744], [1194, 834]] as const) for (const card of ["w1-1", "free"] as const) {
+    it(`an iPad held sideways, ${card} at ${width} x ${height}: at the largest text the first view ends on a whole line; at default text it fits and nothing changes`, async () => {
+      at(width, height, LARGEST);
+      db.raw = saveWith({ coached: true });
+      await openCard(card);
+      let s = await layout();
+      expect(s.cue).toBe(true);
+      expectWholeEdge(s, `${card} ${width}x${height} largest`);
+      await turn(width, height, 1);
+      s = await layout();
+      expect(s.cue, `${card} ${width}x${height} default: the card fits`).toBe(false);
+      expect(snap()).toBe(0);
+    });
+  }
+
+  it("upright (390 x 844) at the largest text: the picture stays above the card, and the first view ends on a whole line", async () => {
+    at(390, 844, LARGEST);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    const s = await layout();
+    expect(hostKids(area())[0]).not.toBe(byTestID("arcade-start-card"));
+    expect(s.cue).toBe(true);
+    expectWholeEdge(s, "w1-1 390x844 largest");
   });
 
-  it("where the edge falls: at a cut piece's top, never on a whole piece, never past the first", () => {
-    const pieces = [[24, 69], [83, 149], [163, 213], [227, 400]] as const;
+  it("upright where the card fits (an iPad, 744 x 1133, default text): no More below, nothing drawn shorter", async () => {
+    at(744, 1133, 1);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    const s = await layout();
+    expect(s.cue).toBe(false);
+    expect(snap()).toBe(0);
+  });
+
+  it("a narrow short window (540 x 360) is short too: one column, no picture above the card, and whole lines", async () => {
+    at(540, 360, 1, noInsets);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    const s = await layout();
+    expect(flat(byTestID("arcade-start-card").props.style).flexDirection).toBeUndefined();
+    expect(hostKids(area())[0]).toBe(byTestID("arcade-start-card"));
+    expectPillAndName(s, "w1-1 540x360");
+    expectWholeEdge(s, "w1-1 540x360");
+  });
+
+  it("turned from upright to sideways with the card open, where views report only from their mount (the web): the first view is measured again and ends on a whole line", async () => {
+    mountOnly = true;
+    at(430, 932, LARGEST);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    await layout();
+    await turn(932, 430, LARGEST);
+    const s = await layout();
+    expect(s.cue).toBe(true);
+    expect(snap(), "the first view is drawn shorter, to a whole line").toBeGreaterThan(0);
+    expectPillAndName(s, "turned to 932x430");
+    expectWholeEdge(s, "turned to 932x430");
+  });
+
+  it("the card closed and another opened in a start area of the same size, which reports nothing new (a device): the first view is measured again", async () => {
+    changedOnly = true; unreported = 0;
+    at(932, 430, LARGEST);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    await layout();
+    expect(snap()).toBeGreaterThan(0);
+    await press(root!.root.findAll(n => n.props.accessibilityLabel === "Map" && typeof n.props.onPress === "function")[0]);
+    expect(allByTestID("arcade-start-card")).toHaveLength(0);
+    await openLevel("free");
+    const held = unreported, s = await layout();
+    expect(unreported, "unchanged layouts went unreported (the start area's among them)").toBeGreaterThan(held);
+    expect(snap(), "the free card is drawn shorter too").toBeGreaterThan(0);
+    expectPillAndName(s, "free after w1-1");
+    expectWholeEdge(s, "free after w1-1");
+  });
+
+  it("once the card settles, the same reports again draw nothing new: measures that differ only by rounding (a row reported by its layout and by a measure) give the same first view", async () => {
+    at(844, 390, 1.35);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    await layout();
+    expect(snap()).toBeGreaterThan(0);
+    const before = commits;
+    await layoutPass();
+    await layoutPass();
+    expect(commits - before, "commits after the card settled").toBe(0);
+  });
+
+  it("a name on two lines whose second line the natural edge cuts: the edge goes to that line's top, so the pill and the first line show whole", async () => {
+    at(568, 400, LARGEST, noInsets);
+    db.raw = saveWith({ coached: true });
+    await openCard("free");
+    const s = await layout(), name = nameOf(), [first, second] = textLines(name);
+    expect(textLines(name).length).toBeGreaterThan(1);
+    expect(second.top < naturalEdge(s) && second.bottom > naturalEdge(s), `the natural edge (${naturalEdge(s).toFixed(0)}) cuts the name's second line (${second.top.toFixed(0)}–${second.bottom.toFixed(0)})`).toBe(true);
+    expect(s.viewBottom - second.top).toBeGreaterThanOrEqual(-0.01);
+    expect(s.viewBottom - second.top).toBeLessThanOrEqual(0.25);
+    expect(first.bottom).toBeLessThanOrEqual(s.viewBottom + START_CUT_SLACK);
+    expectWholeEdge(s, "free 568x400");
+  });
+
+  for (const [game, card, what] of [["crab-crossing", "w2-2", "a dare"], ["beach-ball", "w1-1", "a long Helper line and the family setup"], ["crab-crossing", "free", "Free Play's name"]] as const) {
+    it(`${game} ${card} at 844 x 390, text scale 1.5, with ${what}: the pill and the whole name, no line or piece cut`, async () => {
+      at(844, 390, 1.5);
+      db.raw = saveWith({ game, coached: true, players: ["Player 1", "Player 2"] });
+      await openCard(card, game);
+      const s = await layout(), label = `${game} ${card} 844x390 1.5`;
+      if (card === "w2-2") expect(allByTestID("arcade-dares")).toHaveLength(1);
+      expect(s.cue).toBe(true);
+      expectPillAndName(s, label);
+      expectWholeEdge(s, label);
+    });
+  }
+
+  // 932 x 430 at the largest text: the natural edge cuts the goal's first line, so the first view is drawn shorter.
+  it("scrolled while drawn shorter: the scroll view takes its natural height at once, and is drawn shorter again back at the top", async () => {
+    at(932, 430, LARGEST);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    await layout();
+    const held = snap();
+    expect(held).toBeGreaterThan(0);
+    await scrollCardTo(1);
+    expect(snap(), "one point down, the snap is let go").toBe(0);
+    let s = await layout();
+    expect(s.cue).toBe(true);
+    await scrollCardTo(0);
+    expect(snap()).toBe(held);
+    s = await layout();
+    expectWholeEdge(s, "back at the top");
+  });
+
+  it("an onLayout out of phase (the scroll view's size from before the snap, reported late) never moves the first view", async () => {
+    at(932, 430, LARGEST);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    const s = await layout(), held = snap(), screenW = viewport.width - safe.left - safe.right;
+    expect(held).toBeGreaterThan(0);
+    // The scroll view reports its natural height late, then its drawn height, then the natural one again; and the start
+    // area reports its own (unchanged) height after them.
+    for (const tall of [s.viewBottom - s.viewTop + held, s.viewBottom - s.viewTop, s.viewBottom - s.viewTop + held]) {
+      await act(async () => { mapLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screenW, height: tall } } }); });
+      expect(snap(), `after a report of ${tall.toFixed(0)}`).toBe(held);
+    }
+    await act(async () => { byTestID("arcade-start-area").props.onLayout({ nativeEvent: { layout: { x: 0, y: s.viewTop, width: screenW, height: s.dockTop - s.viewTop } } }); });
+    expect(snap()).toBe(held);
+    expectWholeEdge(await layout(), "after the late reports");
+    expect(snap()).toBe(held);
+  });
+
+  it("where the edge falls: the largest edge at or above the natural one that cuts no piece, never past the first piece, never pushing a kept piece out", () => {
+    const at4 = (...spans: [number, number][]) => spans.map(([top, bottom]) => ({ top, bottom }));
+    const pieces = at4([24, 69], [83, 149], [163, 213], [227, 400]);
     expect(startFirstView(206, pieces)).toBe(206 - 163);
     expect(startFirstView(240, pieces)).toBe(240 - 227);
+    // In quarter points, rounded down: the edge is at most a quarter point below the piece's top.
+    expect(startFirstView(206.1, pieces)).toBe(43);
+    expect(startFirstView(206.3, pieces)).toBe(43.25);
+    expect(startFirstView(206 + 1e-12, pieces)).toBe(43);
+    expect(startFirstView(206 - 1e-12, pieces)).toBe(43);
     expect(startFirstView(160, pieces)).toBe(0);
     expect(startFirstView(150, pieces)).toBe(0);
     expect(startFirstView(140, pieces)).toBe(140 - 83);
     expect(startFirstView(50, pieces)).toBe(0);
     expect(startFirstView(500, pieces)).toBe(0);
-    expect(startFirstView(206, [[24, 69], [83, 83]])).toBe(0);
+    expect(startFirstView(206, at4([24, 69], [83, 83]))).toBe(0);
     expect(startFirstView(0, pieces)).toBe(0);
+    // Two columns side by side: the edge moves up until it cuts neither column.
+    const columns = at4([10, 40], [50, 80], [90, 120], [12, 45], [48, 85], [95, 130]);
+    expect(startFirstView(115, columns)).toBe(115 - 90);
+    expect(startFirstView(100, columns)).toBe(100 - 90);
+    expect(startFirstView(70, columns)).toBe(70 - 48);
+    // The two columns' lines never quite line up (Fruit Splash W1-1 at 667 x 375 in the browser: the goal's lines start at
+    // 235, 260 and 285, Helper's detail lines at 232, 250, 268 and end at 286): a point inside a line's box hides none of
+    // its letters, so they share the boundary at 285 instead of cascading up to Helper's label.
+    const fruit = at4([209, 232], [235, 260], [260, 285], [285, 310], [232, 250], [250, 268], [268, 286]);
+    expect(startFirstView(294, fruit)).toBe(294 - 285);
+    expect(START_CUT_SLACK).toBeLessThanOrEqual(2);
+    // A tall box (Free Play's name field beside the goal's lines, 667 x 375) may lose a little of its bottom under the
+    // edge: up to a quarter of itself, at most 8 pt. Its top never: a box whose top is under the edge is cut.
+    expect(startPieceGive(44)).toBe(8);
+    expect(startPieceGive(40)).toBe(8);
+    expect(startPieceGive(39)).toBe(START_CUT_SLACK);
+    const field = [...at4([188, 213], [213, 238], [238, 263], [263, 288], [216, 241])], box = (top: number, bottom: number) => ({ top, bottom, give: startPieceGive(bottom - top) });
+    expect(startFirstView(290, [...field, box(251, 295)])).toBe(0);
+    expect(startFirstView(290, [...field, box(251, 300)])).toBe(290 - 213);
+    expect(startFirstView(290, [...field, box(284, 330)])).toBe(290 - 263);
+    // A kept box (the star goals', Helper's) is no piece: the edge may cut it below its last whole line. Whole in the
+    // natural view, it stays whole; cut there, its top stays in view; where that can't be, no snap.
+    expect(startFirstView(115, [...at4([10, 40], [90, 120]), { top: 60, bottom: 100, keep: true }])).toBe(0);
+    expect(startFirstView(115, [...at4([10, 40], [90, 120]), { top: 60, bottom: 88, keep: true }])).toBe(115 - 90);
+    expect(startFirstView(115, [...at4([10, 40], [90, 120]), { top: 80, bottom: 130, keep: true }])).toBe(115 - 90);
+    expect(startFirstView(115, [...at4([10, 40], [90, 120]), { top: 100, bottom: 130, keep: true }])).toBe(0);
+    expect(startFirstView(115, [...at4([10, 40], [90, 120]), { top: 118, bottom: 130, keep: true }])).toBe(115 - 90);
+    expect(startFirstView(115, [{ top: 60, bottom: 100, keep: true }])).toBe(0);
+  });
+
+  it("only a padded box gives at the edge, and only a phone's two columns keep the goals and Helper (hub/card-entrance)", () => {
+    // Each piece measures against the start area; a measure reports [top, height] in it.
+    const pieces = new StartPieces(), at: Record<string, [number, number]> = {
+      "name-field": [251, 53], "name-chips": [320, 44], howto: [380, 44], "dare-2": [440, 48], "family-mode": [500, 44], "family-name-1": [560, 44],
+      pill: [10, 44], "goals-0": [70, 44], "helper-switch": [130, 28], goals: [70, 100], "helper-row": [180, 60],
+    };
+    pieces.setArea({});
+    for (const [id, [top, height]] of Object.entries(at)) pieces.props(id).ref({ measureLayout: (_area: unknown, done: (x: number, y: number, w: number, h: number) => void) => done(0, top, 100, height) });
+    pieces.measureNative(0);
+    const sideways = pieces.intervals(true), upright = pieces.intervals(false);
+    const giveOf = (list: StartPiece[], top: number) => list.find(p => p.top === top && !p.keep)?.give;
+    for (const id of ["name-field", "name-chips", "howto", "dare-2", "family-mode", "family-name-1"]) expect(giveOf(upright, at[id][0]), id).toBe(startPieceGive(at[id][1]));
+    for (const id of ["pill", "goals-0", "helper-switch"]) expect(giveOf(upright, at[id][0]), id).toBeUndefined();
+    expect(upright.some(p => p.keep)).toBe(false);
+    expect(upright).toHaveLength(9);
+    expect(sideways.filter(p => p.keep).map(p => [p.top, p.bottom])).toEqual([[70, 170], [180, 240]]);
   });
 });
 
@@ -962,8 +1276,10 @@ function uprightTree() {
     const id = n.props?.testID ? `#${n.props.testID}` : "";
     return [`${"  ".repeat(depth)}${n.type}${id}`, ...(n.children ?? []).flatMap(c => outline(c, depth + 1))];
   };
-  // React's useId counts across every screen this file renders, so its ids are masked: the tree, not the test order.
-  const whole = JSON.stringify({ container, dock }).replace(/_r_[0-9a-z]+_|:r[0-9a-z]+:|«r[0-9a-z]+»/g, "_r_");
+  // React's useId counts across every screen this file renders, so its ids are masked: the tree, not the test order. A
+  // ref is how the screen measures a view, not what it draws, so refs are left out (hub/card-entrance gave the start
+  // card's pieces refs; the trees are otherwise the same as before it, in all 16 cases).
+  const whole = JSON.stringify({ container, dock }, (key, value) => key === "ref" ? undefined : value).replace(/_r_[0-9a-z]+_|:r[0-9a-z]+:|«r[0-9a-z]+»/g, "_r_");
   return { sha256: createHash("sha256").update(whole).digest("hex"), outline: [...outline(container), ...outline(dock)].join("\n") };
 }
 
