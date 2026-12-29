@@ -47,6 +47,9 @@ const rt = vi.hoisted(() => ({
   /** Whether the app is in the foreground, the lines spoken, the result entrances stopped, and the lesson's `active`. */
   foreground: true,
   said: 0,
+  /** Narration on (the app's Sound), and the lines the arcade audio's voice really played (only while its gate is open). */
+  narration: true,
+  spoken: [] as string[],
   stopped: 0,
   lesson: [] as boolean[],
   /** The tones heard (through the arcade audio's gate), the keys that reached the lesson, and the tones the lesson and board were handed. */
@@ -107,7 +110,7 @@ vi.mock('../src/atmosphere/AtmosphereHeader', () => ({ AtmosphereHeader: () => n
 vi.mock('../src/components/Audio', () => ({ AudioPreferences: createContext({}) }));
 vi.mock('../src/components/ui', async () => {
   const { createElement } = await import('react');
-  const Sheet = ({ visible, title, onClose, children }: { visible: boolean; title?: string; onClose: () => void; children: React.ReactNode }) => visible ? createElement('sheet', { title, onClose }, children) : null;
+  const Sheet = ({ visible, title, onClose, children, focusOnOpen }: { visible: boolean; title?: string; onClose: () => void; children: React.ReactNode; focusOnOpen?: () => unknown }) => visible ? createElement('sheet', { title, onClose, focusOnOpen }, children) : null;
   return { Button: 'Button', Chip: 'Chip', Copy: 'Copy', Heading: 'Heading', IconButton: 'IconButton', PressableScale: 'PressableScale', ToggleRow: 'ToggleRow', styles: {}, Sheet };
 });
 vi.mock('../src/arcade/DareCard', () => ({ DareChoice: () => null, DareResult: () => null }));
@@ -130,7 +133,8 @@ vi.mock('../src/arcade/Art', () => ({ ArcadeIsland: () => null, StarDisplay: () 
 vi.mock('../src/arcade/Chest', () => ({ TreasureChest: () => null }));
 vi.mock('../src/arcade/Collection', () => ({ OutfitCloset: () => null, StickerBook: () => null }));
 // The arcade audio's gate (audio.ts): no tone while the screen is paused or in the background, or while a sheet is open.
-vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: (_game: unknown, _settings: unknown, _music: unknown, active: boolean, sheetOpen = false) => ({ say() { rt.said++; }, tone(key: string) { if (active && !sheetOpen) rt.tones.push(key); } }) }));
+// Its voice plays only while the screen's voice gate (`active`) is open and narration is on, and says whether it did.
+vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: (_game: unknown, _settings: unknown, _music: unknown, active: boolean, sheetOpen = false) => ({ say(key: string) { rt.said++; if (!active || !rt.narration) return false; rt.spoken.push(key); return true; }, tone(key: string) { if (active && !sheetOpen) rt.tones.push(key); } }) }));
 vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
 vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => rt.foreground }));
 vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <button onClick={() => onLevel('w1-1')}>Choose w1-1</button> }));
@@ -182,7 +186,7 @@ vi.mock('../src/arcade/plays', async importOriginal => {
   // The Show me lesson: draws nothing, says whether it plays, and takes its keys on the window as the 3D lessons do.
   function TestLesson(props: { active: boolean; onTone: (key: string) => void; held?: boolean }) {
     const { active, onTone } = props;
-    rt.lesson.push(active); rt.lessonTone = onTone; rt.lessonHeld.push('held' in props ? props.held! : 'absent');
+    rt.lesson.push(active); rt.lessonTone = onTone; rt.lessonHeld.push(typeof props.held === 'boolean' ? props.held : 'absent');
     useEffect(() => {
       if (rt.os !== 'web' || !active) return;
       const key = () => { rt.lessonKeys++; };
@@ -195,7 +199,7 @@ vi.mock('../src/arcade/plays', async importOriginal => {
   return { ...actual, arcadePlays: { ...actual.arcadePlays, 'crab-crossing': { ...crossing, Board: TestBoard, Teach: TestLesson, ownLesson: undefined, PauseExtra: undefined, Scene: undefined, onMap: undefined } } };
 });
 
-const { ARCADE_FIRST_FRAME_LIMIT, ArcadeGameScreen, RESULT_ENTRANCE_MS, RESULT_FADE_MS, RESULT_RISE } = await import('../src/arcade/ArcadeScreen');
+const { ARCADE_FIRST_FRAME_LIMIT, ArcadeGameScreen, RESULT_ENTRANCE_MS, RESULT_FADE_MS, RESULT_RISE, RESULT_PIN_MARGIN: ARCADE_RESULT_PIN_MARGIN } = await import('../src/arcade/ArcadeScreen');
 const { arcadeGames } = await import('../src/arcade/registry');
 const { GLStage } = await import('../src/arcade/kit3d/GLStage');
 const { StoreProvider } = await import('../src/state/Store');
@@ -205,6 +209,7 @@ const { emptyArcade, emptyArcadeLearner, emptyGameProgress } = await import('../
 const { Hero } = await import('../src/arcade/Juice');
 const { PlayTeaching } = await import('../src/arcade/PlayTeaching');
 const { CoverGesture } = await import('../src/arcade/kit3d/coverGesture');
+const { arcadePlays: arcadePlaysNow } = await import('../src/arcade/plays');
 
 const crab = arcadeGames.find(g => g.id === 'crab-crossing')!;
 const textOf = (n: ReactTestInstance): string => n.children.map(c => typeof c === 'string' ? c : textOf(c)).join('');
@@ -284,7 +289,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, stopped: 0, lesson: [], lessonHeld: [], tones: [], lessonKeys: 0, keyups: 0, lessonTone: null, boardTone: null, dom: false, nodes: {} });
+  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, narration: true, spoken: [], stopped: 0, lesson: [], lessonHeld: [], tones: [], lessonKeys: 0, keyups: 0, lessonTone: null, boardTone: null, dom: false, nodes: {} });
   dialog.attrs.clear();
 });
 afterEach(async () => {
@@ -572,6 +577,15 @@ describe('nothing reaches a round while it is held', () => {
     await frame();
     expect(sheets()).toHaveLength(0);
     expect(all('arcade-show-me-hold')).toHaveLength(0);
+    // Show me opened again in the same round, from Pause, after the reveal: the lesson is the child's again, never held.
+    await toForeground(false); await toForeground(true);
+    expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
+    const drawsBefore = rt.lessonHeld.length;
+    await act(async () => { buttonText('How to play')!.props.onPress(); });
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    expect(rt.lessonHeld.length).toBeGreaterThan(drawsBefore);
+    expect(rt.lessonHeld.slice(drawsBefore).every(held => held === 'absent')).toBe(true);
+    expect(all('arcade-show-me-hold')).toHaveLength(0);
   });
 
   it('the held lesson is heard by no one: its tones, and the board\'s, wait until the round shows', async () => {
@@ -738,5 +752,109 @@ describe('the result card\'s entrance', () => {
     expect(style.transform).toBeUndefined();
     expect((style.opacity as { value: number }).value).toBe(1);
     expect(rt.timings).toHaveLength(0);
+  });
+});
+
+describe('the result\'s next step is always on screen (hub/small-screens)', () => {
+  async function finish() {
+    rt.kind = '2d';
+    await playFromCard();
+    await act(async () => { root!.root.findAll(n => typeof n.props.onResult === 'function')[0].props.onResult({ cleared: true, stars: 3, score: 420, detail: 'Cleared' }); });
+  }
+  const resultScroll = () => root!.root.findAll(n => String(n.type) === 'ScrollView' && n.findAll(k => k.props.testID === 'arcade-result-card').length > 0)[0];
+  const actions = () => all('arcade-result-actions')[0];
+  const lift = () => ((flat(actions().props.style).transform as { translateY: { value: number } }[])[0].translateY.value);
+  /** What a device reports: the scroll view's height, the entrance in the content, the screen in it, and the buttons' box. */
+  async function lay({ view, entrance, actionsY, actionsH = 110 }: { view: number; entrance: { y: number; height: number }; actionsY: number; actionsH?: number }) {
+    await act(async () => {
+      resultScroll().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 320, height: view } } });
+      all('arcade-result-entrance')[0].props.onLayout({ nativeEvent: { layout: { x: 0, y: entrance.y, width: 320, height: entrance.height } } });
+      all('arcade-result-screen')[0].props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 320, height: entrance.height } } });
+      actions().props.onLayout({ nativeEvent: { layout: { x: 0, y: actionsY, width: 288, height: actionsH } } });
+    });
+  }
+  const scrollTo = (y: number) => act(async () => { resultScroll().props.onScroll({ nativeEvent: { contentOffset: { x: 0, y } } }); });
+
+  it('at 320 x 568 the buttons would sit below the fold: they ride up to the scroll view\'s edge, the same buttons in the same order, until scrolled to', async () => {
+    await finish();
+    // 320 x 568: a 487 pt scroll view; the buttons' natural place ends at 10 + 590 + 110 = 710.
+    await lay({ view: 487, entrance: { y: 10, height: 960 }, actionsY: 590 });
+    expect(lift()).toBe(487 - ARCADE_RESULT_PIN_MARGIN - 710);
+    expect(all('arcade-result-pin')).toHaveLength(1);
+    const pin = all('arcade-result-pin')[0];
+    expect([pin.props.pointerEvents, pin.props.accessibilityElementsHidden]).toEqual(['none', true]);
+    // The pinned box is the one in the result, holding Next level by its own name, before the rewards in the reading order.
+    const next = buttonText('Next level')!;
+    expect(next).toBeDefined();
+    expect(actions().findAll(n => n === next)).toHaveLength(1);
+    // "More below" says the result goes on, under the scroll view.
+    expect(all('arcade-result-more')).toHaveLength(1);
+    // Scrolled part of the way the buttons stay on screen; once their own place is in view they ride with the card.
+    await scrollTo(100);
+    expect(lift()).toBe(100 + 487 - ARCADE_RESULT_PIN_MARGIN - 710);
+    await scrollTo(300);
+    expect(lift()).toBe(0);
+    expect(all('arcade-result-pin')).toHaveLength(0);
+    // At the content's end "More below" goes.
+    await scrollTo(10 + 960 - 487);
+    expect(all('arcade-result-more')).toHaveLength(0);
+  });
+
+  it('where everything fits (390 x 844, 1280 x 800, iPad) nothing moves and no cue shows', async () => {
+    await finish();
+    await lay({ view: 763, entrance: { y: 10, height: 640 }, actionsY: 480 });
+    expect(lift()).toBe(0);
+    expect(all('arcade-result-pin')).toHaveLength(0);
+    expect(all('arcade-result-more')).toHaveLength(0);
+  });
+});
+
+describe('How to play narrates from Pause as it does from the level card (hub/small-screens)', () => {
+  /** The Pause sheet over a round started from the card. */
+  async function paused() {
+    rt.kind = '2d';
+    await playFromCard();
+    await toForeground(false); await toForeground(true);
+    expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
+    // Only what is said from here: Let's play spoke the round's own start line.
+    rt.spoken.length = 0;
+  }
+  const introKey = () => (arcadePlaysNow['crab-crossing'].speech)(false, false, undefined);
+  for (const narration of [true, false]) {
+    it(`from the level card, narration ${narration ? 'on' : 'off'}: How to play ${narration ? 'speaks its intro' : 'stays quiet'}`, async () => {
+      rt.narration = narration;
+      await openCard(true);
+      await act(async () => { buttonText('How to play · show me')!.props.onPress(); });
+      expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+      expect(rt.spoken).toEqual(narration ? [introKey()] : []);
+    });
+    it(`from Pause, narration ${narration ? 'on' : 'off'}: How to play ${narration ? 'speaks the same intro' : 'stays quiet'}, and the round stays paused`, async () => {
+      rt.narration = narration;
+      await paused();
+      const activeBefore = rt.active.length;
+      await act(async () => { buttonText('How to play')!.props.onPress(); });
+      expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+      expect(rt.spoken).toEqual(narration ? [introKey()] : []);
+      // The lesson plays; the round is still paused: inactive on every draw since, and silent.
+      expect(rt.lesson.at(-1)).toBe(true);
+      expect(rt.active.slice(activeBefore).every(a => a === false)).toBe(true);
+      await act(async () => { rt.boardTone!('board-tone'); rt.lessonTone!('lesson-tone'); });
+      expect(rt.tones).toEqual([]);
+      // "Hear how to play" speaks again from here too.
+      await act(async () => { pressButton('Teach hear'); });
+      expect(rt.spoken).toHaveLength(narration ? 2 : 0);
+    });
+  }
+  it('closing How to play goes back to Pause, with the focus on its How to play button; a Pause opened any other way starts at its title', async () => {
+    await paused();
+    expect(sheets()[0].props.focusOnOpen()).toBeNull();
+    const howTo = buttonText('How to play')!, target = { button: 'How to play' };
+    (howTo.props.pressRef as { current: unknown }).current = target;
+    await act(async () => { howTo.props.onPress(); });
+    await act(async () => { sheets()[0].props.onClose(); });
+    expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
+    expect(sheets()[0].props.focusOnOpen()).toBe(target);
+    // Asked once: the next Pause starts at its title again.
+    expect(sheets()[0].props.focusOnOpen()).toBeNull();
   });
 });
