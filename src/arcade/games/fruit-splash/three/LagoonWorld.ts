@@ -88,8 +88,11 @@ export const PUFF_GROW = 1.35, PUFF_GROW_SECONDS = 0.2, PUFF_ROLL_FROM = 0.25;
 export const JUICE_DROPS = 6, JUICE_SLOTS = 48;
 /** Flip's own rings drawn at once (play/flipRings.ts), on the missed fruit's spray mesh after theirs. */
 export const FLIP_RING_SLOTS = 3;
-/** Flip's ring's width as it begins and as it settles, in H as drawn (a missed fruit's grows from 0.08 to 0.23). */
-export const FLIP_RING_SIZE = [0.1, 0.26] as const;
+/**
+ * Flip's ring's width as it begins and as it settles, in H as drawn (a missed fruit's grows from 0.08 to 0.23): wide
+ * and tall enough that, behind him as he lies back in the waves, its spray arches well clear of his back.
+ */
+export const FLIP_RING_SIZE = [0.16, 0.36] as const;
 /** The juice's depth: just behind the halves' plane, so behind every whole object. */
 const JUICE_Z = DEPTH.halves - 0.01;
 
