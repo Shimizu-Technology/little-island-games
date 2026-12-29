@@ -561,6 +561,31 @@ export function sprayGeometry(): BufferGeometry {
 
 /** The tail stock's radius where it meets his body and where it meets the flukes (his length 1). */
 export const TAIL_STOCK = { body: 0.07, flukes: 0.022 } as const;
+/**
+ * Flip's flukes (splash p1.25, his length 1, nose +x): two lobes, flat across his tail (x along him, z to his sides),
+ * each sweeping back and out from the tail stock's end to a pointed tip, their trailing edges curving in to a notch in
+ * the middle. The old flukes were one flattened ellipsoid, and any roll showed a round knob. `FLUKES.lobe` is one lobe's
+ * outline, root to tip and back to the notch, for the +z side (the −z lobe is its mirror); `thick` is how thick they
+ * are, `y` the height of their middle. Every point is behind the tail stock's own test span (x < −0.57).
+ */
+export const FLUKES = {
+  lobe: [[-0.58, 0], [-0.6, 0.045], [-0.632, 0.1], [-0.672, 0.148], [-0.725, 0.175], [-0.718, 0.142], [-0.7, 0.098], [-0.676, 0.052], [-0.646, 0]] as const,
+  thick: 0.016, y: 0.005,
+} as const;
+/** The tip of the +z lobe and the notch, from `FLUKES.lobe`. */
+export const FLUKE_TIP = FLUKES.lobe[4], FLUKE_NOTCH = FLUKES.lobe[FLUKES.lobe.length - 1];
+export function flukesGeometry(): BufferGeometry {
+  const lobe = FLUKES.lobe, outline: [number, number][] = [];
+  // Round the planform: the +z lobe root to notch, then the −z lobe back from the notch to the root.
+  for (const [x, z] of lobe) outline.push([x, z]);
+  for (let i = lobe.length - 2; i > 0; i--) outline.push([lobe[i][0], -lobe[i][1]]);
+  const shape = new Shape(outline.map(([x, z]) => new Vector2(x, z)));
+  // Extruded along +z, then turned so the planform lies across his tail (shape y → world z) and its thickness is up.
+  const g = new ExtrudeGeometry(shape, { depth: FLUKES.thick, bevelEnabled: false, curveSegments: 1, steps: 1 });
+  g.rotateX(Math.PI / 2).translate(0, FLUKES.y + FLUKES.thick / 2, 0);
+  return g;
+}
+
 /** Flip's body without his face (his length 1, nose +x, back up): body, tail stock, beak, flukes, fin and flippers. */
 export function flipBodyGeometry(): BufferGeometry {
   const c = FLIP_COLOURS;
@@ -572,8 +597,8 @@ export function flipBodyGeometry(): BufferGeometry {
     // its tip where it always was.
     facets(new CylinderGeometry(TAIL_STOCK.flukes, TAIL_STOCK.body, 0.3, 10).rotateZ(Math.PI / 2).translate(-0.45, 0.005, 0), skin),
     facets(new CylinderGeometry(0.018, 0.04, 0.18, 8).rotateZ(-Math.PI / 2).translate(0.44, -0.02, 0), (_x, y) => (y > -0.02 ? c.back : c.belly)),
-    // The flukes, flat and wide, and the curved dorsal fin.
-    facets(new SphereGeometry(1, 10, 4).scale(0.07, 0.014, 0.16).translate(-0.63, 0.005, 0), () => c.back),
+    // The flukes, two swept lobes with a notch between them (splash p1.25), and the curved dorsal fin.
+    facets(flukesGeometry(), () => c.back),
     facets(new ConeGeometry(0.07, 0.15, 4).scale(1, 1, 0.2).rotateZ(0.5).translate(-0.04, 0.17, 0), () => c.back),
   ];
   // A flipper on each side.

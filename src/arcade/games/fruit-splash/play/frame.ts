@@ -10,6 +10,7 @@ import { TICKS_PER_SECOND } from '../splash/tuning';
 import { weatherPieces, type SkyId, type WeatherId, type WeatherPiece } from '../three/sky';
 import { dolphinAt, type Dolphin } from './dolphin';
 import { END_BEAT_REDUCED_SECONDS, endFade } from './endBeat';
+import { flipRings, type FlipRing } from './flipRings';
 import { halfAt, type Half } from './halves';
 import { TRAIL_SECONDS, TRAIL_SLOTS, trailPoints } from './trail';
 import { screenToLagoon, type SplashView } from './view';
@@ -56,6 +57,8 @@ export type SplashFrame = {
   readonly islander: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
   /** Missed fruit going back into the water, and those that land through the end beat. */
   readonly splashes: readonly { readonly x: number; readonly age: number }[];
+  /** Flip's own rings, where he leaves the water and goes back in (flipRings.ts, splash p1.25). None under Reduce Motion. */
+  readonly flipRings: readonly FlipRing[];
   /** Big splashes in the last second: how many fruit, where the last one was cut, and how long ago. Flip cheers them (splash p1.15). */
   readonly bigSplashes: readonly { readonly fruit: number; readonly x: number; readonly y: number; readonly age: number }[];
   /** Puffer fish sliced in the last `PUFF_SECONDS`, where each was cut: they puff up and roll back into the sea (splash p1.15). */
@@ -135,7 +138,7 @@ export function splashFrame(s: SplashState, view: SplashView, clock: number, red
   const flip = dolphinAt(s, clock, cheer, reduced, afterEnd === undefined ? undefined : after);
   const sky = atmosphere?.timeOfDay ?? 'day', weather = atmosphere?.weather ?? 'clear';
   return {
-    camera: view.camera, objects, halves, trails, flip, basket: view.basket, islander, splashes, bigSplashes, puffs, juice,
+    camera: view.camera, objects, halves, trails, flip, basket: view.basket, islander, splashes, flipRings: flipRings(s, clock, reduced, afterEnd === undefined ? undefined : after), bigSplashes, puffs, juice,
     sky, weather, weatherPieces: weatherPieces(weather, clock, view.camera, reduced), reduced,
     halvesFade: reduced && after > 0 ? Math.max(0, 1 - after / END_BEAT_REDUCED_SECONDS) : 1,
   };
