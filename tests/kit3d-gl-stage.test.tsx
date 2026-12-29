@@ -6,7 +6,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShownFrames } from '../src/arcade/kit3d/shownFrames';
-import { LIMIT, VALVE } from '../src/arcade/kit3d/backlog';
+import { BUSY, LIMIT, VALVE } from '../src/arcade/kit3d/backlog';
 
 const runtime = vi.hoisted(() => ({ os: 'ios', create: null as null | ((gl: unknown) => void), web: null as null | object, raf: [] as ((t: number) => void)[], sizes: [] as number[][], presented: null as null | { presented: number; times: number[] }, reads: 0, gpu: null as null | GLThread, oldPatch: false, gone: false, drawnReads: 0 }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { get OS() { return runtime.os; } }, PixelRatio: { getPixelSizeForLayoutSize: (n: number) => Math.round(n * 2) } }));
@@ -414,6 +414,51 @@ describe('GLStage and a round\'s first picture', () => {
     expect(drawn).toHaveLength(0);
     expect(asks.released).toBe(0);
     await act(async () => tree.update(<FirstFrame.Provider value={hold}>{null}</FirstFrame.Provider>));
+    expect(asks).toEqual({ made: 1, released: 1 });
+  });
+  it('waits until the GL thread has drawn its first frame where the count exists, then lets go a display frame later', async () => {
+    const gpu = glThread();
+    await act(async () => { tree = create(held(true)); });
+    await act(async () => runtime.create!(gpu.gl));
+    tick();
+    expect(gpu.sent).toBe(1);
+    // Context creation and the first frame's shader compiles keep it queued: sent, never drawn.
+    play(20);
+    expect(gpu.drawn).toBe(0);
+    expect(asks.released).toBe(0);
+    gpu.flush();
+    tick();
+    expect(asks).toEqual({ made: 1, released: 1 });
+  });
+  it('asks again on the next frame when the count\'s lock is busy, and lets go once it reads drawn', async () => {
+    const gpu = glThread();
+    await act(async () => { tree = create(held(true)); });
+    await act(async () => runtime.create!(gpu.gl));
+    tick();
+    gpu.flush();
+    gpu.drawn = BUSY;
+    tick(3);
+    expect(asks.released).toBe(0);
+    gpu.drawn = gpu.sent;
+    tick();
+    expect(asks.released).toBe(1);
+  });
+  it('lets go a display frame after the first send with an older native build, or once the context is gone', async () => {
+    const old = glThread();
+    runtime.oldPatch = true;
+    await act(async () => { tree = create(held(true)); });
+    await act(async () => runtime.create!(old.gl));
+    tick(2);
+    expect(old.drawn).toBe(0);
+    expect(asks.released).toBe(1);
+    await act(async () => tree.unmount());
+    asks.made = 0; asks.released = 0; runtime.oldPatch = false;
+    const gone = glThread();
+    await act(async () => { tree = create(held(true)); });
+    await act(async () => runtime.create!(gone.gl));
+    tick();
+    runtime.gone = true;
+    tick();
     expect(asks).toEqual({ made: 1, released: 1 });
   });
   it('asks nothing outside a round\'s board (a lesson, a map card)', async () => {
