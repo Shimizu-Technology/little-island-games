@@ -115,3 +115,19 @@ export const CLOUDS_FROM = 2;
 /** The beach sky at the start, and the mid-sky tint of the cloud sky above (the tall-tower dip fades to it, order p1.10). */
 export const BEACH_SKY = '#BFE6F2';
 export const MID_SKY = '#9CC8E4';
+
+/** The sand, from in front of the camera to the sea, wide enough to reach every screen's edges, and the sea behind it (pieces.ts). */
+export const SAND_NEAR = 1, SAND_FAR = -3, SAND_WIDE = 40, SEA_FROM = -2.3;
+
+/**
+ * Where the play beach's lines fall on this screen, in points from the top, as the 3D beach draws them before the camera
+ * climbs (order p1.24): the far edge of the sea (the horizon), the foam where the sea meets the sand, and the tray's
+ * line. The sand lies at the Islander's feet (StandWorld, `placeGround`). The painted beach under the GL view uses them
+ * (play/Backdrop.tsx), so a round shown before its first GL picture reaches the screen still shows its beach.
+ */
+export function beachLines(f: ViewFrame): { readonly horizon: number; readonly foam: number } {
+  const pose = cameraPose(f, 0), ground = islanderPlace(pose, 0).y;
+  // In front of the camera's axis, a point at height y and depth z is drawn this far below the screen's middle.
+  const at = (z: number) => f.height / 2 - ((ground - pose.y) * CAMERA_DISTANCE * f.H) / (pose.z - z);
+  return { horizon: at(SAND_FAR), foam: at(SEA_FROM) };
+}

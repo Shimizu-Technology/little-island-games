@@ -12,6 +12,7 @@ import type { FruitKind } from '../order/levels';
 import { FRUIT_SIZE, STEP_HEIGHT } from '../order/tuning';
 import { WEATHER_LOOKS, type WeatherShape } from './sky';
 import { TRAY_DESIGNS, type TrayDesign } from './trayLook';
+import { SAND_FAR, SAND_NEAR, SAND_WIDE, SEA_FROM } from './view';
 
 /**
  * Each kind's colour. Hex only (patches/three+0.187.0.patch). The three greens are told apart by colour and shape
@@ -366,8 +367,8 @@ export function shadowGeometry(): BufferGeometry {
   return g;
 }
 
-/** The sand, from in front of the camera to the sea, wide enough to reach every screen's edges. */
-export const SAND_NEAR = 1, SAND_FAR = -3, SAND_WIDE = 40, SEA_FROM = -2.3;
+/** The sand, from in front of the camera to the sea, wide enough to reach every screen's edges (three/view.ts). */
+export { SAND_NEAR, SAND_FAR, SAND_WIDE, SEA_FROM } from './view';
 /**
  * The ground is cut into tiles at most this wide and deep (order p1.19). As two triangles 40 H wide, the sand's corners
  * sat about 95 half-widths out from the middle of an upright iPhone view (66 on an iPad mini), and the iOS Simulator's

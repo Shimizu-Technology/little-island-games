@@ -13,6 +13,7 @@ import { resetOrderTally } from './meter';
 import { lockOrderUpright } from './upright';
 import { ORDER_3D } from './switch';
 import { FirstFrameWait } from '../../../kit3d/firstFrame';
+import { OrderLoadingBeach } from './loadingBeach';
 
 /**
  * The board loads the first time a round shows it, never with the arcade, so the play table loads no renderer, store
@@ -66,8 +67,9 @@ export const orderPlay: ArcadePlay = {
   ownWeather: orderOwnWeather,
   Board: p => {
     const level = p.level === 'endless' ? p.level : orderLevel(p.level.id) ?? orderLevels[0];
-    // A level plays only a seed the planning bot proved (order/proved.ts); Free Play gets its own proofs later.
+    // While the board's 3D code loads, the beach painted flat holds its place (play/Backdrop.tsx), and the screen keeps
+    // the start view up (FirstFrameWait). A level plays only a seed the planning bot proved (order/proved.ts); Free Play gets its own proofs later.
     const seed = level === 'endless' ? p.seed : servedSeed(level, p.seed);
-    return <Suspense fallback={<FirstFrameWait/>}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} onTone={p.onTone} atmosphere={p.atmosphere} outfit={p.outfit}/></Suspense>;
+    return <Suspense fallback={<><OrderLoadingBeach level={level} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} atmosphere={p.atmosphere}/><FirstFrameWait/></>}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} onTone={p.onTone} atmosphere={p.atmosphere} outfit={p.outfit}/></Suspense>;
   },
 };

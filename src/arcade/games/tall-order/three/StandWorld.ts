@@ -206,6 +206,8 @@ export class StandWorld {
 
   /** The tray design this beach draws, kept for the round as the look is (three/trayLook.ts). */
   readonly design: TrayDesign;
+  /** The renderer whose shaders this beach has made ready (`warmUp`). */
+  private warmed: WebGLRenderer | null = null;
 
   constructor(look: IslanderLook, design: TrayDesignId | TrayDesign = 'island') {
     this.design = typeof design === 'string' ? trayDesignFor(design) : design;
@@ -696,7 +698,51 @@ export class StandWorld {
   render(renderer: WebGLRenderer): void {
     // The window is set on the fruit's own materials, which three clips only with local clipping on.
     renderer.localClippingEnabled = true;
+    if (this.warmed !== renderer) this.warmUp(renderer);
     renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Every shader this beach can ever draw with, made ready before the first frame is drawn (order p1.24). On iOS, expo-gl
+   * queues GL calls for its GL thread, and a call that must answer (three asks whether a shader linked, and where its
+   * uniforms are, the first time it draws with it) sends the queue there at once. When the GL thread is behind, that
+   * send can put the frame on screen as it stands: cleared to the sky, with nothing drawn yet. Made ready in the first
+   * frame, which the round's cover hides, no later frame asks anything: not the first falling fruit, the column, the
+   * weather or Helper's tray in play, and not the end view's fruit without their window, its Rio, picnic, veil or far
+   * tower. So no frame is ever shown part-drawn, at the round's start or as the end view begins.
+   */
+  private warmUp(renderer: WebGLRenderer) {
+    this.warmed = renderer;
+    // A renderer with no shader cache to fill (a drawing stand-in) has nothing to make ready.
+    if (typeof renderer.compile !== 'function' || !renderer.properties) return;
+    const window = this.fruitLit.clippingPlanes ?? [];
+    // The column and the weather start empty; a shader depends on a geometry's attributes (its normals, say), so each
+    // is made ready with a stand-in built the way its real geometry is, then given back.
+    const column = this.column.geometry, weather = this.weather.geometry;
+    const stand = [columnGeometry(['mango'], []), weatherGeometry('rain')] as const;
+    // The fruit draw with their window in play and without it in the end view: a shader each way, for the empty
+    // column and weather and for the stand-ins.
+    for (const filled of [false, true]) {
+      this.column.geometry = filled ? stand[0] : column;
+      this.weather.geometry = filled ? stand[1] : weather;
+      for (const planes of [[this.window], []]) {
+        this.fruitLit.clippingPlanes = planes;
+        this.fruitInk.clippingPlanes = [...planes];
+        renderer.compile(this.scene, this.camera);
+      }
+    }
+    this.fruitLit.clippingPlanes = window;
+    this.fruitInk.clippingPlanes = [...window];
+    this.column.geometry = column;
+    this.weather.geometry = weather;
+    // compile() links each shader; three asks the GL about it only on its first draw. Ask now, in this frame.
+    const materials = new Set<Material>();
+    this.scene.traverse(o => { const m = (o as Mesh).material; if (m) for (const one of Array.isArray(m) ? m : [m]) materials.add(one); });
+    for (const m of materials) {
+      const programs = (renderer.properties.get(m) as { programs?: Map<string, { getUniforms(): unknown; getAttributes(): unknown }> }).programs;
+      for (const program of programs?.values() ?? []) { program.getUniforms(); program.getAttributes(); }
+    }
+    for (const g of stand) g.dispose();
   }
 
   /** Draw calls and triangles this frame would cost, read from the scene graph (as Beach Ball counts them). */

@@ -1,0 +1,115 @@
+/**
+ * order p1.24, B1: the round's first GL picture, through the real board, beach, GL stage and three, into a context that
+ * writes down every GL call (tests/helpers/gl-calls.ts). The screen's round cover (ArcadeScreen) stays up until the
+ * stage's first frame is sent (kit3d/GLStage.tsx, FirstFrame). That frame must already draw the beach, sea, stand,
+ * tray and Islander at their play places, ask the GL nothing after its clear, and no later frame may ask anything. Under
+ * the GL view, until its first picture reaches the screen, the board shows the beach painted flat, not an empty sky.
+ */
+import React from 'react';
+import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Matrix4 } from 'three';
+import { defaultLook } from '../src/islander/look';
+import { orderLevel } from '../src/arcade/games/tall-order/order/levels';
+import { orderFraming } from '../src/arcade/games/tall-order/play/framing';
+import { beachLines } from '../src/arcade/games/tall-order/three/view';
+import type { StandWorld as World } from '../src/arcade/games/tall-order/three/StandWorld';
+import { BLOCKING, blockingAfterClear, framesOf, recordingGL } from './helpers/gl-calls';
+
+const rt = vi.hoisted(() => ({ create: null as null | ((gl: unknown) => void), world: null as null | World, released: [] as number[], sent: 0 }));
+vi.mock('react-native', () => ({ View: 'View', Text: 'Text', useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }), AppState: { addEventListener: () => ({ remove() {} }) }, AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(false), addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'ios' }, PixelRatio: { getPixelSizeForLayoutSize: (n: number) => n * 2 } }));
+vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
+vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
+vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
+vi.mock('expo-gl', () => ({ GLView: (p: { onContextCreate: (gl: unknown) => void }) => { rt.create = p.onContextCreate; return null; } }));
+vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
+vi.mock('../src/components/ui', () => ({ Copy: 'Copy' }));
+vi.mock('../src/islander/active', () => ({ useActiveIslanderLook: () => defaultLook }));
+// The beach the board builds, kept so the test can see what each frame draws.
+vi.mock('../src/arcade/games/tall-order/three/StandWorld', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/arcade/games/tall-order/three/StandWorld')>();
+  return { ...actual, StandWorld: class extends actual.StandWorld { constructor(...a: ConstructorParameters<typeof actual.StandWorld>) { super(...a); rt.world = this; } } };
+});
+
+const W = 393, H = 852, insets = { top: 59, bottom: 34, left: 0, right: 0 };
+let root: TestRenderer.ReactTestRenderer | undefined, raf: FrameRequestCallback[] = [], now = 1000;
+beforeEach(() => {
+  rt.create = null; rt.world = null; rt.released = []; rt.sent = 0; raf = []; now = 1000;
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => raf.push(cb));
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  vi.stubGlobal('performance', { now: () => now });
+  vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('document', { hidden: false, addEventListener() {}, removeEventListener() {} });
+});
+afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.unstubAllGlobals(); });
+
+/** Runs `n` display frames: every loop and the stage's tick, as a device would. */
+const frames = (n: number) => act(async () => { for (let i = 0; i < n; i++) { now += 1000 / 60; const run = raf.splice(0); for (const cb of run) cb(now); } });
+
+async function mount() {
+  const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
+  const { FirstFrame } = await import('../src/arcade/kit3d/firstFrame');
+  // The screen's hold, as ArcadeScreen gives it: it notes the frames sent when the stage says its first picture is drawn.
+  const hold = () => () => { rt.released.push(rt.sent); };
+  await act(async () => { root = TestRenderer.create(<FirstFrame.Provider value={hold}><OrderBoard level={orderLevel('w1-1')!} seed={9} helper={false} active width={W} height={H} overlayInsets={insets} onResult={() => {}} stage="beach"/></FirstFrame.Provider>); });
+  const gl = recordingGL(W * 2, H * 2), end = gl.endFrameEXP.bind(gl);
+  // Each frame sent: what the beach drew in it, read as it is sent.
+  const drawnBy: { names: Set<string>; places: Record<string, number[]> }[] = [];
+  let current = new Set<string>();
+  const place = (o: { matrixWorld: Matrix4 }) => o.matrixWorld.elements.map(e => Math.round(e * 1e6) / 1e6);
+  Object.assign(gl, { endFrameEXP: () => {
+    end(); rt.sent++;
+    const w = rt.world!;
+    drawnBy.push({ names: current, places: { sand: place(w.sand), stand: place(w.stand), tray: place(w.tray), islander: place(w.islanderRoot) } });
+    current = new Set();
+  } });
+  await act(async () => { rt.create!(gl); });
+  const w = rt.world!;
+  const watch = (name: string, o: { traverse(fn: (c: { onAfterRender: unknown }) => void): void }) => o.traverse(c => { c.onAfterRender = () => current.add(name); });
+  watch('sand', w.sand); watch('stand', w.stand); watch('tray', w.tray); watch('islander', w.islanderRoot);
+  return { gl, drawnBy };
+}
+
+describe('B1: the first GL picture holds the beach', () => {
+  it('the frame that lets the round cover go draws the sand and sea, the stand, the tray and the Islander at their play places, and asks the GL nothing after its clear', async () => {
+    const { gl, drawnBy } = await mount();
+    await frames(12);
+    const sent = framesOf(gl.calls);
+    expect(rt.released, 'the cover lets go once, after the first frame is sent').toEqual([1]);
+    expect([...drawnBy[0].names].sort()).toEqual(['islander', 'sand', 'stand', 'tray']);
+    // At their play places: the first frame's places are those of every later frame while the round waits to begin.
+    for (const later of drawnBy.slice(1)) expect(later.places).toEqual(drawnBy[0].places);
+    expect(blockingAfterClear(sent[0])).toEqual([]);
+    for (const [i, fr] of sent.slice(1).entries()) expect(fr.filter(c => BLOCKING.has(c.name)).map(c => c.name), `frame ${i + 2}`).toEqual([]);
+  });
+
+  it('under the GL view the board paints the beach on the 3D beach\'s lines, never an empty sky; and so does the board\'s place while its 3D code loads', async () => {
+    await mount();
+    const frame = orderFraming(W, H, insets, 1, false), lines = beachLines(frame);
+    const byId = (id: string) => root!.root.findByProps({ testID: id });
+    const stageView = byId('order-stage'), backdrop = byId('order-backdrop');
+    // The painted beach is under the GL view: it comes before it among the board's own views.
+    const kids = stageView.children as ReactTestInstance[], gl = root!.root.findByProps({ testID: 'order-gl' });
+    expect(kids.indexOf(backdrop)).toBeLessThan(kids.findIndex(k => k === gl || k.findAll(n => n === gl).length > 0));
+    expect(byId('order-backdrop-sea').props.style.top).toBeCloseTo(lines.horizon, 6);
+    expect(byId('order-backdrop-sand').props.style.top).toBeCloseTo(lines.foam, 6);
+    expect(byId('order-backdrop-sand').props.style.bottom).toBe(0);
+    expect(backdrop.props.style.width).toBe(W);
+
+    // The entry's Suspense fallback: the same beach, framed as the board frames it.
+    const { OrderLoadingBeach } = await import('../src/arcade/games/tall-order/play/loadingBeach');
+    let loading!: TestRenderer.ReactTestRenderer;
+    await act(async () => { loading = TestRenderer.create(<OrderLoadingBeach level={orderLevel('w1-1')!} width={W} height={H} overlayInsets={insets}/>); });
+    expect(loading.root.findByProps({ testID: 'order-backdrop-sea' }).props.style.top).toBeCloseTo(lines.horizon, 6);
+    expect(loading.root.findByProps({ testID: 'order-backdrop-sand' }).props.style.top).toBeCloseTo(lines.foam, 6);
+    await act(async () => { loading.unmount(); });
+  });
+
+  it('the entry puts the painted beach in the board\'s Suspense fallback', async () => {
+    const { orderPlay } = await import('../src/arcade/games/tall-order/play/entry');
+    const el = orderPlay.Board({ level: orderLevel('w1-1')!, seed: 1, helper: false, active: true, width: W, height: H, overlayInsets: insets, onResult() {} } as never) as React.ReactElement<{ fallback: React.ReactElement<{ children: React.ReactElement[] }> }>;
+    const kinds = React.Children.toArray(el.props.fallback.props.children).map(c => ((c as React.ReactElement).type as { name?: string }).name);
+    expect(kinds).toEqual(['OrderLoadingBeach', 'FirstFrameWait']);
+  });
+});
