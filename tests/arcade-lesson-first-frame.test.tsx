@@ -19,7 +19,10 @@ import type { ArcadeBoardProps } from '../src/arcade/plays';
 
 const rt = vi.hoisted(() => ({
   /** The round's board: a GL stage that holds the round, or no 3D picture. */
-  board: '2d' as 'gl' | '2d',
+  board: '2d' as 'gl' | '2d' | 'lazy',
+  /** For a 'lazy' board: its 3D part, behind a fallback that holds the round (FirstFrameWait), and the board's draws. */
+  LazyBoard: null as unknown,
+  boardRenders: 0,
   /** The Show me lesson: drawn at once with no GL stage, drawn with one, or loaded lazily (behind a fallback of null, as every game's is today). */
   lesson: 'gl' as 'gl' | '2d' | 'lazy-gl' | 'lazy-2d',
   Lazy: null as unknown,
@@ -127,8 +130,12 @@ vi.mock('../src/arcade/plays', async importOriginal => {
   const { createElement, Suspense } = await import('react');
   const { GLStage } = await import('../src/arcade/kit3d/GLStage');
   const { Which } = await import('expo-gl') as unknown as { Which: React.Context<'board' | 'lesson'> };
+  const { FirstFrameWait } = await import('../src/arcade/kit3d/firstFrame');
   function TestBoard(props: ArcadeBoardProps) {
-    return createElement('test-board', { active: props.active }, rt.board === 'gl' ? createElement(Which.Provider, { value: 'board' }, createElement(GLStage, { testID: 'board-gl', active: props.active, onFrame: () => {} })) : null);
+    rt.boardRenders++;
+    return createElement('test-board', { active: props.active }, createElement(Which.Provider, { value: 'board' },
+      rt.board === 'gl' ? createElement(GLStage, { testID: 'board-gl', active: props.active, onFrame: () => {} })
+        : rt.board === 'lazy' ? createElement(Suspense, { fallback: createElement(FirstFrameWait) }, createElement(rt.LazyBoard as React.ComponentType)) : null));
   }
   /** A lesson's box, as the 3D lessons draw it: the GL stage only while active. */
   function Drawn({ active, gl }: { active: boolean; gl: boolean }) {
@@ -152,6 +159,8 @@ const { emptySave } = await import('../src/state/validation');
 const { addLearner, selectLearner } = await import('../src/learn/learners');
 const { emptyArcade, emptyArcadeLearner, emptyGameProgress } = await import('../src/arcade/progress');
 const { arcadePlays } = await import('../src/arcade/plays');
+const { GLStage } = await import('../src/arcade/kit3d/GLStage');
+const { FIRST_FRAME_RETRY_MS } = await import('../src/arcade/kit3d/firstFrame');
 
 const crab = arcadeGames.find(g => g.id === 'crab-crossing')!;
 const Drawn = (globalThis as { __lessonDrawn?: unknown }).__lessonDrawn as React.ComponentType<{ active: boolean; gl: boolean }>;
@@ -209,7 +218,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { board: '2d', lesson: 'gl', Lazy: null, creates: [], boardCreates: [], raf: [], lessonDrawn: 0, foreground: true, narration: true, spoken: [], announced: [], fades: [] });
+  Object.assign(rt, { board: '2d', LazyBoard: null, boardRenders: 0, lesson: 'gl', Lazy: null, creates: [], boardCreates: [], raf: [], lessonDrawn: 0, foreground: true, narration: true, spoken: [], announced: [], fades: [] });
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -470,5 +479,44 @@ describe('the held contract: a round started from the sheet plays under it, unhe
     expect(sheets().map(s => s.props.closing)).toEqual([true]);
     await act(async () => { vi.advanceTimersByTime(LESSON_FIRST_FRAME_LIMIT * 2); });
     expect(rt.spoken).toEqual(started);
+  });
+});
+
+describe('a held round whose board loads lazily', () => {
+  it('is drawn again while it loads, so it mounts as soon as its code is in, and no more once its stage has asked', async () => {
+    let load = () => {};
+    const loaded = new Promise<void>(done => { load = done; });
+    rt.board = 'lazy';
+    rt.LazyBoard = React.lazy(() => loaded.then(() => ({ default: () => <GLStage testID="board-gl" active onFrame={() => {}}/> })));
+    rt.lesson = '2d';
+    await showMe(true);
+    await act(async () => { pressButton('Teach play'); });
+    // Held under the sheet while its code loads: every FIRST_FRAME_RETRY_MS the board is drawn again, as an ordinary
+    // update that a moving lesson's own updates can't interrupt.
+    const drawn = rt.boardRenders;
+    await act(async () => { vi.advanceTimersByTime(FIRST_FRAME_RETRY_MS); });
+    expect(rt.boardRenders).toBe(drawn + 1);
+    await act(async () => { vi.advanceTimersByTime(FIRST_FRAME_RETRY_MS); });
+    expect(rt.boardRenders).toBe(drawn + 2);
+    // The code is in and its stage asks: the board is not drawn again for the retry.
+    await act(async () => { load(); await loaded; });
+    expect(rt.boardCreates.length).toBeGreaterThan(0);
+    const mounted = rt.boardRenders;
+    await act(async () => { vi.advanceTimersByTime(FIRST_FRAME_RETRY_MS * 4); });
+    expect(rt.boardRenders).toBe(mounted);
+    // Its first frame shows the round, before the limit.
+    await act(async () => { rt.boardCreates.at(-1)!(context); });
+    await frame();
+    await frame();
+    expect(sheets().map(s => s.props.closing)).toEqual([true]);
+  });
+
+  it('a round that is not held is never drawn again for it', async () => {
+    rt.lesson = '2d';
+    await openCard(true);
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
+    const drawn = rt.boardRenders;
+    await act(async () => { vi.advanceTimersByTime(FIRST_FRAME_RETRY_MS * 4); });
+    expect(rt.boardRenders).toBe(drawn);
   });
 });

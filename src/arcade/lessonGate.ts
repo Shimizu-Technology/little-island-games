@@ -4,9 +4,10 @@ import type { FirstFrameHold } from './kit3d/firstFrame';
  * The longest a Show me lesson's box stays covered, and its intro waits, for the lesson's first picture, in ms from the
  * moment the lesson is shown (the sheet opens, or the app comes back to it). A lesson is a picture to watch, not a round
  * to play, so it may wait longer than a round (ARCADE_FIRST_FRAME_LIMIT): the cover is calm and says it is getting
- * ready. It is still bounded, so a lesson whose stage never draws shows as it is and its intro plays.
+ * ready. On a family iPhone, Palm Patrol's first lesson took about 2.2 s to draw after its box appeared; 3 s covers that
+ * with margin. It is still bounded, so a lesson whose stage never draws shows as it is and its intro plays.
  */
-export const LESSON_FIRST_FRAME_LIMIT = 2500;
+export const LESSON_FIRST_FRAME_LIMIT = 3000;
 /** How long the cover is up before its "Getting ready" hint shows, in ms: a quick load never flickers a hint. */
 export const LESSON_HINT_DELAY = 150;
 

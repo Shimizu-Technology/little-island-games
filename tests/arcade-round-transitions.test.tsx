@@ -307,7 +307,7 @@ function pageWindow() {
 }
 
 beforeEach(() => {
-  // The 400 ms limit, and every other timeout, runs only when a test moves the clock: a busy machine's late real timer
+  // The limit, and every other timeout, runs only when a test moves the clock: a busy machine's late real timer
   // must never end a hold a test is still looking at.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
@@ -503,7 +503,7 @@ describe('a board that asks through the prop', () => {
     await playFromCard();
     expect(cover()).toHaveLength(1);
     const copy = coverCopy();
-    // The board never says it drew, and the 400 ms limit is not reached: the round goes with its cover still up.
+    // The board never says it drew, and the limit is not reached: the round goes with its cover still up.
     await switchLearner();
     expect(boards()).toHaveLength(0);
     expect(cover()).toHaveLength(0);
@@ -730,8 +730,8 @@ describe('nothing reaches a round while it is held', () => {
     await toForeground(false);
     expect(cover()).toHaveLength(0);
     expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
-    // The cover's 400 ms limit went with it.
-    expect(vi.getTimerCount()).toBe(waiting - 1);
+    // The cover's limit went with it, and so did the board's retry while it was held (FirstFrameRetry).
+    expect(vi.getTimerCount()).toBe(waiting - 2);
     // Back, and Pause closed: the round is there, never the card's cover again.
     await toForeground(true);
     await act(async () => { root!.root.findAll(n => String(n.type) === 'Button' && textOf(n).includes('Resume play'))[0].props.onPress(); });
@@ -776,7 +776,8 @@ describe('nothing reaches a round while it is held', () => {
     await frame();
     await frame();
     expect(cover()).toHaveLength(0);
-    expect(vi.getTimerCount()).toBe(waiting - 1);
+    // The limit's timer, and the board's retry while it was held (FirstFrameRetry).
+    expect(vi.getTimerCount()).toBe(waiting - 2);
   });
 });
 

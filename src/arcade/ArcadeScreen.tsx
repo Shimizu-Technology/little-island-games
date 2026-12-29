@@ -18,7 +18,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Animated, Platform, ScrollView, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { easeOut, nativeDriver, useReducedMotion } from "../components/motion";
 import { useScreenReader } from "../components/screenReader";
-import { FirstFrame } from "./kit3d/firstFrame";
+import { FirstFrame, FirstFrameRetry } from "./kit3d/firstFrame";
 import { CoverGesture } from "./kit3d/coverGesture";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { newMatch, settle, type Match } from "../games/match";
@@ -91,9 +91,14 @@ function recordHelped(record: ReefRecord) {
 
 /**
  * The longest a round's first picture keeps the view it started from on screen, in ms (`firstFrame`, plays.tsx). A
- * board's first frame takes a frame or two; one that has not drawn by then shows as it is, so the screen never freezes.
+ * board that has not drawn by then shows as it is, so the screen never freezes. Since #693 the wait ends only once the
+ * GL thread has drawn the frame, and a board paints nothing under its GL view until then. On the web export with the CPU
+ * slowed 4x (v4/hub-lesson-first-frame/look-notes.md), a first round's lazily loaded board (Tall Order's, held under
+ * Show me) drew 390-430 ms after its cover went up and showed 500-530 ms after: past 400 ms, which would reveal it
+ * undrawn. 1 s keeps about twice that for a loaded phone, and stays within the second a child waits after a tap before a
+ * still card looks stuck; past it, the round shows as it is.
  */
-export const ARCADE_FIRST_FRAME_LIMIT = 400;
+export const ARCADE_FIRST_FRAME_LIMIT = 1000;
 /**
  * The start card's cover while a round's first picture is still to come: whose round, and `view`, the whole drawn copy
  * (header, card and dock, scrolled where the card was, with the words Start said), made once when Start is pressed and
@@ -423,7 +428,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // pictures are still to come, and where the card was. `cover` draws the start card over the round while it waits;
   // `teachHold` keeps the Show me sheet the round started from on screen with it, from the round's first commit (`teach`:
   // the sheet stays open, `sheet === "teach"`, until the round shows). `limit` is the wait's bound, cleared at the reveal.
-  const firstFrames = useRef<{ round: string; open: boolean; covering: boolean; waiting: number; cover: RoundCover | null; teach: boolean; limit: ReturnType<typeof setTimeout> | undefined }>({ round: "", open: false, covering: false, waiting: 0, cover: null, teach: false, limit: undefined });
+  // `late`: a picture asked after the round's first commit (a lazily loaded board's stage, once its code is in).
+  const firstFrames = useRef<{ round: string; open: boolean; covering: boolean; waiting: number; cover: RoundCover | null; teach: boolean; limit: ReturnType<typeof setTimeout> | undefined; late?: boolean }>({ round: "", open: false, covering: false, waiting: 0, cover: null, teach: false, limit: undefined });
   const [cover, setCover] = useState<RoundCover | null>(null), [teachHold, setTeachHold] = useState("");
   // Pause's How to play button, and whether Pause is opening again from How to play (`pauseFocus`, below).
   const pauseHowTo = useRef<View>(null), fromPauseTeach = useRef(false);
@@ -461,10 +467,10 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const pendingIntro = useRef<string | null>(null);
   // A game's own Show me lesson (`Teach`) draws inside LessonFirstFrame: its intro waits there for the lesson's first
   // picture (lessonGate.ts), with the voice as it is then; the shared lesson speaks at once, as before.
-  const [lessonGate] = useState(() => new LessonGate()), sayNow = useRef(sound.say);
-  useLayoutEffect(() => { sayNow.current = sound.say; }, [sound.say]);
+  const speak = sound.say, [lessonGate] = useState(() => new LessonGate()), sayNow = useRef(speak);
+  useLayoutEffect(() => { sayNow.current = speak; }, [speak]);
   const ownTeach = !!play.Teach && (!play.ownLesson || (!!level && play.ownLesson(level)));
-  const sayIntro = useCallback((key: string) => { if (ownTeach) lessonGate.say(() => sayNow.current(key)); else sound.say(key); }, [ownTeach, lessonGate, sound.say]);
+  const sayIntro = useCallback((key: string) => { if (ownTeach) lessonGate.say(() => sayNow.current(key)); else speak(key); }, [ownTeach, lessonGate, speak]);
   useLayoutEffect(() => { lessonGate.setSheetOpen(sheet === "teach"); });
   useLayoutEffect(() => {
     if (sheet !== "teach") { pendingIntro.current = null; return; }
@@ -835,6 +841,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const firstFrame = useCallback(() => {
     const gate = firstFrames.current;
     if (!gate.open && !gate.covering) return () => {};
+    if (!gate.open) gate.late = true;
     gate.waiting++;
     let drawn = false;
     return () => {
@@ -848,7 +855,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const headerTop = edgeChrome ? insets.top : 0, headerTopNow = useRef(headerTop);
   useLayoutEffect(() => { headerTopNow.current = headerTop; }, [headerTop]);
   const overlayHeight = headerHeight.top === undefined || headerHeight.top === headerTop ? headerHeight.height : headerHeight.height - headerHeight.top + headerTop;
-  const board = level && playing ? <FirstFrame.Provider value={firstFrame}><play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : helperOn} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} dare={roundDare !== null ? arcadeDare(roundDare) : undefined} {...arena} overlayTop={arcadeOverlayTop(headerMode, overlayHeight, topSafe)} overlayInsets={edgeChrome ? insets : undefined} family={family} onPause={pause} firstFrame={firstFrame}/></FirstFrame.Provider> : null;
+  // While the round is held, a board still loading is drawn again until its stage asks (`FirstFrameRetry`).
+  const retryBoard = useCallback(() => { const gate = firstFrames.current; return gate.covering && gate.waiting > 0 && !gate.late; }, []);
+  const board = level && playing ? <FirstFrameRetry holding={coverOn || teachHeld} retry={retryBoard} board={() => <FirstFrame.Provider value={firstFrame}><play.Board atmosphere={atmosphere} key={round} savedReef={savedReef} onSaveReef={onSaveReef} level={level} seed={seed} helper={ended?.round === round ? ended.helper : helperOn} active={active} outfit={p.outfit} onResult={onResult} onEnd={onEnd} onTone={sound.tone} onSay={sound.say} debug={debug || (__DEV__ && !flightChrome)} scores={store.save.arcade?.scores ?? []} arrows={store.save.settings.crossingArrows !== false} dare={roundDare !== null ? arcadeDare(roundDare) : undefined} {...arena} overlayTop={arcadeOverlayTop(headerMode, overlayHeight, topSafe)} overlayInsets={edgeChrome ? insets : undefined} family={family} onPause={pause} firstFrame={firstFrame}/></FirstFrame.Provider>}/> : null;
   // The round shows once every picture its board asked to wait for is drawn, or at the limit, whichever comes first.
   useLayoutEffect(() => {
     // After the round's first commit, the board's own layout effects included: nothing asked, and it shows as it is.

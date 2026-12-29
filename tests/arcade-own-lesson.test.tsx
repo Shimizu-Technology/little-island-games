@@ -14,6 +14,7 @@ import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { PlayTeaching } from "../src/arcade/PlayTeaching";
+import { LessonFirstFrame } from "../src/arcade/LessonFirstFrame";
 import { Teaching } from "../src/arcade/Teaching";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays } from "../src/arcade/plays";
@@ -186,7 +187,11 @@ async function lessonsOnScreen(game: ArcadeGame) {
         expect(lesson.type, at).toBe(PlayTeaching);
         expect(plain(lesson.props), at).toEqual({ goal, detail: play.teachingDetail?.(learning, together, level) ?? "" });
         expect(callbacks(lesson.props), at).toEqual(["onHear", "onPlay"]);
-        const inner = lesson.props.children as React.ReactElement<Record<string, unknown>>;
+        // The lesson sits in its first-frame cover (LessonFirstFrame), which is handed the same `active`.
+        const frame = lesson.props.children as React.ReactElement<Record<string, unknown>>;
+        expect(frame.type, at).toBe(LessonFirstFrame);
+        expect([frame.props.active, frame.props.held], at).toEqual([false, false]);
+        const inner = frame.props.children as React.ReactElement<Record<string, unknown>>;
         expect(inner.type, at).toBe(play.Teach);
         // The sheet is closed, so the lesson is not active.
         expect(plain(inner.props), at).toEqual({ learning, together, goal, outfit: "island", active: false, level });
