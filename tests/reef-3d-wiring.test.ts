@@ -65,15 +65,25 @@ describe("(a) with REEF_3D empty, today's entry plus savedRound", () => {
 
   it("keeps every field it is given and adds only savedRound, false for every level and Free Play, 3D parts and all", () => {
     const { entry, Board3D, Pause3D, Teach3D } = parts();
-    for (const wrapped of [withReef3D(entry, { Board3D, Pause3D, Teach3D }), withReef3D(entry, { on: new Set(), Board3D, Pause3D, Teach3D })]) {
-      expect(Object.keys(wrapped).sort()).toEqual([...Object.keys(entry), "savedRound"].sort());
-      for (const k of Object.keys(entry) as (keyof typeof entry)[]) expect(wrapped[k], k).toBe(entry[k]);
-      for (const level of all) expect(wrapped.savedRound!.plays3D(level), idOf(level)).toBe(false);
-    }
+    const wrapped = withReef3D(entry, { on: new Set(), Board3D, Pause3D, Teach3D });
+    expect(Object.keys(wrapped).sort()).toEqual([...Object.keys(entry), "savedRound"].sort());
+    for (const k of Object.keys(entry) as (keyof typeof entry)[]) expect(wrapped[k], k).toBe(entry[k]);
+    for (const level of all) expect(wrapped.savedRound!.plays3D(level), idOf(level)).toBe(false);
   });
 });
 
 describe("(b) every swapped field decides by level (mixed switch)", () => {
+  it("the shipped checkpoint routes only World 1 and Free Play to 3D", () => {
+    const { entry, drawn, Board3D } = parts();
+    const shipped = withReef3D(entry, { Board3D });
+    for (const level of all) {
+      const threeD = level === "endless" || level.world === "w1";
+      expect(shipped.savedRound!.plays3D(level), idOf(level)).toBe(threeD);
+      shipped.Board({ level } as ArcadeBoardProps);
+      expect(drawn.at(-1)).toBe(`${threeD ? "3d" : "2d"}:${idOf(level)}`);
+    }
+  });
+
   it("World 1 on and every other world off: Board, levels, level, Helper, header, weather, Pause, map, pictures and savedRound", () => {
     const { entry, drawn, Board3D, Pause3D } = parts();
     const mixed = withReef3D(entry, { on: new Set(["w1"]), Board3D, Pause3D });
