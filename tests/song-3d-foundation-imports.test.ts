@@ -49,7 +49,14 @@ describe('the 3D Shell Song foundation', () => {
     const users = appFiles('.').filter(f => !UNWIRED(f) && /song\//.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to?.startsWith(`${DIR}/`)));
     // SS1.08: the difficulty table reads a switched-on level's rows from the 3D level table and its step from the 3D clock.
     // SS1.16: the entry wrapper reads only `song3DLevel` from the 3D level table, gated behind `SONG_3D`.
-    expect(users.sort()).toEqual(['src/arcade/boundaries.ts', 'src/arcade/games/shell-song/play/entry.tsx', 'src/arcade/games/shell-song/play/lesson.ts']);
+    const lessonView = 'src/arcade/games/shell-song/play/ShowMe.tsx';
+    expect(users.sort()).toEqual(['src/arcade/boundaries.ts', lessonView, 'src/arcade/games/shell-song/play/entry.tsx', 'src/arcade/games/shell-song/play/lesson.ts']);
+    const lessonSeeds = edgesOf('.', lessonView).filter(e => e.to?.startsWith(`${DIR}/`));
+    expect(lessonSeeds.map(e => [e.to, e.bindings.map(b => b.imported).sort()])).toEqual([
+      [`${DIR}/proved.ts`, ['provedSong', 'songScoredSeed']],
+      [`${DIR}/levels3d.ts`, ['song3DLevel']],
+      [`${DIR}/soundWord.ts`, ['Song3DWordState']],
+    ]);
     const reads = edgesOf('.', 'src/arcade/boundaries.ts').filter(e => e.to?.startsWith(`${DIR}/`)).map(e => [e.to!, e.bindings.map(b => b.imported).sort()] as const).sort(([a], [b]) => a.localeCompare(b));
     expect(reads).toEqual([[`${DIR}/levels3d.ts`, ['song3DLevel', 'song3DRules']], [`${DIR}/timing.ts`, ['song3DPace']]]);
     const entryReads = edgesOf('.', 'src/arcade/games/shell-song/play/entry.tsx').filter(e => e.to?.startsWith(`${DIR}/`)).map(e => [e.to!, e.bindings.map(b => b.imported).sort()] as const);

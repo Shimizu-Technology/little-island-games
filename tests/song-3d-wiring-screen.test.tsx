@@ -1,8 +1,8 @@
 /**
  * SS1.16 (issue #615): World 1 and Free Play 3D Shell Song board wired into the real `ArcadeGameScreen` and `Store`,
- * with a test-supplied `SONG_3D = new Set(["w1", "endless"])` (while exported `SONG_3D` stays empty).
+ * with the Phase 1 switch. The mixed-world dare row supplies its own switch.
  *
- * Uses the real `withSong3D(PRODUCTION, { on: new Set(['w1', 'endless']) })`, real `song3DRound`, real `SongRoundBoard`,
+ * Uses the production entry, real `song3DRound`, real `SongRoundBoard`,
  * real `Song3DBoard`, real `SongPauseExtra`, real `SongPauseMeter`, real `Surface.web`, real `ArcadeGameScreen` and
  * real `StoreProvider`. Only the GL stage renderer stands in (`GLStage`), forwarding `onFrame(renderer, w, h, dt, shown)`
  * so the real frame meter and real board choreography run.
@@ -31,6 +31,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import type { ArcadeAction } from '../src/arcade/progress';
+import type { ArcadeBoardProps } from '../src/arcade/plays';
+import type { ArcadeTeachProps } from '../src/arcade/PlayTeaching';
+import type { WorldId } from '../src/arcade/types';
 import type { Save } from '../src/state/validation';
 import type { Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
 import type { SongView } from './helpers/song-saves-view';
@@ -42,17 +45,31 @@ const app = vi.hoisted(() => ({
   actions: [] as unknown[],
   tones: [] as { key: string; at: number }[],
   gl: null as null | { onFrame: GLFrame; active: boolean },
+  holdGL: false,
+  releaseGL: null as null | (() => void),
   lastFrame: null as null | Song3DStageFrame,
   meter: true,
   weatherDraws: 0,
   nowMs: 0,
   reduced: false,
+  reader: false,
+  nativeSheetExit: false,
+  announcements: [] as { text: string; at: number }[],
   window: { width: 393, height: 852, fontScale: 1 },
   speech: [] as { key: string; played: boolean }[],
   lessonPlayers: 0,
   lessonPlays: 0,
+  lessonPlaying: 0,
   lessonDisposed: 0,
   shoresDisposed: 0,
+  lessonSpeech: [] as { key: string; at: number }[],
+  lessonToneTimes: [] as number[],
+  lessonStopCalls: 0,
+  lessonSpeaking: false,
+  protectHubSpeech: false,
+  hubSpeaking: false,
+  refuseHubSpeech: false,
+  refuseLessonSpeech: false,
 }));
 
 await vi.hoisted(async () => {
@@ -62,7 +79,15 @@ await vi.hoisted(async () => {
 vi.mock('expo-audio', () => ({
   createAudioPlayer: () => {
     app.lessonPlayers++;
-    return { play() { app.lessonPlays++; }, pause() {}, remove() { app.lessonDisposed++; }, seekTo: async () => {}, addListener: () => ({ remove() {} }) };
+    let playing = false;
+    const stop = () => { if (playing) app.lessonPlaying--; playing = false; };
+    return {
+      play() { app.lessonPlays++; app.lessonToneTimes.push(Date.now()); if (!playing) app.lessonPlaying++; playing = true; },
+      pause: stop,
+      remove() { stop(); app.lessonDisposed++; },
+      seekTo: async () => {},
+      addListener: () => ({ remove() {} }),
+    };
   },
 }));
 
@@ -71,7 +96,23 @@ vi.mock('../src/arcade/saveAction', async importOriginal => {
   const real = await importOriginal<typeof import('../src/arcade/saveAction')>();
   return { ...real, applyArcadeAction: (...args: Parameters<typeof real.applyArcadeAction>) => { app.actions.push(args[1]); return real.applyArcadeAction(...args); } };
 });
-vi.mock('../src/arcade/kit3d/GLStage', () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { app.gl = p; return null; } }));
+vi.mock('../src/arcade/kit3d/GLStage', async () => {
+  const { useContext, useLayoutEffect } = await import('react');
+  const { FirstFrame } = await import('../src/arcade/kit3d/firstFrame');
+  return {
+    GLStage: (p: { onFrame: GLFrame; active: boolean }) => {
+      app.gl = p;
+      const hold = useContext(FirstFrame);
+      useLayoutEffect(() => {
+        if (!app.holdGL || !hold) return;
+        const release = hold();
+        app.releaseGL = release;
+        return release;
+      }, [hold]);
+      return null;
+    },
+  };
+});
 vi.mock('../src/arcade/games/shell-song/scene/shore', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/arcade/games/shell-song/scene/shore')>();
   class FakeShore {
@@ -89,19 +130,32 @@ vi.mock('../src/islander/active', async () => { const { defaultLook } = await im
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => true }));
 vi.mock('react-native', () => {
-  class Value { constructor(public value: number) {} setValue(v: number) { this.value = v; } stopAnimation() {} interpolate() { return this; } }
+  class Value {
+    timer?: ReturnType<typeof setTimeout>;
+    constructor(public value: number) {}
+    setValue(v: number) { this.value = v; }
+    stopAnimation() { clearTimeout(this.timer); }
+    interpolate() { return this; }
+  }
   return {
     View: 'View', Image: 'Image', Text: 'Text', TextInput: 'TextInput', ScrollView: 'ScrollView', Switch: 'Switch',
     Pressable: 'Pressable', Modal: 'Modal', KeyboardAvoidingView: 'KeyboardAvoidingView',
     Keyboard: { dismiss: () => {} },
     BackHandler: { addEventListener: () => ({ remove: () => {} }) },
-    AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(false), addEventListener: () => ({ remove() {} }), sendAccessibilityEvent: () => {}, announceForAccessibility: () => {} },
+    AccessibilityInfo: { isScreenReaderEnabled: () => Promise.resolve(app.reader), addEventListener: () => ({ remove() {} }), sendAccessibilityEvent: () => {}, announceForAccessibility: (text: string) => app.announcements.push({ text, at: Date.now() }) },
     StyleSheet: { create: (s: object) => s, absoluteFill: {}, flatten: (s: unknown) => (Array.isArray(s) ? Object.assign({}, ...s.flat(9).filter(Boolean)) : s) },
     PanResponder: { create: () => ({ panHandlers: {} }) },
-    Platform: { OS: 'web', select: (o: Record<string, unknown>) => o.web ?? o.ios ?? o.default },
+    Platform: { get OS() { return app.reader || app.nativeSheetExit ? 'ios' : 'web'; }, select: (o: Record<string, unknown>) => o.web ?? o.ios ?? o.default },
     Animated: {
       createAnimatedComponent: (c: unknown) => c, View: 'AnimatedView', Value,
-      timing: () => ({ start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }) }),
+      timing: (value: Value, { toValue, duration }: { toValue: number; duration: number }) => ({
+        start(cb?: (r: { finished: boolean }) => void) {
+          value.stopAnimation();
+          if (app.nativeSheetExit && toValue === 0 && duration === 180) {
+            value.timer = setTimeout(() => cb?.({ finished: true }), duration);
+          } else cb?.({ finished: true });
+        },
+      }),
       spring: () => ({ start: () => {} }),
     },
     useWindowDimensions: () => app.window,
@@ -126,7 +180,10 @@ vi.mock('react-native-gesture-handler', () => {
   const chain: Record<string, unknown> = new Proxy({}, { get: () => () => chain });
   return { GestureDetector: ({ children }: { children: unknown }) => children, Gesture: new Proxy({}, { get: () => () => chain }) };
 });
-vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace: () => {}, push: () => {} }, useNavigation: () => navigation, useLocalSearchParams: () => ({ game: app.game }) }; });
+vi.mock('expo-router', () => {
+  const navigation = { setOptions() {} };
+  return { router: { replace: () => {}, push: () => {} }, useNavigation: () => navigation, useLocalSearchParams: () => ({ game: app.game }), useIsFocused: () => true };
+});
 vi.mock('expo-constants', () => ({ default: { get expoConfig() { return { extra: { lagoonMeasurement: app.meter } }; } } }));
 vi.mock('expo-haptics', () => ({ selectionAsync: async () => {}, impactAsync: async () => {}, notificationAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock('../src/components/Audio', async () => ({ AudioPreferences: (await import('react')).createContext({}) }));
@@ -145,19 +202,26 @@ vi.mock('../src/arcade/Teaching', async () => {
   return { Teaching: ({ onPlay }: { onPlay: () => void }) => createElement('Pressable', { onPress: onPlay, accessibilityLabel: 'I’m ready' }) };
 });
 vi.mock('../src/arcade/TreasureArt', () => ({ ChestArt: () => null }));
-vi.mock('../src/arcade/audio', () => ({
-  useArcadeAudio: () => {
+vi.mock('../src/arcade/audio', () => {
+  const sayLesson = Object.assign((key: string) => {
+    app.lessonSpeech.push({ key, at: Date.now() });
+    if (app.hubSpeaking || app.refuseLessonSpeech) return false;
+    app.lessonSpeaking = true;
+    return true;
+  }, { stop: () => { app.lessonStopCalls++; app.lessonSpeaking = false; } });
+  return { useArcadeAudio: (_game: unknown, settings: Save['settings'], _music: boolean, active: boolean) => {
     const tone = Object.assign(
       (key: string) => { app.tones.push({ key, at: Date.now() }); },
       { hold: (key: string) => { app.tones.push({ key, at: Date.now() }); return { release() {} }; } },
     );
     return { say: (key: string) => {
-      const played = !UNRECORDED.has(key);
+      const played = active && settings.sound && settings.narration !== false && !UNRECORDED.has(key) && !app.refuseHubSpeech;
       app.speech.push({ key, played });
+      if (played && app.protectHubSpeech) app.hubSpeaking = true;
       return played;
-    }, tone };
-  },
-}));
+    }, sayLesson, tone };
+  } };
+});
 vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
 vi.mock('../src/arcade/loop', async importOriginal => {
   const { useState } = await import('react');
@@ -180,7 +244,7 @@ const h = React.createElement;
 const { act, create } = await import('react-test-renderer');
 const { family } = await import('./helpers/reef-family-disk');
 const { songView, learnerId, expectOnlyRises, SONG_DARES } = await import('./helpers/song-saves-view');
-const { measureText, rectOf } = await import('./helpers/song-3d-mounted');
+const { measureArena, measureText, rectOf } = await import('./helpers/song-3d-mounted');
 const Arcade = (await import('../src/app/arcade')).default;
 const { arcadeDare, daresFor } = await import('../src/arcade/dares');
 const { arcadePlays } = await import('../src/arcade/plays');
@@ -189,15 +253,17 @@ const { Song3DBoard } = await import('../src/arcade/games/shell-song/play/Board3
 const { SongRoundBoard } = await import('../src/arcade/games/shell-song/play/RoundBoard');
 // Warm the lazily loaded Show me module, as the board is above, so the sheet's React.lazy resolves from the module cache
 // and the fake-timer waits below never race a cold import on a slow CI runner.
-await import('../src/arcade/games/shell-song/play/ShowMe');
+const { SongLesson } = await import('../src/arcade/games/shell-song/play/ShowMe');
 const { resetSong3DTally, song3DTally } = await import('../src/arcade/games/shell-song/play/meter');
 const { SONG3D_SWEEP_MS } = await import('../src/arcade/games/shell-song/play/tones');
-const { SONG3D_HELPER_FREE_PLAY, SONG3D_HELPER_WORLDS } = await import('../src/arcade/games/shell-song/play/words');
+const { SONG3D_HELPER_FREE_PLAY, SONG3D_HELPER_WORLDS, SONG3D_WORD_SPEECH, SONG3D_WORD_START_SPEECH } = await import('../src/arcade/games/shell-song/play/words');
+const { SONG3D_WORD_PACE, song3DBaseStep } = await import('../src/arcade/games/shell-song/song/timing');
 const { song3DLevel, song3DRules } = await import('../src/arcade/games/shell-song/song/levels3d');
 const { provedSong, songScoredSeed } = await import('../src/arcade/games/shell-song/song/proved');
 const { createSong3DState } = await import('../src/arcade/games/shell-song/song/state');
 const { createReef, reefLevel } = await import('../src/arcade/games/reef-builder/engine');
 const { StoreProvider, useStore } = await import('../src/state/Store');
+const { personFor } = await import('../src/personalization/model');
 const validation = await import('../src/state/validation');
 const previous = await import('./fixtures/song-saves/previous-rules.mjs');
 
@@ -215,8 +281,9 @@ const storeReady = () => Boolean(seen.store?.ready);
 const tick = (ms = 20) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 
-async function launch(worlds: readonly ('w1' | 'w3' | 'endless')[] = ['w1', 'endless']) {
-  arcadePlays['shell-song'] = withSong3D(PRODUCTION, { on: new Set(worlds) });
+async function launch(worlds?: readonly (WorldId | 'endless')[], Board3D?: (props: ArcadeBoardProps) => React.ReactElement, Teach?: React.ComponentType<ArcadeTeachProps>) {
+  const entry = worlds ? withSong3D(PRODUCTION, { on: new Set(worlds), Board3D }) : PRODUCTION;
+  arcadePlays['shell-song'] = Teach ? { ...entry, Teach } : entry;
   seen.store = undefined;
   await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
   for (let i = 0; i < 40 && !storeReady(); i++) { await flush(); await tick(10); }
@@ -277,17 +344,18 @@ const board3D = () => root!.root.findAllByType(Song3DBoard);
 async function frames(n: number, dt = 1 / 60, shown?: () => number[] | undefined) {
   await act(async () => { for (let i = 0; i < n; i++) app.gl!.onFrame({} as never, 393, 852, app.gl!.active ? dt : 0, shown); });
 }
-async function boardUp() {
-  for (let i = 0; i < 40 && !(board3D().length === 1 && app.gl); i++) { await flush(); await tick(10); }
+async function boardUp(size?: { width: number; height: number }) {
+  for (let i = 0; i < 40 && board3D().length !== 1; i++) { await flush(); await tick(10); }
   expect(board3D(), 'real Song3DBoard mounted').toHaveLength(1);
+  if (size) measureArena(root!, size);
+  measureText(root!, false, 1, !size);
   expect(app.gl, 'GLStage mounted').not.toBeNull();
-  measureText(root!);
   await frames(2);
 }
-async function startRound() {
+async function startRound(size?: { width: number; height: number }) {
   await press(/Let.s play|Show me & play/);
   if (pressables(/I.m ready/).length) await press(/I.m ready/);
-  await boardUp();
+  await boardUp(size);
 }
 
 /** Reads the live stage frame from the mounted Stage3D (just as the real GL loop does). */
@@ -330,12 +398,21 @@ async function tapFinishButton() {
   await tick(20);
 }
 const resultCard = () => pressables(/^(Try again|Play again|Next level)$/).length > 0;
+const WORLDS_ON = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless'] as const;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'], now: new Date('2026-12-28T10:00:00Z') });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('__DEV__', false);
-  Object.assign(app, { game: 'shell-song', foreground: null, actions: [], tones: [], gl: null, lastFrame: null, meter: true, weatherDraws: 0, reduced: false, window: { width: 393, height: 852, fontScale: 1 }, speech: [], lessonPlayers: 0, lessonPlays: 0, lessonDisposed: 0, shoresDisposed: 0 });
+  Object.assign(app, { game: 'shell-song', foreground: null, actions: [], tones: [], gl: null, holdGL: false, releaseGL: null, lastFrame: null, meter: true, weatherDraws: 0, reduced: false, reader: false, nativeSheetExit: false, announcements: [], window: { width: 393, height: 852, fontScale: 1 }, speech: [], lessonPlayers: 0, lessonPlays: 0, lessonPlaying: 0, lessonDisposed: 0, shoresDisposed: 0 });
+  app.lessonSpeech = [];
+  app.lessonToneTimes = [];
+  app.lessonStopCalls = 0;
+  app.lessonSpeaking = false;
+  app.protectHubSpeech = false;
+  app.hubSpeaking = false;
+  app.refuseHubSpeech = false;
+  app.refuseLessonSpeech = false;
   resetSong3DTally();
   family.reset(fixture(NOW));
 });
@@ -349,6 +426,218 @@ afterEach(async () => {
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+function lessonBoxStyle() {
+  const boxes = hosts('song3d-lesson');
+  expect(boxes, 'the lesson box stays mounted while the sheet leaves').toHaveLength(1);
+  return boxes[0].props.style;
+}
+
+async function expectFullHeightExit(openStyle: ReturnType<typeof lessonBoxStyle>, size = { width: 317, height: 216 }) {
+  expect(openStyle).toMatchObject({ ...size, borderRadius: 16, backgroundColor: '#9FDCEA' });
+  expect(lessonBoxStyle()).toEqual(openStyle);
+  expect(hosts('song3d-lesson-stage-box')).toHaveLength(0);
+  expect(hosts('sheet-over-game')).toHaveLength(1);
+  await tick(159);
+  expect(lessonBoxStyle()).toEqual(openStyle);
+  await tick(1);
+  expect(hosts('song3d-lesson')).toHaveLength(0);
+  expect(hosts('sheet-over-game')).toHaveLength(0);
+}
+
+describe('Sound a Word lesson narration at the screen boundary', () => {
+  let reveal: (() => void) | undefined;
+  function WaitingBoard({ firstFrame }: ArcadeBoardProps) {
+    React.useLayoutEffect(() => { reveal = firstFrame?.(); return reveal; }, [firstFrame]);
+    return h('View');
+  }
+
+  function setLessonSettings(narration = true) {
+    const save = JSON.parse(fixture(NOW)) as Save;
+    family.reset(JSON.stringify({ ...save, settings: { ...save.settings, sound: true, effects: true, narration } }));
+  }
+
+  async function openDemo(level: 'learn-1' | 'w1-1') {
+    await pickLevel(level);
+    await press(/Show me & play|How to play · show me/);
+    for (let i = 0; i < 40 && !hosts('song3d-lesson').length; i++) { await flush(); await tick(10); }
+    expect(hosts('song3d-lesson')).toHaveLength(1);
+  }
+
+  async function waitForPhoneme() {
+    for (let elapsed = 0; elapsed < 12_000 && !app.lessonSpeech.length; elapsed += 100) await tick(100);
+    expect(app.lessonSpeech[0]?.key).toMatch(/^arcade-phoneme-/);
+  }
+
+  it('keeps narration stable and releases the stage and voices as the full-height Word lesson closes', async () => {
+    app.nativeSheetExit = true;
+    setLessonSettings();
+    await launch(['learn']);
+    await openDemo('learn-1');
+    await waitForPhoneme();
+    const original = root!.root.findByType(SongLesson).props.onSay;
+    app.window = { ...app.window, width: 392 };
+    await act(async () => { root!.update(h(StoreProvider, null, h(Arcade), h(Probe))); });
+    expect(root!.root.findByType(SongLesson).props.onSay).toBe(original);
+    const openStyle = lessonBoxStyle();
+    expect(hosts('song3d-lesson-stage-box')).toHaveLength(1);
+    expect(app.lessonSpeaking).toBe(true);
+    expect(app.lessonPlayers).toBeGreaterThan(0);
+    await press(/^Close Show me$/i);
+    expect(app.lessonSpeaking).toBe(false);
+    expect(app.shoresDisposed).toBe(1);
+    expect(app.lessonDisposed).toBe(app.lessonPlayers);
+    await expectFullHeightExit(openStyle, { width: 316, height: 215 });
+    const spoken = app.lessonSpeech.length;
+    await tick(4_000);
+    expect(app.lessonSpeech).toHaveLength(spoken);
+  });
+
+  it('stops screen narration on Close even when the lesson has no cleanup', async () => {
+    function LessonWithoutCleanup({ active, onSay }: ArcadeTeachProps) {
+      React.useLayoutEffect(() => { if (active) onSay?.('arcade-phoneme-s'); }, [active, onSay]);
+      return null;
+    }
+    setLessonSettings();
+    await launch(['learn'], undefined, LessonWithoutCleanup);
+    await pickLevel('learn-1');
+    await press(/Show me & play|How to play · show me/);
+    expect(app.lessonSpeaking).toBe(true);
+    await press(/^Close Show me$/i);
+    expect(app.lessonSpeaking).toBe(false);
+    expect(app.lessonStopCalls).toBe(1);
+  });
+
+  it('drops a phoneme silently when Hear how to play owns the narration player', async () => {
+    setLessonSettings();
+    await launch(['learn']);
+    await openDemo('learn-1');
+    app.protectHubSpeech = true;
+    await press(/^Hear how to play$/);
+    expect(app.hubSpeaking).toBe(true);
+    await waitForPhoneme();
+    expect(app.lessonSpeaking).toBe(false);
+    expect(app.lessonPlays).toBe(0);
+  });
+
+  it('keeps the tone fallback with voices off', async () => {
+    setLessonSettings(false);
+    app.refuseLessonSpeech = true;
+    await launch(['learn']);
+    await openDemo('learn-1');
+    await waitForPhoneme();
+    expect(app.lessonPlays).toBeGreaterThan(0);
+  });
+
+  async function pauseOnCard() {
+    await press(/^Let.s play$|Show me & play/);
+    if (pressables(/I.m ready/i).length) await press(/I.m ready/i);
+    await press(/^Pause$/);
+    app.speech = [];
+  }
+
+  it.each([true, false])('from Pause starts the intro once and waits only if it played (%s)', async played => {
+    setLessonSettings();
+    await launch(['learn'], () => h('View'));
+    await pickLevel('learn-1');
+    await pauseOnCard();
+    app.refuseHubSpeech = !played;
+    await press(/^How to play$/);
+    for (let i = 0; i < 40 && !hosts('song3d-lesson').length; i++) { await flush(); await tick(10); }
+    expect(hosts('song3d-lesson')).toHaveLength(1);
+    expect(app.speech).toEqual([{ key: SONG3D_WORD_SPEECH, played }]);
+    expect(root!.root.findByType(SongLesson).props.introStarted).toBe(played ? true : undefined);
+    await act(async () => { root!.update(h(StoreProvider, null, h(Arcade), h(Probe))); });
+    await tick(4_000);
+    expect(app.lessonSpeech.length > 0).toBe(!played);
+    if (played) await waitForPhoneme();
+    expect(app.speech).toEqual([{ key: SONG3D_WORD_SPEECH, played }]);
+  });
+
+  it('narrates another game’s How to play when opened from Pause and when replayed', async () => {
+    app.game = 'beach-ball';
+    const original = arcadePlays['beach-ball'];
+    arcadePlays['beach-ball'] = { ...original, Board: () => h('View') };
+    try {
+      setLessonSettings();
+      await launch();
+      await pickLevel('w1-1');
+      const key = original.speech(false, false, original.level('w1-1'));
+      expect(UNRECORDED.has(key)).toBe(false);
+      await pauseOnCard();
+      await press(/^How to play$/);
+      await tick(500);
+      expect(app.speech).toEqual([{ key, played: true }]);
+      await press(/^Hear how to play$/);
+      expect(app.speech).toEqual([{ key, played: true }, { key, played: true }]);
+    } finally { arcadePlays['beach-ball'] = original; }
+  });
+
+  it('cuts the lesson voice before start and skips both speech and stop at a held onset', async () => {
+    app.reader = true;
+    app.nativeSheetExit = true;
+    setLessonSettings();
+    await launch(['learn'], props => h(WaitingBoard, props));
+    await openDemo('learn-1');
+    await waitForPhoneme();
+    const openStyle = lessonBoxStyle();
+    const nextOnset = app.lessonSpeech[0].at + SONG3D_WORD_PACE.step;
+    await tick(nextOnset - Date.now() - 150);
+    expect(app.lessonSpeaking).toBe(true);
+    await press(/ready · let.s play/i);
+    expect(root!.root.findByType(SongLesson).props.held).toBe(true);
+    expect(app.lessonSpeaking).toBe(false);
+    expect(app.speech.at(-1)).toEqual({ key: SONG3D_WORD_START_SPEECH, played: true });
+    const stops = app.lessonStopCalls;
+    const announcements = app.announcements.length;
+    await tick(160);
+    expect(Date.now()).toBeGreaterThan(nextOnset);
+    expect(root!.root.findByType(SongLesson).props.held).toBe(true);
+    expect(app.lessonSpeech).toHaveLength(1);
+    expect(app.lessonStopCalls).toBe(stops);
+    expect(app.lessonPlays).toBe(0);
+    expect(app.announcements).toHaveLength(announcements);
+    await act(async () => reveal!());
+    await tick(20);
+    expect(app.shoresDisposed).toBe(1);
+    expect(app.lessonDisposed).toBe(app.lessonPlayers);
+    await expectFullHeightExit(openStyle);
+    expect(app.lessonSpeech).toHaveLength(1);
+  });
+
+  it('keeps the w1 lesson quiet when the held sheet crosses the opening announcement', async () => {
+    app.reader = true;
+    setLessonSettings();
+    await launch(['w1'], props => h(WaitingBoard, props));
+    await openDemo('w1-1');
+    await tick(300);
+    expect(app.announcements.some(({ text }) => text === 'Listen, 2 notes')).toBe(false);
+    await press(/ready · let.s play/i);
+    const announced = app.announcements.length;
+    await tick(180);
+    expect(root!.root.findByType(SongLesson).props.held).toBe(true);
+    expect(app.announcements).toHaveLength(announced);
+    expect(app.lessonPlays).toBe(0);
+  });
+
+  it('keeps the w1 lesson quiet when the held sheet crosses a shell tone onset', async () => {
+    app.reader = true;
+    setLessonSettings();
+    await launch(['w1'], props => h(WaitingBoard, props));
+    await openDemo('w1-1');
+    for (let elapsed = 0; elapsed < 5_000 && !app.lessonToneTimes.length; elapsed += 40) await tick(40);
+    expect(app.lessonToneTimes).toHaveLength(1);
+    const nextOnset = app.lessonToneTimes[0] + song3DBaseStep('level', 2);
+    await tick(nextOnset - Date.now() - 150);
+    await press(/ready · let.s play/i);
+    const announced = app.announcements.length;
+    await tick(160);
+    expect(Date.now()).toBeGreaterThan(nextOnset);
+    expect(root!.root.findByType(SongLesson).props.held).toBe(true);
+    expect(app.lessonToneTimes).toHaveLength(1);
+    expect(app.announcements).toHaveLength(announced);
+  });
+});
+
 describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
   async function openShoreLesson() {
     await launch();
@@ -358,10 +647,103 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
     expect(hosts('song3d-lesson')).toHaveLength(1);
   }
 
+  async function showLesson(held: boolean) {
+    const lesson = h(SongLesson, { learning: false, together: false, goal: 'Echo the song.', onTone: () => {}, held });
+    await act(async () => { root!.update(h(StoreProvider, null, lesson, h(Probe))); });
+  }
+
+  async function startLessonWithSound(held: boolean) {
+    const save = JSON.parse(fixture(NOW)) as Save;
+    family.reset(JSON.stringify({ ...save, settings: { ...save.settings, sound: true, effects: true } }));
+    app.reader = true;
+    await launch();
+    await showLesson(held);
+  }
+
+  it('keeps drawing a held lesson and drops its voices and reader lines', async () => {
+    await startLessonWithSound(true);
+    expect(app.gl!.active).toBe(true);
+    await frames(1);
+    const opening = app.lastFrame!;
+    for (let i = 0; i < 100 && !hosts('song3d-lesson-dot-lit').length; i++) await tick(40);
+    expect(hosts('song3d-lesson-dot-lit')).toHaveLength(1);
+    expect(app.gl!.active).toBe(true);
+    await frames(1);
+    expect(app.lastFrame!.clock).toBeGreaterThan(opening.clock);
+    expect(app.lastFrame!.shells?.some(shell => shell?.light === 'lit')).toBe(true);
+    expect(app.lessonPlays).toBe(0);
+    expect(app.announcements).toEqual([]);
+    await showLesson(false);
+    // The first note is still lit. Releasing the hold must not replay it or its reader line.
+    await tick(100);
+    expect(hosts('song3d-lesson-dot-lit')).toHaveLength(1);
+    expect(app.lessonPlays).toBe(0);
+    expect(app.announcements).toEqual([]);
+    // A later note can play at its own scheduled time.
+    for (let i = 0; i < 25 && !app.lessonPlays; i++) await tick(40);
+    expect(app.lessonPlays).toBe(1);
+    expect(app.announcements).toEqual([]);
+  });
+
+  it('cuts a voice already playing as soon as the lesson becomes held', async () => {
+    await startLessonWithSound(false);
+    for (let i = 0; i < 100 && !app.lessonPlaying; i++) await tick(40);
+    expect(app.lessonPlaying).toBe(1);
+    expect(app.announcements.some(({ text }) => /^Listen/.test(text))).toBe(true);
+    await showLesson(true);
+    expect(app.lessonPlaying).toBe(0);
+    const plays = app.lessonPlays, lines = [...app.announcements];
+    await tick(2500);
+    expect(app.lessonPlays).toBe(plays);
+    expect(app.announcements).toEqual(lines);
+  });
+
+  it('keeps the starting lesson drawing through the hold without affecting the round or its save', async () => {
+    app.holdGL = true;
+    app.nativeSheetExit = true;
+    await openShoreLesson();
+    const openStyle = lessonBoxStyle();
+    for (let i = 0; i < 100 && !hosts('song3d-lesson-dot-lit').length; i++) await tick(40);
+    expect(hosts('song3d-lesson-dot-lit')).toHaveLength(1);
+    const lessonFrame = (): Song3DStageFrame => root!.root.findByType(SongLesson)
+      .find(n => n.props.testID === 'song3d-lesson-stage' && typeof n.props.read === 'function').props.read();
+    const lessonClock = lessonFrame().clock;
+
+    await press(/I.m ready/);
+    const saveAtHold = store().save, diskAtHold = family.raw;
+    const writesAtHold = family.writes.length, actionsAtHold = app.actions.length;
+    for (let i = 0; i < 20 && !board3D().length; i++) { await flush(); await tick(5); }
+    expect(board3D()).toHaveLength(1);
+    expect(root!.root.findByType(SongLesson).props.held).toBe(true);
+    expect(app.releaseGL).toBeNull();
+
+    measureText(root!);
+    await flush();
+    expect(app.releaseGL).toBeTypeOf('function');
+    expect(root!.root.findByType(SongLesson).props.held).toBe(true);
+    await tick(80);
+    expect(root!.root.findByType(SongLesson).props.held).toBe(true);
+    expect(lessonFrame().clock).toBeGreaterThan(lessonClock);
+    const roundStage = board3D()[0].find(n => typeof n.props.read === 'function' && n.props.layout);
+    expect(roundStage.props.read()).toMatchObject({ clock: 0, phase: 'rest' });
+    expect(hosts('song3d-hud')).toHaveLength(0);
+
+    await act(async () => { app.releaseGL!(); });
+    await tick(20);
+    expect(app.shoresDisposed).toBe(1);
+    await expectFullHeightExit(openStyle);
+    expect(app.actions).toHaveLength(actionsAtHold);
+    expect(store().save).toEqual(saveAtHold);
+    expect(family.writes).toHaveLength(writesAtHold);
+    expect(family.raw).toBe(diskAtHold);
+  });
+
   it('shows its own shore lesson, then frees the stage and all lesson voices on close', async () => {
+    app.nativeSheetExit = true;
     const save = JSON.parse(fixture(NOW)) as Save;
     family.reset(JSON.stringify({ ...save, settings: { ...save.settings, sound: true, effects: true } }));
     await openShoreLesson();
+    const openStyle = lessonBoxStyle();
     const intro = 'On the beach, Mina sings first. Watch the shells light up, then tap them in order. Miss one? Listen again.';
     expect(screenText()).toContain(intro);
     app.speech = [];
@@ -386,9 +768,9 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
     expect(hosts('song3d-lesson-rest')).toHaveLength(1);
     expect(app.lessonPlayers).toBeGreaterThan(0);
     await press(/^Close Show me$/i);
-    expect(hosts('song3d-lesson')).toHaveLength(0);
     expect(app.shoresDisposed).toBe(1);
     expect(app.lessonDisposed).toBe(app.lessonPlayers);
+    await expectFullHeightExit(openStyle);
     const players = app.lessonPlayers;
     const plays = app.lessonPlays;
     await tick(6500);
@@ -424,6 +806,27 @@ describe('SS1.17 the shared screen chooses the right Show me sheet', () => {
 });
 
 describe('SS1.16 World 1 and Free Play on the real screen and real 3D board', () => {
+  it.each(['w1-1', 'endless'] as const)('routes the reader to the shell buttons and spaces out played notes on %s', async level => {
+    app.reader = true;
+    await launch();
+    if (level === 'endless') await pickFreePlay();
+    else await pickLevel(level);
+    await startRound();
+    expect(hosts('song3d-field')).toHaveLength(0);
+    const count = level === 'endless' ? 4 : 3;
+    const shells = Array.from({ length: count }, (_, slot) => hosts(`song3d-reader-shell-${slot}`)[0]);
+    expect(shells.map(shell => shell.props.accessibilityRole)).toEqual(Array.from({ length: count }, () => 'button'));
+    const notes = await watchSong();
+    const listen = app.announcements.find(line => /^Listen/.test(line.text));
+    const firstNote = app.tones.find(tone => tone.key.startsWith('song3d-voice-'));
+    expect(listen).toBeDefined();
+    expect(firstNote).toBeDefined();
+    expect(firstNote!.at - listen!.at).toBeGreaterThanOrEqual(1800);
+    expect(app.announcements.filter(line => line.text === 'Your turn')).toHaveLength(1);
+    await act(async () => { shells[notes[0]].props.onPress(); });
+    expect(hosts('song3d-dot-0')[0].props.style).toContainEqual({ backgroundColor: '#FFF8E8' });
+  });
+
   it('serves only proved World 1 seeds (verified on played notes), raw entropy in Free Play, uses controls bar + ownWeather + 3D copy + #222958 background, fills #666\'s measured arena, and leaves W2 on 2D', async () => {
     await launch();
     // Safe-area gutter background in src/app/arcade.tsx stays #222958 untouched.
@@ -448,14 +851,14 @@ describe('SS1.16 World 1 and Free Play on the real screen and real 3D board', ()
     for (const g of song3DLevel('w1-1').goals) expect(screenText()).toContain(g);
     expect(screenText()).toContain(SONG3D_HELPER_WORLDS);
     app.weatherDraws = 0;
-    await startRound();
+    await startRound({ width: 393, height: 852 });
     randSpy.mockRestore();
 
     // Header mode "controls": Back and Pause only, no title bar; ownWeather skips GlobalWeatherLayer.
     expect(hosts('arcade-header-middle')).toHaveLength(1);
     expect(app.weatherDraws).toBe(0);
 
-    // Arena height from ArcadeScreen's freshly mounted arena (#666): fills the full 852 pt without cutting the 2.4 s opening rest short.
+    // The board already fills its measured root. A later report from the shared arena does not replay the song.
     const arenaView = hosts('arcade-arena')[0];
     await act(async () => { arenaView.props.onLayout({ nativeEvent: { layout: { width: 393, height: 852 } } }); });
     expect(stageFrame().layout.arena).toEqual({ x: 0, y: 0, width: 393, height: 852 });
@@ -635,7 +1038,8 @@ describe('SS1.16 onEnd save-once, win sweep inside 1.2 s, and fast Try again', (
     expect(playAgainBtn).toBeDefined();
     await act(async () => { playAgainBtn.props.onPress(); });
     expect(board3D(), 'fresh 3D board mounted synchronously in the same act as Play again').toHaveLength(1);
-    // Song 1 starts at 2.4 s from fresh mount.
+    await boardUp();
+    // Song 1 starts at 2.4 s from measurement.
     await tick(2300);
     expect(stageFrame().phase).toBe('rest');
     await tick(150);
@@ -699,6 +1103,29 @@ describe('SS1.16 onEnd save-once, win sweep inside 1.2 s, and fast Try again', (
 });
 
 describe('SS1.16 real-board Phase 1 save scenarios (on SS1.09 fixtures, zero reshaping)', () => {
+  it('writes the same result as the previous rules after a real 3D round on the 3.0.0 save', async () => {
+    family.reset(fixture(OLD));
+    await launch();
+    await selectLearner('family');
+    const before = onDisk();
+    await pickLevel('w1-8');
+    await startRound();
+    for (let song = 0; song < 3; song++) {
+      const notes = await watchSong();
+      for (const note of notes) await tapShell(note);
+    }
+    await tick(1400);
+    expect(resultCard()).toBe(true);
+    expect(finishes()).toHaveLength(1);
+    const [finish] = finishes();
+    expect(finish).toMatchObject({ level: 'w1-8', stars: 3, score: 90, facts: { replays: 0 } });
+    const saved = onDisk();
+    expect(previous.validArcade(saved.arcade)).toBe(true);
+    expect(previous.migrateArcade(saved.arcade!)).toBe(saved.arcade);
+    expect(saved.arcade).toEqual(previous.arcadeTransition(before.arcade, 'family', finish));
+    expect(Object.keys(saved).sort()).toEqual(Object.keys(before).sort());
+  });
+
   it('(a) full-board Free Play round on the real 3D board: sixth name displaces lowest, lower score changes none, every learner equal or higher', async () => {
     const before = BEFORE()[NOW];
     const tide = learnerId(validation.parseSave(fixture(NOW)), 'Tide');
@@ -826,6 +1253,84 @@ describe('SS1.16 real-board Phase 1 save scenarios (on SS1.09 fixtures, zero res
       expect(family.raw === visitedRaw, `${name} stored bytes untouched`).toBe(true);
       await close();
     }
+  });
+});
+
+describe('SS1.19 real-screen world twists and saves with the test switch', () => {
+  it('keeps the W3 card and board in 2D at the checkpoint', async () => {
+    await launch();
+    await pickLevel('w3-1');
+    expect(screenText()).not.toContain('Repeat 4 growing songs');
+    expect(screenText()).not.toContain('Shorter, slower songs and a longer look at the right shell. Same stars.');
+    await press(/Let.s play|Show me & play/);
+    if (pressables(/I.m ready/).length) await press(/I.m ready/);
+    expect(board3D()).toHaveLength(0);
+    expect(root!.root.findAll(n => String(n.type) === 'mock-song-2d')).toHaveLength(1);
+  });
+
+  it.each([
+    { id: 'w2-1', shells: 4, goal: 'Repeat 3 growing songs', lengths: [2, 3, 4] },
+    { id: 'w3-1', shells: 5, goal: 'Repeat 4 growing songs', lengths: [2, 3, 4, 5] },
+    { id: 'w3-6', shells: 6, goal: 'Repeat 4 growing songs', lengths: [2, 2, 3, 4], helper: true, dare: 'Listen-only chorus' },
+    { id: 'w4-8', shells: 6, goal: 'Echo 4 new songs', lengths: [2, 3, 4, 4], helper: true },
+    { id: 'w5-8', shells: 6, goal: 'Echo 4 songs that repeat', lengths: [4, 6, 8, 10] },
+    { id: 'w6-8', shells: 6, goal: 'Repeat 5 growing songs', lengths: [2, 3, 4, 5, 6] },
+  ] as const)('$id plays its twist and saves through the existing Store', async row => {
+    const { id, shells, goal, lengths } = row;
+    const helper = 'helper' in row && row.helper === true;
+    const dare = 'dare' in row ? row.dare : undefined;
+    await launch(WORLDS_ON);
+    await selectLearner('family');
+    const before = songView(onDisk());
+    await pickLevel(id);
+    for (const line of [goal, 'Finish with 1 slip or fewer', 'Finish with no slips', 'Shorter, slower songs and a longer look at the right shell. Same stars.']) {
+      expect(screenText(), id).toContain(line);
+    }
+    if (id === 'w5-8') expect(screenText()).toContain('Songs that repeat\u00a0·\u00a08');
+    await flip(/^Helper$/, helper);
+    if (dare) await flip(new RegExp(`^Dare: ${dare}`), true);
+    app.weatherDraws = 0;
+    await startRound();
+    expect(hosts('arcade-header-middle')).toHaveLength(1);
+    const { save, epoch } = store();
+    const { home } = personFor(save);
+    if (home.version !== 4) throw new Error('Expected a migrated Home save');
+    const atmosphere = { timeOfDay: 'night', weather: 'rain' } as const;
+    await act(async () => { store().personalize({ home: { ...home, atmosphere } }, { learner: 'family', epoch }); });
+    await tick(20);
+    expect(app.weatherDraws).toBe(0);
+    expect(stageFrame().atmosphere).toEqual(atmosphere);
+    expect(stageFrame().layout.shells).toHaveLength(shells);
+
+    let lastSong: number[] = [];
+    for (const length of lengths) {
+      const song = await watchSong();
+      expect(song, id).toHaveLength(length);
+      if (id === 'w4-8') expect(song.slice(0, 2)).not.toEqual(lastSong.slice(0, 2));
+      else if (id === 'w5-8') expect(song.slice(0, length / 2)).toEqual(song.slice(length / 2));
+      else expect(song.slice(0, lastSong.length)).toEqual(lastSong);
+      for (const note of song) await tapShell(note);
+      lastSong = song;
+    }
+    if (id === 'w2-1' || id === 'w3-1' || id === 'w6-8') expect(new Set(lastSong).size).toBe(shells);
+    await tick(1400);
+    expect(resultCard()).toBe(true);
+    const score = lengths.reduce<number>((sum, length) => sum + 10 * length, 0);
+    expect(finishes()).toHaveLength(1);
+    expect(finishes()[0]).toMatchObject({ level: id, stars: 3, score, facts: { replays: 0 } });
+    expect(finishes()[0].helped).toBe(dare ? helper : undefined);
+    expect(finishes()[0].dare).toBe(dare ? SONG_DARES[1].slot : undefined);
+
+    const saved = onDisk(), after = songView(saved);
+    expect(previous.validArcade(saved.arcade)).toBe(true);
+    expect(previous.migrateArcade(saved.arcade!)).toBe(saved.arcade);
+    expectOnlyRises(before, after, id);
+    expect(after.people.family.song.stars).toEqual({ ...before.people.family.song.stars, [id]: 3 });
+    expect(after.people.family.song.best).toBe(Math.max(before.people.family.song.best, score));
+    expect(after.people.family.helper).toBe(helper);
+    expect(after.people.family.dares).toEqual(dare ? [before.people.family.dares[0], true] : before.people.family.dares);
+    expect(after.people.family.session).toBeNull();
+    expect(after.scores).toEqual(before.scores);
   });
 });
 

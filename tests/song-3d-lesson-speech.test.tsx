@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,18 +13,37 @@ import { withSong3D } from '../src/arcade/games/shell-song/play/entry';
 import {
   SONG3D_SPEECH, SONG3D_START_SPEECH, SONG3D_WORD_SPEECH, SONG3D_WORD_START_SPEECH, SONG3D_WORD_TEACHING,
 } from '../src/arcade/games/shell-song/play/words';
-import { SONG3D_OPENING_MS } from '../src/arcade/games/shell-song/song/timing';
+import { SONG3D_OPENING_MS, SONG3D_WORD_PACE } from '../src/arcade/games/shell-song/song/timing';
+import { SONG3D_WORD_INTRO_MS } from '../src/arcade/games/shell-song/play/lesson';
 
 await vi.hoisted(async () => {
   const { default: Module } = await import('node:module');
   (Module as unknown as { _extensions: Record<string, (m: { exports: unknown }, path: string) => void> })._extensions['.wav'] = (m, path) => { m.exports = path; };
 });
-const playClip = vi.hoisted(() => vi.fn(() => true));
+type Status = Pick<import('expo-audio').AudioStatus, 'didJustFinish'> & Partial<Pick<import('expo-audio').AudioStatus, 'error' | 'playing' | 'isBuffering' | 'isLoaded'>>;
+const { playClip, pauseClip, stopClip, narration } = vi.hoisted(() => ({
+  playClip: vi.fn((_key: string, _automatic: boolean) => true),
+  pauseClip: vi.fn(),
+  stopClip: vi.fn(),
+  narration: { current: null as string | null, status: undefined as ((status: Status) => void) | undefined, playing: false, live: undefined as Partial<import('expo-audio').AudioStatus> | undefined },
+}));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: () => ({ play() {}, pause() {}, remove() {}, seekTo: async () => {}, addListener: () => ({ remove() {} }) }),
   useAudioPlayer: () => ({ play() {}, pause() {} }),
 }));
-vi.mock('../src/components/Audio', () => ({ useSoundControls: () => ({ play: playClip, stop() {} }) }));
+vi.mock('../src/components/Audio', () => {
+  const player = {
+    pause: pauseClip,
+    get playing() { return narration.playing; },
+    // The player's live status (`currentStatus`); undefined unless a case sets it, so the other cases keep their meaning.
+    get currentStatus() { return narration.live; },
+    addListener: (_event: string, status: typeof narration.status) => {
+      narration.status = status;
+      return { remove: () => { if (narration.status === status) narration.status = undefined; } };
+    },
+  };
+  return { useSoundControls: () => ({ play: playClip, stop: stopClip, player }) };
+});
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' } }));
 vi.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
@@ -68,8 +87,139 @@ let root: ReactTestRenderer | undefined;
 afterEach(async () => {
   if (root) await act(async () => root?.unmount());
   root = undefined;
-  playClip.mockClear();
+  playClip.mockReset();
+  pauseClip.mockReset();
+  stopClip.mockReset();
+  narration.current = null;
+  narration.playing = false;
+  narration.live = undefined;
   vi.unstubAllGlobals();
+});
+
+describe('Sound a Word lesson on the hub narration player', () => {
+  const phoneme = 'arcade-phoneme-s';
+  const another = 'arcade-phoneme-a';
+  let audio: ReturnType<typeof useArcadeAudio>;
+
+  function Probe({ sheetOpen = true }: { sheetOpen?: boolean }) {
+    const sound = useArcadeAudio('shell-song', { sound: true, help: true }, false, true, sheetOpen, true, word, true);
+    React.useLayoutEffect(() => { audio = sound; });
+    return <PlayTeaching goal="Watch the shells." detail="" onHear={() => sound.say(SONG3D_WORD_SPEECH)} onPlay={() => {}}>{null}</PlayTeaching>;
+  }
+
+  async function open() {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    playClip.mockImplementation(key => { narration.current = key; return true; });
+    pauseClip.mockImplementation(() => { narration.current = null; });
+    stopClip.mockImplementation(() => { narration.current = null; });
+    await act(async () => { root = create(<Probe/>); });
+  }
+
+  function hear() { root!.root.findByType('Button' as never).props.onPress(); }
+
+  it('lets Hear how to play replace a lesson phoneme on the same player', async () => {
+    await open();
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+    expect(narration.current).toBe(phoneme);
+    hear();
+    expect(narration.current).toBe(SONG3D_WORD_SPEECH);
+  });
+
+  it('drops lesson lines during Hear how to play, through buffering, and releases on real completion', async () => {
+    await open();
+    hear();
+    narration.status!({ didJustFinish: false, playing: false, isBuffering: true, isLoaded: true });
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    expect(narration.current).toBe(SONG3D_WORD_SPEECH);
+    narration.current = null;
+    narration.status!({ didJustFinish: true });
+    expect(playClip).toHaveBeenCalledExactlyOnceWith(SONG3D_WORD_SPEECH, false);
+    expect(audio.sayLesson!(another)).toBe(true);
+    expect(narration.current).toBe(another);
+  });
+
+  it('releases a hub line when playback reports an error', async () => {
+    await open();
+    hear();
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    narration.status!({ didJustFinish: false, error: 'load failed' });
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+  });
+
+  it('keeps the new hub line through a prior generation’s late completion', async () => {
+    await open();
+    hear();
+    const prior = narration.status!;
+    expect(audio.say(SONG3D_WORD_START_SPEECH)).toBe(true);
+    prior({ didJustFinish: true });
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    narration.playing = true;
+    narration.status!({ didJustFinish: true });
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    expect(narration.current).toBe(SONG3D_WORD_START_SPEECH);
+    narration.playing = false;
+    narration.status!({ didJustFinish: true });
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+  });
+
+  it('keeps a loading hub line through the previous phoneme’s late finish on the new listener', async () => {
+    await open();
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+    hear();
+    // Android: the new source buffers, so the player is not playing yet, while its live status says it is loading.
+    narration.playing = false;
+    narration.live = { isLoaded: false, isBuffering: true, playing: true, duration: 0, currentTime: 0 };
+    narration.status!({ didJustFinish: true, playing: false, isBuffering: false, isLoaded: true });
+    expect(audio.sayLesson!(another)).toBe(false);
+    narration.status!({ didJustFinish: false, playing: false, isBuffering: false, isLoaded: true });
+    expect(audio.sayLesson!(another)).toBe(false);
+    expect(narration.current).toBe(SONG3D_WORD_SPEECH);
+  });
+
+  it('releases a settled hub pause and keeps priority while the player is buffering', async () => {
+    await open();
+    hear();
+    const paused = { didJustFinish: false, playing: false, isBuffering: false, isLoaded: true };
+    narration.status!({ ...paused, isBuffering: true });
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    narration.status!(paused);
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+  });
+
+  it('lets lesson stop clear only a lesson line and lets hub stop release its own line', async () => {
+    await open();
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+    audio.sayLesson!.stop!();
+    expect(narration.current).toBeNull();
+    expect(pauseClip).toHaveBeenCalledTimes(1);
+    expect(stopClip).not.toHaveBeenCalled();
+
+    expect(audio.sayLesson!(phoneme)).toBe(true);
+    hear();
+    audio.sayLesson!.stop!();
+    expect(narration.current).toBe(SONG3D_WORD_SPEECH);
+    expect(pauseClip).toHaveBeenCalledTimes(1);
+    expect(stopClip).not.toHaveBeenCalled();
+    audio.say.stop!();
+    expect(narration.current).toBeNull();
+    expect(stopClip).toHaveBeenCalledTimes(1);
+    expect(audio.sayLesson!(another)).toBe(true);
+  });
+
+  it('keeps the hub and lesson callbacks and their stops stable on a screen render', async () => {
+    await open();
+    const first = audio;
+    const firstHubStop = first.say.stop;
+    const firstLessonStop = first.sayLesson!.stop;
+    hear();
+    await act(async () => { root!.update(<Probe sheetOpen={false}/>); });
+    expect(audio.say).toBe(first.say);
+    expect(audio.say.stop).toBe(firstHubStop);
+    expect(audio.sayLesson).toBe(first.sayLesson);
+    expect(audio.sayLesson!.stop).toBe(firstLessonStop);
+    expect(audio.sayLesson!(phoneme)).toBe(false);
+    expect(narration.current).toBe(SONG3D_WORD_SPEECH);
+  });
 });
 
 describe('Shell Song 3D level speech', () => {
@@ -77,7 +227,7 @@ describe('Shell Song 3D level speech', () => {
     expect(SONG_3D.size === 0 || KEYS.every(key => !UNRECORDED.has(key))).toBe(true);
   });
 
-  it('selects the 3D keys only for switched worlds and Free Play, keeping the Sound a Word board and keys 2D', () => {
+  it('selects the 3D keys only for switched worlds, Free Play and Sound a Word', () => {
     const play = mixed();
     expect(play.Teach).toBeTypeOf('function');
     for (const level of [w1, 'endless'] as const) {
@@ -85,13 +235,32 @@ describe('Shell Song 3D level speech', () => {
       expect(play.speech(false, false, level)).toBe('arcade-song-intro-3d');
       expect(play.startSpeech?.(false, false, level)).toBe('arcade-song-start-3d');
     }
-    for (const [level, learning, key] of [[w2, false, 'arcade-song-intro'], [word, true, 'arcade-song-word'], [undefined, true, 'arcade-song-word']] as const) {
+    expect(play.ownLesson?.(word)).toBe(true);
+    expect(play.speech(true, false, word)).toBe('arcade-song-word-3d');
+    expect(play.startSpeech?.(true, false, word)).toBe('arcade-song-word-start-3d');
+    for (const [level, learning, key] of [[w2, false, 'arcade-song-intro'], [undefined, true, 'arcade-song-word']] as const) {
       if (level) expect(play.ownLesson?.(level)).toBe(false);
       expect(play.speech(learning, false, level)).toBe(key);
       expect(play.startSpeech?.(learning, false, level)).toBe(key);
     }
     expect([SONG3D_SPEECH, SONG3D_START_SPEECH, SONG3D_WORD_SPEECH, SONG3D_WORD_START_SPEECH]).toEqual(KEYS);
     expect(SONG3D_WORD_TEACHING).toBe(lines['arcade-song-word-3d']);
+  });
+
+  it('keeps every phoneme recording below 1,900 ms in both voices', () => {
+    const voices = ['', 'calm/'];
+    for (const voice of voices) expect(clipSeconds(`${voice}${SONG3D_WORD_SPEECH}.m4a`) * 1000).toBeLessThan(SONG3D_WORD_INTRO_MS);
+    const clips = voices.map(prefix => readdirSync(new URL(`../assets/audio/${prefix}`, import.meta.url))
+      .filter(name => /^arcade-phoneme-[a-z]\.m4a$/.test(name)).sort());
+    expect(clips[0]).toHaveLength(14);
+    expect(clips[1]).toEqual(clips[0]);
+    const durations = voices.flatMap((prefix, i) => clips[i].map(name => {
+      const duration = clipSeconds(prefix + name) * 1000;
+      expect(duration, prefix + name).toBeGreaterThan(0);
+      expect(duration, prefix + name).toBeLessThan(SONG3D_WORD_PACE.lit);
+      return duration;
+    }));
+    console.log(`Phoneme clips: ${durations.length}, ${Math.min(...durations)}–${Math.max(...durations)} ms`);
   });
 
   it('shows the lesson words and sends the four recorded keys to the speech player on the 3D path', async () => {

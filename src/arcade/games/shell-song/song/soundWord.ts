@@ -187,12 +187,12 @@ export function wordPickPicture(
     const score = Math.min(SONG3D_COUNT_MAX, e.round.score + SONG3D_WORD_PICTURE_BONUS);
     return startEnding({ ...e, round: { ...e.round, phase: "cleared", score } }, e.now, "cleared", out);
   }
-  // Wrong picture: fades that picture, marks helped, keeps slips at 0, sets HUD to "Hear it again.", and keeps any existing highlight.
+  // A wrong picture clears the hint. The child can ask to see it again.
   out.push({ kind: "picture-fade", at: e.now, word: picked });
   return {
     ...e,
     round: e.round.helped ? e.round : { ...e.round, helped: true },
-    word: { ...w, faded: [...w.faded, picked], hud: SONG3D_WORD_HUD_AGAIN },
+    word: { ...w, faded: [...w.faded, picked], shown: false, hud: SONG3D_WORD_HUD_AGAIN },
   };
 }
 
@@ -221,7 +221,7 @@ export const song3DWordChoicesOf = (e: Song3DEngine): readonly string[] => (e.wo
 export const song3DWordFaded = (e: Song3DEngine): readonly string[] => (e.word ? e.word.faded : []);
 /** The picture-screen HUD line (single source of truth for "Which picture?", "Hear it again.", and "Blend it: <word>."), or null before the picture screen. */
 export const song3DWordHud = (e: Song3DEngine): string | null => (e.word ? e.word.hud : null);
-/** The highlighted right picture (only set by `show`, kept across subsequent wrong picks), or null. */
+/** The highlighted right picture (only set by `show`), or null. */
 export const song3DWordHighlighted = (e: Song3DEngine): string | null => (e.round.rules.mode === "word" && e.word?.shown ? e.round.rules.word : null);
 /** Distinct sound positions (0, 1, 2) where the right shell had to light. */
 export const song3DWordLitPositions = (e: Song3DEngine): readonly number[] => (e.word ? e.word.litPositions : []);

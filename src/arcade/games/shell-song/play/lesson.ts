@@ -1,11 +1,16 @@
 import type { ArcadeTone } from '../../../audio';
-import { SONG3D_MIN_NOTE_MS, SONG3D_READER_REST_MS } from '../song/timing';
+import type { ArcadeBoardProps } from '../../../plays';
+import type { Song3DEngine } from '../song/engine';
+import type { Song3DWordState } from '../song/soundWord';
+import { SONG3D_MIN_NOTE_MS, SONG3D_READER_REST_MS, SONG3D_WORD_PACE } from '../song/timing';
 import { SONG3D_YOUR_TURN } from './a11y';
 import { realClock, Song3DRun, type Song3DClock, type Song3DDots } from './run';
 
 const RULES = { mode: 'level', kind: 'growing', shells: 3, units: [2] } as const;
 const SEED = 17;
 const SHEET_SETTLE_MS = 400;
+/** The shared sheet speaks its recorded word instructions as it opens. */
+export const SONG3D_WORD_INTRO_MS = 6100;
 const WATCH_THE_HAND_MS = 550;
 const BETWEEN_TAPS_MS = 420;
 const HAND_LEAD_MS = 300;
@@ -18,10 +23,13 @@ type LessonView = {
   resting: (resting: boolean) => void;
   reader: () => boolean;
   announce: (line: string) => void;
+  picture?: (state: Song3DWordState | null, pointing: number | null) => void;
 };
 
-/** A repeating world lesson. The runner owns every note, light and result. */
-export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3DClock = realClock) {
+type WordLesson = { readonly engine: () => Song3DEngine; readonly say: ArcadeBoardProps['onSay']; readonly waitForIntro?: boolean };
+
+/** A repeating lesson. The runner owns every note, light and result. */
+export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3DClock = realClock, word?: WordLesson) {
   let timer: unknown;
   let tapping = false;
   let shoreClock = 0;
@@ -30,7 +38,8 @@ export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3D
   }
 
   function newRun(): Song3DRun {
-    return new Song3DRun(RULES, SEED, {}, tone, {
+    const next = word ? Song3DRun.fromEngine(word.engine(), tone, {}, clock) : new Song3DRun(RULES, SEED, {}, tone, {}, clock);
+    next.configure(tone, {
       onHud: ({ dots }) => {
         view.dots(dots);
         if (run.engine.stage.kind !== 'turn' || tapping) return;
@@ -56,11 +65,13 @@ export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3D
           shoreClock += run.frame().clock;
           tapping = false;
           run = newRun();
+          view.picture?.(null, null);
           view.resting(false);
           run.setActive(true);
         }, LOOP_REST_MS);
       },
-    }, clock);
+    }, word?.say);
+    return next;
   }
   let run = newRun();
 
@@ -69,6 +80,17 @@ export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3D
     run.apply({ type: 'down', touches: [{ id: 1, shell: pattern[cursor] }] });
     later(() => {
       run.apply({ type: 'up', ids: [1] });
+      const picture = run.engine.word;
+      const rules = run.engine.round.rules;
+      if (run.engine.stage.kind === 'picture' && picture && rules.mode === 'word') {
+        view.tap(null);
+        view.picture?.(picture, null);
+        later(() => {
+          view.picture?.(picture, picture.choices.indexOf(rules.word));
+          later(() => run.apply({ type: 'picture', word: rules.word }), HAND_LEAD_MS);
+        }, SONG3D_WORD_PACE.lit);
+        return;
+      }
       if (run.engine.stage.kind !== 'turn') {
         later(() => view.tap(null), HAND_TAIL_MS);
         return;
@@ -80,8 +102,8 @@ export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3D
       }, BETWEEN_TAPS_MS - HAND_LEAD_MS);
     }, SONG3D_MIN_NOTE_MS);
   }
-  // The native sheet moves accessibility focus during its entrance. Give it time before "Listen, 2 notes".
-  later(() => run.setActive(true), SHEET_SETTLE_MS);
+  // Wait for the sheet's focus and, when spoken, its longer word instructions.
+  later(() => run.setActive(true), word?.waitForIntro ? SONG3D_WORD_INTRO_MS : SHEET_SETTLE_MS);
   return {
     get run() { return run; },
     frame() {
@@ -89,7 +111,10 @@ export function playSongLesson(tone: ArcadeTone, view: LessonView, clock: Song3D
       return { ...frame, clock: shoreClock + frame.clock };
     },
     close() {
-      if (timer !== undefined) clock.cancel(timer);
+      if (timer !== undefined) {
+        clock.cancel(timer);
+        timer = undefined;
+      }
       run.dispose();
     },
   };

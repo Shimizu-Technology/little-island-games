@@ -34,7 +34,7 @@ export const fakeClock: Song3DClock = {
 };
 
 /** Real voice pools over logging fake players. `feel` is the (mocked) shared haptic call. */
-export async function fakeAudio(options: { sound?: boolean; feel: (kind: string, o?: object) => void }): Promise<FakeAudio> {
+export async function fakeAudio(options: { sound?: boolean; effects?: boolean; feel: (kind: string, o?: object) => void }): Promise<FakeAudio> {
   const { createVoicePool } = await import('../../src/arcade/voicePool');
   const { arcadeFeel } = await vi.importActual<typeof import('../../src/components/feel')>('../../src/components/feel');
   const log: AudioEntry[] = [];
@@ -83,8 +83,9 @@ export async function fakeAudio(options: { sound?: boolean; feel: (kind: string,
   // `audio.ts`'s `hold`: gate, haptic, pool.
   const hold = (key: string, o: { haptic?: boolean } = {}) => {
     calls.push({ t: Date.now(), key, haptic: o.haptic !== false, via: 'hold' });
-    if (!enabled || !audio.sound) return undefined;
+    if (!enabled || !audio.sound || options.effects === false) return undefined;
     if (o.haptic !== false) options.feel(arcadeFeel[key] ?? (key.startsWith('shell-') ? 'tap' : 'select'));
+    if (key === 'song3d-say-tap') return undefined;
     const handle = poolOf(key).play();
     return handle && { release: (fade = 80) => { releases.push({ t: Date.now(), key, fade }); handle.release(fade); } };
   };

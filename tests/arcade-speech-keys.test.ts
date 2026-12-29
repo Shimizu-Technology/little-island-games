@@ -51,7 +51,6 @@ const same = (intro: string, learn: string): Keys => ({ 'false,false': intro, 't
 type Checked = Exclude<PlayableArcadeId, 'canoe-cargo' | 'fruit-bat-flight'>;
 const SPEECH: Record<Checked, Keys> = {
   'reef-builder': same('arcade-reef-intro', 'arcade-reef-ten'),
-  // Shell Song keeps these shipped keys while SONG_3D is empty; song-3d-lesson-speech covers the mixed switch.
   'shell-song': same('arcade-song-intro', 'arcade-song-word'),
   'rail-parade': same('arcade-rail-intro', 'arcade-rail-learn'),
   'crab-crossing': same('arcade-crab-intro', 'arcade-crab-learn'),
@@ -79,11 +78,12 @@ describe('every game resolves the speech keys it did before the level argument',
         const at = `${id} ${level === undefined ? 'no level' : level === 'endless' ? 'endless' : level.id} ${learning},${together}`;
         const key = `${learning},${together}` as keyof Keys;
         // The teaching sheet and "Hear how to play" pass the level the screen has (or undefined).
-        expect(play.speech(learning, together, level), at).toBe(SPEECH[id][key]);
+        const shell3D = id === 'shell-song' && (level === 'endless' || level?.world === 'w1');
+        expect(play.speech(learning, together, level), at).toBe(shell3D ? 'arcade-song-intro-3d' : SPEECH[id][key]);
         // A call the old way, with no level, still gives the same.
         expect(play.speech(learning, together), at).toBe(SPEECH[id][key]);
         // The start of a round.
-        expect((play.startSpeech ?? play.speech)(learning, together, level), `${at} start`).toBe(START[id][key]);
+        expect((play.startSpeech ?? play.speech)(learning, together, level), `${at} start`).toBe(shell3D ? 'arcade-song-start-3d' : START[id][key]);
         checked++;
       }
     }

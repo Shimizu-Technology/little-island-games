@@ -67,6 +67,6 @@ describe('the pure 3D Shell Song engine', () => {
     const reads = edgesOf('.', 'src/arcade/boundaries.ts').filter(e => e.to !== undefined && mine.includes(e.to)).map(e => [e.to, e.bindings.map(b => b.imported)]);
     expect(reads).toEqual([[`${DIR}/timing.ts`, ['song3DPace']]]);
     const lessonReads = edgesOf('.', lesson).filter(e => e.to !== undefined && mine.includes(e.to)).map(e => [e.to, e.bindings.map(b => b.imported)]);
-    expect(lessonReads).toEqual([[`${DIR}/timing.ts`, ['SONG3D_MIN_NOTE_MS', 'SONG3D_READER_REST_MS']]]);
+    expect(lessonReads).toEqual([[`${DIR}/engine.ts`, ['Song3DEngine']], [`${DIR}/timing.ts`, ['SONG3D_MIN_NOTE_MS', 'SONG3D_READER_REST_MS', 'SONG3D_WORD_PACE']]]);
   });
 });

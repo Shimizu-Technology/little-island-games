@@ -98,7 +98,7 @@ vi.mock("../src/badges/ResultCard", () => ({ BadgeResultCard: () => null }));
 vi.mock("../src/arcade/PlayScene", () => ({ PlayScene: "PlayScene" }));
 vi.mock("../src/arcade/Teaching", () => ({ Teaching: () => null }));
 vi.mock("../src/arcade/TreasureArt", () => ({ ChestArt: () => null }));
-vi.mock("../src/arcade/audio", () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
+vi.mock("../src/arcade/audio", () => ({ useArcadeAudio: () => ({ say() {}, sayLesson() {}, tone() {} }) }));
 vi.mock("../src/arcade/breakClock", () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
 // The app stays in front for the whole test.
 vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));
@@ -159,7 +159,7 @@ async function lessonsOnScreen(game: ArcadeGame) {
   await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
   await act(async () => { await new Promise(done => setTimeout(done, 20)); });
   // On the level map there is no level, and the sheet is handed the lesson the screen has always chosen there.
-  expect(showMe().type, `${game.id} map`).toBe(play.Teach ? PlayTeaching : Teaching);
+  expect(showMe().type, `${game.id} map`).toBe(play.Teach && !play.ownLesson ? PlayTeaching : Teaching);
   // Only a game with a two-player match can be played together on this screen.
   const modes = play.familyMatch ? [false, true] : [false];
   for (const level of [...play.levels, "endless"] as (ArcadeLevel | "endless")[]) {
@@ -182,7 +182,7 @@ async function lessonsOnScreen(game: ArcadeGame) {
       const learning = level !== "endless" && level.world === "learn";
       const goal = play.goal?.(level, together) ?? (level === "endless" ? "Make it your own." : level.goals[0]);
       const lesson = showMe();
-      if (play.Teach) {
+      if (play.Teach && (play.ownLesson?.(level) ?? true)) {
         expect(lesson.type, at).toBe(PlayTeaching);
         expect(plain(lesson.props), at).toEqual({ goal, detail: play.teachingDetail?.(learning, together, level) ?? "" });
         expect(callbacks(lesson.props), at).toEqual(["onHear", "onPlay"]);
@@ -190,7 +190,7 @@ async function lessonsOnScreen(game: ArcadeGame) {
         expect(inner.type, at).toBe(play.Teach);
         // The sheet is closed, so the lesson is not active.
         expect(plain(inner.props), at).toEqual({ learning, together, goal, outfit: "island", active: false, level });
-        expect(callbacks(inner.props), at).toEqual(["onTone"]);
+        expect(callbacks(inner.props), at).toEqual(["onSay", "onTone"]);
       } else {
         expect(lesson.type, at).toBe(Teaching);
         expect(plain(lesson.props), at).toEqual({ game, learning });
@@ -211,12 +211,17 @@ describe("ownLesson opt-in on the real arcade screen", () => {
     expect(CROSSING_3D.size).toBe(0);
   });
 
-  it("leaves every play entry without ownLesson, so no game changes in this step", () => {
+  it("gives Shell Song a level-based ownLesson and leaves the other entries unset", () => {
     const entries = Object.entries(arcadePlays);
     // Every playable game has an entry; a switched-off game may have one early, and no entry names an unknown game.
     for (const id of playableArcadeIds) expect(arcadePlays[id], id).toBeDefined();
     for (const [id] of entries) expect(arcadeIds as readonly string[]).toContain(id);
-    for (const [id, play] of entries) expect(play.ownLesson, id).toBeUndefined();
+    for (const [id, play] of entries) {
+      if (id === "shell-song") {
+        expect(play.ownLesson?.("endless")).toBe(true);
+        for (const level of play.levels) expect(play.ownLesson?.(level), level.id).toBe(level.world === "w1");
+      } else expect(play.ownLesson, id).toBeUndefined();
+    }
   });
 
   // One case for each game, so a slow machine or a new game never takes the whole file past one timeout; each case has

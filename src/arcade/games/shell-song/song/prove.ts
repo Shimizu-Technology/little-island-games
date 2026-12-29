@@ -1490,8 +1490,9 @@ export function provePauseInvariance(
 
 /**
  * Mid-round Helper invariance: switches Helper at start, middle, and/or end of a round and checks
- * that the round stays finishable, never jumps a song's units by 2, obeys per-song rules, and
- * reports `helped: true`.
+ * that the round stays finishable, never jumps a song's units by 2, and obeys per-song rules.
+ * In worlds, Helper marks the engine result as helped. In Sound a Word, the screen
+ * records Helper practice and the engine's reading-help credit stays the same.
  */
 export function proveHelperInvariance(
   level: Song3DLevel,
@@ -1516,7 +1517,12 @@ export function proveHelperInvariance(
     raw.push("round with Helper toggles did not clear");
   } else {
     if (r.stars < 1) raw.push(`earned ${r.stars} stars (< 1)`);
-    if (!r.helped) raw.push("Helper switched mid-round did not report helped=true");
+    if (isWord) {
+      const plain = playWordRound(level, picturePool, seed, { helper: startHelper, engine });
+      raw.push(...plain.problems);
+      if (!plain.result?.cleared) raw.push("round without Helper toggles did not clear");
+      else if (r.helped !== plain.result.helped) raw.push("Helper switched mid-round changed word reading-help credit");
+    } else if (!r.helped) raw.push("Helper switched mid-round did not report helped=true");
     const wantScore = run.totalFinishedTaps * 10 + (isWord ? 100 : 0);
     if (r.score !== wantScore) raw.push(`score ${r.score} !== ${wantScore}`);
   }

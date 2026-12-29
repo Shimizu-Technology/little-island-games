@@ -24,6 +24,7 @@ export function SongRoundBoard(p: ArcadeBoardProps) {
     onResult={p.onResult}
     onEnd={p.onEnd}
     onTone={p.onTone}
+    onSay={p.onSay}
     width={p.width}
     height={p.height}
     listenOnly={isSong3DListenOnlyDare(p.dare)}

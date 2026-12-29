@@ -10,6 +10,7 @@ import { DataTexture, FrontSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
 import { song3DLayout, type Song3DLayout, type Song3DRect, type Song3DScreen } from '../src/arcade/games/shell-song/play/layout';
 import { SONG3D_SHELLS } from '../src/arcade/games/shell-song/song/shells';
+import { song3DLevel } from '../src/arcade/games/shell-song/song/levels3d';
 import {
   CONCH,
   COS_PITCH,
@@ -684,6 +685,24 @@ describe('Shell Song 3D: six distinct island shells', () => {
 });
 
 describe('Shell Song 3D: lit, guide and unlit (rulings H7 and I3)', () => {
+  it('keeps each letter in its touch area below the full shell glow', () => {
+    const world = theWorld();
+    const letters = song3DLevel('learn-3').word!;
+    for (const row of SONG3D_WINDOWS) {
+      const layout = layoutOf(row, 3, 'word');
+      world.update(frameOf(layout, { letters, shells: allLit(3) }));
+      const marks = drawnPoints(world, named(world, 'symbols'));
+      for (const [slot, { area }] of layout.shells.entries()) {
+        const ring = drawnBox(world, named(world, `shell.${SONG3D_SHELLS[slot].id}.ring`));
+        const points = marks.filter(p => p.x >= area.x && p.x <= area.x + area.width);
+        expect(points.length, row.name).toBeGreaterThan(0);
+        const letter = boxOf(points);
+        expect(inside(letter, area), row.name).toBe(true);
+        expect(letter.minY - ring.maxY, row.name).toBeGreaterThan(0.5);
+      }
+    }
+  });
+
   it('draws each shell in SS1.02\'s exact lit, guide and unlit hex, and keeps the drawn lit-to-unlit luminance at least 3:1 under every Home sky and weather', () => {
     const world = theWorld();
     const layout = layoutOf(IPHONE);
@@ -882,7 +901,7 @@ describe('Shell Song 3D: budget and disposal', () => {
 
 describe('Shell Song 3D: our own code, off until switched on', () => {
   const DIR = 'src/arcade/games/shell-song/scene';
-  const MINE = [`${DIR}/shore.ts`, `${DIR}/shells3d.ts`, `${DIR}/mina3d.ts`, `${DIR}/islander3d.ts`, `${DIR}/Stage3D.tsx`];
+  const MINE = [`${DIR}/shore.ts`, `${DIR}/shells3d.ts`, `${DIR}/mina3d.ts`, `${DIR}/islander3d.ts`, `${DIR}/sandLetters.ts`, `${DIR}/Stage3D.tsx`];
 
   it('builds on kit3d, islander look, and SS1.02/SS1.06 only: nothing from the 2D game, the levels, the screen or shared app files', () => {
     for (const file of MINE) {
@@ -910,7 +929,7 @@ describe('Shell Song 3D: our own code, off until switched on', () => {
     expect(readdirSync(DIR).filter(n => /^index\./.test(n))).toEqual([]);
     // So only a file whose text holds one of those names can import one (any spelling, `./shore` or an alias); each
     // such file's real import edges, as Metro resolves them, are then read.
-    const names = /shore|shells3d|mina3d|islander3d|stage3d/i;
+    const names = /shore|shells3d|mina3d|islander3d|sandLetters|stage3d/i;
     const users = appFiles('.').filter(f => !MINE.includes(f) && names.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && MINE.includes(e.to)));
     const lesson = 'src/arcade/games/shell-song/play/ShowMe.tsx';
     expect(users.filter(f => !SONG3D_BOARD_FILES.includes(f))).toEqual([lesson]);

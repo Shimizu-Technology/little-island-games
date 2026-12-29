@@ -621,14 +621,17 @@ describe('gated gameSounds registration and shell-N isolation', () => {
   });
 
   it('with SONG_3D empty, gameSounds omits shell-song and matches today\'s table; with SONG_3D non-empty, it registers shell-song with 4 fast voices per shell', async () => {
-    expect(SONG_3D.size).toBe(0);
-    const { gameSounds: offTable } = await import('../src/arcade/gameSounds');
-    expect(offTable['shell-song']).toBeUndefined();
-    expect(Object.keys(offTable).sort()).toEqual(['fruit-splash', 'tall-order']);
-
-    // Simulate switching a 3D world on via a test-supplied non-empty SONG_3D.
+    expect([...SONG_3D]).toEqual(['w1', 'endless']);
     vi.resetModules();
-    vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set(['w1']) }));
+    vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
+    try {
+      const { gameSounds: offTable } = await import('../src/arcade/gameSounds');
+      expect(offTable['shell-song']).toBeUndefined();
+      expect(Object.keys(offTable).sort()).toEqual(['fruit-splash', 'tall-order']);
+    } finally {
+      vi.doUnmock('../src/arcade/games/shell-song/play/choose');
+      vi.resetModules();
+    }
     const { gameSounds: onTable } = await import('../src/arcade/gameSounds');
     const { useArcadeAudio } = await import('../src/arcade/audio');
     expect(onTable['shell-song']).toBeDefined();

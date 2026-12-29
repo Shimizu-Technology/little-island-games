@@ -22,13 +22,16 @@
  * No React and no React Native: the board drives it, and the tests drive it with a fake clock and fake players.
  */
 import type { ArcadeTone } from "../../../audio";
+import type { ArcadeBoardProps } from "../../../plays";
 import type { ArcadeResult } from "../../../types";
+import { wordAudio } from "../../../../learn/kit/reading";
 import {
   createSong3DEngine, song3DCanOpenParts, song3DCanReplay, song3DGuided, song3DIdle, song3DLit, song3DParts, song3DReduce, song3DResult,
   type Song3DEngine, type Song3DEvent, type Song3DInput, type Song3DOptions,
 } from "../song/engine";
 import type { Song3DRules } from "../song/generator";
-import { SONG3D_PARTS_FROM } from "../song/timing";
+import { song3DWordNextGlow, type Song3DWordState } from "../song/soundWord";
+import { SONG3D_PARTS_FROM, SONG3D_READER_REST_MS, SONG3D_WORD_PACE } from "../song/timing";
 import type { Song3DChoreography, Song3DShellLook } from "../scene/shore";
 import type { Song3DScreen } from "./layout";
 import { announcementBetween, coalesceAnnouncements, song3DListenLine } from "./a11y";
@@ -74,6 +77,7 @@ export type Song3DHud = {
   readonly canFinish: boolean;
   readonly idle: boolean;
   readonly over: boolean;
+  readonly picture: Song3DWordState | null;
 };
 
 export type Song3DRunEvents = {
@@ -90,7 +94,7 @@ export type Song3DRunEvents = {
 /** The shared screen's card line for a 3D round. */
 export function song3DDetail(e: Song3DEngine): string {
   const r = e.round;
-  const songs = r.phase === "cleared" && r.rules.mode === "level" ? r.rules.units.length : r.song;
+  const songs = r.phase === "cleared" && r.rules.mode !== "free" ? r.rules.units.length : r.song;
   return `${songs} song${songs === 1 ? "" : "s"} · ${r.slips} slip${r.slips === 1 ? "" : "s"}`;
 }
 
@@ -102,6 +106,8 @@ function fixedOf(e: Song3DEngine): { result: ArcadeResult; helped: boolean } | n
 
 /** The screen the controls band shows for this state. */
 export function song3DScreenOf(e: Song3DEngine): Song3DScreen {
+  if (e.word?.hud) return "picture";
+  if (e.round.rules.mode === "word") return "word";
   if (e.stage.kind === "parts") return "parts-open";
   const parts = e.round.pattern.length >= SONG3D_PARTS_FROM;
   if (e.round.rules.mode === "free") return parts ? "free-parts" : "free";
@@ -114,6 +120,9 @@ export class Song3DRun {
   readonly log: Song3DEvent[] = [];
   private tone: ArcadeTone;
   private events: Song3DRunEvents;
+  private say: ArcadeBoardProps["onSay"] | undefined;
+  /** The stop capability of the player that accepted this line. */
+  private narration: ArcadeBoardProps["onSay"] | null = null;
   private readonly clock: Song3DClock;
   /** Real time at engine time 0, while running. */
   private base = 0;
@@ -122,6 +131,7 @@ export class Song3DRun {
   private timer: unknown = null;
   /** The win sweep's own timer, when it starts after the ending (`SONG3D_SWEEP_START_OFFSET_MS` > 0). */
   private sweepTimer: unknown = null;
+  private promptFadeTimer: unknown = null;
   /** The note sounding (or fading) and its handle. */
   private note: { shell: number; handle: Song3DNoteHandle | undefined } | null = null;
   private dotLit: number | null = null;
@@ -152,11 +162,13 @@ export class Song3DRun {
   }
 
   /** The shared screen's cue can change identity between renders; the round keeps going with the new one. */
-  configure(tone: ArcadeTone, events: Song3DRunEvents) {
+  configure(tone: ArcadeTone, events: Song3DRunEvents, say?: ArcadeBoardProps["onSay"]) {
     this.tone = tone;
     this.events = events;
+    this.say = say;
     // If useScreenReader() resolved true a moment after mount while still in Song 1's opening rest, announce once now.
-    if (this.events.onAnnounce && this.started && this.running && !this.openingAnnounced && this.engine.stage.kind === "rest" && this.engine.stage.why === "opening") {
+    if (this.events.onAnnounce && this.started && this.running && !this.openingAnnounced && this.engine.stage.kind === "rest" && this.engine.stage.why === "opening"
+      && (this.engine.round.rules.mode !== "word" || this.engine.stage.until - this.engineNow() >= SONG3D_READER_REST_MS)) {
       this.openingAnnounced = true;
       this.events.onAnnounce(song3DListenLine(this.engine));
     }
@@ -186,6 +198,7 @@ export class Song3DRun {
     } else {
       this.sync();
       this.apply({ type: "pause" });
+      this.stopNarration();
       this.running = false;
       this.cancelTimer();
       this.cancelSweep();
@@ -212,6 +225,8 @@ export class Song3DRun {
   dispose() {
     this.cancelTimer();
     this.cancelSweep();
+    this.cancelPromptFade();
+    this.stopNarration();
     this.running = false;
   }
 
@@ -248,7 +263,27 @@ export class Song3DRun {
   }
 
   private release(fade = SONG3D_CROSSFADE_MS) {
+    this.cancelPromptFade();
     this.note?.handle?.release(fade);
+  }
+
+  private cancelPromptFade() {
+    if (this.promptFadeTimer === null) return;
+    this.clock.cancel(this.promptFadeTimer);
+    this.promptFadeTimer = null;
+  }
+
+  private stopNarration() {
+    this.narration?.stop?.();
+    this.narration = null;
+  }
+
+  private speak(key: string): boolean {
+    this.stopNarration();
+    const say = this.say;
+    if (!say?.(key)) return false;
+    this.narration = say;
+    return true;
   }
 
   private handle(ev: Song3DEvent) {
@@ -256,10 +291,24 @@ export class Song3DRun {
     switch (ev.kind) {
       case "onset": {
         // The glow is read from the engine on the next GL frame; the sound starts here, in the same tick.
-        const handle = this.tone.hold
-          ? this.tone.hold(song3DVoice(ev.shell), { haptic: ev.by === "child" })
-          : (this.tone(song3DVoice(ev.shell), ev.by === "child"), undefined);
+        const rules = this.engine.round.rules;
+        const tapped = ev.by === "child";
+        // A tap can arrive in the same batch as a late turn timer. The sound takes that slot.
+        if (rules.mode === "word") this.pendingLines = [];
+        const spoken = rules.mode === "word" && this.speak(`arcade-phoneme-${rules.word[ev.shell]}`);
+        if (spoken && tapped) this.tone("song3d-say-tap", true);
+        const handle = spoken ? undefined : this.tone.hold
+          ? this.tone.hold(song3DVoice(ev.shell), { haptic: tapped })
+          : (this.tone(song3DVoice(ev.shell), tapped), undefined);
         this.note = { shell: ev.shell, handle };
+        if (handle && rules.mode === "word" && this.engine.stage.kind === "prompt" && !tapped) {
+          // The prompted sound has no dark interval before the reader's cue.
+          this.promptFadeTimer = this.clock.later(() => {
+            this.promptFadeTimer = null;
+            handle.release(SONG3D_CROSSFADE_MS);
+            this.note = { shell: ev.shell, handle: undefined };
+          }, SONG3D_WORD_PACE.lit - SONG3D_CROSSFADE_MS);
+        }
         this.litSince = ev.at;
         this.dotLit = ev.by === "song" ? ev.dot : null;
         if (ev.by === "child") this.reach = { slot: ev.shell, at: ev.at };
@@ -273,13 +322,25 @@ export class Song3DRun {
       case "fade":
         if (this.note?.shell === ev.shell) this.release();
         break;
+      case "narration-cut":
+        this.stopNarration();
+        break;
+      case "hear-word":
+        this.speak(wordAudio(ev.word));
+        break;
+      case "cue":
+      case "turn":
+        if (this.engine.round.rules.mode === "word") this.stopNarration();
+        break;
       case "dark":
         this.dotLit = null;
         break;
       case "stop":
         // Pause: the pools are disabled and every voice is cut; the handle is simply forgotten.
         this.note = null;
+        this.cancelPromptFade();
         this.dotLit = null;
+        this.stopNarration();
         break;
       case "wave":
         this.waveAt = ev.at;
@@ -287,6 +348,7 @@ export class Song3DRun {
         this.tone("song3d-wave", false);
         break;
       case "rest":
+        this.stopNarration();
         this.finished = null;
         break;
       case "guide":
@@ -298,6 +360,7 @@ export class Song3DRun {
         this.tone("song3d-hmm", true);
         break;
       case "ending": {
+        this.stopNarration();
         if (ev.phase === "cleared") {
           this.cheerAt = ev.at;
           this.waveAt = ev.at;
@@ -376,8 +439,8 @@ export class Song3DRun {
   hud(): Song3DHud {
     const e = this.engine, r = e.round, stage = e.stage;
     const parts = stage.kind === "parts" ? song3DParts(r) : null;
-    const line = parts && stage.kind === "parts" ? `Part ${stage.part + 1} of ${parts.length}` : r.rules.mode === "level" ? `Song ${Math.min(r.song + 1, r.rules.units.length)} of ${r.rules.units.length}` : null;
-    const guided = song3DGuided(e);
+    const line = parts && stage.kind === "parts" ? `Part ${stage.part + 1} of ${parts.length}` : r.rules.mode === "level" ? `Song ${Math.min(r.song + 1, r.rules.units.length)} of ${r.rules.units.length}` : e.word?.hud ?? null;
+    const guided = song3DGuided(e) ?? song3DWordNextGlow(e);
     const showFinished = this.finished !== null && stage.kind === "hold";
     const dots: Song3DDots = {
       count: showFinished ? this.finished! : r.pattern.length,
@@ -399,6 +462,7 @@ export class Song3DRun {
       canFinish: r.rules.mode === "free" && !e.paused && !settled && stage.kind !== "parts",
       idle: song3DIdle(e),
       over: settled,
+      picture: e.word?.hud ? e.word : null,
     };
   }
 
@@ -415,7 +479,7 @@ export class Song3DRun {
     shells: (Song3DShellLook | undefined)[]; wave: number | null; phase: Song3DChoreography; cheerTime: number; reach: { slot: number; strength: number } | null; clock: number;
   } {
     const e = this.engine, t = this.engineNow(real), n = e.round.rules.shells;
-    const lit = song3DLit(e), guided = song3DGuided(e);
+    const lit = song3DLit(e), guided = song3DGuided(e) ?? song3DWordNextGlow(e);
     const shells: (Song3DShellLook | undefined)[] = Array.from({ length: n }, (_, i) =>
       i === lit ? { light: "lit", since: Math.max(0, t - this.litSince) / 1000 } : i === guided ? { light: "guide", since: Math.max(0, t - this.guideSince) / 1000 } : { light: "unlit" });
     const wave = this.waveAt !== null && t - this.waveAt < WAVE_MS ? (t - this.waveAt) / 1000 : null;
@@ -424,7 +488,7 @@ export class Song3DRun {
     const phase: Song3DChoreography = cheering ? "cheer"
       : s.kind === "play" || (s.kind === "parts" && s.play) ? "playback"
         : s.kind === "rest" || s.kind === "ending" || s.kind === "ended" ? "rest"
-          : s.kind === "slip" ? "slip" : "turn";
+          : s.kind === "picture" ? "picture" : s.kind === "slip" || s.kind === "prompt" ? "slip" : "turn";
     const reach = phase === "turn" && this.reach && t - this.reach.at < REACH_MS ? { slot: this.reach.slot, strength: 1 - (t - this.reach.at) / REACH_MS } : null;
     return { shells, wave, phase, cheerTime: cheering ? (t - (this.cheerAt as number)) / 1000 : 0, reach, clock: t / 1000 };
   }

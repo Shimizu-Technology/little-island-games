@@ -11,15 +11,20 @@
  * checked here at the layout seam with the same real measurement, as the lead note asks.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WebGLRenderer } from 'three';
+import { useLayoutEffect } from 'react';
 import { act } from 'react-test-renderer';
 import { wait } from './helpers/song-3d-audio';
-import { hostsById, inside, measureText, mountBoard, overlaps, rectOf, runtime, styleOf, textOf, type Mounted } from './helpers/song-3d-mounted';
+import { hostsById, inside, measureArena, measureText, mountBoard, overlaps, rectOf, runtime, styleOf, textOf, type Mounted } from './helpers/song-3d-mounted';
 import { nunitoWidth } from './helpers/nunito';
 import { SONG3D_SHELL_COUNTS, SONG3D_TEXT_SIZES, SONG3D_WINDOWS, type Song3DWindowRow } from './helpers/song-3d-windows';
 import type { Song3DLayout, Song3DRect } from '../src/arcade/games/shell-song/play/layout';
-import type { Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
+import type { Stage3DProps } from '../src/arcade/games/shell-song/scene/Stage3D';
 
-const stage = vi.hoisted(() => ({ last: null as null | { layout: Song3DLayout; read: () => Song3DStageFrame } }));
+type BoardStageProps = Omit<Stage3DProps, 'layout'> & { layout: Song3DLayout };
+const stage = vi.hoisted(() => ({
+  ready: true, real: false, last: null as BoardStageProps | null,
+}));
 vi.mock('react-native', async () => (await import('./helpers/song-3d-mounted')).reactNative);
 vi.mock('react-native-svg', async () => (await import('./helpers/song-3d-mounted')).svg);
 vi.mock('../src/components/Text', async () => (await import('./helpers/song-3d-mounted')).text);
@@ -29,12 +34,29 @@ vi.mock('../src/islander/active', async () => (await import('./helpers/song-3d-m
 vi.mock('../src/ui/fonts', async () => (await import('./helpers/song-3d-mounted')).fonts);
 vi.mock('expo-haptics', async () => (await import('./helpers/song-3d-mounted')).haptics);
 vi.mock('../src/components/feel', async original => (await import('./helpers/song-3d-mounted')).feelModule(original as () => Promise<object>));
-vi.mock('../src/arcade/games/shell-song/scene/Stage3D', () => ({ Stage3D: (p: { layout: Song3DLayout; read: () => Song3DStageFrame }) => { stage.last = p; return null; } }));
+vi.mock('../src/arcade/kit3d/GLStage', () => ({
+  GLStage: (props: NonNullable<typeof runtime.gl>) => {
+    runtime.gl = props;
+    return null;
+  },
+}));
+vi.mock('../src/arcade/games/shell-song/scene/Stage3D', async importOriginal => {
+  const { Stage3D } = await importOriginal<typeof import('../src/arcade/games/shell-song/scene/Stage3D')>();
+  return {
+    Stage3D: (props: BoardStageProps) => {
+      stage.last = props;
+      const { onFirstDraw } = props;
+      useLayoutEffect(() => { if (!stage.real && stage.ready) onFirstDraw?.(); }, [onFirstDraw]);
+      return stage.real ? <Stage3D {...props}/> : null;
+    },
+  };
+});
 vi.mock('../src/arcade/games/shell-song/play/Surface', () => import('../src/arcade/games/shell-song/play/Surface.web'));
 
 const { song3DLevel } = await import('../src/arcade/games/shell-song/song/levels3d');
 const { SONG3D_BUTTON_LABELS, SONG3D_SIDE_LINES, song3DLayout, song3DLineHeight } = await import('../src/arcade/games/shell-song/play/layout');
 const { SONG3D_HEART, SONG3D_HEART_GAP } = await import('../src/arcade/games/shell-song/play/Board3D');
+const { Song3DRun } = await import('../src/arcade/games/shell-song/play/run');
 
 const LEVEL_OF: Record<number, string> = { 3: 'w1-1', 4: 'w2-1', 5: 'w3-1', 6: 'w3-5' };
 const ExtraBold = (text: string, scale: number) => nunitoWidth(text, 15 * Math.min(scale, 1.3), '800ExtraBold');
@@ -43,6 +65,9 @@ const arenaOf = (row: Song3DWindowRow) => ({ width: row.width - row.insets.left 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   Object.assign(runtime, { os: 'web', reader: false, reduced: false, fontScale: 1, nunito: true, felt: [], gl: null });
+  stage.ready = true;
+  stage.real = false;
+  stage.last = null;
 });
 let board: Mounted | null = null;
 afterEach(() => { board?.unmount(); board = null; vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -247,11 +272,105 @@ describe('Sound a Word\'s picture screen layout on 568×320 with real measuremen
   it('makes the region follow the measured band when the band is taller', () => {
     // Labels measured far wider than the model's: the pair no longer fits one 544 pt row, so the band is 128.
     const wide = (b: keyof typeof SONG3D_BUTTON_LABELS, s: number) => (b === 'hear-word' || b === 'show-picture' ? 300 : measure(b, s));
+    const letters = song3DLayout(row.width, row.height, row.insets, 1, 3, 'word', { measure: wide, measureLine });
     const l = song3DLayout(row.width, row.height, row.insets, 1, 3, 'picture', { measure: wide, measureLine });
     expect(l.reserve).toBe(128);
+    expect(l.scene).toEqual(letters.scene);
     const p = l.picture!;
     if (p.kind !== 'side') throw new Error('side layout');
     expect(p.region.height).toBe(l.touch + 8 + 128);
+  });
+});
+
+describe('rendered Sound a Word pictures and controls', () => {
+  const level = song3DLevel('learn-1');
+  const word = level.word!;
+  const pass = (ms: number) => act(async () => { await wait(ms); });
+  async function reachPictures() {
+    await pass(12000);
+    for (const slot of [0, 1, 2]) {
+      act(() => all(`song3d-reader-shell-${slot}`)[0].props.onPress());
+      await pass(300);
+    }
+  }
+
+  it('fits the pictures and HUD on all supported windows, measuring the four compact layouts in real text', async () => {
+    runtime.reader = true;
+    for (const row of SONG3D_WINDOWS) for (const scale of SONG3D_TEXT_SIZES) {
+      await mount(level, row, scale);
+      const initial = stage.last!.layout;
+      await reachPictures();
+      const layout = stage.last!.layout;
+      const picture = layout.picture!;
+      expect(picture.kind, row.name).toBe(layout.rows === 1 ? 'side' : 'stacked');
+      expect(layout.scene, row.name).toEqual(initial.scene);
+      expect(layout.scene.height, row.name).toBeGreaterThanOrEqual(64);
+      expect([layout.size, layout.touch], row.name).toEqual([initial.size, initial.touch]);
+      const cards = all(/^song3d-picture-\d$/).map(rectOf), controls = all(/^song3d-button-/).map(rectOf);
+      expect(cards).toHaveLength(3);
+      expect(controls).toHaveLength(2);
+      for (const card of cards) {
+        expect(card.width, row.name).toBeGreaterThanOrEqual(88);
+        expect(card.height).toBe(card.width);
+      }
+      if (picture.kind === 'stacked') for (const [slot, card] of cards.entries()) {
+        expect(card.y + card.height + 8, row.name).toBe(picture.band.y);
+        const shell = initial.shells[slot].area;
+        const centreShift = Math.abs(card.y + card.height / 2 - (shell.y + shell.height / 2));
+        expect(centreShift, row.name).toBeLessThanOrEqual((initial.touch - card.height) / 2 + 60);
+      }
+      for (const [i, r] of [...cards, ...controls].entries()) {
+        expect(inside(r, layout.arena)).toBe(true);
+        expect(overlaps(r, layout.scene)).toBe(false);
+        for (const rest of [...cards, ...controls].slice(i + 1)) expect(overlaps(r, rest)).toBe(false);
+      }
+      const labels = all(/^song3d-label-/);
+      for (const [i, label] of labels.entries()) {
+        const lines = textOf(label).split('\n');
+        if (picture.kind === 'side') expect(lines).toHaveLength(2);
+        for (const t of lines) expect(ExtraBold(t, scale) + 24).toBeLessThanOrEqual(controls[i].width);
+      }
+      const hud = rectOf(all('song3d-hud')[0]);
+      const tiles = textOf(all('song3d-letter-tiles')[0]);
+      expect(tiles).toBe(word.split('').join(' · '));
+      expect(ExtraBold(tiles, scale) + tiles.length * 2 + 16 + ExtraBold('Which picture?', scale)).toBeLessThanOrEqual(hud.width);
+      expect(all(/^song3d-dot-/)).toHaveLength(0);
+      if (row.width === 320 && row.height === 568) expect(cards[0].width).toBe(93);
+      if (row.width === 568 && row.height === 320) expect(layout.scene.height).toBe(67);
+      board!.unmount();
+      board = null;
+    }
+  });
+
+  it('fades a wrong picture, keeps it faded on turn and lets the keyboard choose a remaining picture', async () => {
+    runtime.reader = true;
+    const keys = new EventTarget();
+    vi.stubGlobal('window', keys);
+    const portrait = SONG3D_WINDOWS.find(r => r.width === 320)!;
+    await mount(level, portrait, 1.3);
+    await reachPictures();
+    const cards = () => all(/^song3d-picture-\d$/);
+    const wrong = cards().findIndex(p => p.props.accessibilityLabel !== `Word picture: ${word}`);
+    act(() => cards()[wrong].props.onPress());
+    expect(styleOf(cards()[wrong]).opacity).toBeLessThan(1);
+    expect(textOf(all('song3d-hud-line')[0])).toBe('Hear it again.');
+    expect(cards().some(n => n.props.accessibilityState.selected)).toBe(false);
+    const eventsBeforeTurn = board!.audio.calls.length;
+    board!.update({ width: 568, height: 320 });
+    expect(stage.last!.layout.picture?.kind).toBe('side');
+    expect(styleOf(cards()[wrong]).opacity).toBeLessThan(1);
+    expect(textOf(all('song3d-hud-line')[0])).toBe('Hear it again.');
+    await pass(12000);
+    expect(board!.audio.calls).toHaveLength(eventsBeforeTurn);
+
+    act(() => all('song3d-button-show-picture')[0].props.onPress());
+    expect(textOf(all('song3d-hud-line')[0])).toBe(`Blend it: ${word}.`);
+    const right = cards().findIndex(p => p.props.accessibilityState.selected);
+    expect(cards()[right].props.accessibilityLabel).toBe(`Word picture: ${word}`);
+    const key = String(right + 1);
+    act(() => { keys.dispatchEvent(Object.assign(new Event('keydown'), { key, code: `Digit${key}` })); });
+    await pass(1200);
+    expect(board!.results).toEqual([[expect.objectContaining({ stars: 3 }), true]]);
   });
 });
 
@@ -273,29 +392,24 @@ describe('the hidden label measurer, as the web lays it out', () => {
 });
 
 describe('the labels and the font they are drawn in', () => {
-  // The app draws in the system font until Nunito loads, then switches (ui/fonts.tsx). The band is sized from widths
-  // measured in one font; for the frame before the other font's widths come in, a label would be drawn in a button sized
-  // for the wrong words. The look video caught "Rep…" on the first frame after a load. The labels wait, invisible, until
-  // every drawn label has been measured in the font it is drawn in.
+  // A round keeps its measured fallback if Nunito loads after it opens.
   const opacity = (id: string) => (styleOf(all(id)[0]) as { opacity?: number }).opacity ?? 1;
   const labels = () => all(/^song3d-label-/).map(n => n.props.testID as string);
-  it('holds every label invisible until it is measured in the current font, then draws it whole', async () => {
+  it('measures the opening font before play and keeps it when Nunito loads mid-round', async () => {
     const row = SONG3D_WINDOWS.find(r => r.width === 568 && r.height === 320)!;
     runtime.fontScale = 1.3;
     runtime.nunito = false;
     board = await mountBoard({ level: 'endless', seed: 11, ...arenaOf(row) });
-    expect(labels().length).toBeGreaterThan(0);
-    for (const id of labels()) expect(opacity(id), `${id} before any measurement`).toBe(0);
+    expect(labels()).toEqual([]);
     measureText(board.tree, false, 0.9);
     for (const id of labels()) expect(opacity(id), `${id} measured in the system font`).toBe(1);
     await freePlayAtSeven();
     expect(labels()).toEqual(['song3d-label-replay', 'song3d-label-in-parts', 'song3d-label-finish']);
+    const before = all(/^song3d-button-/).map(rectOf);
     runtime.nunito = true;
     board.update({});
-    for (const id of labels()) expect(opacity(id), `${id} drawn in Nunito, sized by the system font`).toBe(0);
-    measureText(board.tree);
-    for (const id of labels()) expect(opacity(id), `${id} measured in Nunito`).toBe(1);
-    expect(checkDrawn('568×320 Free Play after the font switch 1.3×', 1.3).faults).toEqual([]);
+    expect(all(/^song3d-button-/).map(rectOf)).toEqual(before);
+    for (const id of labels()) expect(opacity(id), `${id} keeps the measured fallback`).toBe(1);
   });
 
   it('takes a 0-wide layout pass as no measurement: the labels stay invisible until real widths come in', async () => {
@@ -305,9 +419,151 @@ describe('the labels and the font they are drawn in', () => {
     act(() => {
       for (const n of all(/^song3d-measure-/)) n.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 0 } } });
     });
-    for (const id of labels()) expect(opacity(id), `${id} after a 0-wide pass`).toBe(0);
+    expect(labels()).toEqual([]);
     measureText(board.tree);
     for (const id of labels()) expect(opacity(id), `${id} measured`).toBe(1);
     expect(checkDrawn('568×320 after a 0-wide pass 1.3×', 1.3).faults).toEqual([]);
   });
+});
+
+it('starts the opening clock after the measured shore draws, without a rotate on the first size', async () => {
+  const apply = vi.spyOn(Song3DRun.prototype, 'apply');
+  try {
+    stage.ready = false;
+    const width = 393, height = 759;
+    board = await mountBoard({ level: song3DLevel('w1-1'), width, height: height - 62 });
+    await wait(2500);
+    expect(board.audio.calls).toEqual([]);
+    measureArena(board.tree, { width, height });
+    expect(stage.last).toBeNull();
+    await wait(2500);
+    expect(board.audio.calls).toEqual([]);
+    measureText(board.tree, false, 1, false);
+    expect(stage.last!.layout.window).toEqual({ width, height });
+    await wait(1900);
+    expect(board.audio.calls).toEqual([]);
+    act(() => stage.last!.onFirstDraw!());
+    const readyAt = Date.now();
+    await wait(2399);
+    expect(board.audio.calls).toEqual([]);
+    await wait(1);
+    expect(board.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(readyAt + 2400);
+    expect(apply).not.toHaveBeenCalledWith({ type: 'rotate' });
+  } finally {
+    apply.mockRestore();
+  }
+});
+
+it('waits through the first iOS presentation report before showing controls or starting Song 1', async () => {
+  runtime.os = 'ios';
+  stage.real = true;
+  let presented = 0;
+  const getPresentedFrames = vi.fn(() => ({ presented, times: [] }));
+  vi.stubGlobal('expo', { modules: { ExpoGL: { getFramesDrawn: () => 2, getPresentedFrames } } });
+  await mount(song3DLevel('w1-1'), SONG3D_WINDOWS.find(row => row.width === 390)!, 1);
+  const renderer = { render() {}, getContext: () => ({ contextId: 7 }) } as unknown as WebGLRenderer;
+  const draw = () => act(() => runtime.gl!.onFrame(renderer, 390, 763, 1 / 60));
+  draw();
+  draw();
+  await act(async () => { await wait(3999); });
+  expect(all('song3d-hud')).toEqual([]);
+  expect(all('song3d-button-replay')).toEqual([]);
+  expect(stage.last!.read().clock).toBe(0);
+  expect(board!.audio.calls).toEqual([]);
+
+  await wait(1);
+  // Expo has handed one full frame to the native layer, but the recording still shows the shared beach.
+  presented = 1;
+  draw();
+  await wait(950);
+  expect(all('song3d-hud')).toEqual([]);
+  expect(all('song3d-button-replay')).toEqual([]);
+  expect(stage.last!.read().clock).toBe(0);
+  expect(board!.audio.calls).toEqual([]);
+
+  presented = 2;
+  const readyAt = Date.now();
+  draw();
+  expect(all('song3d-hud')).toHaveLength(1);
+  expect(all('song3d-button-replay')).toHaveLength(1);
+  expect(getPresentedFrames.mock.calls).toEqual([[7], [7], [7], [7]]);
+  draw();
+  expect(getPresentedFrames).toHaveBeenCalledTimes(4);
+  await wait(2399);
+  expect(board!.audio.calls).toEqual([]);
+  await wait(1);
+  expect(board!.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(readyAt + 2400);
+});
+
+it('keeps Finish and the reader shells out of reach before presentation', async () => {
+  stage.ready = false;
+  runtime.reader = true;
+  await mount('endless', SONG3D_WINDOWS.find(row => row.width === 390)!, 1);
+  expect(all(/^song3d-(button-|reader-shell-)/)).toHaveLength(0);
+  expect(board!.ends).toEqual([]);
+  act(() => stage.last!.onFirstDraw!());
+  const [finish] = all('song3d-button-finish');
+  expect(finish.props.disabled).toBe(false);
+  expect(all(/^song3d-reader-shell-/)).toHaveLength(4);
+  act(() => finish.props.onPress());
+  expect(board!.ends).toHaveLength(1);
+});
+
+it('opens a measured board after 2 s when the shore has no GL context', async () => {
+  stage.real = true;
+  const row = SONG3D_WINDOWS.find(row => row.width === 390)!;
+  board = await mountBoard({ level: song3DLevel('w1-1'), ...arenaOf(row) });
+  await wait(2500);
+  expect(all('song3d-button-replay')).toEqual([]);
+  measureText(board.tree);
+  const measuredAt = Date.now();
+  await wait(1999);
+  expect(all('song3d-button-replay')).toEqual([]);
+  await act(async () => { await wait(1); });
+  expect(all('song3d-button-replay')).toHaveLength(1);
+  // A first GL callback that arrives late does not restart the round after the fallback.
+  await wait(700);
+  const renderer = { render() {} } as unknown as WebGLRenderer;
+  act(() => runtime.gl!.onFrame(renderer, 390, 763, 1 / 60));
+  act(() => runtime.gl!.onFrame(renderer, 390, 763, 1 / 60));
+  await wait(1700);
+  expect(board.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(measuredAt + 4400);
+});
+
+it('opens the measured board at 10 s if a GL context never presents', async () => {
+  stage.real = true;
+  const row = SONG3D_WINDOWS.find(row => row.width === 390)!;
+  await mount(song3DLevel('w1-1'), row, 1);
+  const measuredAt = Date.now();
+  const renderer = { render() {} } as unknown as WebGLRenderer;
+  act(() => runtime.gl!.onFrame(renderer, 390, 763, 1 / 60));
+  await act(async () => { await wait(9999); });
+  expect(all('song3d-hud')).toHaveLength(0);
+  expect(all('song3d-button-replay')).toHaveLength(0);
+  expect(board!.audio.calls).toEqual([]);
+  await act(async () => { await wait(1); });
+  expect(all('song3d-hud')).toHaveLength(1);
+  expect(all('song3d-button-replay')).toHaveLength(1);
+  await wait(2400);
+  expect(board!.audio.calls.find(call => call.key.startsWith('song3d-voice-'))?.t).toBe(measuredAt + 12400);
+});
+
+it('uses a second measured arena before the first draw without rotating the round', async () => {
+  const apply = vi.spyOn(Song3DRun.prototype, 'apply');
+  stage.ready = false;
+  const row = SONG3D_WINDOWS.find(row => row.width === 390)!;
+  const { width, height } = arenaOf(row);
+  try {
+    await mount(song3DLevel('w1-1'), row, 1);
+    expect(stage.last!.layout.window).toEqual({ width, height });
+    measureArena(tree(), { width, height: height + 37 });
+    expect(stage.last!.layout.window).toEqual({ width, height: height + 37 });
+    expect(all('song3d-hud')).toEqual([]);
+    expect(apply).not.toHaveBeenCalledWith({ type: 'rotate' });
+    act(() => stage.last!.onFirstDraw!());
+    expect(all('song3d-hud')).toHaveLength(1);
+    expect(apply).not.toHaveBeenCalledWith({ type: 'rotate' });
+  } finally {
+    apply.mockRestore();
+  }
 });

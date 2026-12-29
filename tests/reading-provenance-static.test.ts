@@ -51,6 +51,7 @@ const PROVENANCE_USERS: Record<string, string> = {
 /** Named non-reading (lead decision, fix 5): maths facts and music, not reading content. */
 const NON_READING: Record<string, string> = {
   "src/arcade/games/shell-song/engine.ts": "Shell Song: a music game; its picture prompts come from the pinned snapshot, but it draws pictures and plays notes, not reading text",
+  "src/arcade/games/shell-song/play/wordPictures.ts": "Shell Song 3D draws its picture choices from the pinned picture pool for the existing Sound a Word levels",
   "src/learn/games/quick-practice/engine.ts": "Quick Practice (School): maths facts; its growth stages are maths tracks",
 };
 /** The surfaces that draw Practice questions. Each runs `practiceAdmitted` before it shows, speaks or credits one. */

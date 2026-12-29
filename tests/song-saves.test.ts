@@ -24,9 +24,11 @@ import type { Save } from '../src/state/validation';
 import type { ArcadeLearningCredit } from '../src/state/arcadeLearningAction';
 import type { SongPlan } from './helpers/song-save-board';
 import type { SongView } from './helpers/song-saves-view';
+import type { Song3DClock } from '../src/arcade/games/shell-song/play/run';
 
-const app = vi.hoisted(() => ({ actions: [] as unknown[], credits: [] as unknown[] }));
+const app = vi.hoisted(() => ({ actions: [] as unknown[], credits: [] as unknown[], reader: false }));
 
+vi.mock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
 vi.mock('../src/state/storage', async () => ({ storage: (await import('./helpers/reef-family-disk')).familyStorage }));
 vi.mock('../src/arcade/saveAction', async importOriginal => {
   const real = await importOriginal<typeof import('../src/arcade/saveAction')>();
@@ -79,6 +81,17 @@ vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock('expo-haptics', () => ({ selectionAsync: async () => {}, impactAsync: async () => {}, notificationAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock('../src/components/Audio', async () => ({ AudioPreferences: (await import('react')).createContext({}) }));
 vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: true, useReducedMotion: () => false }));
+vi.mock('../src/components/screenReader', () => ({ useScreenReader: () => app.reader, announce: () => {} }));
+vi.mock('../src/arcade/games/shell-song/play/Surface', () => ({ Song3DSurface: () => null }));
+vi.mock('../src/arcade/games/shell-song/scene/Stage3D', async () => {
+  const { useLayoutEffect } = await import('react');
+  // The board stops passing onFirstDraw once its first frame has drawn (#679's ready gate).
+  return { Stage3D: ({ onFirstDraw }: { onFirstDraw?: () => void }) => {
+    useLayoutEffect(() => { onFirstDraw?.(); }, [onFirstDraw]);
+    return null;
+  } };
+});
+vi.mock('../src/learn/art/Objects', () => ({ PictureObject: () => null }));
 vi.mock('../src/components/Settings', () => ({ Settings: () => null }));
 vi.mock('../src/components/SaveStatus', () => ({ SaveStatus: () => null }));
 vi.mock('../src/components/Recovery', () => ({ Recovery: () => null }));
@@ -120,8 +133,10 @@ const { songView, learnerId, expectOnlyRises, SONG_DARES } = await import('./hel
 const Arcade = (await import('../src/app/arcade')).default;
 const { arcadePlays } = await import('../src/arcade/plays');
 const { withSong3D } = await import('../src/arcade/games/shell-song/play/entry');
+const { Song3DBoard, SONG3D_RESUME_LEAD_MS } = await import('../src/arcade/games/shell-song/play/Board3D');
+const { measureText, hostsById } = await import('./helpers/song-3d-mounted');
 const { SONG_3D } = await import('../src/arcade/games/shell-song/play/choose');
-const { song3DLevels } = await import('../src/arcade/games/shell-song/song/levels3d');
+const { song3DLevel, song3DLevels } = await import('../src/arcade/games/shell-song/song/levels3d');
 const { StoreProvider, useStore } = await import('../src/state/Store');
 const progress = await import('../src/arcade/progress');
 const types = await import('../src/arcade/types');
@@ -141,10 +156,10 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const lessRevision = (raw: string) => { const id = JSON.parse(raw).saveRevision; return id ? raw.split(id).join('') : raw; };
 const PRODUCTION = arcadePlays['shell-song'];
 type On = readonly (WorldId | 'endless')[];
-/** The three stages of the switch: as it ships, the checkpoint, and every world. */
+/** The three stages of the switch: empty, the checkpoint, and every world. */
 const STAGES: [string, On | null][] = [['SONG_3D empty', null], ['the checkpoint', ['w1', 'endless']], ['every world', [...types.worldIds, 'endless']]];
 const where = (level: ArcadeBoardProps['level']) => (level === 'endless' ? 'endless' : level.world);
-/** The entry for a stage: the shipped one, or `withSong3D` with the test's switch and its minimal 3D board. */
+/** The entry for a stage: the isolated 2D one, or `withSong3D` with the test's switch and its minimal 3D board. */
 function entryFor(on: On | null): ArcadePlay {
   if (!on) return PRODUCTION;
   const wrapped = withSong3D(PRODUCTION, { on: new Set(on) });
@@ -161,8 +176,8 @@ function Probe() { const s = useStore(); React.useLayoutEffect(() => { seen.stor
 const store = () => seen.store!;
 const waitFor = async (done: () => boolean, limit = 6_000) => { await until(done, limit); expect(done(), 'waited for').toBe(true); };
 const settle = (ms = 30) => act(async () => { await sleep(ms); });
-async function launch(on: On | null) {
-  arcadePlays['shell-song'] = entryFor(on);
+async function launch(on: On | null, entry = entryFor(on)) {
+  arcadePlays['shell-song'] = entry;
   seen.store = undefined;
   await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
   await waitFor(() => !!seen.store?.ready);
@@ -221,10 +236,11 @@ const actionsOf = (type: ArcadeAction['type']) => app.actions.filter(a => (a as 
  * One round on the screen, from the level map to its saved result: the board on screen plays `plan`, and reports it
  * once more, as a board might. Returns the finish actions that reached the save and the learning credits.
  */
-async function round(learner: string, at: string, plan: SongPlan, { dare }: { dare?: string } = {}) {
+async function round(learner: string, at: string, plan: SongPlan, { dare, helper }: { dare?: string; helper?: boolean } = {}) {
   await selectLearner(learner);
   if (at === 'endless') await pickFreePlay(); else await pickLevel(at);
   if (dare) await flip(new RegExp(`^Dare: ${dare}`), true);
+  if (helper !== undefined) await flip(/^Helper$/, helper);
   const before = app.actions.length, credits = app.credits.length;
   await startRound();
   expect(boards.live?.level, at).toBe(at);
@@ -239,6 +255,94 @@ async function round(learner: string, at: string, plan: SongPlan, { dare }: { da
   await settle(40);
   const sent = app.actions.slice(before).filter(a => (a as { type: string }).type === 'finish') as Extract<ArcadeAction, { type: 'finish' }>[];
   return { played, sent, credits: app.credits.slice(credits) as ArcadeLearningCredit[] };
+}
+
+function controlledClock() {
+  let now = 0;
+  const timers = new Map<() => void, number>();
+  const clock: Song3DClock = {
+    now: () => now,
+    later: (fn, ms) => { timers.set(fn, now + ms); return fn; },
+    cancel: fn => { timers.delete(fn as () => void); },
+  };
+  function advance(ms: number) {
+    const end = now + ms;
+    for (;;) {
+      const next = [...timers].filter(([, at]) => at <= end).sort((a, b) => a[1] - b[1])[0];
+      if (!next) break;
+      const [fn, at] = next;
+      timers.delete(fn);
+      now = at;
+      fn();
+    }
+    now = end;
+  }
+  return { clock, advance };
+}
+
+async function realWordRound(learner: string, lit: readonly number[] = [], helperAt?: 'launch' | 'pause') {
+  app.reader = true;
+  const { clock, advance } = controlledClock();
+  const entry = withSong3D(PRODUCTION, {
+    on: new Set(['learn']),
+    Board3D: p => h(Song3DBoard, { ...p, clock }),
+  });
+  await launch(null, entry);
+  await selectLearner(learner);
+  await pickLevel('learn-3');
+  if (helperAt === 'launch') await flip(/^Helper$/, true);
+  if (helperAt === 'pause') expect(store().save.arcade!.people[learner].helper).toBe(false);
+  await startRound();
+  expect(actionsOf('save-round')).toEqual([]);
+  const tree = root!;
+  if (helperAt === 'launch') expect(tree.root.findByType(Song3DBoard).props.helper).toBe(true);
+  measureText(tree);
+  const tap = async (slot: number) => {
+    const [shell] = hostsById(tree, `song3d-reader-shell-${slot}`);
+    await act(async () => shell.props.onPress());
+  };
+  await act(async () => advance(2_400 + 3 * 3_200));
+  for (const slot of [0, 1, 2]) {
+    if (lit.includes(slot)) {
+      await tap((slot + 1) % 3);
+      await act(async () => advance(480 + 1_900));
+    }
+    await tap(slot);
+    await act(async () => advance(300));
+    if (slot === 0 && helperAt === 'pause') {
+      await press(/^Pause$/);
+      await flip(/^Helper$/, true);
+      expect(tree.root.findByType(Song3DBoard).props.helper).toBe(true);
+      await press(/^Resume play$/);
+      await act(async () => advance(SONG3D_RESUME_LEAD_MS));
+    }
+  }
+  const pictures = hostsById(tree, /^song3d-picture-\d$/);
+  expect(pictures).toHaveLength(3);
+  const correct = pictures.find(picture => picture.props.accessibilityLabel === `Word picture: ${song3DLevel('learn-3').word}`);
+  expect(correct).toBeDefined();
+  await act(async () => correct!.props.onPress());
+  await act(async () => advance(2_000));
+  await waitFor(() => !store().saving);
+  await settle();
+  const finishes = actionsOf('finish') as Extract<ArcadeAction, { type: 'finish' }>[];
+  expect(finishes).toHaveLength(1);
+  return finishes[0];
+}
+
+function saveWithStableIds(save: Save, round?: string): Save {
+  const raw = JSON.stringify(save);
+  const revision = save.saveRevision ? raw.split(save.saveRevision).join('tested-revision') : raw;
+  return JSON.parse(round ? revision.split(round).join('tested-round') : revision) as Save;
+}
+
+/** Compare the persisted changes even when they occur outside Shell Song's own save keys. */
+function saveDiff(before: unknown, after: unknown, path = ''): Record<string, unknown> {
+  if (JSON.stringify(before) === JSON.stringify(after)) return {};
+  const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!record(before) || !record(after)) return { [path]: after };
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return Object.assign({}, ...[...keys].map(key => saveDiff(before[key], after[key], path ? `${path}.${key}` : key)));
 }
 
 /** After every round: today's save rules accept what was written, nothing unknown and no mid-round session is in it. */
@@ -277,7 +381,7 @@ async function read(name: string): Promise<Read> {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('__DEV__', false);
-  Object.assign(app, { actions: [], credits: [] });
+  Object.assign(app, { actions: [], credits: [], reader: false });
   resetBoards();
   family.reset(fixture(NOW));
 });
@@ -462,6 +566,85 @@ describe('later rounds', () => {
   });
 });
 
+describe('real 3D Sound a Word saves', () => {
+  function learningFixture() {
+    const save = validation.parseSave(fixture(NOW));
+    const skill = PRODUCTION.learningSkill(PRODUCTION.level('learn-3'))!.skill;
+    const key = `which-one:easy:${skill}`;
+    const learner = save.learning!.people.find(person => person.notes[key]?.independent)!;
+    return { save, skill, key, learner };
+  }
+
+  function expectPractice(finish: Awaited<ReturnType<typeof realWordRound>>, label: string) {
+    const { skill, key, learner } = learningFixture();
+    const earlier = learner.notes[key];
+    expect(finish).toMatchObject({ level: 'learn-3', stars: 3 });
+    expect(app.credits).toEqual([expect.objectContaining({ skill, helped: true, round: finish.round })]);
+    const after = written(label);
+    const next = after.learning!.people.find(person => person.id === learner.id)!.notes[key];
+    expect(next.independent).toBe(earlier.independent);
+    expect(next.days).toEqual(earlier.days);
+    expect(next.rounds).toEqual(earlier.rounds);
+    expect(next.items.slice(0, earlier.items.length)).toEqual(earlier.items);
+    expect(next.helped).toBe(earlier.helped + 1);
+    expect(next.items).toHaveLength(earlier.items.length + 1);
+    expect(next.items.at(-1)).toBe(`${finish.round}:arcade-level`);
+    return after;
+  }
+
+  async function compare2D(plan: SongPlan, helper?: boolean) {
+    const { save, learner } = learningFixture();
+    await launch(null);
+    const { sent, credits } = await round(learner.id, 'learn-3', plan, { helper });
+    expect(sent).toHaveLength(1);
+    expect(credits).toEqual([expect.objectContaining({ helped: true })]);
+    const diff = saveDiff(saveWithStableIds(save), saveWithStableIds(written('2D practice'), sent[0].round));
+    await close();
+    family.reset(fixture(NOW));
+    app.actions.length = 0;
+    app.credits.length = 0;
+    resetBoards();
+    return diff;
+  }
+
+  it('records one lit position as independent reading on the real board', async () => {
+    const { save, skill, key, learner } = learningFixture();
+    const note = learner.notes[key];
+    const finish = await realWordRound(learner.id, [1]);
+    expect(finish).toMatchObject({ level: 'learn-3', stars: 3 });
+    expect(app.credits).toEqual([expect.objectContaining({ skill, helped: false, round: finish.round })]);
+    const after = written('3D independent reading');
+    const next = after.learning!.people.find(person => person.id === learner.id)!.notes[key];
+    expect(next.independent).toBe(note.independent + 1);
+    expect(next.helped).toBe(note.helped);
+    expect(next.rounds).toEqual([...note.rounds, finish.round]);
+    expectOnlyRises(songView(save), songView(after), '3D independent reading');
+  });
+
+  it('adds practice after two lit positions with exactly the 2D save changes', async () => {
+    const { save, learner } = learningFixture();
+    const before = saveWithStableIds(save);
+    const diff2D = await compare2D({ lit: [0] });
+    const finish = await realWordRound(learner.id, [0, 1]);
+    const after = expectPractice(finish, '3D practice');
+    expect(saveDiff(before, saveWithStableIds(after, finish.round))).toStrictEqual(diff2D);
+  });
+
+  it('saves practice with the same diff as 2D when Helper switches on from Pause mid-turn', async () => {
+    const { save, learner } = learningFixture();
+    const diff2D = await compare2D({}, true);
+    const finish = await realWordRound(learner.id, [], 'pause');
+    const after = expectPractice(finish, '3D Helper from Pause');
+    expect(saveDiff(saveWithStableIds(save), saveWithStableIds(after, finish.round))).toStrictEqual(diff2D);
+  });
+
+  it('saves practice when the real board starts with Helper on', async () => {
+    const { learner } = learningFixture();
+    const finish = await realWordRound(learner.id, [], 'launch');
+    expectPractice(finish, '3D Helper at launch');
+  });
+});
+
 describe('what the new build writes', () => {
   it('today\'s rules refuse a save carrying any field they don\'t know', () => {
     const v = JSON.parse(fixture(NOW)), pearl = learnerId(validation.parseSave(fixture(NOW)), 'Pearl');
@@ -519,7 +702,7 @@ describe('what the new build writes', () => {
 });
 
 describe('the switch is the test\'s own', () => {
-  it('SONG_3D ships empty, and the shipped entry is today\'s', () => {
+  it('an empty switch uses the exact 2D entry', () => {
     expect(SONG_3D.size).toBe(0);
     expect(withSong3D(PRODUCTION)).toBe(PRODUCTION);
     expect(entryFor(null)).toBe(PRODUCTION);

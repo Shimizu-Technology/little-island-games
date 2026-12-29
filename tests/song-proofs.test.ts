@@ -336,6 +336,10 @@ describe("Pause invariance and mid-round Helper invariance", () => {
     expect(proveHelperInvariance(song3DLevel("w6-5"), provedSong.levels["w6-5"][0], true, [{ at: "middle", on: false }])).toEqual([]);
     expect(proveHelperInvariance(song3DLevel("w5-8"), provedSong.levels["w5-8"][0], false, [{ at: "middle", on: true }, { at: "end", on: false }])).toEqual([]);
     expect(proveHelperInvariance(song3DLevel("w1-6"), provedSong.levels["w1-6"][0], false, [{ at: "end", on: true }])).toEqual([]);
+  });
+
+  it("keeps Sound a Word finishable and its engine credit unchanged when Helper switches mid-round", () => {
+    // The real-board Helper rounds in song-saves.test.ts prove the screen writes practice credit.
     expect(proveHelperInvariance(song3DLevel("learn-1"), provedSong.levels["learn-1"][0], false, [{ at: "middle", on: true }], "unlimited", SYNTHETIC_POOL)).toEqual([]);
   });
 });
@@ -752,19 +756,21 @@ describe("proof module isolation and import boundaries", () => {
   const PROVED = `${DIR}/proved.ts`;
 
   /**
-   * The one app file that may import `proved.ts`: SS1.12's 3D board (issue #611), which serves proved seeds through
-   * `songScoredSeed` (spec: "Fairness and proved seeds"). SS1.07's rule that no app file imports it held until that
-   * serving was wired in. `proved.ts` is zero-import data, so the board pulls in nothing else through it. `prove.ts`
-   * stays forbidden to every app file, the board included.
+   * The gated 3D board serves proved seeds through `songScoredSeed` (spec: "Fairness and proved seeds"). The lazy
+   * Sound a Word lesson uses the level's first served seed, so its example uses a proved board picture set.
+   * `proved.ts` is zero-import data. Every app file is still forbidden to import `prove.ts`.
    */
-  const PROVED_IMPORTERS: readonly string[] = ["src/arcade/games/shell-song/play/Board3D.tsx"];
+  const PROVED_IMPORTERS: readonly string[] = [
+    "src/arcade/games/shell-song/play/Board3D.tsx",
+    "src/arcade/games/shell-song/play/ShowMe.tsx",
+  ];
 
   /**
    * Parses every app file (`src`, `content`, `modules`, including `song/`) that mentions `prove`
    * or a string escape (`\u` / `\x`), static or dynamic, through `edgesOf`. The pre-filter is
    * sound because every literal or escaped specifier resolving to `prove.ts` or `proved.ts`
    * matches `/prove|\\[ux]/` and neither file is a directory index. Returns every importer of
-   * `prove.ts`, and every importer of `proved.ts` but the allowed board.
+   * `prove.ts`, and every importer of `proved.ts` outside the allowed board and lesson.
    */
   const findProofImporters = (root: string): string[] =>
     appFiles(root).filter(
@@ -787,12 +793,12 @@ describe("proof module isolation and import boundaries", () => {
     expect(loaded.filter((f) => f.includes("ArcadeScreen") || f.includes("Store") || f.includes("/scene/") || f.includes("/play/"))).toEqual([]);
   });
 
-  it("no app file anywhere in the repo (including song/) imports prove.ts, only SS1.12's board imports proved.ts, and probes in song/, play/ and another game are caught", () => {
+  it("only the lazy board and lesson import proved.ts, and no app file imports prove.ts", () => {
     expect(findProofImporters(".")).toEqual([]);
-    // The board's own import is the one allowed: it is real, and it reaches proved.ts and nothing in prove.ts.
-    const boardEdges = edgesOf(".", PROVED_IMPORTERS[0]);
-    expect(boardEdges.some((e) => e.to === PROVED)).toBe(true);
-    expect(boardEdges.some((e) => e.to === PROVE)).toBe(false);
+    for (const file of PROVED_IMPORTERS) {
+      const imports = edgesOf(".", file);
+      expect(imports.some((e) => e.to === PROVED && !e.typeOnly), file).toBe(true);
+    }
 
     // Verify the guard catches a dynamic import in song/, an escaped `\u0076` specifier in song/, a static import in
     // another game's folder, a play/ file importing prove.ts (the board too), and a second play/ file importing proved.ts.

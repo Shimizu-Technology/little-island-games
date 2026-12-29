@@ -117,7 +117,7 @@ async function freePlayHelper(game: ArcadeGame) {
 const SCREEN_LINE = 'Slower play. No level stars in free play.';
 const TODAY: Record<PlayableArcadeId, string> = {
   'reef-builder': SCREEN_LINE,
-  'shell-song': SCREEN_LINE,
+  'shell-song': 'Five hearts, shorter, slower songs and a longer look at the right shell. No level stars in Free Play.',
   'canoe-cargo': SCREEN_LINE,
   'fruit-bat-flight': 'Slower flight. One heart in free play. No level stars.',
   'lagoon-run': SCREEN_LINE,
@@ -140,7 +140,7 @@ describe('every game', () => {
 
   // Palm Patrol has no switch since PP1.17, Canoe Cargo none since CC1.18, Beach Ball none since BB1.25 and Fruit Bat
   // none since p1.13: each one's entry is its 3D game's, checked on its own below.
-  const ownEntry: readonly string[] = ['palm-patrol', 'canoe-cargo', 'beach-ball', 'fruit-bat-flight'];
+  const ownEntry: readonly string[] = ['palm-patrol', 'canoe-cargo', 'beach-ball', 'fruit-bat-flight', 'shell-song'];
   for (const id of (Object.keys(TODAY) as PlayableArcadeId[]).filter(g => !ownEntry.includes(g))) {
     it(`${id}: Free Play shows today's Helper line on the card and the Pause sheet`, async () => {
       const s = await freePlayHelper(game(id));
@@ -149,8 +149,8 @@ describe('every game', () => {
     });
   }
 
-  it('only Fruit Bat, Palm Patrol, Canoe Cargo and Beach Ball give their own Free Play line, and the line comes from the entry', () => {
-    expect(Object.entries(arcadePlays).filter(([, p]) => p.helperDetailInFreePlay).map(([id]) => id).sort()).toEqual(['beach-ball', 'canoe-cargo', 'fruit-bat-flight', 'palm-patrol']);
+  it('only Fruit Bat, Palm Patrol, Canoe Cargo, Beach Ball and Shell Song give their own Free Play line, and the line comes from the entry', () => {
+    expect(Object.entries(arcadePlays).filter(([, p]) => p.helperDetailInFreePlay).map(([id]) => id).sort()).toEqual(['beach-ball', 'canoe-cargo', 'fruit-bat-flight', 'palm-patrol', 'shell-song']);
     const flight = arcadePlays['fruit-bat-flight'].helperDetail as (learning: boolean, level?: 'endless') => string;
     for (const learning of [false, true]) expect(flight(learning, 'endless')).toBe(FLIGHT_ENDLESS_HELPER);
   });
@@ -174,8 +174,14 @@ describe('Beach Ball (one 3D entry since BB1.25)', () => {
   });
 });
 
+it('shows Shell Song’s 3D Helper words on its Free Play card and Pause sheet', async () => {
+  const words = await freePlayHelper(game('shell-song'));
+  expect(words.card, 'card').toEqual([TODAY['shell-song']]);
+  expect(words.pause, 'Pause sheet').toEqual([TODAY['shell-song']]);
+});
+
 describe('a game that opts in, and one that does not', () => {
-  const id: ArcadeId = 'shell-song';
+  const id: ArcadeId = 'lagoon-run';
   const original: ArcadePlay = arcadePlays[id];
   afterEach(() => { arcadePlays[id] = original; });
   const own = (_learning: boolean, level?: unknown) => `Own Helper words for ${level === 'endless' ? 'free play' : 'a level'}.`;

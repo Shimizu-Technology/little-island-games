@@ -253,8 +253,8 @@ export function song3DLayout(width: number, height: number, insets: Song3DInsets
   const fieldHeight = layoutRows.length * touch + (layoutRows.length - 1) * SONG3D_ROW_GAP;
   // The picture screen keeps the scene and re-lays only the reserved field and band (spec: "The picture screen").
   const band = screen === "picture" ? reserve : bandOf(buttonRows.length);
-  // Sound a Word keeps the table's scene on two-row windows; the field takes whatever the band leaves.
-  const field = screen === "picture" ? fullField : screen === "word" && rows === 2 ? fullField + reserve - band : fieldHeight;
+  // Sound a Word keeps the same scene on both screens. The field takes whatever the band leaves.
+  const field = screen === "picture" ? fullField : screen === "word" ? fullField + reserve - band : fieldHeight;
   const controls = rect(arena.x, arenaBottom - SONG3D_GAP - band, arena.width, band);
   const fieldRect = rect(arena.x, controls.y - SONG3D_GAP - field, arena.width, field);
   const scene = rect(arena.x, sceneTop, arena.width, fieldRect.y - SONG3D_GAP - sceneTop);
@@ -310,9 +310,10 @@ function pictureLayout(p: PictureInput): Song3DPictureLayout {
     const size = Math.min(Math.floor((p.room - 2 * SONG3D_GAP) / 3), region, SONG3D_PICTURE_MAX);
     const bottom = p.controls.y + p.controls.height;
     const rowWidth = 3 * size + 2 * SONG3D_GAP;
+    const top = Math.max(p.field.y, bottom - wordBand - SONG3D_GAP - size);
     return {
       kind: "stacked", size,
-      pictures: pictureRow(p.arena.x + (p.arena.width - rowWidth) / 2, p.field.y, size),
+      pictures: pictureRow(p.arena.x + (p.arena.width - rowWidth) / 2, top, size),
       band: rect(p.arena.x, bottom - wordBand, p.arena.width, wordBand),
       rows: p.buttonRows, wrapped,
     };

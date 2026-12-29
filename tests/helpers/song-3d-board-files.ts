@@ -5,5 +5,5 @@
  */
 const DIR = 'src/arcade/games/shell-song/play';
 export const SONG3D_BOARD_FILES: readonly string[] = [
-  'Board3D.tsx', 'Buttons.tsx', 'Surface.tsx', 'Surface.native.tsx', 'Surface.web.tsx', 'a11y.ts', 'band.ts', 'keys.ts', 'run.ts', 'touch.ts',
+  'Board3D.tsx', 'Buttons.tsx', 'Surface.tsx', 'Surface.native.tsx', 'Surface.web.tsx', 'WordPictureCards.tsx', 'a11y.ts', 'band.ts', 'keys.ts', 'run.ts', 'touch.ts', 'wordPictures.ts',
 ].map(f => `${DIR}/${f}`);

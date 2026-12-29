@@ -34,13 +34,15 @@ export function buildTrie(words: ReadonlySet<string>): TrieNode {
   return root;
 }
 /**
- * Crab Crossing's world details as they were when children found words in them. A saved round is refused if
- * one of its words has left this list, and an earlier build refuses a word it never had. So these two stay
- * in the list word for word while the Arcade shows newer text.
+ * World details as they were when children found words in them (Crab Crossing W3 and W6, Shell Song W4 and W5).
+ * Keeping these details word for word lets both older and newer builds accept the same saved rounds while
+ * the Arcade shows newer text.
  */
 const FROZEN_DETAILS: Readonly<Record<string, string>> = {
   'crab-crossing/w3': 'Follow the moon to your burrow.',
   'crab-crossing/w6': 'Hop between small islands and moving logs.',
+  'shell-song/w4': 'Listen for rests between the notes.',
+  'shell-song/w5': 'Answer a melody with alternating voices.',
 };
 /**
  * Fruit Bat Flight's tagline as it was when children found words in it. The shelf shows a newer one once the

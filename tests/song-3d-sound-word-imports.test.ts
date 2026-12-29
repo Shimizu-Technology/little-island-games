@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { appFiles, closure, edgesOf } from './helpers/import-graph';
+import { SONG3D_BOARD_FILES } from './helpers/song-3d-board-files';
 
 const DIR = 'src/arcade/games/shell-song/song';
 const FILE = `${DIR}/soundWord.ts`;
@@ -20,7 +21,7 @@ const ALLOWED: Record<string, string[]> = {
 };
 const TYPES = [`${DIR}/engine.ts`];
 const UNWIRED = (f: string) =>
-  f.startsWith(`${DIR}/`) || f === 'src/arcade/games/shell-song/play/layout.ts' || f === 'src/arcade/games/shell-song/play/gesture.ts';
+  f.startsWith(`${DIR}/`) || SONG3D_BOARD_FILES.includes(f) || f === 'src/arcade/games/shell-song/play/lesson.ts' || f === 'src/arcade/games/shell-song/play/ShowMe.tsx';
 
 describe('Sound a Word isolation', () => {
   it('soundWord.ts loads only what it may', () => {

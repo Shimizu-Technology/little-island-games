@@ -75,8 +75,8 @@ function parts() {
 }
 
 describe('(a) with SONG_3D empty, today\'s exact 2D entry unchanged (real withSong3D, no stubs)', () => {
-  it('plays.tsx gives withSong3D f3fa34e3\'s exact 2D entry, byte for byte, and SONG_3D stays empty', () => {
-    expect(SONG_3D.size).toBe(0);
+  it('plays.tsx gives withSong3D f3fa34e3\'s exact 2D entry, byte for byte, and Phase 1 enables only World 1 and Free Play', () => {
+    expect([...SONG_3D]).toEqual(['w1', 'endless']);
     const plays = readFileSync('src/arcade/plays.tsx', 'utf8');
     const at = plays.indexOf('"shell-song": withSong3D({');
     const end = plays.indexOf('}),\n  "canoe-cargo"', at);
@@ -86,12 +86,10 @@ describe('(a) with SONG_3D empty, today\'s exact 2D entry unchanged (real withSo
     expect(createHash('sha256').update(text).digest('hex')).toBe(ENTRY_AT_F3FA34E3);
   });
 
-  it('returns the exact same object reference with identical keys and values, with default or explicit empty switch', () => {
+  it('returns the exact same object reference with identical keys and values, with an explicit empty switch', () => {
     const { entry, Board3D, Pause3D } = parts();
     for (const wrapped of [
-      withSong3D(entry),
       withSong3D(entry, { on: new Set() }),
-      withSong3D(entry, { Board3D, Pause3D }),
       withSong3D(entry, { on: new Set(), Board3D, Pause3D }),
     ]) {
       expect(wrapped).toBe(entry);
@@ -102,6 +100,35 @@ describe('(a) with SONG_3D empty, today\'s exact 2D entry unchanged (real withSo
 });
 
 describe('(b) every swapped field decides by level (mixed switch)', () => {
+  it('gates all 40 later cards, names, Helper and speech on each individual world', () => {
+    const { entry } = parts();
+    const worlds = ['w2', 'w3', 'w4', 'w5', 'w6'] as const;
+    for (const on of worlds) {
+      const mixed = withSong3D(entry, { on: new Set([on]) });
+      const helper = mixed.helperDetail as (learning: boolean, level: ArcadeLevel) => string;
+      for (const flat of songLevels) {
+        const level = mixed.level(flat.id);
+        expect(mixed.levels.find(l => l.id === flat.id)).toBe(level);
+        if (flat.world !== on) {
+          expect(level, flat.id).toBe(flat);
+          expect(helper(false, level), flat.id).toBe(SONG2D_HELPER_DEFAULT);
+          continue;
+        }
+        const goal = on === 'w2' ? 'Repeat 3 growing songs'
+          : on === 'w4' ? 'Echo 4 new songs'
+            : on === 'w5' ? `Echo ${flat.index === 8 ? 4 : 3} songs that repeat`
+              : `Repeat ${on === 'w6' && flat.index > 4 ? 5 : 4} growing songs`;
+        expect(level.goals, flat.id).toEqual([goal, 'Finish with 1 slip or fewer', 'Finish with no slips']);
+        const name = on === 'w5' ? `Songs that repeat · ${flat.index}` : flat.name;
+        expect(level.name, flat.id).toBe(name.replace(' · ', '\u00a0·\u00a0'));
+        expect(level.world, flat.id).toBe(flat.world);
+        expect(helper(false, level), flat.id).toBe('Shorter, slower songs and a longer look at the right shell. Same stars.');
+        expect(mixed.startSpeech?.(false, false, level), flat.id).toBe('arcade-song-start-3d');
+        expect(mixed.speech(false, false, level), flat.id).toBe('arcade-song-intro-3d');
+      }
+    }
+  });
+
   it('World 1 on and every other world off: board, cards, controls, lesson and speech', () => {
     const { entry, drawn, Board3D, Pause3D } = parts();
     const mixed = withSong3D(entry, { on: new Set(['w1']), Board3D, Pause3D });
@@ -134,7 +161,7 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
         const songs = level.index <= 4 ? 2 : 3;
         expect(shown.goals, id).toEqual([`Repeat ${songs} growing songs`, 'Finish with 1 slip or fewer', 'Finish with no slips']);
         expect({ id: shown.id, world: shown.world, index: shown.index, name: shown.name }, id)
-          .toEqual({ id: level.id, world: level.world, index: level.index, name: level.name });
+          .toEqual({ id: level.id, world: level.world, index: level.index, name: level.name.replace(' · ', '\u00a0·\u00a0') });
         expect(mixed.goal!(level, false), id).toBe(SONG3D_GOAL_SHORE);
         expect(helper(false, level), id).toBe(SONG3D_HELPER_WORLDS);
       } else {
@@ -173,22 +200,22 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
     expect(helper(false, songLevel('w2-1'))).toBe(SONG2D_HELPER_DEFAULT);
   });
 
-  it('Sound a Word stays wholly today\'s 2D until SS1.20 even if learn is in the switch (single plays3D predicate)', () => {
+  it('uses one switch for every Sound a Word field', () => {
     const { entry, drawn, Board3D, Pause3D } = parts();
     const mixed = withSong3D(entry, { on: new Set(['w2', 'learn']), Board3D, Pause3D });
     const helper = mixed.helperDetail as (learning: boolean, at?: ArcadeLevel | 'endless') => string;
     const learn1 = songLevel('learn-1');
     mixed.Board({ level: learn1 } as unknown as ArcadeBoardProps);
-    expect(drawn.at(-1)).toBe('2d:learn-1');
-    expect(mixed.headerMode!(learn1, { width: 393, height: 852, players: 1 })).toBeUndefined();
-    expect(mixed.ownWeather!(learn1)).toBe(false);
-    expect(mixed.quietDuringPlay!(learn1)).toBe(false);
-    expect(mixed.heroWithIslander!('learn')).toBe(false);
-    expect(pauseOf(mixed, learn1)).toBeNull();
-    expect(mixed.level('learn-1')).toBe(learn1);
-    expect(mixed.levels.find(l => l.id === 'learn-1')).toBe(learn1);
-    expect(mixed.goal!(learn1, false)).toBe('2d-learn-goal');
-    expect(helper(true, learn1)).toBe(SONG2D_HELPER_DEFAULT);
+    expect(drawn.at(-1)).toBe('3d:learn-1');
+    expect(mixed.headerMode!(learn1, { width: 393, height: 852, players: 1 })).toBe('controls');
+    expect(mixed.ownWeather!(learn1)).toBe(true);
+    expect(mixed.quietDuringPlay!(learn1)).toBe(true);
+    expect(mixed.heroWithIslander!('learn')).toBe(true);
+    expect(pauseOf(mixed, learn1)).not.toBeNull();
+    expect(mixed.level('learn-1')).toBe(song3DLevel('learn-1'));
+    expect(mixed.levels.find(l => l.id === 'learn-1')).toBe(song3DLevel('learn-1'));
+    expect(mixed.goal!(learn1, false)).toBe('Hear the sounds. Find their picture.');
+    expect(helper(true, learn1)).toBe('The next shell glows. Same stars.');
     // Meanwhile w2-1 plays 3D, and `levels` is cached across reads for the same switch.
     mixed.Board({ level: songLevel('w2-1') } as unknown as ArcadeBoardProps);
     expect(drawn.at(-1)).toBe('3d:w2-1');
@@ -210,7 +237,7 @@ describe('(b) every swapped field decides by level (mixed switch)', () => {
 describe('(c) zero import side effects and light loading from plays.tsx', () => {
   it('the entry, 3D round wrappers, Pause part and pure modules declare only imports, types, functions, classes and constants', () => {
     const declaration = /^(import |export type |type |export const [\w$]+(?::[^=]+)? = |const [\w$]+(?::[^=]+)? = |let [\w$]+(?::[^=]+)? = |export function |function |export class |class |export \{ )/;
-    for (const file of ['entry.tsx', 'Round3D.tsx', 'RoundBoard.tsx', 'PauseExtra.tsx', 'PauseMeter.tsx', 'words.ts', 'meter.ts', 'choose.ts', 'dare.ts']) {
+    for (const file of ['entry.tsx', 'Round3D.tsx', 'RoundBoard.tsx', 'PauseExtra.tsx', 'PauseMeter.tsx', 'words.ts', 'meter.ts', 'choose.ts', 'dare.ts', 'whole.ts']) {
       const src = readFileSync(`${PLAY}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       const top = src.split('\n').filter(l => l.length && !/^\s/.test(l) && !/^[})\]]/.test(l));
       for (const line of top) expect(line, `${file}: ${line}`).toMatch(declaration);
@@ -257,12 +284,20 @@ describe('(c) zero import side effects and light loading from plays.tsx', () => 
     return seen;
   };
 
-  it('Round3D.tsx loads React eagerly and the board, Pause part and lesson lazily', () => {
+  it('the registry wrapper has only the switch as an eager dependency', () => {
+    const file = `${PLAY}/whole.ts`;
+    expect(staticSpecs(file)).toEqual(['./choose']);
+    expect([...loadedWith(file)].sort()).toEqual([`${PLAY}/choose.ts`, file]);
+  });
+
+  it('Round3D.tsx loads React and the round-cover context eagerly and the rest lazily', () => {
     const { staticSpecs: eager, dynamicSpecs: lazy } = runtimeEdgeKinds(`${PLAY}/Round3D.tsx`);
-    expect(eager.sort()).toEqual(['react']);
+    expect(eager.sort()).toEqual(['../../../kit3d/firstFrame', 'react']);
     expect(lazy.sort()).toEqual(['./PauseExtra', './RoundBoard', './ShowMe']);
     const loaded = [...loadedWith(`${PLAY}/Round3D.tsx`)].map(f => path.normalize(f));
-    expect(loaded).toEqual([path.normalize(`${PLAY}/Round3D.tsx`)]);
+    const firstFrame = 'src/arcade/kit3d/firstFrame.ts';
+    expect(loaded).toEqual([path.normalize(`${PLAY}/Round3D.tsx`), path.normalize(firstFrame)]);
+    expect(runtimeEdgeKinds(firstFrame)).toEqual({ staticSpecs: ['react'], dynamicSpecs: [] });
   });
 
   it('entry.tsx statically loads no store, UI kit, three, expo-gl, expo-constants, GLStage, Stage3D, Board3D, PauseExtra or proved.ts', () => {
@@ -272,7 +307,7 @@ describe('(c) zero import side effects and light loading from plays.tsx', () => 
     for (const f of loaded) {
       // `levels3d.ts` takes only `songWords` from `engine.ts` (already statically imported by `plays.tsx`);
       // no Store, storage, UI kit, scene, GL stage, 3D board, Pause part or proved seeds load at import.
-      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/(?:Store|storage|profiles|validation|reefRecord)|src\/components\/|\/scene\/|GLStage|proved\.ts$|shell-song\/play\/(?:RoundBoard|Board3D|PauseExtra|PauseMeter|Buttons|ShowMe|lesson|Surface[\w.]*|run|a11y|keys|band|layout|gesture|touch)\.tsx?$/);
+      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/(?:Store|storage|profiles|validation|reefRecord)|src\/components\/|\/scene\/|GLStage|proved\.ts$|shell-song\/play\/(?:RoundBoard|Board3D|PauseExtra|PauseMeter|Buttons|ShowMe|lesson|Surface[\w.]*|run|a11y|keys|band|layout|gesture|touch|WordPictureCards|wordPictures)\.tsx?$/);
       for (const spec of staticSpecs(f)) expect(spec, `${f} imports ${spec}`).not.toMatch(/^(?:three|expo-gl|expo-constants|react-native)(?:\/|$)/);
     }
   });

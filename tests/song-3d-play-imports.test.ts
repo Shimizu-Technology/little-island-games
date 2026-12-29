@@ -37,21 +37,21 @@ describe('the 3D Shell Song layout and touch math', () => {
   });
 });
 
-describe('SS1.12 / SS1.16: the 3D board stays lazily wired behind an empty SONG_3D', () => {
-  const WIRING = [`${DIR}/PauseExtra.tsx`, `${DIR}/dare.ts`, `${DIR}/dots.ts`, `${DIR}/PauseMeter.tsx`, `${DIR}/Round3D.tsx`, `${DIR}/RoundBoard.tsx`, `${DIR}/meter.ts`, `${DIR}/words.ts`];
+describe('the 3D board stays lazily wired at the Phase 1 checkpoint', () => {
+  const WIRING = [`${DIR}/PauseExtra.tsx`, `${DIR}/dare.ts`, `${DIR}/dots.ts`, `${DIR}/PauseMeter.tsx`, `${DIR}/Round3D.tsx`, `${DIR}/RoundBoard.tsx`, `${DIR}/meter.ts`, `${DIR}/whole.ts`, `${DIR}/words.ts`];
 
-  it('has exactly its own files in play/, beside the layout, the touch math, the entry, the switch, the tones and the SS1.16 wiring', () => {
+  it('has exactly its own files in play/, including the registry wrapper', () => {
     const files = readdirSync(DIR).map(n => `${DIR}/${n}`).sort();
     expect(files).toEqual([...MINE, ...SONG3D_BOARD_FILES, ...WIRING, ...LESSON, `${DIR}/choose.ts`, `${DIR}/entry.tsx`, `${DIR}/tones.ts`].sort());
   });
 
   it('has only the lazy round and lesson as users of the board modules', () => {
-    const names = /Board3D|Buttons|Surface|a11y|band|keys|run|touch/;
+    const names = /Board3D|Buttons|Surface|WordPictureCards|a11y|band|keys|run|touch|wordPictures/;
     const users = appFiles('.').filter(f => !SONG3D_BOARD_FILES.includes(f) && names.test(readFileSync(f, 'utf8')) && edgesOf('.', f).some(e => e.to !== undefined && SONG3D_BOARD_FILES.includes(e.to)));
     expect(users.sort()).toEqual([`${DIR}/RoundBoard.tsx`, ...LESSON]);
     const boardEdges = (file: string) => edgesOf('.', `${DIR}/${file}`).flatMap(e => e.to && SONG3D_BOARD_FILES.includes(e.to) ? [e.to] : []).sort();
     expect(boardEdges('RoundBoard.tsx')).toEqual([`${DIR}/Board3D.tsx`]);
-    expect(boardEdges('ShowMe.tsx')).toEqual([`${DIR}/run.ts`]);
+    expect(boardEdges('ShowMe.tsx')).toEqual([`${DIR}/WordPictureCards.tsx`, `${DIR}/run.ts`, `${DIR}/wordPictures.ts`]);
     expect(boardEdges('lesson.ts')).toEqual([`${DIR}/a11y.ts`, `${DIR}/run.ts`]);
     // Round3D.tsx has no static dependency on the board, the Pause part or the lesson.
     const tree = ts.createSourceFile(`${DIR}/Round3D.tsx`, readFileSync(`${DIR}/Round3D.tsx`, 'utf8'), ts.ScriptTarget.Latest, true);
@@ -74,23 +74,31 @@ describe('SS1.12 / SS1.16: the 3D board stays lazily wired behind an empty SONG_
       ts.forEachChild(n, visit);
     };
     visit(tree);
-    expect(eager.sort()).toEqual(['react']);
+    expect(eager.sort()).toEqual(['../../../kit3d/firstFrame', 'react']);
     expect(lazy.sort()).toEqual(['./PauseExtra', './RoundBoard', './ShowMe']);
-    // The switch stays empty and the entry doesn't name the board.
-    expect(readFileSync(`${DIR}/choose.ts`, 'utf8')).toContain('new Set()');
+    // The entry still does not name the board with World 1 and Free Play enabled.
+    expect(readFileSync(`${DIR}/choose.ts`, 'utf8')).toContain("new Set(['w1', 'endless'])");
     expect(edgesOf('.', `${DIR}/entry.tsx`).map(e => e.to).filter(t => t && SONG3D_BOARD_FILES.includes(t))).toEqual([]);
   });
 
-  it('reaches the 2D game only through levels3d.ts\'s songWords, and names nothing of another game', () => {
+  it('reaches the 2D game only for songWords, and names nothing of another game', () => {
     const twoD = (f: string) => /^src\/arcade\/games\/shell-song\/(engine|View|illustrated)\.tsx?$|^src\/arcade\/games\/shell-song\/mina\//.test(f);
     const loaded = closure('.', `${DIR}/Board3D.tsx`);
     const into2D = loaded.flatMap(f => edgesOf('.', f).filter(e => e.to !== undefined && twoD(e.to) && !e.typeOnly).map(e => [e.from, e.to, e.bindings.map(b => b.imported)]));
-    expect(into2D).toEqual([['src/arcade/games/shell-song/song/levels3d.ts', 'src/arcade/games/shell-song/engine.ts', ['songWords']]]);
+    const oldEngine = 'src/arcade/games/shell-song/engine.ts';
+    expect(into2D.sort()).toEqual([
+      ['src/arcade/games/shell-song/song/levels3d.ts', oldEngine, ['songWords']],
+    ]);
     for (const file of SONG3D_BOARD_FILES) for (const e of edgesOf('.', file)) {
       if (e.to === undefined) continue;
       expect(twoD(e.to), `${file} -> ${e.to}`).toBe(false);
       expect(/^src\/arcade\/games\/(?!shell-song\/)/.test(e.to), `${file} -> ${e.to}`).toBe(false);
-      expect(e.to.startsWith('src/arcade/kit3d/'), `${file} -> ${e.to}`).toBe(false);
+      if (e.to.startsWith('src/arcade/kit3d/')) expect(e.to, file).toBe('src/arcade/kit3d/firstFrame.ts');
     }
+  });
+
+  it('loads the picture choices through the approved picture pool', () => {
+    const provenance = edgesOf('.', `${DIR}/wordPictures.ts`).find(e => e.to === 'src/learn/reading/provenance.ts');
+    expect(provenance?.bindings.map(b => b.imported)).toEqual(['pictureWords']);
   });
 });

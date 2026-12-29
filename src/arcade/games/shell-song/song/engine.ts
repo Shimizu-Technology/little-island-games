@@ -439,7 +439,7 @@ function helper(e: Song3DEngine, on: unknown): Song3DEngine {
       stage = { kind: "ending", phase: "over", until: null };
     }
   }
-  return { ...e, round: { ...r, helper: on, shortFrom, pattern, lives, phase, helped: true }, stage };
+  return { ...e, round: { ...r, helper: on, shortFrom, pattern, lives, phase, helped: r.rules.mode === "word" ? r.helped : true }, stage };
 }
 
 /** A screen turn: what sounds stops now, the fingers are forgotten, and Mina plays again after the rest. Picture screen redraws in place and replays nothing. */
