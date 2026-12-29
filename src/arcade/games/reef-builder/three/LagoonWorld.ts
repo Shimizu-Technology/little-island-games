@@ -27,6 +27,7 @@ import { CORALS, CORAL_COLORS, ROCK_VALUE } from '../play/corals';
 import { finish, finishOutlined, makeBatch, makeInkedBatch, push, pushOutlined, reset, resetOutlined, type Batch, type OutlinedBatch } from './batches';
 import { disposeLagoon } from './dispose';
 import type { ReefCelebration, ReefCoralPiece, ReefSceneFrame, ReefTraySlot } from './frame';
+import { drawReefTideMesh, makeReefTideMesh } from './tideMesh';
 import { PARTICLE, REEF_ACTORS, resolveReefLook, type ResolvedReefLook } from './look';
 import {
   CORAL_Z,
@@ -268,6 +269,7 @@ export class LagoonWorld {
   private readonly swimming: OutlinedBatch;
   /** The tide's coral, one pool per colour, see-through as it fades. */
   private readonly tideCoral: readonly OutlinedBatch[];
+  private readonly tideWater = makeReefTideMesh();
   private readonly ripples: Batch;
   /** What the celebrations drew this frame, for tests. */
   private celebrationNow: ReefCelebration | null = null;
@@ -293,6 +295,8 @@ export class LagoonWorld {
     this.layoutNow = reefStageLayout(393, 852, { top: 59, bottom: 34, left: 0, right: 0 });
 
     const own = <G extends BufferGeometry>(g: G): G => { this.owned.add(g); return g; };
+    own(this.tideWater.geometry);
+    this.scene.add(this.tideWater);
     const placeholder = () => own(new PlaneGeometry(1, 1));
     const inked = (o: Outlined, ink: number) => { const hull = inflate(o.silhouette, ink); o.silhouette.dispose(); return { lit: own(o.geometry), ink: own(hull) }; };
 
@@ -486,12 +490,15 @@ export class LagoonWorld {
     const near = Math.max(60, (WATER_Y * COS_PITCH - p.bottom + 4) / SIN_PITCH);
     this.swap(this.lagoon, lagoonGeometry(look, near, this.horizonZ - 1, span));
     this.lagoon.position.set(cx, WATER_Y, 0);
-    // Islets: whole on screen, one at each edge, never cut off by the viewport.
-    const rise = ISLET_RISE_PT / (f.cell * COS_PITCH), inset = ISLET_HALF_WIDTH_PT + ISLET_MARGIN_PT;
-    const [lx] = screenToWorld(f, inset, this.horizonY(f), this.horizonZ);
-    const [rx] = screenToWorld(f, f.width - inset, this.horizonY(f), this.horizonZ);
-    this.swap(this.islets, isletGeometry(look, lx, rx, rise));
-    this.islets.position.set(0, WATER_Y, this.horizonZ);
+    // The upright score line covers the horizon. Islets sit clear of it in the sideways view.
+    this.islets.visible = f.orientation === 'sideways';
+    if (this.islets.visible) {
+      const rise = ISLET_RISE_PT / (f.cell * COS_PITCH), inset = ISLET_HALF_WIDTH_PT + ISLET_MARGIN_PT;
+      const [lx] = screenToWorld(f, inset, this.horizonY(f), this.horizonZ);
+      const [rx] = screenToWorld(f, f.width - inset, this.horizonY(f), this.horizonZ);
+      this.swap(this.islets, isletGeometry(look, lx, rx, rise));
+      this.islets.position.set(0, WATER_Y, this.horizonZ);
+    }
     // Sky: a camera-facing sheet behind the islets covering the whole view.
     const d = -this.horizonZ * COS_PITCH + 40;
     this.swap(this.sky, skyGeometry(look));
@@ -594,7 +601,9 @@ export class LagoonWorld {
   private placePip(at: number, clock: number, still: boolean, mood: ReefCelebration['pip'] = null): void {
     const f = this.layoutNow, st = this.stand.pip, s = st.scale;
     const bob = still ? 0 : Math.sin(clock * 2.1) * 1.2;
-    const cx = f.pipFrom + clamp(at, 0, 1) * (f.pipTo - f.pipFrom);
+    // When the streak is gone, Pip can lean into the Islander even from the short lane beside the badge.
+    const nuzzle = mood?.kind === 'nuzzle' && !mood.still ? 6 * Math.sin(Math.PI * clamp(mood.t, 0, 1) / 2) : 0;
+    const cx = f.pipFrom + clamp(at, 0, 1) * (f.pipTo - f.pipFrom) - nuzzle;
     const room = Math.max(0, st.bottomY - st.height - this.stand.standTop - 2);
     const arc = mood && !mood.still && mood.kind !== 'nuzzle' ? Math.sin(Math.PI * clamp(mood.t, 0, 1)) : 0;
     const hop = Math.min(room, PIP_HOP_PT * (mood?.kind === 'loop' ? 1 : 0.6)) * arc;
@@ -693,6 +702,7 @@ export class LagoonWorld {
     this.placePip(nuzzle ? (nuzzle.still ? 0 : at * (1 - nuzzle.t * nuzzle.t * (3 - 2 * nuzzle.t))) : at, frame.clock, frame.reducedMotion || !!fx?.calm, fx?.pip ?? null);
     this.drawSchool(frame.school ?? null, frame.clock, frame.reducedMotion || !!fx?.clean?.still);
     this.drawCelebration(frame, fx);
+    drawReefTideMesh(this.tideWater, f, fx?.tideWater);
     this.updateWeather(frame.clock, frame.reducedMotion);
   }
 
@@ -1048,7 +1058,7 @@ export class LagoonWorld {
     const m = this.materials;
     return {
       geometries: [...this.owned],
-      materials: [this.dimLit, this.dimInk, this.dimGlow, this.landingMat, this.haloMat, this.openMat, this.bubbleMat, this.puffMat, this.lightMat, this.sparkleMat, this.swimLit, this.swimInk, this.tideLit, this.tideInk, this.rippleMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
+      materials: [this.tideWater.material, this.dimLit, this.dimInk, this.dimGlow, this.landingMat, this.haloMat, this.openMat, this.bubbleMat, this.puffMat, this.lightMat, this.sparkleMat, this.swimLit, this.swimInk, this.tideLit, this.tideInk, this.rippleMat, m.lit, m.gold, m.ink, m.glow, m.litFlat, m.glowFlat, m.shadow],
     };
   }
 

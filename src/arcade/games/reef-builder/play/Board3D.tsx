@@ -54,7 +54,7 @@ import type { ArcadeResult } from "../../../types";
 import { LagoonWorld } from "../three/LagoonWorld";
 import { reef3DBoardFrame, reef3DGoalText, reef3DNumber, reef3DOverlaps, REEF3D_HEART_GAP, REEF3D_HEART_SIZE, type Reef3DBoardFrame } from "./band";
 import { CORALS } from "./corals";
-import { reef3DDisplay, reef3DResult, streakDisplayCount, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
+import { reef3DDisplay, reef3DResult, REEF_3D_TIDE_WASH_MS, streakDisplayCount, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
 import { reef3DPassedBest } from "./best";
 import { reef3DTrayCoralRect } from "./gesture";
 import { createReef3DIdle, reef3DIdleMove, reef3DIdlePose, reef3DIdleShowing, reef3DIdleStep, reef3DIdleTouched, REEF3D_IDLE_MS, type Reef3DIdleMove, type Reef3DIdlePose } from "./idle";
@@ -102,6 +102,7 @@ import { reefLiftInside, type ReefPressStart, type ReefTouchKind } from "./touch
 export const SHOW_A_FIT = "Show a fit";
 export const FINISH = "Finish";
 const INK = "#24414A", CREAM = "#FFF8E4", GOLD = "#FFD36A", HEART = "#F28B87", HEART_SPENT = "#C9D3D6";
+const HEART_SETTLE_MS = 260;
 const ZERO = { top: 0, bottom: 0, left: 0, right: 0 } as const;
 
 export type ReefBoard3DProps = ArcadeBoardProps & {
@@ -137,6 +138,7 @@ type Hud = {
   readonly lines: number;
   readonly target: number | null;
   readonly hearts: number;
+  readonly heartSettle: number;
   readonly maxHearts: number;
   readonly streak: number;
   readonly helper: boolean;
@@ -175,6 +177,7 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = fal
     lines: round.lines,
     target: round.rules.target,
     hearts: display.hearts,
+    heartSettle: stage.kind === "tide" && stage.phase === "wash" ? Math.min(1, (REEF_3D_TIDE_WASH_MS - stage.remainingMs) / HEART_SETTLE_MS) : 1,
     maxHearts: round.rules.hearts === 0 ? 0 : round.helper ? round.rules.helperHearts : round.rules.hearts,
     streak: round.rules.targetSum !== undefined || heartsOut ? 0 : (streakDisplayCount(display.streak) ?? 0),
     helper: round.helper,
@@ -571,7 +574,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
           {level === "endless" && <View testID="reef3d-score-divider" style={{ position: "absolute", left: (sl.goal.x + sl.goal.width + sl.score.x) / 2, top: sl.rect.y + (sl.rect.height - 12) / 2, height: 12, width: 1, backgroundColor: INK, opacity: 0.45 }}/>}
           <Text testID="reef3d-score" allowFontScaling={false} numberOfLines={1} style={{ ...line(sl.score, sl.lineHeight), ...text, opacity: shown("score") }}>{reef3DNumber(hud.score)}</Text>
           {hud.maxHearts > 0 ? <View testID="reef3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.maxHearts} hearts`} style={{ ...box(sl.hearts), flexDirection: "row", justifyContent: "flex-end", gap: REEF3D_HEART_GAP, opacity: shown("hearts") }}>
-            {Array.from({ length: hud.maxHearts }, (_, i) => <HeartIcon key={i} full={i < hud.hearts}/>)}
+            {Array.from({ length: hud.maxHearts }, (_, i) => <HeartIcon key={i} full={i < hud.hearts} settle={i === hud.hearts ? hud.heartSettle : 1} reduced={reduced}/>)}
           </View> : null}
           {frame.badge ? <View testID="reef3d-badge" accessible accessibilityLabel={frame.badge.accessibilityLabel} style={{ ...box(frame.badge.rect), opacity: shown("badge") }}>
             <View style={{ position: "absolute", left: -4, top: 0, right: -4, bottom: 0, borderRadius: frame.badge.rect.height / 2, backgroundColor: "#FFF8E4D9" }}/>
@@ -747,10 +750,15 @@ function BandButton({ testID, rect, label, glowing, hidden, onPress, children }:
   </View>;
 }
 
-function HeartIcon({ full }: { full: boolean }) {
-  return <Svg width={REEF3D_HEART_SIZE} height={REEF3D_HEART_SIZE} viewBox="0 0 24 24">
-    <Path d="M12 21C8 17 2 13 2 7C2 1 10 1 12 6C14 1 22 1 22 7C22 13 16 17 12 21Z" fill={full ? HEART : HEART_SPENT} stroke={INK} strokeWidth={1.6}/>
+function HeartIcon({ full, settle, reduced }: { full: boolean; settle: number; reduced: boolean }) {
+  const path = "M12 21C8 17 2 13 2 7C2 1 10 1 12 6C14 1 22 1 22 7C22 13 16 17 12 21Z";
+  const settling = !full && settle < 1;
+  const opacity = settling ? (1 - settle) ** 2 : 0;
+  const heart = <Svg width={REEF3D_HEART_SIZE} height={REEF3D_HEART_SIZE} viewBox="0 0 24 24">
+    <Path d={path} fill={full ? HEART : HEART_SPENT} stroke={INK} strokeWidth={1.6}/>
+    {settling && <Path d={path} fill={HEART} opacity={opacity}/>}
   </Svg>;
+  return settling && !reduced ? <View style={{ transform: [{ scale: 1 - 0.13 * Math.sin(Math.PI * settle) }] }}>{heart}</View> : heart;
 }
 
 /** The goal's line icon: three coral spaces in a row. */

@@ -14,8 +14,10 @@
  * - nothing moves under Pause, and the frame stays within 120 draw calls with everything at once.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Matrix4, Vector3, type InstancedMesh } from "three";
+import { Matrix4, Vector3, type InstancedMesh, type Mesh } from "three";
 import { worldToScreen } from "../src/arcade/games/reef-builder/three/view";
+import { reefTideFront, reefTideWater, REEF_TIDE_STOPS } from "../src/arcade/games/reef-builder/three/tide";
+import { isReef3DInputLocked, reef3DDisplay } from "../src/arcade/games/reef-builder/play/engine3d";
 import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
 import { craft, colCells, fxRun, inside, islanderPose, onScreen, onScreenAt, pipOnScreen, polyp, positions, preTide, rowCells, type FxRun } from "./helpers/reef-3d-fx";
 
@@ -233,6 +235,81 @@ function drawnRects(r: FxRun, mesh: InstancedMesh) {
 }
 
 describe("RB1.14 the tide and the endings", () => {
+  it.each([false, true])("draws foam through the tide with no change to the three rows or 1.5 s lock (sideways: %s)", (sideways) => {
+    const r = play(preTide(3), sideways ? { width: 1180, height: 820 } : { width: 390, height: 844 });
+    const at = placeAt(r, 0, 6, 6);
+    const mesh = r.world.scene.getObjectByName("fx.tide-water")!;
+    expect(mesh.visible).toBe(false);
+    until(r, at, 599);
+    expect(mesh.visible).toBe(false);
+    expect(reef3DDisplay(r.runtime)).toMatchObject({ locked: true, dimmed: [false, true, false], hearts: 3 });
+    until(r, at, 600);
+    expect(reef3DDisplay(r.runtime)).toMatchObject({ locked: true, washingRows: [6, 4, 2], hearts: 2 });
+    const wash = r.events.find((e) => e.kind === "tide-wash-start");
+    expect(wash).toMatchObject({ at: at + 600, durationMs: 900, washedRows: [6, 4, 2] });
+    const orientation = sideways ? -1 : 1;
+    const crestStop = REEF_TIDE_STOPS.findIndex(s => s.offset === -0.035);
+    let previous: number[] = [], carried = 0;
+    for (const elapsed of [15, 75, 150, 270, 390, 510, 630, 750, 885, 899]) {
+      until(r, at, 600 + elapsed);
+      const fx = r.draw(), progress = elapsed / 900;
+      expect(isReef3DInputLocked(r.runtime)).toBe(true);
+      expect(mesh.visible).toBe(true);
+      expect(fx.tideWater).toMatchObject({ progress, still: false });
+      const water = reefTideWater(r.world.layout, progress, false)!;
+      const edges = water.map(row => orientation * row[crestStop]!.x);
+      for (const [i, edge] of edges.entries()) expect(edge).toBeGreaterThanOrEqual(previous[i] ?? -Infinity);
+      previous = edges;
+      for (const coral of fx.tide!.coral) {
+        const col = coral.space % 8;
+        const enters = sideways ? 7 - col : col;
+        if (reefTideFront(progress, coral.row + 0.5) <= enters) {
+          expect(coral.col).toBe(col);
+          expect(coral.size).toBe(1);
+        } else {
+          expect(orientation * (coral.col - col)).toBeGreaterThan(0);
+          carried++;
+        }
+      }
+    }
+    expect(carried).toBeGreaterThan(0);
+    until(r, at, 1500);
+    expect(isReef3DInputLocked(r.runtime)).toBe(false);
+    expect(r.draw().tideWater).toBeUndefined();
+    expect(mesh.visible).toBe(false);
+    expect(r.events.find(e => e.kind === "tide-done")).toMatchObject({ at: at + 1500 });
+  });
+
+  it("fades a fixed water tint over the reef under Reduce Motion", () => {
+    const r = play(preTide(3), { reduced: true });
+    const at = placeAt(r, 0, 6, 6);
+    const mesh = r.world.scene.getObjectByName("fx.tide-water") as Mesh;
+    until(r, at, 630);
+    const early = r.draw();
+    expect(mesh.visible).toBe(true);
+    expect(early.tideWater?.still).toBe(true);
+    const position = mesh.geometry.getAttribute("position");
+    const renderedStart = [...position.array];
+    const start = reefTideWater(r.world.layout, early.tideWater!.progress, true)!.flat();
+    until(r, at, 800);
+    const fade = r.draw();
+    expect([...position.array]).toEqual(renderedStart);
+    expect(fade.tide!.opacity).toBeLessThan(early.tide!.opacity);
+    expect(fade.tide!.coral).toEqual(early.tide!.coral);
+    const peak = reefTideWater(r.world.layout, fade.tideWater!.progress, true)!.flat();
+    until(r, at, 1460);
+    expect(mesh.visible).toBe(true);
+    const end = reefTideWater(r.world.layout, r.draw().tideWater!.progress, true)!.flat();
+    for (let i = 0; i < start.length; i++) {
+      expect(start[i]).toMatchObject({ x: peak[i]!.x, y: peak[i]!.y });
+      expect(end[i]).toMatchObject({ x: peak[i]!.x, y: peak[i]!.y });
+      expect(peak[i]!.alpha).toBeGreaterThan(start[i]!.alpha);
+      expect(end[i]!.alpha).toBeLessThan(peak[i]!.alpha);
+    }
+    until(r, at, 1500);
+    expect(mesh.visible).toBe(false);
+  });
+
   it("holds 0.6 s, then the Islander waves while the coral of the three fullest rows rolls off and their fish swim away, over 0.9 s", () => {
     const r = play(preTide(3));
     r.step(200);

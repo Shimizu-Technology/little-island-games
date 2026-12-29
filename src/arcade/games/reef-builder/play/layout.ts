@@ -389,8 +389,9 @@ function buildLowerBand(
     };
   }
 
-  const groupWidth =
-    charactersWidth + (badgeMeta ? REEF3D_PIP_BADGE_GAP + Math.min(badgeMeta.width, badgeRoom) : 0);
+  // Keep both characters in place when the badge first appears or its count grows.
+  const badgeWidth = mode === "make-ten" ? 0 : Math.min(badgeRoom, reef3DStreakBadgeWidth(`Streak ×${REEF_3D_MAX_STREAK}`, scale));
+  const groupWidth = charactersWidth + (badgeWidth ? REEF3D_PIP_BADGE_GAP + badgeWidth : 0);
   const groupX = contentLeft + Math.max(0, (middleRoom - groupWidth) / 2);
 
   // Islander head and shoulders sit inside the lower band, flush to the frame's far rim (zero overlap into board).

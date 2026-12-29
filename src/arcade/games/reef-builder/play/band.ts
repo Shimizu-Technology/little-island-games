@@ -27,6 +27,8 @@ import {
   REEF3D_BADGE_SHELL_SIZE,
   REEF3D_BUTTON_SIZE,
   REEF3D_LOWER_GAP,
+  REEF3D_PIP_BADGE_GAP,
+  REEF3D_PIP_WIDTH,
   REEF3D_SCORE_FONT_SIZE,
   REEF3D_SCORE_LINE_HEIGHT,
   type Reef3DInsets,
@@ -173,10 +175,14 @@ export function reef3DBoardFrame(input: Reef3DBoardInput): Reef3DBoardFrame {
 
   const board = at(layout.board), band = at(layout.band.rect), tray = at(layout.tray.rect);
   const islander = at(lower.islander), pip = at(lower.pip);
-  // Pip swims from its resting spot beside the Islander toward the band's right end, behind the badge and short of
-  // Finish (spec "The streak badge": Pip swims behind the badge, never over it).
-  const pipFrom = pip.x + pip.width / 2;
+  // The badge has its own lane. Leave 24 pt each side of Pip's centre for its 40 pt silhouette, ink and tilt,
+  // scaled like the characters. Apply the limit even before a badge appears, so Pip is already clear.
+  const pipMid = pip.x + pip.width / 2;
   const rightEnd = band.x + band.width - 12 - (lower.finish ? REEF3D_BUTTON_SIZE + REEF3D_LOWER_GAP : 0) - pip.width / 2;
+  const characterScale = pip.width / REEF3D_PIP_WIDTH;
+  const badgeStart = pip.x + pip.width + REEF3D_PIP_BADGE_GAP;
+  const pipTo = input.mode === "make-ten" ? Math.max(pipMid, rightEnd) : Math.min(rightEnd, badgeStart - 24 * characterScale);
+  const pipFrom = input.mode === "make-ten" ? pipMid : Math.min(pipMid, pipTo - 3 * characterScale);
   const stage: ReefStageLayout = {
     width: layout.window.width - ox - layout.insets.right,
     height: layout.window.height - oy - layout.insets.bottom,
@@ -190,7 +196,7 @@ export function reef3DBoardFrame(input: Reef3DBoardInput): Reef3DBoardFrame {
     traySlots: layout.tray.slots.map(at),
     islanderX: islander.x + islander.width / 2,
     pipFrom,
-    pipTo: Math.max(pipFrom, rightEnd),
+    pipTo,
   };
 
   return {

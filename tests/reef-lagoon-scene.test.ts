@@ -58,6 +58,9 @@ import {
 import { contrast, hexOf, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
 import { REEF3D_EVERY_WINDOW_ROWS } from './helpers/reef-3d-windows';
 import { REEF3D_SPOT_DASH, REEF3D_SPOT_EDGE } from '../src/arcade/games/reef-builder/play/keys';
+import { reef3DBoardFrame } from '../src/arcade/games/reef-builder/play/band';
+import { reef3DCelebration, createReef3DFx } from '../src/arcade/games/reef-builder/play/celebrate';
+import { createReef3DRuntime } from '../src/arcade/games/reef-builder/play/engine3d';
 
 /** Rock spaces of the W4 to W6 layouts (play/levels3d.ts). */
 const WORLD_ROCKS_FOR_TESTS = { w4: [18, 45], w5: [10, 26, 37, 53], w6: [9, 22, 33, 46, 49, 62] } as const;
@@ -528,7 +531,7 @@ describe('Reef Builder 3D: the Little Lagoon scene', () => {
     world.dispose();
   });
 
-  it('keeps the horizon above the frame\'s top rail and both islets whole on screen, clear of the frame, on every screen', () => {
+  it('keeps the horizon above the frame on every screen, with both sideways islets clear of the frame', () => {
     const world = new LagoonWorld(defaultLook);
     const w = inside(world);
     for (const d of DEVICES) {
@@ -537,6 +540,7 @@ describe('Reef Builder 3D: the Little Lagoon scene', () => {
       const horizon = toScreen(world, new Vector3(0, WATER_Y, world.depths.horizon));
       expect(horizon.y, `${d.label} horizon above the rim`).toBeLessThan(fb.minY);
       expect(horizon.y, d.label).toBeGreaterThan(0);
+      if (f.orientation === 'upright') continue;
       // What stands above the lagoon's surface (their lower halves are under the water, hidden by it).
       const pts = visibleVertices(world, w.islets).filter(p => p.wy >= WATER_Y - 1e-6);
       const isle = boxOf(pts);
@@ -549,6 +553,40 @@ describe('Reef Builder 3D: the Little Lagoon scene', () => {
       expect(overlaps(isle, f.board), d.label).toBe(false);
       // Two islets, one near each edge of the screen.
       expect(pts.some(p => p.x < f.width / 3) && pts.some(p => p.x > (2 * f.width) / 3), d.label).toBe(true);
+    }
+    world.dispose();
+  });
+
+  it('omits the islets on every upright layout so the score line has an open horizon', () => {
+    const world = new LagoonWorld(defaultLook);
+    for (const row of REEF3D_EVERY_WINDOW_ROWS) {
+      const { width, height, insets } = row;
+      const { stage } = reef3DBoardFrame({ width: width - insets.left - insets.right, height: height - insets.top - insets.bottom, insets, textScale: 1, mode: 'world', helper: true, streak: 999, goalText: '17/17', scoreText: '99,999,999' });
+      if (stage.orientation !== 'upright') continue;
+      world.update({ ...frame(IPHONE), layout: stage });
+      expect(visibleVertices(world, inside(world).islets), row.name).toHaveLength(0);
+    }
+    world.dispose();
+  });
+
+  it('keeps Pip clear of the streak badge at every window, including his roll and cheer', () => {
+    const world = new LagoonWorld(defaultLook);
+    const celebration = reef3DCelebration(createReef3DFx(), createReef3DRuntime('w1-1', 7, true), false);
+    const windows = [...REEF3D_EVERY_WINDOW_ROWS, { name: '1366×1024', width: 1366, height: 1024, insets: { top: 0, bottom: 0, left: 0, right: 0 } }];
+    for (const row of windows) {
+      const { width, height, insets } = row;
+      for (const textScale of [1, 2]) for (const mode of ['world', 'free'] as const) {
+        const inputs = { width: width - insets.left - insets.right, height: height - insets.top - insets.bottom, insets, textScale, mode, helper: true, goalText: mode === 'world' ? '17/17' : '9,999', scoreText: '99,999,999' };
+        const { stage, badge } = reef3DBoardFrame({ ...inputs, streak: 999 });
+        expect(badge, row.name).not.toBeNull();
+        const before = reef3DBoardFrame({ ...inputs, streak: 0 });
+        expect([before.stage.pipFrom, before.stage.pipTo], row.name).toEqual([stage.pipFrom, stage.pipTo]);
+        for (const kind of ['loop', 'cheer'] as const) for (const t of [0, .25, .5, .75, 1]) {
+          world.update({ ...frame(IPHONE), layout: stage, pip: { at: 1 }, celebration: { ...celebration, pip: { kind, t, still: false } } });
+          const pip = boxOf(visibleVertices(world, world.pip.root));
+          expect(overlaps(pip, badge!.rect), `${row.name}, ${textScale}×, ${mode}, ${kind} ${t}`).toBe(false);
+        }
+      }
     }
     world.dispose();
   });

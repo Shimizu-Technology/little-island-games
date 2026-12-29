@@ -48,6 +48,8 @@ export type ReefCelebration = {
   readonly clean: { readonly t: number; readonly still: boolean } | null;
   /** The tide's coral rolling off its three rows: where each is and how big (0..1), at `opacity`. */
   readonly tide: { readonly coral: readonly (ReefFxSpace & ReefFxPoint & { readonly size: number })[]; readonly opacity: number } | null;
+  /** Water on the reef during the wash. With reduced motion it is a fixed tint. */
+  readonly tideWater?: { readonly progress: number; readonly still: boolean };
   /** The out-of-hearts settle: the water stills. */
   readonly calm: boolean;
   readonly islander: { readonly kind: "cheer" | "wave" | "hopeful"; readonly t: number; readonly size: 1 | 2 | 3; readonly still: boolean } | null;
