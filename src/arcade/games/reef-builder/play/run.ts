@@ -17,6 +17,7 @@
  */
 import type { ReefCelebration, ReefSceneFrame, ReefTraySlot } from "../three/frame";
 import type { Atmosphere } from "../../../../atmosphere/palette";
+import { worldOf } from "../../../types";
 import type { Reef3DBoardFrame } from "./band";
 import { BOARD_SIZE, CORALS } from "./corals";
 import {
@@ -43,6 +44,7 @@ import {
 } from "./gesture";
 import { showReef3DFit, type Reef3DFitHint } from "./hint";
 import type { Reef3DLayout, Reef3DRect } from "./layout";
+import { REEF_3D_FREE_PLAY, type ReefWorld } from "./levels3d";
 
 /** A coral floating home: where it was drawn (screen points, full size) when it let go. */
 export type Reef3DFloat = { readonly slot: number; readonly from: Reef3DRect };
@@ -416,6 +418,7 @@ export type Reef3DSceneOptions = {
   readonly reducedMotion: boolean;
   readonly outfit?: ReefSceneFrame["outfit"];
   readonly atmosphere?: Atmosphere;
+  readonly sceneryCycle?: readonly ReefWorld[];
   /** RB1.14's celebrations this frame (play/celebrate.ts). The Clean Reef's school swims from it. */
   readonly celebration?: ReefCelebration;
 };
@@ -452,6 +455,10 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
   const { runtime, gesture } = run, round = runtime.round, layout = frame.layout;
   const display = reef3DDisplay(runtime);
   const makeTen = round.rules.targetSum !== undefined;
+  const cycle = options.sceneryCycle;
+  const scenery = round.level === "endless"
+    ? cycle?.length ? cycle[Math.floor(round.lines / REEF_3D_FREE_PLAY.sceneryStepLines) % cycle.length] : "w1"
+    : worldOf(round.level);
   const ox = frame.origin.x, oy = frame.origin.y;
   const dragSlot = gesture.drag?.slot ?? null;
 
@@ -462,7 +469,10 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
   }
 
   const bud = runtime.timeline.trayBud;
-  const budScale = bud ? REEF3D_BUD_FROM + (1 - REEF3D_BUD_FROM) * easeOut(clamp(1 - bud.remainingMs / bud.durationMs, 0, 1)) : 1;
+  const progress = bud ? easeOut(clamp(1 - bud.remainingMs / bud.durationMs, 0, 1)) : 1;
+  const pocketOpacity = options.reducedMotion ? 1 : progress;
+  const budding = progress < 1 ? { scale: REEF3D_BUD_FROM + (1 - REEF3D_BUD_FROM) * progress, pocket: pocketOpacity } : null;
+  const draggedPocket = dragSlot !== null && pocketOpacity < 1 ? { slot: dragSlot, opacity: pocketOpacity } : undefined;
   const tray: (ReefTraySlot | null)[] = display.pieces.map((piece, i) => {
     if (!piece || i === dragSlot) return null;
     const base: ReefTraySlot = { shape: piece.shape, color: piece.color, ...(makeTen ? { value: piece.value } : {}), ...(display.dimmed[i] ? { dim: true } : {}) };
@@ -480,9 +490,9 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
     const selected = gesture.selectedSlot === i && !gesture.drag;
     if (selected && coral) {
       const rest = reef3DTrayCoralRect(layout, i, coral);
-      return { ...base, at: { x: rest.x - ox + rest.width / 2, y: rest.y - oy + rest.height / 2 - REEF3D_SELECTED_RISE }, ...(budScale !== 1 ? { scale: budScale } : {}) };
+      return { ...base, at: { x: rest.x - ox + rest.width / 2, y: rest.y - oy + rest.height / 2 - REEF3D_SELECTED_RISE }, ...budding };
     }
-    return budScale !== 1 ? { ...base, scale: budScale } : base;
+    return budding ? { ...base, ...budding } : base;
   });
 
   const landing = reef3DLandingOf(run);
@@ -509,9 +519,12 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
     rocks: round.rules.rocks,
     fish: display.fish,
     makeTen,
+    scenery: scenery === "learn" ? "w1" : scenery,
     landing: landing ? landing.cells.map((c) => c.row * BOARD_SIZE + c.col) : [],
     preview,
     tray,
+    trayShapes: display.pieces.map(piece => piece?.shape ?? null),
+    draggedPocket,
     held,
     // The Clean Reef school sweeps the band; under Reduce Motion it is a still glow halfway across.
     school: options.celebration?.clean ? (options.celebration.clean.still ? 0.5 : options.celebration.clean.t) : null,

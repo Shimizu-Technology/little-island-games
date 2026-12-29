@@ -14,10 +14,15 @@
  * - nothing moves under Pause, and the frame stays within 120 draw calls with everything at once.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Matrix4, Vector3, type InstancedMesh } from "three";
+import { Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type MeshBasicMaterial } from "three";
+import { defaultLook } from "../src/islander/look";
+import { ReefLessonRound, reefLessonFor, reefLessonFrame } from "../src/arcade/games/reef-builder/play/lesson";
+import { createReef3DBoardRun, reef3DSceneFrame, reef3DTouch } from "../src/arcade/games/reef-builder/play/run";
+import { LagoonWorld } from "../src/arcade/games/reef-builder/three/LagoonWorld";
 import { worldToScreen } from "../src/arcade/games/reef-builder/three/view";
 import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
 import { craft, colCells, fxRun, inside, islanderPose, onScreen, onScreenAt, pipOnScreen, polyp, positions, preTide, rowCells, type FxRun } from "./helpers/reef-3d-fx";
+import { boardFrameOf, fingerPath } from "./helpers/reef-3d-finger";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, AccessibilityInfo: {} }));
 vi.mock("react-native-svg", () => ({ default: "svg", G: "g", Path: "path", Circle: "circle" }));
@@ -48,6 +53,99 @@ const placeAt = (r: FxRun, slot: number, row: number, col: number) => {
 const until = (r: FxRun, from: number, ms: number) => { const left = from + ms - r.now(); if (left > 0) r.step(left); r.draw(); };
 
 describe("RB1.14 picking up and placing", () => {
+  it.each([false, true])("leaves no spent-slot dot in the W4 lesson, Reduce Motion %s", (reduced) => {
+    const lesson = reefLessonFor("world", "w4")!;
+    const round = new ReefLessonRound(lesson, reefLessonFrame(340, 440, "world"));
+    const lagoon = new LagoonWorld(defaultLook);
+    try {
+      const pocket = lagoon.scene.getObjectByName("tray.pocket.0") as Mesh<BufferGeometry, MeshBasicMaterial>;
+      round.seek(lesson.times.light);
+      lagoon.update(round.scene(round.time / 1000, reduced));
+      const backing = pocket.geometry;
+      expect(pocket.visible).toBe(true);
+      round.seek(lesson.times.drop);
+      lagoon.update(round.scene(round.time / 1000, reduced));
+      expect(round.beat).toBe("clear");
+      expect(pocket.visible).toBe(!reduced);
+      expect(pocket.geometry).toBe(backing);
+      round.seek(lesson.times.drop + 150);
+      lagoon.update(round.scene(round.time / 1000, reduced));
+      expect(pocket.visible).toBe(false);
+      expect(lagoon.scene.getObjectByName("tray.pocket.1")?.visible).toBe(true);
+    } finally {
+      lagoon.dispose();
+    }
+  });
+
+  it.each([false, true])("fades the placed coral's pocket and restores it with the refill, Reduce Motion %s", (reduced) => {
+    const r = play(craft("endless", [56], [{ ...polyp(), shape: 3 }, polyp(1), polyp(3)]), { reduced });
+    const pocket = r.world.scene.getObjectByName("tray.pocket.0") as Mesh<BufferGeometry, MeshBasicMaterial>;
+    r.step(200);
+    expect(pocket.visible).toBe(true);
+    const original = pocket.geometry;
+    const centre = pocket.position.toArray();
+    const frame = boardFrameOf(r.width, r.height, r.runtime.round);
+    const { down } = fingerPath(frame, r.runtime.round, 0, 2, 2);
+    const picked = reef3DTouch(createReef3DBoardRun(r.runtime), frame.layout, { kind: "down", fingerId: 1, ...down });
+    const carrying = reef3DSceneFrame(picked.run, frame, { clock: 0, reducedMotion: reduced });
+    expect(carrying.held?.shape).toBe(3);
+    expect(carrying.tray?.[0]).toBeNull();
+    r.world.update(carrying);
+    expect(pocket.visible).toBe(true);
+    expect(pocket.geometry).toBe(original);
+    expect(pocket.position.toArray()).toEqual(centre);
+    const at = placeAt(r, 0, 2, 2);
+    until(r, at, 75);
+    expect(r.runtime.round.pieces[0]).toBeNull();
+    expect(pocket.visible).toBe(!reduced);
+    expect(pocket.geometry).toBe(original);
+    if (!reduced) expect(pocket.material.opacity).toBeCloseTo(0.5);
+    until(r, at, 150);
+    expect(pocket.visible).toBe(false);
+    placeAt(r, 1, 0, 0);
+    const refill = placeAt(r, 2, 0, 1);
+    const coralScale = () => {
+      const frame = boardFrameOf(r.width, r.height, r.runtime.round);
+      return reef3DSceneFrame(createReef3DBoardRun(r.runtime), frame, { clock: r.now() / 1000, reducedMotion: reduced }).tray?.[0]?.scale ?? 1;
+    };
+    until(r, refill, 0);
+    expect(r.runtime.round.pieces.every(Boolean)).toBe(true);
+    expect(pocket.visible).toBe(true);
+    expect(coralScale()).toBe(0.55);
+    const startOpacity = pocket.material.opacity;
+    until(r, refill, 75);
+    expect(coralScale()).toBeCloseTo(0.8875);
+    expect(pocket.material.opacity).toBeCloseTo(reduced ? 1 : 0.75);
+    expect(startOpacity).toBe(reduced ? 1 : 0);
+    until(r, refill, 150);
+    expect(coralScale()).toBe(1);
+    expect(pocket.material.opacity).toBe(1);
+    expect(pocket.position.toArray()).toEqual(centre);
+  });
+
+  it("keeps all three pockets on the same fade when a drag starts 40 ms into the refill", () => {
+    const r = play(oneLine());
+    r.step(200);
+    placeAt(r, 0, 0, 0);
+    placeAt(r, 1, 0, 1);
+    const refill = placeAt(r, 2, 0, 2);
+    until(r, refill, 40);
+    const pockets = [0, 1, 2].map(slot =>
+      r.world.scene.getObjectByName(`tray.pocket.${slot}`) as Mesh<BufferGeometry, MeshBasicMaterial>);
+    const opacity = pockets[0]!.material.opacity;
+    expect(opacity).toBeGreaterThan(0);
+    expect(opacity).toBeLessThan(1);
+
+    const frame = boardFrameOf(r.width, r.height, r.runtime.round);
+    const { down } = fingerPath(frame, r.runtime.round, 1, 2, 2);
+    const picked = reef3DTouch(createReef3DBoardRun(r.runtime), frame.layout, { kind: "down", fingerId: 1, ...down });
+    const carrying = reef3DSceneFrame(picked.run, frame, { clock: r.now() / 1000, reducedMotion: false });
+    expect(carrying.tray?.[1]).toBeNull();
+    expect(carrying.held).toBeTruthy();
+    r.world.update(carrying);
+    expect(pockets.map(pocket => pocket.material.opacity)).toEqual([opacity, opacity, opacity]);
+  });
+
   it("rings the empty slot with small rising bubbles for 270 ms on a pick-up, and never under Reduce Motion", () => {
     for (const reduced of [false, true]) {
       const r = play(oneLine(), { reduced });
@@ -189,6 +287,27 @@ describe("RB1.14 a line clear", () => {
     expect(r.draw().swimming).toHaveLength(0);
     expect(inside(r.world).swimming.lit.mesh.count).toBe(0);
   });
+});
+
+it.each(["w4-1", "w5-1", "w6-1"] as const)("%s clears coral around a rock without moving or hiding any stones", (id) => {
+  const rocksInWorld = { "w4-1": [18, 45], "w5-1": [10, 26, 37, 53], "w6-1": [9, 22, 33, 46, 49, 62] }[id];
+  const row = Math.floor(rocksInWorld[0] / 8);
+  const cells = rowCells(row).filter(s => !rocksInWorld.includes(s));
+  const r = play(craft(id, cells.slice(0, -1), [polyp(), polyp(), polyp()], { fish: [cells[0]] }));
+  const stones = inside(r.world).stones;
+  const before = positions(stones.lit.mesh);
+  expect(before).toHaveLength(rocksInWorld.length);
+  const at = placeAt(r, 0, row, 7);
+  expect(r.runtime.round.lastClear).toEqual(cells);
+  expect(r.runtime.round.lastFishCells).toEqual([cells[0]]);
+  for (const ms of [0, 110, 130, 450, 760]) {
+    until(r, at, ms);
+    const c = r.draw();
+    expect(positions(stones.lit.mesh), `${ms} ms lit rock positions`).toEqual(before);
+    expect(positions(stones.ink.mesh), `${ms} ms rock outlines`).toEqual(before);
+    expect(c.glowing.map(g => g.space)).toEqual(ms < 120 ? cells : []);
+    expect(inside(r.world).lights.mesh.count).toBe(ms >= 130 && ms < 750 ? cells.length : 0);
+  }
 });
 
 describe("RB1.14 Clean Reef", () => {

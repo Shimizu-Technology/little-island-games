@@ -15,12 +15,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
-import { withReef3D } from "../src/arcade/games/reef-builder/play/entry";
+import { withReef3D, type Reef3DRoundProps, type Reef3DSwitch } from "../src/arcade/games/reef-builder/play/entry";
 import { reefEagerClosure, reefRuntimeEdges } from "./helpers/reef-lazy-edges";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
 import { reef3DTally, resetReef3DTally } from "../src/arcade/games/reef-builder/play/meter";
 import { REEF2D_HELPER_FREE_PLAY, REEF3D_HELPER_FREE_PLAY, REEF3D_HELPER_WORLDS } from "../src/arcade/games/reef-builder/play/words";
 import { reefLevel, reefLevels } from "../src/arcade/games/reef-builder/engine";
+import { provedReef } from "../src/arcade/games/reef-builder/play/proved";
+import { reef3DParts, reef3DServedSeed } from "../src/arcade/games/reef-builder/play/Round3D";
 import type { ArcadeBoardProps, ArcadePlay } from "../src/arcade/plays";
 import type { ArcadeLevel } from "../src/arcade/types";
 
@@ -184,15 +186,18 @@ describe("(c) plays.tsx loads the 3D round light", () => {
     }
   });
 
-  it("plays.tsx loads none of the lesson's four files, and the entry no store, UI kit, three, GL stage, board or Pause part", () => {
+  it("plays.tsx loads none of the lesson's four files", () => {
     const arcade = loadedWith("src/arcade/plays.tsx");
     expect(arcade).toContain(path.normalize(`${PLAY}/entry.tsx`));
     expect(arcade).toContain(path.normalize(`${PLAY}/Round3D.tsx`));
     for (const f of LESSON_FILES) expect(arcade, `plays.tsx loads ${f}`).not.toContain(path.normalize(f));
-    const loaded = loadedWith(`${PLAY}/entry.tsx`);
+  });
+
+  it.each(["entry.tsx", "whole.ts"])("%s statically loads no store, UI kit, three, GL stage, board, lesson or Pause part", (file) => {
+    const loaded = [...loadedWith(`${PLAY}/${file}`)].map(f => path.normalize(f));
     expect(loaded).toContain(path.normalize(`${PLAY}/choose.ts`));
     for (const f of loaded) {
-      expect(f, `entry.tsx loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|\/three\/|GLStage|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|Surface[\w.]*)\.tsx$|reef-builder\/play\/(?:lesson|lessonView|lessonModes)\.ts$/);
+      expect(f, `${file} loads ${f}`).not.toMatch(/src\/state\/|src\/components\/|\/three\/|GLStage|reef-builder\/play\/(?:RoundStore|Board3D|PauseExtra|PauseMeter|ShowMe|Surface[\w.]*)\.tsx$|reef-builder\/play\/(?:lesson|lessonView|lessonModes)\.ts$/);
       // Packages are named, not resolved: none of the 3D ones is among what loads.
       for (const spec of packagesOf(f)) expect(spec, `${f} imports ${spec}`).not.toMatch(/^(?:three|expo-gl|expo-constants)(?:\/|$)/);
     }
@@ -217,5 +222,55 @@ describe("(d) only ArcadePlay's own fields plus savedRound", () => {
       expect(wrapped).not.toHaveProperty("lockUpright");
       expect(wrapped).not.toHaveProperty("lockSideways");
     }
+  });
+});
+
+describe("RB1.19 world cards and served seeds", () => {
+  const allWorlds: Reef3DSwitch = new Set(["w1", "w2", "w3", "w4", "w5", "w6", "endless"]);
+
+  it("keeps all 48 identities and gives only enabled cards their tide goals, goal line and Helper words", () => {
+    const { entry, Board3D } = parts();
+    const worlds = reefLevels.filter(level => level.world !== "learn");
+    expect(worlds).toHaveLength(48);
+    for (const on of [new Set(), new Set(["w1", "endless"]), new Set(["w4"]), allWorlds] as Reef3DSwitch[]) {
+      const play = withReef3D(entry, { on, Board3D });
+      expect(play.levels.map(l => l.id)).toEqual(reefLevels.map(l => l.id));
+      for (const level of worlds) {
+        const card = play.level(level.id);
+        const enabled = on.has(level.world);
+        expect(play.levels.find(l => l.id === level.id), level.id).toBe(card);
+        expect(card, level.id).toMatchObject({ id: level.id, world: level.world, name: level.name });
+        if (enabled) expect(card.goals, level.id).toEqual([`Clear ${level.target} lines`, "Need one tide at most", "Need no tide"]);
+        else expect(card, level.id).toBe(level);
+        const goal = !enabled || level.world === "w1" ? entry.goal!(level, false)
+          : level.world === "w2" || level.world === "w3" ? "Fill lines to let the fish swim free."
+            : "Fill a line around the rocks. Rocks stay put.";
+        expect(play.goal!(card, false), level.id).toBe(goal);
+        const helper = typeof play.helperDetail === "function" ? play.helperDetail(false, card) : play.helperDetail;
+        expect(helper, level.id).toBe(enabled ? REEF3D_HELPER_WORLDS : entry.helperDetail);
+      }
+    }
+  });
+
+  it("sends only the eight certified seeds through the round's seed adapter for all 40 newly drawn levels", () => {
+    const { entry } = parts();
+    const play = withReef3D(entry, { on: allWorlds, ...reef3DParts });
+    const levels = play.levels.filter(l => l.world !== "learn" && l.world !== "w1");
+    expect(levels).toHaveLength(40);
+    for (const level of levels) {
+      expect(play.savedRound?.plays3D(level), level.id).toBe(true);
+      const served = Array.from({ length: 32 }, (_, entropy) => reef3DServedSeed(level, entropy + 4096));
+      expect([...new Set(served)], level.id).toEqual(provedReef.levels[level.id]);
+    }
+  });
+
+  it("gives Free Play only the enabled scenery in map order, including Little Lagoon at the checkpoint", () => {
+    const { entry } = parts();
+    const Board3D = vi.fn((_props: Reef3DRoundProps) => null as never);
+    const props = { level: "endless" } as ArcadeBoardProps;
+    withReef3D(entry, { on: new Set(["w1", "endless"]), Board3D }).Board(props);
+    expect(Board3D.mock.lastCall?.[0].sceneryCycle).toEqual(["w1"]);
+    withReef3D(entry, { on: allWorlds, Board3D }).Board(props);
+    expect(Board3D.mock.lastCall?.[0].sceneryCycle).toEqual(["w1", "w2", "w3", "w4", "w5", "w6"]);
   });
 });

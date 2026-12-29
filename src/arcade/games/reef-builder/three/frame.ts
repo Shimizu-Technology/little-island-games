@@ -1,5 +1,6 @@
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { OutfitId } from '../../../progress';
+import type { ReefWorld } from '../play/levels3d';
 import type { ReefInsets, ReefStageLayout } from './view';
 
 /** A coral in the tray or in the child's hand: its shape (RB1.02's `CORALS` index), colour (0..3) and Make Ten number. */
@@ -17,6 +18,8 @@ export type ReefTraySlot = ReefCoralPiece & {
   readonly at?: { readonly x: number; readonly y: number };
   /** Times the tray's 0.45 scale (1 when left out): the tray bud growing in, or a coral shrinking as it floats home. */
   readonly scale?: number;
+  /** Backing opacity during the tray bud, from 0 to 1. */
+  readonly pocket?: number;
 };
 
 /** A coral space and its colour (0..3). */
@@ -31,6 +34,8 @@ export type ReefCelebration = {
   readonly bubbles: readonly { readonly slot: number; readonly t: number }[];
   /** Sand puffs around a coral that has just settled: one per space, `t` of the way through. */
   readonly puffs: readonly { readonly space: number; readonly t: number }[];
+  /** The old backing of a just-placed coral, fading at its resting slot. */
+  readonly pocketFades?: readonly { readonly slot: number; readonly shape: number; readonly opacity: number }[];
   /** A cleared line's coral still drawn on its space, glowing (0 to 120 ms). */
   readonly glowing: readonly ReefFxSpace[];
   /** The soft light a cleared line lifts as: where each mote is, how high it has risen (0..1) and how big (0..1). */
@@ -80,6 +85,10 @@ export type ReefSceneFrame = {
   readonly preview?: { readonly spaces: readonly number[]; readonly glow: number } | null;
   /** The three tray slots, each null once placed. */
   readonly tray?: readonly (ReefTraySlot | null)[];
+  /** Resting coral shapes for the pockets, including a coral in the hand or returning to its slot. */
+  readonly trayShapes?: readonly (number | null)[];
+  /** Bud opacity for the slot whose coral is being dragged. */
+  readonly draggedPocket?: { readonly slot: number; readonly opacity: number };
   /**
    * The coral in the child's hand, drawn full size with its top-left corner at (left, top) on screen, above everything.
    * `scale` (1 when left out) draws it smaller about that corner: a coral floating home shrinks toward its slot.
@@ -100,4 +109,6 @@ export type ReefSceneFrame = {
   readonly reducedMotion: boolean;
   /** Home sky and weather (defaults to a clear day). */
   readonly atmosphere?: Atmosphere;
+  /** The world whose backdrop is drawn. Free Play changes it as lines clear. */
+  readonly scenery?: ReefWorld;
 };

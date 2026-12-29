@@ -7,17 +7,18 @@
  */
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
-import type { BufferGeometry, Material, Object3D, Texture } from "three";
+import type { BufferGeometry, InstancedMesh, Material, Object3D, Texture } from "three";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { defaultLook } from "../src/islander/look";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import type { ReefBoard3DProps } from "../src/arcade/games/reef-builder/play/Board3D";
-import type { ArcadeLevel } from "../src/arcade/types";
+import { createReef, reefLevel, validReef } from "../src/arcade/games/reef-builder/engine";
 import { legalReef3DMoves } from "../src/arcade/games/reef-builder/play/engine3d";
 import { gpuResourcesOf } from "../src/arcade/games/reef-builder/three/dispose";
-import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
+import { REEF_WORLDS, reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
 import type { Reef3DState } from "../src/arcade/games/reef-builder/play/state";
 import { boardFrameOf, dragCoral } from "./helpers/reef-3d-finger";
+import { craft, polyp, rowCells } from "./helpers/reef-3d-fx";
 
 type Resource = BufferGeometry | Material | Texture;
 const gpu = vi.hoisted(() => ({ gl: null as null | { onFrame: GLFrame; active: boolean }, worlds: [] as { ownedResources(): { geometries: BufferGeometry[]; materials: Material[] } }[] }));
@@ -47,11 +48,12 @@ function watch(scene: Object3D) {
     r.addEventListener("dispose", () => live.delete(r));
   }
 }
-const renderer = { render: (scene: Object3D) => watch(scene) } as never;
+let lastScene: Object3D | undefined;
+const renderer = { render(scene: Object3D) { lastScene = scene; watch(scene); } } as never;
 
 let root: TestRenderer.ReactTestRenderer | undefined;
 const saves: Reef3DState[] = [];
-beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); gpu.gl = null; gpu.worlds = []; live.clear(); seen.clear(); });
+beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); gpu.gl = null; gpu.worlds = []; live.clear(); seen.clear(); lastScene = undefined; saves.length = 0; });
 afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); root = undefined; vi.unstubAllGlobals(); });
 
 const W = 393, H = 852 - 59 - 34;
@@ -60,26 +62,37 @@ const touch = async (kind: "down" | "move" | "up" | "cancel", id: number, x: num
   const s = root!.root.findAll((n) => typeof n.props.onTouch === "function")[0];
   await act(async () => { s.props.onTouch(kind, id, x, y); });
 };
+const baseProps = {
+  active: true, width: W, height: H, onResult: () => {}, onEnd: () => {},
+  onSaveReef: (s: unknown) => { saves.push(s as Reef3DState); },
+  onTone: (() => {}) as never, onSay: (() => false) as never, debug: false,
+  family: { mode: "solo", strength: "gentle", names: ["Tester", "Pebble"] }, scores: [],
+} as const;
 
 it("frees each round's lagoon when the round goes: live GPU resources don't grow over 10 rounds in a row", async () => {
   const { ReefBoard3D } = await import("../src/arcade/games/reef-builder/play/Board3D");
   const after: number[] = [], during: number[] = [];
-  for (let round = 0; round < 10; round++) {
+  const levels = ["w1-1", "w2-1", "w3-1", "w4-1", "w5-1", "w6-1", "endless", "w4-8", "w5-4", "endless"] as const;
+  for (const [round, id] of levels.entries()) {
     saves.length = 0;
-    const level = round % 2 ? "endless" : (reef3DLevel("w1-1")! as ArcadeLevel);
+    const level = id === "endless" ? id : reef3DLevel(id)!;
+    const savedReef = id === "endless"
+      ? craft(id, rowCells(3, 0, 6), [polyp(), polyp(), polyp()], { moves: 70, lines: 14, score: 1800 }) : undefined;
     const props = {
-      level, seed: 100 + round, helper: round % 3 === 0, active: true, width: W, height: H, outfit: (["island", "sunhat", "explorer", "starlight"] as const)[round % 4],
-      onResult: () => {}, onEnd: () => {}, onSaveReef: (s: unknown) => { saves.push(s as Reef3DState); },
-      onTone: Object.assign(() => {}, {}) as never, onSay: (() => false) as never, debug: false, family: { mode: "solo", strength: "gentle", names: ["Tester", "Bibi"] }, scores: [],
+      ...baseProps, level, savedReef, sceneryCycle: REEF_WORLDS,
+      seed: 100 + round, helper: savedReef ? false : round % 3 === 0,
+      outfit: (["island", "sunhat", "explorer", "starlight"] as const)[round % 4],
     } as unknown as ReefBoard3DProps;
     await act(async () => { root = TestRenderer.create(<ReefBoard3D key={round} {...props}/>); });
     await frames(5);
     for (let d = 0; d < 4; d++) {
-      const s = saves[saves.length - 1], move = legalReef3DMoves(s)[0];
+      const s = saves[saves.length - 1];
+      const move = savedReef && d === 0 ? { slot: 0, row: 3, col: 7 } : legalReef3DMoves(s)[0];
       await dragCoral(touch, boardFrameOf(W, H, s), s, move);
       await frames(20);
     }
     expect(saves.length, `round ${round} played`).toBeGreaterThanOrEqual(5);
+    if (savedReef) expect(saves.at(-1)!.lines).toBeGreaterThanOrEqual(15);
     during.push(live.size);
     await act(async () => { root!.unmount(); }); root = undefined;
     after.push(live.size);
@@ -90,4 +103,29 @@ it("frees each round's lagoon when the round goes: live GPU resources don't grow
   expect(Math.max(...after)).toBe(Math.min(...after));
   expect(Math.max(...during) - Math.min(...during)).toBeLessThanOrEqual(6);
   expect(after[9]).toBeLessThan(during[9]);
+});
+
+it("opens a v2 W5-4 save with a visible welcome-back clear and saves the settled round once", async () => {
+  const { ReefBoard3D } = await import("../src/arcade/games/reef-builder/play/Board3D");
+  const saved = createReef(reefLevel("w5-4"), 42);
+  const column = Array.from({ length: 8 }, (_, row) => row * 8 + 2);
+  const coral = column.filter(space => ![10, 26].includes(space));
+  for (const space of coral) { saved.board[space] = 1; saved.appearance[space] = space % 4; }
+  saved.fish.push(18);
+  expect(validReef(saved)).toBe(true);
+  const bytes = JSON.stringify(saved);
+  const props = {
+    ...baseProps, level: reef3DLevel("w5-4")!, savedReef: saved, helper: false, seed: 100, outfit: "island",
+  } as unknown as ReefBoard3DProps;
+  await act(async () => { root = TestRenderer.create(<ReefBoard3D {...props}/>); });
+  await frames(1);
+  expect(saves[0]).toMatchObject({ lines: 1, rescued: 1, score: 130, lastClear: coral, lastFishCells: [18] });
+  expect((lastScene!.getObjectByName("stones.lit") as InstancedMesh).count).toBe(4);
+  await frames(15);
+  expect((lastScene!.getObjectByName("fx.lights") as InstancedMesh).count).toBe(coral.length);
+  expect((lastScene!.getObjectByName("fx.swimming.lit") as InstancedMesh).count).toBe(1);
+  await frames(42);
+  expect((lastScene!.getObjectByName("fx.lights") as InstancedMesh).count).toBe(0);
+  expect(saves).toHaveLength(1);
+  expect(JSON.stringify(saved)).toBe(bytes);
 });

@@ -17,7 +17,8 @@
  * 3. The hand moves it over the bottom row's gap: the landing light fills the gap and the whole row glows.
  * 4. The hand lets go: the coral drops in, the row clears, and the fish swims free.
  *
- * Which lesson a level gets is `reefLessonFor(mode)`. The worlds and Free Play have this one; Make Ten's lesson (a 6
+ * Which lesson a level gets is `reefLessonFor(mode, world)`. Worlds 4–6 replace one extra coral beside the gap with
+ * a permanent rock. The other worlds and Free Play have the original reef. Make Ten's lesson (a 6
  * going beside the 4) is RB1.21's, which adds a "make-ten" script in the same shape. Until then a Make Ten level keeps
  * the screen's own lesson.
  *
@@ -25,7 +26,7 @@
  * screen reader also hears each step, each at least `REEF_LESSON_READER_LEAD_MS` after the last. The lesson makes no
  * sounds of its own, so its words never talk over one.
  */
-import type { LevelId } from "../../../types";
+import type { LevelId, WorldId } from "../../../types";
 import type { ReefSceneFrame } from "../three/frame";
 import { reef3DBoardFrame, reef3DGoalText, reef3DNumber, type Reef3DBoardFrame } from "./band";
 import { createReef3DFx, reef3DCelebration, reef3DFxOn, reef3DFxPrune, type Reef3DFx } from "./celebrate";
@@ -33,6 +34,7 @@ import { CORALS } from "./corals";
 import { createReef3D, previewReef3DPlacement, resumeReef3DRuntime } from "./engine3d";
 import { reef3DGrabOffsetX, reef3DTrayCoralRect, type Reef3DTouchEvent } from "./gesture";
 import type { Reef3DLayoutMode, Reef3DRect } from "./layout";
+import { reef3DLevel } from "./levels3d";
 import { REEF_LESSON_MODES } from "./lessonModes";
 import { createReef3DBoardRun, reef3DLandingOf, reef3DSceneFrame, reef3DStep, reef3DTouch, type Reef3DBoardRun } from "./run";
 import { validReef3DState, type Reef3DState } from "./state";
@@ -48,6 +50,8 @@ export type ReefLessonScript = {
   readonly level: LevelId;
   /** Coral spaces (8 · row + col) the lesson reef has besides the level's own opening coral. */
   readonly extra: readonly number[];
+  /** A permanent rock beside the gap of the rocky worlds' lesson. */
+  readonly rock?: number;
   /** The tray slot the hand lifts. */
   readonly slot: number;
   /** Where the coral's top-left is carried first: open reef, where the landing light shows and nothing clears. */
@@ -83,14 +87,22 @@ export const REEF_WORLD_LESSON = {
   times: { down: 700, light: 1900, glow: 3200, drop: 4300, end: 6300 },
 } as const satisfies ReefLessonScript;
 
+const ROCKY_WORLD_LESSON = { ...REEF_WORLD_LESSON, extra: [59], rock: 60 } as const satisfies ReefLessonScript;
+
 /** The script for each kind of level that has a lesson (lessonModes.ts's `REEF_LESSON_MODES`); RB1.21 adds "make-ten". */
 const REEF_LESSONS = { world: REEF_WORLD_LESSON, free: REEF_WORLD_LESSON } as Readonly<Partial<Record<Reef3DLayoutMode, ReefLessonScript>>>;
-/** The lesson a level of this kind gets, or null while it keeps the screen's own lesson. */
-export const reefLessonFor = (mode: Reef3DLayoutMode): ReefLessonScript | null => (REEF_LESSON_MODES.has(mode) ? REEF_LESSONS[mode] ?? null : null);
+/** The lesson a level gets, or null while it keeps the screen's own lesson. */
+export function reefLessonFor(mode: Reef3DLayoutMode, world?: WorldId): ReefLessonScript | null {
+  if (!REEF_LESSON_MODES.has(mode)) return null;
+  if (mode === "world" && (world === "w4" || world === "w5" || world === "w6")) return ROCKY_WORLD_LESSON;
+  return REEF_LESSONS[mode] ?? null;
+}
 
 /** The fixed lesson reef: the level's own opening round with the script's extra coral. Throws if the rules would refuse it. */
 export function reefLessonReef(lesson: ReefLessonScript): Reef3DState {
-  const opening = createReef3D(lesson.level, 0, false);
+  const level = reef3DLevel(lesson.level);
+  if (!level) throw new Error(`Unknown Reef lesson level: ${lesson.level}`);
+  const opening = createReef3D(lesson.rock === undefined ? level : { ...level, rocks: [lesson.rock] }, 0, false);
   const board = opening.board.slice();
   for (const space of lesson.extra) board[space] = 1;
   const appearance = board.map((value, i) => (value > 0 && value < 9 ? (i + value) % 4 : opening.appearance[i]!));
@@ -277,6 +289,8 @@ export const REEF_LESSON_LINES = {
 } as const satisfies Readonly<Record<Exclude<ReefLessonBeat, "ready">, string>>;
 /** The whole lesson in one line, the picture's label. */
 export const REEF_LESSON_LABEL = "Your Islander and Pip behind the reef. A hand lifts a coral from the tray, a light shows where it will land, the row glows, and the drop clears it so a fish swims free.";
+const ROCK_STAYS = "The rock stays put.";
+export const reefLessonLabel = (lesson: ReefLessonScript) => lesson.rock === undefined ? REEF_LESSON_LABEL : `${REEF_LESSON_LABEL} ${ROCK_STAYS}`;
 
 /** The finished lesson rests this long before it fades and starts again (ms). */
 export const REEF_LESSON_REST_MS = 1200;
@@ -331,5 +345,10 @@ export function reefLessonStills(lesson: ReefLessonScript): readonly ReefLessonS
 export function reefLessonSchedule(lesson: ReefLessonScript, reader: boolean): readonly (ReefLessonStill & { readonly start: number; readonly line: string | null })[] {
   const hold = reader ? REEF_LESSON_READER_STILL_MS : REEF_LESSON_STILL_MS;
   const first = reader ? REEF_LESSON_READER_LEAD_MS : 0;
-  return reefLessonStills(lesson).map((still, i) => ({ ...still, start: first + i * (hold + REEF_LESSON_FADE_MS), line: reader ? REEF_LESSON_LINES[still.beat] : null }));
+  return reefLessonStills(lesson).map((still, i) => {
+    const line = REEF_LESSON_LINES[still.beat];
+    const rockStays = still.beat === "clear" && lesson.rock !== undefined;
+    const spoken = rockStays ? `${line} ${ROCK_STAYS}` : line;
+    return { ...still, start: first + i * (hold + REEF_LESSON_FADE_MS), line: reader ? spoken : null };
+  });
 }
