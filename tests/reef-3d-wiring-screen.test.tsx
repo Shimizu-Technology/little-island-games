@@ -737,41 +737,47 @@ describe("RB1.13 the four real-play save scenarios on the real board", () => {
   });
 
   it("(3, spec ~727) the family board after a new 3D Free Play round keeps five Reef rows by score, each name at its max, and lowers no one's progress", async () => {
-    const before = validation.parseSave(SAVE);
-    await launch();
-    await pickFreePlay();
-    const name = root!.root.findAll(n => n.props.accessibilityLabel === "Free-play player name")[0];
-    await act(async () => { name.props.onChangeText("Tide"); });
-    await startRound();
-    expect(board()[0].props.best).toBeNull();
-    const learner = store().save.learning?.active ?? "family";
-    let n = 0;
-    await drop(learner);
-    while (roundOf(learner).score <= 900 && roundOf(learner).status === "playing" && n++ < 150) await drop(learner);
-    const score = roundOf(learner).score;
-    expect(score).toBeGreaterThan(880);
-    await tapFinish();
-    // A clear still in flight plays out before the Finish ends the round.
-    await seconds(1);
-    await waitFor(() => resultCard(), 2_000);
-    await waitFor(() => !store().saving, 2_000);
-    expect(finishes().filter(f => (f as { level: string }).level === "endless")).toHaveLength(1);
-    const after = onDisk(), rows = after.arcade!.scores.filter(s => s.game === "reef-builder");
-    expect(rows).toHaveLength(5);
-    expect(rows.map(r => r.score)).toEqual([...rows.map(r => r.score)].sort((a, b) => b - a));
-    expect(rows.find(r => r.name === "Tide")?.score).toBe(score);
-    for (const row of before.arcade!.scores.filter(s => s.game === "reef-builder")) {
-      const now = rows.find(r => r.name === row.name);
-      if (now) expect(now.score).toBe(row.score);
-      else expect(row.score).toBeLessThanOrEqual(Math.min(...rows.map(r => r.score)));
-    }
-    for (const id of Object.keys(before.arcade!.people)) {
-      const was = progress.gameProgress(progress.arcadeLearner(before.arcade, id), "reef-builder"), now = progress.gameProgress(progress.arcadeLearner(after.arcade, id), "reef-builder");
-      expect(now.best, id).toBeGreaterThanOrEqual(was.best);
-      expect(now.stars, id).toEqual(was.stars);
-      expect(now.unlockedOutfits, id).toEqual(was.unlockedOutfits);
-      expect(now.outfit, id).toBe(was.outfit);
-    }
+    // A fixed round: Free Play's seed is raw entropy (ArcadeScreen's Math.random), so an unseeded run could make the
+    // score-crossing drop a tide, whose lock ignores Finish, and fail now and then.
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.4375);
+    try {
+      const before = validation.parseSave(SAVE);
+      await launch();
+      await pickFreePlay();
+      const name = root!.root.findAll(n => n.props.accessibilityLabel === "Free-play player name")[0];
+      await act(async () => { name.props.onChangeText("Tide"); });
+      await startRound();
+      expect(board()[0].props.best).toBeNull();
+      const learner = store().save.learning?.active ?? "family";
+      let n = 0;
+      await drop(learner);
+      while (roundOf(learner).score <= 900 && roundOf(learner).status === "playing" && n++ < 150) await drop(learner);
+      const score = roundOf(learner).score;
+      expect(score).toBeGreaterThan(880);
+      await tapFinish();
+      // A clear still in flight (up to the 1.2 s Clean Reef) plays out before the Finish ends the round. Play time moves
+      // only in frames(), never while waiting, so step it until the card shows.
+      for (let i = 0; i < 30 && !resultCard(); i++) await frames(10);
+      expect(resultCard()).toBe(true);
+      await waitFor(() => !store().saving, 2_000);
+      expect(finishes().filter(f => (f as { level: string }).level === "endless")).toHaveLength(1);
+      const after = onDisk(), rows = after.arcade!.scores.filter(s => s.game === "reef-builder");
+      expect(rows).toHaveLength(5);
+      expect(rows.map(r => r.score)).toEqual([...rows.map(r => r.score)].sort((a, b) => b - a));
+      expect(rows.find(r => r.name === "Tide")?.score).toBe(score);
+      for (const row of before.arcade!.scores.filter(s => s.game === "reef-builder")) {
+        const now = rows.find(r => r.name === row.name);
+        if (now) expect(now.score).toBe(row.score);
+        else expect(row.score).toBeLessThanOrEqual(Math.min(...rows.map(r => r.score)));
+      }
+      for (const id of Object.keys(before.arcade!.people)) {
+        const was = progress.gameProgress(progress.arcadeLearner(before.arcade, id), "reef-builder"), now = progress.gameProgress(progress.arcadeLearner(after.arcade, id), "reef-builder");
+        expect(now.best, id).toBeGreaterThanOrEqual(was.best);
+        expect(now.stars, id).toEqual(was.stars);
+        expect(now.unlockedOutfits, id).toEqual(was.unlockedOutfits);
+        expect(now.outfit, id).toBe(was.outfit);
+      }
+    } finally { random.mockRestore(); }
   });
 });
 
