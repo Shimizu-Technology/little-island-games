@@ -18,6 +18,7 @@ import { PlayTeaching } from "../src/arcade/PlayTeaching";
 import { Teaching } from "../src/arcade/Teaching";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays, type ArcadePlay } from "../src/arcade/plays";
+import { arcadeTransition } from "../src/arcade/progress";
 import { StoreProvider } from "../src/state/Store";
 import { emptySave } from "../src/state/validation";
 import { addLearner, selectLearner } from "../src/learn/learners";
@@ -266,13 +267,23 @@ const intro = { type: "audio", value: "arcade-reef-intro-3d" };
 const still = (i: number) => root!.root.findAll(n => typeof n.type === "string" && n.props.testID === `reef-lesson-still-${i}`);
 const drawLesson = () => act(async () => { seen.frame!({} as never, 390, 844, 0); });
 
-async function openReaderLesson(narration: boolean, narrationVolume = 0.75) {
+async function openReaderLesson(narration: boolean, narrationVolume = 0.75, fromPause = false) {
   seen.reader = true;
   const save = JSON.parse(db.raw!);
-  db.raw = JSON.stringify({ ...save, settings: { ...save.settings, sound: true, narration, narrationVolume } });
+  const arcade = fromPause ? arcadeTransition(save.arcade, "tester", { type: "coached", game: "reef-builder" }) : save.arcade;
+  db.raw = JSON.stringify({ ...save, arcade, settings: { ...save.settings, sound: true, narration, narrationVolume } });
   await mount(withReef3D(BASE, { on: new Set(["w1", "endless"]), ...reef3DParts }));
   await openLevel("w1-1", "World 1");
-  await press(showMeButton(), "Show me");
+  if (fromPause) {
+    await press(pressables(n => /^Let.s play$/.test(textOf(n).trim())), "Start");
+    await press(pressables(n => n.props.accessibilityLabel === "Pause"), "Pause");
+    expect(reefLesson()).toHaveLength(0);
+    seen.timeline = [];
+    seen.said = [];
+    await press(pressables(n => textOf(n).trim() === "How to play"), "How to play from Pause");
+  } else {
+    await press(showMeButton(), "Show me");
+  }
   await untilReefPicture();
   expect(still(0)).toHaveLength(1);
   expect(seen.frame).toBeTypeOf("function");
@@ -312,6 +323,25 @@ it.each([[false, 0.75], [true, 0]])("VoiceOver says the drawn steps in order wit
   expect(seen.timeline).toEqual([lift, { type: "announcement", value: REEF_LESSON_LINES.light }]);
   await press(closeButton(), "Close Show me");
   expect(seen.played).toEqual([]);
+});
+
+it.each([true, false])("Pause → How to play has one Reef narration path with narration %s", async (narration) => {
+  await openReaderLesson(narration, 0.75, true);
+  expect(seen.said).toEqual(["arcade-reef-intro-3d"]);
+  expect(seen.timeline).toEqual(narration ? [intro] : []);
+
+  await drawLesson();
+  await wait(REEF_LESSON_READER_LEAD_MS + 100);
+  const lift = { type: "announcement", value: REEF_LESSON_LINES.lift };
+  expect(seen.timeline).toEqual(narration ? [intro] : [lift]);
+  await wait(REEF_LESSON_READER_STILL_MS + REEF_LESSON_FADE_MS + 100);
+  expect(still(1)).toHaveLength(1);
+  await drawLesson();
+  await wait(40);
+  expect(seen.timeline).toEqual(narration ? [intro] : [lift, { type: "announcement", value: REEF_LESSON_LINES.light }]);
+
+  await press(closeButton(), "Close Show me");
+  expect(pressables(n => textOf(n).trim() === "Resume play").length).toBeGreaterThan(0);
 });
 
 it("with REEF_3D empty, as shipped: every world's level and Free Play show Teaching.tsx and hear today's intro", async () => {
