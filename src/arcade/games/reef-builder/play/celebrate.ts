@@ -13,6 +13,7 @@
  *   still cheer pose; the Islander's cheers and waves are still poses. Nothing shakes and nothing flashes.
  */
 import { BOARD_SIZE } from "./corals";
+import type { ReefClearResult } from "./clear";
 import {
   REEF_3D_CLEAN_REEF_MS,
   REEF_3D_CLEAR_MS,
@@ -89,6 +90,29 @@ const easeInOut = (t: number) => t * t * (3 - 2 * t);
 /** True when a clear earns the praise word: 2 or more lines at once, or a streak of 3 or more (worlds and Free Play). */
 export const reef3DPraised = (lines: number, streak: number, streaks: boolean) => lines >= 2 || (streaks && streak >= 3);
 
+function addClear(fx: Reef3DFx, clear: Omit<Clear, "end">, loop: boolean): Reef3DFx {
+  const { at, rows, cols, cells, clean } = clear;
+  const end = rows.length ? spaceOf(rows[0]!, BOARD_SIZE - 1) : spaceOf(BOARD_SIZE - 1, cols[0] ?? 0);
+  const spaces = new Set(cells.map(({ space }) => space));
+  return {
+    ...fx,
+    clears: [...fx.clears, { ...clear, end }],
+    sparkles: [...fx.sparkles.filter((s) => !spaces.has(s.space)), ...cells.map(({ space }) => ({ space, at, fadeAt: null }))],
+    cheer: { size: clean ? 3 : rows.length + cols.length >= 2 ? 2 : 1, at, ms: REEF3D_CHEER_MS },
+    pip: { kind: loop ? "loop" : "cheer", at },
+  };
+}
+
+/** Show the coral and fish from a v2 save while its already-settled 3D round opens. */
+export function reef3DWelcomeFx(clear: ReefClearResult, appearance: readonly number[], points: number): Reef3DFx {
+  const fx = createReef3DFx();
+  if (!clear.count) return fx;
+  return addClear(fx, {
+    at: 0, cells: clear.cells.map((space) => ({ space, color: appearance[space] })),
+    rows: clear.rows, cols: clear.cols, points, praise: false, clean: false, freed: clear.freedFish,
+  }, clear.freedFish.length > 0);
+}
+
 /**
  * Adds what this batch of round events starts. `before` is the runtime the events came from, so a cleared line's coral
  * keeps the colours it had as it glows. `streaks` is false in Make Ten, which has no streak.
@@ -109,14 +133,10 @@ export function reef3DFxOn(fx: Reef3DFx, before: Reef3DRuntime, events: readonly
       const placedColor = before.round.pieces[e.slot]?.color ?? 0;
       const cells = clear.cells.map((space) => ({ space, color: landed.has(space) ? placedColor : Math.max(0, before.round.appearance[space] ?? 0) }));
       const lines = clear.rows.length + clear.cols.length;
-      const end = clear.rows.length ? spaceOf(clear.rows[0]!, BOARD_SIZE - 1) : spaceOf(BOARD_SIZE - 1, clear.cols[0] ?? 0);
-      next = {
-        ...next,
-        clears: [...next.clears, { at: e.at, cells, rows: clear.rows, cols: clear.cols, points: e.points, praise: reef3DPraised(lines, e.streak, options.streaks), end, clean: clear.cleanReef, freed: clear.freedFish }],
-        sparkles: [...next.sparkles.filter((s) => !clear.cells.includes(s.space)), ...clear.cells.map((space) => ({ space, at: e.at, fadeAt: null }))],
-        cheer: { size: clear.cleanReef ? 3 : lines >= 2 ? 2 : 1, at: e.at, ms: REEF3D_CHEER_MS },
-        pip: (options.streaks && e.streak >= 3) || clear.freedFish.length > 0 || clear.cleanReef ? { kind: "loop", at: e.at } : { kind: "cheer", at: e.at },
-      };
+      next = addClear(next, {
+        at: e.at, cells, rows: clear.rows, cols: clear.cols, points: e.points,
+        praise: reef3DPraised(lines, e.streak, options.streaks), clean: clear.cleanReef, freed: clear.freedFish,
+      }, (options.streaks && e.streak >= 3) || clear.freedFish.length > 0 || clear.cleanReef);
     } else if (e.kind === "ending-start" && e.reason === "cleared") {
       // The win: the Islander's biggest cheer for the whole 1.2 s ending, and Pip's loop.
       next = { ...next, cheer: { size: 3, at: e.at, ms: REEF_3D_WIN_LOCK_MS }, pip: { kind: "loop", at: e.at } };

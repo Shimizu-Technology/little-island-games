@@ -18,19 +18,20 @@ import { defaultLook } from "../src/islander/look";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import type { ReefBoard3DProps } from "../src/arcade/games/reef-builder/play/Board3D";
 import type { ArcadeLevel } from "../src/arcade/types";
-import { CORALS } from "../src/arcade/games/reef-builder/play/corals";
+import { CORALS, ROCK_VALUE } from "../src/arcade/games/reef-builder/play/corals";
 import { REEF3D_FOCUS_RING, REEF3D_FOCUS_RING_CSS, REEF3D_RING_ATTRIBUTE, REEF3D_SPOT_DASH, REEF3D_SPOT_DASH_WIDTH, REEF3D_SPOT_EDGE, REEF3D_SPOT_EDGE_WIDTH } from "../src/arcade/games/reef-builder/play/keys";
 import { createReef3D, reduceReef3D } from "../src/arcade/games/reef-builder/play/engine3d";
 import { showReef3DFit } from "../src/arcade/games/reef-builder/play/hint";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
-import type { Reef3DState } from "../src/arcade/games/reef-builder/play/state";
+import type { Reef3DLevelId, Reef3DState } from "../src/arcade/games/reef-builder/play/state";
 import { boardFrameOf, dragCoral, fingerPath } from "./helpers/reef-3d-finger";
-import { craft, polyp } from "./helpers/reef-3d-fx";
+import { accessibleTestReef, craft, polyp } from "./helpers/reef-3d-fx";
 
 type Scene = { held: { left: number; top: number } | null; landing: number[]; tray: unknown[] };
 const hoisted = vi.hoisted(() => ({
   gl: null as null | { onFrame: GLFrame; active: boolean },
   scene: null as null | Scene,
+  reader: false,
   windowAction: null as null | (() => void),
 }));
 vi.mock("react-native", () => ({ View: "View", Text: "Text", Platform: { OS: "web" }, AccessibilityInfo: {}, useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }) }));
@@ -41,6 +42,10 @@ vi.mock("react-native-safe-area-context", async () => {
 });
 vi.mock("expo-haptics", () => ({ impactAsync: async () => {}, notificationAsync: async () => {}, selectionAsync: async () => {}, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock("../src/components/motion", () => ({ useReducedMotion: () => false }));
+vi.mock("../src/components/screenReader", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/components/screenReader")>(),
+  useScreenReader: () => hoisted.reader,
+}));
 vi.mock("../src/islander/active", () => ({ useActiveIslanderLook: () => defaultLook }));
 vi.mock("../src/ui/fonts", () => ({ useNunitoLoaded: () => false }));
 // The web build's surface, as the browser loads it.
@@ -82,7 +87,7 @@ async function element(p: Partial<ReefBoard3DProps>) {
     onPause: () => { pauses++; },
     ...p,
   } as ReefBoard3DProps;
-  return <ReefBoard3D {...props}/>;
+  return accessibleTestReef(p => <ReefBoard3D {...props} {...p}/>).Board(props);
 }
 async function mount(p: Partial<ReefBoard3DProps> = {}) { const el = await element(p); await act(async () => { root = TestRenderer.create(el); }); await frames(12); }
 async function rerender(p: Partial<ReefBoard3DProps>) { const el = await element(p); await act(async () => { root!.update(el); }); }
@@ -119,7 +124,7 @@ const lit = () => [...(hoisted.scene?.landing ?? [])].sort((a, b) => a - b);
 const cover = (shape: number, row: number, col: number) => CORALS[shape]!.cells.map(([r, c]) => (row + r) * 8 + col + c).sort((a, b) => a - b);
 
 beforeEach(() => {
-  hoisted.gl = null; hoisted.scene = null; hoisted.windowAction = null;
+  hoisted.gl = null; hoisted.scene = null; hoisted.reader = false; hoisted.windowAction = null;
   saves.length = 0; tones.length = 0; ends.length = 0; pauses = 0; listeners.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("window", page);
@@ -466,10 +471,10 @@ describe("RB1.16 the mouse", () => {
   });
 });
 
-/** A seed the planning bot wins World 1 level 1 with, played out first on the pure engine. */
-function winningSeed() {
+/** A seed the planning bot wins, played out first on the pure engine. */
+function winningSeed(level: Reef3DLevelId) {
   for (let seed = 1; seed < 60; seed++) {
-    let s = createReef3D("w1-1" as never, seed, false);
+    let s = createReef3D(level, seed, false);
     for (let i = 0; i < 300 && s.status === "playing"; i++) s = reduceReef3D(s, { type: "place", ...showReef3DFit(s)! });
     if (s.status === "cleared") return seed;
   }
@@ -512,12 +517,15 @@ async function tapFinish() {
 
 describe("RB1.16 World 1 and Free Play, end to end on the web", () => {
   for (const [how, drop] of [["keys", keyDrop], ["the mouse", mouseDrop]] as const) {
-    it(`World 1 level 1 by ${how} alone, to its win`, async () => {
-      await mount({ seed: winningSeed() });
+    it.each(["w1-1", "w4-1"] as const)(`%s by ${how} alone, to its win`, async id => {
+      await mount({ level: reef3DLevel(id)!, seed: winningSeed(id), firstDropHint: true });
+      expect(host("reef3d-first-drop")).toHaveLength(1);
       const drops = await playOut(drop, () => ends.length > 0);
       expect(drops).toBeGreaterThan(3);
       expect(last().status).toBe("cleared");
+      expect(last().rules.rocks.every(rock => last().board[rock] === ROCK_VALUE)).toBe(true);
       expect(ends[0]!.result.stars).toBeGreaterThan(0);
+      expect(host("reef3d-first-drop")).toHaveLength(0);
     });
 
   }
@@ -531,5 +539,86 @@ describe("RB1.16 World 1 and Free Play, end to end on the web", () => {
     await tapFinish();
     expect(last().status).toBe("stopped");
     expect(ends).toHaveLength(1);
+  });
+});
+
+describe("RB1.20 keyboard and mouse around rocks", () => {
+  const rockyLevel = reef3DLevel("w4-1")!;
+
+  it("takes one Arrow step onto a rock, one past it, and never wraps", async () => {
+    const reef = craft("w4-1", [], [polyp(), polyp(1), polyp(3)]);
+    await mount({ level: rockyLevel, savedReef: reef as never });
+    await press("1");
+    await press("ArrowUp");
+    await press("ArrowUp");
+    expect(lit()).toEqual([19]);
+    await press("ArrowLeft");
+    expect(lit()).toEqual([]);
+    expect(host("reef3d-key-spot")).toHaveLength(1);
+    await press("Enter");
+    expect(saves).toHaveLength(1);
+    expect(last().hearts).toBe(reef.hearts);
+    await press("ArrowLeft");
+    expect(lit()).toEqual([17]);
+    await press("ArrowLeft");
+    await press("ArrowLeft");
+    expect(lit()).toEqual([16]);
+    await press("ArrowRight");
+    expect(lit()).toEqual([17]);
+    await press("Escape");
+    expect(lit()).toEqual([]);
+    await press("p");
+    expect(pauses).toBe(1);
+    await press("3");
+    await press(" ");
+    expect(last().moves).toBe(1);
+  });
+
+  it("shows and saves the Helper redirect when the mouse aims a pair over a rock", async () => {
+    await mount({ level: rockyLevel, seed: 2, helper: true, firstDropHint: true });
+    const round = last(), frame = boardFrameOf(W, H, round);
+    const { down, at } = fingerPath(frame, round, 2, 1, 2);
+    expect(host("reef3d-first-drop")).toHaveLength(1);
+    await mouse("down", 1, down.x, down.y);
+    await mouse("move", 1, at.x, at.y);
+    await frames(1);
+    expect(host("reef3d-first-drop")).toHaveLength(0);
+    expect(lit()).toEqual([9, 17]);
+    expect(saves).toHaveLength(1);
+    await mouse("up", 1, at.x, at.y);
+    await frames(12);
+    expect(saves).toHaveLength(2);
+    expect(last().hearts).toBe(rockyLevel.helperHearts);
+    expect(last().board[18]).toBe(ROCK_VALUE);
+    expect(last().moves).toBe(1);
+    expect([last().board[18], last().board[9], last().board[17], last().board[10]]).toEqual([ROCK_VALUE, 1, 1, 0]);
+    expect(host("reef3d-first-drop")).toHaveLength(0);
+    await frames(30);
+    expect(host("reef3d-first-drop")).toHaveLength(0);
+  });
+
+  it.each([
+    ["Fan", 11, [19, 26, 27, 28]], ["Nook", 8, [19, 26, 27]],
+  ] as const)("keys and reader agree on the same rock-anchored %s", async (_name, shape, cells) => {
+    const reef = craft("w4-1", [], [{ ...polyp(), shape }, polyp(1), polyp(3)]);
+    const props = { level: rockyLevel, savedReef: reef as never };
+    await mount(props);
+    await keyDrop({ slot: 0, row: 2, col: 2 });
+    const byKeys = last();
+    expect(byKeys.moves).toBe(1);
+    expect(byKeys.board[18]).toBe(ROCK_VALUE);
+    expect(cells.map(cell => byKeys.board[cell])).toEqual(cells.map(() => 1));
+    await act(async () => { root!.unmount(); });
+
+    hoisted.reader = true;
+    await mount(props);
+    const tap = (id: string) => act(async () => { host(id)[0]!.props.onAccessibilityTap(); });
+    await tap("reef3d-reader-coral-0");
+    await tap("reef3d-reader-space-18");
+    await frames(1);
+    expect(lit()).toEqual(cells);
+    expect(last().moves).toBe(0);
+    await tap("reef3d-reader-space-18");
+    expect(last()).toEqual(byKeys);
   });
 });

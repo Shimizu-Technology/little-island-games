@@ -1,5 +1,6 @@
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { OutfitId } from '../../../progress';
+import type { ReefWorld } from '../play/levels3d';
 import type { ReefInsets, ReefStageLayout } from './view';
 
 /** A coral in the tray or in the child's hand: its shape (RB1.02's `CORALS` index), colour (0..3) and Make Ten number. */
@@ -100,4 +101,6 @@ export type ReefSceneFrame = {
   readonly reducedMotion: boolean;
   /** Home sky and weather (defaults to a clear day). */
   readonly atmosphere?: Atmosphere;
+  /** The world whose backdrop is drawn. Free Play changes it as lines clear. */
+  readonly scenery?: ReefWorld;
 };

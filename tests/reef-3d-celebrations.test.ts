@@ -14,7 +14,7 @@
  * - nothing moves under Pause, and the frame stays within 120 draw calls with everything at once.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Matrix4, Vector3, type InstancedMesh } from "three";
+import { Color, Matrix4, Vector3, type InstancedMesh, type Material } from "three";
 import { worldToScreen } from "../src/arcade/games/reef-builder/three/view";
 import { REEF3D_PRAISE, REEF3D_CLEAN_REEF } from "../src/arcade/games/reef-builder/play/words";
 import { craft, colCells, fxRun, inside, islanderPose, onScreen, onScreenAt, pipOnScreen, polyp, positions, preTide, rowCells, type FxRun } from "./helpers/reef-3d-fx";
@@ -189,6 +189,27 @@ describe("RB1.14 a line clear", () => {
     expect(r.draw().swimming).toHaveLength(0);
     expect(inside(r.world).swimming.lit.mesh.count).toBe(0);
   });
+});
+
+it.each(["w4-1", "w5-1", "w6-1"] as const)("%s clears coral around a rock without moving or hiding any stones", (id) => {
+  const rocksInWorld = { "w4-1": [18, 45], "w5-1": [10, 26, 37, 53], "w6-1": [9, 22, 33, 46, 49, 62] }[id];
+  const row = Math.floor(rocksInWorld[0] / 8);
+  const cells = rowCells(row).filter(s => !rocksInWorld.includes(s));
+  const r = play(craft(id, cells.slice(0, -1), [polyp(), polyp(), polyp()], { fish: [cells[0]] }));
+  const stones = inside(r.world).stones;
+  const before = positions(stones.lit.mesh);
+  expect(before).toHaveLength(rocksInWorld.length);
+  const at = placeAt(r, 0, row, 7);
+  expect(r.runtime.round.lastClear).toEqual(cells);
+  expect(r.runtime.round.lastFishCells).toEqual([cells[0]]);
+  for (const ms of [0, 110, 130, 450, 760]) {
+    until(r, at, ms);
+    const c = r.draw();
+    expect(positions(stones.lit.mesh), `${ms} ms lit rock positions`).toEqual(before);
+    expect(positions(stones.ink.mesh), `${ms} ms rock outlines`).toEqual(before);
+    expect(c.glowing.map(g => g.space)).toEqual(ms < 120 ? cells : []);
+    expect(inside(r.world).lights.mesh.count).toBe(ms >= 130 && ms < 750 ? cells.length : 0);
+  }
 });
 
 describe("RB1.14 Clean Reef", () => {
@@ -500,6 +521,52 @@ describe("RB1.14 Reduce Motion: the same timings, with nothing left moving", () 
       const moving = play(oneLine(), { reduced: false, atmosphere: { timeOfDay: "night", weather } });
       moving.step(100);
       expect(inside(moving.world).weather.mesh.count, `${weather} with motion`).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("RB1.20 Reduce Motion on rocky reefs", () => {
+  it.each(["w4-1", "w5-4", "w6-1"] as const)("%s fades a rock line in 300 ms and keeps all rocks drawn and still", id => {
+    const reef = craft(id, [], [polyp(), polyp(1), polyp(3)]);
+    const row = Math.floor(reef.rules.rocks[0]! / 8);
+    const coral = rowCells(row).filter(cell => !reef.rules.rocks.includes(cell));
+    const r = play(craft(id, coral.slice(0, -1), reef.pieces, { fish: [coral[0]!] }), { reduced: true });
+    const scene = inside(r.world);
+    const stoneFrame = (mesh: InstancedMesh) => {
+      const matrix = new Matrix4(), color = new Color();
+      return {
+        visible: mesh.visible,
+        materials: (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(
+          (material: Material & { color?: Color }) => [material.opacity, material.transparent, material.color?.getHex()],
+        ),
+        instances: Array.from({ length: mesh.count }, (_, i) => {
+          mesh.getMatrixAt(i, matrix);
+          if (mesh.instanceColor) mesh.getColorAt(i, color);
+          return [...matrix.elements, ...(mesh.instanceColor ? color.toArray() : [])];
+        }),
+      };
+    };
+    const stones = () => [stoneFrame(scene.stones.lit.mesh), stoneFrame(scene.stones.ink.mesh)];
+    const before = stones();
+    for (const batch of before) {
+      expect(batch.visible).toBe(true);
+      expect(batch.instances).toHaveLength(reef.rules.rocks.length);
+    }
+    const at = placeAt(r, 0, row, 7);
+    expect(r.runtime.round.lastClear).toEqual(coral);
+    let fadePositions: ReturnType<typeof positions> | undefined;
+    for (const ms of [0, 110, 120, 270, 419, 420, 760]) {
+      until(r, at, ms);
+      expect(stones(), `rock visibility, transforms and opacity at +${ms} ms`).toEqual(before);
+      if (ms >= 120 && ms < 420) {
+        expect(scene.lights.mesh.count).toBe(coral.length);
+        expect(scene.lightMat.opacity).toBeCloseTo(0.9 * (420 - ms) / 300, 6);
+        const current = positions(scene.lights.mesh);
+        fadePositions ??= current;
+        expect(current).toEqual(fadePositions);
+      } else {
+        expect(scene.lights.mesh.count).toBe(0);
+      }
     }
   });
 });

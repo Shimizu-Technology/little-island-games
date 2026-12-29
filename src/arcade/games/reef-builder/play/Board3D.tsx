@@ -59,11 +59,12 @@ import { reef3DPassedBest } from "./best";
 import { reef3DTrayCoralRect } from "./gesture";
 import { createReef3DIdle, reef3DIdleMove, reef3DIdlePose, reef3DIdleShowing, reef3DIdleStep, reef3DIdleTouched, REEF3D_IDLE_MS, type Reef3DIdleMove, type Reef3DIdlePose } from "./idle";
 import type { Reef3DLayout, Reef3DLayoutMode, Reef3DRect } from "./layout";
+import type { ReefWorld } from "./levels3d";
 import { Reef3DFrameClock } from "./meter";
 import { reef3DOpening, type Reef3DSaved } from "./resume";
 import type { Reef3DState } from "./state";
 import { REEF3D_FIRST_DROP } from "./words";
-import { createReef3DFx, reef3DCelebration, reef3DFxLabels, reef3DFxOn, reef3DFxPassedBest, reef3DFxPrune, type Reef3DFx, type ReefFxLabels } from "./celebrate";
+import { reef3DCelebration, reef3DFxLabels, reef3DFxOn, reef3DFxPassedBest, reef3DFxPrune, type ReefFxLabels } from "./celebrate";
 import { reef3DCues, reef3DVibrate } from "./sounds";
 import { REEF3D_CHOOSE_FIRST, reef3DChosenLine, reef3DCoralLabel, reef3DEventLines, reef3DFitLine, Reef3DReaderQueue, reef3DSpaceLabel } from "./a11y";
 import { REEF3D_SPOT_DASH, REEF3D_SPOT_DASH_WIDTH, REEF3D_SPOT_EDGE, REEF3D_SPOT_EDGE_WIDTH, reef3DKeyAction, type Reef3DKeyAction } from "./keys";
@@ -120,6 +121,8 @@ export type ReefBoard3DProps = ArcadeBoardProps & {
    * and never reads the frames shown on screen, so a family build never calls `getPresentedFrames`.
    */
   measureFrames?: boolean;
+  /** Free Play's scenery in map order, supplied by the entry from the switched-on worlds. */
+  sceneryCycle?: readonly ReefWorld[];
   /** A saved round was handed over that can't be played, so a new round opened instead. Called once, as it opens. */
   onRefusedSave?: () => void;
   /** The app's haptics setting (Sound and effects both on), read by RoundStore.tsx. Left out, nothing vibrates. */
@@ -278,7 +281,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     if (focus) sendReaderTo(focus.kind === "coral" ? coralNodes.current[focus.slot] ?? null : spaceNodes.current[focus.space] ?? null);
     if (line) announce(line);
   }, [due]);
-  const fx = useRef<Reef3DFx>(createReef3DFx());
+  const fx = useRef(opening.fx);
   const streaks = mode !== "make-ten";
   const clockMs = useRef(0);
   // The play time at which Pip's cheer last sounded, so a same-frame "passed best" never sounds it again.
@@ -427,7 +430,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
     if (live.current && !reduced) clock.current += dt;
     fx.current = reef3DFxPrune(fx.current, run.current.runtime.timeline.playTimeMs);
     const celebration = reef3DCelebration(fx.current, run.current.runtime, reduced, { bandRight: f.layout.orientation === "sideways" });
-    world.update(reef3DSceneFrame(run.current, f, { clock: clock.current, reducedMotion: reduced, outfit, celebration, ...(atmosphere ? { atmosphere } : {}) }));
+    world.update(reef3DSceneFrame(run.current, f, { clock: clock.current, reducedMotion: reduced, outfit, celebration, sceneryCycle: props.sceneryCycle, ...(atmosphere ? { atmosphere } : {}) }));
     const nextLabels = reef3DFxLabels(fx.current, run.current.runtime, reduced);
     if (!sameLabels(labels, nextLabels)) setLabels(nextLabels);
     world.render(renderer);
@@ -616,7 +619,8 @@ function readerLabels(run: Reef3DBoardRun): ReaderView {
   const lit = new Set(g.tapTarget && !g.drag ? g.tapTarget.cells.map((c) => c.row * 8 + c.col) : []);
   const aimSpace = aim ? aim.row * 8 + aim.col : -1;
   const aimLine = aim && selected !== null ? reef3DFitLine(round, selected, aim.row, aim.col) : null;
-  const spaces = Array.from({ length: 64 }, (_, s) => reef3DSpaceLabel({ board: d.board, rules: round.rules }, d.fish, Math.floor(s / 8), s % 8, { lit: lit.has(s), aimLine: s === aimSpace ? aimLine : null }));
+  const reef = { board: d.board, rules: round.rules, appearance: d.appearance };
+  const spaces = Array.from({ length: 64 }, (_, s) => reef3DSpaceLabel(reef, d.fish, Math.floor(s / 8), s % 8, { lit: lit.has(s), aimLine: s === aimSpace ? aimLine : null }));
   return { corals, spaces, chosen: selected !== null };
 }
 

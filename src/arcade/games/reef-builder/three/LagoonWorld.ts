@@ -153,6 +153,8 @@ export const PIP_FLOAT_PT = 0.5;
 const WILD_CLUMPS = 14;
 /** Clean Reef school fish length (pt). */
 const SCHOOL_FISH_PT = 15;
+/** Seconds to blend Free Play's scenery on the scene clock. */
+const SCENERY_FADE = 0.8;
 
 export type LagoonFrameStats = { drawCalls: number; triangles: number };
 
@@ -198,6 +200,8 @@ export class LagoonWorld {
   private layoutAt = '';
   private lookNow: ResolvedReefLook;
   private lookAt = '';
+  private sceneryAt: ReefSceneFrame['scenery'];
+  private sceneryFade: { start: number; from: Float32Array[]; to: Float32Array[] } | null = null;
   private outfitNow: OutfitId;
   private stand: Stand;
   private rigTop = 1.9;
@@ -384,6 +388,7 @@ export class LagoonWorld {
     this.stand = { rimY: 0, standTop: 0, islanderZ: -40, pip: { scale: 1, bottomY: 0, height: 1 }, rail: null };
     this.applyLook(this.lookNow);
     this.applyLayout(this.layoutNow);
+    this.layoutBackdrop(this.layoutNow);
   }
 
   get layout(): ReefStageLayout { return this.layoutNow; }
@@ -445,7 +450,7 @@ export class LagoonWorld {
     this.placeCharacters(this.layoutNow);
   }
 
-  private applyLook(look: ResolvedReefLook): void {
+  private applyLook(look: ResolvedReefLook, weatherChanged = true): void {
     this.lookNow = look;
     const s = look.sky;
     this.scene.background = null;
@@ -453,12 +458,11 @@ export class LagoonWorld {
     this.ambient.intensity = s.ambientIntensity;
     this.sun.color.set(s.sunColor); this.sun.intensity = look.sunIntensity;
     this.sun.position.set(s.sunPosition[0], s.sunPosition[1], s.sunPosition[2]);
-    if (look.weather.form !== PARTICLE.none) {
+    if (weatherChanged && look.weather.form !== PARTICLE.none) {
       this.swap(this.weather.mesh, weatherParticleGeometry(look.weather.form, look.weather.particle, look.weather.particleAlt));
       // Leaves are lit like the scenery; the other particles glow.
       this.weather.mesh.material = look.weather.form === PARTICLE.leaf ? this.materials.lit : this.materials.glow;
     }
-    this.layoutBackdrop(this.layoutNow);
   }
 
   private applyLayout(f: ReefStageLayout): void {
@@ -467,7 +471,6 @@ export class LagoonWorld {
     this.layoutCoralInk(f);
     this.layoutFrame(f);
     this.placeCharacters(f);
-    this.layoutBackdrop(f);
     this.layoutWildReef(f);
   }
 
@@ -483,7 +486,11 @@ export class LagoonWorld {
     const cx = (p.left + p.right) / 2, span = p.right - p.left + 60;
     this.horizonZ = waterDepthAt(f, this.horizonY(f), WATER_Y);
     const near = Math.max(60, (WATER_Y * COS_PITCH - p.bottom + 4) / SIN_PITCH);
-    this.swap(this.lagoon, lagoonGeometry(look, near, this.horizonZ - 1, span));
+    const shade = {
+      from: waterDepthAt(f, f.tray.y - 2.6 * f.cell, WATER_Y),
+      to: waterDepthAt(f, f.tray.y - 0.5 * f.cell, WATER_Y),
+    };
+    this.swap(this.lagoon, lagoonGeometry(look, near, this.horizonZ - 1, span, shade));
     this.lagoon.position.set(cx, WATER_Y, 0);
     // Islets: whole on screen, one at each edge, never cut off by the viewport.
     const rise = ISLET_RISE_PT / (f.cell * COS_PITCH), inset = ISLET_HALF_WIDTH_PT + ISLET_MARGIN_PT;
@@ -498,6 +505,23 @@ export class LagoonWorld {
     this.sky.scale.set(p.right - p.left + 8, p.top - p.bottom + 8, 1);
     const ux = (p.top + p.bottom) / 2;
     this.sky.position.set(cx, ux * COS_PITCH - d * SIN_PITCH, -ux * SIN_PITCH - d * COS_PITCH);
+  }
+
+  private backdropColours() {
+    return [this.sky, this.lagoon, this.islets].map(mesh => mesh.geometry.getAttribute('color'));
+  }
+
+  private blendScenery(clock: number, reducedMotion: boolean): void {
+    const fade = this.sceneryFade;
+    if (!fade) return;
+    const t = reducedMotion ? 1 : clamp((clock - fade.start) / SCENERY_FADE, 0, 1);
+    const mix = t * t * (3 - 2 * t);
+    this.backdropColours().forEach((colours, mesh) => {
+      const from = fade.from[mesh], to = fade.to[mesh], values = colours.array;
+      for (let i = 0; i < values.length; i++) values[i] = from[i] + (to[i] - from[i]) * mix;
+      colours.needsUpdate = true;
+    });
+    if (t === 1) this.sceneryFade = null;
   }
 
   /**
@@ -660,16 +684,28 @@ export class LagoonWorld {
 
   update(frame: ReefSceneFrame): void {
     const layout = frame.layout ?? reefStageLayout(frame.width, frame.height, frame.insets);
-    const lk = lookKey(frame.atmosphere ?? defaultAtmosphere);
-    if (lk !== this.lookAt) {
+    const atmosphere = frame.atmosphere ?? defaultAtmosphere;
+    const scenery = frame.scenery ?? 'w1';
+    const lk = lookKey(atmosphere);
+    const skyChanged = lk !== this.lookAt;
+    const lookChanged = skyChanged || scenery !== this.sceneryAt;
+    const from = lookChanged && !skyChanged && !frame.reducedMotion
+      ? this.backdropColours().map(c => Float32Array.from(c.array)) : null;
+    if (lookChanged) {
       this.lookAt = lk;
-      this.applyLook(resolveReefLook(frame.atmosphere ?? defaultAtmosphere));
+      this.sceneryAt = scenery;
+      this.sceneryFade = null;
+      this.applyLook(resolveReefLook(atmosphere, scenery), skyChanged);
     }
     const fk = layoutKey(layout);
-    if (fk !== this.layoutAt) {
+    const layoutChanged = fk !== this.layoutAt;
+    if (layoutChanged) {
       this.layoutAt = fk;
       this.applyLayout(layout);
     }
+    if (lookChanged || layoutChanged) this.layoutBackdrop(layout);
+    if (from) this.sceneryFade = { start: frame.clock, from, to: this.backdropColours().map(c => Float32Array.from(c.array)) };
+    this.blendScenery(frame.clock, frame.reducedMotion);
     if (frame.outfit) this.setOutfit(frame.outfit);
     const f = this.layoutNow;
 

@@ -19,11 +19,13 @@
  * `opened` says which happened, so the board knows whether the round is new.
  */
 import { createReef3DRuntime, resumeReef3DRuntime, type Reef3DRuntime } from "./engine3d";
+import { createReef3DFx, reef3DWelcomeFx, type Reef3DFx } from "./celebrate";
 import { fromSavedReef, type SavedV2ReefState } from "./fromSavedReef";
 import { validReef3DState, type Reef3DLevelId, type Reef3DState } from "./state";
 
 export type Reef3DOpening = {
   readonly runtime: Reef3DRuntime;
+  readonly fx: Reef3DFx;
   /** "new" for a fresh round, "record" for a device record's round, "converted" for a v2 round converted now. */
   readonly opened: "new" | "record" | "converted";
 };
@@ -32,14 +34,18 @@ export type Reef3DOpening = {
 export type Reef3DSaved = Reef3DState | { readonly version: 2 } | undefined;
 
 /** The saved state, if it can be played as a round of `level`: a valid 3D state, or a v2 state that converts. */
-export function reef3DSavedRound(level: Reef3DLevelId, saved: Reef3DSaved): { state: Reef3DState; opened: "record" | "converted" } | null {
+function reef3DSavedRound(level: Reef3DLevelId, saved: Reef3DSaved): { state: Reef3DState; opened: "record" | "converted"; fx: Reef3DFx } | null {
   if (!saved || typeof saved !== "object") return null;
   if (saved.version === 1) {
-    return validReef3DState(saved) && saved.level === level ? { state: saved, opened: "record" } : null;
+    return validReef3DState(saved) && saved.level === level ? { state: saved, opened: "record", fx: createReef3DFx() } : null;
   }
   if (saved.version === 2) {
-    const converted = fromSavedReef({ version: 1, game: "reef-builder", round: "resumed", state: saved as SavedV2ReefState });
-    return converted && converted.level === level ? { state: converted.state, opened: "converted" } : null;
+    const state = saved as SavedV2ReefState;
+    const converted = fromSavedReef({ version: 1, game: "reef-builder", round: "resumed", state });
+    return converted && converted.level === level ? {
+      state: converted.state, opened: "converted",
+      fx: reef3DWelcomeFx(converted.welcomeClear, state.appearance, converted.welcomePoints),
+    } : null;
   }
   return null;
 }
@@ -47,6 +53,6 @@ export function reef3DSavedRound(level: Reef3DLevelId, saved: Reef3DSaved): { st
 /** The round the board opens: the saved one when it can be played, else a new round from `seed` and `helper`. */
 export function reef3DOpening(level: Reef3DLevelId, seed: number, helper: boolean, saved?: Reef3DSaved): Reef3DOpening {
   const resumed = reef3DSavedRound(level, saved);
-  if (resumed) return { runtime: resumeReef3DRuntime(resumed.state), opened: resumed.opened };
-  return { runtime: createReef3DRuntime(level, seed, helper), opened: "new" };
+  if (resumed) return { runtime: resumeReef3DRuntime(resumed.state), opened: resumed.opened, fx: resumed.fx };
+  return { runtime: createReef3DRuntime(level, seed, helper), opened: "new", fx: createReef3DFx() };
 }

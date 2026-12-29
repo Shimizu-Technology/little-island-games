@@ -17,6 +17,7 @@
  */
 import type { ReefCelebration, ReefSceneFrame, ReefTraySlot } from "../three/frame";
 import type { Atmosphere } from "../../../../atmosphere/palette";
+import { worldOf } from "../../../types";
 import type { Reef3DBoardFrame } from "./band";
 import { BOARD_SIZE, CORALS } from "./corals";
 import {
@@ -43,6 +44,7 @@ import {
 } from "./gesture";
 import { showReef3DFit, type Reef3DFitHint } from "./hint";
 import type { Reef3DLayout, Reef3DRect } from "./layout";
+import { REEF_3D_FREE_PLAY, type ReefWorld } from "./levels3d";
 
 /** A coral floating home: where it was drawn (screen points, full size) when it let go. */
 export type Reef3DFloat = { readonly slot: number; readonly from: Reef3DRect };
@@ -291,7 +293,7 @@ export function reef3DPutBack(run: Reef3DBoardRun): Reef3DBoardRun {
 /**
  * Moves the chosen coral's spot to top-left (row, col) and shows the landing light there where it can land, as a first
  * tap on that space does (Helper's forgiving drop included). Where it can't, the light goes and the spot stays, so the
- * next move goes on from it. `keepOn` (the keyboard's and the custom actions' moves) keeps the whole coral on the reef.
+ * next move goes on from it. `keepOn` keeps the whole coral on the reef for the keyboard.
  */
 export function reef3DAim(run: Reef3DBoardRun, row: number, col: number, keepOn = false): Reef3DBoardRun {
   const slot = run.gesture.selectedSlot, round = run.runtime.round;
@@ -416,6 +418,7 @@ export type Reef3DSceneOptions = {
   readonly reducedMotion: boolean;
   readonly outfit?: ReefSceneFrame["outfit"];
   readonly atmosphere?: Atmosphere;
+  readonly sceneryCycle?: readonly ReefWorld[];
   /** RB1.14's celebrations this frame (play/celebrate.ts). The Clean Reef's school swims from it. */
   readonly celebration?: ReefCelebration;
 };
@@ -452,6 +455,10 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
   const { runtime, gesture } = run, round = runtime.round, layout = frame.layout;
   const display = reef3DDisplay(runtime);
   const makeTen = round.rules.targetSum !== undefined;
+  const cycle = options.sceneryCycle;
+  const scenery = round.level === "endless"
+    ? cycle?.length ? cycle[Math.floor(round.lines / REEF_3D_FREE_PLAY.sceneryStepLines) % cycle.length] : "w1"
+    : worldOf(round.level);
   const ox = frame.origin.x, oy = frame.origin.y;
   const dragSlot = gesture.drag?.slot ?? null;
 
@@ -509,6 +516,7 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
     rocks: round.rules.rocks,
     fish: display.fish,
     makeTen,
+    scenery: scenery === "learn" ? "w1" : scenery,
     landing: landing ? landing.cells.map((c) => c.row * BOARD_SIZE + c.col) : [],
     preview,
     tray,

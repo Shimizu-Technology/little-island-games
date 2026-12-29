@@ -164,8 +164,9 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
     // tests/reef-3d-core-rules-part2.test.ts and tests/reef-3d-wiring.test.ts; its other modules stay pure and are checked here.
     // RB1.16 adds the accessible tray and reef (ReaderReef.tsx), a board view file.
     const board = ["Board3D.tsx", "ReaderReef.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
+    // RB1.19's whole.ts wires the registry details to the world switch.
     // RB1.17's Show me picture (ShowMe.tsx) is screen-facing too; its round, framing and modes stay pure and are checked here.
-    const screenWiring = ["Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];
+    const screenWiring = ["whole.ts", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];
     const wiring = new Set(["choose.ts", "entry.tsx", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     const forbidden = [
@@ -219,8 +220,10 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
       expect(src, path.relative(ROOT, file)).not.toMatch(/reef-builder\/play\/(?:engine3d|dealer)\b/);
     }
 
-    const entrySrc = readFileSync(path.join(PLAY_DIR, "entry.tsx"), "utf8");
-    expect(entrySrc).not.toMatch(/engine3d|dealer/);
+    for (const file of ["entry.tsx", ...screenWiring]) {
+      const src = readFileSync(path.join(PLAY_DIR, file), "utf8");
+      expect(src, file).not.toMatch(/\b(?:engine3d|dealer)\b/);
+    }
 
     const playsSrc = readFileSync(path.join(ROOT, "src/arcade/plays.tsx"), "utf8");
     expect(playsSrc).toContain('skill: "num.make-ten"');

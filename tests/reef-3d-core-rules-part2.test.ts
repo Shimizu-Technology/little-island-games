@@ -222,8 +222,7 @@ function makeRandomSettledBoard(
 
 describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
   it("keeps every Reef play/ engine file pure, the wiring off the engine, and REEF_3D empty", () => {
-    // `choose.ts` holds the switch and `entry.tsx` is the RB1.03 wiring that reads it (pinned as the switch's only
-    // reader by tests/reef-off-switch.test.ts); every other play/ file is a pure engine file.
+    // `choose.ts` holds the switch; tests/reef-off-switch.test.ts pins its readers.
     // RB1.12's board view files draw and take touches (React, the GL stage, gestures); tests/reef-3d-board-imports.test.ts
     // pins what they may import and that they read no clock or random. Its band.ts and run.ts stay pure and are checked here.
     // RB1.13 (issue #587) adds the screen-facing wiring: the 3D round (Round3D.tsx, which loads the board, the Pause part and
@@ -232,9 +231,10 @@ describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
     // RB1.16 (issue #590) adds one board view file, the accessible tray and reef (ReaderReef.tsx, React views); its reader
     // words (a11y.ts) and web keys (keys.ts) stay pure and are checked here.
     const board = ["Board3D.tsx", "ReaderReef.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
+    // RB1.19's whole.ts wires the registry details to the world switch.
     // RB1.17 (issue #591) adds the Show me lesson's picture (ShowMe.tsx: React, the GL stage, its stills' timers), loaded
     // only by Round3D.tsx's lazy import; its round, framing and modes (lesson.ts, lessonView.ts, lessonModes.ts) stay pure.
-    const screenWiring = ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];
+    const screenWiring = ["entry.tsx", "whole.ts", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];
     const wiring = new Set(["choose.ts", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     expect(playFiles.map((f) => path.basename(f))).toEqual(expect.arrayContaining(["engine3d.ts", "dealer.ts"]));
@@ -919,6 +919,26 @@ describe("RB1.05 zero-lockout animations and Pause rules", () => {
 });
 
 describe("RB1.05 Helper forgiving drop and mid-round toggle", () => {
+  it("uses the same R16 neighbours when the rounded footprint covers a rock", () => {
+    const polyp: Reef3DTrayPiece = { shape: 0, value: 1, color: 1, source: "dealt" };
+    const pieces = [polyp, null, null];
+    const reef = makeCustomState("w4-1", [], pieces, { helper: true });
+    expect(reef.board[18]).toBe(ROCK_VALUE);
+    expect(resolveDropSpot(reef, polyp, 1.7, 2)).toEqual({ row: 1, col: 2, forgiven: true });
+    expect(resolveDropSpot(reef, polyp, 2, 2)).toEqual({ row: 3, col: 2, forgiven: true });
+    const diagonal = makeCustomState("w4-1", [10, 17, 19, 26], pieces, { helper: true });
+    expect(resolveDropSpot(diagonal, polyp, 2, 2)).toEqual({ row: 3, col: 1, forgiven: true });
+
+    const after = reduceReef3D(reef, { type: "place", slot: 0, row: 2, col: 2 });
+    expect([after.moves, after.hearts, after.board[18], after.board[26]]).toEqual([1, reef.hearts, ROCK_VALUE, 1]);
+    const withoutHelper = makeCustomState("w4-1", [], pieces);
+    const noNeighbour = makeCustomState("w4-1", [9, 10, 11, 17, 19, 25, 26, 27], pieces, { helper: true });
+    for (const rejected of [withoutHelper, noNeighbour]) {
+      expect(resolveDropSpot(rejected, polyp, 2, 2)).toBeNull();
+      expect(reduceReef3D(rejected, { type: "place", slot: 0, row: 2, col: 2 })).toEqual(rejected);
+    }
+  });
+
   it("searches only the 8 adjacent spots around a blocked on-board spot, picks nearest Euclidean, breaks ties larger r then smaller c, never reaches > 0.5 off board", () => {
     const polyp: Reef3DTrayPiece = { shape: 0, value: 1, color: 1, source: "dealt" };
     const block: Reef3DTrayPiece = { shape: 6, value: 1, color: 2, source: "dealt" };

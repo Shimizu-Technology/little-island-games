@@ -52,7 +52,7 @@ function round(level: ReefState['level'], seed: number) {
 const PLAYED = 'a6336a85d38be6e28d3fcb47d595b12ee51d4597e88254883556b9fdbdceda07';
 
 describe('the Reef Builder off switch, empty', () => {
-  it('switches nothing on, and only Reef Builder\'s entry wrapper, the boundary table and the sound gate read it', () => {
+  it('switches nothing on, and only the Reef entry, world details, boundary table and sound gate read it', () => {
     expect(REEF_3D).toBeInstanceOf(Set);
     expect(REEF_3D.size).toBe(0);
     for (const id of [...new Set(reefLevels.map(l => l.world)), 'endless' as const]) expect(REEF_3D.has(id), id).toBe(false);
@@ -62,6 +62,7 @@ describe('the Reef Builder off switch, empty', () => {
       join('src', 'arcade', 'boundaries.ts'),
       join('src', 'arcade', 'gameSounds.ts'),
       join('src', 'arcade', 'games', 'reef-builder', 'play', 'entry.tsx'),
+      join('src', 'arcade', 'games', 'reef-builder', 'play', 'whole.ts'),
     ]);
     // The sound gate: Reef's entry is spread in only while a world is on, and nothing else there reads the switch.
     const sounds = readFileSync('src/arcade/gameSounds.ts', 'utf8');
@@ -190,5 +191,29 @@ describe('the Reef Builder off switch, empty', () => {
       }
     }
     expect(digest.digest('hex')).toBe(PLAYED);
+  });
+});
+
+describe('RB1.19 builds ahead with its production switch empty', () => {
+  it('keeps the production map data byte-identical to the base', () => {
+    const reef = arcadeGames.find(g => g.id === 'reef-builder');
+    const hash = createHash('sha256').update(JSON.stringify(reef)).digest('hex');
+    // The Reef registry entry in program/4.0 at 77d364ae.
+    expect(hash).toBe('b33f9593311ca3a9d2a2612419cbc9b2b1418241fc9c0df734308c8f4d124b6e');
+  });
+});
+
+describe('RB1.20 only exposes the rocky accessibility board when its world is on', () => {
+  it('keeps the same 2D board and levels across Worlds 2–6 with the production switch empty', () => {
+    const Board = () => null as never;
+    const Board3D = () => { throw new Error('3D board reached with the switch off'); };
+    const entry = { levels: reefLevels, level: reefLevel, Board } as unknown as Omit<ArcadePlay, 'savedRound'>;
+    const off = withReef3D(entry, { Board3D });
+    expect(off.Board).toBe(Board);
+    expect(off.levels).toBe(reefLevels);
+    for (const level of reefLevels.filter(l => /^w[2-6]$/.test(l.world))) {
+      expect(off.savedRound!.plays3D(level), level.id).toBe(false);
+      expect(off.level(level.id), level.id).toEqual(reefLevel(level.id));
+    }
   });
 });
