@@ -43,7 +43,8 @@
  *   place he goes is kept far enough inside its left and right edges that no point of him, flukes included, at any
  *   pitch, roll or heading, is ever cut by them (`FLIP_REACH`). On a narrow upright screen he leaps a little in from a
  *   toss near the band's edge.
- * - **Reduce Motion:** he stays still in the waves between tosses (no bob, no rock, no swim, no turn). He still leaps
+ * - **Reduce Motion:** he stays still in the waves between tosses (no bob, no rock, no swim, no turn, no rearing up:
+ *   each leap starts from him lying flat). He still leaps
  *   with each toss and cheers, since they are what he does. His rest spot is under the next launch point: the second
  *   half of each toss's leap carries him across to it through the air (always facing right), and a
  *   quicker, shallower dive (`DIVE_REDUCED_SECONDS`) has him lying still there soon after, so he never moves across
@@ -312,12 +313,15 @@ export function flipPath(s: SplashState, clock: number, cheer: number | null, re
     return { ...m, turn };
   });
   const yaw = (t: number) => yawAt(turns, done ? Math.min(t, end) : t);
-  /** At rest in the waves at `t`: bobbing (not under Reduce Motion), sunk out of view for a move under Reduce Motion, rearing up before a toss. */
+  /**
+   * At rest in the waves at `t`: bobbing and rearing up before a toss, or under Reduce Motion lying still, flat, his
+   * leap starting from there (it blends from his pose, `BLEND_SECONDS`).
+   */
   const calm = (t: number): Vert => {
     const c = clock - (now - t);
     let y = REST_Y, pitch = 0;
     if (!reduced) { y += BOB_Y * Math.sin((TAU * c) / 2.6); pitch += BOB_PITCH * Math.sin((TAU * c) / 3.1); }
-    const next = launches.find(at => at > t - 1e-12 && at - t <= WIND_UP_SECONDS);
+    const next = reduced ? undefined : launches.find(at => at > t - 1e-12 && at - t <= WIND_UP_SECONDS);
     if (next !== undefined) { const k = smooth((t - (next - WIND_UP_SECONDS)) / WIND_UP_SECONDS); y = lerp(y, REST_Y, k); pitch = lerp(pitch, -DIVE_PITCH, k); }
     return { y, pitch, lean: 0 };
   };

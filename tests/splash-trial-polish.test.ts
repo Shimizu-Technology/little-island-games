@@ -256,8 +256,12 @@ describe('Flip tosses visibly at 390', () => {
     const moving = tossFrames(v, false);
     tossFrames(v, true).forEach(({ tag, frame }, i) => {
       expect(frame.flip.pose, tag).toBe('flip');
-      const { x, yaw, roll, ...rest } = frame.flip, was = moving[i].frame.flip;
-      expect(rest, tag).toEqual({ y: was.y, z: was.z, pitch: was.pitch, pose: was.pose });
+      const { x, yaw, roll, pitch, ...rest } = frame.flip, was = moving[i].frame.flip;
+      expect(rest, tag).toEqual({ y: was.y, z: was.z, pose: was.pose });
+      // Under Reduce Motion he leaps from lying flat, not reared up (splash p1.26): early in the leap his pitch is still
+      // blending into the leap's own (dolphin.ts `BLEND_SECONDS`), within 0.05 rad of it; from halfway on, the same.
+      if (tag.endsWith('0.2 into the leap')) expect(Math.abs(pitch - was.pitch), tag).toBeLessThan(0.05);
+      else expect(pitch, tag).toBe(was.pitch);
       // His rock is the same lean, turned with his heading.
       expect(Math.abs(roll), tag).toBeCloseTo(Math.abs(was.roll) * Math.abs(Math.cos(yaw ?? 0)), 9);
       if (tag.endsWith('0.2 into the leap') || tag.endsWith('0.5 into the leap')) expect({ x, yaw }, tag).toEqual({ x: was.x, yaw: was.yaw });

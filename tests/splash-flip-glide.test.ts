@@ -28,11 +28,12 @@
  *
  * Planted faults (each fails here): the old pose (resting under the latest toss, leaping from the next: the exit snap;
  * the leap's nose-down end cut to rest: the entry snap); no screen room (W1-8 cuts him on the upright iPad); a drift
- * across the waves between tosses under Reduce Motion; rings at the latest toss's launch point.
+ * across the waves between tosses under Reduce Motion, and rearing up in them before each toss; rings at the latest
+ * toss's launch point.
  */
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { dolphinAt, FLIP_LENGTH, FLIP_REACH, FLIP_Z, LEAP_SECONDS, REST_Y, type Dolphin, type FlipRoom } from '../src/arcade/games/fruit-splash/play/dolphin';
+import { DIVE_SECONDS, dolphinAt, FLIP_LENGTH, FLIP_REACH, FLIP_Z, LEAP_SECONDS, REST_Y, type Dolphin, type FlipRoom } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { endBeatSeconds } from '../src/arcade/games/fruit-splash/play/endBeat';
 import { flipRings, type FlipRing } from '../src/arcade/games/fruit-splash/play/flipRings';
 import { CHEER_SECONDS } from '../src/arcade/games/fruit-splash/play/frame';
@@ -187,10 +188,11 @@ describe('Flip moves without a break', () => {
         for (const reduced of [false, true]) {
           const d = dolphinAt(s, l.tick / TICKS_PER_SECOND, cheerOf(s), reduced, undefined, PHONE);
           if (d.pose !== 'flip') continue; // a cheer under way carries on
-          // Fresh from a cheer's dive, his leap begins from the pose he is in; otherwise he has reared up, nose up.
-          const fresh = s.events.some(e => e.kind === 'bigSplash');
+          // Fresh from a cheer's dive, his leap begins from the pose he is in; otherwise he has reared up, nose up, or
+          // under Reduce Motion he is lying flat, still, and the leap blends from there.
+          const fresh = s.events.some(e => e.kind === 'bigSplash'), pitch = reduced ? 0 : 1.1;
           // And he faces right for it, as every toss's leap has, whichever way he swam there.
-          if (Math.abs(d.x - l.x * k) > 1e-9 || Math.abs(d.yaw ?? 0) > 1e-9 || (!fresh && (Math.abs(d.pitch - 1.1) > 1e-6 || Math.abs(d.y - REST_Y) > 1e-6))) wrong.push(`${tag}${reduced ? ' RM' : ''} launch ${l.tick}: x ${d.x.toFixed(4)} for ${(l.x * k).toFixed(4)}, yaw ${(d.yaw ?? 0).toFixed(3)}, pitch ${d.pitch.toFixed(3)}, y ${d.y.toFixed(4)}`);
+          if (Math.abs(d.x - l.x * k) > 1e-9 || Math.abs(d.yaw ?? 0) > 1e-9 || (!fresh && (Math.abs(d.pitch - pitch) > 1e-6 || Math.abs(d.y - REST_Y) > 1e-6))) wrong.push(`${tag}${reduced ? ' RM' : ''} launch ${l.tick}: x ${d.x.toFixed(4)} for ${(l.x * k).toFixed(4)}, yaw ${(d.yaw ?? 0).toFixed(3)}, pitch ${d.pitch.toFixed(3)}, y ${d.y.toFixed(4)}`);
         }
       });
     }
@@ -198,26 +200,50 @@ describe('Flip moves without a break', () => {
   }, 600000);
 
   it('under Reduce Motion he never moves across between tosses: his leap carries him to his next rest spot, and there he lies still', () => {
-    const wrong: string[] = [];
+    const wrong: string[] = [], shares: Record<string, string> = {};
     let carried = 0;
     for (const tag of [...W1.filter(t => t.endsWith(' 0')), 'free']) {
-      const ps = posesOf(round(tag), true, PHONE, dolphinAt, 2);
+      const ps = posesOf(round(tag), true, PHONE, dolphinAt, 2), when = (p: (typeof ps)[number]) => p.s.tick / TICKS_PER_SECOND + (p.after ?? 0);
+      let leapt = -Infinity, diving = 0;
       for (let i = 1; i < ps.length; i++) {
         const a = ps[i - 1].d, d = ps[i].d;
-        if (Math.abs(d.x - a.x) < 1e-12) continue;
-        // Across only in the air, in a leap: never in the waves, between tosses.
-        if (a.pose === 'rest' && d.pose === 'rest' && wrong.length < 5) wrong.push(`${tag} ${ps[i].at}: moved across between tosses`);
-        else carried++;
+        if (a.pose !== 'rest') leapt = when(ps[i - 1]);
+        // He never turns under Reduce Motion.
+        if (Math.abs(d.yaw ?? 0) > 1e-12 && wrong.length < 5) wrong.push(`${tag} ${ps[i].at}: turned`);
+        if (a.pose !== 'rest' || d.pose !== 'rest') { if (Math.abs(d.x - a.x) > 1e-12) carried++; continue; }
+        // Between tosses, in the waves: still, but for the short dive just after a leap ends (`DIVE_SECONDS` at the
+        // most, when the next leap comes before a quicker one would end).
+        if (JSON.stringify(a) === JSON.stringify(d)) continue;
+        diving++;
+        if (when(ps[i]) - leapt > DIVE_SECONDS + 1e-9 && wrong.length < 5) wrong.push(`${tag} ${ps[i].at}: moved between tosses, ${(when(ps[i]) - leapt).toFixed(3)} s after his leap (${Math.abs(d.x - a.x) > 1e-12 ? 'across' : 'in place'})`);
       }
-      // Lying in the waves he is still, with no bob: lying flat and still for a share of every round (least W1-8's, its
-      // tosses close together, about a tenth; the rest is his leaps, dives and rearing up for each toss).
+      // Lying flat and still in the waves for a share of every round: all of it but his leaps and their dives.
       const lying = ps.filter(p => p.d.pose === 'rest' && Math.abs(p.d.y - REST_Y) < 1e-12 && Math.abs(p.d.pitch) < 1e-12);
-      expect(lying.length / ps.length, tag).toBeGreaterThan(0.05);
+      const leaping = ps.filter(p => p.d.pose !== 'rest').length;
+      shares[tag] = `lying ${(lying.length / ps.length).toFixed(3)}, leaping ${(leaping / ps.length).toFixed(3)}, diving ${(diving / ps.length).toFixed(3)}`;
+      expect(lying.length / ps.length, tag).toBeGreaterThan(0.1);
     }
+    console.log('Reduce Motion, share of each round:', shares);
     console.log(`Reduce Motion: ${carried} samples carried across in a leap, none between tosses`);
     expect(carried).toBeGreaterThan(100);
     expect(wrong).toEqual([]);
   }, 600000);
+
+  it('planted fault: under Reduce Motion, rearing up in the waves before each toss (p1.26\'s first build) fails', () => {
+    const rear: Pose = (s, clock, cheer, reduced, afterEnd, room) => {
+      const d = dolphinAt(s, clock, cheer, reduced, afterEnd, room), next = s.nextToss ?? -1;
+      if (d.pose !== 'rest' || next < 0) return d;
+      const soon = (next - s.tick) / TICKS_PER_SECOND;
+      return soon < 0.4 ? { ...d, pitch: d.pitch + 1.1 * (1 - soon / 0.4) } : d;
+    };
+    const ps = posesOf(round('w1-1 0'), true, PHONE, rear, 2), when = (p: (typeof ps)[number]) => p.s.tick / TICKS_PER_SECOND + (p.after ?? 0);
+    let leapt = -Infinity, moved = 0;
+    for (let i = 1; i < ps.length; i++) {
+      if (ps[i - 1].d.pose !== 'rest') leapt = when(ps[i - 1]);
+      if (ps[i - 1].d.pose === 'rest' && ps[i].d.pose === 'rest' && JSON.stringify(ps[i - 1].d) !== JSON.stringify(ps[i].d) && when(ps[i]) - leapt > DIVE_SECONDS + 1e-9) moved++;
+    }
+    expect(moved).toBeGreaterThan(0);
+  });
 
   it('planted fault: under Reduce Motion, moving across in the waves between tosses fails', () => {
     const wrong: string[] = [];
