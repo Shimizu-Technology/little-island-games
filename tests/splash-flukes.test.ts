@@ -51,14 +51,15 @@ const tossAt = (x0: number, u: number) => dolphinAt(state('play', x0, Math.round
 const restAt = (x0: number, clock: number) => dolphinAt(state('play', x0, -9999), clock, null, false);
 /**
  * The named poses of the brief and the #568 close-ups, and resting (round 2). `reads`: where the two lobes and the notch
- * must show (top and roll, where he rolls most; resting, level in the waves between bobs; the level cheer leap).
+ * must show: every one of them (the review of #690 at 9bdfd550: toss, rising and dive too, not only where he rolls
+ * most, resting and the level cheer leap).
  */
 const named = (x0: number): { tag: string; pose: Dolphin; reads: boolean }[] => [
-  { tag: 'toss', pose: tossAt(x0, 0.16), reads: false },
-  { tag: 'rising', pose: tossAt(x0, 0.25), reads: false },
+  { tag: 'toss', pose: tossAt(x0, 0.16), reads: true },
+  { tag: 'rising', pose: tossAt(x0, 0.25), reads: true },
   { tag: 'top', pose: tossAt(x0, 0.5), reads: true },
   { tag: 'roll (the cheer\'s first rock)', pose: dolphinAt(state('play', x0, 999), 0, 0.25, false), reads: true },
-  { tag: 'dive', pose: tossAt(x0, 0.85), reads: false },
+  { tag: 'dive', pose: tossAt(x0, 0.85), reads: true },
   { tag: 'cheer', pose: dolphinAt(state('play', x0, 999), 0, 0.5, false), reads: true },
   { tag: 'rest', pose: restAt(x0, 0), reads: true },
 ];
@@ -156,7 +157,7 @@ function oldFlukes(): BufferGeometry {
 
 describe('Flip\'s flukes', () => {
   it('are two swept lobes with a notch between them', () => {
-    const g = flukesGeometry().toNonIndexed(), p = g.getAttribute('position');
+    const g = flukesGeometry(), p = g.getAttribute('position');
     let tipR = { x: 0, z: -Infinity }, tipL = { x: 0, z: Infinity }, middleRear = 0;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i);

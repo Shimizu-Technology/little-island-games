@@ -14,12 +14,14 @@
  *   plane (`FLIP_RING_Z`), so with the depth test no ring covers a whole fruit, a puffer fish or a half, as Flip never
  *   does (LagoonWorld.ts).
  * - **Reduce Motion:** none, as a missed fruit's splash is dropped.
- * - A "Show me" lesson's round has no end beat; after its end he leaps again and again, a ring each time he comes round.
+ * - **A finished round is always drawn with its end beat** (`afterEnd`, Board.tsx through run.ts): a "Show me" lesson
+ *   never reaches the round's end (its script stops while the round plays, tests/splash-lesson-view.test.tsx), so a
+ *   finished round without the beat's seconds is drawn as the beat's first frame.
  */
 import type { SplashState } from '../splash/engine';
 import { TICKS_PER_SECOND } from '../splash/tuning';
 import { CAMERA_DISTANCE } from '../three/camera';
-import { CHEER_LEAP_SECONDS, END_LEAP_SECONDS, END_SECONDS, FLIP_LENGTH, FLIP_Z, LEAP_SECONDS } from './dolphin';
+import { CHEER_LEAP_SECONDS, END_LEAP_SECONDS, FLIP_LENGTH, FLIP_Z, LEAP_SECONDS } from './dolphin';
 import { END_BEAT_SECONDS } from './endBeat';
 
 /** How long each of Flip's rings lasts (s): a missed fruit's splash lasts as long (frame.ts `SPLASH_SECONDS`). */
@@ -41,20 +43,15 @@ type Leap = { readonly from: number; readonly to: number; readonly kind: 'toss' 
 const AT_FLIP = (CAMERA_DISTANCE - FLIP_Z) / CAMERA_DISTANCE;
 
 /**
- * Flip's rings on this frame. `afterEnd` is the end beat's seconds drawn so far, as dolphin.ts takes it; `clock` the
- * board's seconds, for a lesson's leaps after its end. `lastRing` is how long his last ring of the round lasts.
+ * Flip's rings on this frame. `afterEnd` is the end beat's seconds drawn so far, as dolphin.ts takes it (none: its
+ * first frame); `_clock` the board's seconds, which no ring needs. `lastRing` is how long his last ring lasts.
  */
-export function flipRings(s: SplashState, clock: number, reduced: boolean, afterEnd?: number, lastRing = FLIP_LAST_RING_SECONDS): FlipRing[] {
+export function flipRings(s: SplashState, _clock: number, reduced: boolean, afterEnd?: number, lastRing = FLIP_LAST_RING_SECONDS): FlipRing[] {
   if (reduced) return [];
   let x = 0;
   for (const o of s.toss) x += o.x0;
   x = s.toss.length ? (x / s.toss.length) * AT_FLIP : 0;
   const done = s.phase === 'done';
-  if (done && afterEnd === undefined) {
-    // A lesson's round: he leaps again and again, each leap back in the water just as the next leaves it.
-    const age = clock % END_SECONDS;
-    return age < FLIP_RING_SECONDS ? [{ x, age, life: FLIP_RING_SECONDS, kind: 'out' }] : [];
-  }
   // Board seconds, with the end beat after the round's last tick.
   const end = done ? s.tick / TICKS_PER_SECOND : Infinity, now = (done ? end + Math.max(0, afterEnd ?? 0) : s.tick / TICKS_PER_SECOND);
   const leaps: Leap[] = [];
@@ -75,8 +72,10 @@ export function flipRings(s: SplashState, clock: number, reduced: boolean, after
       const age = now - l.from;
       if (age >= 0 && age < FLIP_RING_SECONDS) out.push({ x, age, life: FLIP_RING_SECONDS, kind: 'out' });
     }
-    // Back in as it ends on its own: still his leap just before, and not cut short by the round's end.
-    if (l.to <= now + eps && active(l.to - eps) === l && (l.kind === 'end' || l.to < end)) {
+    // Back in as it ends on its own: still his leap just before, and not cut short by the round's end. A leap ending on
+    // the round's last tick gives no ring of its own there (the end's leap begins at once), even where the seconds,
+    // worked out two ways, differ by a rounding step.
+    if (l.to <= now + eps && active(l.to - eps) === l && (l.kind === 'end' || l.to < end - eps)) {
       const life = l.kind === 'end' ? lastRing : FLIP_RING_SECONDS, age = now - l.to;
       if (age >= 0 && age < life) out.push({ x, age, life, kind: 'in' });
     }

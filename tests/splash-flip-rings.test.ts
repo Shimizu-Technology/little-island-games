@@ -7,6 +7,10 @@
  * - **A ring at each exit and entry.** Every frame where his pose takes him up out of the water (his middle rises past
  *   `OUT` above his resting height) has one of his rings just begun, and every frame where he comes back down has one
  *   begun then or on the next frame.
+ * - **Only there, and one at a time.** Every ring begins where his pose crosses the surface the way its kind says ('out'
+ *   leaving it, 'in' going back), never as he rests, in mid-leap or where a leap cut short would have ended, and no two
+ *   begin within a frame. Direct cases: a toss cut short by a cheer; a toss and a cheer cut short by Finish; a leap
+ *   ending on the round's very last tick (one ring, the end's leap out); a finished round drawn without the beat.
  * - **None under Reduce Motion,** in the frame or in the world.
  * - **None on the frame before the card:** every ring has settled by then, with `FLIP_RING_CLEAR` to spare.
  * - **Never over a fruit.** Each ring frame is drawn through the real 3D lagoon on a phone: every ring stands at his
@@ -57,7 +61,8 @@ const OUT = 0.02, FRESH = 2.5 / 60;
  */
 const RING_SEEN = 1.6;
 type Rings = (s: SplashState, clock: number, reduced: boolean, afterEnd?: number) => FlipRing[];
-type Shown = { at: string; frame: SplashFrame; card: boolean };
+/** A drawn frame, the state it is drawn from, its board seconds (`T`) and, through the end beat, the beat's seconds. */
+type Shown = { at: string; frame: SplashFrame; card: boolean; s: SplashState; T: number; after?: number };
 
 /** A round's frames as the board draws them: every 60th of a second of play, then the end beat up to the card's frame. */
 function frames(which: 'w1-4' | 'free', reduced: boolean, rings: Rings = flipRings): Shown[] {
@@ -68,26 +73,82 @@ function frames(which: 'w1-4' | 'free', reduced: boolean, rings: Rings = flipRin
     const f = splashFrame(s, view, clock, reduced, [], undefined, after);
     return { ...f, flipRings: rings(s, clock, reduced, after) };
   };
-  for (const s of states) out.push({ at: `tick ${s.tick}`, frame: with_(s, s.tick / TICKS_PER_SECOND), card: false });
+  for (const s of states) out.push({ at: `tick ${s.tick}`, frame: with_(s, s.tick / TICKS_PER_SECOND), card: false, s, T: s.tick / TICKS_PER_SECOND });
   const end = run.state, beat = endBeatSeconds(reduced, end), clock = end.tick / TICKS_PER_SECOND;
   for (let k = 1; k * DT < beat + DT; k++) {
     const after = Math.min(beat, k * DT);
-    out.push({ at: `end beat ${after.toFixed(3)} s`, frame: with_(end, clock + after, after), card: after >= beat });
+    out.push({ at: `end beat ${after.toFixed(3)} s`, frame: with_(end, clock + after, after), card: after >= beat, s: end, T: clock + after, after });
   }
   return out;
 }
 
-/** Each frame where his pose takes him up out of the water or back down, and whether one of his rings has just begun. */
+/**
+ * Each frame where his pose takes him up out of the water or back down: one of his rings of that kind ('out' as he
+ * leaves, 'in' as he goes back) has just begun there, and only one.
+ */
 function crossings(fs: Shown[]) {
   const missing: string[] = [];
   let exits = 0, entries = 0;
-  const fresh = (f: SplashFrame) => f.flipRings.some(r => r.age <= FRESH && Math.abs(r.x - f.flip.x) < 1e-9);
+  const fresh = (f: SplashFrame, kind: FlipRing['kind']) => f.flipRings.filter(r => r.kind === kind && r.age <= FRESH && Math.abs(r.x - f.flip.x) < 1e-9).length;
   for (let i = 1; i < fs.length; i++) {
     const was = fs[i - 1].frame.flip.y > REST_Y + OUT, is = fs[i].frame.flip.y > REST_Y + OUT;
-    if (!was && is) { exits++; if (!fresh(fs[i].frame)) missing.push(`out at ${fs[i].at}`); }
-    if (was && !is) { entries++; if (!fresh(fs[i].frame) && !(fs[i + 1] && fresh(fs[i + 1].frame))) missing.push(`in at ${fs[i].at}`); }
+    if (!was && is) { exits++; const n = fresh(fs[i].frame, 'out'); if (n !== 1) missing.push(`out at ${fs[i].at}: ${n} 'out' rings`); }
+    if (was && !is) {
+      entries++;
+      const n = Math.max(fresh(fs[i].frame, 'in'), fs[i + 1] ? fresh(fs[i + 1].frame, 'in') : 0);
+      if (n !== 1) missing.push(`in at ${fs[i].at}: ${n} 'in' rings`);
+    }
   }
   return { exits, entries, missing };
+}
+
+/** Where Flip's middle is (H above the water) at board second `b`, worked out from the frame's state as the board would draw it. */
+function heightAt(f: Shown, b: number): number {
+  const s = f.s;
+  if (s.phase === 'done') return splashFrame(s, view, b, false, [], undefined, Math.max(0, b - s.tick / TICKS_PER_SECOND)).flip.y;
+  // The same state at an earlier or later tick: only what had begun by then.
+  const tick = Math.round(b * TICKS_PER_SECOND), at = { ...s, tick, events: s.events.filter(e => e.tick <= tick), toss: s.toss.filter(o => o.launch <= tick) } as SplashState;
+  return splashFrame(at, view, tick / TICKS_PER_SECOND, false).flip.y;
+}
+/**
+ * Every ring as it begins: its kind and the board second it began, from the first frame that draws it (one that
+ * begins on a frame's own second may first show a frame later, its age a rounding step short of zero on the first).
+ */
+function births(fs: Shown[]) {
+  const out = new Map<string, { kind: FlipRing['kind']; b: number; f: Shown }>();
+  for (const f of fs) for (const r of f.frame.flipRings) {
+    const b = f.T - r.age, key = `${r.kind} ${Math.round(b * TICKS_PER_SECOND * 4)}`;
+    if (!out.has(key)) out.set(key, { kind: r.kind, b, f });
+  }
+  return [...out.values()].sort((a, z) => a.b - z.b);
+}
+/**
+ * Every ring begins only as his pose crosses the water's surface, the way its kind says: an 'out' where he is in the
+ * water then and above it two frames on, an 'in' where he is above it two frames before and in it then; and no two
+ * begin within a frame of each other. So none begins as he rests, in mid-leap, or where a leap cut short would have
+ * ended.
+ */
+function spurious(fs: Shown[]) {
+  const wrong: string[] = [], all = births(fs), wet = (y: number) => y <= REST_Y + OUT;
+  for (const { kind, b, f } of all) {
+    const now = heightAt(f, b), near = heightAt(f, kind === 'out' ? b + 2 * DT : b - 2 * DT);
+    if (!wet(now) || wet(near)) wrong.push(`${kind} at ${b.toFixed(4)} s (${f.at}): ${now.toFixed(3)} H then, ${near.toFixed(3)} H ${kind === 'out' ? 'after' : 'before'}`);
+  }
+  for (let i = 1; i < all.length; i++) if (all[i].b - all[i - 1].b < DT - 1e-9) wrong.push(`${all[i - 1].kind} and ${all[i].kind} both at ${all[i].b.toFixed(4)} s`);
+  return { births: all.length, wrong };
+}
+
+/** A round's state for the direct cases: one toss launched at `launch` (or none), big splashes at `cheers`, at `tick`. */
+const caseState = (tick: number, launch: number | null, cheers: number[], done = false) =>
+  ({ phase: done ? 'done' : 'play', tick, toss: launch === null ? [] : [{ x0: 0, launch }], events: cheers.filter(c => c <= tick).map(c => ({ kind: 'bigSplash', tick: c })) }) as unknown as SplashState;
+/** Every ring as it begins, tick by tick through the round to `endTick` (if it ends) and on through the end beat. */
+function caseBirths(launch: number | null, cheers: number[], endTick: number | null, until = 1200) {
+  const out: string[] = [], seen = new Set<string>(), step = 1 / TICKS_PER_SECOND;
+  const note = (rs: FlipRing[], T: number) => { for (const r of rs) if (r.age < step - 1e-9) { const k = `${r.kind} ${(T - r.age).toFixed(4)}`; if (!seen.has(k)) { seen.add(k); out.push(k); } } };
+  const last = endTick ?? until;
+  for (let t = 0; t < last; t++) note(flipRings(caseState(t, launch, cheers), 0, false), t / TICKS_PER_SECOND);
+  if (endTick !== null) for (let k = 0; k * step <= 1.2; k++) note(flipRings(caseState(endTick, launch, cheers, true), 0, false, k * step), endTick / TICKS_PER_SECOND + k * step);
+  return out;
 }
 
 /**
@@ -205,6 +266,13 @@ describe('Flip\'s rings', () => {
       expect(got.missing).toEqual([]);
     });
 
+    it(`${which}: a ring begins only where he crosses the water, of the kind he crosses it, one at a time`, () => {
+      const got = spurious(frames(which, false));
+      console.log(`${which}: ${got.births} rings begun; ${got.wrong.length} not at a crossing of their kind`);
+      expect(got.births).toBeGreaterThan(40);
+      expect(got.wrong).toEqual([]);
+    });
+
     it(`${which}: none under Reduce Motion, in the frame or the lagoon`, () => {
       const fs = frames(which, true), world = new LagoonWorld(defaultLook);
       let drawn = 0;
@@ -233,6 +301,36 @@ describe('Flip\'s rings', () => {
       expect(FLIP_RING_Z).toBeLessThan(DEPTH.flip);
     });
   }
+
+  it('a toss cut short by a cheer: out as each leap begins, back in once as the cheer ends, never where the toss would have', () => {
+    // Toss at 1 s (its leap would end at 2.1 s), a big splash at 1.5 s (his cheer, back in at 2.5 s).
+    expect(caseBirths(240, [360], null)).toEqual(['out 1.0000', 'out 1.5000', 'in 2.5000']);
+  });
+
+  it('a toss and a cheer cut short by Finish: no ring where they would have ended, only the end\'s leap out and back in', () => {
+    // A toss at 1 s, Finish at 1.5 s: the end's leap from 1.5 s, back in at 2.35 s; the toss would have ended at 2.1 s.
+    expect(caseBirths(240, [], 360)).toEqual(['out 1.0000', 'out 1.5000', 'in 2.3500']);
+    // A cheer at 1 s, Finish at 1.5 s: the cheer would have ended at 2 s.
+    expect(caseBirths(null, [240], 360)).toEqual(['out 1.0000', 'out 1.5000', 'in 2.3500']);
+  });
+
+  it('a leap ending on the round\'s very last tick gives one ring there, the end\'s leap out, not two', () => {
+    // Launch ticks where the toss's end, launch / 240 + 1.1, falls a rounding step short of the round's last tick, (launch + 264) / 240.
+    const short = Array.from({ length: 4000 }, (_, k) => k).filter(L => L / TICKS_PER_SECOND + 1.1 < (L + 264) / TICKS_PER_SECOND);
+    console.log(`${short.length} of 4000 launch ticks end a rounding step short of the tick; first ${short[0]}`);
+    expect(short.length).toBeGreaterThan(0);
+    for (const L of [short[0], 0, 240]) {
+      const rings = flipRings(caseState(L + 264, L, [], true), 0, false, 0);
+      expect(rings, `launch tick ${L}`).toEqual([{ x: 0, age: 0, life: FLIP_RING_SECONDS, kind: 'out' }]);
+    }
+  });
+
+  it('a finished round drawn without the end beat\'s seconds is the beat\'s first frame; none under Reduce Motion', () => {
+    const s = caseState(600, 240, [400], true);
+    for (const clock of [0, 0.3, 1.7, 5]) expect(flipRings(s, clock, false), `clock ${clock}`).toEqual(flipRings(s, clock, false, 0));
+    expect(flipRings(s, 0, false)).toHaveLength(1);
+    expect(flipRings(s, 0, true)).toEqual([]);
+  });
 
   it('planted fault: the Reduce Motion gate dropped draws rings under Reduce Motion', () => {
     const fs = frames('w1-4', true, (s, c, _r, a) => flipRings(s, c, false, a));
