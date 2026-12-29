@@ -109,7 +109,8 @@ vi.mock("../src/personalization/LearnerChip", () => ({ LearnerChip: () => null }
 vi.mock("../src/badges/ResultCard", () => ({ BadgeResultCard: () => null }));
 vi.mock("../src/arcade/PlayScene", () => ({ PlayScene: "PlayScene" }));
 vi.mock("../src/arcade/PlayTeaching", () => ({
-  PlayTeaching: ({ onPlay, onHear, detail }: { onPlay: () => void; onHear: () => void; detail: string }) => <View testID="teach-play" accessibilityHint={detail} onTouchEnd={onPlay} onTouchStart={onHear} />,
+  // As the real frame does, it draws the game's lesson (stubbed below): the lesson's intro waits for it to be shown.
+  PlayTeaching: ({ onPlay, onHear, detail, children }: { onPlay: () => void; onHear: () => void; detail: string; children?: React.ReactNode }) => <View testID="teach-play" accessibilityHint={detail} onTouchEnd={onPlay} onTouchStart={onHear}>{children}</View>,
 }));
 vi.mock("../src/arcade/Teaching", () => ({
   Teaching: ({ onPlay }: { onPlay: () => void }) => <View testID="teach-play" onTouchEnd={onPlay} />,
@@ -121,6 +122,7 @@ vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));
 vi.mock("../src/arcade/games/fruit-bat-flight/Art", () => ({ ShellMedal: () => null }));
 vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander", IslanderDesk: "IslanderDesk" }));
 // The app's own list of games and Rail Parade's own entry; only the boards and moving scenery are stand-ins.
+vi.mock("../src/arcade/games/palm-patrol/play/ShowMe", () => ({ PalmLesson: () => <View testID="palm-lesson" /> }));
 vi.mock("../src/arcade/games/palm-patrol/play/Board", () => ({ PatrolBoard: (props: Record<string, unknown>) => React.createElement("mock-patrol", props) }));
 vi.mock("../src/arcade/games/palm-patrol/play/GroveBoard", () => ({ NumberGroveBoard: (props: Record<string, unknown>) => React.createElement("mock-grove", props) }));
 vi.mock("../src/arcade/games/palm-patrol/play/PauseMeter", () => ({ PalmPauseMeter: (props: Record<string, unknown>) => React.createElement("mock-meter", props) }));

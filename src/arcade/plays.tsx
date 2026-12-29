@@ -167,6 +167,21 @@ export type ArcadePlay = {
    */
   ownLesson?: (level: ArcadeLevel | "endless") => boolean;
   /**
+   * The colour a 3D `Teach` lesson's box is drawn on (its own backdrop), for the screen's cover while the lesson's first
+   * picture is still to come (LessonFirstFrame). Left out, the cover takes the hub's own table (`LESSON_BACKDROPS`,
+   * LessonFirstFrame.tsx), and a calm sky (`LESSON_SKY`) for a game it does not list. Either one also tells the screen
+   * the lesson draws in 3D, so its intro waits for that first picture; a game with neither speaks its intro at once.
+   */
+  lessonBackdrop?: string;
+  /**
+   * Starts loading the code a level's round draws, without drawing it. The screen calls it when a level's start card or
+   * its Show me sheet opens, so a board made with kit3d's `preloadableLazy` is in by the time Start is pressed and never
+   * suspends. Calling it again does nothing more; a load that fails is tried again by the next call or the round itself.
+   */
+  preloadBoard?: (level: ArcadeLevel | "endless") => void;
+  /** The same for the level's Show me lesson (`Teach`): called when the start card or the Show me sheet opens. */
+  preloadLesson?: (level: ArcadeLevel | "endless") => void;
+  /**
    * The words under the lesson. The screen also passes the current level, so a game may explain one world
    * differently from another; an entry that takes only the first two arguments gives the same words everywhere.
    */

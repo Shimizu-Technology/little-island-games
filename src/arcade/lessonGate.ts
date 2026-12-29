@@ -19,8 +19,11 @@ export const LESSON_HINT_DELAY = 150;
  * mounts asks through `hold`, as a round's stages ask the screen. The picture is shown once every stage that asked has
  * drawn, once the lesson has drawn something and no stage asked (a 2D lesson, which therefore shows at once), or at the
  * limit, whichever comes first. A lesson whose code still loads has drawn nothing and asked nothing, so it is still to
- * come: its stage asks as it mounts. The intro said through `say` waits for that moment, and is dropped, never queued,
- * if the lesson goes first or is held then (a round started from the sheet plays under it: no sound then).
+ * come: its stage asks as it mounts. The intro said through `say` waits for that moment: the screen says a game's own
+ * lesson's intro only through here, and that lesson always draws inside its frame, a commit after the sheet opens (the
+ * sheet draws its content from its own effect). It is dropped, never queued, if the lesson goes first, the sheet closes
+ * or the app goes to the background (`dropIntro`), or the round started from the sheet is held under it (`setHeld`:
+ * no sound then).
  */
 export class LessonGate {
   private phase: 'idle' | 'open' | 'shown' = 'idle';
@@ -31,19 +34,20 @@ export class LessonGate {
   private drew3D = false;
   private limit: ReturnType<typeof setTimeout> | undefined;
   private intro: (() => void) | null = null;
+  /** The limit for an intro said before the lesson is shown, in case its frame never comes (it failed to mount). */
+  private orphan: ReturnType<typeof setTimeout> | undefined;
   private held = false;
-  /** The Show me sheet is open over this lesson (the screen says so after each commit). */
-  private sheetOpen = false;
   /** Whether the lesson has drawn something, if its frame can tell (undefined where it can't: taken as drawn). */
   private drawn: () => boolean | undefined = () => undefined;
   private listener: (() => void) | null = null;
 
   /** Given to the lesson as its `FirstFrame`. Stable, so a stage asks once. */
   readonly hold: FirstFrameHold = () => {
+    // Even after the picture is shown (a lesson whose code came in after the limit): it draws in 3D all the same.
+    this.drew3D = true;
     if (this.phase === 'shown') return () => {};
     this.waiting++;
     this.asked = true;
-    this.drew3D = true;
     this.changed();
     let done = false;
     return () => {
@@ -55,7 +59,11 @@ export class LessonGate {
     };
   };
 
-  /** The lesson's frame: what it reads to know whether the lesson drew anything, and what it redraws on. */
+  /**
+   * The lesson's frame: what it reads to know whether the lesson drew anything, and what it redraws on. As the frame
+   * goes, everything of its showing goes with it: a waiting intro, and `held` (the screen sets it again on its next
+   * commit), so nothing carries over to the next lesson, another learner's included.
+   */
   attach(drawn: () => boolean | undefined, listener: () => void) {
     this.drawn = drawn;
     this.listener = listener;
@@ -64,7 +72,8 @@ export class LessonGate {
       this.listener = null;
       this.drawn = () => undefined;
       this.drew3D = false;
-      this.intro = null;
+      this.dropIntro();
+      this.held = false;
     };
   }
 
@@ -72,9 +81,11 @@ export class LessonGate {
   activate() {
     if (this.phase !== 'idle') return;
     this.phase = 'open';
+    this.clearOrphan();
     this.limit = setTimeout(() => this.show(), LESSON_FIRST_FRAME_LIMIT);
-    this.changed();
+    // A lesson that has drawn and asked nothing shows now, in this commit; only a covered one redraws its frame.
     this.check();
+    if (this.phase === 'open' && this.asked) this.changed();
   }
 
   /** The lesson goes (the sheet closes, or the app goes to the background): an intro still waiting is dropped. */
@@ -83,24 +94,21 @@ export class LessonGate {
     this.limit = undefined;
     this.phase = 'idle';
     this.asked = false;
-    this.intro = null;
+    this.dropIntro();
     this.changed();
   }
 
-  /** Whether the round started from the sheet is held under it: no intro plays then, and one waiting is dropped. */
+  /**
+   * Whether the round started from the sheet is held under it, from the screen after each commit (its only source): no
+   * intro plays then, and one waiting is dropped.
+   */
   setHeld(held: boolean) {
     this.held = held;
-    if (held) this.intro = null;
+    if (held) this.dropIntro();
   }
 
-  /**
-   * Whether the Show me sheet is open, from the screen after each commit (after the lesson's frame has mounted). A sheet
-   * open with no lesson frame mounted has no picture to wait for: its intro plays at once, as before.
-   */
-  setSheetOpen(open: boolean) {
-    this.sheetOpen = open;
-    if (open && !this.listener && this.intro) { const intro = this.intro; this.intro = null; if (!this.held) intro(); }
-  }
+  /** The sheet is closed, or the app is in the background: an intro still waiting is dropped, even before the frame mounts. */
+  dropIntro() { this.intro = null; this.clearOrphan(); }
 
   /** The lesson may have drawn something new (its frame's layout changed). */
   check() {
@@ -111,8 +119,17 @@ export class LessonGate {
   /** Says the lesson's intro now if its picture is shown, or once it is. A later intro replaces one still waiting. */
   say(intro: () => void) {
     if (this.held) return;
-    if (this.phase === 'shown' || (this.sheetOpen && !this.listener)) { this.intro = null; intro(); return; }
+    if (this.phase === 'shown') { this.dropIntro(); intro(); return; }
     this.intro = intro;
+    // Not shown yet: the lesson's frame shows it within the limit once the lesson is active. Should the frame never
+    // become active (the lesson failed to mount), the intro still plays when the limit ends, unless it is dropped first
+    // (the sheet closed, the round is held, the app went to the background).
+    if (this.phase === 'idle' && this.orphan === undefined) this.orphan = setTimeout(() => {
+      this.orphan = undefined;
+      const waiting = this.intro;
+      this.intro = null;
+      if (waiting && !this.held && this.phase === 'idle') waiting();
+    }, LESSON_FIRST_FRAME_LIMIT);
   }
 
   /** The box is covered: a stage asked in this showing and its first picture is still to come. */
@@ -123,14 +140,18 @@ export class LessonGate {
 
   private show() {
     if (this.phase !== 'open') return;
+    // Only a covered box changes as it shows: a lesson that was never covered is not drawn again for it.
+    const covered = this.covering;
     this.phase = 'shown';
     clearTimeout(this.limit);
     this.limit = undefined;
     const intro = this.intro;
-    this.intro = null;
-    this.changed();
+    this.dropIntro();
+    if (covered) this.changed();
     if (intro && !this.held) intro();
   }
+
+  private clearOrphan() { clearTimeout(this.orphan); this.orphan = undefined; }
 
   private changed() { this.listener?.(); }
 }
