@@ -70,6 +70,18 @@ function islanderBox(world: StandWorld, f: OrderFraming): Box {
   });
   return b;
 }
+/** The picnic (its cloth, basket and fruit, with their outlines), every vertex, on screen in points (order p1.22). */
+function picnicBox(world: StandWorld, f: OrderFraming): Box {
+  const b = empty(), v = new Vector3();
+  world.picnic.updateWorldMatrix(true, true);
+  world.picnic.traverse(o => {
+    const m = o as Mesh;
+    if (!m.isMesh || !m.visible) return;
+    const p = m.geometry.getAttribute('position');
+    for (let i = 0; i < p.count; i++) grow(b, toScreen(world, f, v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld)));
+  });
+  return b;
+}
 /** The whole tower and the tray on screen in points: the whole fruit, the far tower's pieces, the merged column and the tray. */
 function towerBox(world: StandWorld, f: OrderFraming): Box {
   const b = empty(), m = new Matrix4();
@@ -165,9 +177,10 @@ describe('N1: every fruit in the end view sits nestled on the one below', () => 
   }, SLOW);
 });
 
-describe('N2: the end frame has the whole tower, the tray and the Islander head to feet in view', () => {
-  // The tray's end place swept across the envelope at 22 (the build-39 round), 90, 170 and 600 fruit, on every view,
+describe('N2: the end frame has the whole tower, the tray and the Islander head to feet in view, and the picnic', () => {
+  // The tray's end place swept across the envelope at 2, 22 (the build-39 round), 90, 170 and 600 fruit, on every view,
   // at text 1 and 1.3, with and without Reduce Motion: the end view's final frame, and after the walk to the picnic.
+  // G3 (order p1.22): the picnic's cloth and basket are whole in view too, with the Islander's margin.
   const TRAYS = Array.from({ length: 7 }, (_, i) => -TRAY_RANGE + (i * 2 * TRAY_RANGE) / 6);
   it.each([[1, false], [1.3, false], [1, true], [1.3, true]] as const)('text %s, Reduce Motion %s', (fontScale, rm) => {
     const world = new StandWorld(heaviestLook());
@@ -175,7 +188,7 @@ describe('N2: the end frame has the whole tower, the tray and the Islander head 
     for (const v of ORDER_VIEWS) {
       const inset = { top: v.top, bottom: v.bottom, left: v.left ?? 0, right: v.right ?? 0 };
       const f = framingOf(v, true, fontScale);
-      for (const n of [22, 90, 170, 600]) TRAYS.forEach((tray, k) => {
+      for (const n of [2, 22, 90, 170, 600]) TRAYS.forEach((tray, k) => {
         const helper = k % 2 === 1, hH = n * STEP_HEIGHT;
         const fit = endFit(f, tray, hH, { tall: `${n} fruit tall!`, picnic: 'Picnic time!' }, fontScale, FINISH_TEXT_MAX, inset.left, inset.right);
         moved = Math.max(moved, Math.abs(fit.shift)); lowered = Math.max(lowered, fit.lower);
@@ -183,9 +196,9 @@ describe('N2: the end frame has the whole tower, the tray and the Islander head 
         for (const t of [shown, shown + PICNIC_WALK_SECONDS + 0.05]) {
           const tag = `${v.label}, text ${fontScale}, ${n} fruit, tray ${tray.toFixed(2)}${helper ? ' (Helper)' : ''}, t ${t.toFixed(2)}`;
           world.update({ state, framing: f, reducedMotion: rm, dt: 1 / 60, end: endSceneAt(hH, t, rm, undefined, fit.zoom, fit.shift, fit.lower).scene });
-          const me = islanderBox(world, f), tower = towerBox(world, f);
+          const me = islanderBox(world, f), tower = towerBox(world, f), picnic = picnicBox(world, f);
           const left = inset.left + MARGIN, right = v.w - inset.right - MARGIN, bottom = v.h - inset.bottom - MARGIN;
-          for (const [what, b] of [['Islander', me], ['tower and tray', tower]] as const) {
+          for (const [what, b] of [['Islander', me], ['tower and tray', tower], ['picnic', picnic]] as const) {
             expect(b.x0, `${tag}: ${what} left edge`).toBeGreaterThanOrEqual(left);
             expect(b.x1, `${tag}: ${what} right edge`).toBeLessThanOrEqual(right);
             expect(b.y1, `${tag}: ${what} bottom edge`).toBeLessThanOrEqual(bottom);
@@ -202,7 +215,8 @@ describe('N2: the end frame has the whole tower, the tray and the Islander head 
     world.dispose();
     // Planted faults, each failing: the old framing (b2a446c6's endFit: the zoom fitted about the envelope's middle, the
     // tray's line where play holds it) leaves the Islander's feet 42 pt past the bottom margin at 320 x 800; this
-    // framing with no sideways move leaves the Islander 19 pt past the right margin after the walk, the tray at the left.
+    // framing with no sideways move leaves the Islander 19 pt past the right margin after the walk, the tray at the left;
+    // 93429ab1's endFit (no picnic in the framing) leaves the picnic's cloth past the right margin on the phones.
   }, SLOW);
 
   it('the Islander constants hold every look, as drawn in the end frame', () => {
@@ -229,9 +243,11 @@ describe('N2: the end frame has the whole tower, the tray and the Islander head 
     const words = { tall: '22 fruit tall!', picnic: 'Picnic time!' }, at = (v: number, tray: number) => endFit(framingOf(ORDER_VIEWS[v]), tray, 22 * STEP_HEIGHT, words, 1, FINISH_TEXT_MAX);
     // Where the screen is wide enough, a centred tray needs no move: the end frame is the one #658 drew.
     for (const label of ['iPad mini sideways', 'web 1280']) expect(at(ORDER_VIEWS.findIndex(v => v.label === label), 0).shift, label).toBe(0);
-    // On a phone the walk to the picnic takes the Islander past the right edge from any tray place; the further right, the more it moves.
-    expect(at(4, -TRAY_RANGE).shift).toBeLessThan(at(4, 0).shift);
-    expect(at(4, 0).shift).toBeLessThan(at(4, TRAY_RANGE).shift);
+    // On a phone the walk to the picnic takes the Islander past the right edge from any tray place, and the picnic's
+    // right edge (it lies where it lies, whatever the tray) past it too (order p1.22): the camera moves right, never less
+    // for a tray further right.
+    expect(at(4, -TRAY_RANGE).shift).toBeLessThanOrEqual(at(4, 0).shift);
+    expect(at(4, 0).shift).toBeLessThanOrEqual(at(4, TRAY_RANGE).shift);
     const fit = at(4, TRAY_RANGE);
     expect(fit.shift).toBeGreaterThan(0);
     for (const rm of [false, true]) for (const n of [22, 90, 170]) {
