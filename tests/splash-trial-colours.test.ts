@@ -22,7 +22,7 @@ import { FLIP_Z, REST_Y, type Dolphin } from '../src/arcade/games/fruit-splash/p
 import type { SplashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { lagoonToScreen, type SplashView } from '../src/arcade/games/fruit-splash/play/view';
 import { LagoonWorld } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { basketGeometry, FRUIT_LOOKS, fruitGeometry, pufferGeometry, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
+import { basketGeometry, PUFFER_COLOURS, SKINS } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, WEATHER_LOOKS, weatherPieces, type SkyId } from '../src/arcade/games/fruit-splash/three/sky';
 import { BASKET_DESIGN_IDS, BASKET_DESIGNS, type BasketDesign } from '../src/arcade/games/fruit-splash/three/basketLook';
 import { BAND_HALF, REACH_TOP } from '../src/arcade/games/fruit-splash/splash/tuning';
@@ -51,18 +51,31 @@ const hex = (c: Color) => `#${c.getHexString().toUpperCase()}`;
 /** Outline figures to two places and CIEDE2000 to one, as #559 and #562 reported them. */
 const two = (v: number) => Math.round(v * 100) / 100, one = (v: number) => Math.round(v * 10) / 10;
 
-/** #559's least outline contrast behind the band, by sky. */
-const BACKDROP = { day: 3.48, sunset: 3.26, night: 3.35 } as const;
+/**
+ * #559's least outline contrast behind the band, by sky. Sunset's moved from 3.26 to 3.49 with splash p1.20's lighter
+ * sunset tint on Flip (#622, `#FFF0E6` → `#FFFAF5`): his eye and smile (`#5A7E99`) were the weakest face at sunset, and
+ * under the lighter tint stand further from the dark ink. Day's moved from 3.48 to 3.46 and sunset's from 3.49 to 3.34
+ * with Flip's slate outline (World 2's look review, `FLIP_COLOURS.outline` `#4F7C98`), now his weakest face under both
+ * skies, and still over 3:1.
+ */
+const BACKDROP = { day: 3.46, sunset: 3.34, night: 3.35 } as const;
 /**
  * The nearest weather colours to a fruit or the puffer fish, in CIEDE2000. #559 reported day leaves 15.2, day rain 15.2
  * and night fireflies 16.3; day rain measures 32.4 on program/4.0 before this ticket, with the switch off
  * (tests/splash-lagoon-sky), and the same with it on, so the 32.4 is written here and the move is #559's report, not the
- * switch.
+ * switch. splash p2.01 redraws the puffer fish (a deep blue back, pale blue spikes, teal fins and a cream face): day rain
+ * and night fireflies were nearest the old grey-blue puffer fish, and move out to 35.1 and 18.1; its smoother face with
+ * no spike on it (World 2's look review) took day rain to 35.0, and the same face in fewer triangles (48 by 4) brings it
+ * back to 35.1, still nearest the puffer fish. Day leaves, nearest a fruit, stays at 15.2.
  */
-const WEATHER_NEAREST = { 'day leaves': 15.2, 'day rain': 32.4, 'night fireflies': 16.3 } as const;
+const WEATHER_NEAREST = { 'day leaves': 15.2, 'day rain': 35.1, 'night fireflies': 18.1 } as const;
 /**
  * #562's figures across the four basket designs, by sky and facing: outline contrast band (x:1) and least CIEDE2000
- * from a fruit or the puffer fish. The side faces are #562's "weakest" column.
+ * from a fruit or the puffer fish. The side faces are #562's "weakest" column. Night top's moved from 18.9 to 18.8
+ * with splash p1.20's follow-up (#622): the star apple's larger pale calyx, which marks it in grey, lightens its colour
+ * as seen a little toward the starlight basket's lilac top; still far over the bar of 15. Night front's moved from
+ * 19.4 to 19.3 with the second review (#622): the calyx raised on the skin and the shine set on the body's grid move
+ * the star apple's colour as seen the same small way.
  */
 const BASKET_BANDS: Record<string, { outline: readonly [number, number]; apart: number }> = {
   'day front': { outline: [4.38, 4.83], apart: 17.4 },
@@ -70,8 +83,8 @@ const BASKET_BANDS: Record<string, { outline: readonly [number, number]; apart: 
   'sunset front': { outline: [4.03, 4.29], apart: 17.7 },
   'sunset top': { outline: [7.38, 8.18], apart: 22.7 },
   'sunset side': { outline: [3.73, 3.92], apart: 15.9 },
-  'night front': { outline: [10.53, 10.84], apart: 19.4 },
-  'night top': { outline: [9.52, 9.84], apart: 18.9 },
+  'night front': { outline: [10.53, 10.84], apart: 19.3 },
+  'night top': { outline: [9.52, 9.84], apart: 18.8 },
 };
 
 /** Flip in each pose he takes: resting, through a toss's leap, a big splash's cheer, and the round's end. */
@@ -152,7 +165,9 @@ function skyFrame(v: SplashView, atmosphere: Atmosphere, flip: Dolphin, clock: n
 /** Each fruit's and the puffer fish's two looks the p1.15 colour checks compare: lit straight on, and as the camera sees it. */
 function looksOf(world: LagoonWorld): { name: string; colour: Rgb }[] {
   const toward = new Vector3(0, 0, 1), out: { name: string; colour: Rgb }[] = [];
-  const shapes: [string, BufferGeometry, string][] = [...Array.from({ length: FRUIT_LOOKS }, (_, k) => [`fruit ${k}`, fruitGeometry(k), SKINS[k]] as [string, BufferGeometry, string]), ['puffer fish', pufferGeometry(), '#6F8FA6']];
+  // The world's own looks, built once with it and shared (never rebuilt here, and freed only with the world).
+  const own = world.looks();
+  const shapes: [string, BufferGeometry, string][] = [...own.fruit.map((g, k) => [`fruit ${k}`, g, SKINS[k]] as [string, BufferGeometry, string]), ['puffer fish', own.puffer, PUFFER_COLOURS.back]];
   for (const [name, made, skin] of shapes) {
     const g = made.index ? made.toNonIndexed() : made, p = g.getAttribute('position'), col = g.getAttribute('color');
     const A = new Vector3(), B = new Vector3(), C = new Vector3(), n = new Vector3();
@@ -173,7 +188,6 @@ function looksOf(world: LagoonWorld): { name: string; colour: Rgb }[] {
     }
     out.push({ name: `${name} straight on`, colour: lit(skin, lightOn(world.scene, [0, 0, 1])) }, { name: `${name} as seen`, colour: sum.map(x => x / total) as unknown as Rgb });
     if (g !== made) g.dispose();
-    made.dispose();
   }
   return out;
 }

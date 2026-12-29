@@ -18,6 +18,8 @@ const fonts = vi.hoisted(() => ({ loaded: false }));
 const platform = vi.hoisted(() => ({ OS: "ios" as "ios" | "web" }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
+// The arcade screen reads Reduce Motion and the screen reader for its result card's entrance.
+vi.mock("../src/components/screenReader", () => ({ useScreenReader: () => false, announce() {} }));
 vi.mock("../src/state/storage", () => ({
   storage: {
     get: async () => db.raw,

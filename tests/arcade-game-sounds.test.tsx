@@ -5,14 +5,16 @@
  */
 import React from 'react';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
-import type { ArcadeId } from '../src/arcade/types';
+import type { ArcadeId, ArcadeLevel } from '../src/arcade/types';
 import { arcadeIds } from '../src/arcade/types';
 import type { GameSounds } from '../src/arcade/gameSounds';
 import { useArcadeAudio } from '../src/arcade/audio';
 import { beachClips } from '../src/arcade/games/beach-ball/play/effects.generated';
+import { SONG_3D } from '../src/arcade/games/shell-song/play/choose';
 
 const beach = vi.hoisted(() => ({ clips: null as readonly string[] | null }));
 await vi.hoisted(async () => {
@@ -26,7 +28,7 @@ await vi.hoisted(async () => {
   };
 });
 type Player = { source: string; play: ReturnType<typeof vi.fn> };
-const mock = vi.hoisted(() => ({ players: [] as Player[] }));
+const mock = vi.hoisted(() => ({ players: [] as Player[], beds: [] as string[] }));
 vi.mock('expo-audio', () => ({
   createAudioPlayer: (source: unknown) => {
     const player = {
@@ -37,7 +39,10 @@ vi.mock('expo-audio', () => ({
     mock.players.push(player);
     return player;
   },
-  useAudioPlayer: () => ({ play() {}, pause() {}, loop: false, volume: 0 }),
+  useAudioPlayer: (source: unknown) => {
+    mock.beds.push(String(source));
+    return { play() {}, pause() {}, loop: false, volume: 0 };
+  },
 }));
 vi.mock('../src/components/Audio', () => ({ useSoundControls: () => ({ play() {}, stop() {} }) }));
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, AccessibilityInfo: {} }));
@@ -61,13 +66,13 @@ vi.mock('../src/arcade/gameSounds', async importOriginal => {
 beach.clips = beachClips;
 
 let tree: ReactTestRenderer | undefined, audio: ReturnType<typeof useArcadeAudio>;
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players.length = 0; mock.beds.length = 0; });
 afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
 
 const on: Settings = { sound: true, help: true };
-function Host({ game }: { game: ArcadeId }) {
+function Host({ game, level }: { game: ArcadeId; level?: ArcadeLevel | 'endless' | null }) {
   // eslint-disable-next-line react-hooks/globals -- the test reads the hook's latest value.
-  audio = useArcadeAudio(game, on, false, true, false);
+  audio = useArcadeAudio(game, on, false, true, false, false, level);
   return null;
 }
 /** Opens a game and returns every voice it loaded, in order, by its clip (a repo path, or a data URI's hash). */
@@ -154,5 +159,92 @@ describe('a game brings its own sounds', () => {
       loaded[game] = { voices: clips.length, sha256: createHash('sha256').update(clips.join('\n')).digest('hex') };
     }
     expect(loaded).toEqual(TODAY_NINE);
+  });
+});
+
+describe('existing sound banks and beds with the Shell and Reef switches empty', () => {
+  const card: ArcadeLevel = { id: 'w1-1', world: 'w1', index: 0, name: 'First level', goals: ['First', 'Second', 'Third'] };
+  it.each(arcadeIds)('%s loads at map mount and keeps the same voices and bed on card open', async game => {
+    const clips = await bank(game);
+    expect(clips).toHaveLength(TODAY_NINE[game]?.voices ?? (game === 'fruit-splash' ? 24 : 27));
+    const players = [...mock.players];
+    const bed = game === 'shell-song' ? '/song-loop.wav' : '/reef-loop.wav';
+    expect(mock.beds).toEqual([expect.stringContaining(bed)]);
+
+    await act(async () => { tree!.update(<Host game={game} level={card}/>); });
+    await act(async () => { tree!.update(<Host game={game} level="endless"/>); });
+    await act(async () => { tree!.update(<Host game={game} level={null}/>); });
+    expect(mock.players.every((player, index) => player === players[index])).toBe(true);
+    expect(mock.players).toHaveLength(players.length);
+    expect(mock.beds).toEqual(Array.from({ length: 4 }, () => expect.stringContaining(bed)));
+  });
+});
+
+/**
+ * SS1.14 (issue #613, Condition 3): gated snapshot of Shell Song's gameSounds entry and byte-identity pin on
+ * `src/arcade/audio.ts`'s tone table. `tests/cargo-sounds.test.tsx:103` and `tests/patrol-sounds.test.tsx:92` stay
+ * untouched.
+ */
+describe('Shell Song 3D gated gameSounds snapshot and audio.ts tone-table stability', () => {
+  /** Exact sha256 of `src/arcade/audio.ts` from `const tones:` up to `export function comboIndex`. */
+  const AUDIO_TONE_TABLE_SHA256 = 'a4852b03431c3370a8c8c7b5e6e65e8fc7e4f7ea3722e22513b700a0ff44752d';
+
+  /** Pinned snapshot of Shell Song 3D's clips when switched on, by key and repo-relative file path. */
+  const SHELL_SONG_3D_SNAPSHOT = {
+    tones: {
+      'song3d-voice-0': '/assets/arcade/song-sfx/voice-0.wav',
+      'song3d-voice-1': '/assets/arcade/song-sfx/voice-1.wav',
+      'song3d-voice-2': '/assets/arcade/song-sfx/voice-2.wav',
+      'song3d-voice-3': '/assets/arcade/song-sfx/voice-3.wav',
+      'song3d-voice-4': '/assets/arcade/song-sfx/voice-4.wav',
+      'song3d-voice-5': '/assets/arcade/song-sfx/voice-5.wav',
+      'song3d-hmm': '/assets/arcade/song-sfx/hmm.wav',
+      'song3d-wave': '/assets/arcade/song-sfx/wave.wav',
+      'song3d-sweep': '/assets/arcade/song-sfx/sweep.wav',
+      'song3d-hum': '/assets/arcade/song-sfx/hum.wav',
+    },
+    fast: ['song3d-voice-0', 'song3d-voice-1', 'song3d-voice-2', 'song3d-voice-3', 'song3d-voice-4', 'song3d-voice-5'],
+    paired: undefined,
+  };
+
+  it('keeps src/arcade/audio.ts\'s tone table byte-identical', () => {
+    const src = readFileSync('src/arcade/audio.ts', 'utf8');
+    const start = src.indexOf('const tones:');
+    const end = src.indexOf('export function comboIndex');
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const slice = src.slice(start, end);
+    expect(createHash('sha256').update(slice, 'utf8').digest('hex')).toBe(AUDIO_TONE_TABLE_SHA256);
+  });
+
+  it('with SONG_3D empty, omits shell-song from gameSounds; with SONG_3D on, lists exactly the ten new clips by name and file', async () => {
+    expect(SONG_3D.size).toBe(0);
+    const { gameSounds: offTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
+    expect(offTable['shell-song']).toBeUndefined();
+    expect(Object.keys(offTable).sort()).toEqual(['fruit-splash', 'tall-order']);
+
+    const root = process.cwd();
+    const resolveFiles = (entry: GameSounds) => ({
+      tones: Object.fromEntries(
+        Object.entries(entry.tones).map(([key, load]) => {
+          const p = String(load());
+          return [key, p.startsWith(root) ? p.slice(root.length) : p];
+        }),
+      ),
+      fast: entry.fast,
+      paired: entry.paired,
+    });
+
+    vi.resetModules();
+    vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set(['w1']) }));
+    try {
+      const { gameSounds: onTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
+      expect(onTable['shell-song']).toBeDefined();
+      expect(Object.keys(onTable).sort()).toEqual(['fruit-splash', 'shell-song', 'tall-order']);
+      expect(resolveFiles(onTable['shell-song']!)).toEqual(SHELL_SONG_3D_SNAPSHOT);
+    } finally {
+      vi.doUnmock('../src/arcade/games/shell-song/play/choose');
+      vi.resetModules();
+    }
   });
 });

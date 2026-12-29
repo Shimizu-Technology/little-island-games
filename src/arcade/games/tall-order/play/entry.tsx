@@ -13,6 +13,8 @@ import { LazyOrderLesson } from './lessonEntry';
 import { resetOrderTally } from './meter';
 import { lockOrderUpright } from './upright';
 import { NUMBER_STAND_SHOWN, ORDER_3D } from './switch';
+import { FirstFrameWait } from '../../../kit3d/firstFrame';
+import { OrderLoadingBeach } from './loadingBeach';
 
 /**
  * The board loads the first time a round shows it, never with the arcade, so the play table loads no renderer, store
@@ -76,9 +78,11 @@ export const orderPlay: ArcadePlay = {
   ownWeather: orderOwnWeather,
   Board: p => {
     const level = p.level === 'endless' ? p.level : orderPlayLevel(p.level.id);
-    // A World 1 level plays only a seed the planning bot proved (order/proved.ts); Free Play gets its own proofs later.
-    // Number Stand plays any seed: its drawer always brings a way to finish (tests/order-number.test.ts).
+    // While the board's 3D code loads, the beach painted flat holds its place (play/Backdrop.tsx), and the screen keeps
+    // the start view up (FirstFrameWait). A World 1 level plays only a seed the planning bot proved (order/proved.ts);
+    // Free Play gets its own proofs later. Number Stand plays any seed: its drawer always brings a way to finish
+    // (tests/order-number.test.ts).
     const seed = level === 'endless' || level.world === 'learn' ? p.seed : servedSeed(level as (typeof orderLevels)[number], p.seed);
-    return <Suspense fallback={null}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} onTone={p.onTone} atmosphere={p.atmosphere} outfit={p.outfit}/></Suspense>;
+    return <Suspense fallback={<><OrderLoadingBeach level={level} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} atmosphere={p.atmosphere}/><FirstFrameWait/></>}><OrderBoard level={level} seed={seed} helper={p.helper} active={p.active} width={p.width} height={p.height} overlayTop={p.overlayTop} overlayInsets={p.overlayInsets} onResult={p.onResult} onEnd={p.onEnd} onPause={p.onPause} onTone={p.onTone} atmosphere={p.atmosphere} outfit={p.outfit}/></Suspense>;
   },
 };

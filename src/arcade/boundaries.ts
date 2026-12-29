@@ -8,7 +8,12 @@
  * each note is bound to the largest easing that was reviewed.
  */
 import { reefLevels } from "./games/reef-builder/engine";
+import { REEF_3D } from "./games/reef-builder/play/choose";
+import { reef3DLevel } from "./games/reef-builder/play/levels3d";
 import { createSong, noteDuration, songLevels, songResult, songStep, songTransition, type SongState } from "./games/shell-song/engine";
+import { SONG_3D } from "./games/shell-song/play/choose";
+import { song3DLevel, song3DRules } from "./games/shell-song/song/levels3d";
+import { song3DPace } from "./games/shell-song/song/timing";
 import { stepMsFor } from "./games/rail-parade/parade/garden";
 import { allParadeLevels } from "./games/rail-parade/play/allLevels";
 import { levelWorld } from "./games/crab-crossing/crossing/course";
@@ -73,6 +78,12 @@ export function songUnits(level: (typeof songLevels)[number]): { longestShown: n
   return { longestShown, longestUnits, firstNoteMs, fastestNoteMs };
 }
 
+/** A 3D Shell Song level's deciding step: the step of its longest song, read from the 3D clock. */
+export function songDecidingStep(id: LevelId, helper: boolean): number {
+  const level = song3DLevel(id);
+  return song3DPace(song3DRules(level).mode, Math.max(...level.taps), helper).step;
+}
+
 /** One table per playable game. A switched-off game's rows live beside the game until it is turned on; Tall Order's are still read from there (order p1.04). */
 function table(game: PlayableArcadeId): GameTable {
   switch (game) {
@@ -82,7 +93,16 @@ function table(game: PlayableArcadeId): GameTable {
         { id: "shapes", label: "Shape pool", harder: "up", kind: "hazard" },
         { id: "rocks", label: "Rocks", harder: "up", kind: "hazard" },
       ],
-      rows: reefLevels.map(l => ({ level: l.id, values: { lines: l.target, shapes: l.complexity, rocks: l.rocks.length } })),
+      // Each level reads the version it plays (play/choose.ts). A 2D level reads today's complexity; a 3D level reads
+      // its steady pool from play/levels3d.ts (7/8 | 11/12 | 13/14 | 14 from W4 on; Make Ten pool 1). Helper changes
+      // no metric.
+      rows: reefLevels.map(l => {
+        if (REEF_3D.has(l.world)) {
+          const n = reef3DLevel(l.id)!;
+          return { level: l.id, values: { lines: n.target, shapes: n.pool, rocks: n.rocks.length } };
+        }
+        return { level: l.id, values: { lines: l.target, shapes: l.complexity, rocks: l.rocks.length } };
+      }),
       helper: [],
     };
     case "shell-song": return {
@@ -92,11 +112,21 @@ function table(game: PlayableArcadeId): GameTable {
         { id: "phrases", label: "Phrases", harder: "up", kind: "workload" },
         ...runtime("noteMs", "Note length", "down", "reaction", "ms"),
       ],
+      // Each level reads the version it plays (play/choose.ts). A 2D level plays a perfect round on today's engine. A 3D
+      // level reads the 3D level table (song/levels3d.ts) and the 3D clock (song/timing.ts): its note length is the
+      // deciding step, the step of its longest song, both at the start and at its hardest, and Helper plays that
+      // same song slower.
       rows: songLevels.map(l => {
+        if (SONG_3D.has(l.world)) {
+          const n = song3DLevel(l.id), step = songDecidingStep(l.id, false);
+          return { level: l.id, values: { shells: n.shells, units: Math.max(...n.units), phrases: n.units.length, noteMs: step, noteMsPeak: step } };
+        }
         const play = songUnits(l);
         return { level: l.id, values: { shells: l.shells, units: play.longestUnits, phrases: l.rounds, noteMs: play.firstNoteMs, noteMsPeak: play.fastestNoteMs } };
       }),
-      helper: songLevels.map(l => ({ level: l.id, metric: "noteMs", off: noteDuration(createSong(l, 42, false)), on: noteDuration(createSong(l, 42, true)), harder: "down" as const })),
+      helper: songLevels.map(l => SONG_3D.has(l.world)
+        ? { level: l.id, metric: "noteMs", off: songDecidingStep(l.id, false), on: songDecidingStep(l.id, true), harder: "down" as const }
+        : { level: l.id, metric: "noteMs", off: noteDuration(createSong(l, 42, false)), on: noteDuration(createSong(l, 42, true)), harder: "down" as const }),
     };
     case "rail-parade": return {
       game, metrics: [

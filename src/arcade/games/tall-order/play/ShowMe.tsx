@@ -29,7 +29,7 @@ import type { OrderState } from '../order/engine';
 import { bounceShown } from '../order/free';
 import { cardParts } from '../order/orders';
 import { FRUIT_SIZE, TICKS_PER_SECOND } from '../order/tuning';
-import { plusPop, PLUS_TEXT } from '../three/feel';
+import { plusPop, PLUS_TEXT, towerTopX } from '../three/feel';
 import { OrderBeach } from './Beach';
 import { BOUNCE_TEXT, OrderCard } from './Board';
 import { FallingNumbers, NumberCard } from './NumberMarks';
@@ -104,12 +104,12 @@ function LessonShowing({ script, outfit, active, reduced }: { script: OrderLesso
   const round = useMemo<MutableRefObject<OrderState>>(() => ({ get current() { return state.current.round.state; }, set current(_v) {} }), [state]);
   const s = sh.round.state, cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks);
   const px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
-  const plus = plusPop(s.bend.settle, s.height, s.tick, reduced), bounced = s.free?.bounce ?? s.number?.bounce ?? null;
+  const plus = plusPop(s.bend.settle, s.height, s.tick, reduced, towerTopX(s)), bounced = s.free?.bounce ?? s.number?.bounce ?? null;
   const finger = sh.round.finger, thumb = finger === null ? null : lessonThumb(frame, finger);
   return (
     <View testID="order-lesson" accessible accessibilityRole="image" accessibilityLabel={orderLessonLabel(script, reduced)} style={{ width: box.width, height: box.height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#BFE6F2' }}>
       {active && <OrderBeach state={round} framing={frame} active={!reduced} design={outfit} measure={false}/>}
-      {active && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: box.width, height: box.height }}>
+      {active && <View testID="order-lesson-overlay" pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: box.width, height: box.height, zIndex: 1 }}>
         <FallingNumbers state={s} frame={frame} cam={cam}/>
         {s.number
           ? <NumberCard frame={frame} card={s.card} score={s.score} rio={rioPose(sh.cheer.at < 0 ? -1 : s.tick - sh.cheer.at, false, reduced)}/>

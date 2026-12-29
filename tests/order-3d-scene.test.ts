@@ -163,16 +163,21 @@ describe('hit accuracy: drawn and tested places agree within 1% of H, with the b
     // Planted fault: drawing the tower straight over the tray (no pieceOffsets) misses a dragged tower by up to 0.05 H.
   });
 
-  it('the settle bounce is drawing only and stays inside the 1%; Reduce Motion drops it', () => {
+  it('the settle is drawing only: on the catch tick the fruit is drawn where it was tested, and settled it is nestled within the 1%', () => {
+    // order p1.18: the caught fruit sinks from where it was tested into its nestled place (tests/order-alive.test.ts
+    // measures the curve). Here only the two ends, through the real camera, with Reduce Motion and without.
     const world = new StandWorld(defaultLook), f = framingOf(viewNamed('narrow iPad window'));
-    const s0 = roundAt(0, towerOf(3)), peak = { ...s0, bend: { ...s0.bend, settle: { at: s0.tick - 20, x: 0 } } };
+    const s0 = roundAt(0, towerOf(3));
     for (const rm of [false, true]) {
-      world.update({ state: peak, framing: f, reducedMotion: rm, dt: 1 / 60 });
-      const top = drawnFruit(world, f).reduce((a, b) => (b.d.maxY > a.d.maxY ? b : a));
-      expect(Math.abs(top.d.maxY - catchLine(3)), rm ? 'Reduce Motion' : 'bounce').toBeLessThanOrEqual(ONE_PERCENT + (rm ? 0 : 0.0005));
-      if (rm) expect(Math.abs(top.d.maxY - catchLine(3))).toBeLessThan(0.008);
+      world.update({ state: { ...s0, bend: { ...s0.bend, settle: { at: s0.tick, x: 0 } } }, framing: f, reducedMotion: rm, dt: 1 / 60 });
+      const caught = drawnFruit(world, f).reduce((a, b) => (b.d.maxY > a.d.maxY ? b : a));
+      expect(Math.abs(caught.d.minY - catchLine(2)), rm ? 'Reduce Motion' : 'settle').toBeLessThanOrEqual(ONE_PERCENT);
+      world.update({ state: { ...s0, bend: { ...s0.bend, settle: { at: s0.tick - 41, x: 0 } } }, framing: f, reducedMotion: rm, dt: 1 / 60 });
+      const settled = drawnFruit(world, f).reduce((a, b) => (b.d.maxY > a.d.maxY ? b : a));
+      expect(Math.abs(settled.d.maxY - catchLine(3)), rm ? 'Reduce Motion' : 'settle').toBeLessThanOrEqual(ONE_PERCENT);
     }
     world.dispose();
+    // Planted fault: drawing the caught fruit nestled at once (no lift) puts its bottom 0.06 H under the line it was tested on.
   });
 
   it('a real round, frame by frame: every drawn fruit is where the engine has it', () => {
@@ -183,7 +188,9 @@ describe('hit accuracy: drawn and tested places agree within 1% of H, with the b
       world.update({ state: s, framing: f, reducedMotion: true, dt: 1 / 60 });
       const shown = drawnFruit(world, f);
       for (const fr of s.fruit) {
-        const b = bottomAt(fr.from, fr.at, s.tick, fr.fall);
+        const b = bottomAt(fr.from, fr.at, s.tick, fr.fall), w = world.window;
+        // A fruit whose bottom has not yet come in through the window's edge is not drawn (it grows in whole, order p1.18).
+        if (w.normal.x * fr.x + w.normal.y * b + w.constant <= 0) continue;
         const d = shown.find(x => x.kind === fr.kind && Math.abs((x.d.minX + x.d.maxX) / 2 - fr.x) <= ONE_PERCENT && Math.abs(x.d.minY - b) <= ONE_PERCENT);
         expect(d, `tick ${s.tick} fruit ${fr.n}`).toBeDefined();
         checked++;
@@ -284,6 +291,8 @@ describe('the backdrop climbs from the sand past the palm tops into a cloud sky'
     expect(Math.min(...PALMS.map(p => p.top))).toBeGreaterThanOrEqual(PALMS_FROM);
     expect(Math.min(...PALMS.map(p => p.top))).toBeLessThanOrEqual(PALMS_FROM + ABOUT);
     const world = new StandWorld(defaultLook), f = framingOf(viewNamed('iPhone 15 upright'));
+    // The crowns are built for the screen on the first frame (three/edges.ts).
+    world.update({ state: roundAt(0), framing: f, reducedMotion: true, dt: 0 });
     const crowns = new Box3().setFromObject(world.palms.children[0]);
     expect(crowns.min.y).toBeGreaterThanOrEqual(PALMS_FROM - ABOUT);
     world.update({ state: roundAt(0, towerOf(40)), framing: f, reducedMotion: true, dt: 0 });
@@ -346,7 +355,8 @@ describe('a very tall tower', () => {
     for (const k of new Set(kinds.slice(0, 600 - KEPT_PIECES))) expect(seen.has(new Color(FRUIT_COLOURS[k]).getHexString()), k).toBe(true);
     expect(seen.has(new Color('#3C8D3A').getHexString())).toBe(true);
     g.computeBoundingBox();
-    expect(g.boundingBox!.max.y).toBeCloseTo((600 - KEPT_PIECES) * STEP_HEIGHT + 0.006, 4);
+    // The column's top is its top fruit's; its ribbon bands sit under each order's last fruit's middle (order p1.18).
+    expect(g.boundingBox!.max.y).toBeCloseTo((600 - KEPT_PIECES) * STEP_HEIGHT, 4);
     // Kept ribbons are tied round their own fruit.
     expect(world.ribbons.lit.count).toBeGreaterThan(0);
     expect(world.ribbons.lit.count).toBeLessThanOrEqual(ribbons.filter(r => r > 600 - KEPT_PIECES && r <= 600).length);
@@ -385,8 +395,8 @@ describe('the tray\'s shadow once the camera climbs', () => {
         if (gap < worst.gap) Object.assign(worst, { gap, at: tag });
       }
     }
-    // It draws over the tower's fruit at the playfield's bottom, never hidden inside them.
-    expect((world.shadow.material as Material).depthTest).toBe(false);
+    // It lies under the tower's fruit and the Islander, never drawn over them (order p1.17; tests/order-3d-ink.test.ts).
+    expect((world.shadow.material as Material).depthTest).toBe(true);
     console.log('tray shadow: least gap above the bottom safe inset (H)', worst);
     world.dispose();
     // Planted fault: the shadow drawn 0.04 H in front of the fruit plane falls 6.37 pt below the line on a narrow iPad window.
@@ -413,7 +423,8 @@ describe('the drawing budget and GPU memory', () => {
       expect(st.triangles, v.label).toBeLessThanOrEqual(MOST_TRIANGLES);
     }
     // Fruit of a kind are one instanced pair, and so are the ribbons: a 600-fruit tower has exactly the meshes a 10-fruit
-    // one has, and its fruit, ribbons and column cost at most 6 × 2 + 2 + 1 draws however many fruit there are.
+    // one has, and its fruit, ribbons, column and the far tower's pieces (one instanced mesh, order p1.19 rework) cost
+    // at most 6 × 2 + 2 + 1 + 1 draws however many fruit there are.
     const f = framingOf(viewNamed('iPhone 15 upright'));
     const meshes = () => { let n = 0; world.scene.traverse(o => { if ((o as Mesh).isMesh) n++; }); return n; };
     const fruitDraws = () => { let n = 0; world.scene.traverseVisible(o => { const m = o as InstancedMesh; if (m.isMesh && (m.material === world.fruitLit || m.material === world.fruitInk) && (!m.isInstancedMesh || m.count > 0)) n++; }); return n; };
@@ -421,10 +432,10 @@ describe('the drawing budget and GPU memory', () => {
     const small = meshes();
     world.update({ state: roundAt(0, towerOf(600), false, { ribbons: Array.from({ length: 200 }, (_, i) => (i + 1) * 3) }), framing: f, reducedMotion: true, dt: 0 });
     expect(meshes()).toBe(small);
-    expect(fruitDraws()).toBeLessThanOrEqual(FRUIT_KINDS.length * 2 + 2 + 1);
+    expect(fruitDraws()).toBeLessThanOrEqual(FRUIT_KINDS.length * 2 + 2 + 1 + 1);
     let fruitMeshes = 0;
     world.scene.traverse(o => { const m = o as Mesh; if (m.isMesh && (m.material === world.fruitLit || m.material === world.fruitInk)) { fruitMeshes++; expect((o as InstancedMesh).isInstancedMesh || o === world.column).toBe(true); } });
-    expect(fruitMeshes).toBe(FRUIT_KINDS.length * 2 + 2 + 1);
+    expect(fruitMeshes).toBe(FRUIT_KINDS.length * 2 + 2 + 1 + 1);
     console.log('heaviest look', JSON.stringify(look), 'peak with a 600-fruit tower', peak);
     world.dispose();
     // three warns of a bad geometry, material or shader rather than failing: nothing here may warn.

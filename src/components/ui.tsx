@@ -103,7 +103,7 @@ export function PressableScale({
   amount,
   children,
   ...rest
-}: Omit<PressableProps, "style"> & { style?: ViewStyle | (ViewStyle | false | null | undefined)[]; amount?: number }) {
+}: Omit<PressableProps, "style"> & { style?: ViewStyle | (ViewStyle | false | null | undefined)[]; amount?: number; ref?: React.Ref<View> }) {
   const press = usePressScale(amount);
   const [focused, setFocused] = useState(false);
   return (
@@ -166,6 +166,7 @@ export function Button({
   numberOfLines,
   maxFontSizeMultiplier,
   stillOnly = false,
+  pressRef,
 }: {
   children: React.ReactNode;
   onPress: () => void;
@@ -182,6 +183,8 @@ export function Button({
   maxFontSizeMultiplier?: number;
   /** Press only when the finger did not slide: for keys beside a board or a scrolling page. */
   stillOnly?: boolean;
+  /** The button's own view, for a sheet that gives it the focus (`Sheet` `focusOnOpen`). */
+  pressRef?: React.Ref<View>;
 }) {
   const [pressed, setPressed] = useState(false);
   const [still] = useState(stillGesture);
@@ -189,6 +192,7 @@ export function Button({
   const textColor = selected ? C.paper : C.ink;
   return (
     <PressableScale
+      {...pressRef && { ref: pressRef }}
       onPressIn={(e) => { setPressed(true); if (stillOnly) still.onPressIn(e); }}
       onPressOut={() => setPressed(false)}
       onPressMove={stillOnly ? still.onPressMove : undefined}
@@ -483,6 +487,23 @@ export function SheetFooter({ children }: { children: React.ReactNode }) {
   useLayoutEffect(() => () => pin?.(now => now?.owner === owner ? null : now), [pin, owner]);
   return pin ? null : <>{children}</>;
 }
+/** The space after a sheet's last control, above the safe area's bottom inset (a phone sheet's home bar). */
+export const SHEET_END_SPACE = 16;
+/**
+ * "More below", a slim strip under a sheet's scroll view while some of its content is still below the view's bottom
+ * edge: an arrow and a short label in the normal layout, never over the content, so a tap there touches nothing and a
+ * hidden control is never under it. It goes once the content's end is in view. A screen reader, which scrolls by itself,
+ * skips it. The arcade start card's own strip (ArcadeScreen's StartMore) looks the same. On a phone sheet with no
+ * footer it is the sheet's last view, so it keeps clear of the home bar (`bottom`, the safe area's bottom inset).
+ */
+function SheetMore({ bottom }: { bottom: number }) {
+  const { fontScale } = useWindowDimensions();
+  const scale = Math.min(Math.max(1, fontScale || 1), 1.5);
+  return <View testID="sheet-more" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingTop: 1, paddingBottom: 3 + bottom, backgroundColor: C.cream }}>
+    <Icon name="down" size={Math.round(14 * scale)} color={C.muted}/>
+    <Text maxFontSizeMultiplier={1.5} style={{ fontFamily: font, color: C.muted, fontSize: 12, lineHeight: 16, fontWeight: "800" }}>More below</Text>
+  </View>;
+}
 /**
  * Bottom sheet on phones, centred card on tablets. The primary action goes in `footer`,
  * which stays pinned above the keyboard and never scrolls out of reach.
@@ -498,6 +519,7 @@ export function Sheet({
   fill = false,
   overGame = false,
   returnFocusTo,
+  focusOnOpen,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -521,6 +543,14 @@ export function Sheet({
    * Every other sheet leaves it out. iOS and Android ignore it.
    */
   returnFocusTo?: () => HTMLElement | null;
+  /**
+   * A button in the sheet to give the focus to as it opens (the Pause sheet, back from How to play, gives its How to
+   * play button), asked once each time it opens; null keeps the usual focus. On iOS and Android it is used only by an
+   * `overGame` sheet: VoiceOver and TalkBack go to it, in place of the title, once the open animation has finished (a
+   * native modal sends the reader to itself, and ignores it). On the web the keyboard focus moves to it a task after the
+   * sheet opens, once the browser's modal has taken the focus; null leaves it where the modal put it.
+   */
+  focusOnOpen?: () => View | null;
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -533,7 +563,24 @@ export function Sheet({
   const [pinned, setPinned] = useState<PinnedFooter>(null), footer = ownFooter ?? pinned?.footer;
   useSheetPresence(shown, presence);
   const heading = useRef<React.ComponentRef<typeof Text>>(null);
+  // "More below": the scroll view's height, its content's height and how far it is scrolled. Showing the strip shortens
+  // the scroll view and hiding it at the content's end lengthens it, and neither undoes the other: shown, more of the
+  // content is below the edge than before; hidden at the end, the content's end stays in view.
+  const extent = useRef({ view: 0, content: 0, y: 0 }), [more, setMore] = useState(false);
+  const measureMore = useCallback(() => {
+    const box = extent.current, next = box.view > 0 && box.content - box.y > box.view + 1;
+    setMore(previous => previous === next ? previous : next);
+  }, []);
+  // A sheet that closes, turns into a `fill` sheet or changes `scrollKey` gets a new scroll view, which starts at the
+  // top and reports its sizes again: what the old one reported (how far it was scrolled, above all) goes with it.
+  useLayoutEffect(() => {
+    extent.current = { view: 0, content: 0, y: 0 };
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The strip goes with the scroll view it measured.
+    setMore(false);
+  }, [shown, fill, scrollKey]);
   const [progress] = useState(() => new Animated.Value(visible ? 1 : 0));
+  const focusTarget = useRef(focusOnOpen);
+  useLayoutEffect(() => { focusTarget.current = focusOnOpen; }, [focusOnOpen]);
   const [drag] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (visible) {
@@ -547,7 +594,7 @@ export function Sheet({
         useNativeDriver: nativeDriver,
       }).start(({ finished }) => {
         // A native modal sends a screen reader to itself. This waits until it can be seen, or the reader passes it over.
-        if (finished && inScreen) sendReaderTo(heading.current);
+        if (finished && inScreen) sendReaderTo(focusTarget.current?.() ?? heading.current);
       });
     } else if (atOnce) {
       progress.setValue(0);
@@ -563,6 +610,12 @@ export function Sheet({
       });
     }
   }, [visible, inScreen, atOnce, reduced, progress, drag]);
+  // On the web the browser's modal takes the focus as it opens; a sheet with `focusOnOpen` then moves it to that button.
+  useEffect(() => {
+    if (!visible || !web || !focusTarget.current) return;
+    const move = setTimeout(() => { (focusTarget.current?.() as unknown as { focus?: () => void } | null)?.focus?.(); }, 0);
+    return () => clearTimeout(move);
+  }, [visible, web]);
   // The modal hands focus back to its opener as it leaves the page, and so does the page cover (webModalCover.ts) a
   // moment later, in a microtask. A sheet with `returnFocusTo` moves it on from there, in the next task, once both have
   // run, and only if focus is still where they left it: on the opener, on nothing, or in the sheet that has gone. Focus
@@ -654,10 +707,15 @@ export function Sheet({
           {fill ? <View style={{ flex: 1, minHeight: 0, paddingTop: 10, paddingBottom: 8, paddingHorizontal: 14 }}>{children}</View> : <ScrollView key={scrollKey}
             style={{ flexShrink: 1 }}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingTop: 16, paddingBottom: footer ? 8 : 16 + (wide ? 0 : insets.bottom), paddingHorizontal: 22, gap: 16 }}
+            onLayout={event => { extent.current.view = event.nativeEvent.layout.height; measureMore(); }}
+            onContentSizeChange={(_, tall) => { extent.current.content = tall; measureMore(); }}
+            onScroll={event => { extent.current.y = event.nativeEvent.contentOffset.y; measureMore(); }}
+            scrollEventThrottle={32}
+            contentContainerStyle={{ paddingTop: 16, paddingBottom: footer ? 8 : SHEET_END_SPACE + (wide ? 0 : insets.bottom), paddingHorizontal: 22, gap: 16 }}
           >
             {children}
           </ScrollView>}
+          {!fill && more && <SheetMore bottom={footer || wide ? 0 : insets.bottom}/>}
           {footer && (
             <View style={[styles.sheetFooter, { paddingBottom: wide ? 18 : Math.max(insets.bottom, 14) }]}>{footer}</View>
           )}
