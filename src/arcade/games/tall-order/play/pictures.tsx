@@ -25,7 +25,7 @@ const INK = PICTURE_INK;
  * The short tower's fruit, bottom to top: mango, banana and papaya, in the 3D fruit's own colours
  * (three/pieces.ts `FRUIT_COLOURS`; tests/order-trays.test.ts keeps them the same).
  */
-export const PICTURE_FRUIT = ['#F29B30', '#FFE03D', '#E8643C'] as const;
+export const PICTURE_FRUIT = ['#F29B30', '#FBEE4E', '#E8643C'] as const;
 const STAR = 'M0-12C1.5-12 2.7-7 4-5.6C5.4-4.3 11-4.4 11.6-3C12.2-1.6 7.5 1.4 7.1 3.3C6.7 5.1 8.8 10.2 7.5 11.2C6.2 12.1 1.8 8.9 0 8.9C-1.8 8.9-6.2 12.1-7.5 11.2C-8.8 10.2-6.7 5.1-7.1 3.3C-7.5 1.4-12.2-1.6-11.6-3C-11-4.4-5.4-4.3-4-5.6C-2.7-7-1.5-12 0-12Z';
 
 /** The woven tray seen from the front, `w` across with its top at `y`: the design's rim, base and strands. */
