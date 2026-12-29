@@ -71,6 +71,14 @@ const rt = vi.hoisted(() => ({
   scrolledTo: [] as { y: number }[],
   /** The arcade audio's voice gate (`active`) on each draw. */
   voice: [] as boolean[],
+  /** A second learner in the save, the store (handed over by the screen's save banner, to switch learners as the app's
+   * learner chooser does), and whether the device refuses to save. */
+  twoLearners: false,
+  store: null as null | { selectLearner(id: string): void },
+  failWrites: false,
+  /** While set, each save waits; `refuseWrite` then fails the one waiting. */
+  holdWrites: false,
+  refuseWrite: null as null | (() => void),
 }));
 type FakeNode = { attrs: Map<string, string>; setAttribute(name: string, value: string): void; removeAttribute(name: string): void; focus(): void; scrollTo(to?: { y: number }): void; offsetTop?: number; offsetParent?: { clientTop: number }; getBoundingClientRect?: () => { top: number; bottom: number }; contains?: (node: unknown) => boolean };
 const fakeNode = (): FakeNode => {
@@ -107,7 +115,11 @@ vi.mock('three', () => ({ WebGLRenderer: class { setPixelRatio() {} setSize() {}
 vi.mock('../src/components/motion', () => ({ easeOut: 0, nativeDriver: false, useReducedMotion: () => rt.reduced }));
 vi.mock('../src/components/screenReader', () => ({ useScreenReader: () => rt.reader, announce() {} }));
 vi.mock('../src/components/readerFocus', () => ({ sendReaderTo: (node: unknown) => { rt.sent.push(node); } }));
-vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => { db.raw = raw; }, preserve: async () => {} } }));
+vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set: async (raw: string) => {
+  if (rt.holdWrites) await new Promise<void>((_, refuse) => { rt.refuseWrite = () => refuse(new Error('The device refused the save.')); });
+  if (rt.failWrites) throw new Error('The device refused the save.');
+  db.raw = raw;
+}, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
 vi.mock('react-native-svg', () => ({ default: 'Svg', Rect: 'Rect' }));
@@ -130,7 +142,10 @@ vi.mock('../src/arcade/PlayScene', () => ({ PlayScene: () => null }));
 vi.mock('../src/arcade/PlayTeaching', () => ({ PlayTeaching: ({ onPlay, onHear, children }: { onPlay: () => void; onHear: () => void; children: React.ReactNode }) => <>{children}<button onClick={onHear}>Teach hear</button><button onClick={onPlay}>Teach play</button></> }));
 vi.mock('../src/arcade/Teaching', () => ({ Teaching: ({ onPlay, onHear }: { onPlay: () => void; onHear: () => void }) => <><button onClick={onHear}>Teach hear</button><button onClick={onPlay}>Teach play</button></> }));
 vi.mock('../src/components/Settings', () => ({ Settings: () => null }));
-vi.mock('../src/components/SaveStatus', () => ({ SaveStatus: () => null }));
+vi.mock('../src/components/SaveStatus', async () => {
+  const { useStore } = await import('../src/state/Store');
+  return { SaveStatus: () => { const store = useStore(); rt.store = store; return null; } };
+});
 vi.mock('../src/components/Icon', () => ({ Icon: () => null }));
 vi.mock('../src/components/GameIcon', () => ({ GameIcon: () => null }));
 vi.mock('../src/arcade/Scene', () => ({ ArcadeScene: () => null }));
@@ -206,7 +221,7 @@ vi.mock('../src/arcade/plays', async importOriginal => {
   return { ...actual, arcadePlays: { ...actual.arcadePlays, 'crab-crossing': { ...crossing, Board: TestBoard, Teach: TestLesson, ownLesson: undefined, PauseExtra: undefined, Scene: undefined, onMap: undefined } } };
 });
 
-const { ARCADE_FIRST_FRAME_LIMIT, ArcadeGameScreen, RESULT_ENTRANCE_MS, RESULT_FADE_MS, RESULT_RISE, RESULT_PIN_MARGIN: ARCADE_RESULT_PIN_MARGIN, RESULT_PIN_ABOVE: ARCADE_RESULT_PIN_ABOVE, uncoverBy } = await import('../src/arcade/ArcadeScreen');
+const { ARCADE_FIRST_FRAME_LIMIT, ArcadeGameScreen, RESULT_ENTRANCE_MS, RESULT_FADE_MS, RESULT_RISE, RESULT_PIN_MARGIN: ARCADE_RESULT_PIN_MARGIN, RESULT_PIN_ABOVE: ARCADE_RESULT_PIN_ABOVE, RESULT_PIN_MAX_SHARE: ARCADE_RESULT_PIN_MAX_SHARE, resultLift, uncoverBy } = await import('../src/arcade/ArcadeScreen');
 const { arcadeGames } = await import('../src/arcade/registry');
 const { GLStage } = await import('../src/arcade/kit3d/GLStage');
 const { StoreProvider } = await import('../src/state/Store');
@@ -232,6 +247,8 @@ const pressButton = (label: string) => root!.root.findAllByType('button').find(n
 /** One display frame, for every stage waiting on one. */
 const frame = () => act(async () => { for (const run of rt.raf.splice(0)) run(performance.now()); });
 const screen = () => <StoreProvider><ArcadeGameScreen game={crab}/></StoreProvider>;
+/** Another learner takes over the device mid-round. */
+const switchLearner = () => act(async () => { rt.store!.selectLearner('other'); });
 /** The app goes to the background (or comes back): the screen draws again with the new answer. */
 const toForeground = (on: boolean) => act(async () => { rt.foreground = on; root!.update(screen()); });
 /** Whether no screen reader reaches a view: it, or a view holding it, is hidden. */
@@ -239,14 +256,14 @@ const hiddenFromReader = (node: ReactTestInstance | null): boolean => !!node && 
 const context = { drawingBufferWidth: 780, drawingBufferHeight: 1280, contextId: 1, endFrameEXP() {} };
 
 function saveWith(coached: boolean) {
-  const learning = selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester');
+  const one = addLearner(undefined, 'Tester', 'tester'), learning = selectLearner(rt.twoLearners ? addLearner(one, 'Other', 'other') : one, 'tester');
   const arcade = { ...emptyArcade(), people: { tester: { ...emptyArcadeLearner(), games: { 'crab-crossing': { ...emptyGameProgress(), coached } } } } };
   return JSON.stringify({ ...emptySave(), learning, arcade });
 }
 async function openCard(coached: boolean) {
   db.raw = saveWith(coached);
   // On the web the screen's views are page elements, and an open Show me sheet is the page's one modal.
-  const createNodeMock = (element: React.ReactElement) => { const node = fakeNode(), { testID } = element.props as { testID?: string }; if (testID) rt.nodes[testID] = node; return node; };
+  const createNodeMock = (element: React.ReactElement) => { const node = fakeNode(), { testID } = element.props as { testID?: string }; if (testID) rt.nodes[testID] = node; if (String(element.type) === 'ScrollView') rt.nodes.ScrollView = node; return node; };
   if (rt.dom) vi.stubGlobal('document', { querySelectorAll: (selector: string) => selector === '[role="dialog"]' && root?.root.findAll(n => n.props.title === 'Show me' && n.props.visible === true).length ? [dialog] : [] });
   await act(async () => { root = TestRenderer.create(screen(), rt.dom ? { createNodeMock } : undefined); });
   await act(async () => { pressButton('Choose w1-1'); });
@@ -296,7 +313,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, narration: true, spoken: [], stopped: 0, lesson: [], lessonHeld: [], tones: [], lessonKeys: 0, keyups: 0, lessonTone: null, boardTone: null, dom: false, nodes: {}, breakDue: false, scrolledTo: [], voice: [] });
+  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, narration: true, spoken: [], stopped: 0, lesson: [], lessonHeld: [], tones: [], lessonKeys: 0, keyups: 0, lessonTone: null, boardTone: null, dom: false, nodes: {}, breakDue: false, scrolledTo: [], voice: [], twoLearners: false, store: null, failWrites: false, holdWrites: false, refuseWrite: null });
   dialog.attrs.clear();
 });
 afterEach(async () => {
@@ -463,13 +480,15 @@ describe('a board that asks through the prop', () => {
     expect(copy.deref()).toBeUndefined();
   });
 
-  it('lets go of it when the round is left before it shows (Pause, then Back to level map)', async () => {
-    rt.kind = 'prop-kept';
+  it('lets go of it when the learner changes before the round shows, with no reveal on the way (review 2 on #691)', async () => {
+    rt.kind = 'prop-kept'; rt.twoLearners = true;
     await playFromCard();
+    expect(cover()).toHaveLength(1);
     const copy = coverCopy();
-    await toForeground(false); await toForeground(true);
-    await act(async () => { buttonText('Back to level map')!.props.onPress(); });
+    // The board never says it drew, and the 400 ms limit is not reached: the round goes with its cover still up.
+    await switchLearner();
     expect(boards()).toHaveLength(0);
+    expect(cover()).toHaveLength(0);
     await settle();
     collect();
     expect(copy.deref()).toBeUndefined();
@@ -839,20 +858,51 @@ describe('the result\'s next step is always on screen (hub/small-screens)', () =
 
   afterEach(() => { Object.assign(viewport, { width: 390, height: 844, fontScale: 1 }); });
 
-  it('buttons taller than the scroll view (a short window at a large text size) rise only to its top, so Next level stays in view', async () => {
+  it('at font scale 2, buttons taller than half the view are never pinned: the card can always be read, and Next level is reached by scrolling (review 2 on #691)', async () => {
     Object.assign(viewport, { fontScale: 2 });
     await finish();
     // A 300 pt scroll view; the buttons' 420 pt box starts at 10 + 590 = 600 and ends at 1020.
     await lay({ view: 300, entrance: { y: 10, height: 1200 }, actionsY: 590, actionsH: 420 });
-    expect(lift()).toBe(-600);
-    expect(all('arcade-result-pin')).toHaveLength(1);
-    await scrollTo(250);
-    expect(lift()).toBe(250 - 600);
-    // From their own place on they scroll with the card, Next level first.
+    // At the top nothing covers the card's summary; the result goes on below the edge.
+    expect(lift()).toBe(0);
+    expect(all('arcade-result-pin')).toHaveLength(0);
+    expect(all('arcade-result-more')).toHaveLength(1);
+    for (const y of [150, 450, 600, 900]) {
+      await scrollTo(y);
+      // Never covered, at any offset: the buttons are always in their own place.
+      expect(lift()).toBe(0);
+      expect(all('arcade-result-pin')).toHaveLength(0);
+    }
+    // Scrolled to their place (600, in their own place at rest), Next level, the first button there, is in view.
     await scrollTo(600);
     expect(lift()).toBe(0);
-    await scrollTo(700);
+    expect(actions().findAll(n => n === buttonText('Next level'))).toHaveLength(1);
+  });
+
+  it('pins buttons that take up to half the view, and only those (RESULT_PIN_MAX_SHARE)', async () => {
+    expect(ARCADE_RESULT_PIN_MAX_SHARE).toBe(0.5);
+    expect(resultLift(0, 300, 1020, 150)).toBe(300 - ARCADE_RESULT_PIN_MARGIN - 1020);
+    expect(resultLift(0, 300, 1020, 151)).toBe(0);
+    await finish();
+    await lay({ view: 300, entrance: { y: 10, height: 1200 }, actionsY: 590, actionsH: 150 });
+    expect(lift()).toBe(300 - ARCADE_RESULT_PIN_MARGIN - 750);
+    expect(all('arcade-result-pin')).toHaveLength(1);
+  });
+
+  it('a tablet turned on the result (no change between one and two columns) also starts again at the top, the buttons at rest (review 2 on #691)', async () => {
+    Object.assign(viewport, { width: 768, height: 1024 });
+    await act(async () => { root?.unmount(); root = undefined; });
+    await finish();
+    await lay({ view: 400, entrance: { y: 10, height: 960 }, actionsY: 590 });
+    await scrollTo(100);
+    expect(lift()).toBe(100 + 400 - ARCADE_RESULT_PIN_MARGIN - 710);
+    await act(async () => { Object.assign(viewport, { width: 1024, height: 768 }); root!.update(screen()); });
+    expect(all('arcade-result-next')).toHaveLength(0);
     expect(lift()).toBe(0);
+    expect(all('arcade-result-pin')).toHaveLength(0);
+    // Measured again where they now are: from the top, not from the 100 pt it was scrolled before.
+    await act(async () => { actions().props.onLayout({ nativeEvent: { layout: { x: 0, y: 590, width: 580, height: 110 } } }); });
+    expect(lift()).toBe(400 - ARCADE_RESULT_PIN_MARGIN - 710);
   });
 
   it('turned sideways on the result: back at the top, the buttons at rest until they are measured in their new column', async () => {
@@ -868,9 +918,9 @@ describe('the result\'s next step is always on screen (hub/small-screens)', () =
     await act(async () => {
       resultScroll().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 568, height: 220 } } });
       all('arcade-result-next')[0].props.onLayout({ nativeEvent: { layout: { x: 290, y: 16, width: 262, height: 400 } } });
-      actions().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 262, height: 200 } } });
+      actions().props.onLayout({ nativeEvent: { layout: { x: 0, y: 100, width: 262, height: 100 } } });
     });
-    // From the top (not the 100 pt the upright card was scrolled): they end at 10 + 16 + 200 = 226.
+    // From the top (not the 100 pt the upright card was scrolled): they end at 10 + 16 + 100 + 100 = 226.
     expect(lift()).toBe(220 - ARCADE_RESULT_PIN_MARGIN - 226);
     // And back upright, the column goes from the sum.
     await act(async () => { Object.assign(viewport, { width: 390, height: 844 }); root!.update(screen()); });
@@ -896,21 +946,94 @@ describe('the result\'s next step is always on screen (hub/small-screens)', () =
     expect(lift()).toBe(487 - ARCADE_RESULT_PIN_MARGIN - 590);
   });
 
-  it('on the web a control the Tab key reaches under the pinned buttons is scrolled up to clear their strip; one clear of it, and the buttons\' own, stay put', async () => {
-    Object.assign(rt, { os: 'web', dom: true, breakDue: true });
+  /** On the page: the result's entrance, screen and buttons where the browser now has them. */
+  const pageAt = (actionsTop: number) => {
+    Object.assign(rt.nodes['arcade-result-entrance'], { offsetTop: 10, offsetParent: { clientTop: 0 } });
+    Object.assign(rt.nodes['arcade-result-screen'], { offsetTop: 0, offsetParent: { clientTop: 0 } });
+    Object.assign(rt.nodes['arcade-result-actions'], { offsetTop: actionsTop, offsetParent: { clientTop: 0 } });
+  };
+
+  it('on the web a resized window measures the buttons again from the page (review 2 on #691)', async () => {
+    Object.assign(rt, { os: 'web', dom: true });
     vi.stubGlobal('window', pageWindow());
     await finish();
     await lay({ view: 487, entrance: { y: 10, height: 960 }, actionsY: 590 });
+    expect(lift()).toBe(487 - ARCADE_RESULT_PIN_MARGIN - 710);
+    // Wider, the card's lines wrap less and the buttons sit 60 pt higher; react-native-web reports no place.
+    pageAt(530);
+    await act(async () => { Object.assign(viewport, { width: 414 }); root!.update(screen()); });
+    expect(lift()).toBe(487 - ARCADE_RESULT_PIN_MARGIN - 650);
+    // Taller, the same.
+    pageAt(500);
+    await act(async () => { Object.assign(viewport, { height: 896 }); root!.update(screen()); });
+    expect(lift()).toBe(487 - ARCADE_RESULT_PIN_MARGIN - 620);
+  });
+
+  it('on the web the save banner coming into the scroll view measures the buttons again from the page (review 2 on #691)', async () => {
+    Object.assign(rt, { os: 'web', dom: true });
+    vi.stubGlobal('window', pageWindow());
+    // The round's save waits on the device, which then refuses it: the store's banner ("could not be saved") comes up
+    // above the result, and the page has the buttons 50 pt lower.
+    rt.kind = '2d';
+    await playFromCard();
+    rt.holdWrites = true;
+    await act(async () => { root!.root.findAll(n => typeof n.props.onResult === 'function')[0].props.onResult({ cleared: true, stars: 3, score: 420, detail: 'Cleared' }); });
+    await lay({ view: 487, entrance: { y: 10, height: 960 }, actionsY: 590 });
+    expect(rt.refuseWrite).not.toBeNull();
+    pageAt(640);
+    await act(async () => { rt.holdWrites = false; rt.refuseWrite!(); });
+    expect(lift()).toBe(487 - ARCADE_RESULT_PIN_MARGIN - 760);
+  });
+
+  /** On the web: the scroll view's page element, as the browser has it (its offset may be ahead of `onScroll`). */
+  const scrollPage = (scrollTop: number) => {
+    const page = rt.nodes.ScrollView as FakeNode & { scrollTop?: number; getScrollableNode?: () => unknown };
+    Object.assign(page, { scrollTop, getScrollableNode: () => page, getBoundingClientRect: () => ({ top: 60, bottom: 60 + 487 }) });
+  };
+  /** Where the strip behind the pinned buttons is on screen at scroll offset `y`, or null where they are not pinned. */
+  const stripAt = (y: number) => resultLift(y, 487, 710, 110) < 0 ? { top: 60 + 487 - ARCADE_RESULT_PIN_MARGIN - 110 - ARCADE_RESULT_PIN_ABOVE, bottom: 60 + 487 } : null;
+  async function tabbing() {
+    Object.assign(rt, { os: 'web', dom: true, breakDue: true });
+    vi.stubGlobal('window', pageWindow());
+    await finish();
+    // 320 x 568: a 487 pt scroll view 60 pt down the page; the buttons' natural box ends at 710.
+    await lay({ view: 487, entrance: { y: 10, height: 960 }, actionsY: 590 });
     const inside = {};
+    // The buttons' box as last drawn (at offset 0), which the browser's scroll has since moved: never read for this.
     Object.assign(rt.nodes['arcade-result-actions'], { getBoundingClientRect: () => ({ top: 465, bottom: 575 }), contains: (node: unknown) => node === inside });
-    const focus = (target: unknown) => act(async () => { all('arcade-result-screen')[0].props.onFocus({ target }); });
     rt.scrolledTo.length = 0;
-    // The reminder's button, its lower half under the strip.
-    await focus({ getBoundingClientRect: () => ({ top: 440, bottom: 490 }) });
-    const by = 490 - (465 - ARCADE_RESULT_PIN_ABOVE) + 8;
-    expect(rt.scrolledTo).toEqual([{ y: by, animated: false }]);
-    expect(lift()).toBe(by + 487 - ARCADE_RESULT_PIN_MARGIN - 710);
-    rt.scrolledTo.length = 0;
+    return { inside, focus: (target: unknown) => act(async () => { all('arcade-result-screen')[0].props.onFocus({ target }); }) };
+  }
+
+  it('on the web, Tab to a control under the pinned buttons: the browser has scrolled (61) before the scroll view says so, and the screen scrolls on from there until the strip clears it (review 2 on #691)', async () => {
+    const { focus } = await tabbing();
+    scrollPage(61);
+    // The reminder's "Thanks", brought by the browser to just above the scroll view's bottom edge.
+    const thanks = { top: 490, bottom: 540 };
+    await focus({ getBoundingClientRect: () => thanks });
+    expect(rt.scrolledTo).toHaveLength(1);
+    const to = rt.scrolledTo[0].y;
+    // Forward from the browser's own offset, never back.
+    expect(to).toBeGreaterThan(61);
+    expect(to).toBe(61 + uncoverBy(thanks, stripAt(61)!));
+    // Where that leaves it: the control moved up by the scroll, the strip where it is at that offset, and no overlap.
+    const moved = { top: thanks.top - (to - 61), bottom: thanks.bottom - (to - 61) }, strip = stripAt(to);
+    expect(strip === null || moved.bottom <= strip.top).toBe(true);
+    expect(lift()).toBe(resultLift(to, 487, 710, 110));
+  });
+
+  it('on the web, Tab to a control past the buttons\' own place: the browser\'s scroll (300) leaves them at rest, and nothing scrolls back', async () => {
+    const { focus } = await tabbing();
+    scrollPage(300);
+    await focus({ getBoundingClientRect: () => ({ top: 470, bottom: 520 }) });
+    expect(rt.scrolledTo).toEqual([]);
+    expect(lift()).toBe(0);
+    expect(all('arcade-result-pin')).toHaveLength(0);
+  });
+
+  it('on the web, a control clear of the strip, and the buttons\' own, stay put', async () => {
+    const { focus, inside } = await tabbing();
+    scrollPage(0);
     await focus({ getBoundingClientRect: () => ({ top: 100, bottom: 150 }) });
     await focus(inside);
     expect(rt.scrolledTo).toEqual([]);
@@ -1004,6 +1127,22 @@ describe('How to play narrates from Pause as it does from the level card (hub/sm
   it('Resume lets go of the way back: the round\'s next Pause starts at its title (review 1 on #691)', async () => {
     await backFromHowTo();
     await act(async () => { buttonText('Resume play')!.props.onPress(); });
+    await toForeground(false); await toForeground(true);
+    expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
+    expect(sheets()[0].props.focusOnOpen()).toBeNull();
+  });
+  it('so does a change of learner mid-lesson: the next round\'s Pause starts at its title (review 2 on #691)', async () => {
+    rt.twoLearners = true;
+    await paused();
+    const howTo = buttonText('How to play')!;
+    (howTo.props.pressRef as { current: unknown }).current = { button: 'How to play' };
+    await act(async () => { howTo.props.onPress(); });
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    // Another learner takes the device while How to play is up, then hands it back.
+    await switchLearner();
+    await act(async () => { rt.store!.selectLearner('tester'); });
+    await act(async () => { pressButton('Choose w1-1'); });
+    await act(async () => { buttonText('Let’s play')!.props.onPress(); });
     await toForeground(false); await toForeground(true);
     expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
     expect(sheets()[0].props.focusOnOpen()).toBeNull();

@@ -12,7 +12,7 @@ import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const runtime = vi.hoisted(() => ({ os: 'ios', focused: [] as unknown[] }));
+const runtime = vi.hoisted(() => ({ os: 'ios', focused: [] as unknown[], width: 320 }));
 vi.mock('react-native', () => {
   class Value {
     constructor(public value: number) {}
@@ -22,7 +22,7 @@ vi.mock('react-native', () => {
   return {
     View: 'View', Image: 'Image', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', Modal: 'Modal', KeyboardAvoidingView: 'KeyboardAvoidingView',
     StyleSheet: { create: (styles: object) => styles, absoluteFill: {}, flatten: (style: unknown) => Array.isArray(style) ? Object.assign({}, ...style.flat(5).filter(Boolean)) : style },
-    PanResponder: { create: () => ({ panHandlers: {} }) }, Platform: { get OS() { return runtime.os; } }, useWindowDimensions: () => ({ width: 320, height: 568, fontScale: 1 }),
+    PanResponder: { create: () => ({ panHandlers: {} }) }, Platform: { get OS() { return runtime.os; } }, useWindowDimensions: () => ({ width: runtime.width, height: 568, fontScale: 1 }),
     AccessibilityInfo: { sendAccessibilityEvent: (node: unknown) => { runtime.focused.push(node); } }, Keyboard: { dismiss: () => {} },
     BackHandler: { addEventListener: () => ({ remove: () => {} }) },
     Animated: { createAnimatedComponent: (component: unknown) => component, View: 'AnimatedView', Value, timing: (value: Value, to: { toValue: number; duration: number }) => ({ start: (done?: (end: { finished: boolean }) => void) => {
@@ -55,7 +55,7 @@ const sizes = (view: number, content: number) => act(async () => {
   s.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 320, height: view } } });
   s.props.onContentSizeChange(320, content);
 });
-beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); Object.assign(runtime, { os: 'ios', focused: [] }); });
+beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); Object.assign(runtime, { os: 'ios', focused: [], width: 320 }); });
 afterEach(async () => { await act(async () => tree?.unmount()); tree = undefined; vi.runAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it('a phone sheet\'s content ends with the safe area\'s bottom inset plus the normal spacing, so its last button is whole above the edge', async () => {
@@ -165,4 +165,12 @@ it('on a phone sheet with no footer the cue is its last view, so it clears the h
   await draw(pause({ footer: <></> }));
   await report(400, 560);
   expect(below()).toBe(3);
+});
+
+it('on a tablet, where the sheet is a card with its own margin below, the cue adds no home-bar space (review 2 on #691)', async () => {
+  runtime.width = 820;
+  await draw(pause());
+  await report(400, 560);
+  expect(cues()).toHaveLength(1);
+  expect(cues()[0].props.style.paddingBottom).toBe(3);
 });

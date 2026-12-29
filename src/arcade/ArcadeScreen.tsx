@@ -141,6 +141,25 @@ export const RESULT_PIN_MARGIN = 12;
 /** How far the strip behind the pinned buttons reaches above them. */
 export const RESULT_PIN_ABOVE = 10;
 /**
+ * The most of the scroll view the pinned buttons may take: half. Pinned, they and their strip cover the view's lower
+ * part, so at most half of it is under them and the card always has the other half, enough for its title, stars and
+ * score at the sizes where the buttons pin, while Next level stays in reach. Buttons taller than that (a short window at
+ * a large text size, Fruit Bat's extra buttons there) are never pinned: they sit in their place after the card and are
+ * reached by scrolling, with "More below" while the result goes on below the edge.
+ */
+export const RESULT_PIN_MAX_SHARE = 0.5;
+/** Where the result's buttons' natural box ends in the scroll content: the sum of each measured place, and their height. */
+const resultEnd = (r: { top: number; screen: number; column: number; actions: number; actionsH: number }) => r.top + r.screen + r.column + r.actions + r.actionsH;
+/**
+ * How far the result's buttons ride up (0 or less) with the scroll view `view` tall and scrolled `y`, their natural box
+ * ending `end` down the content and `tall` high: just above the view's bottom edge while their place is below it, and
+ * never for buttons that would take more than RESULT_PIN_MAX_SHARE of the view.
+ */
+export function resultLift(y: number, view: number, end: number, tall: number) {
+  if (view <= 0 || tall <= 0 || tall > view * RESULT_PIN_MAX_SHARE) return 0;
+  return Math.min(0, y + view - RESULT_PIN_MARGIN - end);
+}
+/**
  * How far to scroll so a control that has the keyboard focus clears the pinned buttons' strip (`pin`, on screen), or 0
  * where it is not under it. An 8 pt gap is left above the strip.
  */
@@ -149,8 +168,8 @@ export function uncoverBy(target: { top: number; bottom: number }, pin: { top: n
 }
 /**
  * The result's own buttons (Next level or Play again, then Play again and Map), in their place in the result. While
- * that place is below the scroll view's edge they ride up to sit just above it (`liftWith` is handed how far), never
- * above the scroll view's top, with a strip of the page's colour behind them, so the card under them never shows between
+ * that place is below the scroll view's edge they ride up to sit just above it (`liftWith` is handed how far; only
+ * buttons that fit in half the view, `resultLift`), with a strip of the page's colour behind them, so the card under them never shows between
  * them. The strip takes up no room, and takes every touch on it, so nothing it covers (the break reminder's button, say)
  * is pressed through it. The same buttons, in the same reading and Tab order, wherever they are drawn.
  */
@@ -420,8 +439,8 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     setSheet(current => current === "settings" ? current : null);
     setSavedReef(undefined); setChestOffer(null); setEnded(null); setRoundHelper(null); setStartRefused(null); lastReef.current = undefined;
     setName(owner.id === "family" ? "Family" : owner.name); setPartner({});
-    // The old round's cover copy (its board goes, below) and Pause's way back to How to play go with it.
-    setCover(null); fromPauseTeach.current = false;
+    // The old round's cover copy goes with it (and the gate's, as its board goes, below).
+    setCover(null);
   }, [identity, owner.id, owner.name, setEnded]);
   function openChest() { if (person.chest?.game !== game.id) return; setChestOffer(person.chest); setSheet("chest"); }
   function closeChest() { setSheet(null); setChestOffer(null); }
@@ -514,11 +533,10 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     // While the round's buttons would be below the scroll view's edge (less a margin), they ride up to sit just above it,
     // over the card, until the child scrolls to them: Next level (or Play again) is always on screen, and it is the same
     // button, in the same place in the reading and Tab order. Where they fit at rest, they never move.
-    // Buttons taller than the scroll view (a short window at a large text size, Fruit Bat's extra buttons) rise only to
-    // its top, so Next level, the first, stays in view, and the rest are reached by scrolling.
-    const r = resultBox.current, end = r.top + r.screen + r.column + r.actions + r.actionsH;
-    const toBottom = box.y + box.view - RESULT_PIN_MARGIN - end, toTop = box.y - (end - r.actionsH);
-    const lift = r.tracked && box.view > 0 && r.actionsH > 0 ? Math.min(0, Math.max(toTop, toBottom)) : 0;
+    // Buttons that would take more than half the view stay in their place (RESULT_PIN_MAX_SHARE), so the card can always
+    // be read.
+    const r = resultBox.current, end = resultEnd(r);
+    const lift = r.tracked ? resultLift(box.y, box.view, end, r.actionsH) : 0;
     lastLift.current = lift; liftTo.current?.(lift);
     setActionsPinned(previous => previous === lift < 0 ? previous : lift < 0);
     const more = r.tracked && box.view > 0 && r.bottom > 0 && r.top + r.bottom - box.y > box.view + 1;
@@ -535,7 +553,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     if (lastIdentity.current !== identity || !level || (level === 'endless' ? !endlessOpen(p) : !levelOpen(p,level.id))) {
       startAfterTeach.current = false; setLevel(null); setSheet(null); return;
     }
-    failedResult.current = null; setFinishError(''); setStartRefused(null); fromPauseTeach.current = false;
+    failedResult.current = null; setFinishError(''); setStartRefused(null);
     // A held round goes only on an accepted drop (W1): the family save's session first, then any device record. With no
     // record in memory and no key left unread by a failed load read (Z4), the device holds none of this learner's but a
     // finished round's, whose own removal waits for its finish to reach the family save (Z8). A Z7 timeout gates this
@@ -664,11 +682,10 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   }, [fixedResult, saveRound]);
   // Both ways back to the map leave the round the same way. A round whose result is fixed is saved first; if that save
   // fails, the screen stays and offers to keep it. Once a save has failed and been shown, leaving lets the round go.
-  // A round left lets go of its cover copy and of Pause's way back to How to play.
   function leaveRound() {
     setSheet(null);
     if (!finishError && !saveFixed()) return;
-    liveRound.current = ""; failedResult.current = null; setFinishError(""); setStartRefused(null); fromPauseTeach.current = false; firstFrames.current.cover = null; setCover(null);
+    liveRound.current = ""; failedResult.current = null; setFinishError(""); setStartRefused(null);
     setPaused(false); setPlaying(false); setLevel(null); setResult(null); setEnded(null); setRoundHelper(null);
   }
   // A reef left in play can be continued, but a round that has ended with a fixed result is saved as it is left.
@@ -792,8 +809,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // The choice lasts from Resume, Close or Escape until the sheet asks for it once it has gone; Pause opening again, or
   // the screen leaving, lets go of it.
   const web = Platform.OS === "web", arenaRef = useRef<View>(null), backToPlay = useRef(false);
-  // Pause's way back to How to play (`pauseFocus`) is for the Pause that How to play closes onto, never a later one.
-  const resume = () => { backToPlay.current = !finishError; fromPauseTeach.current = false; setPaused(false); };
+  const resume = () => { backToPlay.current = !finishError; setPaused(false); };
   const playFocus = useCallback(() => {
     const back = backToPlay.current;
     backToPlay.current = false;
@@ -993,27 +1009,30 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // reports its size again); a new level, a result or the map opens at the top; and turning the device with a card open
   // starts the card at the top, as the layout changes under it. A card that goes (or turns upright) takes its place in
   // the content with it, and reports it again where it is drawn. The result does the same when it turns between one
-  // column and two (`sideways`): it starts again at the top, its buttons at rest until they are measured where they are
-  // now drawn, and upright it has no buttons' column.
-  const startWas = useRef({ level: startLevel, sideways: twoColumns, playing, result, resultSideways: sideways });
+  // column and two (`sideways`), or between upright and sideways at any size (a tablet, a tall window): it starts again
+  // at the top, its buttons at rest until they are measured where they are now drawn, and upright it has no buttons'
+  // column.
+  const resultShape = `${sideways}:${width > height}`;
+  const startWas = useRef({ level: startLevel, sideways: twoColumns, playing, result, resultShape });
   useLayoutEffect(() => {
     const box = startBox.current, was = startWas.current;
     const turned = !!startLevel && was.level === startLevel && was.sideways !== twoColumns;
-    const shownResult = !playing && !!result, resultTurned = shownResult && was.result === result && was.resultSideways !== sideways;
+    const shownResult = !playing && !!result, resultTurned = shownResult && was.result === result && was.resultShape !== resultShape;
     if (playing) box.view = 0;
     if (turned || resultTurned || was.level !== startLevel || (playing && !was.playing)) { box.y = 0; scroll.current?.scrollTo({ y: 0, animated: false }); }
     if (!startTracked) { box.top = 0; box.bottom = 0; }
-    startWas.current = { level: startLevel, sideways: twoColumns, playing, result, resultSideways: sideways };
+    startWas.current = { level: startLevel, sideways: twoColumns, playing, result, resultShape };
     box.tracked = startTracked;
     if (!shownResult) Object.assign(resultBox.current, { top: 0, bottom: 0, screen: 0, column: 0, actions: 0, actionsH: 0 });
     // Turned, the buttons are drawn again in a new place (in a column of their own, or out of it), and report it there.
     if (resultTurned) { lastLift.current = 0; liftTo.current?.(0); Object.assign(resultBox.current, { actions: 0, actionsH: 0, ...!sideways && { column: 0 } }); }
     resultBox.current.tracked = shownResult; measureMore();
-  }, [startTracked, startLevel, twoColumns, playing, result, sideways, measureMore]);
+  }, [startTracked, startLevel, twoColumns, playing, result, sideways, resultShape, measureMore]);
   // On the web a view reports its size, never its place (react-native-web watches each view's box), so the buttons'
-  // place goes stale when what is above them changes height (the break reminder going, a resized window) and they keep
-  // their own size. There the result's places are read from the page itself as they change, as react-native-web's own
-  // measure reads them: a view's offset in its parent, the parent's border included.
+  // place goes stale when what is above them changes height (the break reminder going, the save banner coming or going,
+  // a resized window) and they keep their own size. There, while the result shows, its places are read from the page
+  // itself after every draw of the screen (each of those draws it again), as react-native-web's own measure reads them:
+  // a view's offset in its parent, the parent's border included. Four reads, and only on the result.
   const entranceNode = useRef<View>(null), screenNode = useRef<View>(null), columnNode = useRef<View>(null), actionsNode = useRef<View>(null);
   const remeasureResult = useCallback(() => {
     if (!web || !resultBox.current.tracked) return;
@@ -1026,20 +1045,26 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     Object.assign(resultBox.current, { top, screen, column, actions });
     measureMore();
   }, [web, sideways, measureMore]);
-  useLayoutEffect(() => { remeasureResult(); }, [remeasureResult, reminder, width, height, result]);
+  // After every draw, on purpose (no dependency list): see above.
+  useLayoutEffect(() => { remeasureResult(); });
   // A control the keyboard focuses under the pinned buttons (Tab, on the web) is scrolled up to clear them: the browser
-  // brings it only to the scroll view's edge, where the buttons sit.
+  // brings it only to the scroll view's edge, where the buttons sit. The browser has scrolled before the focus arrives,
+  // and the scroll view may not have reported it yet, so this reads the live offset from the page, works out where the
+  // strip sits at that offset (not where it was last drawn), and only ever scrolls on from there.
   const uncoverFocus = (event: { target?: unknown }) => {
-    if (!web || lastLift.current >= 0) return;
-    const rect = (node: unknown) => (node as { getBoundingClientRect?: () => { top: number; bottom: number } } | null)?.getBoundingClientRect?.();
+    if (!web || !resultBox.current.tracked) return;
+    type Box = { top: number; bottom: number };
+    const rect = (node: unknown) => (node as { getBoundingClientRect?: () => Box } | null)?.getBoundingClientRect?.();
+    const page = (scroll.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.() as { scrollTop?: number } | null | undefined;
+    const box = startBox.current, r = resultBox.current;
+    if (typeof page?.scrollTop === "number") box.y = page.scrollTop;
     const actions = actionsNode.current as unknown as { contains?: (node: unknown) => boolean } | null;
-    if (!actions || actions.contains?.(event.target)) return;
-    const target = rect(event.target), box = rect(actions);
-    if (!target || !box) return;
-    const by = uncoverBy(target, { top: box.top - RESULT_PIN_ABOVE, bottom: box.bottom + RESULT_PIN_MARGIN });
-    if (!by) return;
-    startBox.current.y += by;
-    scroll.current?.scrollTo({ y: startBox.current.y, animated: false });
+    const target = rect(event.target), frame = rect(page);
+    if (resultLift(box.y, box.view, resultEnd(r), r.actionsH) < 0 && target && frame && !actions?.contains?.(event.target)) {
+      const bottom = frame.top + box.view;
+      const by = uncoverBy(target, { top: bottom - RESULT_PIN_MARGIN - r.actionsH - RESULT_PIN_ABOVE, bottom });
+      if (by > 0) { box.y += by; scroll.current?.scrollTo({ y: box.y, animated: false }); }
+    }
     measureMore();
   };
   const resultColumn = (testID: string, children: React.ReactNode, buttons = false) => sideways
@@ -1048,6 +1073,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
 
   // The round's own sheets are drawn in this screen (Sheet `overGame`), beside everything they cover.
   const pauseOpen = playing && paused && !sheet;
+  // Pause's way back to How to play (`pauseFocus`) is only for the Pause that How to play closes onto. Any other way out
+  // (Resume, the map, a result, a reef resumed, Start, a change of learner) has neither sheet up, and lets go of it.
+  useLayoutEffect(() => { if (!pauseOpen && sheet !== "teach") fromPauseTeach.current = false; }, [pauseOpen, sheet]);
   useEffect(() => { if (pauseOpen) backToPlay.current = false; }, [pauseOpen]);
   useEffect(() => () => { backToPlay.current = false; }, []);
   const covered = pauseOpen || sheet === "leave" || sheet === "teach" || coverOn;
