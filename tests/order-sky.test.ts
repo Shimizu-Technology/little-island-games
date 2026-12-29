@@ -285,7 +285,7 @@ describe('every Home sky and weather, drawn in 3D', () => {
 /**
  * The starfruit's golden yellow sits between the banana's yellow and the mango's orange (order p1.23). Those two pairs
  * stay clearly apart in colour, at least GOLDEN_APART in CIEDE2000 (about 2 is a just-noticeable difference), though
- * nearer than the 10 every other pair keeps; the star's five points tell the starfruit from both by shape alone.
+ * nearer than the 10 every other pair keeps; the starfruit's lobed slice tells it from both by shape alone.
  */
 const GOLDEN_NEIGHBOURS = ['mango/starfruit', 'banana/starfruit'];
 const GOLDEN_APART = 6;
