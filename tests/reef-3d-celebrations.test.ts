@@ -104,16 +104,46 @@ describe("RB1.14 picking up and placing", () => {
     expect(pocket.visible).toBe(false);
     placeAt(r, 1, 0, 0);
     const refill = placeAt(r, 2, 0, 1);
+    const coralScale = () => {
+      const frame = boardFrameOf(r.width, r.height, r.runtime.round);
+      return reef3DSceneFrame(createReef3DBoardRun(r.runtime), frame, { clock: r.now() / 1000, reducedMotion: reduced }).tray?.[0]?.scale ?? 1;
+    };
     until(r, refill, 0);
     expect(r.runtime.round.pieces.every(Boolean)).toBe(true);
     expect(pocket.visible).toBe(true);
+    expect(coralScale()).toBe(0.55);
     const startOpacity = pocket.material.opacity;
     until(r, refill, 75);
+    expect(coralScale()).toBeCloseTo(0.8875);
     expect(pocket.material.opacity).toBeCloseTo(reduced ? 1 : 0.75);
     expect(startOpacity).toBe(reduced ? 1 : 0);
     until(r, refill, 150);
+    expect(coralScale()).toBe(1);
     expect(pocket.material.opacity).toBe(1);
     expect(pocket.position.toArray()).toEqual(centre);
+  });
+
+  it("keeps all three pockets on the same fade when a drag starts 40 ms into the refill", () => {
+    const r = play(oneLine());
+    r.step(200);
+    placeAt(r, 0, 0, 0);
+    placeAt(r, 1, 0, 1);
+    const refill = placeAt(r, 2, 0, 2);
+    until(r, refill, 40);
+    const pockets = [0, 1, 2].map(slot =>
+      r.world.scene.getObjectByName(`tray.pocket.${slot}`) as Mesh<BufferGeometry, MeshBasicMaterial>);
+    const opacity = pockets[0]!.material.opacity;
+    expect(opacity).toBeGreaterThan(0);
+    expect(opacity).toBeLessThan(1);
+
+    const frame = boardFrameOf(r.width, r.height, r.runtime.round);
+    const { down } = fingerPath(frame, r.runtime.round, 1, 2, 2);
+    const picked = reef3DTouch(createReef3DBoardRun(r.runtime), frame.layout, { kind: "down", fingerId: 1, ...down });
+    const carrying = reef3DSceneFrame(picked.run, frame, { clock: r.now() / 1000, reducedMotion: false });
+    expect(carrying.tray?.[1]).toBeNull();
+    expect(carrying.held).toBeTruthy();
+    r.world.update(carrying);
+    expect(pockets.map(pocket => pocket.material.opacity)).toEqual([opacity, opacity, opacity]);
   });
 
   it("rings the empty slot with small rising bubbles for 270 ms on a pick-up, and never under Reduce Motion", () => {

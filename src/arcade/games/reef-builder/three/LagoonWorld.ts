@@ -25,7 +25,7 @@ import { addLights } from '../../../kit3d/scene';
 import { CORALS, CORAL_COLORS, POLYP_INDEX, ROCK_VALUE, TRAY_SIZE } from '../play/corals';
 import { finish, finishOutlined, makeBatch, makeInkedBatch, push, pushOutlined, reset, resetOutlined, type Batch, type OutlinedBatch } from './batches';
 import { disposeLagoon } from './dispose';
-import type { ReefCelebration, ReefCoralPiece, ReefSceneFrame, ReefTraySlot } from './frame';
+import type { ReefCelebration, ReefCoralPiece, ReefSceneFrame } from './frame';
 import { PARTICLE, REEF_ACTORS, resolveReefLook, type ResolvedReefLook } from './look';
 import {
   CORAL_Z,
@@ -719,7 +719,7 @@ export class LagoonWorld {
     const f = this.layoutNow;
 
     this.drawBoard(frame);
-    this.drawTray(frame.tray ?? [], frame.trayShapes, frame.celebration?.pocketFades ?? [], f);
+    this.drawTray(frame, f);
     this.drawHeld(frame.held ?? null, f);
     this.drawGlows(frame);
     for (const b of [this.tops, this.topsDim, ...this.digits, ...this.digitsDim]) finish(b);
@@ -824,16 +824,17 @@ export class LagoonWorld {
   private trayZ(f: ReefStageLayout): number { return waterDepthAt(f, f.tray.y + f.tray.height, WATER_Y) + 1.5; }
 
   /** Each slot keeps its pocket at rest through a lift or return, and fades its old shape after placement. */
-  private drawTray(tray: readonly (ReefTraySlot | null)[], shapes: ReefSceneFrame['trayShapes'], fades: NonNullable<ReefCelebration['pocketFades']>, f: ReefStageLayout): void {
+  private drawTray(frame: ReefSceneFrame, f: ReefStageLayout): void {
+    const { tray, trayShapes, draggedPocket } = frame;
     this.clusterReset(this.tray);
     this.clusterReset(this.trayDim);
     const z = this.trayZ(f), pocketZ = z - 0.5, slotW = f.tray.width / TRAY_SIZE;
     const base = f.trayScale ?? TRAY_SCALE, slotY = f.tray.y + f.tray.height / 2;
     const ink = this.coralInk / base;
     for (let i = 0; i < TRAY_SIZE; i++) {
-      const piece = tray[i], slotX = f.tray.x + slotW * (i + 0.5);
-      const resting = shapes?.[i] ?? piece?.shape;
-      const fade = resting === undefined ? fades.find(p => p.slot === i) : undefined;
+      const piece = tray?.[i], slotX = f.tray.x + slotW * (i + 0.5);
+      const resting = trayShapes?.[i] ?? piece?.shape;
+      const fade = resting === undefined ? frame.celebration?.pocketFades?.find(p => p.slot === i) : undefined;
       const pocketShape = resting ?? fade?.shape, pocket = this.pockets[i]!;
       pocket.visible = pocketShape !== undefined;
       if (pocketShape !== undefined) {
@@ -842,7 +843,8 @@ export class LagoonWorld {
           this.swap(pocket, trayPocketGeometry(CORALS[pocketShape] ?? CORALS[POLYP_INDEX], ink, base * f.cell));
           this.pocketGeometryKeys[i] = key;
         }
-        pocket.material.opacity = fade?.opacity ?? piece?.pocket ?? 1;
+        const restingOpacity = draggedPocket?.slot === i ? draggedPocket.opacity : piece?.pocket;
+        pocket.material.opacity = fade?.opacity ?? restingOpacity ?? 1;
         pocket.position.set(...screenToWorld(f, slotX, slotY, pocketZ));
         pocket.scale.set(base, base, 1);
       }

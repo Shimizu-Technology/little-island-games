@@ -468,9 +468,11 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
     if (piece) held = { shape: piece.shape, color: piece.color, ...(makeTen ? { value: piece.value } : {}), left: gesture.drag.pose.rect.x - ox, top: gesture.drag.pose.rect.y - oy };
   }
 
-  const bud = options.reducedMotion ? null : runtime.timeline.trayBud;
+  const bud = runtime.timeline.trayBud;
   const progress = bud ? easeOut(clamp(1 - bud.remainingMs / bud.durationMs, 0, 1)) : 1;
-  const budding = progress < 1 ? { scale: REEF3D_BUD_FROM + (1 - REEF3D_BUD_FROM) * progress, pocket: progress } : null;
+  const pocketOpacity = options.reducedMotion ? 1 : progress;
+  const budding = progress < 1 ? { scale: REEF3D_BUD_FROM + (1 - REEF3D_BUD_FROM) * progress, pocket: pocketOpacity } : null;
+  const draggedPocket = dragSlot !== null && pocketOpacity < 1 ? { slot: dragSlot, opacity: pocketOpacity } : undefined;
   const tray: (ReefTraySlot | null)[] = display.pieces.map((piece, i) => {
     if (!piece || i === dragSlot) return null;
     const base: ReefTraySlot = { shape: piece.shape, color: piece.color, ...(makeTen ? { value: piece.value } : {}), ...(display.dimmed[i] ? { dim: true } : {}) };
@@ -522,6 +524,7 @@ export function reef3DSceneFrame(run: Reef3DBoardRun, frame: Reef3DBoardFrame, o
     preview,
     tray,
     trayShapes: display.pieces.map(piece => piece?.shape ?? null),
+    draggedPocket,
     held,
     // The Clean Reef school sweeps the band; under Reduce Motion it is a still glow halfway across.
     school: options.celebration?.clean ? (options.celebration.clean.still ? 0.5 : options.celebration.clean.t) : null,
