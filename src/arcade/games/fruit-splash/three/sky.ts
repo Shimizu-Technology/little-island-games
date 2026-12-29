@@ -35,6 +35,18 @@ export type LagoonSky = {
   readonly reef: string;
   /** Multiplies Flip's own colours. */
   readonly flip: string;
+  /**
+   * Multiplies the colours of each split fruit's half (splash p1.25): its cut face, rind and skin, drawn unlit, so the
+   * inside shows as designed by day (white) and stays fresh and juicy at sunset and night, never darkened or browned
+   * by light falling across a face turned to the camera (tests/splash-juice.test.ts).
+   */
+  readonly halves: string;
+  /**
+   * Multiplies every ring on the water (splash p1.25 round 2): a missed fruit's, and Flip's own where he leaves the
+   * water and goes back in. White by day, and toward the sky's own water at sunset and night, so on the dark night
+   * water each ring is a soft foam, never the brightest thing there (tests/splash-flip-rings.test.ts).
+   */
+  readonly ring: string;
   /** The ink outline of every whole fruit and puffer fish. */
   readonly ink: string;
   /**
@@ -59,19 +71,19 @@ export const LAGOON_SKIES: Readonly<Record<SkyId, LagoonSky>> = {
   day: {
     sky: [[4, '#E3F5F6'], [12, '#BFE6F2'], [40, '#9CD3EC'], [Infinity, '#7CC0E6']],
     water: [[0, '#3CB9C6'], [4, '#2AA3BC'], [16, '#1E86A8'], [Infinity, '#1F80A6']],
-    isle: ['#4E9A5E', '#3F8A52'], reef: '#E7F7F4', flip: '#FFFFFF', ink: '#2E211B', basket: '#FFFFFF', basketGlow: '#606060',
+    isle: ['#4E9A5E', '#3F8A52'], reef: '#E7F7F4', flip: '#FFFFFF', halves: '#FFFFFF', ring: '#FFFFFF', ink: '#2E211B', basket: '#FFFFFF', basketGlow: '#606060',
     hemi: { sky: '#E8F4FF', ground: '#B8946A', intensity: 1.15 }, ambient: 0.12, sun: { color: '#FFE9C7', intensity: 2.6 },
   },
   sunset: {
     sky: [[4, '#FCD9B6'], [12, '#F6B796'], [40, '#D99AB4'], [Infinity, '#A889C0']],
     water: [[0, '#5FB3C2'], [4, '#5AA2BA'], [16, '#5E8FB2'], [Infinity, '#6285AD']],
-    isle: ['#6C9A66', '#5E8C5E'], reef: '#FBE6DA', flip: '#FFFAF5', ink: '#2E211B', basket: '#FFFFFF', basketGlow: '#686060',
+    isle: ['#6C9A66', '#5E8C5E'], reef: '#FBE6DA', flip: '#FFFAF5', halves: '#FFF1E6', ring: '#D7E6EE', ink: '#2E211B', basket: '#FFFFFF', basketGlow: '#686060',
     hemi: { sky: '#FFD8C4', ground: '#A9785C', intensity: 1.05 }, ambient: 0.12, sun: { color: '#FFB27A', intensity: 2.3 },
   },
   night: {
     sky: [[4, '#2B3A66'], [12, '#222F58'], [40, '#1A2449'], [Infinity, '#131B3C']],
     water: [[0, '#20506F'], [4, '#1B4565'], [16, '#173A58'], [Infinity, '#14314D']],
-    isle: ['#1F3B36', '#19312D'], reef: '#56708A', flip: '#7682B0', ink: '#FFF1CC', basket: '#604840', basketGlow: '#000000',
+    isle: ['#1F3B36', '#19312D'], reef: '#56708A', flip: '#7682B0', halves: '#E2E7F6', ring: '#7489A8', ink: '#FFF1CC', basket: '#604840', basketGlow: '#000000',
     hemi: { sky: '#C9D2EE', ground: '#5A5468', intensity: 1.05 }, ambient: 0.14, sun: { color: '#E6E9FF', intensity: 1.9 },
   },
 };

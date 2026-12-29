@@ -561,19 +561,74 @@ export function sprayGeometry(): BufferGeometry {
 
 /** The tail stock's radius where it meets his body and where it meets the flukes (his length 1). */
 export const TAIL_STOCK = { body: 0.07, flukes: 0.022 } as const;
-/** Flip's body without his face (his length 1, nose +x, back up): body, tail stock, beak, flukes, fin and flippers. */
-export function flipBodyGeometry(): BufferGeometry {
+/**
+ * Flip's flukes (splash p1.25, his length 1, nose +x): two lobes, flat across his tail (x along him, z to his sides),
+ * each sweeping back and out from the tail stock's end to a pointed tip, their trailing edges curving in to a notch in
+ * the middle. The old flukes were one flattened ellipsoid, and any roll showed a round knob. `FLUKES.lobe` is one lobe's
+ * outline, root to tip and back to the notch, for the +z side (the −z lobe is its mirror); `thick` is how thick they
+ * are, `y` the height of their middle as `flukesGeometry` lays them out flat. Every point is behind the tail stock's
+ * own test span (x < −0.57).
+ */
+export const FLUKES = {
+  lobe: [[-0.58, 0], [-0.6, 0.045], [-0.632, 0.1], [-0.672, 0.148], [-0.725, 0.175], [-0.718, 0.142], [-0.7, 0.098], [-0.676, 0.052], [-0.646, 0]] as const,
+  thick: 0.016, y: 0.005,
+} as const;
+/** The tip of the +z lobe and the notch, from `FLUKES.lobe`. */
+export const FLUKE_TIP = FLUKES.lobe[4], FLUKE_NOTCH = FLUKES.lobe[FLUKES.lobe.length - 1];
+/** The flukes laid out flat, their planform across his tail at height `FLUKES.y`: the shape, before `TAIL` sets them on him. */
+export function flukesGeometry(): BufferGeometry {
+  const lobe = FLUKES.lobe, outline: [number, number][] = [];
+  // Round the planform: the +z lobe root to notch, then the −z lobe back from the notch to the root.
+  for (const [x, z] of lobe) outline.push([x, z]);
+  for (let i = lobe.length - 2; i > 0; i--) outline.push([lobe[i][0], -lobe[i][1]]);
+  const shape = new Shape(outline.map(([x, z]) => new Vector2(x, z)));
+  // Extruded along +z, then turned so the planform lies across his tail (shape y → world z) and its thickness is up.
+  const g = new ExtrudeGeometry(shape, { depth: FLUKES.thick, bevelEnabled: false, curveSegments: 1, steps: 1 });
+  g.rotateX(Math.PI / 2).translate(0, FLUKES.y + FLUKES.thick / 2, 0);
+  return g;
+}
+/**
+ * How his tail is set on him (splash p1.25 round 2, the lead's look at #690). Seen from the side, as the camera always
+ * sees him, flukes lying flat across his tail are edge-on: at rest and in the level cheer leap they were a thin forked
+ * stub, a second beak. So the flukes are turned `roll` about his tail's line, the same way his own roll turns him (they
+ * add, so where he rolls most they face the camera most), and from the side their two lobes spread above and below
+ * the stock with the notch between them. And the stock rises `lift` from where it leaves his body (x −0.3, y 0.005) to
+ * where it meets the flukes (x −0.6), so resting in the waves, bobbing and rocking, his tail's end stays above the
+ * water and the lobes stay one piece with him.
+ */
+export const TAIL = { roll: 0.45, lift: 0.065, from: [-0.3, 0.005], to: -0.6 } as const;
+export type TailSet = { readonly roll: number; readonly lift: number };
+/** The tail stock's line, from his body to the flukes' root, for a tail set `t`: its end and its slope (radians). */
+export function tailLine(t: TailSet = TAIL) {
+  const [x0, y0] = TAIL.from, run = x0 - TAIL.to;
+  return { from: { x: x0, y: y0 }, root: { x: TAIL.to, y: y0 + t.lift }, slope: Math.atan2(t.lift, run), length: Math.hypot(run, t.lift) };
+}
+/** The tail stock and the flukes, set on him as `t` says. */
+function tailGeometry(t: TailSet, skin: (x: number, y: number) => string, back: string): BufferGeometry[] {
+  const line = tailLine(t), a = line.slope;
+  // The stock, along its line: a cylinder's +y (its slim end) turned to point back along him and up by the slope.
+  const stock = new CylinderGeometry(TAIL_STOCK.flukes, TAIL_STOCK.body, line.length, 10).rotateZ(Math.PI / 2 - a)
+    .translate((line.from.x + line.root.x) / 2, (line.from.y + line.root.y) / 2, 0);
+  // The flukes, turned about the stock's end: rolled about his line, then tipped up along the stock.
+  const flukes = flukesGeometry().translate(-TAIL.to, -FLUKES.y, 0).rotateX(t.roll).rotateZ(-a).translate(line.root.x, line.root.y, 0);
+  return [facets(stock, skin), facets(flukes, () => back)];
+}
+
+/**
+ * Flip's body without his face (his length 1, nose +x, back up): body, tail stock, beak, flukes, fin and flippers.
+ * `tail` sets his tail (`TAIL`); a test passes another to draw the tail as it was.
+ */
+export function flipBodyGeometry(tail: TailSet = TAIL): BufferGeometry {
   const c = FLIP_COLOURS;
   const skin = (_x: number, y: number) => (y > 0.035 ? c.back : y < -0.045 ? c.belly : c.flank);
   const parts: BufferGeometry[] = [
     facets(new SphereGeometry(1, 18, 10).scale(0.4, 0.12, 0.1), skin),
     // The tail stock, tapering from the body to the flukes (splash p1.21: slim where it meets them, never a hammer),
-    // and the beak, its root sunk in the body (no rim stands out where it joins, so the smile lies on it cleanly) and
-    // its tip where it always was.
-    facets(new CylinderGeometry(TAIL_STOCK.flukes, TAIL_STOCK.body, 0.3, 10).rotateZ(Math.PI / 2).translate(-0.45, 0.005, 0), skin),
+    // with the flukes, two swept lobes with a notch between them (splash p1.25, `TAIL`), and the beak, its root sunk
+    // in the body (no rim stands out where it joins, so the smile lies on it cleanly) and its tip where it always was.
+    ...tailGeometry(tail, skin, c.back),
     facets(new CylinderGeometry(0.018, 0.04, 0.18, 8).rotateZ(-Math.PI / 2).translate(0.44, -0.02, 0), (_x, y) => (y > -0.02 ? c.back : c.belly)),
-    // The flukes, flat and wide, and the curved dorsal fin.
-    facets(new SphereGeometry(1, 10, 4).scale(0.07, 0.014, 0.16).translate(-0.63, 0.005, 0), () => c.back),
+    // The curved dorsal fin.
     facets(new ConeGeometry(0.07, 0.15, 4).scale(1, 1, 0.2).rotateZ(0.5).translate(-0.04, 0.17, 0), () => c.back),
   ];
   // A flipper on each side.
@@ -676,8 +731,8 @@ export function flipOutline(body: BufferGeometry): BufferGeometry {
  * exactly. Every point is within 0.25 of his body's line, so turned any way about it he stays within that of his
  * middle's depth.
  */
-export function dolphinGeometry(): BufferGeometry {
-  const c = FLIP_COLOURS, body = flipBodyGeometry(), mesh = new Mesh(body), parts: BufferGeometry[] = [body, flipOutline(body)];
+export function dolphinGeometry(tail: TailSet = TAIL): BufferGeometry {
+  const c = FLIP_COLOURS, body = flipBodyGeometry(tail), mesh = new Mesh(body), parts: BufferGeometry[] = [body, flipOutline(body)];
   for (const side of [1, -1]) {
     // The eye, its glint the faces whose middles fall in the glint's round.
     parts.push(facets(flipDisc(mesh, side, FLIP_EYE, FLIP_FACE_LIFT), (x, y) => (Math.hypot(x - FLIP_GLINT.x, y - FLIP_GLINT.y) <= FLIP_GLINT.r ? c.glint : c.eye)));

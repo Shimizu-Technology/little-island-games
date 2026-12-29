@@ -23,7 +23,7 @@ import { DEPTH, splashFrame, type SplashFrame } from '../src/arcade/games/fruit-
 import { FLIP_Z, REST_Y, type Dolphin } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { lagoonToScreen, type SplashView } from '../src/arcade/games/fruit-splash/play/view';
 import { CAMERA_DISTANCE } from '../src/arcade/games/fruit-splash/three/camera';
-import { LagoonWorld, PUFF_GROW } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
+import { FLIP_RING_SLOTS, LagoonWorld, PUFF_GROW } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
 import { FLIP_COLOURS, INK, PUFFER_COLOURS, SKINS, weatherGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, WEATHER_FAR, WEATHER_LOOKS, WEATHER_NEAR, WEATHER_PIECES, weatherPieces, type SkyId } from '../src/arcade/games/fruit-splash/three/sky';
 import { createSplash, splashReduce } from '../src/arcade/games/fruit-splash/splash/engine';
@@ -316,7 +316,9 @@ describe('every Home sky and weather, drawn in the 3D lagoon', () => {
         // Reduce Motion: no juice, no splashes, no rain, snow or leaves; fireflies still there, holding still.
         const falls = atmosphere.weather !== 'clear' && WEATHER_LOOKS[atmosphere.weather].removedByReduceMotion;
         expect(world.juice.count, tag).toBe(reduced ? 0 : f.juice.length * 6);
-        expect(world.spray.count, tag).toBe(reduced ? 0 : Math.min(f.splashes.length, 8));
+        // Missed fruit's rings, and Flip's own as he leaves the water and goes back in (splash p1.25).
+        expect(world.spray.count, tag).toBe(reduced ? 0 : Math.min(f.splashes.length, 8) + Math.min(f.flipRings.length, FLIP_RING_SLOTS));
+        if (!reduced) expect(f.flipRings.length, tag).toBeGreaterThan(0);
         expect(world.weather.count, tag).toBe(atmosphere.weather === 'clear' || (reduced && falls) ? 0 : WEATHER_PIECES);
         if (!reduced) expect(f.juice.length, tag).toBeGreaterThan(0);
         const st = world.measureFrameStats();
