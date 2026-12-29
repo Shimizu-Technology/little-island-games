@@ -78,8 +78,14 @@ export function reefLessonOrientation(width: number, height: number, insets: Ree
   return reef3DLayout(Math.max(width, REEF3D_MIN_ARENA.width), Math.max(height, REEF3D_MIN_ARENA.height), insets, 1, "world", false, 0).orientation;
 }
 
+const FITTED_ARENAS = {
+  upright: { width: 320, height: 528 },
+  sideways: { width: 660, height: 380 },
+} as const;
+
 function fittedView(width: number, height: number, mode: Reef3DLayoutMode, compact: boolean, orientation: Reef3DOrientation): ReefLessonView {
-  const frame = orientation === "sideways" ? reefLessonFrame(660, 380, mode) : reefLessonFrame(320, 528, mode);
+  const fitted = FITTED_ARENAS[orientation];
+  const frame = reefLessonFrame(fitted.width, fitted.height, mode);
   const arena = { width: frame.arena.width, height: frame.arena.height + REEF_LESSON_HAND_ROOM };
   const visibleHeight = arena.height - REEF3D_OVERLAY_TOP;
   const scale = Math.min(width / arena.width, height / visibleHeight);
@@ -88,7 +94,7 @@ function fittedView(width: number, height: number, mode: Reef3DLayoutMode, compa
 }
 
 /** The picture's size on this screen. */
-export function reefLessonBox(s: ReefLessonScreen): ReefLessonBox {
+export function reefLessonBox(s: ReefLessonScreen, orientation = reefLessonOrientation(s.width, s.height, { ...s.insets, left: 0, right: 0 })): ReefLessonBox {
   const wide = s.width >= SHEET.wideFrom;
   const width = Math.max(1, Math.floor((wide ? Math.min(SHEET.wideMax, s.width - 2 * SHEET.wideMargin) : s.width) - 2 * SHEET.gutter));
   const scale = Math.max(1, s.fontScale);
@@ -100,11 +106,18 @@ export function reefLessonBox(s: ReefLessonScreen): ReefLessonBox {
   const rest = SHEET.above + SHEET.title + SHEET.paddings + SHEET.gaps + SHEET.below + goalLines * SHEET.heading.line * scale + detailLines * SHEET.copy.line * scale + button(scale);
   const room = s.height - s.insets.top - rest - footer;
   const tall = Math.min(REEF_LESSON_MAX_H, width * REEF_LESSON_TALL);
-  if (room >= REEF_LESSON_MIN_H) return { width, height: Math.floor(Math.min(tall, room)), compact: false };
-  // The sheet scrolls: the picture starts under the title and the frame's top padding, and ends above the footer.
+  const compact = room < REEF_LESSON_MIN_H;
+  // If the sheet needs to scroll, keep the picture above the pinned footer.
   const above = s.height - s.insets.top - (SHEET.above + SHEET.title + SHEET.paddings) - footer;
-  const height = Math.floor(Math.max(REEF_LESSON_FLOOR_H, Math.min(tall, REEF_LESSON_MIN_H, above)));
-  return { width, height, compact: true };
+  const height = Math.floor(compact ? Math.max(REEF_LESSON_FLOOR_H, Math.min(tall, REEF_LESSON_MIN_H, above)) : Math.min(tall, room));
+  if (!compact && orientation === "upright") return { width, height, compact };
+  const fitted = FITTED_ARENAS[orientation];
+  const ratio = fitted.width / (fitted.height + REEF_LESSON_HAND_ROOM - REEF3D_OVERLAY_TOP);
+  return {
+    width: Math.min(width, Math.floor(height * ratio)),
+    height: Math.min(height, Math.floor(width / ratio)),
+    compact,
+  };
 }
 
 /**
