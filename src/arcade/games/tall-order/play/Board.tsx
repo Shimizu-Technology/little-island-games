@@ -55,6 +55,7 @@ import { RioPicture, rioPose, type RioPose } from './Rio';
 import { heldDirection, orderKeyAction } from './keys';
 import { touchInput, type OrderField, type TouchKind } from './touch';
 import { OrderBeach, type EndBeat } from './Beach';
+import { OrderBackdrop } from './Backdrop';
 import { endSeconds, PICNIC_SECONDS } from '../three/endView';
 import { ORDER_3D } from './switch';
 import { useOrderCues } from './cues';
@@ -330,6 +331,8 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
     : ended ? endWordsPlace(frame, s.tray.x, 1, { tall: fruitTall(s.height), picnic: PICNIC_TIME }, fontScale ?? 1, END_TEXT_MAX, left, right, 'wider') : null;
   return (
     <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>
+      {/* Under the GL view, the beach painted flat: what shows if the round is on screen before the GL view's first picture (Backdrop.tsx). */}
+      {stage === 'beach' ? <OrderBackdrop frame={frame} atmosphere={atmosphere}/> : null}
       {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat} atmosphere={atmosphere} design={outfit} endZoom={fit?.zoom} endShift={fit?.shift} endLower={fit?.lower}/> : null}
       {/* Everything the board writes over the beach stands above every GL pixel, a falling fruit's included. */}
       <View testID="order-overlay" pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height, zIndex: 1 }}>

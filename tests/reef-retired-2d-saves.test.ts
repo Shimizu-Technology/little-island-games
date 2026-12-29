@@ -216,7 +216,7 @@ function opening(p: ArcadeBoardProps): Reef3DState {
 }
 type Live = { props: ArcadeBoardProps; state: Reef3DState; drop: () => void; pastTen: () => void; end: (how?: { cleared?: boolean; stars?: 1 | 2 | 3; score?: number; stopped?: boolean }) => void; result: () => void };
 /** `skipOpening` makes the board leave out its opening `onSaveReef`, as a board that broke its contract would. */
-const board3D = { live: null as Live | null, opened: [] as { level: string; saved?: unknown; helper: boolean }[], skipOpening: false };
+const board3D = { live: null as Live | null, opened: [] as { level: string; saved?: unknown; helper: boolean }[], skipOpening: false, waitFirstFrame: false, shown: null as null | (() => void) };
 function TestBoard3D(p: ArcadeBoardProps) {
   const [state, setState] = React.useState(() => opening(p));
   const nowRef = React.useRef(state), sentRef = React.useRef<{ result: { cleared: boolean; outcome: 'cleared' | 'game-over' | 'stopped'; stars: 0 | 1 | 2 | 3; score: number; detail: string; facts: { fish: number } }; helped: boolean } | null>(null);
@@ -242,6 +242,11 @@ function TestBoard3D(p: ArcadeBoardProps) {
   // on or off, as plays.tsx asks of every 3D board. Only a change of `helper` sends; the props are read as they are then.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(() => { if (p.helper !== nowRef.current.helper) { const next = withHelper(nowRef.current, p.helper); nowRef.current = next; setState(next); p.onSaveReef?.(next); } }, [p.helper]);
+  // `waitFirstFrame`: the board asks the screen to keep the start card up until its first picture, as every GLStage
+  // does (kit3d/firstFrame.ts); `board3D.shown` draws that picture.
+  const ask = p.firstFrame;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  React.useLayoutEffect(() => { if (board3D.waitFirstFrame && ask) board3D.shown = ask(); }, []);
   return h('View', { testID: 'test-board-3d', level: levelId(p.level), helper: p.helper, moves: state.moves });
 }
 
@@ -364,7 +369,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('__DEV__', false);
   Object.assign(app, { refuse: false, web: false, actions: [], credits: [] });
-  board3D.live = null; board3D.opened = []; board3D.skipOpening = false;
+  board3D.live = null; board3D.opened = []; board3D.skipOpening = false; board3D.waitFirstFrame = false; board3D.shown = null;
   double.reset(); family.reset(SAVE);
   double.data.set(COVE, COVE_ROW);
 });
@@ -435,6 +440,49 @@ describe('saves from before the 3D reef', () => {
     const rocks = (w54.state.level as { rocks: number[] }).rocks, column = [2, 10, 18, 26, 34, 42, 50, 58];
     expect(column.some(c => rocks.includes(c)) && column.every(c => w54.state.board[c] > 0) && column.some(c => w54.state.fish.includes(c))).toBe(true);
     expect(before['program-4.0-964880e4.json'].scores).toHaveLength(5);
+  });
+});
+
+describe('the leaving card (hub/small-screens, N6 and N8)', () => {
+  const coverOf = () => root!.root.findAll(n => n.props.testID === 'arcade-round-cover' && typeof n.type === 'string');
+  it('Start drops the saved reef, and the card leaving over the round still shows the warning it showed, until it is gone', async () => {
+    await launch(['w1', 'endless']);
+    await selectLearner(STAR);
+    await pickLevel('w1-5');
+    expect(warned()).toBe(true);
+    const card = textOf(root!.root.findByProps({ testID: 'arcade-start-card' }));
+    // Held at the moment between the drop and the new round's first record (its opening save is left out here), when a
+    // card drawn from the save as it is now has no saved reef to warn about.
+    board3D.waitFirstFrame = true; board3D.skipOpening = true;
+    await startRound();
+    // Start was accepted: the saved reef has gone from the family save, so a card drawn now would have no warning.
+    await waitFor(() => !person(STAR).session);
+    expect(testBoard()).toHaveLength(1);
+    // The leaving card is the card the child pressed Start on, warning and all, and stays so while it is up.
+    expect(coverOf()).toHaveLength(1);
+    const leaving = textOf(coverOf()[0]);
+    expect(leaving).toContain('Starting a new round replaces your saved reef');
+    expect(leaving).toContain(card);
+    await settle();
+    await act(async () => { root!.update(h(StoreProvider, null, h(Arcade), h(Probe))); });
+    expect(textOf(coverOf()[0])).toBe(leaving);
+    await act(async () => { board3D.shown?.(); });
+  });
+  it('Free Play: Start remembers the typed name, and the leaving card keeps the chips it had, with no new one', async () => {
+    await launch(['w1', 'endless']);
+    await selectLearner(STAR);
+    await pickFreePlay();
+    const field = root!.root.findAll(n => n.props.accessibilityLabel === 'Free-play player name' && typeof n.type === 'string')[0];
+    await act(async () => { field.props.onChangeText('Moana Tide'); });
+    expect(store().save.players ?? []).not.toContain('Moana Tide');
+    const chips = (n: ReactTestInstance) => n.findAll(k => typeof k.type === 'string' && k.props.accessibilityRole === 'button' && textOf(k) === 'Moana Tide');
+    expect(chips(root!.root.findByProps({ testID: 'arcade-start-card' }))).toHaveLength(0);
+    board3D.waitFirstFrame = true;
+    await startRound();
+    await waitFor(() => (store().save.players ?? []).includes('Moana Tide'));
+    expect(coverOf()).toHaveLength(1);
+    expect(chips(coverOf()[0])).toHaveLength(0);
+    await act(async () => { board3D.shown?.(); });
   });
 });
 
