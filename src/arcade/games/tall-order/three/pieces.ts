@@ -384,6 +384,23 @@ export function sandGeometry(): BufferGeometry {
   return merge([sand, sea, foam]);
 }
 
+/**
+ * The end view's beach (order p1.22): the same sand, sea and foam, cut into END_BEACH_COLUMNS across, laid out as a
+ * template the end camera fits to its own view each frame (StandWorld, `fitEndBeach`). Each vertex holds where it sits
+ * across the view (u, from -1/2 at the view's left side to 1/2 at its right), its height over the sand and its depth as
+ * built (scaled by the end view's growth, as the play beach is).
+ */
+export const END_BEACH_COLUMNS = 16;
+export function endBeachTemplate(): BufferGeometry {
+  const plane = (from: number, to: number, rows: number, lift: number, colour: string) =>
+    paint(new PlaneGeometry(1, from - to, END_BEACH_COLUMNS, rows).rotateX(-Math.PI / 2).translate(0, lift, (from + to) / 2), colour);
+  return merge([
+    plane(SAND_NEAR, SEA_FROM, 8, 0, '#EBD7A3'),
+    plane(SEA_FROM, SAND_FAR, 2, 0.001, '#4FB3C9'),
+    plane(SEA_FROM + 0.025, SEA_FROM - 0.025, 1, 0.002, '#F4FBFB'),
+  ]);
+}
+
 /** The fruit stand behind the tray's far side: a counter, two posts and a striped awning, standing on the sand. */
 export const STAND_AT: readonly [number, number] = [-0.62, -0.75];
 export function standGeometry(): BufferGeometry {
@@ -472,10 +489,12 @@ export function rioGeometry(): BufferGeometry {
 
 /** The beach picnic the tower goes off to at the end: where its cloth lies on the sand (x, z). */
 export const PICNIC_AT: readonly [number, number] = [0.66, -0.42];
+/** The picnic cloth's width and depth, in H: the basket and the fruit lie within it (order p1.22: the end framing reads it). */
+export const PICNIC_CLOTH = { wide: 0.36, deep: 0.24 } as const;
 /** A checked picnic cloth with a basket and a little heap of fruit, flat on the sand. */
 export function picnicGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  const cols = 6, rows = 4, w = 0.36, d = 0.24;
+  const cols = 6, rows = 4, w = PICNIC_CLOTH.wide, d = PICNIC_CLOTH.deep;
   for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
     parts.push(box(w / cols, 0.004, d / rows, [-w / 2 + (i + 0.5) * (w / cols), 0.002, -d / 2 + (j + 0.5) * (d / rows)], (i + j) % 2 ? '#FFF6E4' : '#E25E4C'));
   }
