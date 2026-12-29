@@ -845,8 +845,9 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   useLayoutEffect(() => {
     // After the round's first commit, the board's own layout effects included: nothing asked, and it shows as it is.
     const gate = firstFrames.current;
-    // A round whose board has gone (left, or a change of learner) lets go of its cover copy, shown or not.
-    if (!boardRound) { gate.cover = null; return; }
+    // A round whose board has gone (left, or a change of learner) lets go of its cover copy, shown or not, and of its
+    // hold: a late first frame from its board then reveals nothing (and never closes a later Show me sheet).
+    if (!boardRound) { Object.assign(gate, { cover: null, open: false, covering: false, teach: false }); return; }
     if (gate.round !== boardRound || !gate.open) return;
     gate.open = false;
     if (!gate.waiting || !gate.cover) { reveal(boardRound); return; }
@@ -1010,22 +1011,24 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // starts the card at the top, as the layout changes under it. A card that goes (or turns upright) takes its place in
   // the content with it, and reports it again where it is drawn. The result does the same when it turns between one
   // column and two (`sideways`), or between upright and sideways at any size (a tablet, a tall window): it starts again
-  // at the top, its buttons at rest until they are measured where they are now drawn, and upright it has no buttons'
-  // column.
+  // at the top. Between one column and two its buttons are drawn again in a new place, so they rest until they report
+  // it, and upright they have no column; in the same column they keep their box (nothing reports it again) and pin
+  // from the top as before.
   const resultShape = `${sideways}:${width > height}`;
-  const startWas = useRef({ level: startLevel, sideways: twoColumns, playing, result, resultShape });
+  const startWas = useRef({ level: startLevel, sideways: twoColumns, playing, result, resultShape, resultSideways: sideways });
   useLayoutEffect(() => {
     const box = startBox.current, was = startWas.current;
     const turned = !!startLevel && was.level === startLevel && was.sideways !== twoColumns;
     const shownResult = !playing && !!result, resultTurned = shownResult && was.result === result && was.resultShape !== resultShape;
+    const resultRedrawn = resultTurned && was.resultSideways !== sideways;
     if (playing) box.view = 0;
     if (turned || resultTurned || was.level !== startLevel || (playing && !was.playing)) { box.y = 0; scroll.current?.scrollTo({ y: 0, animated: false }); }
     if (!startTracked) { box.top = 0; box.bottom = 0; }
-    startWas.current = { level: startLevel, sideways: twoColumns, playing, result, resultShape };
+    startWas.current = { level: startLevel, sideways: twoColumns, playing, result, resultShape, resultSideways: sideways };
     box.tracked = startTracked;
     if (!shownResult) Object.assign(resultBox.current, { top: 0, bottom: 0, screen: 0, column: 0, actions: 0, actionsH: 0 });
-    // Turned, the buttons are drawn again in a new place (in a column of their own, or out of it), and report it there.
-    if (resultTurned) { lastLift.current = 0; liftTo.current?.(0); Object.assign(resultBox.current, { actions: 0, actionsH: 0, ...!sideways && { column: 0 } }); }
+    // Between one column and two, the buttons are drawn again (in a column of their own, or out of it), and report it there.
+    if (resultRedrawn) { lastLift.current = 0; liftTo.current?.(0); Object.assign(resultBox.current, { actions: 0, actionsH: 0, ...!sideways && { column: 0 } }); }
     resultBox.current.tracked = shownResult; measureMore();
   }, [startTracked, startLevel, twoColumns, playing, result, sideways, resultShape, measureMore]);
   // On the web a view reports its size, never its place (react-native-web watches each view's box), so the buttons'

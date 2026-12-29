@@ -480,6 +480,24 @@ describe('a board that asks through the prop', () => {
     expect(copy.deref()).toBeUndefined();
   });
 
+  it('a late first frame from the old round\'s board, after a change of learner, never closes the new learner\'s Show me (review 3 on #691)', async () => {
+    rt.kind = 'prop-kept'; rt.twoLearners = true;
+    // Started from the Show me sheet, which is held over the round until its first frame: that frame never comes.
+    await playFromSheet();
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    const late = rt.done!;
+    await switchLearner();
+    expect(boards()).toHaveLength(0);
+    // The new learner opens Show me from their own card.
+    await act(async () => { pressButton('Choose w1-1'); });
+    await act(async () => { buttonText('Show me & play')!.props.onPress(); });
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+    // The old board's frame arrives after all.
+    await act(async () => { late(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(sheets().map(s => s.props.title)).toEqual(['Show me']);
+  });
+
   it('lets go of it when the learner changes before the round shows, with no reveal on the way (review 2 on #691)', async () => {
     rt.kind = 'prop-kept'; rt.twoLearners = true;
     await playFromCard();
@@ -889,20 +907,19 @@ describe('the result\'s next step is always on screen (hub/small-screens)', () =
     expect(all('arcade-result-pin')).toHaveLength(1);
   });
 
-  it('a tablet turned on the result (no change between one and two columns) also starts again at the top, the buttons at rest (review 2 on #691)', async () => {
+  it('a tablet turned on the result (no change between one and two columns) starts again at the top, and its buttons, which report nothing new, still pin (review 3 on #691)', async () => {
     Object.assign(viewport, { width: 768, height: 1024 });
-    await act(async () => { root?.unmount(); root = undefined; });
     await finish();
     await lay({ view: 400, entrance: { y: 10, height: 960 }, actionsY: 590 });
     await scrollTo(100);
     expect(lift()).toBe(100 + 400 - ARCADE_RESULT_PIN_MARGIN - 710);
+    // Turned: the same column, the buttons neither remount nor resize, so no onLayout comes.
     await act(async () => { Object.assign(viewport, { width: 1024, height: 768 }); root!.update(screen()); });
     expect(all('arcade-result-next')).toHaveLength(0);
-    expect(lift()).toBe(0);
-    expect(all('arcade-result-pin')).toHaveLength(0);
-    // Measured again where they now are: from the top, not from the 100 pt it was scrolled before.
-    await act(async () => { actions().props.onLayout({ nativeEvent: { layout: { x: 0, y: 590, width: 580, height: 110 } } }); });
+    // From the top, not from the 100 pt it was scrolled before, and Next level still rides up.
     expect(lift()).toBe(400 - ARCADE_RESULT_PIN_MARGIN - 710);
+    expect(all('arcade-result-pin')).toHaveLength(1);
+    expect(actions().findAll(n => n === buttonText('Next level'))).toHaveLength(1);
   });
 
   it('turned sideways on the result: back at the top, the buttons at rest until they are measured in their new column', async () => {
@@ -998,7 +1015,8 @@ describe('the result\'s next step is always on screen (hub/small-screens)', () =
     await finish();
     // 320 x 568: a 487 pt scroll view 60 pt down the page; the buttons' natural box ends at 710.
     await lay({ view: 487, entrance: { y: 10, height: 960 }, actionsY: 590 });
-    const inside = {};
+    // One of the buttons' own, under the strip as it is: it is theirs, so nothing scrolls for it.
+    const inside = { getBoundingClientRect: () => ({ top: 465, bottom: 520 }) };
     // The buttons' box as last drawn (at offset 0), which the browser's scroll has since moved: never read for this.
     Object.assign(rt.nodes['arcade-result-actions'], { getBoundingClientRect: () => ({ top: 465, bottom: 575 }), contains: (node: unknown) => node === inside });
     rt.scrolledTo.length = 0;
