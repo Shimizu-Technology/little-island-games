@@ -23,6 +23,7 @@
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ArcadeGame, ArcadeLevel, LevelId } from '../src/arcade/types';
 
 type Layout = { x: number; y: number; width: number; height: number };
 type Handler = ((event: { nativeEvent: { layout: Layout } }) => void) | undefined;
@@ -211,8 +212,8 @@ vi.mock('../src/arcade/Teaching', () => ({ Teaching: ({ onPlay }: { onPlay: () =
 vi.mock('../src/arcade/audio', () => ({ useArcadeAudio: () => ({ say() {}, tone() {} }) }));
 vi.mock('../src/arcade/breakClock', () => ({ markArcadePlaying() {}, arcadeBreakDue: () => false, acknowledgeArcadeBreak() {} }));
 vi.mock('../src/arcade/loop', () => ({ useArcadeForeground: () => true }));
-vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ onLevel }: { onLevel: (id: string) => void }) => <>
-  {['w1-1', 'endless'].map(id => <button key={id} onClick={() => onLevel(id)}>{`Choose ${id}`}</button>)}
+vi.mock('../src/arcade/LevelMap', () => ({ LevelMap: ({ game, levels, onLevel }: { game: ArcadeGame; levels: readonly ArcadeLevel[]; onLevel: (id: string) => void }) => <>
+  {(game.id === 'shell-song' ? [...levels.map(level => level.id), 'endless'] : ['w1-1', 'endless']).map(id => <button key={id} onClick={() => onLevel(id)}>{`Choose ${id}`}</button>)}
 </> }));
 // The real play table, with its boards and pictures stubbed so Node never loads a renderer.
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
@@ -247,6 +248,7 @@ vi.mock('../src/arcade/plays', async importOriginal => {
 const { ArcadeGameScreen } = await import('../src/arcade/ArcadeScreen');
 const { CommitProbe } = await import('react-native-safe-area-context') as unknown as { CommitProbe: () => null };
 const { arcadeGames } = await import('../src/arcade/registry');
+const { arcadePlays } = await import('../src/arcade/plays');
 const { StoreProvider } = await import('../src/state/Store');
 const { emptySave } = await import('../src/state/validation');
 const { addLearner, selectLearner } = await import('../src/learn/learners');
@@ -295,7 +297,7 @@ async function open(id: string) {
   await settle();
 }
 /** From the level map through the start card into a round. */
-async function startRound(level: 'w1-1' | 'endless') {
+async function startRound(level: LevelId | 'endless') {
   await act(async () => { press(`Choose ${level}`); });
   await settle();
   expect(host('arcade-start-area')).toHaveLength(1);
@@ -428,9 +430,11 @@ describe('the header\'s height when a round starts', () => {
   }
 
   it('in a game that is not "overlay", the board\'s overlayTop is as before, whatever the header measures', async () => {
-    // Shell Song keeps the header above the arena (no header mode): 0.
+    const shell = arcadePlays['shell-song'];
+    const flat = shell.levels.find(level => shell.headerMode?.(level, { width: viewport.width, height: viewport.height, players: 1 }) === undefined);
+    expect(flat, 'Shell Song needs a level with no header mode for this probe').toBeDefined();
     await open('shell-song');
-    await startRound('w1-1');
+    await startRound(flat!.id);
     expect(host('arcade-header')).toHaveLength(1);
     // Its header has no onLayout and is never watched.
     expect(host('arcade-header')[0].props.onLayout).toBeUndefined();
@@ -438,6 +442,12 @@ describe('the header\'s height when a round starts', () => {
     expect(lastOverlayTop()).toBe(0);
     await resize('arcade-header', { width: 390, height: 140 });
     expect(lastOverlayTop()).toBe(0);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    await open('shell-song');
+    await startRound('w1-1');
+    const topSafe = shell.edgeToEdge?.(shell.level('w1-1')) ? safe.insets.top : 0;
+    expect(lastOverlayTop()).toBe(topSafe + 48);
     await act(async () => { root!.unmount(); });
     root = undefined;
     // Canoe Cargo upright has its "controls" bar: the top safe area (0 on this route) plus 48 pt.

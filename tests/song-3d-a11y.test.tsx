@@ -9,7 +9,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeAudio, fakeClock, wait, type FakeAudio } from './helpers/song-3d-audio';
-import { hostsById, measureText, rectOf, runtime } from './helpers/song-3d-mounted';
+import { hostsById, measureArena, measureText, rectOf, runtime } from './helpers/song-3d-mounted';
 import type { Song3DStageFrame } from '../src/arcade/games/shell-song/scene/shore';
 import type { ArcadeFixedResult } from '../src/arcade/plays';
 import type { ArcadeLevel, ArcadeResult } from '../src/arcade/types';
@@ -170,7 +170,12 @@ async function mountReal(p: Partial<Props> & { level: ArcadeLevel | 'endless' })
   measureText(tree);
   mounted = {
     tree, audio, sounds, ends, results,
-    update(next) { props = { ...props, ...next }; audio.setActive(props.active); act(() => tree.update(el())); },
+    update(next) {
+      props = { ...props, ...next };
+      audio.setActive(props.active);
+      act(() => tree.update(el()));
+      if (next.width !== undefined || next.height !== undefined) measureArena(tree, props);
+    },
     unmount() { act(() => tree.unmount()); },
   };
   return mounted;
@@ -745,6 +750,44 @@ describe('Lead notes (a) and (b) and Sound a Word rest-reading rule at the a11y/
 });
 
 describe('real useScreenReader() hook resolving late and toggling live via screenReaderChanged', () => {
+  it.each([
+    ['w2-1', 4, 3], ['w3-1', 5, 4], ['w3-5', 6, 4], ['w4-1', 6, 4], ['w5-1', 6, 3], ['w6-8', 6, 5],
+  ] as const)('finishes %s through %i labelled reader buttons with Reduce Motion', async (id, count, rounds) => {
+    const labels = ['striped turban, diamond', 'auger spire, square', 'sundial shell, star', 'helmet conch, crescent', 'top shell, triangle', 'spotted cowrie, circle'];
+    runtime.reduced = true;
+    await mountReal({ level: song3DLevel(id), seed: 0 });
+    expect(has('song3d-touch')).toBe(true);
+    await pass(2450);
+    expect(phase()).toBe('playback');
+    act(() => a11y.emit(true));
+    expect(has('song3d-touch')).toBe(false);
+    const buttons = hostsById(mounted!.tree, /^song3d-reader-shell-/);
+    expect(buttons.map(b => b.props.accessibilityLabel)).toEqual(labels.slice(0, count).map((label, i) => `Shell ${i + 1} of ${count}, ${label}`));
+    expect(buttons.map(rectOf)).toEqual(frame().layout.shells.map(s => s.area));
+    // The reader can disconnect and reconnect mid-song without resetting it or mounting both touch paths.
+    act(() => a11y.emit(false));
+    expect(has('song3d-touch')).toBe(true);
+    expect(hostsById(mounted!.tree, /^song3d-reader-shell-/)).toHaveLength(0);
+    act(() => a11y.emit(true));
+    expect(has('song3d-touch')).toBe(false);
+
+    for (let song = 0; song < rounds; song++) {
+      const notes = await watchQuietPlayback();
+      await pass(200);
+      for (const slot of notes) {
+        pressReaderShell(slot);
+        expect(lit()).toBe(slot);
+        expect(frame().reducedMotion).toBe(true);
+        expect(frame().reach).toBeNull();
+        await pass(300);
+      }
+    }
+    await pass(1300);
+    expect(spoken().at(-1)).toBe('A song worth sharing, 3 stars');
+    expect(mounted!.results).toHaveLength(1);
+    expect(mounted!.results[0][0]).toMatchObject({ cleared: true, stars: 3 });
+  });
+
   it('starts false, resolves true 30 ms later during opening rest, announces "Listen, 2 notes" once, swaps cleanly, and keeps exact timings', async () => {
     const initial = a11y.deferInitial();
     await mountReal({ level: W11, seed: 0 });

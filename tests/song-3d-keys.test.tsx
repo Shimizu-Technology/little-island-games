@@ -284,14 +284,22 @@ describe('mounted Song3DBoard driven by web keyboard alone', () => {
   it.each([
     ['w2-1', 4],
     ['w3-1', 5],
+    ['w3-5', 6],
     ['w4-1', 6],
     ['w5-1', 6],
     ['w6-1', 6],
   ] as const)('plays %s (%d shells) end to end by web keys alone', async (id, shells) => {
-    await mount({ level: song3DLevel(id), seed: 0 });
+    const pause = vi.fn();
+    await mount({ level: song3DLevel(id), seed: 0, onPause: pause });
+    const opening = await watchSong();
+    expect(keyDown('p')).toBe(true);
+    expect(pause).toHaveBeenCalledOnce();
+    expect(keyDown('r')).toBe(true);
     const usedSlots = new Set<number>();
+    let first = true;
     while (!board!.results.length) {
       const song = await watchSong();
+      if (first) { expect(song).toEqual(opening); first = false; }
       // Every key past `shells` does nothing.
       for (let extra = shells + 1; extra <= 6; extra++) expect(keyDown(String(extra))).toBe(false);
       for (const s of song) {
@@ -301,7 +309,7 @@ describe('mounted Song3DBoard driven by web keyboard alone', () => {
       if (board!.ends.length > 0) await pass(1300);
     }
     expect(board!.results).toHaveLength(1);
-    expect(board!.results[0][0]).toMatchObject({ cleared: true, stars: 3, outcome: 'cleared' });
+    expect(board!.results[0][0]).toMatchObject({ cleared: true, stars: 3, outcome: 'cleared', facts: { replays: 1 } });
     // Longest song in Worlds 2–6 uses at least 4 distinct slots (and 5 or 6 on 5/6-shell rows).
     expect(usedSlots.size).toBeGreaterThanOrEqual(Math.min(shells, 4));
   });

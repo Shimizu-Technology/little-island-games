@@ -115,7 +115,7 @@ export type Song3DIslanderReach = {
 /** What the board hands the stage each frame. Nothing here is read back by the rules. */
 /** The scene only needs the geometry it draws. The lesson has no round controls or hit targets. */
 export type Song3DShoreLayout = Pick<Song3DLayout, 'arena' | 'scene' | 'tableScene' | 'rows' | 'size' | 'picture'>
-  & { readonly shells: readonly { readonly area: Song3DRect }[] };
+  & { readonly shells: readonly { readonly area: Song3DRect }[]; readonly controls?: Song3DRect };
 
 export type Song3DStageFrame<Layout extends Song3DShoreLayout = Song3DLayout> = {
   /** SS1.06's layout for this window, shell count and screen (window points). */
@@ -135,6 +135,8 @@ export type Song3DStageFrame<Layout extends Song3DShoreLayout = Song3DLayout> = 
   readonly outfit?: OutfitId;
   /** Whose turn it is and what the characters are doing (`turn` when left out). */
   readonly phase?: Song3DChoreography;
+  /** World and Free Play rounds can use spare scene space or the flanks to sit nearer the shells. */
+  readonly seatNearShells?: boolean;
   /** Seconds into Mina's cheer (used only in `cheer` when `!reducedMotion`). */
   readonly cheerTime?: number;
   /** Which shell the Islander is reaching toward on the child's turn (dropped under Reduce Motion and outside `turn`). */
@@ -276,13 +278,15 @@ export type ShoreFraming = {
   readonly oneRow: boolean;
   /** How wide the shore shows, in shell sizes. */
   readonly shoreWidth: number;
+  readonly seatAdvance: number;
+  readonly flanks?: { readonly left: Song3DRect; readonly right: Song3DRect };
   readonly shells: readonly ShoreShellSpot[];
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** The stage's framing for a layout. The backdrop depends only on the window (never on the shell count or screen). */
-export function shoreFraming(layout: Song3DShoreLayout): ShoreFraming {
+/** Frame the shore and find the safe seating bands around the shell and controls areas. */
+export function shoreFraming(layout: Song3DShoreLayout, seatNearShells = false): ShoreFraming {
   const arena = layout.arena, sceneTop = layout.scene.y, sceneH = layout.tableScene;
   const sceneBottom = sceneTop + sceneH, barBottom = sceneTop - 8;
   const rise = clamp(Math.round(0.2 * sceneH), 12, 64);
@@ -290,6 +294,13 @@ export function shoreFraming(layout: Song3DShoreLayout): ShoreFraming {
   const shore = Math.round(sceneBottom - clamp(0.36 * sceneH, 22, 150));
   const reefEdge = Math.round(horizon + 0.32 * (shore - horizon));
   const W = arena.width;
+  // Keep the characters at their fitted size. Only move their feet into spare scene space,
+  // leaving room for the front of the pose and the rings around the shells.
+  const spare = layout.scene.height - sceneH;
+  const shellTop = Math.min(...layout.shells.map(s => s.area.y));
+  const seatAdvance = seatNearShells && !layout.picture && spare >= 80
+    ? Math.max(0, Math.min(spare - 36, Math.round(arena.height / 4), shellTop - 8 - sceneBottom))
+    : 0;
   const width = clamp(rise * 2.7, 36, 0.28 * W);
   const right = arena.x + Math.min(W - EDGE_PT - 4, 0.6 * W + width);
   const headland = { left: right - width, right, waterline: horizon + 3, rise };
@@ -299,16 +310,27 @@ export function shoreFraming(layout: Song3DShoreLayout): ShoreFraming {
   // On upright screens, use taller slender palms tucked near the arena sides so they stand taller
   // than the seated child while leaving generous open sand between them for Islander and Mina.
   const palmShare = W < arena.height ? 0.125 : 0.3;
-  const palmW = Math.min(palmShare * W, 0.95 * palmH);
+  const compactFlanks = seatNearShells && !layout.picture && !seatAdvance && W > arena.height && layout.rows === 1;
+  const palmW = Math.min(palmShare * W, (compactFlanks ? 0.28 : 0.95) * palmH);
+  const palmEdge = compactFlanks ? 0 : EDGE_PT;
   const rightH = palmH * (W < arena.height ? 0.94 : 0.99);
   const rightW = palmW * (W < arena.height ? 0.88 : 0.98);
   const palms = [
-    { side: -1 as const, box: { x: arena.x + EDGE_PT, y: palmBase - palmH, width: palmW, height: palmH } },
-    { side: 1 as const, box: { x: arena.x + W - EDGE_PT - rightW, y: palmBase - rightH, width: rightW, height: rightH } },
+    { side: -1 as const, box: { x: arena.x + palmEdge, y: palmBase - palmH, width: palmW, height: palmH } },
+    { side: 1 as const, box: { x: arena.x + W - palmEdge - rightW, y: palmBase - rightH, width: rightW, height: rightH } },
   ];
+  const flankTop = sceneTop + 2;
+  const flankHeight = (layout.controls?.y ?? sceneTop) - 8 - flankTop;
+  const flankLeft = palms[0].box.x + palms[0].box.width + 4, flankRight = palms[1].box.x - 4;
+  const shellLeft = Math.min(...layout.shells.map(s => s.area.x));
+  const shellRight = Math.max(...layout.shells.map(s => s.area.x + s.area.width));
+  const flanks = compactFlanks && flankHeight > 0 ? {
+    left: { x: flankLeft, y: flankTop, width: Math.max(0, shellLeft - 8 - flankLeft), height: flankHeight },
+    right: { x: shellRight + 8, y: flankTop, width: Math.max(0, flankRight - shellRight - 8), height: flankHeight },
+  } : undefined;
   return {
     arena, barBottom, sceneTop, sceneBottom, horizon, reefEdge, shore, headland, palms,
-    oneRow: layout.rows === 1, shoreWidth: W / layout.size,
+    oneRow: layout.rows === 1, shoreWidth: W / layout.size, seatAdvance, flanks,
     shells: layout.shells.map(s => ({ area: s.area, centre: [s.area.x + s.area.width / 2, s.area.y + s.area.height / 2] as const })),
   };
 }
@@ -598,7 +620,9 @@ type ShellMeshes = {
 
 export type ShoreFrameStats = { drawCalls: number; triangles: number };
 
-const backdropKey = (l: Song3DShoreLayout) => [l.arena.x, l.arena.y, l.arena.width, l.arena.height, l.scene.y, l.tableScene, l.size, l.rows].join('|');
+const backdropKey = (l: Song3DShoreLayout, seatNearShells?: boolean) =>
+  [l.arena.x, l.arena.y, l.arena.width, l.arena.height, l.scene.y, l.tableScene, l.size, l.rows,
+    seatNearShells ? l.scene.height : 0, seatNearShells ? l.controls?.y : 0, seatNearShells && Boolean(l.picture)].join('|');
 const shellsKey = (l: Song3DShoreLayout) => [l.size, ...l.shells.map(s => `${s.area.x},${s.area.y},${s.area.width},${s.area.height}`)].join('|');
 const lookKey = (a: Atmosphere) => `${a.timeOfDay}|${a.weather}`;
 const islanderLookKey = (look: IslanderLook) => {
@@ -801,10 +825,8 @@ export class ShoreWorld {
   }
 
   /**
-   * Seat the child's Islander and 3D Mina side by side on the wet sand inside the fixed scene strip
-   * (`f.sceneTop..f.sceneBottom`), between the two palms. Fitting by their exact projected bounds
-   * across every pose guarantees neither character ever touches the bar, dots, palms, or any shell
-   * or touch area on any of the 17 layout rows, and neither moves when Sound a Word opens its pictures.
+   * Fit the Islander and Mina using their projected bounds across all poses. A round with space above
+   * the shells moves both forward. A short, wide round can use the flanks beside the shells.
    */
   private placeCharacters(f: ShoreFraming): void {
     const topY = f.sceneTop + 2;
@@ -816,36 +838,48 @@ export class ShoreWorld {
 
     const isl = this.islander.bounds;
     const mina = this.minaBounds;
+    const islHeight = Math.max(1.24, isl.height), minaHeight = Math.max(0.95, mina.height);
     // Tall upright strips target ~80% height for the Islander's pose box (~138 pt drawn on 393×852)
     // and ~0.65× that drawn height for Mina (~90 pt), while compact strips use up to 92% of the strip height.
     const share = availH <= 140 ? 0.92 : availH >= 200 ? 0.8 : 0.92 - ((availH - 140) / 60) * 0.12;
-    const islTargetH = Math.min(availH, availH * share);
-    const minaTargetH = Math.min(availH * 0.74, islTargetH * 0.74);
-
-    // Fit cleanly inside target height while keeping normal looks consistent and wide hats/tall hair inside the strip.
-    let islScale = islTargetH / Math.max(1.24, isl.height);
-    let minaScale = minaTargetH / Math.max(0.95, mina.height);
     const gap = clamp(Math.round(availH * 0.06), 6, 16);
-    const needW = islScale * isl.width + gap + minaScale * mina.width;
-    if (needW > openW) {
-      const k = openW / needW;
-      islScale *= k;
-      minaScale *= k;
+    const pairScales = (height: number) => {
+      const i = height / islHeight, m = height * 0.74 / minaHeight;
+      const fit = Math.min(1, Math.max(0, openW - gap) / (i * isl.width + m * mina.width));
+      return [i * fit, m * fit] as const;
+    };
+    let [islScale, minaScale] = pairScales(availH * share);
+    let flankSeats: typeof f.flanks;
+    if (f.flanks) {
+      const { left, right } = f.flanks;
+      const leftScale = Math.min(Math.max(0, left.width - 4) / isl.width, left.height / islHeight);
+      const minaHeightCap = 0.8 * leftScale * isl.height;
+      const rightScale = Math.min(Math.max(0, right.width - 4) / mina.width, right.height / minaHeight, minaHeightCap / mina.height);
+      if (leftScale >= 1.1 * islScale && rightScale >= 1.1 * minaScale) {
+        flankSeats = f.flanks;
+        islScale = leftScale;
+        minaScale = rightScale;
+      } else {
+        [islScale, minaScale] = pairScales(availH);
+      }
     }
 
     const pairW = islScale * isl.width + gap + minaScale * mina.width;
     const arenaMid = f.arena.x + f.arena.width / 2;
     const pairLeft = clamp(arenaMid - pairW / 2, openLeft, Math.max(openLeft, openRight - pairW));
 
-    const islX = pairLeft - islScale * isl.minX;
-    const islZ = sandZ(bottomY - islScale * isl.maxY);
+    const feet = flankSeats ? flankSeats.left.y + flankSeats.left.height : bottomY + f.seatAdvance;
+    const islLeft = flankSeats ? flankSeats.left.x + (flankSeats.left.width - islScale * isl.width) / 2 : pairLeft;
+    const minaLeft = flankSeats ? flankSeats.right.x + (flankSeats.right.width - minaScale * mina.width) / 2 : pairLeft + islScale * isl.width + gap;
+    const islX = islLeft - islScale * isl.minX;
+    const islZ = sandZ(feet - islScale * isl.maxY);
     this.islanderHolder.position.set(islX, 0, islZ);
     this.islanderHolder.scale.setScalar(islScale);
     this.islanderCenterX = islX + islScale * isl.cx;
-    this.islanderCenterY = bottomY - islScale * (isl.maxY - isl.cy);
+    this.islanderCenterY = feet - islScale * (isl.maxY - isl.cy);
 
-    const minaX = pairLeft + islScale * isl.width + gap - minaScale * mina.minX;
-    const minaZ = sandZ(bottomY - minaScale * mina.maxY);
+    const minaX = minaLeft - minaScale * mina.minX;
+    const minaZ = sandZ(feet - minaScale * mina.maxY);
     this.minaHolder.position.set(minaX, 0, minaZ);
     this.minaHolder.scale.setScalar(minaScale);
   }
@@ -881,7 +915,7 @@ export class ShoreWorld {
       palmsSlim: f.palms.map((p, i) => this.ownProp(palmProp(p.side, i + 1, true))),
       head: this.ownProp(headlandProp()),
     };
-    const palmSet = f.arena.width < f.arena.height ? props.palmsSlim : props.palmsWide;
+    const palmSet = f.arena.width < f.arena.height || f.flanks ? props.palmsSlim : props.palmsWide;
     const lit: BufferGeometry[] = [], ink: BufferGeometry[] = [];
     f.palms.forEach((p, i) => {
       const prop = palmSet[i], fit = fitOf(prop.box, p.box, p.side);
@@ -962,10 +996,11 @@ export class ShoreWorld {
     if (frame.outfit) this.setOutfit(frame.outfit);
 
     const lk = lookKey(atmosphere);
-    const bk = backdropKey(layout), sk = shellsKey(layout);
+    const bk = backdropKey(layout, frame.seatNearShells), sk = shellsKey(layout);
+    const reseat = bk !== this.backdropAt || (frame.seatNearShells && sk !== this.shellsAt);
     if (bk !== this.backdropAt || sk !== this.shellsAt) {
       this.layoutNow = layout;
-      this.framingNow = shoreFraming(layout);
+      this.framingNow = shoreFraming(layout, frame.seatNearShells);
     }
     const f = this.framingNow!;
     if (bk !== this.backdropAt) {
@@ -973,8 +1008,8 @@ export class ShoreWorld {
       applyShoreCamera(this.camera, layout.arena);
       this.layoutBackdrop(f);
       this.layoutScenery(f);
-      this.placeCharacters(f);
     }
+    if (reseat) this.placeCharacters(f);
     if (sk !== this.shellsAt) { this.shellsAt = sk; this.layoutShells(layout, f); }
     if (lk !== this.lookAt) { this.lookAt = lk; this.applyLook(resolveShoreLook(atmosphere)); }
 

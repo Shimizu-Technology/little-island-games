@@ -20,6 +20,7 @@ import { SongBoard } from '../src/arcade/games/shell-song/View';
 import { arcadePlays, type ArcadeBoardProps, type ArcadePlay } from '../src/arcade/plays';
 import type { ArcadeLevel, LevelId, WorldId } from '../src/arcade/types';
 
+vi.mock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
 vi.mock('../src/arcade/games/canoe-cargo/play/Backdrop', () => ({ CargoScene: () => null }));
 vi.mock('react-native', () => ({ View: 'View' }));
 vi.mock('../src/arcade/games/reef-builder/View', () => ({ ReefBoard: () => null }));
@@ -67,13 +68,16 @@ describe('SS1.17 lesson and speech with the switch empty', () => {
 });
 
 describe('the Shell Song off switch, empty', () => {
-  it('switches nothing on, and only the wrapper, difficulty tables and sound registration read it', () => {
+  it('switches nothing on, and only the entry and map wrappers, difficulty tables and sound registration read it', () => {
     expect(SONG_3D).toBeInstanceOf(Set);
     expect(SONG_3D.size).toBe(0);
     for (const id of [...new Set(songLevels.map(l => l.world)), 'endless' as const]) expect(SONG_3D.has(id), id).toBe(false);
     const song = join('src', 'arcade', 'games', 'shell-song');
     const readers = walk('src').filter(f => /\.(tsx?|mjs)$/.test(f) && (/shell-song\/play\/choose/.test(readFileSync(f, 'utf8')) || (f.startsWith(song) && /\.\/(play\/)?choose['"]/.test(readFileSync(f, 'utf8')))));
-    expect(readers.sort()).toEqual(['src/arcade/boundaries.ts', 'src/arcade/gameSounds.ts', 'src/arcade/games/shell-song/play/entry.tsx', 'src/arcade/games/shell-song/play/tones.ts', 'src/arcade/restBeats.ts'].map(f => join(...f.split('/'))).sort());
+    expect(readers.sort()).toEqual([
+      'src/arcade/boundaries.ts', 'src/arcade/gameSounds.ts', 'src/arcade/games/shell-song/play/entry.tsx',
+      'src/arcade/games/shell-song/play/tones.ts', 'src/arcade/games/shell-song/play/whole.ts', 'src/arcade/restBeats.ts',
+    ].map(f => join(...f.split('/'))).sort());
     // The shared screen never reads the switch or any Shell Song module.
     expect(readFileSync('src/arcade/ArcadeScreen.tsx', 'utf8')).not.toMatch(/games\/shell-song|SONG_3D|withSong3D/);
   });
@@ -173,7 +177,7 @@ describe('Shell Song audio follows the same switch as the board', () => {
         expect(songGameSounds.forLevel!(level), name(level)).toBe(entry.ownLesson?.(level) ?? false);
       }
     } finally {
-      vi.doUnmock('../src/arcade/games/shell-song/play/choose');
+      vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
       vi.resetModules();
     }
   });
@@ -224,7 +228,7 @@ describe('SS1.15: heroWithIslander decides by world', () => {
 describe('the wrapper and the switch run nothing when they load', () => {
   it.each([
     ['src/arcade/games/shell-song/play/entry.tsx', /^(import |export type |export function withSong3D\()/],
-    ['src/arcade/games/shell-song/play/choose.ts', /^(import type |export const SONG_3D: ReadonlySet<WorldId \| 'endless'> = new Set\(\);$)/],
+    ['src/arcade/games/shell-song/play/choose.ts', /^(import type |export const SONG_3D: ReadonlySet<WorldId \| 'endless'> = new Set\(\['w1', 'endless'\]\);$)/],
   ])('%s holds only imports, types and declarations at its top level', (file, allowed) => {
     const src = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const top = src.split('\n').filter(l => l.length && !/^\s/.test(l) && !l.startsWith('}'));
@@ -285,7 +289,7 @@ describe('SS1.14: Shell Song 3D sounds stay gated off while SONG_3D is empty', (
         'song3d-wave',
       ]);
     } finally {
-      vi.doUnmock('../src/arcade/games/shell-song/play/choose');
+      vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
       vi.resetModules();
     }
   });
@@ -314,5 +318,51 @@ describe('SS1.16: World 1 and Free Play board wiring stays off while SONG_3D is 
     expect(play.level('w1-1').goals).toEqual(songLevel('w1-1').goals);
     expect((play.Board(board(songLevel('w1-1'), 7, false)) as unknown as El).type).toBe(SongBoard);
     expect((play.Board(board('endless', 7, false)) as unknown as El).type).toBe(SongBoard);
+  });
+});
+
+describe('SS1.19: the 48 world cards and map details follow their own switches', () => {
+  it('keeps the 2D boards, cards and Helper behavior on every world level with an empty switch', () => {
+    const play = arcadePlays['shell-song'];
+    const worlds = songLevels.filter(level => level.world !== 'learn');
+    expect(worlds).toHaveLength(48);
+    for (const level of worlds) {
+      expect(play.level(level.id), level.id).toBe(level);
+      expect(play.levels.find(l => l.id === level.id), level.id).toBe(level);
+      expect((play.Board(board(level, 7, true)) as unknown as El).type, level.id).toBe(SongBoard);
+    }
+    expect(play.helperDetail).toBeUndefined();
+  });
+
+  it('keeps registry bytes at the checkpoint and changes only each enabled W4 or W5 detail', async () => {
+    const registry = async (...on: (WorldId | 'endless')[]) => {
+      vi.resetModules();
+      vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set(on) }));
+      return (await import('../src/arcade/registry')).allArcadeGames;
+    };
+    try {
+      const empty = await registry();
+      const shell = empty.find(g => g.id === 'shell-song')!;
+      expect(shell.worlds.map(w => [w.id, w.name])).toEqual([
+        ['w1', 'Singing Shore'], ['w2', 'Tide Chorus'], ['w3', 'Moonlight Music'],
+        ['w4', 'Rain Shell Rhythm'], ['w5', 'Mangrove Echo'], ['w6', 'Dawn Orchestra'], ['learn', 'Sound a Word'],
+      ]);
+      expect(shell.worlds.find(w => w.id === 'w4')?.detail).toBe('Listen for rests between the notes.');
+      expect(shell.worlds.find(w => w.id === 'w5')?.detail).toBe('Answer a melody with alternating voices.');
+      expect(JSON.stringify(await registry('w1', 'endless'))).toBe(JSON.stringify(empty));
+
+      const w4 = 'Hear a new song each time.';
+      const w5 = 'Hear the tune twice. Play it back twice.';
+      const withDetails = (details: Partial<Record<WorldId, string>>) => empty.map(game => game.id !== 'shell-song' ? game : {
+        ...game,
+        worlds: game.worlds.map(world => ({ ...world, detail: details[world.id] ?? world.detail })),
+      });
+      expect(await registry('w4')).toEqual(withDetails({ w4 }));
+      expect(await registry('w5')).toEqual(withDetails({ w5 }));
+      expect(await registry('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'endless')).toEqual(withDetails({ w4, w5 }));
+    } finally {
+      vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
+      vi.resetModules();
+    }
   });
 });

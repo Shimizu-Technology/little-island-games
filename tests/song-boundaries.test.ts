@@ -2,7 +2,7 @@
  * SS1.08 (issue #607): Shell Song's rows in the difficulty table (src/arcade/boundaries.ts) and its notes in
  * src/arcade/restBeats.ts follow `SONG_3D` (play/choose.ts) level by level, at the three stages (spec-shell-song:
  * "What each game measure does", "Rest beats" and *Off switch*). Each stage's switch is handed in through a mock of
- * play/choose.ts, so the real `SONG_3D` stays empty.
+ * play/choose.ts, independent of the shipped checkpoint.
  *
  *   Empty, as it ships: today's 2D rows and all four 2D notes (w2-1, w3-1, w4-1, w5-1), exactly as before.
  *   Checkpoint, World 1 and Free Play on: World 1 reads the 3D rows and Worlds 2 to 6 keep today's, so the w2-1 note
@@ -134,6 +134,15 @@ describe("Shell Song's difficulty table at the three stages", () => {
     expect(shellEasings(m)).toEqual(["w3-1 units", "w4-1 units", "w5-1 units"]);
     expect(m.boundaries.boundaryIssues(m.restBeats, m.tables)).toEqual([]);
     expect(m.boundaries.boundaryMarkdown(m.restBeats, m.tables)).not.toContain("UNEXPLAINED");
+  });
+
+  it("keeps the W2–W5 rest-beat boundary rows and notes identical at the checkpoint", async () => {
+    const empty = await stage([]), checkpoint = await stage(CHECKPOINT);
+    const ids: readonly LevelId[] = ["w2-8", "w3-1", "w3-8", "w4-1", "w4-8", "w5-1"];
+    const boundaryRows = (m: Stage) => m.shell.rows.filter(row => ids.includes(row.level));
+    const boundaryNotes = (m: Stage) => m.notes.filter(note => ids.includes(note.level));
+    expect(boundaryRows(checkpoint)).toEqual(boundaryRows(empty));
+    expect(boundaryNotes(checkpoint)).toEqual(boundaryNotes(empty));
   });
 
   it("all worlds: every level reads the 3D rows, w2-1 to w4-1 retire, and w5-1 carries a units note with a phrases note beside it", async () => {

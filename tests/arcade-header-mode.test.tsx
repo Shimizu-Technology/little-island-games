@@ -160,6 +160,7 @@ const views = [
   { label: 'landscape, largest text', width: 844, height: 390, fontScale: LARGEST, insets: { top: 0, bottom: 21, left: 59, right: 59 } },
 ];
 
+// Shell Song uses its controls header at World 1 and Free Play. Its map keeps the shared map header.
 // Canoe Cargo has had no off switch since its 2D game was retired (CC1.18): its rows record the 3D hold's header.
 describe('every 3D off switch as it is: each header renders exactly as before the seam', () => {
   for (const view of views) for (const game of arcadeGames) for (const stage of ['map', 'w1-1', 'endless'] as const) {

@@ -359,12 +359,14 @@ function measureSeatedBounds(
   };
   const samples: readonly SongIslanderPose[] = [
     { still: true, reachAim: null, reachStrength: 0, clock: 0, reducedMotion: true },
+    { still: false, reachAim: [-1, 0.15], reachStrength: 1, clock: 0, reducedMotion: false },
     { still: false, reachAim: [-0.96, 0.28], reachStrength: 1, clock: 0, reducedMotion: false },
     { still: false, reachAim: [-0.45, 0.89], reachStrength: 1, clock: 0, reducedMotion: false },
     { still: false, reachAim: [-0.01, 1], reachStrength: 1, clock: 0, reducedMotion: false },
     { still: false, reachAim: [0.01, 1], reachStrength: 1, clock: 0, reducedMotion: false },
     { still: false, reachAim: [0.45, 0.89], reachStrength: 1, clock: 0, reducedMotion: false },
     { still: false, reachAim: [0.96, 0.28], reachStrength: 1, clock: 0, reducedMotion: false },
+    { still: false, reachAim: [1, 0.15], reachStrength: 1, clock: 0, reducedMotion: false },
   ];
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   const savedPos = rig.root.position.clone(), savedScale = rig.root.scale.clone();

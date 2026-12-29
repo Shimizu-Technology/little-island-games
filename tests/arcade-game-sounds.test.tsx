@@ -15,6 +15,7 @@ import type { GameSounds } from '../src/arcade/gameSounds';
 import { useArcadeAudio } from '../src/arcade/audio';
 import { beachClips } from '../src/arcade/games/beach-ball/play/effects.generated';
 import { SONG_3D } from '../src/arcade/games/shell-song/play/choose';
+import { songLevel } from '../src/arcade/games/shell-song/engine';
 
 const beach = vi.hoisted(() => ({ clips: null as readonly string[] | null }));
 await vi.hoisted(async () => {
@@ -70,16 +71,16 @@ beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mock.players
 afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; vi.unstubAllGlobals(); });
 
 const on: Settings = { sound: true, help: true };
-function Host({ game, level }: { game: ArcadeId; level?: ArcadeLevel | 'endless' | null }) {
+function Host({ game, level, useAudio = useArcadeAudio }: { game: ArcadeId; level?: ArcadeLevel | 'endless' | null; useAudio?: typeof useArcadeAudio }) {
   // eslint-disable-next-line react-hooks/globals -- the test reads the hook's latest value.
-  audio = useArcadeAudio(game, on, false, true, false, false, level);
+  audio = useAudio(game, on, false, true, false, false, level);
   return null;
 }
 /** Opens a game and returns every voice it loaded, in order, by its clip (a repo path, or a data URI's hash). */
-async function bank(game: ArcadeId): Promise<string[]> {
+async function bank(game: ArcadeId, level?: ArcadeLevel, useAudio = useArcadeAudio): Promise<string[]> {
   mock.players.length = 0;
   if (tree) await act(async () => tree!.unmount());
-  await act(async () => { tree = create(<Host game={game}/>); });
+  await act(async () => { tree = create(<Host game={game} level={level} useAudio={useAudio}/>); });
   const root = process.cwd();
   return mock.players.map(p => p.source.startsWith('data:') ? `data:${createHash('sha256').update(p.source).digest('hex').slice(0, 16)}`
     : p.source.startsWith(root) ? p.source.slice(root.length) : p.source);
@@ -105,7 +106,7 @@ function registrationIssues(table: Partial<Record<ArcadeId, GameSounds>>): strin
  */
 const TODAY_NINE: Partial<Record<ArcadeId, { voices: number; sha256: string }>> = {
   'reef-builder': { voices: 10, sha256: 'd3493b141ddc8eafc37288101aaea41eca29adb405aac93a89d9c23b528fc0c4' },
-  'shell-song': { voices: 29, sha256: 'e8ee7e20e07545911939c36cb593c66202775e77214f87966a8e9b15a32f0f05' },
+  'shell-song': { voices: 57, sha256: '57da33e182243be04e1ecc3d220153014d01da6499853d02b39839eac5c32df2' },
   'rail-parade': { voices: 21, sha256: 'd6d3f651d630fec368fb3f6ab65563fae41a6ea1f151f1352a6d189019a4b006' },
   'crab-crossing': { voices: 34, sha256: 'bb82a297eaa609a76592636c09dbb53738e4600a5ef293912d09f7c0f6f1b4c4' },
   'palm-patrol': { voices: 25, sha256: 'ae5133f00816fd4cbb9de827ee41928060dcfe5adf9d8347be7562c30c6cf2bc' },
@@ -155,7 +156,7 @@ describe('a game brings its own sounds', () => {
     for (const game of Object.keys(TODAY_NINE)) expect(arcadeIds, game).toContain(game);
     const loaded: Record<string, { voices: number; sha256: string }> = {};
     for (const game of Object.keys(TODAY_NINE) as ArcadeId[]) {
-      const clips = await bank(game);
+      const clips = await bank(game, game === 'shell-song' ? songLevel('w1-1') : undefined);
       loaded[game] = { voices: clips.length, sha256: createHash('sha256').update(clips.join('\n')).digest('hex') };
     }
     expect(loaded).toEqual(TODAY_NINE);
@@ -164,19 +165,39 @@ describe('a game brings its own sounds', () => {
 
 describe('existing sound banks and beds with the Shell and Reef switches empty', () => {
   const card: ArcadeLevel = { id: 'w1-1', world: 'w1', index: 0, name: 'First level', goals: ['First', 'Second', 'Third'] };
-  it.each(arcadeIds)('%s loads at map mount and keeps the same voices and bed on card open', async game => {
-    const clips = await bank(game);
-    expect(clips).toHaveLength(TODAY_NINE[game]?.voices ?? (game === 'fruit-splash' ? 24 : 27));
+  async function expectStableBank(game: ArcadeId, useAudio = useArcadeAudio) {
+    const clips = await bank(game, undefined, useAudio);
+    expect(clips).toHaveLength(game === 'shell-song' ? 29 : TODAY_NINE[game]?.voices ?? (game === 'fruit-splash' ? 24 : 27));
     const players = [...mock.players];
     const bed = game === 'shell-song' ? '/song-loop.wav' : '/reef-loop.wav';
     expect(mock.beds).toEqual([expect.stringContaining(bed)]);
 
-    await act(async () => { tree!.update(<Host game={game} level={card}/>); });
-    await act(async () => { tree!.update(<Host game={game} level="endless"/>); });
-    await act(async () => { tree!.update(<Host game={game} level={null}/>); });
+    await act(async () => { tree!.update(<Host game={game} level={card} useAudio={useAudio}/>); });
+    await act(async () => { tree!.update(<Host game={game} level="endless" useAudio={useAudio}/>); });
+    await act(async () => { tree!.update(<Host game={game} level={null} useAudio={useAudio}/>); });
     expect(mock.players.every((player, index) => player === players[index])).toBe(true);
     expect(mock.players).toHaveLength(players.length);
     expect(mock.beds).toEqual(Array.from({ length: 4 }, () => expect.stringContaining(bed)));
+  }
+
+  it.each(arcadeIds)('%s loads at map mount and keeps the same voices and bed on card open', async game => {
+    if (game !== 'shell-song') return expectStableBank(game);
+    const registry = '../src/arcade/gameSounds';
+    const registryWithTestGame = await import('../src/arcade/gameSounds');
+    vi.resetModules();
+    const choose = '../src/arcade/games/shell-song/play/choose';
+    vi.doMock(choose, () => ({ SONG_3D: new Set() }));
+    vi.doUnmock(registry);
+    try {
+      const { gameSounds: offTable } = await import('../src/arcade/gameSounds');
+      expect(offTable['shell-song']).toBeUndefined();
+      const { useArcadeAudio: useOffAudio } = await import('../src/arcade/audio');
+      await expectStableBank(game, useOffAudio);
+    } finally {
+      vi.doUnmock(choose);
+      vi.doMock(registry, () => registryWithTestGame);
+      vi.resetModules();
+    }
   });
 });
 
@@ -218,10 +239,8 @@ describe('Shell Song 3D gated gameSounds snapshot and audio.ts tone-table stabil
   });
 
   it('with SONG_3D empty, omits shell-song from gameSounds; with SONG_3D on, lists exactly the ten new clips by name and file', async () => {
-    expect(SONG_3D.size).toBe(0);
-    const { gameSounds: offTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
-    expect(offTable['shell-song']).toBeUndefined();
-    expect(Object.keys(offTable).sort()).toEqual(['fruit-splash', 'tall-order']);
+    expect([...SONG_3D]).toEqual(['w1', 'endless']);
+    const { gameSounds: onTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
 
     const root = process.cwd();
     const resolveFiles = (entry: GameSounds) => ({
@@ -236,9 +255,11 @@ describe('Shell Song 3D gated gameSounds snapshot and audio.ts tone-table stabil
     });
 
     vi.resetModules();
-    vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set(['w1']) }));
+    vi.doMock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
     try {
-      const { gameSounds: onTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
+      const { gameSounds: offTable } = await vi.importActual<typeof import('../src/arcade/gameSounds')>('../src/arcade/gameSounds');
+      expect(offTable['shell-song']).toBeUndefined();
+      expect(Object.keys(offTable).sort()).toEqual(['fruit-splash', 'tall-order']);
       expect(onTable['shell-song']).toBeDefined();
       expect(Object.keys(onTable).sort()).toEqual(['fruit-splash', 'shell-song', 'tall-order']);
       expect(resolveFiles(onTable['shell-song']!)).toEqual(SHELL_SONG_3D_SNAPSHOT);

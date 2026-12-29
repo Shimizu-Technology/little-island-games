@@ -77,7 +77,7 @@ describe("lesson and Helper copy by level", () => {
 });
 
 /** Rail Parade, Palm Patrol, Canoe Cargo and Beach Ball give their levels their own words, so they are not checked here. */
-const ownWords: readonly ArcadeId[] = ["rail-parade", "palm-patrol", "canoe-cargo", "beach-ball"];
+const ownWords: readonly ArcadeId[] = ["rail-parade", "palm-patrol", "canoe-cargo", "beach-ball", "shell-song"];
 /** Each game's own levels (56, or World 1's 8 for a game marked World-1-first) and Free Play, alone and together. */
 const lessonCount = (ids: readonly ArcadeId[], marks: GameMarks) => ids.reduce((n, id) => n + (shippedLevelIds(id, marks).length + 1) * 2, 0);
 

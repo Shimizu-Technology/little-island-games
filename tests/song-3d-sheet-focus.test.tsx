@@ -142,7 +142,9 @@ vi.mock('../src/arcade/kit3d/GLStage', () => ({
   },
 }));
 
-// Stand-in play row using the real 3D Shell Song board and the "controls" bar (SS1.16 will wire this for real).
+// Keep the stand-in's shared lesson so these rows can drive sheet focus without loading the shore lesson.
+vi.mock('../src/arcade/games/shell-song/play/choose', () => ({ SONG_3D: new Set() }));
+// Stand-in play row using the real 3D Shell Song board and the "controls" bar.
 vi.mock('../src/arcade/plays', async importOriginal => {
   const real = await importOriginal<typeof import('../src/arcade/plays')>();
   const { Song3DBoard } = await import('../src/arcade/games/shell-song/play/Board3D');
@@ -185,6 +187,7 @@ const { emptySave } = await import('../src/state/validation');
 const { addLearner, selectLearner } = await import('../src/learn/learners');
 const { SONG3D_CLEARED_TITLE, SONG3D_GAME_OVER_TITLE, SONG3D_STOPPED_TITLE } = await import('../src/arcade/games/shell-song/play/a11y');
 const { SONG3D_RESUME_LEAD_MS } = await import('../src/arcade/games/shell-song/play/Board3D');
+const { drawOpeningShore, measureText } = await import('./helpers/song-3d-mounted');
 
 const songGame = arcadeGames.find(g => g.id === 'shell-song')!;
 const SHEET_MS = 320;
@@ -217,6 +220,9 @@ async function startRound(level: 'w1-1' | 'endless') {
   await act(async () => { lesson.props.onPlay(); });
   await wait(SHEET_MS);
   expect(byTestID('song3d-board')).toHaveLength(1);
+  measureText(root!);
+  // The hub releases the cover on a microtask after the board hands it off.
+  await act(async () => { drawOpeningShore(gl.stage!.onFrame); });
   // The "controls" bar has no title and shows Map + Pause.
   expect(byTestID('arcade-header-middle')).toHaveLength(1);
 }

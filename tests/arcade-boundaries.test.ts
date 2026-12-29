@@ -107,12 +107,13 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const tableHash = (t: GameTable) => sha(JSON.stringify({ metrics: t.metrics, rows: t.rows, helper: t.helper }));
 
 /**
- * Pinned at 750efea8: every non-Reef game's rows and Reef Builder's 2D rows must stay byte-identical.
- * To re-pin at a re-merge (for example when another playable game lands), compute `tableHash(t)` per
- * non-Reef game and `sha(md.slice(md.indexOf("## shell-song")))` for the Markdown slice below.
+ * Pinned at 750efea8, with Shell Song at its Phase 1 checkpoint: every other game's rows stay byte-identical.
+ * Re-pin each changed non-Reef game with `tableHash(t)`. When #568 makes Fruit Splash playable,
+ * re-pin PINNED_NON_REEF_MD_WITH_SHELL_2D with `sha(flat.slice(flat.indexOf("## shell-song")))`
+ * from the empty-Shell-switch Markdown, and update the break probe below.
  */
 const PINNED_NON_REEF_TABLES: Readonly<Record<string, string>> = {
-  "shell-song": "9f30d9563dd637540563a88fec2c5ebba4b3b7f82949982654c0577e33ace272",
+  "shell-song": "f12a0c0988c7d662942357ae4f022166793e3ee98ab1c5cf9299b8a0a01dc1d4",
   "rail-parade": "b485a5ff00c95234814e009c39990c232dd536631fcd939b72be00f391efb88b",
   "crab-crossing": "7d181c210f0b2e318ae7a34879c7b8d1cbe4b8a7d22419cc67834068087ab5b1",
   "palm-patrol": "ff23ce5d4025c0d1fb02dd96ff0446ed618c825b2e747387b36808fb72ef8d62",
@@ -123,22 +124,26 @@ const PINNED_NON_REEF_TABLES: Readonly<Record<string, string>> = {
   "tall-order": "bcf6a447c97765bb2e8d15e0840c36ae16be523487940564f2cf661da38fd944",
 };
 const PINNED_REEF_2D_TABLE = "fa931a852d921b4d081d15c58a1b3d48490e92d4d55c941f2e00dc7397d8c671";
-const PINNED_NON_REEF_MD = "e6a4666038146648d158556f2ed0a6c9523544c4c43966b491b6451f85c7007a";
+const PINNED_SHELL_2D_TABLE = "9f30d9563dd637540563a88fec2c5ebba4b3b7f82949982654c0577e33ace272";
+const PINNED_NON_REEF_MD_WITH_SHELL_2D = "e6a4666038146648d158556f2ed0a6c9523544c4c43966b491b6451f85c7007a";
 const PINNED_REEF_2D_MD = "8edd466a97fb1ead5c845b20e0cf5c5ecc7d54c3dce28f93f53ab9c0871161fa";
 
 const REEF_CHOOSE = "../src/arcade/games/reef-builder/play/choose";
+const SHELL_CHOOSE = "../src/arcade/games/shell-song/play/choose";
 type ReefOn = readonly (WorldId | "endless")[];
 const REEF_EMPTY: ReefOn = [];
 const REEF_CHECKPOINT: ReefOn = ["w1", "endless"];
 const REEF_ALL: ReefOn = ["w1", "w2", "w3", "w4", "w5", "w6", "learn", "endless"];
 
-async function buildReefStage(on: ReefOn) {
+async function buildReefStage(on: ReefOn, shell?: ReefOn) {
   vi.resetModules();
   vi.doMock(REEF_CHOOSE, () => ({ REEF_3D: new Set(on) as ReadonlySet<WorldId | "endless"> }));
+  if (shell) vi.doMock(SHELL_CHOOSE, () => ({ SONG_3D: new Set(shell) }));
   const boundaries = await import("../src/arcade/boundaries");
   const { restBeats: stageNotes } = await import("../src/arcade/restBeats");
   const levels3d = await import("../src/arcade/games/reef-builder/play/levels3d");
   vi.doUnmock(REEF_CHOOSE);
+  vi.doUnmock(SHELL_CHOOSE);
   const tables = boundaries.buildBoundaryTables();
   const reef = tables.find(t => t.game === "reef-builder")!;
   return { boundaries, stageNotes, levels3d, tables, reef };
@@ -150,7 +155,7 @@ describe("Reef Builder difficulty table across REEF_3D stages (RB1.10)", () => {
     vi.resetModules();
   });
 
-  it("pins every other game's boundary rows and Reef Builder's 2D rows byte-identical to 750efea8", () => {
+  it("pins Shell Song at the checkpoint and keeps every other game's rows as pinned", async () => {
     // N2: assert the pin covers every playable game except Reef Builder so any newly playable game fails until pinned.
     const nonReefPlayable = playableArcadeIds.filter(id => id !== "reef-builder").sort();
     expect(Object.keys(PINNED_NON_REEF_TABLES).sort()).toEqual(nonReefPlayable);
@@ -169,9 +174,18 @@ describe("Reef Builder difficulty table across REEF_3D stages (RB1.10)", () => {
       const md = readFileSync(file, "utf8");
       const split = md.indexOf("## shell-song");
       expect(split).toBeGreaterThan(0);
-      expect(sha(md.slice(split))).toBe(PINNED_NON_REEF_MD);
+      const shell2D = await buildReefStage(REEF_EMPTY, []);
+      const flat = shell2D.boundaries.boundaryMarkdown(shell2D.stageNotes, shell2D.tables);
+      expect(sha(flat.slice(flat.indexOf("## shell-song")))).toBe(PINNED_NON_REEF_MD_WITH_SHELL_2D);
+      const withoutShell = (text: string) => text.replace(/^## shell-song\n[\s\S]*?(?=^## )/m, "");
+      expect(withoutShell(md)).toBe(withoutShell(flat));
       expect(sha(md.slice(md.indexOf("## reef-builder"), split))).toBe(PINNED_REEF_2D_MD);
     }
+  });
+
+  it("keeps Shell Song's 2D pin with an explicitly empty switch", async () => {
+    const m = await buildReefStage(REEF_EMPTY, []);
+    expect(tableHash(m.tables.find(t => t.game === "shell-song")!)).toBe(PINNED_SHELL_2D_TABLE);
   });
 
   it("empty stage: reads Reef Builder's exact 2D rows with empty Helper rows and zero easings", async () => {
