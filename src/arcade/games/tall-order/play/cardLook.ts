@@ -167,6 +167,22 @@ export function inkOf(p: PicturePart, grow: number, ink: string): PicturePart[] 
   return [{ points: p.points, fill: ink }, ...sides, ...p.points.map(([x, y]) => round(x, y, 2 * grow, ink))];
 }
 
+/** A length in points rounded to whole device pixels at `scale` pixels a point, as React Native's PixelRatio.roundToNearestPixel rounds. */
+export const toDevicePixels = (points: number, scale: number) => Math.round(points * scale) / scale;
+
+/**
+ * A triangle's view on a picture drawn `k` points a unit, on a screen of `scale` pixels a point (order p1.23 review): a
+ * box with no content (width and height 0) whose bottom border is the colour and whose left and right borders are
+ * clear, so the box is only its borders. Every border is a whole number of device pixels, so the web and iOS draw the
+ * same triangle and iOS never stretches a fractional border. The box is placed so its middle stays the triangle view's
+ * middle, and it turns about that middle.
+ */
+export function triangleStyle(t: PictureTriangle, k: number, scale: number): { left: number; top: number; bottomWidth: number; leftWidth: number; rightWidth: number; turn: number } {
+  const v = triangleView(t), bottomWidth = toDevicePixels(v.height * k, scale), leftWidth = toDevicePixels(v.left * k, scale), rightWidth = toDevicePixels(v.right * k, scale);
+  const cx = (v.x + v.width / 2) * k, cy = (v.y + v.height / 2) * k;
+  return { left: cx - (leftWidth + rightWidth) / 2, top: cy - bottomWidth / 2, bottomWidth, leftWidth, rightWidth, turn: v.turn };
+}
+
 /** Whether a part, grown by `grow` all round as its ink is, covers the point (x, y), in units: the shape a part draws. */
 export function partCovers(p: PicturePart, grow: number, x: number, y: number): boolean {
   if (!isTriangle(p)) {

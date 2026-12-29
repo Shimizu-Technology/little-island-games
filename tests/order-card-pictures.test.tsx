@@ -18,17 +18,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FRUIT_KINDS, orderLevels, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { FREE_LONGEST } from '../src/arcade/games/tall-order/order/free';
 import { FRUIT_COLOURS } from '../src/arcade/games/tall-order/three/pieces';
-import { CARD_BACKGROUND, CARD_FRUIT_COLOURS, CARD_INK, CARD_OUTLINE, CARD_PICTURES, CARD_TEXT, CARD_UNITS, inkOf, isTriangle, partCovers, pictureParts, triangleView, type CardPicture, type PicturePart } from '../src/arcade/games/tall-order/play/cardLook';
+import { CARD_BACKGROUND, CARD_FRUIT_COLOURS, CARD_INK, CARD_OUTLINE, CARD_PICTURES, CARD_TEXT, CARD_UNITS, inkOf, isTriangle, partCovers, pictureParts, starRim, toDevicePixels, triangleView, type CardPicture, type PictureBox, type PicturePart, type PictureTriangle } from '../src/arcade/games/tall-order/play/cardLook';
 import { CARD, CARD_NUMBER, cardHeight, cardLeast, cardScoreSize, cardSlots, cardTextWidth, orderFraming, overlaps, type Box, type OrderFraming } from '../src/arcade/games/tall-order/play/framing';
 import { timesOfDay, weatherKinds } from '../src/home/atmosphere';
 import type { CardPart } from '../src/arcade/games/tall-order/order/orders';
 
-vi.mock('react-native', () => ({ View: 'View', Text: 'Text', useWindowDimensions: () => ({ width: 390, height: 700, fontScale: 1 }), AppState: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'web' } }));
+/** The window the mocked React Native reports: its text size and pixels a point can be set per test. */
+const win = vi.hoisted(() => ({ width: 390, height: 700, fontScale: 1, scale: undefined as number | undefined }));
+vi.mock('react-native', () => ({ View: 'View', Text: 'Text', useWindowDimensions: () => ({ ...win }), AppState: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'web' } }));
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
 vi.mock('../src/components/motion', () => ({ useReducedMotion: () => false }));
 vi.mock('../src/arcade/games/tall-order/play/Beach', () => ({ OrderBeach: () => null }));
 
 const { OrderCard } = await import('../src/arcade/games/tall-order/play/Board');
+const { CardFruit } = await import('../src/arcade/games/tall-order/play/CardFruit');
 
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -308,5 +311,125 @@ describe('contrast on the card', () => {
     }
     for (const t of card.findAll(n => host(n) && (n.props.testID === 'order-card-count' || n.props.testID === 'order-card-score'))) expect(t.props.style.color).toBe(CARD_TEXT);
     // Planted fault: an outline in the starfruit's own green (#BBD655, 1.5:1 on the card) fails the 3:1 check in the loop.
+  });
+});
+
+/**
+ * order p1.23 review: the star as CardFruit draws it. Each view it renders is read back into the shape it draws: a
+ * triangle view (no content, a coloured bottom border and clear side borders) into its three corners, turned about the
+ * box's middle; a box view into its rounded box. Sizes in points; `k` points a unit.
+ */
+type Drawn = { colour: string; part: PicturePart; style: Record<string, unknown> };
+function drawnParts(root: ReactTestInstance, k: number): Drawn[] {
+  const picture = root.findAll(n => host(n) && String(n.props.testID ?? '').startsWith('order-card-fruit-'))[0];
+  return picture.findAll(n => host(n) && n !== picture).map(n => {
+    const st = n.props.style, turn = Number(/^(-?[\d.e-]+)deg$/.exec(st.transform[0].rotate)![1]);
+    if (st.backgroundColor !== undefined) {
+      return { colour: st.backgroundColor, style: st, part: { x: (st.left + st.width / 2) / k, y: (st.top + st.height / 2) / k, w: st.width / k, h: st.height / k, r: st.borderRadius / k, turn, fill: st.backgroundColor } as PictureBox };
+    }
+    const L = st.borderLeftWidth + st.borderRightWidth, h = st.borderBottomWidth, cx = st.left + L / 2, cy = st.top + h / 2, a = (turn * Math.PI) / 180;
+    const at = (x: number, y: number) => [(cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a)) / k, (cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a)) / k] as const;
+    const points = [at(st.left, st.top + h), at(st.left + L, st.top + h), at(st.left + st.borderLeftWidth, st.top)] as const;
+    return { colour: st.borderBottomColor, style: st, part: { points, fill: st.borderBottomColor } as PictureTriangle };
+  });
+}
+async function drawFruit(size: number, scale: number | undefined) {
+  win.scale = scale;
+  await act(async () => { root = TestRenderer.create(<CardFruit kind="starfruit" size={size}/>); });
+  return root!.root;
+}
+const STAR = pictureParts(CARD_PICTURES.starfruit), STAR_TRIANGLES = STAR.filter(isTriangle);
+/** The farthest any drawn corner may be from its triangle's: one device pixel, from rounding each border. */
+const near = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+describe('the card star as CardFruit draws it (order p1.23 review)', () => {
+  afterEach(() => { win.scale = undefined; win.fontScale = 1; });
+
+  it.each([[40, 2], [24, 3], [56, 2], [40, 1]])('at %s pt on a %sx screen: each triangle is a contentless view of clear side borders and a coloured bottom, its corners on the triangle\'s, every border whole pixels', async (size, scale) => {
+    const k = size / CARD_UNITS, drawn = drawnParts(await drawFruit(size, scale), k), triangles = drawn.filter(d => isTriangle(d.part));
+    // The five triangles of the star in ink (under) and in the starfruit's colour (on top).
+    const fills = triangles.filter(d => d.colour === FRUIT_COLOURS.starfruit), inks = triangles.filter(d => d.colour === CARD_INK);
+    expect(fills).toHaveLength(5);
+    expect(inks).toHaveLength(5);
+    expect(triangles).toHaveLength(10);
+    for (const d of triangles) {
+      const st = d.style;
+      expect(st, 'a triangle view').toMatchObject({ position: 'absolute', width: 0, height: 0, borderStyle: 'solid', borderTopWidth: 0, borderLeftColor: 'transparent', borderRightColor: 'transparent' });
+      for (const w of [st.borderBottomWidth, st.borderLeftWidth, st.borderRightWidth] as number[]) expect(Math.abs(w * scale - Math.round(w * scale)), 'whole device pixels').toBeLessThan(1e-9);
+    }
+    STAR_TRIANGLES.forEach((t, i) => {
+      const d = fills[i].part as PictureTriangle, v = triangleView(t);
+      // Each border is the triangle view's, scaled and rounded to whole pixels.
+      expect(fills[i].style).toMatchObject({ borderBottomWidth: toDevicePixels(v.height * k, scale), borderLeftWidth: toDevicePixels(v.left * k, scale), borderRightWidth: toDevicePixels(v.right * k, scale) });
+      for (const p of t.points) expect(Math.min(...d.points.map(q => near(q, p))) * k, `${size} pt: corner ${JSON.stringify(p)}, in points`).toBeLessThanOrEqual(1 / scale + 1e-9);
+    });
+    // Planted faults: the left border drawn in the colour (not clear) fails the view's match; the border widths
+    // without `k` fail at 24 and 56 pt; the widths unrounded fail the whole-pixel check on the 3x screen.
+  });
+
+  it('at text size 1.3 the card\'s star keeps its 40 pt picture and its corners', async () => {
+    win.fontScale = 1.3; win.scale = 3;
+    const f = orderFraming(393, 852, { top: 59, bottom: 34 }, 1.3, true);
+    await act(async () => { root = TestRenderer.create(<OrderCard frame={f} parts={LARGEST_ORDERS[1].parts} score={12} rio={{ cheering: false, lift: 0 }}/>); });
+    const picture = root!.root.findAll(n => host(n) && n.props.testID === 'order-card-fruit-starfruit')[0];
+    expect(picture.props.style).toMatchObject({ width: CARD.picture, height: CARD.picture });
+    const k = CARD.picture / CARD_UNITS, fills = drawnParts(root!.root, k).filter(d => isTriangle(d.part) && d.colour === FRUIT_COLOURS.starfruit);
+    expect(fills).toHaveLength(5);
+    STAR_TRIANGLES.forEach((t, i) => { for (const p of t.points) expect(Math.min(...(fills[i].part as PictureTriangle).points.map(q => near(q, p))) * k).toBeLessThanOrEqual(1 / 3 + 1e-9); });
+  });
+});
+
+describe('the star\'s ink (order p1.23 review)', () => {
+  /** Whether any of `parts` covers (x, y), each as drawn (grown by nothing). */
+  const covers = (parts: readonly PicturePart[], x: number, y: number) => parts.some(q => partCovers(q, 0, x, y));
+  it('each triangle\'s ink is its shape grown by the outline all round: a band along every side and a round at every corner', () => {
+    let checked = 0, wrong = 0;
+    for (const t of STAR_TRIANGLES) {
+      const ink = inkOf(t, CARD_OUTLINE, CARD_INK), xs = t.points.map(p => p[0]), ys = t.points.map(p => p[1]);
+      expect(ink.every(q => q.fill === CARD_INK)).toBe(true);
+      for (let x = Math.min(...xs) - 3.05; x <= Math.max(...xs) + 3; x += 0.1) for (let y = Math.min(...ys) - 3.05; y <= Math.max(...ys) + 3; y += 0.1) {
+        checked++;
+        if (covers(ink, x, y) !== partCovers(t, CARD_OUTLINE, x, y)) wrong++;
+      }
+    }
+    expect(checked).toBeGreaterThan(20000);
+    expect(wrong, 'points where the ink and the triangle grown by the outline differ').toBe(0);
+    // Planted fault: the side bands `grow` wide (not 2 × grow) leave the outline half as thick along each side: fails.
+  });
+
+  it('round the whole star the ink is an even band the outline wide, following its straight edges and its points', () => {
+    const ink = STAR.flatMap(q => inkOf(q, CARD_OUTLINE, CARD_INK));
+    const [mx, my] = starRim().middle;
+    let least = Infinity, most = 0;
+    for (let k = 0; k < 720; k++) {
+      const a = (k / 720) * 2 * Math.PI, dx = Math.sin(a), dy = -Math.cos(a);
+      const edge = (parts: readonly PicturePart[]) => { let lo = 0, hi = CARD_UNITS; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (covers(parts, mx + dx * m, my + dy * m)) lo = m; else hi = m; } return { x: mx + dx * lo, y: my + dy * lo }; };
+      const outer = edge(ink);
+      // How far the ink's outer edge lies from the star: its distance to the nearest point the star covers.
+      let lo = 0, hi = 4;
+      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (STAR.some(q => partCovers(q, m, outer.x, outer.y))) hi = m; else lo = m; }
+      least = Math.min(least, hi); most = Math.max(most, hi);
+    }
+    expect(least, 'the thinnest the outline gets').toBeGreaterThanOrEqual(CARD_OUTLINE - 0.02);
+    expect(most, 'the thickest the outline gets').toBeLessThanOrEqual(CARD_OUTLINE + 0.02);
+    // Planted fault: no round at the corners leaves the ink at each tip thinner (a notch): fails the first check.
+  });
+
+  it('the ink CardFruit draws is inkOf\'s ink in shape, not only in count', async () => {
+    const drawn = drawnParts(await drawFruit(40, 3), 1).filter(d => d.colour === CARD_INK).map(d => d.part);
+    const want = STAR.flatMap(q => inkOf(q, CARD_OUTLINE, CARD_INK));
+    expect(drawn).toHaveLength(want.length);
+    // Every point well clear (a third of a point, one 3x pixel) of the wanted ink's edge is ink in both or in neither.
+    const offs = [0, 1, 2, 3, 4, 5, 6, 7].map(i => [Math.cos((i * Math.PI) / 4) / 3, Math.sin((i * Math.PI) / 4) / 3]);
+    let checked = 0, wrong = 0;
+    for (let x = -2.9; x <= CARD_UNITS + 3; x += 0.2) for (let y = -2.9; y <= CARD_UNITS + 3; y += 0.2) {
+      const v = covers(want, x, y);
+      if (offs.some(([dx, dy]) => covers(want, x + dx, y + dy) !== v)) continue;
+      checked++;
+      if (covers(drawn, x, y) !== v) wrong++;
+    }
+    expect(checked).toBeGreaterThan(30000);
+    expect(wrong, 'points the drawn ink gets wrong').toBe(0);
+    // Planted fault: CardFruit drawing each part's ink half as thick (inkOf with CARD_OUTLINE / 2) fails here.
   });
 });

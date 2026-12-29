@@ -363,6 +363,8 @@ const GOLDEN = {
   /** The least lightness, in %, on the lit facet and on the shaded one: the night sky is dimmer for every fruit. */
   lit: { day: 45, sunset: 45, night: 37 },
   shade: { day: 32, sunset: 32, night: 25 },
+  /** The least saturation, in %, on every facet and on the card: a grey-brown at a golden hue is not golden. */
+  saturation: 80,
   card: 45,
 } as const;
 const hslOf = (c: Rgb) => {
@@ -381,6 +383,14 @@ describe('the starfruit is golden yellow under every sky (order p1.23)', () => {
       const seen = fruitSeen(world, 'starfruit'), total = seen.reduce((sum, f) => sum + f.area, 0);
       const facets = seen.filter(f => f.area >= 0.02 * total).map(f => ({ ...hslOf(f.colour), hex: shownHex(f.colour), colour: f.colour })).sort((a, b) => a.l - b.l);
       const shade = facets[0], lit = facets[facets.length - 1], ink = colourOf(world.fruitInk);
+      // Every facet the camera sees, its ten front facets at least, is golden: in the hue band and saturated.
+      expect(facets.length, `${timeOfDay} facets seen`).toBeGreaterThanOrEqual(10);
+      for (const facet of facets) {
+        expect(facet.s, `${timeOfDay} facet ${facet.hex} saturation`).toBeGreaterThanOrEqual(GOLDEN.saturation);
+        expect(facet.h, `${timeOfDay} facet ${facet.hex} hue`).toBeGreaterThanOrEqual(GOLDEN.hue[0]);
+        expect(facet.h, `${timeOfDay} facet ${facet.hex} hue`).toBeLessThanOrEqual(GOLDEN.hue[1]);
+      }
+      const hues = facets.map(f => f.h), sats = facets.map(f => f.s);
       // The outline against the backdrop, under every weather of this sky, on every checked view, low and high.
       let outline = Infinity;
       for (const weather of weatherKinds) for (const v of CONTRAST_VIEWS.map(viewNamed)) for (const n of [0, 30]) {
@@ -388,7 +398,7 @@ describe('the starfruit is golden yellow under every sky (order p1.23)', () => {
         world.update({ state: busy(n), framing: f, reducedMotion: false, dt: 1 / 60, atmosphere: { timeOfDay, weather } });
         for (const b of backdrop(world, f)) outline = Math.min(outline, contrast(ink, b.colour));
       }
-      report[timeOfDay] = `lit ${lit.hex} (hue ${lit.h.toFixed(0)}°, L ${lit.l.toFixed(0)}%), shade ${shade.hex} (hue ${shade.h.toFixed(0)}°, L ${shade.l.toFixed(0)}%), outline ${outline.toFixed(2)}:1 against the backdrop, ${contrast(ink, lit.colour).toFixed(2)}:1 and ${contrast(ink, shade.colour).toFixed(2)}:1 against the lit and shaded fill`;
+      report[timeOfDay] = `${facets.length} facets, hue ${Math.min(...hues).toFixed(1)}–${Math.max(...hues).toFixed(1)}°, saturation ${Math.min(...sats).toFixed(0)}–${Math.max(...sats).toFixed(0)}%; lit ${lit.hex} (hue ${lit.h.toFixed(0)}°, L ${lit.l.toFixed(0)}%), shade ${shade.hex} (hue ${shade.h.toFixed(0)}°, L ${shade.l.toFixed(0)}%), outline ${outline.toFixed(2)}:1 against the backdrop, ${contrast(ink, lit.colour).toFixed(2)}:1 and ${contrast(ink, shade.colour).toFixed(2)}:1 against the lit and shaded fill`;
       for (const [name, facet] of [['lit', lit], ['shade', shade]] as const) {
         expect(facet.h, `${timeOfDay} ${name} hue`).toBeGreaterThanOrEqual(GOLDEN.hue[0]);
         expect(facet.h, `${timeOfDay} ${name} hue`).toBeLessThanOrEqual(GOLDEN.hue[1]);
@@ -401,9 +411,11 @@ describe('the starfruit is golden yellow under every sky (order p1.23)', () => {
     expect(card.h).toBeGreaterThanOrEqual(GOLDEN.hue[0]);
     expect(card.h).toBeLessThanOrEqual(GOLDEN.hue[1]);
     expect(card.l).toBeGreaterThanOrEqual(GOLDEN.card);
+    expect(card.s).toBeGreaterThanOrEqual(GOLDEN.saturation);
     world.dispose();
     // Planted faults: the old base colour (#C29A0E) fails the lit floor by day (38%); the star without its lean toward
-    // the sun (STAR_LEAN 0) fails the shaded floor by day (27%).
+    // the sun (STAR_LEAN 0) fails the shaded floor by day (27%); a desaturated base at a golden hue (#C8A870)
+    // fails the saturation floor on its first facet.
   });
 });
 
