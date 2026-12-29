@@ -19,7 +19,8 @@
 import { LEAN_CAP } from '../order/tower';
 import { FRUIT_SIZE, HELPER_TRAY_WIDTH } from '../order/tuning';
 import { END_HEADROOM, endZoom, PICNIC_WALK } from '../three/endView';
-import { INK, RIBBON_CLEAR } from '../three/pieces';
+import { INK, PICNIC_AT, PICNIC_CLOTH, RIBBON_CLEAR } from '../three/pieces';
+import { CAMERA_DISTANCE } from '../three/view';
 import type { OrderFraming } from './framing';
 
 /** The tower's column at its widest, either side of the tray's middle, in H. */
@@ -30,6 +31,12 @@ export const TOWER_HALF = FRUIT_SIZE / 2 + RIBBON_CLEAR + INK + LEAN_CAP;
  * the tray's line to the top of a hat, and down from it to the feet. Each has a little room over the widest look.
  */
 export const ISLANDER_RIGHT = 0.19, ISLANDER_TOP = 0.14, ISLANDER_FEET = 0.23;
+/**
+ * The picnic on the sand (order p1.22): its cloth's left and right edges, with the outline, and its front and back
+ * depths behind the fruit plane, in H. The basket and the fruit lie within the cloth.
+ */
+export const PICNIC_LEFT = PICNIC_AT[0] - PICNIC_CLOTH.wide / 2 - INK, PICNIC_RIGHT = PICNIC_AT[0] + PICNIC_CLOTH.wide / 2 + INK;
+export const PICNIC_DEPTHS = [PICNIC_AT[1] + PICNIC_CLOTH.deep / 2 + INK, PICNIC_AT[1] - PICNIC_CLOTH.deep / 2 - INK] as const;
 /** The wider tray's half, so either tray stays in view. */
 const TRAY_HALF = HELPER_TRAY_WIDTH / 2;
 /** The words' sizes (pt), the room kept from the screen's edge and from the tower (pt), and a bold letter's widest share of its size. */
@@ -107,9 +114,24 @@ export function endFit(f: OrderFraming, trayX: number, hH: number, words: { tall
   // Across: the tower and the tray on the left where they stand, the Islander on the right at the end of the walk.
   const gL = trayX - Math.max(TOWER_HALF, TRAY_HALF), gR = trayX + PICNIC_WALK + Math.max(TOWER_HALF, TRAY_HALF, ISLANDER_RIGHT);
   const wideEnough = room > 0 ? ((gR - gL) * f.H) / room : Infinity;
-  const fitted = Math.max(endZoom(hH), tallEnough, feetEnough, wideEnough), zoom = Number.isFinite(fitted) ? fitted : endZoom(hH);
+  const fitted = Math.max(endZoom(hH), tallEnough, feetEnough, wideEnough);
   // A fruit-plane x is drawn at f.middle + (x − shift) × f.H ÷ zoom: the least move that keeps gL and gR in [x0, x1].
-  const perH = f.H / zoom, most = gL - (x0 - f.middle) / perH, least = gR - (x1 - f.middle) / perH;
+  // The picnic lies behind the fruit plane, drawn smaller toward the camera's axis by its depth (the end camera stands
+  // CAMERA_DISTANCE × zoom from the fruit plane, at the screen's middle), and stays in [x0, x1] too (order p1.22).
+  const moves = (zoom: number) => {
+    const perH = f.H / zoom, axis = (f.width / 2 - f.middle) / perH, from = CAMERA_DISTANCE * zoom;
+    let most = gL - (x0 - f.middle) / perH, least = gR - (x1 - f.middle) / perH;
+    for (const z of PICNIC_DEPTHS) {
+      const k = from / (from - z);
+      most = Math.min(most, PICNIC_LEFT - (x0 - f.width / 2) / (perH * k) - axis);
+      least = Math.max(least, PICNIC_RIGHT - (x1 - f.width / 2) / (perH * k) - axis);
+    }
+    return { most, least };
+  };
+  // Where the picnic is wider than the room left at that zoom, the camera steps back a little further until it fits.
+  let zoom = Number.isFinite(fitted) ? fitted : endZoom(hH), m = moves(zoom);
+  for (let i = 0; i < 200 && m.least > m.most; i++) m = moves((zoom *= 1.01));
+  const perH = f.H / zoom, { most, least } = m;
   const shift = least > most ? (least + most) / 2 : Math.min(most, Math.max(least, 0));
   // The tray's line is drawn at f.line − lower × f.H ÷ zoom, that much higher: just enough for the feet.
   const lower = Math.max(0, ISLANDER_FEET - (floor - f.line) / perH);

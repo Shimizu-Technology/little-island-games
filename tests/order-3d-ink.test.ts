@@ -10,6 +10,8 @@
  * - **No ink over a fruit's own face:** seen from the front, no part of a fruit has its outline in front of its own
  *   lit face anywhere (no undercut, as the knobbly breadfruit had).
  * - **The starfruit is a star.** Its rim alternates tips and deep points by index, five tips 72° apart, the first up.
+ * - **The card's star is the fruit's** (order p1.23): five sharp points and straight sides, no scallops, the same deep
+ *   points, and the fruit's own silhouette.
  * - **Each fruit is one shape, and its card's.** Drawn on a grid in grey (shape only), every fruit is one connected
  *   silhouette (the banana's stem joins its bunch), and its silhouette is closer to its own order card picture than to
  *   any other kind's, after both are scaled to the same box.
@@ -26,7 +28,7 @@ import { FRUIT_SIZE } from '../src/arcade/games/tall-order/order/tuning';
 import { FRUIT_DEPTH, INK, LIME_WIDE, RIBBON_CLEAR, ribbonGeometry, SHADOW_Z, STAR_INNER, starPrism } from '../src/arcade/games/tall-order/three/pieces';
 import { inkShell, triangles, weldGroups } from '../src/arcade/games/tall-order/three/ink';
 import { StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
-import { CARD_PICTURES, CARD_UNITS, pictureParts } from '../src/arcade/games/tall-order/play/cardLook';
+import { CARD_PICTURES, CARD_STAR_INNER, CARD_UNITS, isTriangle, partCovers, pictureParts, starRim, type PictureBox } from '../src/arcade/games/tall-order/play/cardLook';
 import { everyLook, framingOf, ORDER_VIEWS, roundAt, towerOf } from './helpers/order-3d';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -202,6 +204,48 @@ describe('the starfruit is a star', () => {
   });
 });
 
+describe('the card\'s starfruit is the falling one\'s star (order p1.23)', () => {
+  /** The card star's edge, as far out from its middle as it covers, every half degree round from straight up. */
+  function reach(): number[] {
+    const parts = pictureParts(CARD_PICTURES.starfruit), [mx, my] = starRim().middle;
+    return Array.from({ length: 720 }, (_, k) => {
+      const a = (k / 720) * 2 * Math.PI, dx = Math.sin(a), dy = -Math.cos(a);
+      let lo = 0, hi = CARD_UNITS;
+      // The edge, found by halving between a point it covers and one past the picture.
+      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (parts.some(q => partCovers(q, 0, mx + dx * m, my + dy * m))) lo = m; else hi = m; }
+      return lo;
+    });
+  }
+  it('has five sharp points with straight sides, no scallops, the fruit\'s deep points, and the fruit\'s silhouette', () => {
+    const r = reach(), n = r.length, { rim, middle } = starRim();
+    // Its points: the farthest reach in each fifth round from straight up, every one at a tip of the rim.
+    const peaks = r.filter((v, k) => v > r[(k + n - 1) % n] + 1e-6 && v >= r[(k + 1) % n] - 1e-6);
+    const dips = r.filter((v, k) => v < r[(k + n - 1) % n] - 1e-6 && v <= r[(k + 1) % n] + 1e-6);
+    expect(peaks, 'points round the star').toHaveLength(5);
+    expect(dips, 'deep points round the star').toHaveLength(5);
+    // No scallops: the edge runs straight from each tip to the deep points beside it, within 0.15 units (a sixth of a
+    // point on a 40 pt picture) all along it.
+    let most = 0;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * 2 * Math.PI, p = [middle[0] + Math.sin(a) * r[k], middle[1] - Math.cos(a) * r[k]];
+      const near = Math.min(...rim.map((u, i) => {
+        const v = rim[(i + 1) % 10], ex = v[0] - u[0], ey = v[1] - u[1], t = Math.max(0, Math.min(1, ((p[0] - u[0]) * ex + (p[1] - u[1]) * ey) / (ex * ex + ey * ey)));
+        return Math.hypot(p[0] - u[0] - t * ex, p[1] - u[1] - t * ey);
+      }));
+      most = Math.max(most, near);
+    }
+    expect(most, 'farthest the edge strays from the straight sides, in units').toBeLessThanOrEqual(0.15);
+    // The same star as the fruit's: its deep points as deep, and its silhouette, both scaled to their own box.
+    expect(CARD_STAR_INNER).toBe(STAR_INNER);
+    const world = new StandWorld(defaultLook), own = overlap(silhouette3d(world.fruit.starfruit.lit.geometry), silhouetteCard('starfruit'));
+    world.dispose();
+    console.log(`starfruit card: ${peaks.length} points, edge within ${most.toFixed(3)} units of straight, overlap with the fruit ${own.toFixed(3)}`);
+    expect(own, 'the card star over the fruit\'s silhouette').toBeGreaterThanOrEqual(0.95);
+    // Planted fault: the old card star (each point four rounded boxes, narrower to the tip, round a middle round)
+    // fails: its scalloped edge strays 2.8 units from the straight sides.
+  });
+});
+
 /** A fruit's front silhouette, shape only, on a GRID × GRID grid filling its own box: true where it covers. */
 const GRID = 40;
 function silhouette3d(g: BufferGeometry): boolean[] {
@@ -227,12 +271,8 @@ function silhouette3d(g: BufferGeometry): boolean[] {
 }
 /** A card picture's silhouette on the same grid, filling its own box. */
 function silhouetteCard(kind: FruitKind): boolean[] {
-  const boxes = pictureParts(CARD_PICTURES[kind]);
-  const inside = (u: number, v: number) => boxes.some(q => {
-    const t = (-q.turn * Math.PI) / 180, dx = u - q.x, dy = v - q.y, lx = Math.abs(dx * Math.cos(t) - dy * Math.sin(t)), ly = Math.abs(dx * Math.sin(t) + dy * Math.cos(t));
-    const ex = Math.max(0, lx - (q.w / 2 - q.r)), ey = Math.max(0, ly - (q.h / 2 - q.r));
-    return lx <= q.w / 2 && ly <= q.h / 2 && Math.hypot(ex, ey) <= q.r;
-  });
+  const parts = pictureParts(CARD_PICTURES[kind]);
+  const inside = (u: number, v: number) => parts.some(q => partCovers(q, 0, u, v));
   // Its box, found finely, then the grid over it.
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (let v = 0; v <= CARD_UNITS; v += 0.1) for (let u = 0; u <= CARD_UNITS; u += 0.1) if (inside(u, v)) { x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); }
@@ -285,7 +325,7 @@ describe('the lime stands upright, as its card does', () => {
     expect(tall).toBeCloseTo(FRUIT_SIZE, 6);
     expect(tall / wide).toBeGreaterThan(1.4);
     expect(tall / wide).toBeLessThan(1.7);
-    const parts = pictureParts(CARD_PICTURES.lime);
+    const parts = pictureParts(CARD_PICTURES.lime).filter((q): q is PictureBox => !isTriangle(q));
     const x0 = Math.min(...parts.map(q => q.x - q.w / 2)), x1 = Math.max(...parts.map(q => q.x + q.w / 2));
     const y0 = Math.min(...parts.map(q => q.y - q.h / 2)), y1 = Math.max(...parts.map(q => q.y + q.h / 2));
     expect((y1 - y0) / (x1 - x0)).toBeGreaterThan(1.4);
