@@ -3,6 +3,7 @@ import { View, type TextStyle, type ViewStyle } from 'react-native';
 import { sendReaderTo } from '../../../../components/readerFocus';
 import { Text } from '../../../../components/Text';
 import { Button, PressableScale } from '../../../../components/ui';
+import { HUD_LOOK, HUD_SHAPE } from './hudLook';
 import type { Rect, SplashView } from './view';
 import { FINISH, PAUSE_LABEL, scoreWords } from './words';
 
@@ -15,6 +16,9 @@ const at = (r: Rect): ViewStyle => ({ position: 'absolute', left: r.x, top: r.y,
  * starts on a control works the control and never slices.
  *
  * With no header to return to, a screen reader goes to this Pause when play comes back from a sheet.
+ *
+ * The score pill and the Pause button have a deep teal fill and a cream edge (hudLook.ts), so each shape shows on every
+ * sky and weather.
  */
 export const SplashHud = memo(function SplashHud({ view, score, freePlay, active, over, onPause, onFinish }: {
   view: SplashView; score: number; freePlay: boolean; active: boolean; over: boolean; onPause?: () => void; onFinish: () => void;
@@ -43,8 +47,8 @@ export const SplashHud = memo(function SplashHud({ view, score, freePlay, active
 
 const styles: Record<string, ViewStyle & TextStyle> = {
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
-  score: { borderRadius: 18, backgroundColor: 'rgba(23,61,74,.72)', alignItems: 'center', justifyContent: 'center' },
-  scoreText: { color: '#FFF8E8', fontSize: 24, fontWeight: '900' },
-  pause: { borderRadius: 24, backgroundColor: 'rgba(23,61,74,.72)', alignItems: 'center', justifyContent: 'center' },
-  pauseText: { color: '#FFF8E8', fontSize: 20, fontWeight: '900' },
+  score: { borderRadius: 18, ...HUD_SHAPE, alignItems: 'center', justifyContent: 'center' },
+  scoreText: { color: HUD_LOOK.text, fontSize: 24, fontWeight: '900' },
+  pause: { borderRadius: 24, ...HUD_SHAPE, alignItems: 'center', justifyContent: 'center' },
+  pauseText: { color: HUD_LOOK.text, fontSize: 20, fontWeight: '900' },
 };

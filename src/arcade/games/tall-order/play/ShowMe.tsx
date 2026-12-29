@@ -29,7 +29,7 @@ import type { OrderState } from '../order/engine';
 import { bounceShown } from '../order/free';
 import { cardParts } from '../order/orders';
 import { FRUIT_SIZE, TICKS_PER_SECOND } from '../order/tuning';
-import { plusPop, PLUS_TEXT } from '../three/feel';
+import { plusPop, PLUS_TEXT, towerTopX } from '../three/feel';
 import { OrderBeach } from './Beach';
 import { BOUNCE_TEXT, OrderCard } from './Board';
 import { lessonAt, lessonFor, lessonLength, OrderLessonRound, type OrderLessonScript } from './lesson';
@@ -101,12 +101,12 @@ function LessonShowing({ script, outfit, active, reduced }: { script: OrderLesso
   const round = useMemo<MutableRefObject<OrderState>>(() => ({ get current() { return state.current.round.state; }, set current(_v) {} }), [state]);
   const s = sh.round.state, cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks);
   const px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
-  const plus = plusPop(s.bend.settle, s.height, s.tick, reduced), bounced = s.bounce;
+  const plus = plusPop(s.bend.settle, s.height, s.tick, reduced, towerTopX(s)), bounced = s.bounce;
   const finger = sh.round.finger, thumb = finger === null ? null : lessonThumb(frame, finger);
   return (
     <View testID="order-lesson" accessible accessibilityRole="image" accessibilityLabel={orderLessonLabel(script, reduced)} style={{ width: box.width, height: box.height, overflow: 'hidden', borderRadius: 16, backgroundColor: '#BFE6F2' }}>
       {active && <OrderBeach state={round} framing={frame} active={!reduced} design={outfit} measure={false}/>}
-      {active && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: box.width, height: box.height }}>
+      {active && <View testID="order-lesson-overlay" pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: box.width, height: box.height, zIndex: 1 }}>
         <OrderCard frame={frame} parts={cardParts(s.card)} score={s.score} rio={rioPose(sh.cheer.at < 0 ? -1 : s.tick - sh.cheer.at, false, reduced)}/>
         {plus ? <View testID="order-lesson-plus" style={{ position: 'absolute', left: px(plus.x) - 30, width: 60, top: py(plus.y) - 16, alignItems: 'center', opacity: plus.opacity, transform: [{ scale: plus.scale }] }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#24414A' }}>{PLUS_TEXT}</Text></View> : null}
         {bounceShown(bounced, s.tick) ? <View testID="order-lesson-bounce" style={{ position: 'absolute', left: px(bounced!.x) - 30, width: 60, top: py(catchLine(s.height) + FRUIT_SIZE) - 16, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#B23A2A' }}>{BOUNCE_TEXT}</Text></View> : null}

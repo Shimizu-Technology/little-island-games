@@ -18,7 +18,13 @@
  *
  * The end (order p1.10): the board says how many fruit tall the tower was. On the 3D beach the end view shows the whole
  * tower, then the tower goes off to the picnic with a cheer, and the result shows once the picnic's beat is over. A tap
- * skips the celebration and shows the result at once.
+ * skips the celebration and shows the result at once. The words wait for the end view's last frame and stand beside
+ * the tower, never over it (order p1.18, endWords.ts).
+ *
+ * On the beach (order p1.19) the words stand above the whole tower, which the end frame zooms out to fit (endWords.ts
+ * `endFit`), and they come in by the wall clock even when the GL view draws slowly: at the picnic's beat, or at the
+ * latest a moment after the end view should have ended. The result waits until they have been on screen for the
+ * picnic's beat (PICNIC_SECONDS), so on every device the tower and "<n> fruit tall!" hold for about 4 s before the card.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
@@ -31,9 +37,11 @@ import { cardParts, type CardPart } from '../order/orders';
 import { createOrder, orderReduce, orderResult, type OrderInput, type OrderState } from '../order/engine';
 import type { FruitKind, OrderLevel } from '../order/levels';
 import { bottomAt } from '../order/plan';
-import { pieceOffsets, settleBounce } from '../order/tower';
+import { pieceOffsets } from '../order/tower';
 import { ENVELOPE_WIDTH } from '../three/view';
-import { FRUIT_COLOURS } from '../three/pieces';
+import { FRUIT_COLOURS, ribbonHeight } from '../three/pieces';
+import { topLift } from '../three/alive';
+import { endFit, endWordsPlace } from './endWords';
 import { COUNT_TICKS, FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
 import { CARD, CARD_NUMBER, cardScoreSize, cardSlots, controls, FINISH_TEXT_MAX, fruitShown, inside, orderFraming, type Box, type Insets, type OrderFraming } from './framing';
 import { CardFruit } from './CardFruit';
@@ -41,13 +49,14 @@ import { CARD_BACKGROUND, CARD_TEXT } from './cardLook';
 import { useReducedMotion } from '../../../../components/motion';
 import type { Feel } from '../../../../components/feel';
 import type { Atmosphere } from '../../../../home/atmosphere';
-import { bounceHop, catchFeel, plusPop, PLUS_TEXT, towerWobble } from '../three/feel';
+import { bounceHop, catchFeel, plusPop, PLUS_TEXT, towerTopX, towerWobble } from '../three/feel';
 import { SKY_LOOKS } from '../three/sky';
 import { RioPicture, rioPose, type RioPose } from './Rio';
 import { heldDirection, orderKeyAction } from './keys';
 import { touchInput, type OrderField, type TouchKind } from './touch';
 import { OrderBeach, type EndBeat } from './Beach';
-import { END_MOST_SECONDS } from '../three/endView';
+import { OrderBackdrop } from './Backdrop';
+import { endSeconds, PICNIC_SECONDS } from '../three/endView';
 import { ORDER_3D } from './switch';
 import { useOrderCues } from './cues';
 import { PICNIC_TONE } from './sounds';
@@ -64,8 +73,13 @@ export const fruitTall = (n: number) => `${n} fruit tall!`;
 export const PICNIC_CHEER = PICNIC_TONE;
 /** The end's words grow with the text size up to the game's HUD cap, as Finish does, and wrap rather than run off a narrow screen. */
 export const END_TEXT_MAX = FINISH_TEXT_MAX;
-/** On the 3D beach, the result shows by then at the latest, even if no frame has drawn the end view: the longest end and a second more. */
-export const END_BACKSTOP_MS = (END_MOST_SECONDS + 1) * 1000;
+/** On the 3D beach, the words come in this long after the end view should have ended, if no frame has reached the picnic's beat by then. */
+export const WORDS_LATE_MS = 250;
+/** On the 3D beach, the words stay this long before the result: the picnic's beat. */
+export const WORDS_HOLD_MS = PICNIC_SECONDS * 1000;
+/** On the 3D beach, a round with a short tower shows its result by then at the latest, even if no frame has drawn the end view. */
+export const END_BACKSTOP_MS = endSeconds(0) * 1000 + WORDS_LATE_MS + WORDS_HOLD_MS;
+const wallNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 /** The number the 3, 2, 1 count shows, or null when it isn't counting. */
 export const countShown = (s: Pick<OrderState, 'hold' | 'count'>) => (s.hold === 'count' && s.count > 0 ? Math.ceil((s.count * 3) / COUNT_TICKS) : null);
 
@@ -227,19 +241,40 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const toneRef = useRef(onTone);
   useEffect(() => { toneRef.current = onTone; }, [onTone]);
   // A tap that skipped the celebration skips its cheer too. The cheer gives no vibration: only a catch and a ribbon do.
-  const onBeat = useCallback((b: EndBeat) => {
-    setBeat(b);
-    if (b === 'picnic' && !reported.current) toneRef.current?.(PICNIC_CHEER, false);
+  // When the words came in (wall clock), noted once, as the beat arrives or by the board's own clock if that came first;
+  // a pause starts their hold again when the round comes back. The cheer plays once, with the words, whichever brings them.
+  const wordsAt = useRef(0);
+  const cheered = useRef(false);
+  const wordsIn = useCallback(() => {
+    if (!wordsAt.current) wordsAt.current = wallNow();
+    if (!cheered.current && !reported.current) { cheered.current = true; toneRef.current?.(PICNIC_CHEER, false); }
   }, []);
+  const onBeat = useCallback((b: EndBeat) => {
+    if (b === 'picnic') wordsIn();
+    setBeat(b);
+  }, [wordsIn]);
+  // On the beach the words come in at the picnic's beat, or by the wall clock if the GL view is late to it.
+  const [late, setLate] = useState(false);
+  const ended0 = s.phase !== 'play';
+  const wordsUp = ended0 && stage === 'beach' && (beat !== null || late);
+  const back = useRef(active);
+  useEffect(() => { if (active && !back.current && wordsUp) wordsAt.current = wallNow(); back.current = active; }, [active, wordsUp]);
+  const reduced0 = useReducedMotion();
   useEffect(() => {
     const result = orderResult(s);
     if (!result || !active || reported.current) return;
-    if (stage === 'beach' && beat === 'done') { report.current(); return; }
-    // On the 3D beach the end view and the picnic's beat come first (a backstop timer covers a GL view that never draws
-    // them); the stand-in plays the celebration's short beat, at a round's end and when Free Play is finished.
-    const timer = setTimeout(() => report.current(), stage === 'beach' ? END_BACKSTOP_MS : CELEBRATION_MS);
+    // The stand-in plays the celebration's short beat, at a round's end and when Free Play is finished.
+    if (stage !== 'beach') { const timer = setTimeout(() => report.current(), CELEBRATION_MS); return () => clearTimeout(timer); }
+    // On the 3D beach the end view comes first; if no frame has brought the picnic's beat a moment after it should have
+    // ended, the words come in anyway.
+    if (!wordsUp) { const timer = setTimeout(() => { wordsIn(); setLate(true); }, endSeconds(s.height * STEP_HEIGHT, reduced0) * 1000 + WORDS_LATE_MS); return () => clearTimeout(timer); }
+    // Then the words hold for the picnic's beat, by the wall clock, before the result: the GL view's own end of the beat
+    // only counts once they have been up that long (a frame's slack allowed).
+    const left = WORDS_HOLD_MS - (wallNow() - wordsAt.current);
+    if (left <= 0 || (beat === 'done' && left <= 50)) { report.current(); return; }
+    const timer = setTimeout(() => report.current(), left);
     return () => clearTimeout(timer);
-  }, [s, active, stage, beat]);
+  }, [s, active, stage, beat, wordsUp, reduced0, wordsIn]);
 
   const touchesOf = (e: GestureResponderEvent): Touch[] => (e.nativeEvent.changedTouches?.length ? e.nativeEvent.changedTouches : [e.nativeEvent]) as Touch[];
   /** A touch's point on the board. */
@@ -272,33 +307,42 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const claim = (e: GestureResponderEvent) => !touchesOf(e).some(onControl);
 
   const cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
-  const reduced = useReducedMotion();
+  const reduced = reduced0;
   const fruit = frame.fruit, parts = cardParts(s.card), bounced = s.bounce, wobble = towerWobble(s.height, bounced, s.tick), hop = bounceHop(bounced, s.tick), trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s), sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
-  // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit bounces as
-  // it settles, never under Reduce Motion.
-  const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = reduced ? 0 : settleBounce(s.bend, s.tick);
+  // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit sinks from
+  // where it was caught into its nestled place as it settles (three/alive.ts).
+  const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = topLift(s.bend.settle, s.tick, reduced);
   const towerX = (i: number) => s.tray.x + (i >= straight ? bent[i - straight] : 0) + (i === s.height - 1 ? wobble : 0);
   const below = s.height - s.tower.length, shownTower = s.tower.map((kind, k) => ({ kind, i: below + k, y: (below + k + 1) * STEP_HEIGHT - FRUIT_SIZE / 2 + (below + k === s.height - 1 ? bounce : 0) })).filter(f => f.y >= cam - 0.2 && f.y <= cam + 1.05);
-  const ended = s.phase !== 'play';
+  const ended = ended0;
   // Rio cheers on the card each time the engine finishes an order (its count of finished orders goes up), and at the
   // end. The tick of the last finish is kept beside the count it was seen at, updated as the count changes.
   const [cheer, setCheer] = useState({ orders: s.orders, at: -1 });
   if (s.orders !== cheer.orders) setCheer({ orders: s.orders, at: s.orders > cheer.orders ? s.tick : -1 });
   const rio = rioPose(cheer.at < 0 ? -1 : s.tick - cheer.at, ended, reduced);
-  // The "+1" over the tower top after a catch, still under Reduce Motion; words on the beach in the sky's own ink.
-  const plus = ended ? null : plusPop(s.bend.settle, s.height, s.tick, reduced);
+  // The "+1" over the tower top after a catch, riding with it, still under Reduce Motion; words on the beach in the sky's own ink.
+  const plus = ended ? null : plusPop(s.bend.settle, s.height, s.tick, reduced, towerTopX(s));
   const words = (stage === 'beach' ? SKY_LOOKS[atmosphere?.timeOfDay ?? 'day'] : SKY_LOOKS.day).words;
+  // The end's words. On the beach: above the whole tower, with the end frame's zoom worked out beside them (endWords.ts
+  // `endFit`), shown from the picnic's beat or by the wall clock. On the stand-in board: beside the tower.
+  const fit = ended && stage === 'beach' ? endFit(frame, s.tray.x, s.height * STEP_HEIGHT, { tall: fruitTall(s.height), picnic: PICNIC_TIME }, fontScale ?? 1, END_TEXT_MAX, left, right) : null;
+  const endWords = stage === 'beach'
+    ? (wordsUp ? fit : null)
+    : ended ? endWordsPlace(frame, s.tray.x, 1, { tall: fruitTall(s.height), picnic: PICNIC_TIME }, fontScale ?? 1, END_TEXT_MAX, left, right, 'wider') : null;
   return (
     <View testID="order-stage" style={{ width, height, overflow: 'hidden', backgroundColor: '#BFE6F2' }}>
-      {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat} atmosphere={atmosphere} design={outfit}/> : null}
-      <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height }}>
+      {/* Under the GL view, the beach painted flat: what shows if the round is on screen before the GL view's first picture (Backdrop.tsx). */}
+      {stage === 'beach' ? <OrderBackdrop frame={frame} atmosphere={atmosphere}/> : null}
+      {stage === 'beach' ? <OrderBeach state={state} framing={frame} active={active} onBeat={onBeat} atmosphere={atmosphere} design={outfit} endZoom={fit?.zoom} endShift={fit?.shift} endLower={fit?.lower}/> : null}
+      {/* Everything the board writes over the beach stands above every GL pixel, a falling fruit's included. */}
+      <View testID="order-overlay" pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height, zIndex: 1 }}>
         {stage === 'stand-in' ? <>
         {/* The sand reaches the screen's edges, below the tray's line. */}
         <View testID="order-sand" style={{ position: 'absolute', left: 0, right: 0, top: sandTop, height: sandDepth, backgroundColor: '#EBD7A3' }}/>
         <View style={{ position: 'absolute', top: frame.fieldTop, height: frame.H, left: px(-ENVELOPE / 2), width: ENVELOPE * frame.H, borderLeftWidth: 1, borderRightWidth: 1, borderColor: '#FFFFFF66' }}/>
         {s.sand.map((f, i) => <Fruit key={`sand-${i}`} kind={f.kind} size={fruit * 0.8} x={px(f.x)} y={frame.line + Math.min(sandDepth / 2, frame.H * 0.03)}/>)}
         {shownTower.map(f => <Fruit key={`tower-${f.i}`} kind={f.kind} size={fruit} x={px(towerX(f.i))} y={py(f.y)}/>)}
-        {s.ribbons.filter(r => r * STEP_HEIGHT >= cam && r * STEP_HEIGHT <= cam + 1).map(r => <View key={`ribbon-${r}`} testID="order-ribbon" style={{ position: 'absolute', left: px(towerX(r - 1)) - fruit * 0.6, width: fruit * 1.2, top: py(r * STEP_HEIGHT) - 3, height: 6, borderRadius: 3, backgroundColor: '#3C8D3A' }}/>)}
+        {s.ribbons.filter(r => r * STEP_HEIGHT >= cam && r * STEP_HEIGHT <= cam + 1).map(r => <View key={`ribbon-${r}`} testID="order-ribbon" style={{ position: 'absolute', left: px(towerX(r - 1)) - fruit * 0.6, width: fruit * 1.2, top: py(ribbonHeight(r) + (r === s.height ? bounce : 0)) - 3, height: 6, borderRadius: 3, backgroundColor: '#3C8D3A' }}/>)}
         <View testID="order-tray" style={{ position: 'absolute', left: px(s.tray.x - trayWidth / 2), width: trayWidth * frame.H, top: py(0), height: Math.max(6, 0.03 * frame.H), borderRadius: 4, backgroundColor: '#9A6B3C' }}/>
         {/* Once the camera climbs, the tray's shadow on the playfield's bottom shows where the tray is. */}
         {cam > 0 ? <View testID="order-shadow" style={{ position: 'absolute', left: px(s.tray.x - trayWidth / 2), width: trayWidth * frame.H, top: frame.line - 3, height: 6, borderRadius: 3, backgroundColor: '#24414A44' }}/> : null}
@@ -322,9 +366,9 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
         {count !== null && !ended ? <View testID="order-count" accessibilityLiveRegion="polite" accessibilityLabel={`${count}`} style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.3, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.2} style={{ fontSize: 64, fontWeight: '900', color: words }}>{count}</Text></View> : null}
         {/* The end says how many fruit tall the tower was; on the 3D beach, the picnic's words come once the end view
             has shown the tower. A live region, so a screen reader hears it. */}
-        {ended ? <View testID="order-picnic" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 0, right: 0, top: frame.fieldTop + frame.H * 0.12, alignItems: 'center' }}>
-          <Text testID="order-tall" maxFontSizeMultiplier={END_TEXT_MAX} style={{ fontSize: 30, fontWeight: '900', color: words, textAlign: 'center', paddingHorizontal: 12 }}>{fruitTall(s.height)}</Text>
-          {stage === 'stand-in' || beat !== null ? <Text testID="order-picnic-time" maxFontSizeMultiplier={END_TEXT_MAX} style={{ fontSize: 24, color: words, textAlign: 'center', paddingHorizontal: 12 }}>{PICNIC_TIME}</Text> : null}
+        {endWords ? <View testID="order-picnic" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: endWords.x0, width: endWords.x1 - endWords.x0, top: endWords.top, alignItems: 'center' }}>
+          <Text testID="order-tall" allowFontScaling={false} style={{ fontSize: endWords.tall, fontWeight: '900', color: words, textAlign: 'center' }}>{fruitTall(s.height)}</Text>
+          <Text testID="order-picnic-time" allowFontScaling={false} style={{ fontSize: endWords.picnic, color: words, textAlign: 'center' }}>{PICNIC_TIME}</Text>
         </View> : null}
       </View>
       {/* The steering surface lies under the controls, never around them: a touch that starts on Finish is Finish's

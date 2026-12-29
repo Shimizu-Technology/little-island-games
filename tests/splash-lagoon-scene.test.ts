@@ -22,7 +22,7 @@ import { defaultLook, type IslanderLook } from '../src/islander/look';
 import { splashFrame, TRAIL_SLOTS } from '../src/arcade/games/fruit-splash/play/frame';
 import { GLIDE_END, halfAt } from '../src/arcade/games/fruit-splash/play/halves';
 import { lagoonToScreen } from '../src/arcade/games/fruit-splash/play/view';
-import { HALF_SLOTS, JUICE_DROPS, JUICE_SLOTS, LagoonWorld, PUFF_SLOTS, WHOLE_SLOTS } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
+import { FLIP_RING_SLOTS, HALF_SLOTS, JUICE_DROPS, JUICE_SLOTS, LagoonWorld, PUFF_SLOTS, WHOLE_SLOTS } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
 import { FLIP_Z } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { WEATHER_PIECES, weatherPieces } from '../src/arcade/games/fruit-splash/three/sky';
 import { timesOfDay, weatherKinds, type Atmosphere } from '../src/home/atmosphere';
@@ -43,7 +43,8 @@ const scaleOf = (label: string) => (/iPhone 15|cutout/.test(label) ? 3 : /iPad|s
 
 /**
  * The most a round's frame can hold: every whole slot in two tosses, every half of every look, every trail, every spray,
- * and (splash p1.15) Flip mid-leap, every puffed puffer fish slot, every juice drop and a full sky of weather.
+ * and (splash p1.15) Flip mid-leap, every puffed puffer fish slot, every juice drop and a full sky of weather, and
+ * (splash p1.25) every one of Flip's own rings.
  */
 function fullFrame(v: ReturnType<typeof viewOf>, atmosphere: Atmosphere = { timeOfDay: 'night', weather: 'rain' }) {
   const objects = Array.from({ length: WHOLE_SLOTS }, (_, i) => whole(i, i < WHOLE_SLOTS / 2 ? 3 : 4, -0.3 + (0.6 * i) / WHOLE_SLOTS, 0.2 + 0.08 * i, LARGEST_R, i % 4 === 3 ? 'puffer' : 'fruit', i % FRUIT_LOOKS));
@@ -53,7 +54,8 @@ function fullFrame(v: ReturnType<typeof viewOf>, atmosphere: Atmosphere = { time
   const puffs = Array.from({ length: PUFF_SLOTS }, (_, i) => ({ x: -0.3 + 0.2 * i, y: 0.4, age: 0.3 }));
   const juice = Array.from({ length: Math.ceil(JUICE_SLOTS / JUICE_DROPS) }, (_, i) => ({ id: i, x: -0.3 + 0.1 * i, y: 0.5, look: i % FRUIT_LOOKS, dx: 1, dy: 0, age: 0.1 }));
   const flip = { x: 0.1, y: 0.2, z: FLIP_Z, pitch: 0.3, roll: 1, pose: 'flip' as const };
-  return { ...frameOn(v, { objects, halves, trails, splashes }), puffs, juice, flip, sky: atmosphere.timeOfDay, weather: atmosphere.weather, weatherPieces: weatherPieces(atmosphere.weather, 1, v.camera, false) };
+  const flipRings = Array.from({ length: FLIP_RING_SLOTS }, (_, i) => ({ x: -0.2 + 0.2 * i, age: 0.1, life: 0.5, kind: (i % 2 ? 'in' : 'out') as 'in' | 'out' }));
+  return { ...frameOn(v, { objects, halves, trails, splashes }), puffs, juice, flip, flipRings, sky: atmosphere.timeOfDay, weather: atmosphere.weather, weatherPieces: weatherPieces(atmosphere.weather, 1, v.camera, false) };
 }
 
 type Disposable = { addEventListener(type: 'dispose', listener: () => void): void };
@@ -103,6 +105,8 @@ describe('the 3D lagoon: budget and disposal', () => {
       expect(world.trails.every(t => t.visible)).toBe(true);
       expect(world.puffs.every(s => s.lit.visible && s.ink.visible)).toBe(true);
       expect(world.juice.count).toBe(JUICE_SLOTS);
+      // Every missed fruit's ring and every one of Flip's (splash p1.25), on the one spray mesh.
+      expect(world.spray.count).toBe(WHOLE_SLOTS + FLIP_RING_SLOTS);
       expect(world.weather.count).toBe(weather === 'clear' ? 0 : WEATHER_PIECES);
       expect(world.flip.visible).toBe(true);
     }

@@ -219,12 +219,22 @@ describe("ownLesson opt-in on the real arcade screen", () => {
     for (const [id, play] of entries) expect(play.ownLesson, id).toBeUndefined();
   });
 
-  it("draws the same lesson with the same inputs for every game, level and Free Play, alone and together", async () => {
-    let checked = 0;
-    for (const id of playableArcadeIds) checked += await lessonsOnScreen(gameOf(id));
+  // One case for each game, so a slow machine or a new game never takes the whole file past one timeout; each case has
+  // vitest.config.mts's timeout (the slowest game took about 35 s on a loaded machine). Each game's count is kept only
+  // once its case has passed (a retry starts without it), so the total below matches only if every game's case ran and
+  // passed.
+  const checkedBy = new Map<PlayableArcadeId, number>();
+  it.each(playableArcadeIds)("draws the same lesson with the same inputs for %s, each level and Free Play, alone and together", async id => {
+    checkedBy.delete(id);
+    checkedBy.set(id, await lessonsOnScreen(gameOf(id)));
+  });
+
+  it("drew every game's lessons: each game's case passed, and the places checked add up", () => {
+    expect([...checkedBy.keys()].sort()).toEqual([...playableArcadeIds].sort());
+    const checked = [...checkedBy.values()].reduce((sum, n) => sum + n, 0);
     // Every playable game's own levels (56 today) and Free Play, alone, and together for each game with a two-player match.
     expect(checked).toBe(lessonCount(playableArcadeIds, gameMarks));
-  }, 240_000);
+  });
 
   it("draws the test World-1-first entry's World 1 and Free Play lessons, and fails a game that isn't marked and lacks levels", async () => {
     const restore = dressWorldOneFirst(arcadePlays);
@@ -234,5 +244,5 @@ describe("ownLesson opt-in on the real arcade screen", () => {
       expect(checked).toBe(lessonCount([WORLD_ONE_FIRST_ID], worldOneFirstMarks()));
       expect(checked).not.toBe(lessonCount([WORLD_ONE_FIRST_ID], gameMarks));
     } finally { restore(); }
-  }, 60_000);
+  });
 });

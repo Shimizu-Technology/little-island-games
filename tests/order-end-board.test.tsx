@@ -82,14 +82,17 @@ describe('the end of a round on the 3D beach', () => {
     await mount({ onResult, onTone });
     await finish();
     await run(0.1);
-    // A Free Play round finished at once: a tower of 0 fruit, the short end view.
-    expect(texts()).toContain('0 fruit tall!');
+    // A Free Play round finished at once: a tower of 0 fruit, the short end view. The words wait for its last frame,
+    // and then stand beside the tower (order p1.18, play/endWords.ts).
+    expect(texts()).not.toContain('0 fruit tall!');
     expect(texts()).not.toContain('Picnic time!');
     const view = endSeconds(0);
     await run(view - 0.2);
+    expect(texts()).not.toContain('0 fruit tall!');
     expect(texts()).not.toContain('Picnic time!');
     expect(onTone).not.toHaveBeenCalled();
     await run(0.3);
+    expect(texts()).toContain('0 fruit tall!');
     expect(texts()).toContain('Picnic time!');
     expect(onTone).toHaveBeenCalledTimes(1);
     expect(onTone).toHaveBeenCalledWith('order-cheer', false);
@@ -127,16 +130,53 @@ describe('the end of a round on the 3D beach', () => {
     expect(onResult).toHaveBeenCalledTimes(1);
   });
 
-  it('if no frame draws the end view, the result still shows by the backstop', async () => {
-    const { END_BACKSTOP_MS } = await import('../src/arcade/games/tall-order/play/Board');
+  it('if no frame draws the end view, the words still come in, and then the result, by the board\'s own clock', async () => {
+    const { END_BACKSTOP_MS, WORDS_HOLD_MS, WORDS_LATE_MS } = await import('../src/arcade/games/tall-order/play/Board');
+    expect(END_BACKSTOP_MS).toBe(endSeconds(0) * 1000 + WORDS_LATE_MS + WORDS_HOLD_MS);
     const { onResult, onTone } = calls();
     await mount({ onResult, onTone });
     await finish();
     await run(0.2, false);
-    await act(async () => { vi.advanceTimersByTime(END_BACKSTOP_MS - 50); });
+    const late = endSeconds(0) * 1000 + WORDS_LATE_MS;
+    await act(async () => { vi.advanceTimersByTime(late - 50); });
+    expect(texts()).not.toContain('0 fruit tall!');
+    await act(async () => { vi.advanceTimersByTime(100); });
+    expect(texts()).toContain('0 fruit tall!');
+    expect(onResult).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(WORDS_HOLD_MS - 100); });
     expect(onResult).not.toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(100); });
     expect(onResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('on a slow native GL view (the Simulator), the words show and the result waits about 4 s for them', async () => {
+    // order p1.19, F1. The GL stage clamps each frame's time to 0.05 s (kit3d/GLStage.tsx), so at 10 frames a second
+    // its frame time runs at half the wall clock. The end must still say how tall the tower was, and hold it.
+    runtime.platform.OS = 'ios';
+    const { WORDS_HOLD_MS } = await import('../src/arcade/games/tall-order/play/Board');
+    const { onResult, onTone } = calls();
+    await mount({ onResult, onTone });
+    await finish();
+    let wordsAt = -1, resultAt = -1;
+    const start = now;
+    for (let i = 0; i < 200 && resultAt < 0; i++) {
+      await act(async () => {
+        now += 100;
+        const next = [...frames.values()]; frames.clear(); for (const cb of next) cb(now);
+        if (runtime.gl) runtime.gl.onFrame(renderer as never, 390, 700, runtime.gl.active ? 0.05 : 0);
+        vi.advanceTimersByTime(100);
+      });
+      if (wordsAt < 0 && texts().includes('0 fruit tall!')) wordsAt = now;
+      if (resultAt < 0 && onResult.mock.calls.length) resultAt = now;
+    }
+    expect(wordsAt, 'the words showed').toBeGreaterThan(0);
+    // The words come in about when the end view ends on the wall clock, not twice as late.
+    expect(wordsAt - start).toBeLessThanOrEqual(endSeconds(0) * 1000 + 600);
+    expect(resultAt).toBeGreaterThan(wordsAt);
+    expect(resultAt - wordsAt).toBeGreaterThanOrEqual(WORDS_HOLD_MS - 150);
+    expect(onResult).toHaveBeenCalledTimes(1);
+    // Planted fault (89bd9c01): the end clock on the clamped frame time and a 5.6 s backstop shows the result at 5.6 s
+    // with no words ever drawn: the first check fails.
   });
 
   it('a pause holds the end view where it is; it carries on when the round comes back', async () => {
@@ -158,6 +198,94 @@ describe('the end of a round on the 3D beach', () => {
     await run(endSeconds(0) + PICNIC_SECONDS);
     expect(onResult).toHaveBeenCalledTimes(1);
     update.mockRestore();
+  });
+
+  it('a pause never jumps the end view on: the stage draws no frame while paused, and the first frame back moves the end by one frame (order p1.19, SF-1)', async () => {
+    const { StandWorld } = await import('../src/arcade/games/tall-order/three/StandWorld');
+    const { endSceneAt } = await import('../src/arcade/games/tall-order/three/endView');
+    const update = vi.spyOn(StandWorld.prototype, 'update');
+    const { onResult, onTone } = calls();
+    await mount({ onResult, onTone });
+    await finish();
+    await run(0.5);
+    const zoomOf = () => update.mock.calls[update.mock.calls.length - 1][0].end!.zoom;
+    const before = zoomOf();
+    // The end clock's time behind a zoom: the short end view's zoom only grows with time (three/endView.ts).
+    const timeOf = (z: number) => { let lo = 0, hi = endSeconds(0); for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (endSceneAt(0, mid).scene.zoom < z) lo = mid; else hi = mid; } return lo; };
+    expect(before).toBeLessThan(endSceneAt(0, endSeconds(0)).scene.zoom);
+    // Paused: the stage draws one still frame (dt 0), then none at all while the round is away (kit3d/GLStage.tsx).
+    await mount({ onResult, onTone, active: false });
+    await act(async () => { runtime.gl!.onFrame(renderer as never, 390, 700, 0); });
+    await act(async () => { now += 5000; });
+    await mount({ onResult, onTone, active: true });
+    await act(async () => { now += 1000 / 60; runtime.gl!.onFrame(renderer as never, 390, 700, 1 / 60); });
+    const step = timeOf(zoomOf()) - timeOf(before);
+    expect(step).toBeGreaterThan(0);
+    expect(step).toBeLessThanOrEqual(2 / 60);
+    update.mockRestore();
+    // Planted fault: the first frame back stepping by the wall time since the last frame (the whole pause) jumps the
+    // end view END_STEP_MOST, 0.5 s, and fails the last check.
+  });
+
+  it('a pause during play leaves the end view\'s clock alone: its second frame moves by the wall time since the first (order p1.19, N-1)', async () => {
+    const { StandWorld } = await import('../src/arcade/games/tall-order/three/StandWorld');
+    const { endSceneAt } = await import('../src/arcade/games/tall-order/three/endView');
+    const update = vi.spyOn(StandWorld.prototype, 'update');
+    const { onResult, onTone } = calls();
+    await mount({ onResult, onTone });
+    await run(0.3);
+    // Paused during play, then back: one still frame (dt 0) while away, then play carries on.
+    await mount({ onResult, onTone, active: false });
+    await act(async () => { runtime.gl!.onFrame(renderer as never, 390, 700, 0); });
+    await act(async () => { now += 2000; });
+    await mount({ onResult, onTone, active: true });
+    await finish();
+    // The end view's first frame, then a slow second one, 0.2 s of wall time later (a busy GL view).
+    await act(async () => { now += 1000 / 60; runtime.gl!.onFrame(renderer as never, 390, 700, 1 / 60); });
+    const zoomOf = () => update.mock.calls[update.mock.calls.length - 1][0].end!.zoom;
+    const timeOf = (z: number) => { let lo = 0, hi = endSeconds(0); for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (endSceneAt(0, mid).scene.zoom < z) lo = mid; else hi = mid; } return lo; };
+    const first = zoomOf();
+    await act(async () => { now += 200; runtime.gl!.onFrame(renderer as never, 390, 700, 1 / 60); });
+    expect(timeOf(zoomOf()) - timeOf(first)).toBeGreaterThan(0.15);
+    update.mockRestore();
+    // Planted fault: the pause during play left armed (no reset when the end view begins) steps the second frame by
+    // its frame time, 1/60 s, and fails the check.
+  });
+
+  it('when the board\'s clock brings the words before the GL view does, the picnic\'s beat arriving later keeps their hold, and the cheer plays once, with the words (order p1.19, SF-2 and N-2)', async () => {
+    const { PICNIC_CHEER, WORDS_HOLD_MS, WORDS_LATE_MS } = await import('../src/arcade/games/tall-order/play/Board');
+    const { onResult, onTone } = calls();
+    const cheers = () => onTone.mock.calls.filter(c => c[0] === PICNIC_CHEER).length;
+    await mount({ onResult, onTone });
+    await finish();
+    // The GL view stalls: no frame, so the board's own clock brings the words in.
+    await run(0.2, false);
+    await act(async () => { vi.advanceTimersByTime(endSeconds(0) * 1000 + WORDS_LATE_MS + 10); });
+    expect(texts()).toContain('0 fruit tall!');
+    expect(cheers()).toBe(1);
+    // Then the GL view comes back and plays the whole end view, reaching the picnic's beat 2.2 s after the words.
+    const late = 2200;
+    await run(late / 1000);
+    expect(cheers()).toBe(1);
+    // The result still comes WORDS_HOLD_MS after the words first showed, not WORDS_HOLD_MS after the late beat.
+    await act(async () => { vi.advanceTimersByTime(WORDS_HOLD_MS - late - 200); });
+    expect(onResult).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(400); });
+    expect(onResult).toHaveBeenCalledTimes(1);
+    expect(cheers()).toBe(1);
+    // Planted faults: onBeat('picnic') restarting the hold fails the result check (it waits WORDS_HOLD_MS more); the
+    // board's clock bringing the words without the cheer fails the first cheer check.
+  });
+
+  it('draws the "+1", the words and the card above the beach: after it, and raised over every GL pixel (order p1.19, SF-3)', async () => {
+    const { onResult, onTone } = calls();
+    await mount({ onResult, onTone });
+    const overlay = root!.root.findByProps({ testID: 'order-overlay' });
+    expect(overlay.props.style.zIndex).toBeGreaterThanOrEqual(1);
+    const { OrderBeach } = await import('../src/arcade/games/tall-order/play/Beach');
+    const beach = root!.root.findByType(OrderBeach), siblings = overlay.parent!.children as TestRenderer.ReactTestInstance[];
+    expect(siblings.indexOf(overlay)).toBeGreaterThan(siblings.indexOf(beach));
+    // Planted fault: the overlay without zIndex (as before order p1.19) fails the first check.
   });
 
   it('under Reduce Motion the end is the same dip between the start and end frames, then the picnic', async () => {
@@ -219,10 +347,12 @@ describe('the end of a round on the 3D beach', () => {
     await mount({ onResult, onTone });
     await finish();
     await run(endSeconds(0) + 0.1);
-    for (const id of ['order-tall', 'order-picnic-time']) {
+    // The board sizes the words itself (play/endWords.ts): grown with the text size up to the cap, and no more.
+    for (const [id, size] of [['order-tall', 30], ['order-picnic-time', 24]] as const) {
       const t = root!.root.findByProps({ testID: id });
-      expect(t.props.maxFontSizeMultiplier, id).toBe(1.3);
-      expect(t.props.style).toMatchObject({ textAlign: 'center', paddingHorizontal: 12 });
+      expect(t.props.allowFontScaling, id).toBe(false);
+      expect(t.props.style.textAlign, id).toBe('center');
+      expect(t.props.style.fontSize, id).toBeLessThanOrEqual(size * 1.3 + 1e-9);
     }
     // Planted fault: either line without its cap grows to 3.12x at the largest text size: this fails.
   });

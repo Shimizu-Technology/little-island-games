@@ -68,7 +68,7 @@ export type ClockUse = { file: string; kind: "timeout" | "interval" | "frame" | 
  */
 export const CLOCK_OWNERS: Readonly<Record<string, readonly string[]>> = {
   "src/learn/frameClocks.ts": ["speakAfter", "nextLayoutFrame"],
-  "src/state/storeClocks.ts": ["flushDeadline", "launchClock", "newLearnerId", "restorePause", "slowOpenNotice"],
+  "src/state/storeClocks.ts": ["flushDeadline", "launchClock", "newLearnerId", "reefRecordDeadline", "restorePause", "slowOpenNotice"],
 };
 /**
  * Every local file an import can name, resolved the way `reachable` resolves it: the plain file and each platform

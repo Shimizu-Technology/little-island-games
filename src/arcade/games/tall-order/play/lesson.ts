@@ -62,15 +62,16 @@ export const lessonInputs = (script: OrderLessonScript): LessonInput[] => script
 
 /**
  * World 1's lesson, on W1-1 with its first served seed. The card asks for 2 starfruit: the first falls at the left
- * (x −0.101) from 1.5 s, the second right of the middle (x 0.045) from 3.1 s.
+ * (x −0.117) from 1.5 s, the second at the right (x 0.108) from 3.1 s (World 1's drops land 0.10 to 0.12 H out, either
+ * side: order/plan.ts, `w1LandingX`).
  */
 export const WORLD_1_LESSON: OrderLessonScript = {
   name: 'world-1', level: 'w1-1', seed: 782238181,
   drags: [
     // The finger goes down under the tray once the first fruit has come into view, and slides it left under the fruit.
-    { down: ticksOf(1.9), x0: 0, to: ticksOf(2.7), x1: -0.1, up: ticksOf(4.75) },
+    { down: ticksOf(1.9), x0: 0, to: ticksOf(2.7), x1: -0.117, up: ticksOf(4.75) },
     // Then it slides the tray right, under the second fruit; that catch finishes the order. It is still down at the still.
-    { down: ticksOf(4.95), x0: -0.1, to: ticksOf(5.6), x1: 0.045, up: ticksOf(6.6) },
+    { down: ticksOf(4.95), x0: -0.117, to: ticksOf(5.6), x1: 0.108, up: ticksOf(6.6) },
   ],
   clips: [[0, ticksOf(7.4)]],
   still: ticksOf(6.4),

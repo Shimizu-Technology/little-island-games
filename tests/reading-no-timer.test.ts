@@ -66,9 +66,13 @@ const ALLOWED: Record<string, string> = {
   // Both changed again when Sheet took a footer from its content (`SheetFooter`, #393); still the same two callbacks, with no new clocks.
   // Both changed again when Sheet took `returnFocusTo` (p1.20, the Pause sheet's web focus return); still the same two callbacks.
   // All three changed when ui.tsx's React import gained `useId` (ToggleRow ties its detail to the row on the web, #565); same calls, no new clocks.
-  "src/components/ui.tsx#animation-callback#e57196d6fcb7": "motion: a sheet unmounts once its closing slide finishes",
-  "src/components/ui.tsx#animation-callback#ffbed4c3cc48": "motion: a sheet drawn over a game sends a screen reader to its title once it can be seen",
-  "src/components/ui.tsx#timeout#9eb3f1718b9d": "focus: on the web, a sheet given `returnFocusTo` (only the arcade Pause sheet) moves the keyboard focus once, in the next task after it has closed, and only if nothing else has taken it; it never saves, speaks or moves a round",
+  // All three changed again when Sheet gained "More below" (its scroll view's extent) and `focusOnOpen` (hub/small-screens);
+  // the opening callback now sends a screen reader to the `focusOnOpen` button, else the title, and one new timer moves
+  // the web focus to that button as the browser's modal opens.
+  "src/components/ui.tsx#animation-callback#64e37aeec9a3": "motion: a sheet unmounts once its closing slide finishes",
+  "src/components/ui.tsx#animation-callback#1fd27fe6e538": "motion: a sheet drawn over a game sends a screen reader to its `focusOnOpen` button, else its title, once it can be seen",
+  "src/components/ui.tsx#timeout#17e18a26207d": "focus: on the web, a sheet given `returnFocusTo` (only the arcade Pause sheet) moves the keyboard focus once, in the next task after it has closed, and only if nothing else has taken it; it never saves, speaks or moves a round",
+  "src/components/ui.tsx#timeout#72f201e599ab": "focus: on the web, a sheet given `focusOnOpen` (only the arcade Pause sheet, back from How to play) moves the keyboard focus to that button once, in the next task after its modal opens; it never saves, speaks or moves a round",
   // Ids, seeds and calendar days: read once, never shown, never time on a task
   "src/games/types.ts#clock#b42bb04d953d": "identity: a new session id",
   "src/learn/session.ts#clock#f9db8a2716c5": "identity: the default seed for a new School round",
@@ -90,11 +94,14 @@ const ALLOWED: Record<string, string> = {
   "src/state/storeClocks.ts#timeout#a1b62377dcdd": "saving: flushDeadline settles false after the wait",
   "src/state/storeClocks.ts#clock#997b6a443ed2": "identity: newLearnerId",
   "src/state/storeClocks.ts#timeout#1b792359fa87": "saving: restorePause waits a moment",
+  // RB1.01 (#575): the unfinished-reef bound. It settles false after 2 s; it never touches a round, a family save or a reading screen.
+  "src/state/storeClocks.ts#timeout#5ebe69722236": "saving: reefRecordDeadline settles false after the wait",
   "src/state/Store.tsx#clock-call#ce6386e04c95": "saving: when the saved games began to open, and how long they have taken, for the slow-open notice",
   "src/state/Store.tsx#clock-call#dcd6d8607905": "saving: notes when saved games are slow to open; it never touches a round",
   "src/state/Store.tsx#clock-call#fd543a8b4e9c": "identity: a new learner's id",
   "src/state/Store.tsx#clock-call#fa3a27752b25": "saving: stops waiting for a backup write after a few seconds",
   "src/state/Store.tsx#clock-call#a2170e194cc9": "saving: waits for a restore to finish before selecting nobody",
+  "src/state/Store.tsx#clock-call#31b7efb2e6a8": "saving: stops waiting for one unfinished-reef record operation, or a launch's whole Reef read, after 2 s; only that reef's record is affected",
   "src/state/backup.web.ts#timeout#3fd4c79152fa": "saving: frees a downloaded backup's link after the download starts (web)",
   "src/state/challengeDrafts.ts#clock#bc23d840d940": "identity: a new save revision id",
   "src/state/launchLog.ts#clock#2b61720b9db2": "saving: the time a launch note was written, for a grown-up's support log",

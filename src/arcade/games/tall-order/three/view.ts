@@ -29,8 +29,8 @@ export const EDGE_CLEAR = 0.06;
 /*
  * The 3D beach's view (order p1.09; design note order p1.01, sections 3, 5 and 6). One world unit is one playfield
  * height (H). The fruit plane is z = 0: x is the engine's x (0 at the envelope's middle) and y the engine's height above
- * the tray's line. The camera looks straight along -z from CAMERA_DISTANCE in front of it, and only ever moves straight
- * up and down: no turn, no tilt, no shake. Its field of view is set from the view seam, so in the fruit plane one H on
+ * the tray's line. The camera looks straight along -z from CAMERA_DISTANCE in front of it, and in play only ever moves
+ * straight up and down: no turn, no tilt, no shake (the end view also steps it straight back, `endPose`). Its field of view is set from the view seam, so in the fruit plane one H on
  * screen is exactly the seam's H in points, and the engine's (0, cam) lands on the seam's (middle, line). What the
  * engine tests is where it is drawn.
  */
@@ -55,8 +55,25 @@ export function cameraPose(f: ViewFrame, cam: number): CameraPose {
   };
 }
 
-/** How much a thing `z` H behind the fruit plane shrinks on screen toward the camera's axis: 1 in the fruit plane. */
-export const depthScale = (z: number) => CAMERA_DISTANCE / (CAMERA_DISTANCE - z);
+/**
+ * The end view's camera (order p1.19 rework): the playfield shows `zoom` H, as `cameraPose` would with H ÷ zoom points a
+ * H, but the field of view stays play's own and the camera steps back to `zoom` times CAMERA_DISTANCE. Everything in the
+ * fruit plane is drawn exactly where the zoomed view seam puts it, and the picture never bends like a wide lens, however
+ * tall the tower (a 600-fruit tower asked for 165° when the end zoomed by widening the view). `shift` moves it sideways
+ * (H, toward the right; order p1.21): the fruit plane's x = shift is then drawn at the envelope's middle.
+ */
+export function endPose(f: ViewFrame, cam: number, zoom: number, shift = 0): CameraPose {
+  const play = cameraPose(f, cam);
+  if (zoom === 1 && shift === 0) return play;
+  const z = cameraPose({ ...f, H: f.H / zoom }, cam);
+  return { ...z, x: z.x + shift, z: CAMERA_DISTANCE * zoom, fov: play.fov };
+}
+
+/**
+ * How much a thing `z` H behind the fruit plane shrinks on screen toward the camera's axis: 1 in the fruit plane. `from`
+ * is the camera's distance from the fruit plane: CAMERA_DISTANCE in play, further back in a zoomed end view.
+ */
+export const depthScale = (z: number, from = CAMERA_DISTANCE) => from / (from - z);
 
 /**
  * The Islander (spec-tall-order "Islander"; design note section 6). They stand behind the fruit plane, so every falling
@@ -86,8 +103,8 @@ export type IslanderPlace = { readonly x: number; readonly y: number; readonly z
  * drawn exactly as if it stood in the fruit plane: the root's drawn place is under the face's middle, at the feet,
  * SHOULDER below the tray's line.
  */
-export function islanderPlace(pose: Pick<CameraPose, 'x' | 'y'>, tray: number): IslanderPlace {
-  const k = depthScale(FACE_PLANE), scale = RIG_SCALE / k;
+export function islanderPlace(pose: Pick<CameraPose, 'x' | 'y'> & { readonly z?: number }, tray: number): IslanderPlace {
+  const k = depthScale(FACE_PLANE, pose.z), scale = RIG_SCALE / k;
   const drawnX = tray + ISLANDER_SIDE * FACE_MIDDLE, drawnY = -SHOULDER * RIG_SCALE;
   return { x: pose.x + (drawnX - pose.x) / k, y: pose.y + (drawnY - pose.y) / k, z: FACE_PLANE - HEAD_FRONT * scale, scale };
 }
@@ -98,3 +115,19 @@ export const CLOUDS_FROM = 2;
 /** The beach sky at the start, and the mid-sky tint of the cloud sky above (the tall-tower dip fades to it, order p1.10). */
 export const BEACH_SKY = '#BFE6F2';
 export const MID_SKY = '#9CC8E4';
+
+/** The sand, from in front of the camera to the sea, wide enough to reach every screen's edges, and the sea behind it (pieces.ts). */
+export const SAND_NEAR = 1, SAND_FAR = -3, SAND_WIDE = 40, SEA_FROM = -2.3;
+
+/**
+ * Where the play beach's lines fall on this screen, in points from the top, as the 3D beach draws them before the camera
+ * climbs (order p1.24): the far edge of the sea (the horizon), the foam where the sea meets the sand, and the tray's
+ * line. The sand lies at the Islander's feet (StandWorld, `placeGround`). The painted beach under the GL view uses them
+ * (play/Backdrop.tsx), so a round shown before its first GL picture reaches the screen still shows its beach.
+ */
+export function beachLines(f: ViewFrame): { readonly horizon: number; readonly foam: number } {
+  const pose = cameraPose(f, 0), ground = islanderPlace(pose, 0).y;
+  // In front of the camera's axis, a point at height y and depth z is drawn this far below the screen's middle.
+  const at = (z: number) => f.height / 2 - ((ground - pose.y) * CAMERA_DISTANCE * f.H) / (pose.z - z);
+  return { horizon: at(SAND_FAR), foam: at(SEA_FROM) };
+}

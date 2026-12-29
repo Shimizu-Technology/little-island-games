@@ -12,7 +12,7 @@
  *
  * Planted faults (each fails a test here): the night sky with the day's dark ink (outline 1.2 at night); the day's
  * deepest water back at #17698F (2.56 by day); Flip's eye at #22323D (1.1 by day); day rain in the yellow fruit's
- * colour as the day sky lights it (#B28629, under 15 from it); a weather piece 0.09 H across (size); weather drifting sideways with time (x check);
+ * colour as the day sky lights it (#B28629, under 15 from it); a weather piece 0.09 H across (size); weather drifting sideways with time (x check); fireflies falling like snow (the hover check);
  * WEATHER_NEAR at −0.1 (in front of the halves' plane); Reduce Motion keeping the rain.
  */
 import { Matrix4, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type MeshBasicMaterial } from 'three';
@@ -23,8 +23,8 @@ import { DEPTH, splashFrame, type SplashFrame } from '../src/arcade/games/fruit-
 import { FLIP_Z, REST_Y, type Dolphin } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { lagoonToScreen, type SplashView } from '../src/arcade/games/fruit-splash/play/view';
 import { CAMERA_DISTANCE } from '../src/arcade/games/fruit-splash/three/camera';
-import { LagoonWorld, PUFF_GROW } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
-import { FLIP_COLOURS, FRUIT_LOOKS, INK, fruitGeometry, pufferGeometry, SKINS, weatherGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
+import { FLIP_RING_SLOTS, LagoonWorld, PUFF_GROW } from '../src/arcade/games/fruit-splash/three/LagoonWorld';
+import { FLIP_COLOURS, INK, PUFFER_COLOURS, SKINS, weatherGeometry } from '../src/arcade/games/fruit-splash/three/pieces';
 import { LAGOON_SKIES, WEATHER_FAR, WEATHER_LOOKS, WEATHER_NEAR, WEATHER_PIECES, weatherPieces, type SkyId } from '../src/arcade/games/fruit-splash/three/sky';
 import { createSplash, splashReduce } from '../src/arcade/games/fruit-splash/splash/engine';
 import { splashLevel } from '../src/arcade/games/fruit-splash/splash/levels';
@@ -124,7 +124,9 @@ function skyFrame(v: SplashView, atmosphere: Atmosphere, flip: Dolphin, clock: n
 /** A fruit's or the puffer fish's faces as the camera sees them under the scene's lights, and their mean. */
 function looksOf(world: LagoonWorld): { name: string; colour: Rgb }[] {
   const toward = new Vector3(0, 0, 1), out: { name: string; colour: Rgb }[] = [];
-  const shapes: [string, BufferGeometry, string][] = [...Array.from({ length: FRUIT_LOOKS }, (_, k) => [`fruit ${k}`, fruitGeometry(k), SKINS[k]] as [string, BufferGeometry, string]), ['puffer fish', pufferGeometry(), '#6F8FA6']];
+  // The world's own looks, built once with it and shared (never rebuilt here, and freed only with the world).
+  const own = world.looks();
+  const shapes: [string, BufferGeometry, string][] = [...own.fruit.map((g, k) => [`fruit ${k}`, g, SKINS[k]] as [string, BufferGeometry, string]), ['puffer fish', own.puffer, PUFFER_COLOURS.back]];
   for (const [name, made, skin] of shapes) {
     const g = made.index ? made.toNonIndexed() : made, p = g.getAttribute('position'), col = g.getAttribute('color');
     const A = new Vector3(), B = new Vector3(), C = new Vector3(), n = new Vector3();
@@ -144,7 +146,7 @@ function looksOf(world: LagoonWorld): { name: string; colour: Rgb }[] {
       total += shown;
     }
     out.push({ name: `${name} straight on`, colour: lit(skin, lightOn(world.scene, [0, 0, 1])) }, { name: `${name} as seen`, colour: sum.map(x => x / total) as unknown as Rgb });
-    g.dispose(); made.dispose();
+    if (g !== made) g.dispose();
   }
   return out;
 }
@@ -226,7 +228,7 @@ describe('every Home sky and weather, drawn in the 3D lagoon', () => {
     world.dispose();
   });
 
-  it('never drifts sideways while no breeze blows: each piece only falls straight down (fireflies only glow)', () => {
+  it('never drifts sideways while no breeze blows: each piece only falls straight down (fireflies hover slowly up and down in place)', () => {
     const v = viewOf(devices[2]);
     for (const weather of WEATHERS) {
       const seen = Array.from({ length: 120 }, (_, i) => weatherPieces(weather, i / 60, v.camera, false));
@@ -236,7 +238,8 @@ describe('every Home sky and weather, drawn in the 3D lagoon', () => {
         expect(Math.max(...zs) - Math.min(...zs), `${weather} piece ${k}`).toBe(0);
       }
       const fell = seen[0].map((p, k) => p.y - seen[1][k].y);
-      if (weather === 'fireflies') expect(fell.every(f => f === 0)).toBe(true);
+      // Fireflies (splash p1.20) hover up and down, far slower than snow falls (tests/splash-trial-polish).
+      if (weather === 'fireflies') expect(Math.max(...fell.map(Math.abs)) * 60).toBeLessThan(WEATHER_LOOKS.snow.fall / 3);
       else expect(fell.filter(f => f > 0).length).toBeGreaterThan(WEATHER_PIECES * 0.9);
     }
   });
@@ -313,7 +316,9 @@ describe('every Home sky and weather, drawn in the 3D lagoon', () => {
         // Reduce Motion: no juice, no splashes, no rain, snow or leaves; fireflies still there, holding still.
         const falls = atmosphere.weather !== 'clear' && WEATHER_LOOKS[atmosphere.weather].removedByReduceMotion;
         expect(world.juice.count, tag).toBe(reduced ? 0 : f.juice.length * 6);
-        expect(world.spray.count, tag).toBe(reduced ? 0 : Math.min(f.splashes.length, 8));
+        // Missed fruit's rings, and Flip's own as he leaves the water and goes back in (splash p1.25).
+        expect(world.spray.count, tag).toBe(reduced ? 0 : Math.min(f.splashes.length, 8) + Math.min(f.flipRings.length, FLIP_RING_SLOTS));
+        if (!reduced) expect(f.flipRings.length, tag).toBeGreaterThan(0);
         expect(world.weather.count, tag).toBe(atmosphere.weather === 'clear' || (reduced && falls) ? 0 : WEATHER_PIECES);
         if (!reduced) expect(f.juice.length, tag).toBeGreaterThan(0);
         const st = world.measureFrameStats();

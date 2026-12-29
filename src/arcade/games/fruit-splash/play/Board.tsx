@@ -24,8 +24,10 @@ import { FrameClock, showFrameMeter, splashTally } from './meter';
 import { TrailMemory } from './trail';
 import { escapeKey, type EscapeKey } from './keys';
 import { useFlip } from './useFlip';
+import { SplashBackdrop } from './lazy';
 import { SplashSurface } from './Surface';
-import { lagoonToScreen, NO_INSETS, screenToLagoon, splashView, type Insets, type SplashView } from './view';
+import { NO_INSETS, screenToLagoon, splashView, type Insets, type SplashView } from './view';
+import { PUFF_DIGITS, PUFF_INK, PUFF_LABEL_LINE, PUFF_LABEL_SCALE, PUFF_LABEL_SIZE, PUFF_OUTLINE, puffLabelBox } from './puffLabel';
 import { PUFFER_COST_WORDS, SURFACE_LABEL, TAP_TO_CONTINUE } from './words';
 import { splashTones } from './sounds';
 import { freshVoice, splashWords } from './voice';
@@ -106,6 +108,10 @@ const fixedOf = (f: SplashFixed): ArcadeFixedResult => ({ result: plainResult(f.
  * splash p1.17: each frame plays the round's own sounds for what its step changed (sounds.ts: the toss splash, a slice,
  * a puffer's puff, a big splash with Flip's cheer), and, with a screen reader on, says the start, the
  * score at each new multiple of 5, big splashes, puffer fish and the result (voice.ts).
+ *
+ * splash p1.21: the lagoon's plain sky colour lies under the GL surface, so the frame before the lagoon's first is never
+ * another scene. The round ends with a beat before the card (endBeat.ts): the result is fixed at the last cut, and the
+ * card opens once the last halves are in and Flip has leapt.
  */
 export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPause, overlayTop = 0, overlayInsets = NO_INSETS, width, height, stage, atmosphere, onTone, outfit }: SplashBoardProps) {
   const reduced = useReducedMotion();
@@ -126,8 +132,8 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
   useLayoutEffect(() => { latest.current = { onResult, onEnd }; }, [onResult, onEnd]);
   const ended = useCallback((fixed: SplashFixed) => latest.current.onEnd?.(fixedOf(fixed)), []);
   const done = useCallback((r: SplashResult) => latest.current.onResult(plainResult(r), r.helped), []);
-  useLayoutEffect(() => { run.configure({ active, helper, onHud: setHud, onEnd: ended, onDone: done }); }, [run, active, helper, ended, done]);
-  useEffect(() => () => run.release(), [run]);
+  useLayoutEffect(() => { run.configure({ active, helper, reduced, onHud: setHud, onEnd: ended, onDone: done }); }, [run, active, helper, reduced, ended, done]);
+  useEffect(() => () => run.detach(), [run]);
 
   // Any change of size freezes the round, as Pause does.
   const size = useRef({ width, height });
@@ -184,7 +190,7 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
       if (words) announce(words);
     }
     setPop(countScale(s, reduced));
-    world.update(splashFrame(s, view, clock.current, reduced, lifted.see(s), atmosphere));
+    world.update(splashFrame(s, view, clock.current, reduced, lifted.see(s), atmosphere, run.afterEnd));
     world.render(renderer);
     meter?.frame(shown?.() ?? now(), playing, splashTally());
   }, [run, world, view, reduced, lifted, meter, atmosphere, voice, heard]);
@@ -204,6 +210,8 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
     {/* The status bar is hidden while a round's board is up, and given back when it goes: the app's own bar is mounted first. */}
     <StatusBar hidden style="dark"/>
     <HapticsSetting onChange={setSetting}/>
+    {/* The lagoon's plain sky under the GL surface: until the lagoon's first frame is drawn, this shows, never another scene. */}
+    <SplashBackdrop atmosphere={atmosphere} testID="splash-backdrop"/>
     <GLStage onFrame={frame} active={active} testID="splash-gl"/>
     <SplashSurface active={active && !hud.over} label={SURFACE_LABEL} {...touch}/>
     {hud.hold === 'tap' && !hud.over ? <View pointerEvents="none" testID="splash-tap" style={notice}>
@@ -219,14 +227,24 @@ export function SplashBoard({ level, seed, helper, active, onResult, onEnd, onPa
 
 /** A sliced puffer fish's −3, where it was cut, above the touch surface and touching nothing. */
 function PuffCost({ view, at }: { view: SplashView; at: { x: number; y: number } }) {
-  const p = lagoonToScreen(view, at.x, at.y), w = 0.3 * view.H;
-  return <View pointerEvents="none" testID="splash-puff" style={{ position: 'absolute', left: p.x - w / 2, width: w, top: p.y - 0.1 * view.H - 24, alignItems: 'center' }}>
-    <Text maxFontSizeMultiplier={1.2} style={styles.cost}>{PUFFER_COST_WORDS}</Text>
+  const { left, top, width, height, side } = puffLabelBox(view, at);
+  // Above the fish the digits are centred; beside it they stand at the box's edge nearest the fish.
+  const align: TextStyle = { textAlign: side === 0 ? 'center' : side > 0 ? 'left' : 'right' };
+  // A dark outline: the digits drawn dark at eight small offsets behind the light ones, so they read on every sky.
+  return <View pointerEvents="none" testID="splash-puff" style={{ position: 'absolute', left, top, width, height }}>
+    {OUTLINE_OFFSETS.map(([dx, dy], k) => <Text key={k} maxFontSizeMultiplier={PUFF_LABEL_SCALE} importantForAccessibility="no" accessibilityElementsHidden testID="splash-puff-outline"
+      style={[styles.cost, align, styles.costInk, { transform: [{ translateX: dx }, { translateY: dy }] }]}>{PUFFER_COST_WORDS}</Text>)}
+    <Text maxFontSizeMultiplier={PUFF_LABEL_SCALE} style={[styles.cost, align]}>{PUFFER_COST_WORDS}</Text>
   </View>;
 }
 
+const OUTLINE_OFFSETS = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]].map(([x, y]) => [x * PUFF_OUTLINE, y * PUFF_OUTLINE] as const);
+
+
 const styles: Record<string, ViewStyle & TextStyle> = {
-  cost: { color: '#FFF8E8', fontSize: 30, fontWeight: '900', textShadowColor: 'rgba(16,47,57,.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
+  // The digits sit at the bottom of the label's box, the outline copies stacked exactly on them.
+  cost: { position: 'absolute', left: 0, right: 0, bottom: 0, textAlign: 'center', color: PUFF_DIGITS, fontSize: PUFF_LABEL_SIZE, lineHeight: PUFF_LABEL_LINE, fontWeight: '900', textShadowColor: 'rgba(16,47,57,.85)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } },
+  costInk: { color: PUFF_INK, textShadowRadius: 0 },
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
   notice: { color: '#173D4A', fontSize: 22, fontWeight: '900', textAlign: 'center', backgroundColor: 'rgba(255,248,232,.88)', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, overflow: 'hidden' },
   count: { color: '#FFF8E8', fontSize: 72, fontWeight: '900', textShadowColor: 'rgba(16,47,57,.85)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } },
