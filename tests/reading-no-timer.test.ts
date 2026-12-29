@@ -66,9 +66,13 @@ const ALLOWED: Record<string, string> = {
   // Both changed again when Sheet took a footer from its content (`SheetFooter`, #393); still the same two callbacks, with no new clocks.
   // Both changed again when Sheet took `returnFocusTo` (p1.20, the Pause sheet's web focus return); still the same two callbacks.
   // All three changed when ui.tsx's React import gained `useId` (ToggleRow ties its detail to the row on the web, #565); same calls, no new clocks.
-  "src/components/ui.tsx#animation-callback#e57196d6fcb7": "motion: a sheet unmounts once its closing slide finishes",
-  "src/components/ui.tsx#animation-callback#ffbed4c3cc48": "motion: a sheet drawn over a game sends a screen reader to its title once it can be seen",
-  "src/components/ui.tsx#timeout#9eb3f1718b9d": "focus: on the web, a sheet given `returnFocusTo` (only the arcade Pause sheet) moves the keyboard focus once, in the next task after it has closed, and only if nothing else has taken it; it never saves, speaks or moves a round",
+  // All three changed again when Sheet gained "More below" (its scroll view's extent) and `focusOnOpen` (hub/small-screens);
+  // the opening callback now sends a screen reader to the `focusOnOpen` button, else the title, and one new timer moves
+  // the web focus to that button as the browser's modal opens.
+  "src/components/ui.tsx#animation-callback#64e37aeec9a3": "motion: a sheet unmounts once its closing slide finishes",
+  "src/components/ui.tsx#animation-callback#1fd27fe6e538": "motion: a sheet drawn over a game sends a screen reader to its `focusOnOpen` button, else its title, once it can be seen",
+  "src/components/ui.tsx#timeout#17e18a26207d": "focus: on the web, a sheet given `returnFocusTo` (only the arcade Pause sheet) moves the keyboard focus once, in the next task after it has closed, and only if nothing else has taken it; it never saves, speaks or moves a round",
+  "src/components/ui.tsx#timeout#72f201e599ab": "focus: on the web, a sheet given `focusOnOpen` (only the arcade Pause sheet, back from How to play) moves the keyboard focus to that button once, in the next task after its modal opens; it never saves, speaks or moves a round",
   // Ids, seeds and calendar days: read once, never shown, never time on a task
   "src/games/types.ts#clock#b42bb04d953d": "identity: a new session id",
   "src/learn/session.ts#clock#f9db8a2716c5": "identity: the default seed for a new School round",
