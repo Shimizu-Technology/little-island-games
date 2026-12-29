@@ -376,10 +376,13 @@ const mounted = new WeakMap<object, Record<string, ((event: unknown) => void) | 
 const reported = new WeakMap<object, Record<string, string>>();
 /** How many reports a device would not make (`changedOnly`). */
 let unreported = 0;
+/** A layout report as a device compares it: the same to a millionth of a point (the frames here are sums, whose last
+ * digits move with the card's place). */
+const layoutKey = (event: unknown) => JSON.stringify(event, (_k, v: unknown) => typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v);
 /** The scroll view's size, through the callback the level map gave it (`mapLayout`): with `changedOnly`, only when it changes. */
 let lastScroll = "";
 function reportScroll(event: unknown) {
-  const now = JSON.stringify(event);
+  const now = layoutKey(event);
   if (changedOnly && now === lastScroll) { unreported++; return; }
   lastScroll = now;
   mapLayout?.(event);
@@ -389,7 +392,7 @@ function report(n: ReactTestInstance, prop: "onLayout" | "onTextLayout", event: 
   const key = typeof n.props.ref === "object" || typeof n.props.ref === "function" ? n.props.ref as object | null : null;
   // A mounted view keeps its test instance across draws; a view mounted again is a new one, and reports at its mount.
   if (changedOnly) {
-    const last = reported.get(n) ?? {}, now = JSON.stringify(event);
+    const last = reported.get(n) ?? {}, now = layoutKey(event);
     if (last[prop] === now) { unreported++; return; }
     last[prop] = now; reported.set(n, last);
   }
