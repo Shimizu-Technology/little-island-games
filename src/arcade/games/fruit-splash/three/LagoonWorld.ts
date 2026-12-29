@@ -93,8 +93,6 @@ export const FLIP_RING_SLOTS = 3;
  * and tall enough that, behind him as he lies back in the waves, its spray arches well clear of his back.
  */
 export const FLIP_RING_SIZE = [0.16, 0.36] as const;
-/** A missed fruit's spray keeps its own colour under every sky. */
-const WHITE = new Color('#FFFFFF');
 /** The juice's depth: just behind the halves' plane, so behind every whole object. */
 const JUICE_Z = DEPTH.halves - 0.01;
 
@@ -122,7 +120,7 @@ export class LagoonWorld implements SplashWorld {
   readonly halves: InstancedMesh[] = [];
   readonly trails: Mesh<BufferGeometry, MeshBasicMaterial>[] = [];
   readonly spray: InstancedMesh;
-  /** Flip's rings' colour under the sky (`LagoonSky.ring`), multiplying the spray's own. */
+  /** Every ring's colour under the sky (`LagoonSky.ring`), a missed fruit's and Flip's, multiplying the spray's own. */
   readonly ringTint = new Color('#FFFFFF');
   readonly water: Mesh;
   readonly sky: Mesh;
@@ -284,8 +282,8 @@ export class LagoonWorld implements SplashWorld {
     const sprayMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, side: DoubleSide });
     this.extraMaterials.push(sprayMat);
     this.spray = new InstancedMesh(own(sprayGeometry()), sprayMat, WHOLE_SLOTS + FLIP_RING_SLOTS);
-    // Each ring's own colour multiplies the spray's: white for a missed fruit's, the sky's `ring` for Flip's.
-    for (let i = 0; i < WHOLE_SLOTS + FLIP_RING_SLOTS; i++) this.spray.setColorAt(i, WHITE);
+    // Each ring's own colour multiplies the spray's: the sky's `ring`, set as each ring is placed.
+    for (let i = 0; i < WHOLE_SLOTS + FLIP_RING_SLOTS; i++) this.spray.setColorAt(i, this.ringTint);
     this.spray.count = 0;
     this.spray.frustumCulled = false;
     this.scene.add(this.spray);
@@ -629,7 +627,8 @@ export class LagoonWorld implements SplashWorld {
       if (n >= WHOLE_SLOTS) break;
       const grow = 0.08 + 0.3 * s.age, at = atDepth(s.x, 0, DEPTH.whole);
       this.m.compose(this.v.set(at.x, at.y, at.z), this.q.identity(), this.s.set(grow * at.scale, grow * at.scale * (1 - s.age), 1));
-      this.spray.setColorAt(n, WHITE);
+      // In the sky's ring colour, as Flip's (round 2): white by day, toward the water at sunset and night.
+      this.spray.setColorAt(n, this.ringTint);
       this.spray.setMatrixAt(n++, this.m);
     }
     // Flip's rings: at his depth on the water's surface, just behind him (his body covers the ring's middle) and far
@@ -640,7 +639,6 @@ export class LagoonWorld implements SplashWorld {
       // `r.x` is at his depth; the ring stands a little farther, under the same point on screen.
       const u = Math.min(1, Math.max(0, r.age / r.life)), at = (CAMERA_DISTANCE - FLIP_RING_Z) / CAMERA_DISTANCE, grow = (FLIP_RING_SIZE[0] + (FLIP_RING_SIZE[1] - FLIP_RING_SIZE[0]) * u) * at;
       this.m.compose(this.v.set((r.x * (CAMERA_DISTANCE - FLIP_RING_Z)) / (CAMERA_DISTANCE - FLIP_Z), 0, FLIP_RING_Z), this.q.identity(), this.s.set(grow, grow * (1 - u), 1));
-      // In the sky's own ring colour (round 2): white by day, toward the water at sunset and night.
       this.spray.setColorAt(n, this.ringTint);
       this.spray.setMatrixAt(n++, this.m);
     }

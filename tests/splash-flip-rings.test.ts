@@ -19,10 +19,12 @@
  *   (its instance colour × the spray's own, laid at the spray's opacity on the water at its depth): by day the missed
  *   fruit's ring exactly; at sunset and night nearer the water than that white ring would be, never lighter
  *   (relative luminance) than the lightest of Flip's own colours under that sky, and still at least `RING_SEEN`
- *   contrast with the water. A missed fruit's ring keeps its own colour under every sky.
+ *   contrast with the water. A missed fruit's ring (round 2, the lead's second look) takes the same colour and meets
+ *   the same rules on the water where it stands.
  *
  * Planted faults (each fails here): the Reduce Motion gate dropped; the end beat's last ring at its full length; the
- * rings drawn on the launch plane, where whole fruit fly; the night ring left white.
+ * rings drawn on the launch plane, where whole fruit fly; Flip's night ring left white; a missed fruit's night ring
+ * left white.
  */
 import { Color, Matrix4, MeshBasicMaterial, Vector3, type InstancedMesh } from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -48,8 +50,12 @@ vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circl
 const DT = 1 / 60, view = splashView(844, 390);
 /** Out of the water: his middle this far above his resting height (H). A ring begun within `FRESH` s counts. */
 const OUT = 0.02, FRESH = 2.5 / 60;
-/** The least contrast his ring keeps with the water behind it, under every sky. */
-const RING_SEEN = 1.8;
+/**
+ * The least contrast a ring keeps with the water behind it at sunset and night. A missed fruit's ring stands on the
+ * shallow, lighter water near the shore, where even by day (white, as since splash p1.14) it keeps 1.97:1; at sunset,
+ * in the round 2 colour, 1.64:1 (round 2 had 1.8 for Flip's ring alone, on deeper water).
+ */
+const RING_SEEN = 1.6;
 type Rings = (s: SplashState, clock: number, reduced: boolean, afterEnd?: number) => FlipRing[];
 type Shown = { at: string; frame: SplashFrame; card: boolean };
 
@@ -125,49 +131,69 @@ type SkyId = (typeof timesOfDay)[number];
 const times = (a: Rgb, b: Rgb): Rgb => [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
 /**
  * His ring and a missed fruit's under `sky`, as they leave the screen, drawn through the real lagoon on a W1-4 frame
- * with both; `tint` replaces his ring's colour after the sky is set (a planted fault).
+ * of his ring with a missed fruit's ring added; `tint` replaces his ring's colour after the sky is set (a planted fault).
  */
 function ringColours(sky: SkyId, tint?: string) {
-  const fs = frames('w1-4', false), shown = fs.find(f => f.frame.flipRings.length && f.frame.splashes.length) ?? fs.find(f => f.frame.flipRings.length)!;
-  const world = new LagoonWorld(defaultLook), frame = { ...shown.frame, sky };
+  // The bot misses nothing in W1-4, so a missed fruit's ring is added to one of his ring frames as the board draws one.
+  const shown = frames('w1-4', false).find(f => f.frame.flipRings.length)!;
+  const world = new LagoonWorld(defaultLook), frame: SplashFrame = { ...shown.frame, sky, splashes: [{ x: 0.3, age: 0.3 }] };
   world.update(frame);
   if (tint) { world.ringTint.set(tint); world.update(frame); }
   const spray: InstancedMesh = world.spray, mat = spray.material as MeshBasicMaterial, vc = spray.geometry.getAttribute('color');
   const own: Rgb = times([vc.getX(0), vc.getY(0), vc.getZ(0)], [mat.color.r, mat.color.g, mat.color.b]), at = (i: number) => { const c = new Color(); spray.getColorAt(i, c); return [c.r, c.g, c.b] as Rgb; };
-  const water = rgb(stepAt(LAGOON_SKIES[sky].water, -FLIP_RING_Z)), from = Math.min(frame.splashes.length, WHOLE_SLOTS);
-  const out = {
-    ring: laid(times(own, at(from)), water, mat.opacity), white: laid(own, water, mat.opacity), water,
-    fruitRing: frame.splashes.length ? at(0) : ([1, 1, 1] as Rgb), tint: at(from),
-    flip: Math.max(...[FLIP_COLOURS.back, FLIP_COLOURS.flank, FLIP_COLOURS.belly].map(c => luminance(times(rgb(c), rgb(LAGOON_SKIES[sky].flip))))),
+  const flip = Math.max(...[FLIP_COLOURS.back, FLIP_COLOURS.flank, FLIP_COLOURS.belly].map(c => luminance(times(rgb(c), rgb(LAGOON_SKIES[sky].flip)))));
+  // Each ring on the water at its own depth: Flip's at FLIP_RING_Z, a missed fruit's at the whole objects' depth.
+  const ring = (who: string, slot: number, z: number): Ring => {
+    const water = rgb(stepAt(LAGOON_SKIES[sky].water, -z)), tint = at(slot);
+    return { who, tint, water, ring: laid(times(own, tint), water, mat.opacity), white: laid(own, water, mat.opacity), flip };
   };
+  const out = [ring('a missed fruit\'s ring', 0, DEPTH.whole), ring('Flip\'s ring', Math.min(frame.splashes.length, WHOLE_SLOTS), FLIP_RING_Z)];
   world.dispose();
   return out;
 }
+type Ring = { who: string; tint: Rgb; water: Rgb; ring: Rgb; white: Rgb; flip: number };
 const far = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-/** What is wrong with his ring under `sky`, or nothing. */
-function ringFaults(sky: SkyId, got: ReturnType<typeof ringColours>) {
+/** What is wrong with the rings under `sky`, or nothing. */
+function ringFaults(sky: SkyId, rings: Ring[]) {
   const out: string[] = [];
-  if (got.fruitRing.some(v => Math.abs(v - 1) > 1e-6)) out.push(`${sky}: a missed fruit's ring tinted`);
-  if (sky === 'day') { if (got.tint.some(v => Math.abs(v - 1) > 1e-6)) out.push('day: his ring is not the missed fruit\'s'); return out; }
-  if (!(far(got.ring, got.water) < far(got.white, got.water))) out.push(`${sky}: not toward the water`);
-  if (luminance(got.ring) > got.flip) out.push(`${sky}: lighter than Flip (${luminance(got.ring).toFixed(3)} > ${got.flip.toFixed(3)})`);
-  if (contrast(got.ring, got.water) < RING_SEEN) out.push(`${sky}: ${contrast(got.ring, got.water).toFixed(2)}:1 with the water`);
+  for (const got of rings) {
+    const tag = `${sky}, ${got.who}`;
+    if (sky === 'day') { if (got.tint.some(v => Math.abs(v - 1) > 1e-6)) out.push(`${tag}: not the spray's own white`); continue; }
+    if (!(far(got.ring, got.water) < far(got.white, got.water))) out.push(`${tag}: not toward the water`);
+    if (luminance(got.ring) > got.flip) out.push(`${tag}: lighter than Flip (${luminance(got.ring).toFixed(3)} > ${got.flip.toFixed(3)})`);
+    if (contrast(got.ring, got.water) < RING_SEEN) out.push(`${tag}: ${contrast(got.ring, got.water).toFixed(2)}:1 with the water`);
+  }
   return out;
 }
 
 describe('Flip\'s rings', () => {
-  it('are soft under the evening skies: by day the missed fruit\'s ring, at sunset and night toward the water, never lighter than Flip', () => {
+  it('are soft under the evening skies, his and a missed fruit\'s: white by day, at sunset and night toward the water, never lighter than Flip', () => {
     const faults: string[] = [];
     for (const sky of timesOfDay) {
-      const got = ringColours(sky);
-      console.log(`${sky}: ring luminance ${luminance(got.ring).toFixed(3)} (white ${luminance(got.white).toFixed(3)}, Flip's lightest ${got.flip.toFixed(3)}), ${contrast(got.ring, got.water).toFixed(2)}:1 with the water`);
-      faults.push(...ringFaults(sky, got));
+      for (const got of ringColours(sky)) console.log(`${sky}, ${got.who}: luminance ${luminance(got.ring).toFixed(3)} (white ${luminance(got.white).toFixed(3)}, Flip's lightest ${got.flip.toFixed(3)}), ${contrast(got.ring, got.water).toFixed(2)}:1 with the water`);
+      faults.push(...ringFaults(sky, ringColours(sky)));
     }
     expect(faults).toEqual([]);
   });
 
-  it('planted fault: the night ring left white is lighter than Flip', () => {
-    expect(ringFaults('night', ringColours('night', '#FFFFFF')).length).toBeGreaterThan(0);
+  it('planted fault: Flip\'s night ring left white is lighter than Flip', () => {
+    const faults = ringFaults('night', ringColours('night', '#FFFFFF'));
+    expect(faults.some(f => f.includes('Flip\'s ring'))).toBe(true);
+  });
+
+  it('planted fault: a missed fruit\'s night ring left white is lighter than Flip', () => {
+    const world = LagoonWorld.prototype as unknown as { placeSpray: (f: SplashFrame) => void };
+    const real = world.placeSpray;
+    world.placeSpray = function (this: LagoonWorld, f: SplashFrame) {
+      real.call(this, f);
+      for (let i = 0; i < Math.min(f.splashes.length, WHOLE_SLOTS); i++) this.spray.setColorAt(i, new Color('#FFFFFF'));
+    };
+    try {
+      const faults = ringFaults('night', ringColours('night'));
+      console.log('a missed fruit\'s ring left white:', faults);
+      expect(faults.some(f => f.includes('a missed fruit\'s ring'))).toBe(true);
+      expect(faults.some(f => f.includes('Flip\'s ring'))).toBe(false);
+    } finally { world.placeSpray = real; }
   });
 
   for (const which of ['w1-4', 'free'] as const) {

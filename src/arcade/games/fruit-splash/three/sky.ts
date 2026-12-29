@@ -42,9 +42,9 @@ export type LagoonSky = {
    */
   readonly halves: string;
   /**
-   * Multiplies Flip's own rings, where he leaves the water and goes back in (splash p1.25 round 2): white by day, as the
-   * missed fruit's ring, and toward the sky's own water at sunset and night, so on the dark night water his ring is a
-   * soft foam, never the brightest thing there (tests/splash-flip-rings.test.ts).
+   * Multiplies every ring on the water (splash p1.25 round 2): a missed fruit's, and Flip's own where he leaves the
+   * water and goes back in. White by day, and toward the sky's own water at sunset and night, so on the dark night
+   * water each ring is a soft foam, never the brightest thing there (tests/splash-flip-rings.test.ts).
    */
   readonly ring: string;
   /** The ink outline of every whole fruit and puffer fish. */
