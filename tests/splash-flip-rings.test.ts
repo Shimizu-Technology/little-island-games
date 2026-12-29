@@ -302,16 +302,19 @@ describe('Flip\'s rings', () => {
     });
   }
 
-  it('a toss cut short by a cheer: out as each leap begins, back in once as the cheer ends, never where the toss would have', () => {
-    // Toss at 1 s (its leap would end at 2.1 s), a big splash at 1.5 s (his cheer, back in at 2.5 s).
-    expect(caseBirths(240, [360], null)).toEqual(['out 1.0000', 'out 1.5000', 'in 2.5000']);
+  it('a toss cut short by a cheer: out as the toss leaves, back in once as the cheer ends, never where the toss would have', () => {
+    // Toss at 1 s (its leap would end at 2.1 s), a big splash at 1.5 s (his cheer, back in at 2.5 s). Since splash
+    // p1.26 the cheer begins from his pose in the air, mid-leap, so he never goes back in at 1.5 s and no ring shows
+    // there (before, his pose snapped back to the water and a ring marked the snap).
+    expect(caseBirths(240, [360], null)).toEqual(['out 1.0000', 'in 2.5000']);
   });
 
   it('a toss and a cheer cut short by Finish: no ring where they would have ended, only the end\'s leap out and back in', () => {
     // A toss at 1 s, Finish at 1.5 s: the end's leap from 1.5 s, back in at 2.35 s; the toss would have ended at 2.1 s.
-    expect(caseBirths(240, [], 360)).toEqual(['out 1.0000', 'out 1.5000', 'in 2.3500']);
+    // The end's leap begins in the air (splash p1.26), so there is no ring at 1.5 s.
+    expect(caseBirths(240, [], 360)).toEqual(['out 1.0000', 'in 2.3500']);
     // A cheer at 1 s, Finish at 1.5 s: the cheer would have ended at 2 s.
-    expect(caseBirths(null, [240], 360)).toEqual(['out 1.0000', 'out 1.5000', 'in 2.3500']);
+    expect(caseBirths(null, [240], 360)).toEqual(['out 1.0000', 'in 2.3500']);
   });
 
   it('a leap ending on the round\'s very last tick gives one ring there, the end\'s leap out, not two', () => {
@@ -326,7 +329,9 @@ describe('Flip\'s rings', () => {
   });
 
   it('a finished round drawn without the end beat\'s seconds is the beat\'s first frame; none under Reduce Motion', () => {
-    const s = caseState(600, 240, [400], true);
+    // A toss at 1 s and the round's end at 2.92 s, once he is back in the waves and its rings are gone: the end's leap out (splash p1.26: the old
+    // case had a cheer still in the air at the end, which since then gives no ring, as he never went back in).
+    const s = caseState(700, 240, [], true);
     for (const clock of [0, 0.3, 1.7, 5]) expect(flipRings(s, clock, false), `clock ${clock}`).toEqual(flipRings(s, clock, false, 0));
     expect(flipRings(s, 0, false)).toHaveLength(1);
     expect(flipRings(s, 0, true)).toEqual([]);

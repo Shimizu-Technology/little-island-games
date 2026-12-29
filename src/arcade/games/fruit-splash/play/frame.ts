@@ -135,10 +135,10 @@ export function splashFrame(s: SplashState, view: SplashView, clock: number, red
   const islander = { x: feet.x, y: feet.y, width: r.width / view.H, height: r.height / view.H };
   // Flip cheers the newest big splash still in the frame.
   const cheer = bigSplashes.length ? Math.min(...bigSplashes.map(b => b.age)) : null;
-  const flip = dolphinAt(s, clock, cheer, reduced, afterEnd === undefined ? undefined : after);
+  const flip = dolphinAt(s, clock, cheer, reduced, afterEnd === undefined ? undefined : after, view.camera);
   const sky = atmosphere?.timeOfDay ?? 'day', weather = atmosphere?.weather ?? 'clear';
   return {
-    camera: view.camera, objects, halves, trails, flip, basket: view.basket, islander, splashes, flipRings: flipRings(s, clock, reduced, afterEnd === undefined ? undefined : after), bigSplashes, puffs, juice,
+    camera: view.camera, objects, halves, trails, flip, basket: view.basket, islander, splashes, flipRings: flipRings(s, clock, reduced, afterEnd === undefined ? undefined : after, undefined, view.camera), bigSplashes, puffs, juice,
     sky, weather, weatherPieces: weatherPieces(weather, clock, view.camera, reduced), reduced,
     halvesFade: reduced && after > 0 ? Math.max(0, 1 - after / END_BEAT_REDUCED_SECONDS) : 1,
   };

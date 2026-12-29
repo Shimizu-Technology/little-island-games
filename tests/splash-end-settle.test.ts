@@ -20,7 +20,7 @@
  */
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { dolphinAt, END_LEAP_SECONDS, END_UNDER_SECONDS, FLIP_LENGTH, REST_Y, type Dolphin } from '../src/arcade/games/fruit-splash/play/dolphin';
+import { dolphinAt, END_LEAP_SECONDS, END_UNDER_SECONDS, FLIP_LENGTH, REST_Y, SETTLE_SECONDS, type Dolphin } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { END_BEAT_REDUCED_SECONDS, END_BEAT_SECONDS } from '../src/arcade/games/fruit-splash/play/endBeat';
 import { splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { SplashRun, type SplashFixed } from '../src/arcade/games/fruit-splash/play/run';
@@ -40,7 +40,7 @@ const CARD_ENTRY = 0.25;
 const mesh = dolphinGeometry().getAttribute('position');
 /** How high his highest point stands above the water's surface, as the lagoon draws him; at or below 0 he is under. */
 function highest(d: Dolphin): number {
-  const m = new Matrix4().compose(new Vector3(d.x, d.y, d.z), new Quaternion().setFromEuler(new Euler(d.roll, 0, d.pitch, 'ZXY')), new Vector3(FLIP_LENGTH, FLIP_LENGTH, FLIP_LENGTH));
+  const m = new Matrix4().compose(new Vector3(d.x, d.y, d.z), new Quaternion().setFromEuler(new Euler(d.roll, d.yaw ?? 0, d.pitch, 'YZX')), new Vector3(FLIP_LENGTH, FLIP_LENGTH, FLIP_LENGTH));
   const v = new Vector3();
   let top = -Infinity;
   for (let i = 0; i < mesh.count; i++) top = Math.max(top, v.fromBufferAttribute(mesh, i).applyMatrix4(m).y);
@@ -119,21 +119,21 @@ describe('the end beat settles Flip before the card', () => {
 });
 
 describe('Reduce Motion: Flip rests in the waves through the beat', () => {
-  it('cut while he is mid-leap, every frame of the beat shows him at rest, never in a held leap or dive', () => {
+  it('cut while he is mid-leap, he settles to rest in the waves without a snap and stays there through the beat, never in a held leap or dive', () => {
     const { flips, doneAt, before } = playBeat(true);
     // The case the look check found: the last cut lands while that toss's leap is still on.
-    expect(dolphinAt(before, 0, null, true).pose).toBe('flip');
+    expect(dolphinAt(before, before.tick / TICKS_PER_SECOND, null, true).pose).toBe('flip');
     expect(doneAt).toBeGreaterThan(0);
     expect(flips.at(-1)!.after).toBeGreaterThanOrEqual(END_BEAT_REDUCED_SECONDS - 1e-9);
-    // The at-rest pose: as he rests between tosses under Reduce Motion.
-    const rest = dolphinAt({ ...before, toss: [] }, 0, null, true);
-    expect(rest).toEqual(expect.objectContaining({ y: REST_Y, pitch: 0, roll: 0, pose: 'rest' }));
-    for (const f of flips) {
-      expect(f.flip.pose).toBe('rest');
-      expect({ ...f.flip, x: 0 }).toEqual({ ...rest, x: 0 });
-    }
+    // The at-rest pose: as he rests between tosses under Reduce Motion. Since splash p1.26 he settles into it over
+    // SETTLE_SECONDS from where the round left him, rather than snapping there on the beat's first frame.
+    const rest = { y: REST_Y, pitch: 0, roll: 0, pose: 'rest' };
+    for (const f of flips) expect(f.flip.pose).toBe('rest');
+    for (const f of flips.filter(g => g.after >= SETTLE_SECONDS)) expect(f.flip).toEqual(expect.objectContaining(rest));
+    for (let i = 1; i < flips.length; i++) expect(Math.abs(flips[i].flip.y - flips[i - 1].flip.y)).toBeLessThan(0.1);
+    expect(SETTLE_SECONDS).toBeLessThan(END_BEAT_REDUCED_SECONDS - 0.2);
     // At rest his back shows above the water, low in the waves: not sticking up out of it.
-    const top = highest(flips[0].flip);
+    const top = highest(flips.at(-1)!.flip);
     expect(top).toBeGreaterThan(0);
     expect(top).toBeLessThan(0.15);
   });

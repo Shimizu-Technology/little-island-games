@@ -250,11 +250,17 @@ describe('Flip tosses visibly at 390', () => {
 
   it('respects Reduce Motion: still between tosses, and still leaping with each toss', () => {
     const v = viewOf(AT_390), world = new LagoonWorld(defaultLook);
-    // With Reduce Motion on, each toss is still a leap that reads, the same leap as with it off.
+    // With Reduce Motion on, each toss is still a leap that reads, the same leap as with it off: as high, and pitched
+    // as far. Since splash p1.26 its second half carries him across to his next rest spot (dolphin.ts), so until the
+    // top he is where he is with it off, and after it he may be moving across (facing right, as with it off).
     const moving = tossFrames(v, false);
     tossFrames(v, true).forEach(({ tag, frame }, i) => {
       expect(frame.flip.pose, tag).toBe('flip');
-      expect(frame.flip, tag).toEqual(moving[i].frame.flip);
+      const { x, yaw, roll, ...rest } = frame.flip, was = moving[i].frame.flip;
+      expect(rest, tag).toEqual({ y: was.y, z: was.z, pitch: was.pitch, pose: was.pose });
+      // His rock is the same lean, turned with his heading.
+      expect(Math.abs(roll), tag).toBeCloseTo(Math.abs(was.roll) * Math.abs(Math.cos(yaw ?? 0)), 9);
+      if (tag.endsWith('0.2 into the leap') || tag.endsWith('0.5 into the leap')) expect({ x, yaw }, tag).toEqual({ x: was.x, yaw: was.yaw });
       world.update({ ...frame, sky: 'day', weather: 'clear' });
       expect(readable(flipSeen(world, v)), tag).toBe(true);
     });
