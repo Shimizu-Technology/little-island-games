@@ -113,7 +113,6 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   const measuredLayout = size !== null && SONG3D_MEASURED_TEXTS.every(text => measured[text] !== undefined);
   const [firstDrawn, setFirstDrawn] = useState(false);
   const hasContext = useRef(false);
-  const onContextCreate = useCallback(() => { hasContext.current = true; }, []);
   const onFirstDraw = useCallback(() => setFirstDrawn(true), []);
   const ready = measuredLayout && firstDrawn;
   useEffect(() => {
@@ -252,11 +251,14 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   useLayoutEffect(() => { overRef.current = hud.over; }, [hud.over]);
   const frameClockMs = useRef(0);
   const [meter] = useState(() => (measureFrames ? new Song3DFrameClock() : null));
-  const onStageTick = useMemo(() => (meter ? (dt: number, shown?: Song3DShownFrames) => {
+  const onStageTick = useCallback((dt: number, shown?: Song3DShownFrames) => {
+    // The shared GL loop reaches this callback only once Expo has supplied a context.
+    hasContext.current = true;
+    if (!meter) return;
     const ms = Number.isFinite(dt) && dt > 0 ? dt * 1000 : 0;
     frameClockMs.current += ms;
     meter.frame(shown?.() ?? frameClockMs.current, activeRef.current && !overRef.current);
-  } : undefined), [meter]);
+  }, [meter]);
 
   const read = useCallback((): Song3DStageFrame => {
     const f = run.frame();
@@ -269,7 +271,7 @@ export function Song3DBoard({ level, seed, helper, active, outfit, atmosphere, o
   return <View style={styles.fill} onLayout={onLayout} testID="song3d-board">
     {measuredLayout
       ? <Stage3D layout={layout} read={read} active={active} islanderLook={islanderLook} outfit={outfit} onTick={onStageTick}
-        onContextCreate={onContextCreate} onFirstDraw={firstDrawn ? undefined : onFirstDraw}/>
+        onFirstDraw={firstDrawn ? undefined : onFirstDraw}/>
       : <FirstFrameWait/>}
     {ready && <>
       {reader

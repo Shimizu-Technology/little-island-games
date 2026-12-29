@@ -507,4 +507,4 @@ World 1 and Free Play use the 3D shore. Worlds 2–6 and Sound a Word use the 2D
 | Device frame rate | Unmeasured |
 | Bluetooth headphones | Unmeasured |
 | Family Try: a person listens to the four 3D lines in both voices | Pending family Try |
-| On the oldest family iPhone, open Shell Song World 1. Does the first round start without a noticeable wait or stutter? (optional) | Pending family Try |
+| On the oldest family iPhone, open Shell Song World 1. Does the first round start without a noticeable wait or stutter? (optional) Do the beach and shells appear before 'Song 1 of 2' and Replay? | Pending family Try |
