@@ -661,6 +661,46 @@ describe("More below", () => {
   });
 });
 
+describe("More below upright (hub/small-screens)", () => {
+  // An iPhone SE upright: its status bar and no home bar.
+  const se = { top: 20, bottom: 0, left: 0, right: 0 };
+  it("at 320 x 568 the level card runs under the dock: More below shows above the dock, and goes at the card's end", async () => {
+    at(320, 568, 1, se);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    const s = await layout();
+    expect(s.card.bottom, "the card runs past the scroll view").toBeGreaterThan(s.viewBottom + 1);
+    expect(s.cue).toBe(true);
+    // The strip sits between the scroll view and the dock, in the layout.
+    const strip = byTestID("arcade-start-more");
+    expect(frameOf(strip).bottom).toBeCloseTo(s.dockTop, 5);
+    await scrollCardTo(s.scrollEnd - s.viewBottom);
+    expect(allByTestID("arcade-start-more")).toHaveLength(0);
+    await scrollCardTo(0);
+    expect(allByTestID("arcade-start-more")).toHaveLength(1);
+  });
+  it("Free Play's card at 320 x 568 shows it too", async () => {
+    at(320, 568, 1, se);
+    db.raw = saveWith({ coached: true, players: ["Player 1", "Player 2"] });
+    await openCard("free");
+    const s = await layout();
+    expect(s.cue).toBe(s.card.bottom > s.viewBottom + 1);
+    expect(s.cue).toBe(true);
+  });
+  it("upright at 390 x 844 it shows exactly when the card runs past the scroll view; an iPad's card fits and shows none", async () => {
+    for (const [width, height, card] of [[390, 844, "w1-1"], [390, 844, "free"], [744, 1133, "w1-1"], [744, 1133, "free"]] as const) {
+      at(width, height, 1);
+      db.raw = saveWith({ coached: true, players: ["Player 1", "Player 2"] });
+      await openCard(card);
+      const s = await layout();
+      expect(s.cue, `${card} at ${width} x ${height}`).toBe(s.card.bottom > s.viewBottom + 1);
+      if (width === 744) expect(s.cue, `${card} on an iPad`).toBe(false);
+      await act(async () => { root!.unmount(); });
+      root = undefined;
+    }
+  });
+});
+
 describe("More below after the device turns with a card open", () => {
   const phoneUpright = { top: 47, bottom: 34, left: 0, right: 0 };
   /** "More below" shows exactly when the card ends below the scroll view where the scroll view really is. */
