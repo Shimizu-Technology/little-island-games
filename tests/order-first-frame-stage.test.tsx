@@ -47,13 +47,14 @@ afterEach(async () => { if (root) await act(async () => { root!.unmount(); }); r
 /** Runs `n` display frames: every loop and the stage's tick, as a device would. */
 const frames = (n: number) => act(async () => { for (let i = 0; i < n; i++) { now += 1000 / 60; const run = raf.splice(0); for (const cb of run) cb(now); } });
 
-async function mount() {
+async function mount(props: { level?: 'endless'; width?: number; height?: number; overlayTop?: number; insets?: typeof insets; atmosphere?: { timeOfDay: 'day' | 'sunset' | 'night'; weather: 'clear' | 'rain' | 'snow' | 'leaves' | 'fireflies' } } = {}) {
   const { OrderBoard } = await import('../src/arcade/games/tall-order/play/Board');
+  const w0 = props.width ?? W, h0 = props.height ?? H;
   const { FirstFrame } = await import('../src/arcade/kit3d/firstFrame');
   // The screen's hold, as ArcadeScreen gives it: it notes the frames sent when the stage says its first picture is drawn.
   const hold = () => () => { rt.released.push(rt.sent); };
-  await act(async () => { root = TestRenderer.create(<FirstFrame.Provider value={hold}><OrderBoard level={orderLevel('w1-1')!} seed={9} helper={false} active width={W} height={H} overlayInsets={insets} onResult={() => {}} stage="beach"/></FirstFrame.Provider>); });
-  const gl = recordingGL(W * 2, H * 2), end = gl.endFrameEXP.bind(gl);
+  await act(async () => { root = TestRenderer.create(<FirstFrame.Provider value={hold}><OrderBoard level={props.level ?? orderLevel('w1-1')!} seed={9} helper={false} active width={w0} height={h0} overlayTop={props.overlayTop} overlayInsets={props.insets ?? insets} atmosphere={props.atmosphere} onResult={() => {}} stage="beach"/></FirstFrame.Provider>); });
+  const gl = recordingGL(w0 * 2, h0 * 2), end = gl.endFrameEXP.bind(gl);
   // Each frame sent: what the beach drew in it, read as it is sent.
   const drawnBy: { names: Set<string>; places: Record<string, number[]> }[] = [];
   let current = new Set<string>();
@@ -139,5 +140,31 @@ describe('B1: the first GL picture holds the beach', () => {
     expect(r.root.findByProps({ testID: 'order-backdrop-sea' }).props.style.top).toBeCloseTo(Math.max(0, lines.horizon), 6);
     expect(r.root.findByProps({ testID: 'order-backdrop-sand' }).props.style.top).toBeCloseTo(lines.foam, 6);
     await act(async () => { r.unmount(); });
+  });
+  // A header moves the beach on any screen, and then endless does not; endless alone moves it only on a short screen.
+  it.each([
+    ['endless, no header, at night in the snow', 'endless', undefined, 320, 568, { top: 20, bottom: 0, left: 0, right: 0 }, { timeOfDay: 'night', weather: 'snow' }],
+    ['a level under a 140 pt header, at sunset in the rain', 'w1-1', 140, W, H, insets, { timeOfDay: 'sunset', weather: 'rain' }],
+  ] as const)('the board and the entry hand the round\'s sky, kind and header to the painted beach: %s', async (_, level, top, w, h, ins, atmosphere) => {
+    const { BACKDROP_LOOKS } = await import('../src/arcade/games/tall-order/play/Backdrop');
+    const { SKY_LOOKS } = await import('../src/arcade/games/tall-order/three/sky');
+    const endless = level === 'endless', lines = beachLines(orderFraming(w, h, ins, 1, endless, top)), plain = beachLines(orderFraming(w, h, ins, 1, false));
+    // The case is worth its name only if a board that dropped the prop would paint the beach elsewhere.
+    expect(Math.abs(plain.horizon - lines.horizon) + Math.abs(plain.foam - lines.foam)).toBeGreaterThan(1);
+    await mount({ level: endless ? 'endless' : undefined, width: w, height: h, overlayTop: top, insets: ins, atmosphere });
+    const byId = (id: string) => root!.root.findByProps({ testID: id }).props.style;
+    expect(byId('order-backdrop').backgroundColor).toBe(SKY_LOOKS[atmosphere.timeOfDay].beach);
+    expect([byId('order-backdrop-sea').backgroundColor, byId('order-backdrop-sand').backgroundColor, byId('order-backdrop-foam').backgroundColor]).toEqual([BACKDROP_LOOKS[atmosphere.timeOfDay].sea, BACKDROP_LOOKS[atmosphere.timeOfDay].sand, BACKDROP_LOOKS[atmosphere.timeOfDay].foam]);
+    expect(byId('order-backdrop-sea').top).toBeCloseTo(Math.max(0, lines.horizon), 6);
+    expect(byId('order-backdrop-sand').top).toBeCloseTo(lines.foam, 6);
+
+    // The entry: its loading beach and its board get the same sky, round and header.
+    const { orderPlay } = await import('../src/arcade/games/tall-order/play/entry');
+    const el = orderPlay.Board({ level: endless ? 'endless' : orderLevel(level)!, seed: 1, helper: false, active: true, width: w, height: h, overlayTop: top, overlayInsets: ins, atmosphere, onResult() {} } as never) as React.ReactElement<{ fallback: React.ReactElement<{ children: React.ReactElement[] }>; children: React.ReactElement }>;
+    const [loading] = React.Children.toArray(el.props.fallback.props.children) as React.ReactElement<Record<string, unknown>>[];
+    const board = el.props.children as React.ReactElement<Record<string, unknown>>;
+    for (const p of [loading.props, board.props]) {
+      expect({ endless: p.level === 'endless', overlayTop: p.overlayTop, atmosphere: p.atmosphere, width: p.width, height: p.height, insets: p.overlayInsets }).toEqual({ endless, overlayTop: top, atmosphere, width: w, height: h, insets: ins });
+    }
   });
 });

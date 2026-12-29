@@ -193,6 +193,34 @@ describe('the warm-up across starts, trays, turns, a restored context and rounds
     world.dispose();
   }, SLOW);
 
+  it('the weather shows only when it falls: rain to clear hides it and draws nothing for it, through a restored context, and rain or snow after the restore shows and draws it, asking nothing', () => {
+    const at = stage(f), world = new StandWorld(defaultLook), start = createOrder(orderLevels[0], 7, false);
+    const fruitAt = { ...start, tick: 400, fruit: [falling(1, 'mango', 0.05, 0.9, 380)] };
+    let drawn = 0;
+    world.weather.onAfterRender = () => { drawn++; };
+    const draw = (s: OrderState, weather: Atmosphere['weather']) => {
+      at.gl.calls.length = 0; drawn = 0;
+      world.update({ state: s, framing: f, reducedMotion: false, dt: FRAME, atmosphere: { timeOfDay: 'day', weather } });
+      world.render(at.renderer); at.gl.endFrameEXP();
+      return { frame: framesOf(at.gl.calls)[0], drawn, visible: world.weather.visible };
+    };
+    const asks = (fr: ReturnType<typeof framesOf>[number]) => fr.filter(c => BLOCKING.has(c.name)).map(c => c.name);
+    const first = draw(start, 'rain');
+    expect([first.visible, first.drawn], 'rain, first frame').toEqual([true, 1]);
+    const rain = draw(fruitAt, 'rain');
+    expect([rain.visible, rain.drawn, asks(rain.frame)], 'rain').toEqual([true, 1, []]);
+    const clear = draw(fruitAt, 'clear');
+    expect([clear.visible, clear.drawn, asks(clear.frame)], 'rain to clear').toEqual([false, 0, []]);
+    at.fire('webglcontextlost'); at.fire('webglcontextrestored');
+    const restored = draw(fruitAt, 'clear');
+    expect([restored.visible, restored.drawn, blockingAfterClear(restored.frame)], 'clear, restored').toEqual([false, 0, []]);
+    for (const weather of ['rain', 'snow', 'clear', 'fireflies'] as const) {
+      const after = draw(fruitAt, weather);
+      expect([after.visible, after.drawn, asks(after.frame)], `${weather} after the restore`).toEqual([weather !== 'clear', weather !== 'clear' ? 1 : 0, []]);
+    }
+    world.dispose();
+  }, SLOW);
+
   it('every shader goes with its beach: none left on the renderer after each of four rounds, warm-up and end view included', () => {
     const at = stage(f);
     for (let round = 0; round < 4; round++) {
