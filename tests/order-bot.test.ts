@@ -72,7 +72,10 @@ describe('what the bot sees', () => {
     const sight = sightOf(s);
     expect(Object.keys(sight).sort()).toEqual([...SIGHT_KEYS].sort());
     expect(Object.keys(sight).sort()).toEqual(['card', 'fruit', 'line', 'playing', 'tick', 'top', 'tray']);
-    expect(Object.keys(sight.card).sort()).toEqual(['got', 'kind', 'need']);
+    // The card on screen: its first kind and, from World 2 on, its other kinds (empty in World 1).
+    expect(Object.keys(sight.card).sort()).toEqual(['got', 'kind', 'more', 'need']);
+    expect(sight.card.more).toEqual(s.card.more);
+    for (const p of sight.card.more) expect(Object.keys(p).sort()).toEqual(['got', 'kind', 'need']);
     for (const f of sight.fruit) expect(Object.keys(f).sort()).toEqual(['bottom', 'kind', 'x']);
     expect(JSON.stringify(sight)).not.toContain(String(s.seed));
   });

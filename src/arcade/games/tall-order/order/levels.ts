@@ -11,6 +11,7 @@
 import type { ArcadeLevel, LevelId } from '../../../types';
 import { provedLevels } from './proved';
 import { ticks } from './tuning';
+import { ORDER_PHASE_2, world2Level, world2Levels } from './world2';
 
 /** The island fruit, each its own colour and shape. */
 export const FRUIT_KINDS = ['mango', 'banana', 'papaya', 'starfruit', 'breadfruit', 'lime'] as const;
@@ -46,8 +47,17 @@ export const orderLevels: readonly OrderLevel[] = LENGTHS.map((orderLength, i) =
   };
 });
 
-/** World 1's level for an id, or undefined for any level this game doesn't ship yet. */
-export const orderLevel = (id: LevelId): OrderLevel | undefined => orderLevels.find(level => level.id === id);
+/** The levels the play entry lists: World 1's, and World 2's only once Phase 2 opens on the map (world2.ts). */
+export const playOrderLevels: readonly OrderLevel[] = ORDER_PHASE_2 ? [...orderLevels, ...world2Levels] : orderLevels;
+
+/** A level the play entry lists, for an id, or undefined for any level the shipped game doesn't show. */
+export const orderLevel = (id: LevelId): OrderLevel | undefined => playOrderLevels.find(level => level.id === id);
+
+/**
+ * The rules for any level the engine knows, World 1's and World 2's: the engine, its tests and the proofs read this,
+ * never the play entry, so a level behind the Phase 2 switch can be played and proved but never reached from the game.
+ */
+export const ruleLevel = (id: LevelId): OrderLevel | undefined => orderLevels.find(level => level.id === id) ?? world2Level(id);
 
 /** The seed a level's round plays, from any number the screen draws: always one the bot proved. */
 export function servedSeed(level: OrderLevel, entropy: number): number {
@@ -56,4 +66,4 @@ export function servedSeed(level: OrderLevel, entropy: number): number {
 }
 
 /** The rules a round plays by: its level's, or W1-1's in Free Play, whose own ramp starts at W1-1's pace (free.ts). */
-export const roundRules = (level: LevelId | 'endless'): OrderLevel => (level === 'endless' ? orderLevels[0] : orderLevel(level)!);
+export const roundRules = (level: LevelId | 'endless'): OrderLevel => (level === 'endless' ? orderLevels[0] : ruleLevel(level)!);

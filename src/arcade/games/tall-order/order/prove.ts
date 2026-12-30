@@ -57,6 +57,8 @@ export type BotRun = {
   missed: number;
   /** Fruit caught whose kind the card on screen didn't ask for when they landed. */
   offCard: number;
+  /** Fruit dropped as unneeded that the tower caught, so they bounced off (World 2 on). */
+  unneeded: number;
   /** The farthest anything that matters to play reached from the middle: tray, tower and falling fruit. */
   edge: number;
   /** The fastest the tray moved between two frames, in H/s. */
@@ -93,7 +95,7 @@ export function runBot(level: OrderLevel, seed: number, opts: BotOptions = {}): 
     s = orderStep(s, { type: 'move', id: 1, x: finger }, 0);
     s = orderStep(s, { type: 'tick' }, FRAME_SECONDS);
     // A catch this frame of a kind the card didn't ask for (World 1 drops none: one kind at a time).
-    for (let i = Math.max(0, s.tower.length - (s.height - height)); i < s.tower.length; i++) if (s.tower[i] !== card.kind) offCard++;
+    for (let i = Math.max(0, s.tower.length - (s.height - height)); i < s.tower.length; i++) if (s.tower[i] !== card.kind && !card.more.some(p => p.kind === s.tower[i])) offCard++;
     speed = Math.max(speed, Math.abs(s.tray.x - tray) / FRAME_SECONDS);
     const half = (s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH) / 2, fruit = FRUIT_SIZE / 2;
     edge = Math.max(edge, Math.abs(s.tray.x) + half, ...s.fruit.map(f => Math.abs(f.x) + fruit), ...pieceOffsets(s.bend, s.tick, s.tray.x).map(x => Math.abs(s.tray.x + x) + fruit));
@@ -101,7 +103,7 @@ export function runBot(level: OrderLevel, seed: number, opts: BotOptions = {}): 
   if (!validateOrder(s)) throw new Error(`${level.id} seed ${seed}: the bot's round reached a state validate refuses`);
   const result = orderResult(s)!;
   return {
-    score: s.score, stars: result.stars, helped: result.helped, caught: s.height, missed: s.missed, offCard, edge, speed, seconds: s.tick / TICKS_PER_SECOND,
+    score: s.score, stars: result.stars, helped: result.helped, caught: s.height, missed: s.missed, offCard, unneeded: s.bounced, edge, speed, seconds: s.tick / TICKS_PER_SECOND,
     ...(opts.record ? { fingers, sights } : {}),
   };
 }

@@ -568,7 +568,7 @@ export class StandWorld {
     const trayX = s.tray.x + walk, tick = end ? s.tick + Math.round(end.t * TICKS_PER_SECOND) : s.tick;
     const bent = pieceOffsets(s.bend, tick, s.tray.x), kept = bent.length, straight = s.height - kept, base = s.height - s.tower.length;
     const tilts = pieceTilts(s.bend.lean), lift = topLift(s.bend.settle, tick, rm);
-    const bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, tick);
+    const bounced = s.bounce, wobble = towerWobble(s.height, bounced, tick);
     // A far end frame (endView.ts, `far`) draws the kept fruit below the top END_FULL as the column's pieces.
     const farBelow = ended && farTower ? Math.max(0, kept - END_FULL) : 0, far = this.farPieces;
     let pieces = 0;

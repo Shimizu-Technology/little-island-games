@@ -308,7 +308,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
 
   const cam = cameraBottom(s.camera, s.height, s.tick, s.tune.easeTicks), px = (x: number) => frame.middle + x * frame.H, py = (y: number) => frame.line - (y - cam) * frame.H;
   const reduced = reduced0;
-  const fruit = frame.fruit, parts = cardParts(s.card), bounced = s.free?.bounce ?? null, wobble = towerWobble(s.height, bounced, s.tick), hop = bounceHop(bounced, s.tick), trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s), sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
+  const fruit = frame.fruit, parts = cardParts(s.card), bounced = s.bounce, wobble = towerWobble(s.height, bounced, s.tick), hop = bounceHop(bounced, s.tick), trayWidth = s.helper ? HELPER_TRAY_WIDTH : TRAY_WIDTH, count = countShown(s), sandTop = frame.line, sandDepth = Math.max(0, height - frame.line);
   // Each kept piece stands at its bent place; below them the tower stands straight on the tray. The top fruit sinks from
   // where it was caught into its nestled place as it settles (three/alive.ts).
   const bent = pieceOffsets(s.bend, s.tick, s.tray.x), straight = s.height - bent.length, bounce = topLift(s.bend.settle, s.tick, reduced);

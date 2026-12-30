@@ -73,7 +73,7 @@ function freeRun(seed: number, opts: RunOptions = {}): Run {
     // Each fruit judged this tick: caught (ticking the card or stacking), missed, or bounced.
     const gone = before.fruit.filter(f => !s.fruit.some(g => g.n === f.n));
     for (const f of gone) {
-      const verdict = s.missed > before.missed && gone.length === 1 ? 'miss' : s.free!.bounced > before.free!.bounced && gone.length === 1 ? 'bounce' : s.height > before.height && gone.length === 1 ? (cardGotOf(s, before) > 0 || s.card.index !== before.card.index ? 'tick' : 'stack') : null;
+      const verdict = s.missed > before.missed && gone.length === 1 ? 'miss' : s.bounced > before.bounced && gone.length === 1 ? 'bounce' : s.height > before.height && gone.length === 1 ? (cardGotOf(s, before) > 0 || s.card.index !== before.card.index ? 'tick' : 'stack') : null;
       if (verdict) landed.push({ n: f.n, tick: s.tick, verdict, tag: f.tag, order: f.order, kind: f.kind, helper: s.helper, points: s.score - before.score, after: s.score, shown: before.card });
       if (entered.has(f.n)) inView.push((s.tick - entered.get(f.n)!) / TPS);
     }
@@ -203,7 +203,7 @@ describe('unneeded fruit', () => {
         expect(b.points, `${seed} fruit ${b.n}`).toBe(-ISSUE.cost);
       }
       expect(least).toBeGreaterThanOrEqual(0);
-      expect(s.free!.bounce).toMatchObject({ cost: ISSUE.cost });
+      expect(s.bounce).toMatchObject({ cost: ISSUE.cost });
     }
     // Going after unneeded fruit only, a bounce comes with fewer than 2 points to lose: the score stops at 0.
     for (const seed of SEEDS) {
@@ -379,7 +379,7 @@ describe('validation', () => {
       ['a plan', { ...s, plan: createOrder(orderLevels[0], 1, false).plan }],
       ['a height the drops do not explain', { ...s, height: s.height + 1, tower: [...s.tower, 'mango'] }],
       ['a miss too many', { ...s, missed: s.missed + 1 }],
-      ['a bounce too many', { ...s, free: { ...s.free!, bounced: s.free!.bounced + 1 } }],
+      ['a bounce too many', { ...s, bounced: s.bounced + 1 }],
       ['too many unneeded', { ...s, free: { ...s.free!, unneeded: Math.ceil(s.drops / 4) + 1 } }],
       ['too many pairs', { ...s, free: { ...s.free!, pairs: s.free!.drops, drops: s.free!.drops } }],
       ['a next card sharing a kind', { ...s, free: { ...s.free!, next: { ...s.free!.next, kind: s.card.kind } } }],

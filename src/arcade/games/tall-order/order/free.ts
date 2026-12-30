@@ -24,6 +24,7 @@
 import type { CardPart, Card } from './orders';
 import { cardParts, needsNow } from './orders';
 import { FRUIT_KINDS, orderLevels, type FruitKind } from './levels';
+import { chooseKind, kindsLeft, type FruitTag, type Planned } from './supply';
 import { landingX, seeded } from './plan';
 import { FIRST_DROP_TICKS, HELPER_FALL_SPEED, LANDING_RANGE, LEAST_GAP_TICKS, ticks } from './tuning';
 import { keys, real, record } from './valid';
@@ -71,14 +72,14 @@ export const freePaceTicks = (t: number) => FREE_FIRST_PACE_TICKS - ((FREE_FIRST
 export const freeLength = (t: number) => Math.min(FREE_LONGEST, FREE_FIRST_LENGTH + Math.floor(t / ticks(FREE_GROW_SECONDS)));
 export const freeKinds = (t: number) => (t < ticks(FREE_TWO_KINDS_SECONDS) ? 1 : 2);
 
-/** What a fruit was dropped for (spec L126-L129): needed, for an order, or unneeded, a kind on neither card. */
-export type FruitTag = 'needed' | 'unneeded';
+export type { FruitTag } from './supply';
 
 /** A pair's second fruit, set as its first drops: the tick it drops on and everything it falls with. */
 export type FreeQueued = { at: number; kind: FruitKind; order: number; x: number; tag: FruitTag; fall: number };
 /**
  * The last bounce, for drawing: the tick, where, the fruit's kind, the tower's height in fruit it bounced off, and its
- * cost: 2 with Helper off as it landed, 0 with Helper on.
+ * cost: 2 with Helper off as it landed, 0 with Helper on. The round keeps it (engine.ts, `OrderState.bounce`), since
+ * World 2 on bounces unneeded fruit too.
  */
 export type FreeBounce = { at: number; x: number; kind: FruitKind; on: number; cost: number };
 
@@ -94,9 +95,6 @@ export type FreePlan = {
   sinceUnneeded: number;
   /** A pair's second fruit, waiting to drop. */
   queued: FreeQueued | null;
-  /** Unneeded fruit that bounced off the tower top. */
-  bounced: number;
-  bounce: FreeBounce | null;
 };
 
 /** Points an unneeded fruit costs when it bounces with Helper off (spec L135). */
@@ -116,7 +114,7 @@ export function freeCard(seed: number, index: number, t: number, avoid: readonly
 
 export function createFree(seed: number): { card: Card; free: FreePlan } {
   const card = freeCard(seed, 0, 0, []);
-  return { card, free: { next: freeCard(seed, 1, 0, cardParts(card).map(p => p.kind)), drops: 0, pairs: 0, sincePair: FAR, unneeded: 0, sinceUnneeded: FAR, queued: null, bounced: 0, bounce: null } };
+  return { card, free: { next: freeCard(seed, 1, 0, cardParts(card).map(p => p.kind)), drops: 0, pairs: 0, sincePair: FAR, unneeded: 0, sinceUnneeded: FAR, queued: null } };
 }
 
 /** The card on screen was finished at tick t: the next shows, and a new next is planned after it. */
@@ -128,25 +126,15 @@ export function nextCard(free: FreePlan, seed: number, t: number): { card: Card;
 /** The first tick the next drop may go on: 1.5 s after the first card, then the pace at the drop before. */
 export const freeEarliest = (drops: number, last: number) => (drops === 0 ? FIRST_DROP_TICKS : last + Math.max(freePaceTicks(last), LEAST_GAP_TICKS));
 
-/** A fruit falling or set to fall, as the plan counts it: its order and kind, and whether it was dropped as needed. */
-type Planned = { order: number; kind: FruitKind; tag: FruitTag };
-
 /**
- * The kind a needed fruit is for: the card on screen's, as if every needed fruit falling for it is caught, or, once it
- * has all it still needs falling, the next card's the same way. If both have everything they need falling, the next card's
- * first kind again: a spare for a miss, which stacks for +1 if every fruit before it is caught.
+ * The kind a needed fruit is for (supply.ts, `chooseKind`): the card on screen's, as if every needed fruit falling for it
+ * is caught, or, once it has all it still needs falling, the next card's the same way. If both have everything they need
+ * falling, the next card's first kind again: a spare for a miss, which stacks for +1 if every fruit before it is caught.
  */
-function plannedKind(card: Card, next: Card, air: readonly Planned[], seed: number, n: number): { order: number; kind: FruitKind } {
-  for (const c of [card, next]) {
-    const open = cardParts(c).filter(p => p.need - p.got - air.filter(f => f.tag === 'needed' && f.order === c.index && f.kind === p.kind).length > 0);
-    if (open.length) return { order: c.index, kind: open[Math.floor(seeded(seed, n, SALT.kind) * open.length)].kind };
-  }
-  return { order: next.index, kind: next.kind };
-}
+const plannedKind = (card: Card, next: Card, air: readonly Planned[], seed: number, n: number) => chooseKind([card, next], air, seed, n);
 
 /** The kinds an unneeded fruit may be: on neither the card on screen nor the next. */
-export const freeKindsLeft = (card: Card, next: Card) => FRUIT_KINDS.filter(k => !needsAny(card, k) && !needsAny(next, k));
-const needsAny = (card: Card, kind: FruitKind) => cardParts(card).some(p => p.kind === kind);
+export const freeKindsLeft = kindsLeft;
 
 export type FreeDrop = { n: number; kind: FruitKind; order: number; x: number; tag: FruitTag; fall: number };
 
@@ -238,20 +226,24 @@ export function validFreeCard(v: unknown, index: number): v is Card {
 export const pairGap = (gap: number, helped: boolean) => (gap >= PAIR_GAP_TICKS[0] && gap <= PAIR_GAP_TICKS[1]) || (helped && gap === HELPER_SPLIT_TICKS);
 
 /** Refuses a Free Play plan no round reaches, beside the round's own counts. */
-export function validFree(v: unknown, s: { card: Card; tick: number; drops: number; last: number; helped: boolean; fall: number; height: number; missed: number; falling: number }): v is FreePlan {
-  if (!record(v) || !keys(v, ['next', 'drops', 'pairs', 'sincePair', 'unneeded', 'sinceUnneeded', 'queued', 'bounced', 'bounce'])) return false;
+export function validFree(v: unknown, s: { card: Card; tick: number; drops: number; last: number; helped: boolean; fall: number; height: number; missed: number; falling: number; bounced: number }): v is FreePlan {
+  if (!record(v) || !keys(v, ['next', 'drops', 'pairs', 'sincePair', 'unneeded', 'sinceUnneeded', 'queued'])) return false;
   if (!validFreeCard(v.next, s.card.index + 1)) return false;
   // The card on screen and the next share no kind: together at most four kinds, so two are always left free.
   const shown = cardParts(s.card).map(p => p.kind);
   if (cardParts(v.next as Card).some(p => shown.includes(p.kind))) return false;
-  if (!whole(v.drops) || !whole(v.pairs) || !whole(v.sincePair) || !whole(v.unneeded) || !whole(v.sinceUnneeded) || !whole(v.bounced)) return false;
+  if (!whole(v.drops) || !whole(v.pairs) || !whole(v.sincePair) || !whole(v.unneeded) || !whole(v.sinceUnneeded)) return false;
   // Each fruit of a drop is one of the round's; a pair's second counts once it drops.
   const queued = v.queued, fruit = s.drops + (queued ? 1 : 0);
   if (fruit !== v.drops + v.pairs || 3 * v.pairs > v.drops || 4 * v.unneeded > fruit || (queued !== null && v.sincePair !== 0)) return false;
   if (queued !== null && !(record(queued) && keys(queued, ['at', 'kind', 'order', 'x', 'tag', 'fall']) && whole(queued.at) && queued.at > s.tick && s.last >= 0 && pairGap(queued.at - s.last, s.helped) && kind(queued.kind) && whole(queued.order) && real(queued.x) && Math.abs(queued.x) <= LANDING_RANGE && (queued.tag === 'needed' || queued.tag === 'unneeded') && (queued.fall === s.fall || (s.helped && queued.fall === HELPER_FALL_SPEED)))) return false;
   // Every fruit dropped and judged is caught, missed or bounced.
-  if (s.drops - s.falling !== s.height + s.missed + v.bounced) return false;
-  const bounce = v.bounce;
-  if (bounce === null) return v.bounced === 0;
-  return v.bounced > 0 && record(bounce) && keys(bounce, ['at', 'x', 'kind', 'on', 'cost']) && whole(bounce.at) && bounce.at <= s.tick && real(bounce.x) && Math.abs(bounce.x) <= LANDING_RANGE && kind(bounce.kind) && whole(bounce.on) && bounce.on <= s.height && (bounce.cost === BOUNCE_COST || (bounce.cost === 0 && s.helped));
+  return s.drops - s.falling === s.height + s.missed + s.bounced;
+}
+
+/** The round's last bounce (engine.ts, `OrderState.bounce`): none before the first, and each as a real one lands. */
+export function validBounce(bounce: unknown, s: { bounced: number; tick: number; height: number; helped: boolean }): boolean {
+  if (!whole(s.bounced)) return false;
+  if (bounce === null) return s.bounced === 0;
+  return s.bounced > 0 && record(bounce) && keys(bounce, ['at', 'x', 'kind', 'on', 'cost']) && whole(bounce.at) && bounce.at <= s.tick && real(bounce.x) && Math.abs(bounce.x) <= LANDING_RANGE && kind(bounce.kind) && whole(bounce.on) && bounce.on <= s.height && (bounce.cost === BOUNCE_COST || (bounce.cost === 0 && s.helped));
 }
