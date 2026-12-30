@@ -16,6 +16,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 import type { ArcadeBoardProps, ArcadePlay } from '../src/arcade/plays';
 import type { ArcadeAction } from '../src/arcade/progress';
@@ -164,7 +165,7 @@ const settle = (ms = 30) => act(async () => { await sleep(ms); });
 async function launch(on: On | null) {
   arcadePlays['shell-song'] = entryFor(on);
   seen.store = undefined;
-  await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
+  await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe)), { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await waitFor(() => !!seen.store?.ready);
   await settle();
 }

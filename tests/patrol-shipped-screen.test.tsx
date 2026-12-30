@@ -12,6 +12,7 @@ import React, { createContext } from "react";
 import { View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import * as previous from "./fixtures/crossing-saves/previous-rules.mjs";
 import { ARCADE_CONTROLS_BAR, ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
@@ -109,7 +110,8 @@ vi.mock("../src/personalization/LearnerChip", () => ({ LearnerChip: () => null }
 vi.mock("../src/badges/ResultCard", () => ({ BadgeResultCard: () => null }));
 vi.mock("../src/arcade/PlayScene", () => ({ PlayScene: "PlayScene" }));
 vi.mock("../src/arcade/PlayTeaching", () => ({
-  PlayTeaching: ({ onPlay, onHear, detail }: { onPlay: () => void; onHear: () => void; detail: string }) => <View testID="teach-play" accessibilityHint={detail} onTouchEnd={onPlay} onTouchStart={onHear} />,
+  // As the real frame does, it draws the game's lesson (stubbed below): the lesson's intro waits for it to be shown.
+  PlayTeaching: ({ onPlay, onHear, detail, children }: { onPlay: () => void; onHear: () => void; detail: string; children?: React.ReactNode }) => <View testID="teach-play" accessibilityHint={detail} onTouchEnd={onPlay} onTouchStart={onHear}>{children}</View>,
 }));
 vi.mock("../src/arcade/Teaching", () => ({
   Teaching: ({ onPlay }: { onPlay: () => void }) => <View testID="teach-play" onTouchEnd={onPlay} />,
@@ -121,6 +123,7 @@ vi.mock("../src/arcade/loop", () => ({ useArcadeForeground: () => true }));
 vi.mock("../src/arcade/games/fruit-bat-flight/Art", () => ({ ShellMedal: () => null }));
 vi.mock("../src/islander/rig/Islander", () => ({ Islander: "Islander", IslanderDesk: "IslanderDesk" }));
 // The app's own list of games and Rail Parade's own entry; only the boards and moving scenery are stand-ins.
+vi.mock("../src/arcade/games/palm-patrol/play/ShowMe", () => ({ PalmLesson: () => <View testID="palm-lesson" /> }));
 vi.mock("../src/arcade/games/palm-patrol/play/Board", () => ({ PatrolBoard: (props: Record<string, unknown>) => React.createElement("mock-patrol", props) }));
 vi.mock("../src/arcade/games/palm-patrol/play/GroveBoard", () => ({ NumberGroveBoard: (props: Record<string, unknown>) => React.createElement("mock-grove", props) }));
 vi.mock("../src/arcade/games/palm-patrol/play/PauseMeter", () => ({ PalmPauseMeter: (props: Record<string, unknown>) => React.createElement("mock-meter", props) }));
@@ -152,7 +155,7 @@ function saveWith(helper = false) {
 }
 /** Opens the level from the map, hears and reads "Show me", and starts the round. Returns what the lesson said: the intro as it opens, on Hear, and as the round starts. */
 async function startLevel(id: LevelId) {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={palm} /></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={palm} /></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   const tab = id.startsWith("learn-") ? "Discover" : `World ${id[1]}`;
   const tabs = root!.root.findByProps({ testID: "arcade-world-tabs" });
   await act(async () => { tabs.findAll(n => textOf(n) === tab && typeof n.props.onPress === "function")[0].props.onPress(); });

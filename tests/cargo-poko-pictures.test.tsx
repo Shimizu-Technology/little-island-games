@@ -9,6 +9,7 @@ import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { LevelMap } from "../src/arcade/LevelMap";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
@@ -314,7 +315,7 @@ describe("Canoe Cargo's pictures", () => {
   for (const [tab, id] of [["World 1", "w1-1"], ["World 2", "w2-1"], ["Discover", "learn-1"]] as const) {
     it(`${id}'s card, Pause and result show Poko in the saved outfit with exactly one Islander; the round's 3D Poko wears it`, async () => {
       saveWith(starlightProgress(), true);
-      await act(async () => { root = TestRenderer.create(screen()); });
+      await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
       await pressTab(tab);
       await act(async () => { root!.root.findByProps({ testID: `level-${id}` }).props.onPress(); });
       const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
@@ -350,7 +351,7 @@ describe("Canoe Cargo's pictures", () => {
 
   it("Endless shows the Islander with Poko on its card, and Poko alone on its result", async () => {
     saveWith(emptyGameProgress(), true);
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     const free = root!.root.findByProps({ testID: "arcade-free-play-card" });
     await act(async () => { free.findAll(n => textOf(n).includes("Play") && typeof n.props.onPress === "function").at(-1)!.props.onPress(); });
     const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
@@ -370,7 +371,7 @@ describe("Canoe Cargo's pictures", () => {
 
   it("the closet shows Poko alone in all four outfits, with no Islander, no Kiko and no canoe picture", async () => {
     saveWith(starlightProgress(), true);
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     await act(async () => { root!.root.findAll(n => textOf(n) === "Dress Poko" && typeof n.props.onPress === "function")[0].props.onPress(); });
     expect(textOf(root!.root)).toContain("Outfits open with your stars.");
     const all = root!.root.findAll(n => typeof n.props.testID === "string" && n.props.testID === "cargo-hero-alone" && typeof n.type === "string");

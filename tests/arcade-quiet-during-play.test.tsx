@@ -11,6 +11,7 @@
 import React, { createContext, useEffect, useRef } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { arcadePlays, type ArcadeBoardProps, type ArcadePlay } from "../src/arcade/plays";
@@ -171,7 +172,7 @@ async function journey(quiet: Quiet, ending: Ending, settings: { sound: boolean;
   const learning = selectLearner(addLearner(undefined, "Tester", "tester"), "tester");
   const save = emptySave();
   db.raw = JSON.stringify({ ...save, settings: { ...save.settings, sound: settings.sound }, learning, arcade: { ...emptyArcade(), music: settings.music } });
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await wait(50);
   const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
   await act(async () => { tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n) === "World 1")[0].props.onPress(); });
@@ -260,7 +261,7 @@ describe("quietDuringPlay pauses the music loop only while a round plays", () =>
     expect(original.quietDuringPlay).toBeUndefined();
     const save = emptySave();
     db.raw = JSON.stringify({ ...save, learning: selectLearner(addLearner(undefined, "Tester", "tester"), "tester"), arcade: { ...emptyArcade(), music: true } });
-    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     await wait(50);
     // On the map and the level card no round plays, so the field is not asked.
     expect(asked).toEqual([]);

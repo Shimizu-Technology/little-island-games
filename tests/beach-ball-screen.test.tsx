@@ -9,6 +9,7 @@
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ARCADE_CONTROLS_BAR, ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { coralIslander } from '../src/arcade/familyLearners';
 import { arcadePlays } from '../src/arcade/plays';
@@ -156,7 +157,7 @@ afterEach(async () => {
 });
 
 async function open(level = 'w1-1', together = false) {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><Probe/><Ready/></StoreProvider>, { createNodeMock }); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><Probe/><Ready/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 47, bottom: 34, left: 0, right: 0 }), createNodeMock) }); });
   await act(async () => { press(root!, `Choose ${level}`); });
   // A level with dares asks for one first.
   if (root!.root.findAllByType('button').some(n => n.children.includes('Choose dare'))) await act(async () => { press(root!, 'Choose dare'); });

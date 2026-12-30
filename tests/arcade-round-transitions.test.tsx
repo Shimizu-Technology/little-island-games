@@ -19,6 +19,7 @@ import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import type { ArcadeBoardProps } from '../src/arcade/plays';
 
 const rt = vi.hoisted(() => ({
@@ -265,7 +266,7 @@ async function openCard(coached: boolean) {
   // On the web the screen's views are page elements, and an open Show me sheet is the page's one modal.
   const createNodeMock = (element: React.ReactElement) => { const node = fakeNode(), { testID } = element.props as { testID?: string }; if (testID) rt.nodes[testID] = node; if (String(element.type) === 'ScrollView') rt.nodes.ScrollView = node; return node; };
   if (rt.dom) vi.stubGlobal('document', { querySelectorAll: (selector: string) => selector === '[role="dialog"]' && root?.root.findAll(n => n.props.title === 'Show me' && n.props.visible === true).length ? [dialog] : [] });
-  await act(async () => { root = TestRenderer.create(screen(), rt.dom ? { createNodeMock } : undefined); });
+  await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 47, bottom: 34, left: 0, right: 0 }), rt.dom ? createNodeMock : undefined) }); });
   await act(async () => { pressButton('Choose w1-1'); });
   expect(all('arcade-start-card')).toHaveLength(1);
   cardText = textOf(all('arcade-start-card')[0]);
@@ -307,7 +308,7 @@ function pageWindow() {
 }
 
 beforeEach(() => {
-  // The 400 ms limit, and every other timeout, runs only when a test moves the clock: a busy machine's late real timer
+  // The limit, and every other timeout, runs only when a test moves the clock: a busy machine's late real timer
   // must never end a hold a test is still looking at.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
@@ -503,7 +504,7 @@ describe('a board that asks through the prop', () => {
     await playFromCard();
     expect(cover()).toHaveLength(1);
     const copy = coverCopy();
-    // The board never says it drew, and the 400 ms limit is not reached: the round goes with its cover still up.
+    // The board never says it drew, and the limit is not reached: the round goes with its cover still up.
     await switchLearner();
     expect(boards()).toHaveLength(0);
     expect(cover()).toHaveLength(0);
@@ -730,8 +731,8 @@ describe('nothing reaches a round while it is held', () => {
     await toForeground(false);
     expect(cover()).toHaveLength(0);
     expect(sheets().map(s => s.props.title)).toEqual(['Your game is paused']);
-    // The cover's 400 ms limit went with it.
-    expect(vi.getTimerCount()).toBe(waiting - 1);
+    // The cover's limit went with it, and so did the board's retry while it was held (FirstFrameRetry).
+    expect(vi.getTimerCount()).toBe(waiting - 2);
     // Back, and Pause closed: the round is there, never the card's cover again.
     await toForeground(true);
     await act(async () => { root!.root.findAll(n => String(n.type) === 'Button' && textOf(n).includes('Resume play'))[0].props.onPress(); });
@@ -776,7 +777,8 @@ describe('nothing reaches a round while it is held', () => {
     await frame();
     await frame();
     expect(cover()).toHaveLength(0);
-    expect(vi.getTimerCount()).toBe(waiting - 1);
+    // The limit's timer, and the board's retry while it was held (FirstFrameRetry).
+    expect(vi.getTimerCount()).toBe(waiting - 2);
   });
 });
 

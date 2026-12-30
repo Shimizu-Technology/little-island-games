@@ -8,6 +8,7 @@
 import React, { createContext, useEffect } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { StoreProvider } from "../src/state/Store";
@@ -199,7 +200,7 @@ describe("Journey 1: from opening Fruit Bat Flight to the first lift", () => {
       expect(found.length, String(label)).toBeGreaterThan(0);
       return found[0];
     };
-    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={bat} /></StoreProvider>); });
+    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={bat} /></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     // The game is open, on its map, and nothing waits to be closed.
     expect(root!.root.findAll(n => n.props.testID === "sheet-over-game")).toHaveLength(0);
 
@@ -254,7 +255,7 @@ describe("the intro each place speaks (issue #196: the screen passes the level t
   const press = async (node: ReactTestInstance) => { await act(async () => { node.props.onPress(); }); };
   /** Opens a level, then "Show me & play" (the teaching sheet), "Hear how to play" and "I'm ready" (the start). */
   const walk = async (level: string) => {
-    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={bat} /></StoreProvider>); });
+    await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={bat} /></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     // On the map, with no level chosen, nothing is said, and no start or teaching button is offered.
     expect(spoken).toEqual([]);
     expect(root!.root.findAll(n => n.props.testID === "arcade-start-dock")).toHaveLength(0);

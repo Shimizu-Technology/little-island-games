@@ -12,6 +12,7 @@
 import React, { createContext, useEffect, useRef } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import type { ArcadeResult } from "../src/arcade/types";
@@ -177,7 +178,7 @@ const lost: ArcadeResult = { cleared: false, outcome: "game-over", stars: 0, sco
 
 async function openCrossing() {
   const game = arcadeGames.find(g => g.id === "crab-crossing")!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
 }
 /** Number Lagoon is the map's learning world, its tab "Discover". */
 async function pick(level: string) {

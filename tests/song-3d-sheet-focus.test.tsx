@@ -11,6 +11,7 @@
 import React, { createContext, useEffect } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import type { ArcadePlay } from '../src/arcade/plays';
 
@@ -205,7 +206,7 @@ function button(words: RegExp) {
 const labelled = (label: string) => root!.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityLabel === label)[0];
 
 async function startRound(level: 'w1-1' | 'endless') {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={songGame}/></StoreProvider>, { createNodeMock }); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={songGame}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 47, bottom: 34, left: 0, right: 0 }), createNodeMock) }); });
   if (level === 'endless') {
     const card = root!.root.findAll(n => n.props.testID === 'arcade-free-play-card')[0];
     await tap(card.findAll(n => typeof n.type === 'string' && typeof n.props.onPress === 'function')[0]);

@@ -167,6 +167,30 @@ export type ArcadePlay = {
    */
   ownLesson?: (level: ArcadeLevel | "endless") => boolean;
   /**
+   * Whether this level's own lesson (`Teach`, where `ownLesson` allows it) draws a GLStage. Then its box is covered,
+   * and its intro waits, until its first picture is drawn (LessonFirstFrame, lessonGate.ts). Left out, the screen asks
+   * the hub's own table (`LESSON_3D_BY_GAME`, lessonTables.ts), which tests/arcade-lesson-3d-guard.test.tsx holds to
+   * what every game's lesson really draws. A lesson that is not 3D (Lagoon Run's 2D rehearsal) speaks its intro at once.
+   */
+  lesson3D?: (level: ArcadeLevel | "endless" | undefined) => boolean;
+  /**
+   * The colour a 3D `Teach` lesson's box is drawn on (its own backdrop), for the cover while its first picture is still
+   * to come. Only the colour: whether the lesson is covered at all is `lesson3D`. Left out, the cover takes the hub's
+   * table (`LESSON_BACKDROPS`, lessonTables.ts), and a calm sky (`LESSON_SKY`) for a game it does not list.
+   */
+  lessonBackdrop?: string;
+  /** The corner radius of that lesson box, for the cover drawn over it. Left out: the hub's table (`LESSON_RADII`), else 20. */
+  lessonRadius?: number;
+  /**
+   * Starts loading the code a level's round draws, without drawing it. The screen calls it when a level's start card or
+   * its Show me sheet opens, and as each round starts, so a board made with kit3d's `preloadableLazy` is in by the time Start is pressed and never
+   * suspends. Calling it again does nothing more. It may return the load's promise (`preload()` does): the screen ignores
+   * a rejection (a draw never sees it, kit3d/preload.ts), and the next call tries again.
+   */
+  preloadBoard?: (level: ArcadeLevel | "endless") => void | Promise<unknown>;
+  /** The same for the level's Show me lesson (`Teach`), called at the same moments. */
+  preloadLesson?: (level: ArcadeLevel | "endless") => void | Promise<unknown>;
+  /**
    * The words under the lesson. The screen also passes the current level, so a game may explain one world
    * differently from another; an entry that takes only the first two arguments gives the same words everywhere.
    */
@@ -205,6 +229,18 @@ export type ArcadePlay = {
   helperDetailInFreePlay?: true;
   /** Skill credited when a learning-world level is cleared. */
   learningSkill: (level: ArcadeLevel) => { skill: string; config: PracticeSettings } | null;
+  /**
+   * The round. What a board gets as it mounts, and can rely on:
+   * - It mounts once per round (`key` is the round), only once the arena has its measured size, so `width` and `height`
+   *   are final at mount: a board starts at the size it plays at, and a later change of size is a real one (an iPad
+   *   turned, the header's height changing). It never mounts at the screen's first guess at the arena.
+   * - It may mount while the round is still held: under the start card's copy, or under the Show me sheet the round
+   *   started from ("Show me & play", then "I'm ready"). Held, it is `active` (it plays from its first commit) but
+   *   hidden: the cover or the sheet takes every touch and key, and its round is out of the accessibility tree, until
+   *   its first picture is drawn (`firstFrame`) or `ARCADE_FIRST_FRAME_LIMIT` passes.
+   * - `active` is false while it is paused, under any other sheet, in the background, or showing a finish problem.
+   * - Its code may be in already (`preloadBoard`), so it may draw at once with no Suspense fallback.
+   */
   Board: (props: ArcadeBoardProps) => React.ReactElement;
   /** Shown on the Pause sheet under Resume. */
   PauseExtra?: React.ComponentType<{ level: ArcadeLevel | "endless" }>;

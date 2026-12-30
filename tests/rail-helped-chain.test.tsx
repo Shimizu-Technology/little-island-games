@@ -13,6 +13,7 @@
 import React, { createContext, useEffect } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadePlays } from "../src/arcade/plays";
 import { arcadeGames } from "../src/arcade/registry";
@@ -180,7 +181,7 @@ const helperOn = () => latest.save!.arcade!.people.tester.helper;
 /** Opens Rail Parade, picks the level and its dare, sets Helper on the card, and starts the round. */
 async function startDare(level: LevelId, helper: boolean) {
   const game = arcadeGames.find(g => g.id === "rail-parade")!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   const tab = `World ${game.worlds.findIndex(w => level.startsWith(`${w.id}-`)) + 1}`;
   const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
   await act(async () => { tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n) === tab)[0].props.onPress(); });
@@ -303,7 +304,7 @@ describe("Rail Parade's dare credit, from the board to the save", () => {
 /** Opens Rail Parade's Discover tab, picks a Clever Chicks level, sets Helper on the card, and starts. */
 async function startLearn(level: LevelId, helper: boolean) {
   const game = arcadeGames.find(g => g.id === "rail-parade")!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   const tabs = root!.root.findAll(n => n.props.testID === "arcade-world-tabs")[0];
   await act(async () => { tabs.findAll(n => typeof n.props.onPress === "function" && textOf(n) === "Discover")[0].props.onPress(); });
   await act(async () => { root!.root.findAll(n => n.props.testID === `level-${level}` && typeof n.props.onPress === "function")[0].props.onPress(); });

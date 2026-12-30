@@ -28,6 +28,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 import type { ArcadeAction } from '../src/arcade/progress';
@@ -218,7 +219,7 @@ const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.
 async function launch(worlds: readonly ('w1' | 'w3' | 'endless')[] = ['w1', 'endless']) {
   arcadePlays['shell-song'] = withSong3D(PRODUCTION, { on: new Set(worlds) });
   seen.store = undefined;
-  await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
+  await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe)), { createNodeMock: arenaHost(() => arenaOf(app.window, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   for (let i = 0; i < 40 && !storeReady(); i++) { await flush(); await tick(10); }
   expect(storeReady(), 'store ready').toBe(true);
   await tick(30);

@@ -19,6 +19,7 @@ import React, { createContext, useEffect, useRef } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { LevelMap } from "../src/arcade/LevelMap";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
@@ -392,7 +393,7 @@ describe("Mina's pictures", () => {
 
   it("w1-1's card, Pause and result show Mina in the saved outfit with exactly one Islander", async () => {
     saveWith(starlightProgress(), true);
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     const card = await openCard("World 1", "w1-1");
     expect(hosts(card, "song-hero-pair")).toHaveLength(1);
     oneIslander(card, "w1-1 card");
@@ -422,7 +423,7 @@ describe("Mina's pictures", () => {
   for (const [tab, id] of [["World 2", "w2-1"], ["Discover", "learn-1"]] as const) {
     it(`${id}, a 2D level, keeps today's picture on its card, Pause and result, with the shared Islander alone on the result`, async () => {
       saveWith(starlightProgress(), true);
-      await act(async () => { root = TestRenderer.create(screen()); });
+      await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
       const card = await openCard(tab, id);
       today(card, `${id} card`);
       const board = await start();
@@ -436,7 +437,7 @@ describe("Mina's pictures", () => {
 
   it("Free Play shows the Islander with Mina on its card and Pause, and Mina alone on its result", async () => {
     saveWith(emptyGameProgress(), true);
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     const free = root!.root.findByProps({ testID: "arcade-free-play-card" });
     await act(async () => { free.findAll(n => textOf(n).includes("Play") && typeof n.props.onPress === "function").at(-1)!.props.onPress(); });
     const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
@@ -459,7 +460,7 @@ describe("Mina's pictures", () => {
   it("with the switch empty, World 1's card, Pause and result keep today's picture too", async () => {
     switchOn();
     saveWith(starlightProgress(), true);
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     const card = await openCard("World 1", "w1-1");
     today(card, "w1-1 card, switch empty");
     const board = await start();
@@ -535,7 +536,7 @@ describe("the Dress Mina closet", () => {
     it(`shows Mina alone in all four outfits, with no Islander, no Kiko and no shelf picture (switch ${on.length ? "on" : "empty"})`, async () => {
       switchOn(...on);
       saveWith(starlightProgress(), true);
-      await act(async () => { root = TestRenderer.create(screen()); });
+      await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
       await openCloset();
       const all = hosts(root!.root, "song-hero-alone");
       expect(all).toHaveLength(4);
@@ -573,7 +574,7 @@ describe("the Dress Mina closet", () => {
     // Family's closet.
     db.raw = JSON.stringify({ ...saved, learning: selectLearner(saved.learning, "family") });
     const familyRaw = db.raw;
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     await act(async () => { await new Promise(r => setTimeout(r, 0)); });
     await openCloset();
     expect(closetLabels()).toEqual([`${outfitNames.island}, choose outfit`, `${outfitNames.sunhat}, wearing`, `${outfitNames.explorer}, opens at ${outfitStars.explorer} stars`, `${outfitNames.starlight}, opens at ${outfitStars.starlight} stars`]);
@@ -590,7 +591,7 @@ describe("the Dress Mina closet", () => {
 
     // Wren's closet, from the same save.
     db.raw = raw;
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     await act(async () => { await new Promise(r => setTimeout(r, 0)); });
     await openCloset();
     expect(closetLabels()).toEqual([`${outfitNames.island}, wearing`, `${outfitNames.sunhat}, opens at ${outfitStars.sunhat} stars`, `${outfitNames.explorer}, opens at ${outfitStars.explorer} stars`, `${outfitNames.starlight}, opens at ${outfitStars.starlight} stars`]);

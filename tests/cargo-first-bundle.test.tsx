@@ -15,6 +15,7 @@
 import React, { createContext, useEffect } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import type { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 
@@ -191,7 +192,7 @@ function profile() {
   db.raw = JSON.stringify({ ...emptySave(), learning: selectLearner(addLearner(undefined, 'Tester', 'tester'), 'tester') });
 }
 async function open() {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={cargo}/></StoreProvider>, { createNodeMock }); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={cargo}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 }), createNodeMock) }); });
   // Canoe Cargo is open on its map, with nothing over it.
   expect(openSheet()).toHaveLength(0);
 }

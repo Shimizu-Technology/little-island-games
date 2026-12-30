@@ -2,6 +2,7 @@
 import React, { createContext, useLayoutEffect } from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import { StoreProvider, useStore } from '../src/state/Store';
 import { ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { emptySave } from '../src/state/validation';
@@ -58,7 +59,7 @@ it('R04 identity clears another learner’s selection and pending start; finish 
   for(let i=2;i<=4;i++) arcade=arcadeTransition(arcade,'a',{type:'finish',game:'reef-builder',level:`w1-${i}`,stars:3,score:i,round:`a${i}`,name:'A'});
   db.raw=JSON.stringify({...emptySave(),learning,arcade});let root!:ReturnType<typeof TestRenderer.create>;
   try{
-    await act(async()=>{root=TestRenderer.create(<StoreProvider><Probe/><ArcadeGameScreen game={game}/></StoreProvider>);});
+    await act(async()=>{root=TestRenderer.create(<StoreProvider><Probe/><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf({ width: 390, height: 844 }, {top:0,bottom:0,left:0,right:0})) });});
     await act(async()=>{root.root.findAllByType('button').find(n=>n.children.includes('Choose w2-1'))!.props.onClick();});
     await act(async()=>{root.root.findAll(n=>String(n.type)==='Button'&&n.props.children==='Settings')[0].props.onPress();});
     await act(async()=>{store.selectLearner('b');});

@@ -13,6 +13,7 @@
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import { StoreProvider } from '../src/state/Store';
 import { ARCADE_CONTROLS_BAR, ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
@@ -117,7 +118,7 @@ const nodeOf = (el: React.ReactElement) => ({ label: (el.props as { accessibilit
 /** Opens a level at the given screen and text size (the largest the header draws, unless given), reads its card, and starts the round. */
 async function play(game: ArcadeGame, stage: 'w1-1' | 'w1-6' | 'w2-1' | 'endless', size: Size, { fontScale = 2, onCard }: Options = {}) {
   Object.assign(screen, size, { fontScale });
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: nodeOf }); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(screen, screen.insets), nodeOf) }); });
   const r = root!;
   await act(async () => { press(r, `Choose ${stage}`); });
   const toggle = (label: string) => r.root.findAll(n => String(n.type) === 'ToggleRow' && n.props.label === label)[0];

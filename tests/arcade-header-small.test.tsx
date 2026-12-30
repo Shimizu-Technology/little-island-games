@@ -13,6 +13,7 @@
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import { StoreProvider } from '../src/state/Store';
 import { ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { arcadeGames } from '../src/arcade/registry';
@@ -140,7 +141,7 @@ const element = (game: ArcadeGame) => <StoreProvider><ArcadeGameScreen game={gam
 /** The game's level card for `level`, with `dare` chosen on it when one is given. */
 async function card(game: ArcadeGame, level: string, dare?: number) {
   choice.level = level;
-  await act(async () => { root = TestRenderer.create(element(game)); });
+  await act(async () => { root = TestRenderer.create(element(game), { createNodeMock: arenaHost(() => arenaOf(viewport, safe)) }); });
   await act(async () => { press(root!, level === 'endless' ? 'Choose endless' : 'Choose level'); });
   if (dare !== undefined) {
     const pick = root!.root.findAll(n => String(n.type) === 'DareChoice')[0];

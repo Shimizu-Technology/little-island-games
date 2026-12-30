@@ -8,6 +8,7 @@
 import React, { createContext } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import { StoreProvider } from '../src/state/Store';
 import { ArcadeGameScreen } from '../src/arcade/ArcadeScreen';
 import { arcadePlays } from '../src/arcade/plays';
@@ -118,7 +119,7 @@ const buttonText = (text: string) => root!.root.findAll((n) => String(n.type) ==
 const boards = () => root!.root.findAll((n) => String(n.type) === 'parade-board');
 
 async function open(game = rail) {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 47, bottom: 34, left: 0, right: 0 })) }); });
   await settle();
 }
 /** From the level map into a round of this level. */

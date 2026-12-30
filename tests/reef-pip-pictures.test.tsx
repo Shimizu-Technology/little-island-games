@@ -19,6 +19,7 @@ import React, { createContext } from "react";
 import { Image, View } from "react-native";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import { ArcadeArt, StickerArt } from "../src/arcade/Art";
 import { LevelMap } from "../src/arcade/LevelMap";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
@@ -351,7 +352,7 @@ describe("Pip's pictures", () => {
 
   it("w1-1's card, Pause and result show Pip in the saved outfit with exactly one Islander, and the 3D board plays it", async () => {
     saveWith(starlightProgress(), true);
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     const card = await openCard("World 1", "w1-1");
     expect(hosts(card, "reef-hero-pair")).toHaveLength(1);
     oneIslander(card, "w1-1 card");
@@ -381,7 +382,7 @@ describe("Pip's pictures", () => {
   for (const [tab, id] of [["World 2", "w2-1"], ["Discover", "learn-1"]] as const) {
     it(`${id}, a 2D level, keeps today's picture on its card, Pause and result, with the shared Islander alone on the result`, async () => {
       saveWith(starlightProgress(), true);
-      await act(async () => { root = TestRenderer.create(screen()); });
+      await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
       const card = await openCard(tab, id);
       today(card, `${id} card`);
       const board = await start("mock-reef-2d");
@@ -395,7 +396,7 @@ describe("Pip's pictures", () => {
 
   it("Free Play shows the Islander with Pip on its card, and Pip alone on its result", async () => {
     saveWith(emptyGameProgress(), true);
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     const free = root!.root.findByProps({ testID: "arcade-free-play-card" });
     await act(async () => { free.findAll(n => textOf(n).includes("Play") && typeof n.props.onPress === "function").at(-1)!.props.onPress(); });
     const card = root!.root.findByProps({ testID: "arcade-start-card" }).parent!;
@@ -417,7 +418,7 @@ describe("Pip's pictures", () => {
   it("with the switch empty, World 1's card, Pause and result keep today's picture too", async () => {
     switchOn();
     saveWith(starlightProgress(), true);
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     const card = await openCard("World 1", "w1-1");
     today(card, "w1-1 card, switch empty");
     const board = await start("mock-reef-2d");
@@ -439,7 +440,7 @@ describe("the Dress Pip closet", () => {
     it(`shows Pip alone in all four outfits, with no Islander, no Kiko and no shelf picture (switch ${on.length ? "on" : "empty"})`, async () => {
       switchOn(...on);
       saveWith(starlightProgress(), true);
-      await act(async () => { root = TestRenderer.create(screen()); });
+      await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
       await openCloset();
       const all = hosts(root!.root, "reef-hero-alone");
       expect(all).toHaveLength(4);
@@ -474,7 +475,7 @@ describe("the Dress Pip closet", () => {
     expect([star.unlockedOutfits, star.outfit]).toEqual([["island"], "island"]);
     expect(fixture.learning.active).toBe("family");
     db.raw = raw;
-    await act(async () => { root = TestRenderer.create(screen()); });
+    await act(async () => { root = TestRenderer.create(screen(), { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     await act(async () => { await new Promise(r => setTimeout(r, 0)); });
     await openCloset();
     expect(closetLabels()).toEqual([`${outfitNames.island}, choose outfit`, `${outfitNames.sunhat}, wearing`, `${outfitNames.explorer}, opens at ${outfitStars.explorer} stars`, `${outfitNames.starlight}, opens at ${outfitStars.starlight} stars`]);

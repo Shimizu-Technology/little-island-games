@@ -21,6 +21,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from './helpers/arena';
 import type { ReactElement } from "react";
 import type { ReactTestInstance, ReactTestRenderer } from "react-test-renderer";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
@@ -188,7 +189,7 @@ const labelled = {
 async function launch(options?: typeof labelled) {
   arcadePlays["reef-builder"] = checkpoint();
   seen.store = undefined;
-  await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe)), options); });
+  await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe)), { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 }), options?.createNodeMock) }); });
   await waitFor(() => !!seen.store?.ready);
   await settle();
 }
@@ -636,7 +637,7 @@ describe("RB1.13 the four real-play save scenarios on the real board", () => {
     await close();
     arcadePlays["reef-builder"] = withReef3D(BASE, { on: new Set(["endless"]), ...reef3DParts });
     seen.store = undefined;
-    await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
+    await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe)), { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     await waitFor(() => !!seen.store?.ready); await settle();
     await selectLearner(STAR);
     await press(/Continue saved Reef Builder round/);
@@ -672,7 +673,7 @@ describe("RB1.13 the four real-play save scenarios on the real board", () => {
     double.next("get", "hold", "hold", "hold");
     arcadePlays["reef-builder"] = checkpoint();
     seen.store = undefined;
-    await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe))); });
+    await act(async () => { root = create(h(StoreProvider, null, h(Arcade), h(Probe)), { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
     await sleep(60);
     expect(store().ready).toBe(false);
     expect(screenText()).toContain("Getting the arcade ready…");

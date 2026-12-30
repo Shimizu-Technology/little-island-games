@@ -13,6 +13,7 @@
 import React, { createContext, useEffect } from 'react';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arenaHost, arenaOf } from './helpers/arena';
 import type { CargoRun } from '../src/arcade/games/canoe-cargo/play/controller';
 import type { GLFrame } from '../src/arcade/kit3d/GLStage';
 
@@ -176,7 +177,7 @@ async function frames(n: number) {
 
 /** Opens Canoe Cargo on a level, through "Show me & play" and the lesson, to a 3D round that is moving. */
 async function playing(level: string) {
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={cargo}/></StoreProvider>, { createNodeMock }); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={cargo}/></StoreProvider>, { createNodeMock: arenaHost(() => arenaOf(viewport, { top: 47, bottom: 34, left: 0, right: 0 }), createNodeMock) }); });
   if (level === 'endless') {
     const card = root!.root.findAll(n => n.props.testID === 'arcade-free-play-card')[0];
     await tap(card.findAll(n => typeof n.type === 'string' && typeof n.props.onPress === 'function')[0]);
