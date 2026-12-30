@@ -108,7 +108,11 @@ vi.mock('react-native', () => {
     AppState: { addEventListener: () => ({ remove() {} }) },
   };
 });
-vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }), SafeAreaView: 'SafeAreaView' }));
+vi.mock('react-native-safe-area-context', async () => {
+  const { createContext } = await import('react');
+  const zero = { top: 0, bottom: 0, left: 0, right: 0 };
+  return { useSafeAreaInsets: () => zero, SafeAreaView: 'SafeAreaView', SafeAreaInsetsContext: createContext(zero) };
+});
 vi.mock('react-native-svg', () => ({ default: 'Svg', Circle: 'Circle', Defs: 'Defs', Ellipse: 'Ellipse', G: 'G', LinearGradient: 'LinearGradient', Path: 'Path', Rect: 'Rect', Stop: 'Stop', Text: 'SvgText' }));
 vi.mock('react-native-reanimated', async () => {
   const { useRef } = await import('react');
@@ -190,6 +194,8 @@ const { SongRoundBoard } = await import('../src/arcade/games/shell-song/play/Rou
 // Warm the lazily loaded Show me module, as the board is above, so the sheet's React.lazy resolves from the module cache
 // and the fake-timer waits below never race a cold import on a slow CI runner.
 await import('../src/arcade/games/shell-song/play/ShowMe');
+// The Reef no-dare leg opens its own lesson before starting the round.
+await import('../src/arcade/games/reef-builder/play/ShowMe');
 const { resetSong3DTally, song3DTally } = await import('../src/arcade/games/shell-song/play/meter');
 const { SONG3D_SWEEP_MS } = await import('../src/arcade/games/shell-song/play/tones');
 const { SONG3D_HELPER_FREE_PLAY, SONG3D_HELPER_WORLDS } = await import('../src/arcade/games/shell-song/play/words');
@@ -937,8 +943,10 @@ describe('SF-1: ArcadeBoardProps.dare and listen-only idle Replay glow', () => {
       family.reset(fixture(NOW));
       await launch();
       await pickLevel('w1-4');
-      await press(/Let.s play|Show me & play/);
-      if (pressables(/I.m ready/).length) await press(/I.m ready/);
+      await press(/Show me & play/);
+      for (let i = 0; i < 40 && !hosts('reef-lesson').length; i++) { await flush(); await tick(10); }
+      expect(hosts('reef-lesson'), 'Reef lesson mounted before starting').toHaveLength(1);
+      await press(/I.m ready/);
       expect(seenDares.filter(x => x.tag === 'reef-no-dare').at(-1)).toEqual({ tag: 'reef-no-dare', dare: undefined });
       await close();
 
