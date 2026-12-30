@@ -13,7 +13,7 @@ export const THUMB_SIZE = 34;
 
 /** The lesson's view in a picture `width` by `height` at text size `fontScale`. */
 export const orderLessonFraming = (width: number, height: number, fontScale: number, script: Pick<OrderLessonScript, 'level'>): OrderFraming =>
-  orderFraming(width, height, {}, fontScale, script.level === 'endless');
+  orderFraming(width, height, {}, fontScale, script.level === 'endless', undefined, script.level.startsWith('learn') ? 2 : undefined);
 
 /**
  * Where the finger is drawn for a finger at `x` (H from the envelope's middle): on the sand just under the tray's

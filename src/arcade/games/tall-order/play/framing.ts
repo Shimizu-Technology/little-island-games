@@ -173,7 +173,7 @@ export const orderRoundHeaderMode = (view: OrderHeaderView): OrderHeaderMode => 
  * landscape iPad, a wide web window). A small near-square window, whose beaches are too narrow for the card, keeps the
  * upright layout instead, with the card above the playfield, so the playfield never collapses (`side` says which).
  */
-export function orderFraming(width: number, height: number, insetsIn: Partial<Insets>, fontScale: number, freePlay: boolean, overlayTop?: number): OrderFraming {
+export function orderFraming(width: number, height: number, insetsIn: Partial<Insets>, fontScale: number, freePlay: boolean, overlayTop?: number, cardKinds: number = freePlay ? 2 : 1): OrderFraming {
   const insets: Insets = { top: finite(insetsIn.top), bottom: finite(insetsIn.bottom), left: finite(insetsIn.left), right: finite(insetsIn.right) };
   const { top, bottom, left, right } = insets;
   const s = Math.max(Number.isFinite(fontScale) ? fontScale : 1, 1);
@@ -182,7 +182,7 @@ export function orderFraming(width: number, height: number, insetsIn: Partial<In
     ? (overlayTop as number) > top + CONTROLS_BAR + 0.5 ? 'overlay' : 'controls'
     : orderRoundHeaderMode({ width, height, fontScale: s, topInset: top, sideInsets: left + right });
   const cardText = Math.min(s, CARD.textMax), finishText = Math.min(s, FINISH_TEXT_MAX);
-  const cardH = cardHeight(cardText), least = cardLeast(freePlay ? 2 : 1);
+  const cardH = cardHeight(cardText), least = cardLeast(cardKinds);
   const bandBottom = mode === 'overlay' ? (given ? (overlayTop as number) : usualHeaderHeight(width, s, top, left + right)) : top + CONTROLS_BAR;
   // Back and Pause stand centred in the controls bar, or in the usual header's row (8 pt inside it, top and bottom).
   const buttonTop = mode === 'overlay' ? (top + bandBottom) / 2 - BUTTON / 2 : top + (CONTROLS_BAR - BUTTON) / 2;

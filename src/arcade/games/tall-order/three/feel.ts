@@ -47,9 +47,9 @@ export function plusPop(settle: TowerSettle | null, height: number, tick: number
 }
 
 /** Where the tower top is drawn across the screen on this tick (H from the envelope's middle): its bent place and wobble. */
-export function towerTopX(s: Pick<OrderState, 'bend' | 'tick' | 'tray' | 'height' | 'free'>): number {
+export function towerTopX(s: Pick<OrderState, 'bend' | 'tick' | 'tray' | 'height' | 'free' | 'number'>): number {
   const bent = pieceOffsets(s.bend, s.tick, s.tray.x);
-  return s.tray.x + (bent.length ? bent[bent.length - 1] : 0) + towerWobble(s.height, s.free?.bounce ?? null, s.tick);
+  return s.tray.x + (bent.length ? bent[bent.length - 1] : 0) + towerWobble(s.height, s.free?.bounce ?? s.number?.bounce ?? null, s.tick);
 }
 
 /**
