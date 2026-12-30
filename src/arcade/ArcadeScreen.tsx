@@ -27,7 +27,7 @@ import { partnerChips, partnerFor, savedLearners, type PartnerChoice } from "./f
 import { PlayScene } from "./PlayScene";
 import { PlayTeaching } from "./PlayTeaching";
 import { router, useNavigation } from "expo-router";
-import { Button, Chip, Copy, Heading, IconButton, PressableScale, Sheet, ToggleRow, styles } from "../components/ui";
+import { Button, Chip, Copy, Heading, IconButton, PressableScale, Sheet, ToggleRow, styles, type Measure } from "../components/ui";
 import { Settings } from "../components/Settings";
 import { CHROME_MAX, LARGE_TEXT, wordFitMultiplier, wordsFit, wordWidth } from "../components/wordFit";
 import { roundHeaderText } from "./roundHeaderFit";
@@ -37,6 +37,7 @@ import { Icon } from "../components/Icon";
 import Svg, { Rect } from "react-native-svg";
 import { ArcadeScene } from "./Scene";
 import { Hero, StarReveal } from "./Juice";
+import { StartPieces, startFirstView } from "./startPieces";
 import { ChestArt } from "./TreasureArt";
 import { activeLearner } from "../learn/learners";
 import { useStore } from "../state/Store";
@@ -55,6 +56,9 @@ import { arcadePlays, type ArcadeHeaderMode, type ArcadeFixedResult, type Arcade
 import { playSurfaceIn } from "./playSurface";
 import { arcadeLearner, gameProgress, levelOpen, endlessOpen, reefSessionHelped, withReefHelp, type ChestOffer, type ReefSession } from "./progress";
 import { type ArcadeGame, type ArcadeLevel, type ArcadeResult, type LevelId, starCount } from "./types";
+export { START_CUT_SLACK, START_GIVE_MARGIN, startFirstView, startPieceGive, startPieceInset, type StartPiece } from "./startPieces";
+/** Run `then` once, at the next frame (where there are frames; otherwise once the current work is done). */
+const nextFrame = (then: () => void) => { if (typeof requestAnimationFrame === "function") requestAnimationFrame(then); else queueMicrotask(then); };
 
 const lobbyPaper = "#FFFDF7";
 const lobbyBorder = "#E4D5BF";
@@ -117,13 +121,19 @@ export const RESULT_ENTRANCE_MS = 250, RESULT_RISE = 8;
 /** Under Reduce Motion the result only fades, and sooner. */
 export const RESULT_FADE_MS = 150;
 /**
- * The result card's entrance: a fade with an 8 pt rise, or under Reduce Motion a plain fade with no movement. While a
- * screen reader runs it appears at once, as it always has, so nothing is read or focused before it can be seen. The
- * result mounts and lays out in its first frame with everything it says and every button, and appears when it always
- * did: only how it is drawn changes, for a quarter second.
+ * How drawn the result is on its first frame, before its fade (hub/card-entrance). The round's scene goes in the frame
+ * the result comes, so a fade from nothing showed one frame of the bare page and its header between the game and the
+ * card: a blank flash. From half drawn, the card is there on the very frame the scene goes, and settles from there.
+ */
+export const RESULT_ENTRANCE_FROM = 0.5;
+/**
+ * The result card's entrance: from half drawn (`RESULT_ENTRANCE_FROM`), a fade with an 8 pt rise, or under Reduce
+ * Motion a plain fade with no movement. While a screen reader runs it appears at once, as it always has, so nothing is
+ * read or focused before it can be seen. The result mounts and lays out in its first frame with everything it says and
+ * every button, and appears when it always did: only how it is drawn changes, for a quarter second.
  */
 function ResultEntrance({ reduced, still, fill, onLayout, nodeRef, children }: { reduced: boolean; still: boolean; fill: boolean; onLayout?: (event: LayoutChangeEvent) => void; nodeRef?: React.Ref<View>; children: React.ReactNode }) {
-  const [shown] = useState(() => new Animated.Value(still ? 1 : 0));
+  const [shown] = useState(() => new Animated.Value(still ? 1 : RESULT_ENTRANCE_FROM));
   useEffect(() => {
     if (still) { shown.setValue(1); return; }
     const entrance = Animated.timing(shown, { toValue: 1, duration: reduced ? RESULT_FADE_MS : RESULT_ENTRANCE_MS, easing: easeOut, useNativeDriver: nativeDriver });
@@ -132,7 +142,9 @@ function ResultEntrance({ reduced, still, fill, onLayout, nodeRef, children }: {
     // The card can go before its entrance ends (Play again, the map): the animation still running goes with it.
     return () => { if (!ended) entrance.stop(); };
   }, [shown, reduced, still]);
-  const rise = reduced || still ? null : { transform: [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [RESULT_RISE, 0] }) }] };
+  // The rise is made once for the card, and only where it moves (not under Reduce Motion, nor for a screen reader).
+  const lift = useMemo(() => reduced || still ? null : shown.interpolate({ inputRange: [RESULT_ENTRANCE_FROM, 1], outputRange: [RESULT_RISE, 0] }), [shown, reduced, still]);
+  const rise = lift && { transform: [{ translateY: lift }] };
   return <Animated.View ref={nodeRef} testID="arcade-result-entrance" onLayout={onLayout} style={[fill && { flex: 1 }, { opacity: shown }, rise]}>{children}</Animated.View>;
 }
 
@@ -201,13 +213,19 @@ export const START_MORE_SIZE = 12, START_FADE = 14;
  * so a tap there touches nothing and a hidden control is never under it. A screen reader, which scrolls by itself,
  * skips it.
  */
-function StartMore({ fontScale, testID = "arcade-start-more" }: { fontScale: number; testID?: string }) {
+function StartMore({ fontScale, below = 0, testID = "arcade-start-more", onRow, rowRef }: { fontScale: number; below?: number; testID?: string; onRow?: (event: LayoutChangeEvent) => void; rowRef?: React.Ref<View> }) {
   const scale = Math.min(Math.max(1, fontScale), CHROME_MAX);
-  return <View testID={testID} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingTop: 1, paddingBottom: 3, backgroundColor: SHELL_BG }}>
-    <Icon name="down" size={Math.round(14 * scale)} color={SHELL_MUTED}/>
-    <Copy maxFontSizeMultiplier={CHROME_MAX} style={{ color: SHELL_MUTED, fontSize: START_MORE_SIZE, lineHeight: 16, fontWeight: "800" }}>More below</Copy>
+  return <View testID={testID} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ paddingTop: START_MORE_PAD_TOP, paddingBottom: START_MORE_PAD_BOTTOM + below, backgroundColor: SHELL_BG }}>
+    <View ref={rowRef} onLayout={onRow} style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
+      <Icon name="down" size={Math.round(14 * scale)} color={SHELL_MUTED}/>
+      <Copy maxFontSizeMultiplier={CHROME_MAX} style={{ color: SHELL_MUTED, fontSize: START_MORE_SIZE, lineHeight: START_MORE_LINE, fontWeight: "800" }}>More below</Copy>
+    </View>
   </View>;
 }
+/** "More below"'s own height with no room below its words: its line (at the text size, up to `CHROME_MAX`) and padding.
+ * Used until its row has been measured. */
+const START_MORE_LINE = 16, START_MORE_PAD_TOP = 1, START_MORE_PAD_BOTTOM = 3;
+export const startMoreBase = (fontScale: number) => START_MORE_LINE * Math.min(Math.max(1, fontScale), CHROME_MAX) + START_MORE_PAD_TOP + START_MORE_PAD_BOTTOM;
 /** A light fade over the scroll view's bottom edge while "More below" shows, so the card reads as going on. Only a tint:
  * what is under it stays readable, and touches pass through to it. */
 function StartFade({ testID = "arcade-start-fade" }: { testID?: string }) {
@@ -519,6 +537,12 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // The start card's scroll view, its card's place in the content and how far it is scrolled, for "More below". The
   // measure reads only refs: React Native Web may keep the first layout callback it was given (from the map).
   const startBox = useRef({ tracked: false, view: 0, y: 0, top: 0, bottom: 0 }), [moreBelow, setMoreBelow] = useState(false);
+  // The start card's first view ends on whole lines (`startFirstView`, hub/card-entrance). Its pieces (`StartPieces`)
+  // are measured in the content; `area` is the start area's height (the scroll view and "More below" together, which
+  // the snap never changes), `row` "More below"'s own row, `keep` whether the card is two columns on a phone held
+  // sideways, and `scale` the text size. `startSnap` is how much shorter the scroll view is drawn at the card's top.
+  const [pieces] = useState(() => new StartPieces());
+  const firstView = useRef({ area: 0, row: 0, keep: false, scale: 1 }), [startSnap, setStartSnap] = useState(0);
   // The result in the same scroll view: its entrance's place in the content, the result screen's in the entrance, the
   // buttons' column in the screen (held sideways; 0 upright, where there is none), and the buttons' box in that, for
   // "More below" and the pinned buttons.
@@ -530,6 +554,11 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const measureMore = useCallback(() => {
     const box = startBox.current, next = box.tracked && box.view > 0 && box.bottom > 0 && box.top + box.bottom - box.y > box.view + 1;
     setMoreBelow(previous => previous === next ? previous : next);
+    // Only at the card's top: once it scrolls, the scroll view is drawn at its natural height again.
+    const f = firstView.current;
+    const natural = f.area - (f.row > 0 ? f.row + START_MORE_PAD_TOP + START_MORE_PAD_BOTTOM : startMoreBase(f.scale));
+    const snap = next && box.y <= 0.5 && f.area > 0 ? startFirstView(natural, pieces.intervals(f.keep, box.top)) : 0;
+    setStartSnap(previous => Math.abs(previous - snap) < 0.01 ? previous : snap);
     // While the round's buttons would be below the scroll view's edge (less a margin), they ride up to sit just above it,
     // over the card, until the child scrolls to them: Next level (or Play again) is always on screen, and it is the same
     // button, in the same place in the reading and Tab order. Where they fit at rest, they never move.
@@ -541,7 +570,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     setActionsPinned(previous => previous === lift < 0 ? previous : lift < 0);
     const more = r.tracked && box.view > 0 && r.bottom > 0 && r.top + r.bottom - box.y > box.view + 1;
     setResultMore(previous => previous === more ? previous : more);
-  }, []);
+  }, [pieces]);
   // A scroll without animation may not report itself, so the offset it leaves is taken as read.
   function toTop() { startBox.current.y = 0; scroll.current?.scrollTo({ y: 0, animated: false }); measureMore(); }
   function choose(id: LevelId | "endless") {
@@ -895,6 +924,14 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // The start card's pieces, drawn in one column upright and at accessibility sizes, or in two columns held sideways.
   const startShown = !playing && !!level && !result, startLevel = startShown || coverOn ? level : null, phoneColumns = startColumns && sideways;
   const startAlign = phoneColumns ? "left" as const : "center" as const;
+  // A short window (a phone held sideways, or any window at most 500 pt tall) with the card in one column: the picture
+  // above the card is left out, so the level's pill and name are in the first view.
+  const startShortWindow = height <= 500;
+  // The start card's pieces, as the first view measures them (`StartPieces`); the cover's copy of the card has none.
+  const piece = (copy: boolean, id: string) => copy ? undefined : pieces.props(id);
+  const textPiece = (copy: boolean, id: string) => copy ? undefined : pieces.textProps(id);
+  // A part of the card made of rows (Helper, the dare, the family setup): each row, and each line of its words, a piece.
+  const pieceRows = (copy: boolean, id: string): Measure | undefined => copy ? undefined : { view: part => pieces.props(`${id}-${part}`), text: part => pieces.textProps(`${id}-${part}`) };
   const startCardWidth = Math.min(cardMax, width - insets.left - insets.right - 32);
   // On a phone held sideways the picture sits beside the level's name and its pill, so the words start near the top,
   // when they fit there whole: the name with no word broken, and the pill on one line. Otherwise it sits above them.
@@ -906,39 +943,40 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   const titleLine = startColumns ? wordsColumn - (heroBeside ? START_SIDE_HERO + 12 : 0) : startCardWidth - 50;
   // In a column the pill keeps to one line: its words stop growing where they would wrap.
   const pillMax = startColumns ? linesFitMultiplier(startPill, 13, titleLine - 30, 1, headerTextMax) : headerTextMax;
-  const startBadge = startLevel && (
-    <View style={{ backgroundColor: SHELL_BG, borderRadius: 999, borderWidth: 1, borderColor: SHELL_BORDER, paddingHorizontal: 14, paddingVertical: 4 }}>
+  const startBadge = (copy: boolean) => startLevel && (
+    <View {...piece(copy, "pill")} style={{ backgroundColor: SHELL_BG, borderRadius: 999, borderWidth: 1, borderColor: SHELL_BORDER, paddingHorizontal: 14, paddingVertical: 4 }}>
       <Copy maxFontSizeMultiplier={pillMax} style={{ color: SHELL_LAGOON, fontSize: 13, lineHeight: 18, fontWeight: "800", textAlign: "center" }}>
         {startPill}
       </Copy>
     </View>
   );
-  const startTitle = startLevel && (
+  const startTitle = (copy: boolean) => startLevel && (
     <Heading
+      {...textPiece(copy, "title")}
       maxFontSizeMultiplier={wordFitMultiplier(startLevel === "endless" ? "Make it your own" : startLevel.name, 28, titleLine, headerTextMax)}
       style={{ ...headingFace, textAlign: startAlign, fontSize: 28, lineHeight: 33, color: SHELL_INK }}
     >
       {startLevel === "endless" ? "Make it your own" : startLevel.name}
     </Heading>
   );
-  const startWords = startLevel && <>
-    <Heading maxFontSizeMultiplier={headerTextMax} style={{ ...titleFace, textAlign: startAlign, fontSize: 20, lineHeight: 25, color: SHELL_MUTED }}>
+  const startWords = (copy: boolean) => startLevel && <>
+    <Heading {...textPiece(copy, "goal")} maxFontSizeMultiplier={headerTextMax} style={{ ...titleFace, textAlign: startAlign, fontSize: 20, lineHeight: 25, color: SHELL_MUTED }}>
       {goal}
     </Heading>
 
     {holdsReef && (
-      <Copy style={{ textAlign: startAlign, fontSize: 14, color: SHELL_MUTED }}>Starting a new round replaces your saved reef. Use Map to continue it instead.</Copy>
+      <Copy {...textPiece(copy, "reef")} style={{ textAlign: startAlign, fontSize: 14, color: SHELL_MUTED }}>Starting a new round replaces your saved reef. Use Map to continue it instead.</Copy>
     )}
 
-    {startRefused === "card" && <Copy testID="arcade-start-refused" style={{ textAlign: startAlign, fontSize: 14, color: SHELL_INK, fontWeight: "700" }}>{START_REFUSED}</Copy>}
+    {startRefused === "card" && <Copy {...textPiece(copy, "refused")} testID="arcade-start-refused" style={{ textAlign: startAlign, fontSize: 14, color: SHELL_INK, fontWeight: "700" }}>{START_REFUSED}</Copy>}
   </>;
-  const startChoices = startLevel && <>
-    <View style={{ width: "100%", gap: phoneColumns ? 6 : 10, backgroundColor: SHELL_CREAM, borderRadius: 20, borderWidth: 1, borderColor: "#EFE0C6", padding: phoneColumns ? 10 : 14 }}>
+  const startChoices = (copy: boolean) => startLevel && <>
+    <View {...piece(copy, "goals")} style={{ width: "100%", gap: phoneColumns ? 6 : 10, backgroundColor: SHELL_CREAM, borderRadius: 20, borderWidth: 1, borderColor: "#EFE0C6", padding: phoneColumns ? 10 : 14 }}>
       {startLevel === "endless" ? (
-        <Copy style={{ textAlign: "center", color: SHELL_INK }}>Your own pace. Finish whenever you like.</Copy>
+        <Copy {...textPiece(copy, "goals-free")} style={{ textAlign: "center", color: SHELL_INK }}>Your own pace. Finish whenever you like.</Copy>
       ) : (
         startLevel.goals.map((goalLine, i) => (
-          <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <View key={i} {...piece(copy, `goals-${i}`)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <StarDisplay stars={i + 1} size={18} />
             <Copy style={{ flex: 1, color: i === 0 ? SHELL_INK : SHELL_MUTED, fontSize: i === 0 ? 17 : 14, lineHeight: i === 0 ? 22 : 19, fontWeight: i === 0 ? "800" : "600" }}>
               {goalLine}
@@ -954,20 +992,21 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         detail={helperLine}
         value={person.helper}
         onChange={value => arcade({ type: "helper", value }, expected)}
+        measure={pieceRows(copy, "helper")}
       />
     </View>
 
     {startLevel !== "endless" && !together && !comfort.youngChild && daresFor(game.id, startLevel.id).length > 0 && (
-      <DareChoice dares={daresFor(game.id, startLevel.id)} selected={dare} marked={marked} onSelect={slot => { setDare(slot); if (slot !== null) setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 0); }} />
+      <DareChoice measure={pieceRows(copy, "dare")} dares={daresFor(game.id, startLevel.id)} selected={dare} marked={marked} onSelect={slot => { setDare(slot); if (slot !== null) setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 0); }} />
     )}
 
-    {play.familyMatch && <FamilySetup mode={mode} strength={strength} match={match} onMode={setMode} onStrength={setStrength} onMatch={editMatch} learners={learnersOn ? { people: partnerChips(store.save, owner.id), choice: partner, onChoice: setPartner } : undefined} />}
+    {play.familyMatch && <FamilySetup measure={pieceRows(copy, "family")} mode={mode} strength={strength} match={match} onMode={setMode} onStrength={setStrength} onMatch={editMatch} learners={learnersOn ? { people: partnerChips(store.save, owner.id), choice: partner, onChoice: setPartner } : undefined} />}
 
     {startLevel === "endless" && !together && (
       <View style={{ width: "100%", gap: 10 }}>
-        <Copy style={{ color: SHELL_INK, fontWeight: "700" }}>Name for the local family board</Copy>
-        <TextInput accessibilityLabel="Free-play player name" value={name} maxLength={24} onChangeText={setName} style={[styles.input, { borderColor: SHELL_BORDER, backgroundColor: SHELL_PAPER, color: SHELL_INK }]} />
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{store.save.players?.map(n => <Chip key={n} selected={name === n} onPress={() => setName(n)}>{n}</Chip>)}</View>
+        <Copy {...textPiece(copy, "name-label")} style={{ color: SHELL_INK, fontWeight: "700" }}>Name for the local family board</Copy>
+        <TextInput {...piece(copy, "name-field")} accessibilityLabel="Free-play player name" value={name} maxLength={24} onChangeText={setName} style={[styles.input, { borderColor: SHELL_BORDER, backgroundColor: SHELL_PAPER, color: SHELL_INK }]} />
+        <View {...piece(copy, "name-chips")} style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{store.save.players?.map(n => <Chip key={n} selected={name === n} onPress={() => setName(n)}>{n}</Chip>)}</View>
       </View>
     )}
   </>;
@@ -976,7 +1015,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // Its words stop growing where they would take more than two lines of their share of the dock (its 1 to Start's 1.25,
   // less a 12 pt gap and the button's padding and border), and at 1.5x on a phone held sideways.
   const howToMax = linesFitMultiplier("How to play · show me", 16, (Math.min(960, usableWidth - 32) - 12) / 2.25 - 29, 2, sideways ? CHROME_MAX : headerTextMax);
-  const startHowTo = twoColumns ? (
+  const startHowTo = (copy: boolean) => twoColumns ? (
     <Button
       quiet
       compact
@@ -988,7 +1027,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
       How to play · show me
     </Button>
   ) : (
-    <View style={{ width: "100%" }}>
+    <View {...piece(copy, "howto")} style={{ width: "100%" }}>
       <Button
         quiet
         compact
@@ -1024,13 +1063,65 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     if (playing) box.view = 0;
     if (turned || resultTurned || was.level !== startLevel || (playing && !was.playing)) { box.y = 0; scroll.current?.scrollTo({ y: 0, animated: false }); }
     if (!startTracked) { box.top = 0; box.bottom = 0; }
+    // The pieces' places go with the card they were taken from: a turn, another level or the card going starts them
+    // again, and the pieces are measured where they are drawn next. The start area's height and "More below"'s row stay
+    // while they are drawn (a card opened in an area of the same size reports no new layout), and go with them.
+    if (!startTracked || turned || was.level !== startLevel) pieces.reset();
     startWas.current = { level: startLevel, sideways: twoColumns, playing, result, resultShape, resultSideways: sideways };
     box.tracked = startTracked;
     if (!shownResult) Object.assign(resultBox.current, { top: 0, bottom: 0, screen: 0, column: 0, actions: 0, actionsH: 0 });
     // Between one column and two, the buttons are drawn again (in a column of their own, or out of it), and report it there.
     if (resultRedrawn) { lastLift.current = 0; liftTo.current?.(0); Object.assign(resultBox.current, { actions: 0, actionsH: 0, ...!sideways && { column: 0 } }); }
     resultBox.current.tracked = shownResult; measureMore();
-  }, [startTracked, startLevel, twoColumns, playing, result, sideways, resultShape, measureMore]);
+  }, [startTracked, startLevel, twoColumns, playing, result, sideways, resultShape, measureMore, pieces]);
+  // What the first view is measured with: whether the star goals and Helper stay in view (two columns on a phone held
+  // sideways), and the text size "More below" is drawn at. A sweep measures the start area's height (the scroll view
+  // and "More below" together, which the snap never changes), "More below"'s own row and every piece: on native each
+  // piece against the card's area, its ancestor, and the area and row by their own size (`measure`), each answering
+  // later and measuring the first view again when it does; on the web from the page, with the area's and the card's
+  // places, which react-native-web never reports when only they move. Every piece that lays out or whose lines change
+  // asks for a sweep, and the asks of one frame make one. The screen sweeps at once when the card's shape may have
+  // changed (another card, a turn, a new size or text size, a sheet closing, "More below" coming or going). Nothing is
+  // read while the card is scrolled (the first view is only at its top: it sweeps again on the way back) or a sheet
+  // is over it.
+  const startAreaNode = useRef<View | null>(null), startMoreRow = useRef<View | null>(null), startCardNode = useRef<View>(null);
+  const startArea = useCallback((node: View | null) => { startAreaNode.current = node; if (!node) firstView.current.area = 0; }, []);
+  const startRow = useCallback((node: View | null) => { startMoreRow.current = node; if (!node) firstView.current.row = 0; }, []);
+  const startCovered = useRef(false), startAsked = useRef(false);
+  const remeasureStart = useCallback(() => {
+    startAsked.current = false;
+    const box = startBox.current;
+    if (!box.tracked || box.y > 0.5 || startCovered.current) return;
+    const f = firstView.current;
+    if (web) {
+      const rect = (node: unknown) => (node as { getBoundingClientRect?: () => { top: number; bottom: number; height: number } } | null)?.getBoundingClientRect?.();
+      const area = rect(pieces.area), content = rect((pieces.area as { parentElement?: unknown } | null)?.parentElement), card = rect(startCardNode.current);
+      f.area = rect(startAreaNode.current)?.height ?? 0; f.row = rect(startMoreRow.current)?.height ?? 0;
+      if (area && content) box.top = area.top - content.top;
+      if (area && card) box.bottom = card.bottom - area.top;
+      pieces.readDom();
+      measureMore();
+    } else {
+      StartPieces.measureHeight(startAreaNode.current, tall => { f.area = tall; measureMore(); });
+      StartPieces.measureHeight(startMoreRow.current, tall => { f.row = tall; measureMore(); });
+      pieces.measureNative(measureMore);
+    }
+  }, [web, pieces, measureMore]);
+  const askStart = useCallback(() => {
+    if (startAsked.current) return;
+    startAsked.current = true;
+    nextFrame(remeasureStart);
+  }, [remeasureStart]);
+  const startShape = `${startTracked}:${startLevel === "endless" ? "endless" : startLevel?.id ?? ""}:${twoColumns}:${phoneColumns}:${width}x${height}:${fontScale}:${!!sheet}:${moreBelow}`;
+  const sweptShape = useRef("");
+  useLayoutEffect(() => {
+    Object.assign(firstView.current, { keep: phoneColumns, scale: fontScale });
+    startCovered.current = !!sheet;
+    pieces.listen(askStart);
+    if (sweptShape.current !== startShape) { sweptShape.current = startShape; remeasureStart(); }
+  });
+  const onStartFrame = (event: LayoutChangeEvent) => { firstView.current.area = event.nativeEvent.layout.height; askStart(); };
+  const onStartMoreRow = (event: LayoutChangeEvent) => { firstView.current.row = event.nativeEvent.layout.height; askStart(); };
   // On the web a view reports its size, never its place (react-native-web watches each view's box), so the buttons'
   // place goes stale when what is above them changes height (the break reminder going, the save banner coming or going,
   // a resized window) and they keep their own size. There, while the result shows, its places are read from the page
@@ -1178,15 +1269,17 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
   // which moves the running board to a new parent, and Android then throws its 3D surface away.
   // The start card and its dock, as the start area draws them, or as the round's cover draws a copy of them (`copy`:
   // no test IDs and no measures, so the copy never stands in for the card the start area measures).
-  const onStartArea = (event: LayoutChangeEvent) => { startBox.current.top = event.nativeEvent.layout.y; measureMore(); };
-  const onStartCard = (event: LayoutChangeEvent) => { const { y, height: tall } = event.nativeEvent.layout; startBox.current.bottom = y + tall; measureMore(); };
+  // The card's area moving (the save banner, the top padding on a turn) or the card changing measures the first view again.
+  const onStartArea = (event: LayoutChangeEvent) => { startBox.current.top = event.nativeEvent.layout.y; measureMore(); askStart(); };
+  const onStartCard = (event: LayoutChangeEvent) => { const { y, height: tall } = event.nativeEvent.layout; startBox.current.bottom = y + tall; measureMore(); askStart(); };
   const onStartAbout = (event: LayoutChangeEvent) => measureSplit("about", event.nativeEvent.layout.height);
   const onStartChoices = (event: LayoutChangeEvent) => measureSplit("choices", event.nativeEvent.layout.height);
   const onDockStart = () => { if (p.coached) start(); else teach(true); };
   const startCard = (copy: boolean) => (
-        <View style={{ flexGrow: 1, minHeight: Math.max(0, height - insets.top - insets.bottom - 162), justifyContent: "center", alignItems: "center", paddingHorizontal: 16, paddingBottom: 12, gap: 12 }} onLayout={copy ? undefined : onStartArea}>
-          {!startColumns && <Hero game={game.id} size={cardHero} outfit={p.outfit} active={!copy && foreground && !sheet} companion={heroPicture} />}
+        <View style={{ flexGrow: 1, minHeight: Math.max(0, height - insets.top - insets.bottom - 162), justifyContent: "center", alignItems: "center", paddingHorizontal: 16, paddingBottom: 12, gap: 12 }} ref={copy ? undefined : pieces.setArea} onLayout={copy ? undefined : onStartArea}>
+          {!startColumns && !startShortWindow && <Hero game={game.id} size={cardHero} outfit={p.outfit} active={!copy && foreground && !sheet} companion={heroPicture} />}
           <View
+            {...!copy && { ref: startCardNode }}
             testID={copy ? undefined : "arcade-start-card"}
             onLayout={copy ? undefined : onStartCard}
             style={{
@@ -1210,21 +1303,24 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
                   // it where the name or its pill would not fit beside it whole.
                   <View style={heroBeside ? { flexDirection: "row", alignItems: "center", gap: 12 } : { gap: 8, alignItems: "flex-start" }}>
                     <Hero game={game.id} size={START_SIDE_HERO} outfit={p.outfit} active={!copy && foreground && !sheet} companion={heroPicture} />
-                    <View style={{ ...heroBeside && { flex: 1 }, minWidth: 0, gap: 6, alignItems: "flex-start" }}>{startBadge}{startTitle}</View>
+                    <View style={{ ...heroBeside && { flex: 1 }, minWidth: 0, gap: 6, alignItems: "flex-start" }}>{startBadge(copy)}{startTitle(copy)}</View>
                   </View>
                 ) : <>
                   <Hero game={game.id} size={cardHero} outfit={p.outfit} active={!copy && foreground && !sheet} companion={heroPicture} />
-                  {startBadge}{startTitle}
+                  {startBadge(copy)}{startTitle(copy)}
                 </>}
-                {startWords}
+                {startWords(copy)}
               </View>
               <View testID={copy ? undefined : "arcade-start-choices"} onLayout={copy ? undefined : onStartChoices} style={{ flex: choicesFlex, minWidth: 0, gap: sideways ? 10 : 14 }}>
-                {startChoices}
+                {startChoices(copy)}
               </View>
             </> : <>
-              {startBadge}{startTitle}{startWords}{startChoices}
+              {startBadge(copy)}
+              {startTitle(copy)}
+              {startWords(copy)}
+              {startChoices(copy)}
               {/* Held sideways, "How to play" sits in the dock beside Start instead, so it is never cut at the dock's edge. */}
-              {!twoColumns && startHowTo}
+              {!twoColumns && startHowTo(copy)}
             </>}
           </View>
         </View>
@@ -1244,7 +1340,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
             reader and the Tab key meet them. Before the child has been shown the game, Start itself says "Show me & play"
             and does the same, so it stands alone. */}
         <View style={{ width: "100%", maxWidth: twoColumns ? 960 : cardMax, alignSelf: "center", ...howTo && { flexDirection: "row" as const, gap: 12 } }}>
-          {howTo && startHowTo}
+          {howTo && startHowTo(copy)}
           <Button
             maxFontSizeMultiplier={headerTextMax}
             onPress={onDockStart}
@@ -1290,7 +1386,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
             </View>
             {more && <StartFade/>}
           </View>
-          {more && <StartMore fontScale={fontScale}/>}
+          {more && <StartMore fontScale={fontScale} below={startSnap}/>}
         </View>
         {startDock(true, coached)}
       </View>
@@ -1419,10 +1515,16 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
     {playing ? <View key="arena" ref={arenaRef} testID="arcade-arena" {...web && { tabIndex: -1 as const }} style={[{ flex: 1, minHeight: 0, overflow: "hidden" }, web && { outlineWidth: 0 }]} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setArena(previous => previous.width === width && previous.height === height ? previous : { width, height });
-    }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <View key="start" testID="arcade-start-area" style={{ flex: 1, minHeight: 0 }}><View style={{ flex: 1, minHeight: 0 }}><ScrollView ref={scroll}
+    }}><SaveStatus/>{board}{!ownWeather && <GlobalWeatherLayer atmosphere={atmosphere} width={arena.width} height={arena.height} active={active} tint={false} sky={false} subtle/>}</View> : <View key="start" ref={startArea} testID="arcade-start-area" onLayout={onStartFrame} style={{ flex: 1, minHeight: 0 }}><View style={{ flex: 1, minHeight: 0 }}><ScrollView ref={scroll}
       // Always reported, from the level map on: a scroll view reports its size only when it changes, which may be before the card opens.
       onLayout={(event: LayoutChangeEvent) => { startBox.current.view = event.nativeEvent.layout.height; measureMore(); }}
-      onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => { startBox.current.y = event.nativeEvent.contentOffset.y; if (startBox.current.tracked || resultBox.current.tracked) measureMore(); }}
+      onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
+        const box = startBox.current, down = box.y > 0.5;
+        box.y = event.nativeEvent.contentOffset.y;
+        if (box.tracked || resultBox.current.tracked) measureMore();
+        // Back at the card's top, its first view is measured again: nothing was read while it was scrolled.
+        if (box.tracked && down && box.y <= 0.5) askStart();
+      }}
       scrollEventThrottle={16}
       contentContainerStyle={{ flexGrow: 1, width: "100%", paddingTop: startShown && startColumns && sideways ? 4 : 10, paddingBottom: 24, gap: 12 }}>
       <SaveStatus/>
@@ -1659,7 +1761,7 @@ export function ArcadeGameScreen({ game, debug = false }: { game: ArcadeGame; de
         /* Elevated Warm Storybook Start Card */
         startCard(false)
       ) : board}
-    </ScrollView>{startTracked && moreBelow && <StartFade/>}</View>{startTracked && moreBelow && <StartMore fontScale={fontScale}/>}{!startTracked && resultMore && <StartMore testID="arcade-result-more" fontScale={fontScale}/>}</View>}
+    </ScrollView>{startTracked && moreBelow && <StartFade/>}</View>{startTracked && moreBelow && <StartMore fontScale={fontScale} below={startSnap} rowRef={startRow} onRow={onStartMoreRow}/>}{!startTracked && resultMore && <StartMore testID="arcade-result-more" fontScale={fontScale}/>}</View>}
 
     {/* Coral Primary CTA Start Dock */}
     {!playing && level && !result && startDock(false)}

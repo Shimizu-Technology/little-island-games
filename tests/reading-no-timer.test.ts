@@ -69,8 +69,11 @@ const ALLOWED: Record<string, string> = {
   // All three changed again when Sheet gained "More below" (its scroll view's extent) and `focusOnOpen` (hub/small-screens);
   // the opening callback now sends a screen reader to the `focusOnOpen` button, else the title, and one new timer moves
   // the web focus to that button as the browser's modal opens.
-  "src/components/ui.tsx#animation-callback#64e37aeec9a3": "motion: a sheet unmounts once its closing slide finishes",
-  "src/components/ui.tsx#animation-callback#1fd27fe6e538": "motion: a sheet drawn over a game sends a screen reader to its `focusOnOpen` button, else its title, once it can be seen",
+  // Both animation callbacks changed again when ui.tsx named its padding and border numbers (INPUT_PADDING,
+  // BUTTON_PADDING_V and the rest; the start card's first view reads them, hub/card-entrance #695): the styles the keys
+  // bind now use those names. The callbacks are word for word the same, with no new clocks.
+  "src/components/ui.tsx#animation-callback#fd31e9768598": "motion: a sheet unmounts once its closing slide finishes",
+  "src/components/ui.tsx#animation-callback#07d3c0298c1b": "motion: a sheet drawn over a game sends a screen reader to its `focusOnOpen` button, else its title, once it can be seen",
   "src/components/ui.tsx#timeout#17e18a26207d": "focus: on the web, a sheet given `returnFocusTo` (only the arcade Pause sheet) moves the keyboard focus once, in the next task after it has closed, and only if nothing else has taken it; it never saves, speaks or moves a round",
   "src/components/ui.tsx#timeout#72f201e599ab": "focus: on the web, a sheet given `focusOnOpen` (only the arcade Pause sheet, back from How to play) moves the keyboard focus to that button once, in the next task after its modal opens; it never saves, speaks or moves a round",
   // Ids, seeds and calendar days: read once, never shown, never time on a task

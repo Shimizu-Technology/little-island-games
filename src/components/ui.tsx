@@ -6,6 +6,7 @@ import {
   BackHandler,
   Keyboard,
   KeyboardAvoidingView,
+  LayoutChangeEvent,
   Modal,
   PanResponder,
   Pressable,
@@ -143,14 +144,19 @@ export function Copy({ children, style, ...props }: TextProps) {
   const nunito = useNunitoStyle("600", style);
   return <Text {...props} style={[styles.copy, style, nunito]}>{children}</Text>;
 }
-export function Heading({ children, style, maxFontSizeMultiplier, ref }: { children: React.ReactNode; style?: StyleProp<TextStyle>; maxFontSizeMultiplier?: number; ref?: React.Ref<React.ComponentRef<typeof Text>> }) {
+export function Heading({ children, style, maxFontSizeMultiplier, ref, onLayout, onTextLayout }: { children: React.ReactNode; style?: StyleProp<TextStyle>; maxFontSizeMultiplier?: number; ref?: React.Ref<React.ComponentRef<typeof Text>>; onLayout?: TextProps["onLayout"]; onTextLayout?: TextProps["onTextLayout"] }) {
   const nunito = useNunitoStyle("800", style);
   return (
-    <Text ref={ref} accessibilityRole="header" maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.heading, style, nunito]}>
+    <Text ref={ref} {...onLayout && { onLayout }} {...onTextLayout && { onTextLayout }} accessibilityRole="header" maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.heading, style, nunito]}>
       {children}
     </Text>
   );
 }
+/** A text field's padding and border (`styles.input`), and a button's: its vertical padding, a compact one's, and a quiet
+ * button's bottom border (`styles.button`, `styles.quiet`). The start card's first view lets a box lose its own bottom
+ * padding under the edge, never its words (`startPieceInset`), so it reads them from here. */
+export const INPUT_PADDING = 15, INPUT_BORDER = 1;
+export const BUTTON_PADDING_V = 12, BUTTON_COMPACT_PADDING_V = 9, QUIET_BORDER_BOTTOM = 2;
 export function Button({
   children,
   onPress,
@@ -208,7 +214,7 @@ export function Button({
       style={[
         styles.button,
         quiet && styles.quiet,
-        compact && { minHeight: 44, paddingHorizontal: 13, paddingVertical: 9 },
+        compact && { minHeight: 44, paddingHorizontal: 13, paddingVertical: BUTTON_COMPACT_PADDING_V },
         selected && { backgroundColor: C.teal, borderColor: "#144F4B" },
         disabled && { opacity: 0.45 },
         pressed && { opacity: 0.85 },
@@ -299,6 +305,12 @@ export function Chip({
     </Button>
   );
 }
+/** The layout props a card gives a piece it measures: its ref and its layout callback, and a text's lines. */
+export type MeasureProps = { ref?: (node: unknown) => void; onLayout?: (event: LayoutChangeEvent) => void };
+export type TextMeasureProps = MeasureProps & { onTextLayout?: TextProps["onTextLayout"] };
+/** What a card gives a component whose parts it measures one by one (the start card's first view): each part's props,
+ * by its name, for a view and for a text (whose lines are measured too). */
+export type Measure = { view: (part: string) => MeasureProps | undefined; text: (part: string) => TextMeasureProps | undefined };
 /**
  * A labelled on/off setting row. The whole row is the one switch, at least 44 pt tall and as wide as its words, so a
  * small finger can't miss it: the switch at its end is only the picture of it. On iOS and Android that picture is the
@@ -312,12 +324,15 @@ export function ToggleRow({
   value,
   disabled,
   onChange,
+  measure,
 }: {
   label: string;
   detail?: string;
   value: boolean;
   disabled?: boolean;
   onChange: (value: boolean) => void;
+  /** The row, and its label, detail and switch, each measured for a card (the start card's first view). */
+  measure?: Measure;
 }) {
   // At accessibility text sizes a switch beside the words leaves them a word or two per line, so it moves below.
   const stacked = useWindowDimensions().fontScale >= LARGE_TEXT;
@@ -335,6 +350,7 @@ export function ToggleRow({
   const webProps = (Platform.OS === "web" ? { onKeyDown: keyDown, ...(detail ? { "aria-describedby": detailId } : {}) } : {}) as object;
   return (
     <Pressable
+      {...measure?.view("row")}
       testID="toggle-row"
       accessibilityRole="switch"
       accessibilityLabel={label}
@@ -354,10 +370,11 @@ export function ToggleRow({
       {...webProps}
     >
       <View style={stacked ? undefined : { flex: 1 }}>
-        <Text style={[{ fontFamily: font, fontSize: 17, fontWeight: "700", color: C.ink }, nunito]}>{label}</Text>
-        {detail && <Copy nativeID={detailId} style={{ fontSize: 13, lineHeight: 18 }}>{detail}</Copy>}
+        <Text {...measure?.text("label")} style={[{ fontFamily: font, fontSize: 17, fontWeight: "700", color: C.ink }, nunito]}>{label}</Text>
+        {detail && <Copy {...measure?.text("detail")} nativeID={detailId} style={{ fontSize: 13, lineHeight: 18 }}>{detail}</Copy>}
       </View>
       <View
+        {...measure?.view("switch")}
         testID="toggle-picture"
         pointerEvents="none"
         accessibilityElementsHidden
@@ -765,7 +782,7 @@ export const styles = StyleSheet.create({
   button: {
     minHeight: 48,
     paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingVertical: BUTTON_PADDING_V,
     borderRadius: 16,
     borderWidth: 1,
     borderBottomWidth: 3,
@@ -774,7 +791,7 @@ export const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  quiet: { backgroundColor: C.paper, borderColor: C.line, borderBottomWidth: 2 },
+  quiet: { backgroundColor: C.paper, borderColor: C.line, borderBottomWidth: QUIET_BORDER_BOTTOM },
   buttonText: { fontFamily: font, fontSize: 15, fontWeight: "800", color: C.ink },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   modalBackdrop: {
@@ -790,10 +807,10 @@ export const styles = StyleSheet.create({
   status: { alignSelf: "stretch", padding: 12, borderRadius: 16, backgroundColor: C.sand, marginBottom: 12 },
   board: { alignSelf: "center", overflow: "hidden", borderRadius: 20, borderWidth: 2, borderColor: C.ink },
   input: {
-    borderWidth: 1,
+    borderWidth: INPUT_BORDER,
     borderColor: C.line,
     borderRadius: 14,
-    padding: 15,
+    padding: INPUT_PADDING,
     fontFamily: font,
     fontSize: 18,
     color: C.ink,

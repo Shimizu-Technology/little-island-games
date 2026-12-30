@@ -20,6 +20,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArcadeBoardProps } from '../src/arcade/plays';
+import type { ArcadeResult } from '../src/arcade/types';
 
 const rt = vi.hoisted(() => ({
   os: 'ios' as 'ios' | 'web',
@@ -42,6 +43,15 @@ const rt = vi.hoisted(() => ({
   keys: 0,
   /** The result entrance's timings, and the Reduce Motion and screen reader answers. */
   timings: [] as { toValue: number; duration: number }[],
+  /** How drawn the result was when each entrance started (hub/card-entrance). */
+  froms: [] as number[],
+  /** The result entrance's opacity as each render draws it, before any effect runs: [0] is its first committed frame. */
+  drawnOpacity: [] as number[],
+  /** How many times an entrance made its rise from its fade (the rise is made once for each entrance). */
+  interpolations: 0,
+  /** While set, the store turns a round's finish away, as a full or failing device would; and every finish it took. */
+  refuseFinish: false,
+  finishes: 0,
   reduced: false,
   reader: false,
   /** Where the screen sent the screen reader. */
@@ -89,19 +99,28 @@ const dialog = fakeNode();
 const viewport = vi.hoisted(() => ({ width: 390, height: 844, fontScale: 1 }));
 const db = vi.hoisted(() => ({ raw: null as string | null }));
 
-vi.mock('react-native', () => {
+vi.mock('react-native', async () => {
+  const { createElement } = await import('react');
   class Value {
     value: number;
     constructor(value: number) { this.value = value; }
     setValue(value: number) { this.value = value; }
-    interpolate(config: { inputRange: number[]; outputRange: number[] }) { return { interpolated: config }; }
+    interpolate(config: { inputRange: number[]; outputRange: number[] }) { rt.interpolations++; return { interpolated: config }; }
   }
+  // The result's entrance reports its opacity as it renders: what the frame committed from that render draws.
+  const AnimatedView = (props: { testID?: string; style?: unknown }) => {
+    if (props.testID === 'arcade-result-entrance') {
+      const opacity = [props.style].flat(9).find(s => s && typeof s === 'object' && 'opacity' in s) as { opacity: Value } | undefined;
+      if (opacity) rt.drawnOpacity.push(opacity.opacity.value);
+    }
+    return createElement('AnimatedView', props);
+  };
   return {
     View: 'View', TextInput: 'TextInput', ScrollView: 'ScrollView',
     Animated: {
-      View: 'AnimatedView', Value,
+      View: AnimatedView, Value,
       // Lands at once; the test reads what it was asked for.
-      timing: (value: Value, config: { toValue: number; duration: number }) => ({ start: () => { rt.timings.push({ toValue: config.toValue, duration: config.duration }); value.setValue(config.toValue); }, stop: () => { rt.stopped++; } }),
+      timing: (value: Value, config: { toValue: number; duration: number }) => ({ start: () => { rt.froms.push(value.value); rt.timings.push({ toValue: config.toValue, duration: config.duration }); value.setValue(config.toValue); }, stop: () => { rt.stopped++; } }),
     },
     Platform: { get OS() { return rt.os; }, select: (o: Record<string, unknown>) => o[rt.os] ?? o.default },
     PixelRatio: { getPixelSizeForLayoutSize: (n: number) => n * 2 },
@@ -121,6 +140,15 @@ vi.mock('../src/state/storage', () => ({ storage: { get: async () => db.raw, set
   db.raw = raw;
 }, preserve: async () => {} } }));
 vi.mock('../src/ui/fonts', () => ({ useNunitoLoaded: () => false }));
+vi.mock('../src/arcade/saveAction', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/arcade/saveAction')>();
+  return { ...real, applyArcadeAction: (...args: Parameters<typeof real.applyArcadeAction>) => {
+    if (args[1].type !== 'finish') return real.applyArcadeAction(...args);
+    if (rt.refuseFinish) return args[0];
+    rt.finishes++;
+    return real.applyArcadeAction(...args);
+  } };
+});
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
 vi.mock('react-native-svg', () => ({ default: 'Svg', Rect: 'Rect' }));
 vi.mock('expo-router', () => { const navigation = { setOptions() {} }; return { router: { replace() {} }, useNavigation: () => navigation }; });
@@ -221,7 +249,7 @@ vi.mock('../src/arcade/plays', async importOriginal => {
   return { ...actual, arcadePlays: { ...actual.arcadePlays, 'crab-crossing': { ...crossing, Board: TestBoard, Teach: TestLesson, ownLesson: undefined, PauseExtra: undefined, Scene: undefined, onMap: undefined } } };
 });
 
-const { ARCADE_FIRST_FRAME_LIMIT, ArcadeGameScreen, RESULT_ENTRANCE_MS, RESULT_FADE_MS, RESULT_RISE, RESULT_PIN_MARGIN: ARCADE_RESULT_PIN_MARGIN, RESULT_PIN_ABOVE: ARCADE_RESULT_PIN_ABOVE, RESULT_PIN_MAX_SHARE: ARCADE_RESULT_PIN_MAX_SHARE, resultLift, uncoverBy } = await import('../src/arcade/ArcadeScreen');
+const { ARCADE_FIRST_FRAME_LIMIT, ArcadeGameScreen, RESULT_ENTRANCE_FROM, RESULT_ENTRANCE_MS, RESULT_FADE_MS, RESULT_RISE, RESULT_PIN_MARGIN: ARCADE_RESULT_PIN_MARGIN, RESULT_PIN_ABOVE: ARCADE_RESULT_PIN_ABOVE, RESULT_PIN_MAX_SHARE: ARCADE_RESULT_PIN_MAX_SHARE, resultLift, uncoverBy } = await import('../src/arcade/ArcadeScreen');
 const { arcadeGames } = await import('../src/arcade/registry');
 const { GLStage } = await import('../src/arcade/kit3d/GLStage');
 const { StoreProvider } = await import('../src/state/Store');
@@ -313,7 +341,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
   vi.stubGlobal('requestAnimationFrame', (run: (t: number) => void) => rt.raf.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], reduced: false, reader: false, sent: [], foreground: true, said: 0, narration: true, spoken: [], stopped: 0, lesson: [], lessonHeld: [], tones: [], lessonKeys: 0, keyups: 0, lessonTone: null, boardTone: null, dom: false, nodes: {}, breakDue: false, scrolledTo: [], voice: [], twoLearners: false, store: null, failWrites: false, holdWrites: false, refuseWrite: null });
+  Object.assign(rt, { os: 'ios', kind: '2d', Lazy: null, creates: [], raf: [], drawn: 0, done: null, active: [], keys: 0, timings: [], froms: [], drawnOpacity: [], interpolations: 0, refuseFinish: false, finishes: 0, reduced: false, reader: false, sent: [], foreground: true, said: 0, narration: true, spoken: [], stopped: 0, lesson: [], lessonHeld: [], tones: [], lessonKeys: 0, keyups: 0, lessonTone: null, boardTone: null, dom: false, nodes: {}, breakDue: false, scrolledTo: [], voice: [], twoLearners: false, store: null, failWrites: false, holdWrites: false, refuseWrite: null });
   dialog.attrs.clear();
 });
 afterEach(async () => {
@@ -350,6 +378,12 @@ describe('a round drawn on the shared GLStage keeps the start card up until its 
     expect(flat(copy.props.style)).toMatchObject({ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 30 });
     // The round under it is hidden from screen readers until it shows.
     expect(underSheets().props.accessibilityElementsHidden).toBe(true);
+    // The copy is never measured: none of its pieces reports a layout or its lines (hub/card-entrance), so the card the
+    // start area draws next is measured from its own pieces.
+    expect(copy.findAll(n => typeof n.type === 'string' && (!!n.props.onLayout || !!n.props.onTextLayout))).toEqual([]);
+    // …and none of its parts is handed the measures: Helper's row (ui is mocked here, so ToggleRow is a stand-in element
+    // whose props are its own), a dare and the family setup (components).
+    expect(copy.findAll(n => n.props.measure !== undefined).map(n => String(typeof n.type === 'string' ? n.type : (n.type as { name?: string }).name))).toEqual([]);
     // The GL context comes, and the stage draws its first frame: the cover stays for that frame to reach the screen.
     await act(async () => { rt.creates.at(-1)!(context); });
     await frame();
@@ -784,7 +818,7 @@ describe('the result card\'s entrance', () => {
   async function finish() {
     rt.kind = '2d';
     await playFromCard();
-    rt.timings.length = 0;
+    rt.timings.length = 0; rt.froms.length = 0;
     await act(async () => { root!.root.findAll(n => typeof n.props.onResult === 'function')[0].props.onResult({ cleared: true, stars: 3, score: 420, detail: 'Cleared' }); });
   }
   const entrance = () => root!.root.findAll(n => String(n.type) === 'AnimatedView' && n.props.testID === 'arcade-result-entrance');
@@ -796,9 +830,36 @@ describe('the result card\'s entrance', () => {
     expect(entrance()[0].findAll(n => n.props.testID === 'arcade-result-card').length).toBeGreaterThan(0);
     const style = flat(entrance()[0].props.style);
     expect(style.opacity).toBeDefined();
-    expect(style.transform).toEqual([{ translateY: { interpolated: { inputRange: [0, 1], outputRange: [RESULT_RISE, 0] } } }]);
+    expect(style.transform).toEqual([{ translateY: { interpolated: { inputRange: [RESULT_ENTRANCE_FROM, 1], outputRange: [RESULT_RISE, 0] } } }]);
     expect(rt.timings).toEqual([{ toValue: 1, duration: RESULT_ENTRANCE_MS }]);
   });
+
+  // hub/card-entrance: the round's scene goes in the frame the result comes. A fade from nothing drew that frame as the
+  // bare page and its header, a blank flash between the game and the card; the card is now there on that frame.
+  for (const [motion, reduced, ms] of [['normal motion', false, RESULT_ENTRANCE_MS], ['Reduce Motion', true, RESULT_FADE_MS]] as const) {
+    for (const [how, result] of [
+      ['a cleared round', { cleared: true, stars: 3, score: 420, detail: 'Cleared' }],
+      ['a round that runs out', { cleared: false, stars: 0, score: 40, detail: 'Out of time' }],
+      ['a round ended with Finish', { cleared: false, stars: 0, score: 76, detail: 'Finished', outcome: 'stopped' }],
+    ] as const) {
+      it(`${how}, ${motion}: the frame the scene goes in already shows the card, half drawn, which settles over ${ms} ms`, async () => {
+        rt.reduced = reduced;
+        rt.kind = '2d';
+        await playFromCard();
+        rt.timings.length = 0; rt.froms.length = 0;
+        await act(async () => { root!.root.findAll(n => typeof n.props.onResult === 'function')[0].props.onResult(result); });
+        // The board is gone and the card is in the entrance in the same frame…
+        expect(root!.root.findAll(n => typeof n.props.onResult === 'function')).toHaveLength(0);
+        expect(entrance()[0].findAll(n => n.props.testID === 'arcade-result-card').length).toBeGreaterThan(0);
+        // …and that frame draws it half drawn, never from nothing over the empty page.
+        expect(RESULT_ENTRANCE_FROM).toBeGreaterThanOrEqual(0.5);
+        expect(rt.froms).toEqual([RESULT_ENTRANCE_FROM]);
+        expect(rt.timings).toEqual([{ toValue: 1, duration: ms }]);
+        const style = flat(entrance()[0].props.style);
+        expect(style.transform).toEqual(reduced ? undefined : [{ translateY: { interpolated: { inputRange: [RESULT_ENTRANCE_FROM, 1], outputRange: [RESULT_RISE, 0] } } }]);
+      });
+    }
+  }
 
   it(`under Reduce Motion: a plain ${RESULT_FADE_MS} ms fade, with no movement`, async () => {
     rt.reduced = true;
@@ -824,7 +885,98 @@ describe('the result card\'s entrance', () => {
     const style = flat(entrance()[0].props.style);
     expect(style.transform).toBeUndefined();
     expect((style.opacity as { value: number }).value).toBe(1);
+    expect(rt.drawnOpacity[0]).toBe(1);
     expect(rt.timings).toHaveLength(0);
+  });
+
+  /** End the round on the board (after the round's own frames, where it has them) and keep what the entrance drew. */
+  async function endRound(result: ArcadeResult = { cleared: true, stars: 3, score: 420, detail: 'Cleared' }) {
+    rt.timings.length = 0; rt.froms.length = 0; rt.drawnOpacity.length = 0;
+    await act(async () => { root!.root.findAll(n => typeof n.props.onResult === 'function')[0].props.onResult(result); });
+  }
+  // hub/card-entrance, review 1: what the first committed frame draws, read as it renders, before the entrance's effect
+  // starts its timing.
+  for (const [motion, reduced] of [['normal motion', false], ['Reduce Motion', true]] as const) {
+    it(`${motion}: the entrance's first committed frame draws the card at ${RESULT_ENTRANCE_FROM}, before any effect runs`, async () => {
+      rt.reduced = reduced;
+      rt.kind = '2d';
+      await playFromCard();
+      await endRound();
+      expect(rt.drawnOpacity[0]).toBe(RESULT_ENTRANCE_FROM);
+      expect(rt.froms).toEqual([RESULT_ENTRANCE_FROM]);
+    });
+  }
+
+  it('the round is saved once, and its card makes one entrance: the board reporting its result twice, and a redraw, add neither', async () => {
+    rt.kind = '2d';
+    await playFromCard();
+    rt.finishes = 0; rt.tones.length = 0; rt.timings.length = 0; rt.froms.length = 0; rt.drawnOpacity.length = 0;
+    // The board's own onResult, called twice before the screen draws again (a board that reports its end twice).
+    const onResult = root!.root.findAll(n => typeof n.props.onResult === 'function')[0].props.onResult as (r: ArcadeResult) => void;
+    const result: ArcadeResult = { cleared: true, stars: 3, score: 420, detail: 'Cleared' };
+    await act(async () => { onResult(result); onResult(result); });
+    expect(rt.finishes).toBe(1);
+    expect(rt.tones.filter(t => t === 'clear'), 'the clear tone, once').toHaveLength(1);
+    expect(rt.froms).toEqual([RESULT_ENTRANCE_FROM]);
+    expect(root!.root.findAll(n => typeof n.props.onResult === 'function')).toHaveLength(0);
+    await act(async () => { onResult(result); });
+    expect(rt.finishes).toBe(1);
+    await act(async () => { root!.update(screen()); });
+    await act(async () => { root!.update(screen()); });
+    expect(rt.finishes).toBe(1);
+    expect(entrance()).toHaveLength(1);
+    expect(rt.froms).toEqual([RESULT_ENTRANCE_FROM]);
+    // The rise is made from the fade once, not on every draw.
+    expect(rt.interpolations).toBe(1);
+  });
+
+  it('a round whose fixed result was saved as the app went to the background is not saved again when its result comes', async () => {
+    rt.kind = '2d';
+    await playFromCard();
+    rt.finishes = 0;
+    const board = () => root!.root.findAll(n => typeof n.props.onResult === 'function')[0];
+    const result: ArcadeResult = { cleared: true, stars: 2, score: 300, detail: 'Cleared' };
+    // The board fixes its result at its end, and the app goes to the background during the ending's beat: it is saved.
+    await act(async () => { board().props.onEnd({ result, helped: false }); });
+    await toForeground(false);
+    expect(rt.finishes).toBe(1);
+    await toForeground(true);
+    // The board's result then comes: the card opens, and nothing is saved twice.
+    await endRound(result);
+    expect(rt.finishes).toBe(1);
+    expect(entrance()).toHaveLength(1);
+  });
+
+  it('a save the device refuses keeps the round open; "Try saving again" saves it, and the card enters from half drawn then', async () => {
+    rt.kind = '2d';
+    await playFromCard();
+    rt.refuseFinish = true; rt.finishes = 0;
+    await endRound();
+    expect(rt.finishes).toBe(0);
+    expect(entrance()).toHaveLength(0);
+    expect(rt.drawnOpacity).toEqual([]);
+    expect(sheets().map(s => s.props.title)).toContain('Keep your result');
+    rt.refuseFinish = false;
+    await act(async () => { buttonText('Try saving again')!.props.onPress(); });
+    expect(rt.finishes).toBe(1);
+    expect(entrance()).toHaveLength(1);
+    expect(entrance()[0].findAll(n => n.props.testID === 'arcade-result-card').length).toBeGreaterThan(0);
+    expect(rt.drawnOpacity[0]).toBe(RESULT_ENTRANCE_FROM);
+    expect(rt.froms).toEqual([RESULT_ENTRANCE_FROM]);
+  });
+
+  it('a round on the shared GLStage (a 3D board) that ends: the card is there, half drawn, on the frame the board goes', async () => {
+    rt.kind = 'gl';
+    await playFromCard();
+    await act(async () => { rt.creates.at(-1)!(context); });
+    await frame();
+    await frame();
+    expect(cover()).toHaveLength(0);
+    await endRound();
+    expect(boards()).toHaveLength(0);
+    expect(entrance()[0].findAll(n => n.props.testID === 'arcade-result-card').length).toBeGreaterThan(0);
+    expect(rt.drawnOpacity[0]).toBe(RESULT_ENTRANCE_FROM);
+    expect(rt.froms).toEqual([RESULT_ENTRANCE_FROM]);
   });
 });
 
