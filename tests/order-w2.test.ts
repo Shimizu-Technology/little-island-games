@@ -10,7 +10,8 @@
  * - **Show me** shows an unneeded fruit bouncing from World 2 on.
  * - **Nothing reachable**: with the Phase 2 switch off, the play entry's list, map and W1-8's result are World 1's.
  * - **Nothing else changed**: World 1's served plans and bot runs, and Free Play's drops, hash exactly as they did
- *   before this change (the hashes below were taken on `origin/program/4.0` at 23c261bb).
+ *   before this change (the hashes below were taken on `origin/program/4.0` at 23c261bb; World 1's plans and bot runs re-taken at 8c36f063,
+ *   after Phase 1's p1.18-p1.24 changed World 1's fruit there).
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
@@ -207,8 +208,8 @@ describe('nothing new is reachable from the shipped game', () => {
 /** The same hashes on the base commit: World 1's plans and bot runs, and Free Play's drops, are exactly as before. */
 const BASE = {
   free: '2c56dbb845030f38fce1bb713927c95042fb6fbb7bd4167f5d2cb7885759b0cb',
-  plans: '76897ecd7f08c59889eec904ef44dd52588bfa5b5c8791c4e6be56f1fed7f4fa',
-  bots: '8cdf40f59b32a35e7395f83534bcf8033a63ec15385c42a808c1c2b44984d02c',
+  plans: '1806a94ecc6f326ee0245ec42ab273ea9fa81f19eb6b12a3608a73b9f831ae3c',
+  bots: 'e161ad63101a45c437f5e83737033143b658aebef965ae02e348079fb02340bf',
 };
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 
