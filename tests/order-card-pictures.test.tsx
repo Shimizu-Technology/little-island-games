@@ -164,6 +164,24 @@ async function drawCard(frame: OrderFraming, parts: CardPart[], score = 12) {
   await act(async () => { root = TestRenderer.create(<OrderCard frame={frame} parts={parts} score={score} rio={{ cheering: false, lift: 0 }}/>); });
   return root!.root;
 }
+
+describe('CardFruit draws its drawing', () => {
+  it('one rounded view per ink part and per fill part, in the drawing\'s order and colours, scaled to its size', async () => {
+    for (const kind of FRUIT_KINDS) {
+      await act(async () => { root = TestRenderer.create(<CardFruit kind={kind} size={80}/>); });
+      const k = 80 / CARD_UNITS;
+      const want = CARD_PICTURES[kind].flatMap(group => [...group.flatMap(p => inkOf(p, CARD_OUTLINE, CARD_INK)), ...group]);
+      const views = root!.root.findByProps({ testID: `order-card-fruit-${kind}` }).findAll(n => host(n) && n.props.testID === undefined);
+      expect(views.map(v => v.props.style.backgroundColor)).toEqual(want.map(p => p.fill));
+      views.forEach((v, i) => {
+        expect(v.props.style.width).toBeCloseTo(want[i].w * k, 6);
+        expect(v.props.style.borderRadius).toBeCloseTo(want[i].r * k, 6);
+      });
+      act(() => root?.unmount()); root = undefined;
+    }
+  });
+});
+
 const boxOf = (n: ReactTestInstance): Box => { const s = n.props.style; return { x0: s.left, y0: s.top, x1: s.left + s.width, y1: s.top + s.height }; };
 const shift = (b: Box, x: number, y: number): Box => ({ x0: b.x0 + x, y0: b.y0 + y, x1: b.x1 + x, y1: b.y1 + y });
 const within = (b: Box, o: Box) => b.x0 >= o.x0 - 1e-9 && b.y0 >= o.y0 - 1e-9 && b.x1 <= o.x1 + 1e-9 && b.y1 <= o.y1 + 1e-9;
