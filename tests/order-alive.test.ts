@@ -35,7 +35,7 @@ import { entryScale, fallTurn, MissTracker, pieceTilts, SAND_DEPTH, SETTLE_DROP,
 import { endZoom, FAR_ZOOM } from '../src/arcade/games/tall-order/three/endView';
 import { crownsGeometry, FRUIT_COLOURS, INK, trunksGeometry } from '../src/arcade/games/tall-order/three/pieces';
 import { inkShell } from '../src/arcade/games/tall-order/three/ink';
-import { FRUIT_SLOTS, StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
+import { FRUIT_SLOTS, SAND_SHOWN, StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
 import { apart, lightOn, lit, luminance, rgb, type Rgb } from './helpers/crossing-colour';
 import { framingOf, ORDER_VIEWS, roundAt, toScreen, towerOf, viewNamed, type OrderView } from './helpers/order-3d';
 import { play } from './helpers/order-driver';
@@ -121,17 +121,21 @@ describe('2. a miss lands in the sand', () => {
   function follow(level: 'w1-2' | 'w1-4', seconds: number, rm: boolean) {
     const world = new StandWorld(defaultLook), f = framingOf(viewNamed('web 390'));
     const run = play(level, 5, fr => fr.n % 2 === 0, { seconds, keep: 1 });
-    const tracks: { kind: FruitKind; x: number; cam: number; ys: number[]; zs: number[]; onScreen: boolean[]; inView: boolean[]; lastY: number }[] = [];
+    const tracks: { n: number; kind: FruitKind; x: number; cam: number; ys: number[]; zs: number[]; onScreen: boolean[]; inView: boolean[]; lastY: number }[] = [];
     for (let i = 0; i < run.states.length; i++) {
       const s = run.states[i], before = run.states[i - 1];
       world.update({ state: s, framing: f, reducedMotion: rm, dt: 1 / 60 });
       const shown = shownFruit(world, f);
       if (before && s.missed > before.missed) {
         const gone = s.sand[s.sand.length - 1], was = before.fruit.find(fr => fr.kind === gone.kind && fr.x === gone.x)!;
-        tracks.push({ kind: gone.kind, x: gone.x, cam: world.bottom, ys: [], zs: [], onScreen: [], inView: [], lastY: bottomAt(was.from, was.at, before.tick, was.fall) + R });
+        tracks.push({ n: s.missed - 1, kind: gone.kind, x: gone.x, cam: world.bottom, ys: [], zs: [], onScreen: [], inView: [], lastY: bottomAt(was.from, was.at, before.tick, was.fall) + R });
       }
       for (const t of tracks) {
-        const d = shown.find(e => e.kind === t.kind && Math.abs(e.at.x - t.x) < 1e-6 && e.at.z <= 0 && (e.at.z < 0 || e.at.y < t.lastY + 0.05));
+        // Followed while it lies among the newest SAND_SHOWN (order p1.27b): then it sinks away (block 2's slot test).
+        if (s.missed > t.n + SAND_SHOWN) continue;
+        // It drifts from where it fell to its own place in the sand as it falls back (three/sandRest.ts).
+        const rest = world.rests.restOf(t.n, world.clock)?.x ?? t.x, xAt = (z: number) => t.x + (rest - t.x) * Math.min(1, z / SAND_DEPTH);
+        const d = shown.find(e => e.kind === t.kind && Math.abs(e.at.x - xAt(e.at.z)) < 1e-6 && e.at.z <= 0 && (e.at.z < 0 || e.at.y < t.lastY + 0.05));
         t.ys.push(d ? d.at.y : NaN); t.zs.push(d ? d.at.z : NaN);
         // Any part of it above the screen's bottom edge; and its middle above it.
         const edge = world.bottom - (f.height - f.line) / f.H;
@@ -187,19 +191,20 @@ describe('2. a miss lands in the sand', () => {
     }
   });
 
-  it('the drawing stays within its slots: the engine keeps twelve misses, and the oldest sinks away as a new one lands', () => {
+  it('the drawing stays within its slots: the engine keeps twelve misses, the newest few lie, and the oldest of them sinks away as a new one lands', () => {
     const world = new StandWorld(defaultLook), f = framingOf(viewNamed('web 390'));
     const base = roundAt(0, towerOf(2)), sand = Array.from({ length: 12 }, (_, i) => ({ kind: FRUIT_KINDS[i % 6], x: -0.12 + i * 0.02 }));
     const s0: OrderState = { ...base, missed: 12, sand, fruit: [falling(90, 'mango', 0.3, catchLine(2) + 0.001, base.tick)] };
     world.update({ state: s0, framing: f, reducedMotion: false, dt: 1 / 60 });
     const count = () => FRUIT_KINDS.reduce((n, k) => n + world.fruit[k].lit.count, 0);
-    expect(count()).toBe(2 + 12 + 1);
+    // The tower's two, the newest SAND_SHOWN of the twelve lying apart (order p1.27b), and the falling one.
+    expect(count()).toBe(2 + SAND_SHOWN + 1);
     const s1: OrderState = { ...s0, tick: s0.tick + 4, missed: 13, fruit: [], sand: [...sand.slice(1), { kind: 'mango', x: 0.3 }] };
     world.update({ state: s1, framing: f, reducedMotion: false, dt: 1 / 60 });
-    // The new miss falls on, and the oldest kept one is still drawn, sinking: none blinks out.
-    expect(count()).toBe(2 + 12 + 1);
+    // The new miss falls on, and the oldest of the shown is still drawn, sinking: none blinks out.
+    expect(count()).toBe(2 + SAND_SHOWN + 1);
     for (let i = 0; i < 30; i++) world.update({ state: { ...s1, tick: s1.tick + 4 * (i + 1) }, framing: f, reducedMotion: false, dt: 1 / 60 });
-    expect(count()).toBe(2 + 12);
+    expect(count()).toBe(2 + SAND_SHOWN);
     world.dispose();
   });
 
@@ -220,8 +225,8 @@ describe('2. a miss lands in the sand', () => {
     world.update({ state: s0, framing: f, reducedMotion: false, dt: 1 / 60 });
     const before = world.fruit.mango.lit.count;
     world.update({ state: { ...s0, tick: s0.tick + 1, missed: SAND_KEPT * 2, sand: one(1) }, framing: f, reducedMotion: false, dt: 1 / 60 });
-    // Every one is drawn: the twelve new in the sand, the twelve old sinking, the falling and the tower's.
-    expect(world.fruit.mango.lit.count).toBe(before + SAND_KEPT);
+    // Every one is drawn: the newest SAND_SHOWN of the twelve new lying, the shown old ones sinking, the falling and the tower's.
+    expect(world.fruit.mango.lit.count).toBe(before + SAND_SHOWN);
     expect(world.fruit.mango.lit.count).toBeLessThanOrEqual(FRUIT_SLOTS);
     world.dispose();
     // Planted fault: the old FRUIT_SLOTS (no room for the sinking ones or the hop) fails the budget check (140 < 153).

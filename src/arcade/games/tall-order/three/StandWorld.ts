@@ -31,6 +31,11 @@
  *   tied round its last fruit, under the next fruit caught above it.
  * - **The side scenery** (three/edges.ts): on each screen each palm and the stand is drawn whole or moved just past
  *   the screen's edge, never cut into a fragment in play.
+ * - **The scenery fits each screen** (order p1.27b; three/scenery.ts): the stand and the first palm are placed for what
+ *   the screen really shows, hazed by their depth, so even the narrow upright phone shows the stand and a palm at the
+ *   start, the palm tops mid-climb and the clouds above; a band of shallows and a low headland give the sea depth.
+ * - **The missed fruit lie apart** (order p1.27b; three/sandRest.ts): each in its own place in the sand, at most
+ *   SAND_SHOWN at once, the oldest sinking as one more lands, so they never heap up.
  */
 import {
   BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Scene, Vector3,
@@ -48,11 +53,14 @@ import { bottomAt } from '../order/plan';
 import { KEPT_PIECES, pieceOffsets } from '../order/tower';
 import { FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TICKS_PER_SECOND, TRAY_WIDTH } from '../order/tuning';
 import {
-  cloudGeometry, COLUMN_RIBBON_COLOUR, COLUMN_RIBBON_SCALE, columnGeometry, columnPieceGeometry, crownsGeometry, endBeachTemplate, FRUIT_COLOURS, SAND_FAR, SAND_NEAR, SAND_WIDE, fruitGeometry, fruitWidth, INK, PALMS, PICNIC_AT, picnicGeometry, ribbonGeometry, ribbonHeight, RIBBON_BELOW, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
-  ribbonSpan, SHADOW_Z, shadowGeometry, STAND_AT, standGeometry, trayGeometry, trunksGeometry, weatherGeometry, type Palm,
+  cloudGeometry, COLUMN_RIBBON_COLOUR, COLUMN_RIBBON_SCALE, columnGeometry, columnPieceGeometry, crownsGeometry, endBeachTemplate, FRUIT_COLOURS, SAND_FAR, SAND_NEAR, SAND_WIDE, fruitGeometry, fruitWidth, INK, PICNIC_AT, picnicGeometry, ribbonGeometry, ribbonHeight, RIBBON_BELOW, RIO_AT, RIO_ROCK_TOP, rioGeometry, rockGeometry, sandGeometry, SHADOW_HALF, SHADOW_LIFT,
+  ribbonSpan, SHADOW_Z, shadowGeometry, standGeometry, trayGeometry, trunksGeometry, weatherGeometry,
 } from './pieces';
-import { entryScale, fallTurn, missAt, MissTracker, pieceTilts, SAND_DEPTH, SINK_SECONDS, topLift } from './alive';
+import { merge } from '../../../kit3d/paint';
+import { hazeAt, hazed, PALMS_AT_REST, placeAcross, SCENE_PALMS, shoreTemplate, STAND_REACH, STAND_Z, type Points, type ScenePalm } from './scenery';
+import { SAND_SHOWN, SandRest } from './sandRest';
 import { edgeShift } from './edges';
+import { entryScale, fallTurn, missAt, MissTracker, pieceTilts, SAND_DEPTH, topLift } from './alive';
 import { bounceHop, towerWobble } from './feel';
 import { SKY_LOOKS, WEATHER_LOOKS, WEATHER_PIECES, weatherPieces, type SkyId, type SkyLook, type WeatherId } from './sky';
 import { END_FULL, PICNIC_WALK, type EndScene } from './endView';
@@ -78,6 +86,8 @@ export const CLOUD_ROW = 0.45, CLOUD_DEPTH = -1.6;
 export const RIO_HOP_SECONDS = 0.3, RIO_HOP_HEIGHT = 0.025;
 /** Missed fruit lie in the sand this far behind the fruit plane, behind the tray, where the sand is in view (three/alive.ts). */
 export const SAND_FRUIT_DEPTH = SAND_DEPTH;
+/** At most this many missed fruit lie in the sand at once (three/sandRest.ts); the engine still keeps and counts all. */
+export { SAND_SHOWN };
 /** The tray's hand: where it holds the tray from under its inner side, in the rig's metres from the spine. */
 const HAND_REACH = 0.5, HAND_BELOW = 0.34;
 /** A step's length in H as the Islander follows the tray, for the legs' swing. */
@@ -135,6 +145,10 @@ export class StandWorld {
   readonly shadow: Mesh;
   readonly clouds: InstancedMesh;
   readonly sand: Mesh;
+  /** The shallows and the headland, laid across the camera's view (three/scenery.ts): one draw. */
+  readonly shore: Mesh;
+  private readonly shoreAt: Float32Array;
+  private shoreKey = '';
   /** The play beach as built, and the end view's (the template and its vertices as built: u across the view, y, z). */
   private readonly playBeach: BufferGeometry;
   private readonly endBeach: BufferGeometry;
@@ -149,6 +163,8 @@ export class StandWorld {
   readonly veil: Mesh;
   /** The sand, sea, palms and stand's own lit material, tinted for the sky; the clouds' own, tinted too. */
   readonly sceneryLit: MeshLambertMaterial;
+  /** The far scenery's own (the stand, the palms and the shore): the scenery's, with the sky's haze added (three/sky.ts). */
+  readonly farLit: MeshLambertMaterial;
   readonly cloudGlow: MeshBasicMaterial;
   /** Home's weather: every piece in one instanced draw, its geometry the weather's and its colour the sky's. */
   readonly weather: InstancedMesh;
@@ -163,8 +179,10 @@ export class StandWorld {
   /** The camera's bottom edge last drawn, in H above the tray's line. */
   bottom = 0;
   /** The palms and the stand's sideways place on this screen (three/edges.ts): where they stand, or just past an edge. */
-  palmsAt: readonly Palm[] = PALMS;
-  standX: number = STAND_AT[0];
+  palmsAt: readonly ScenePalm[] = PALMS_AT_REST;
+  standX = 0;
+  /** Where the missed fruit lie in the sand, apart (three/sandRest.ts). */
+  readonly rests = new SandRest();
   /** The misses being drawn falling on into the sand, and the kept misses sinking away (three/alive.ts). */
   readonly misses = new MissTracker();
   /** How much of each fruit in the air the last play frame drew, by its number (entryScale): what the end fades from. */
@@ -228,9 +246,10 @@ export class StandWorld {
     this.ambient = light<AmbientLight>('isAmbientLight');
     this.sun = light<DirectionalLight>('isDirectionalLight');
     this.sceneryLit = m.lit.clone();
+    this.farLit = m.lit.clone();
     this.cloudGlow = m.glow.clone();
     this.weatherMat = new MeshBasicMaterial({ color: '#FFFFFF' });
-    this.extraMaterials.push(this.sceneryLit, this.cloudGlow, this.weatherMat);
+    this.extraMaterials.push(this.sceneryLit, this.farLit, this.cloudGlow, this.weatherMat);
     const own = (g: BufferGeometry) => { this.fixedGeometries.push(g); return g; };
 
     // The beach: sand and sea, the stand, the palms, and the cloud sky above.
@@ -241,13 +260,20 @@ export class StandWorld {
     this.sand = new Mesh(this.playBeach, this.sceneryLit);
     this.sand.renderOrder = -2;
     this.scene.add(this.sand);
-    const standGeo = own(standGeometry()), standInk = own(inkShell(standGeo, INK));
-    this.stand.add(new Mesh(standGeo, this.sceneryLit), new Mesh(standInk, m.ink));
+    const shore = own(shoreTemplate());
+    this.shoreAt = Float32Array.from(shore.getAttribute('position').array as ArrayLike<number>);
+    this.shore = new Mesh(shore, this.farLit);
+    this.shore.renderOrder = -2;
+    this.shore.frustumCulled = false;
+    this.scene.add(this.shore);
+    // The stand, hazed by its depth (three/scenery.ts), so it reads as standing back on the beach.
+    const standGeo = own(hazed(standGeometry(), hazeAt(STAND_Z))), standInk = own(inkShell(standGeo, INK));
+    this.stand.add(new Mesh(standGeo, this.farLit), new Mesh(standInk, m.ink));
     this.scene.add(this.stand);
-    this.standPoints = pointsOf(standInk, STAND_AT[1]);
+    this.standPoints = pointsOf(standInk, STAND_Z);
     // The crowns are built for each screen (placeGround), so their geometry is held only as the meshes' own, as the
     // trunks' is: never in fixedGeometries. The first is the crowns, as the backdrop's tests name it.
-    this.crowns = new Mesh(new BufferGeometry(), this.sceneryLit);
+    this.crowns = new Mesh(new BufferGeometry(), this.farLit);
     this.crownsInk = new Mesh(new BufferGeometry(), m.ink);
     this.palms.add(this.crowns, this.crownsInk);
     this.scene.add(this.palms);
@@ -341,6 +367,8 @@ export class StandWorld {
       this.sun.color.set(L.sun.color);
       this.sun.intensity = L.sun.intensity;
       this.sceneryLit.color.set(L.scenery);
+      this.farLit.color.set(L.scenery);
+      this.farLit.emissive.set(L.haze);
       this.cloudGlow.color.set(L.cloud);
       this.fruitInk.color.set(L.ink);
       (this.veil.material as MeshBasicMaterial).color.set(L.mid);
@@ -399,13 +427,18 @@ export class StandWorld {
     const pose = cameraPose(f, 0);
     this.ground = islanderPlace(pose, 0).y;
     this.sand.position.y = this.ground;
-    // Each palm and the stand, drawn whole on this screen or moved just past its edge: never a fragment (three/edges.ts).
+    // Each palm and the stand, placed for what this screen shows (three/scenery.ts): drawn whole on it, or moved just
+    // past its edge, never a fragment (three/edges.ts).
     const half = f.width / f.H / 2;
-    this.standX = STAND_AT[0] + edgeShift(this.standPoints.map(([x, z]) => [x + STAND_AT[0], z] as const), pose.x, half, -1);
-    this.stand.position.set(this.standX, this.ground, STAND_AT[1]);
-    const palmsAt = PALMS.map((p, i) => ({ ...p, x: p.x + edgeShift(palmPoints(i), pose.x, half, p.x < 0 ? -1 : 1) }));
+    this.standX = placeAcross(this.standPoints, pose.x, half, -1, STAND_REACH);
+    this.stand.position.set(this.standX, this.ground, STAND_Z);
+    const palmsAt = SCENE_PALMS.map((p): ScenePalm => {
+      const at = { x: 'x' in p ? p.x : 0, z: p.z, top: p.top, lean: p.lean };
+      if ('x' in p) return { ...at, x: at.x + edgeShift(palmPoints(at), pose.x, half, at.x < 0 ? -1 : 1) };
+      return { ...at, x: placeAcross(palmPoints(at), pose.x, half, p.side, p.reach, half >= p.from) };
+    });
     if (!this.crowns.geometry.getAttribute('position') || palmsAt.some((p, i) => p.x !== this.palmsAt[i].x)) {
-      const crowns = crownsGeometry(palmsAt), oldCrowns = this.crowns.geometry, oldInk = this.crownsInk.geometry;
+      const crowns = crownsOf(palmsAt), oldCrowns = this.crowns.geometry, oldInk = this.crownsInk.geometry;
       this.crowns.geometry = crowns;
       this.crownsInk.geometry = inkShell(crowns, INK);
       oldCrowns.dispose(); oldInk.dispose();
@@ -413,9 +446,9 @@ export class StandWorld {
     this.palmsAt = palmsAt;
     // The trunks reach down to this screen's sand.
     if (this.trunks && this.trunksInk) { this.palms.remove(this.trunks, this.trunksInk); this.trunkGeometry?.dispose(); this.trunkInkGeometry?.dispose(); }
-    this.trunkGeometry = trunksGeometry(this.ground, this.palmsAt);
+    this.trunkGeometry = merge(this.palmsAt.map(p => hazed(trunksGeometry(this.ground, [p]), hazeAt(p.z))));
     this.trunkInkGeometry = inkShell(this.trunkGeometry, INK);
-    this.trunks = new Mesh(this.trunkGeometry, this.sceneryLit);
+    this.trunks = new Mesh(this.trunkGeometry, this.farLit);
     this.trunksInk = new Mesh(this.trunkInkGeometry, this.materials.ink);
     this.palms.add(this.trunks, this.trunksInk);
   }
@@ -505,7 +538,13 @@ export class StandWorld {
       this.sand.scale.set(1, 1, 1);
     }
     this.sand.frustumCulled = !end;
-    this.stand.position.set(this.standX, this.ground + lift, STAND_AT[1]);
+    // The shore lies across the camera's view at the sand's depths (three/scenery.ts): fitted again only as the view
+    // changes, so in play once per screen.
+    const key = `${pose.x}|${pose.z}|${pose.fov}|${pose.aspect}|${grow}`;
+    if (key !== this.shoreKey) { this.shoreKey = key; fitEndBeach(this.shore.geometry, this.shoreAt, pose, grow); }
+    this.shore.position.y = this.sand.position.y;
+    this.shore.scale.set(1, 1, grow);
+    this.stand.position.set(this.standX, this.ground + lift, STAND_Z);
     this.palms.position.y = lift;
     this.rio.visible = this.picnic.visible = end !== undefined;
     // Rio and the rock are drawn as the end view drew them up close: the camera steps back as the end zooms out (view.ts,
@@ -593,9 +632,11 @@ export class StandWorld {
     // grows in whole about its bottom as it comes through the window's edge, never cut by it. A round finished with
     // fruit in the air leaves them out of its end view: only the tower goes to the picnic. Each fades away where it
     // was as the end begins (order p1.22, endFade), with no window: the end view has none.
-    // The missed fruit: each falls on from where the engine let go of it and lands in the sand behind the tray, then
-    // lies there; the oldest, pushed out of the engine's kept twelve, sinks into the sand.
+    // The missed fruit: each falls on from where the engine let go of it and lands in its own place in the sand behind
+    // the tray (three/sandRest.ts), then lies there; once SAND_SHOWN lie there, the oldest sinks into the sand as one
+    // more lands. The engine still keeps and counts every miss.
     this.misses.update(s, this.clock);
+    this.rests.update(s.missed, s.sand, s.tick, this.clock);
     const sandY = this.sand.position.y, first = s.missed - s.sand.length;
     const restY = (kind: FruitKind) => sandY + (rm ? FRUIT_SIZE : fruitWidth(kind)) / 2 * 0.85;
     const lying = (x: number, lie: number) => (Math.PI / 2) * (x >= 0 ? 1 : -1) * lie;
@@ -621,20 +662,20 @@ export class StandWorld {
     // picture never holds a fruit in the air, however far it had to fall, and once faded it is never drawn again in
     // this end view, even where it would have landed. The engine counted it missed already.
     s.sand.forEach((fr, j) => {
-      const flight = this.misses.flightOf(first + j);
+      const flight = this.misses.flightOf(first + j), rest = this.rests.restOf(first + j, this.clock);
       const at = flight ? missAt(flight, this.clock - flight.clock, restY(fr.kind), rm) : null;
+      // It drifts from where it fell to its own place as it falls back onto the sand.
+      const x = at ? fr.x + ((rest?.x ?? fr.x) - fr.x) * Math.min(1, at.z / SAND_DEPTH) : rest?.x ?? fr.x;
       if (latch && latch.misses.has(first + j)) {
-        if (fade > 0) put(fr.kind, fr.x, at ? at.y : restY(fr.kind), at ? at.z : SAND_DEPTH, lying(fr.x, at ? at.lie : rm ? 0 : 1), fade);
+        if (fade > 0) put(fr.kind, x, at ? at.y : restY(fr.kind), at ? at.z : SAND_DEPTH, lying(x, at ? at.lie : rm ? 0 : 1), fade);
         return;
       }
       if (at && at.landed) this.misses.landed(first + j);
-      if (at && !at.landed) put(fr.kind, fr.x, at.y, at.z, lying(fr.x, at.lie));
-      else put(fr.kind, fr.x, restY(fr.kind), SAND_DEPTH, lying(fr.x, rm ? 0 : 1));
+      if (at && !at.landed) put(fr.kind, x, at.y, at.z, lying(x, at.lie));
+      // Lying in its place, or sinking away from it once newer misses push it out of the shown few.
+      else if (rest && rest.sunk < 1) put(fr.kind, x, restY(fr.kind) - rest.sunk * r, SAND_DEPTH, lying(x, rm ? 0 : 1), 1 - rest.sunk);
     });
-    for (const l of this.misses.leaving) {
-      const u = Math.min(1, (this.clock - l.clock) / SINK_SECONDS);
-      put(l.kind, l.x, restY(l.kind) - u * r, SAND_DEPTH, lying(l.x, rm ? 0 : 1), 1 - u);
-    }
+    for (const l of this.rests.leaving(this.clock)) if (l.sunk < 1) put(l.kind, l.x, restY(l.kind) - l.sunk * r, SAND_DEPTH, lying(l.x, rm ? 0 : 1), 1 - l.sunk);
     for (const kind of FRUIT_KINDS) {
       const p = this.fruit[kind];
       p.lit.count = p.ink.count = counts[kind];
@@ -687,11 +728,12 @@ export class StandWorld {
     const half = (f.height / f.H / 2) * ((pose.z - CLOUD_DEPTH) / pose.z) + 0.2;
     const floor = end ? cloudFloor(pose, this.sand.position.y, SAND_FAR * this.sand.scale.z) : CLOUDS_FROM;
     const lo = Math.max(0, Math.floor((pose.y - half - CLOUDS_FROM) / CLOUD_ROW), Math.ceil((floor - CLOUDS_FROM) / CLOUD_ROW)), hi = Math.floor((pose.y + half - CLOUDS_FROM) / CLOUD_ROW);
-    const wide = (f.width / f.H / 2) * ((pose.z - CLOUD_DEPTH) / pose.z) + 0.3;
+    const view = (f.width / f.H / 2) * ((pose.z - CLOUD_DEPTH) / pose.z), wide = view + 0.3;
     let n = 0;
     for (let row = lo; row <= hi && n < CLOUD_SLOTS; row++) {
       for (let k = 0; k < 3 && n < CLOUD_SLOTS; k++) {
-        const x = pose.x + (hash01(row * 3 + k) * 2 - 1) * Math.max(wide, 0.8), y = CLOUDS_FROM + row * CLOUD_ROW + hash01(row * 7 + k + 11) * CLOUD_ROW * 0.6;
+        // The first of each row inside the view's middle, so every row shows a cloud even on a narrow screen (order p1.27b).
+        const x = pose.x + (hash01(row * 3 + k) * 2 - 1) * (k === 0 ? view * 0.6 : Math.max(wide, 0.8)), y = CLOUDS_FROM + row * CLOUD_ROW + hash01(row * 7 + k + 11) * CLOUD_ROW * 0.6;
         const scale = 0.8 + hash01(row * 5 + k + 3) * 0.6;
         this.m.compose(this.v.set(x, y, CLOUD_DEPTH - hash01(row + k * 13) * 0.3), this.q.identity(), this.s.set(scale * 1.3, scale, scale));
         this.clouds.setMatrixAt(n++, this.m);
@@ -827,18 +869,24 @@ function pointsOf(g: BufferGeometry, z: number): (readonly [number, number])[] {
 }
 
 /**
- * Each palm's points as (x, z) where it stands, for placing it at the screen's edge: its crown's, widened by the outline,
- * and its trunk's along its lean from the sand to the crown, as wide as its widest ring. The same on every screen, so
- * worked out once.
+ * A palm's points as (x, z) where it stands, for placing it on the screen: its crown's, widened by the outline, and its
+ * trunk's along its lean from the sand to the crown, as wide as its widest ring. The same on every screen, so worked
+ * out once for each palm.
  */
-const palmCache: (readonly (readonly [number, number])[])[] = [];
-function palmPoints(i: number): readonly (readonly [number, number])[] {
-  if (palmCache[i]) return palmCache[i];
-  const p = PALMS[i], crown = crownsGeometry([p]), out: (readonly [number, number])[] = [], wide = 0.032 + INK;
+const palmCache = new Map<string, Points>();
+function palmPoints(p: ScenePalm): Points {
+  const key = `${p.x}|${p.z}|${p.top}|${p.lean}`, known = palmCache.get(key);
+  if (known) return known;
+  const crown = crownsGeometry([p]), out: (readonly [number, number])[] = [], wide = 0.032 + INK;
   for (const [x, z] of pointsOf(crown, 0)) out.push([x - INK, z], [x + INK, z]);
   crown.dispose();
   for (let k = 0; k <= 8; k++) { const u = k / 8, x = p.x + p.lean * u * u; out.push([x - wide, p.z - wide], [x + wide, p.z + wide]); }
-  return (palmCache[i] = out);
+  palmCache.set(key, out);
+  return out;
+}
+/** Every palm's crown, each hazed by its depth (three/scenery.ts), merged into one geometry. */
+function crownsOf(palms: readonly ScenePalm[]): BufferGeometry {
+  return merge(palms.map(p => hazed(crownsGeometry([p]), hazeAt(p.z))));
 }
 
 /** A cloud's lowest point below its middle, at scale 1 (pieces.ts, cloudGeometry); clouds are drawn at up to 1.4. */

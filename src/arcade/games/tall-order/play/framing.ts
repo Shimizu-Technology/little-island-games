@@ -7,6 +7,9 @@
  *
  * - **The tray's line** sits the bottom safe inset plus 0.06 H above the screen's bottom edge, and after the climb the
  *   tray's shadow is drawn on that same line, the playfield's bottom. The sand below it reaches the screen's edges.
+ *   Where the screen gives little or no bottom inset (a web view), the line sits higher still, so the drawn tray, which
+ *   reaches TRAY_BELOW under its line, has a little sand under it (order p1.27b, three/view.ts TRAY_SAND), on every
+ *   screen whose fill floor leaves the room.
  * - **Upright,** the playfield is as tall as 75% of the screen allows with the header, the card and Finish above it,
  *   never taller. On a phone the card sits in the controls bar's open middle, or under the bar where the middle is too
  *   narrow; on an upright tablet, under the usual header. Larger text grows only the card's numbers and lowers the fill.
@@ -20,7 +23,7 @@
  */
 import { finishSize, HUD_TEXT_MAX, KEEP } from '../../fruit-bat-flight/play/layout';
 import { FRUIT_SIZE, TRAY_RANGE } from '../order/tuning';
-import { EDGE_CLEAR, ENVELOPE_WIDTH, FACE_CLEARANCE, FACE_REACH, FACE_TOP } from '../three/view';
+import { EDGE_CLEAR, ENVELOPE_WIDTH, FACE_CLEARANCE, FACE_REACH, FACE_TOP, fieldFits, TRAY_BELOW, TRAY_SAND } from '../three/view';
 import { BOTTOM_INSET_MAX, HEADER_TEXT_MAX, orderHeaderMode, usualHeaderHeight, type OrderHeaderMode, type OrderHeaderView } from './header';
 
 export { KEEP };
@@ -35,6 +38,8 @@ export const FILL_FLOOR_LARGEST_TEXT = 0.66;
 export const LARGEST_TEXT = HEADER_TEXT_MAX;
 /** On a landscape view the playfield reaches up to the top safe inset plus this (design note section 3). */
 export const LANDSCAPE_TOP = 4;
+/** The least share of a landscape view's height its playfield fills with the card beside the envelope (spec L84). */
+export const LANDSCAPE_FILL = 0.8;
 /** The controls bar below the top safe area (ArcadeScreen's ARCADE_CONTROLS_BAR), its buttons and their side room. */
 export const CONTROLS_BAR = 48;
 export const BUTTON = 44;
@@ -196,15 +201,17 @@ export function orderFraming(width: number, height: number, insetsIn: Partial<In
   /** A box `w` wide, centred on the middle as far as the range [r0, r1] allows. */
   const centred = (w: number, r0: number, r1: number) => Math.max(r0, Math.min(middle - w / 2, r1 - w));
 
-  type Layout = { finish: Box | null; card: Box; cardUnderBar: boolean; H: number };
+  /** `room`: the points from the playfield's highest top to the screen's bottom edge. */
+  type Layout = { finish: Box | null; card: Box; cardUnderBar: boolean; H: number; room: number };
   const beside = (): Layout => {
     // The card on the left beach and Finish on the right, both under the header.
     const below = bandBottom + KEEP;
     const finish = freePlay ? box(hi - fw.w, below, hi, below + fw.h) : null;
     const leftRoom = middle - (lo + least + KEEP), rightRoom = (finish ? finish.x0 : pause.x0) - KEEP - middle;
-    const H = Math.max(1, Math.min((height - bottom - top - LANDSCAPE_TOP) / (1 + EDGE_CLEAR), leftRoom / (ENVELOPE_WIDTH / 2), rightRoom / (ENVELOPE_WIDTH / 2), safe / ENVELOPE_WIDTH));
+    const room = height - top - LANDSCAPE_TOP;
+    const H = Math.max(1, Math.min((room - bottom) / (1 + EDGE_CLEAR), leftRoom / (ENVELOPE_WIDTH / 2), rightRoom / (ENVELOPE_WIDTH / 2), safe / ENVELOPE_WIDTH));
     const x1 = Math.max(lo + least, Math.min(lo + CARD.widest, middle - (ENVELOPE_WIDTH / 2) * H - KEEP));
-    return { finish, card: box(lo, below, x1, below + cardH), cardUnderBar: false, H };
+    return { finish, card: box(lo, below, x1, below + cardH), cardUnderBar: false, H, room };
   };
   const above = (): Layout => {
     let finish: Box | null = null, card: Box, cardUnderBar = false;
@@ -229,14 +236,19 @@ export function orderFraming(width: number, height: number, insetsIn: Partial<In
     }
     // The playfield starts below everything above it, and fills at most 75% of the height.
     const need = Math.max(band.y1, card.y1, finish ? finish.y1 : 0) + KEEP;
-    return { finish, card, cardUnderBar, H: Math.max(1, Math.min(FILL_MAX * height, (height - bottom - need) / (1 + EDGE_CLEAR), safe / ENVELOPE_WIDTH)) };
+    return { finish, card, cardUnderBar, H: Math.max(1, Math.min(FILL_MAX * height, (height - bottom - need) / (1 + EDGE_CLEAR), safe / ENVELOPE_WIDTH)), room: height - need };
   };
   let layout = above(), landscape = false;
   // Beside the envelope only under the controls corners: a usual header laid across the top would cover it.
   if (width > height && mode === 'controls') { const b = beside(); if (b.H >= layout.H) { layout = b; landscape = true; } }
-  const { finish, card, cardUnderBar, H } = layout;
-
-  const line = height - bottom - EDGE_CLEAR * H, fieldTop = line - H, half = (ENVELOPE_WIDTH / 2) * H;
+  const { finish, card, cardUnderBar, room } = layout;
+  // The drawn tray reaches TRAY_BELOW under its line; with little or no bottom inset the line rises so a little sand
+  // (TRAY_SAND) shows under it (order p1.27b). That room comes from the playfield's spare height first, then from the
+  // playfield itself, but never below the spec's fill floor for this view: a tiny window keeps its playfield.
+  const floorH = (landscape ? LANDSCAPE_FILL : fillFloor(s)) * height;
+  const H = Math.max(Math.min(layout.H, fieldFits(room, bottom)), Math.min(layout.H, floorH));
+  const clear = Math.max(bottom + EDGE_CLEAR * H, Math.min((TRAY_BELOW + TRAY_SAND) * H, room - H));
+  const line = height - clear, fieldTop = line - H, half = (ENVELOPE_WIDTH / 2) * H;
   const faces: { tray: number; side: -1 | 1; box: Box }[] = [];
   for (const tray of [-TRAY_RANGE, TRAY_RANGE]) for (const side of [-1, 1] as const) {
     const a = middle + (tray + side * FACE_CLEARANCE) * H, b = middle + (tray + side * FACE_REACH) * H;

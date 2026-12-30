@@ -26,6 +26,11 @@ export type SkyLook = {
   readonly cloud: string;
   /** Multiplies the sand, sea, palms and stand. */
   readonly scenery: string;
+  /**
+   * The far scenery's haze (order p1.27b): the light the air between the beach and the stand, the palms and the shore
+   * adds to them, as distance pales a real beach. Their shaded sides never go dark behind a fruit's outline.
+   */
+  readonly haze: string;
   /** The fruit's (and ribbons') ink outline. */
   readonly ink: string;
   /** The board's words drawn straight on the beach (the tap, the count and the end), readable on this sky. */
@@ -38,15 +43,15 @@ export type SkyLook = {
 /** The day sky is the beach as it has always been drawn. Hex only (patches/three+0.187.0.patch). */
 export const SKY_LOOKS: Readonly<Record<SkyId, SkyLook>> = {
   day: {
-    beach: BEACH_SKY, mid: MID_SKY, cloud: '#FFFFFF', scenery: '#FFFFFF', ink: '#2E211B', words: '#24414A',
+    beach: BEACH_SKY, mid: MID_SKY, cloud: '#FFFFFF', scenery: '#FFFFFF', haze: '#56686A', ink: '#2E211B', words: '#24414A',
     hemi: { sky: '#E8F4FF', ground: '#B8946A', intensity: 1.15 }, ambient: 0.12, sun: { color: '#FFE9C7', intensity: 2.6 },
   },
   sunset: {
-    beach: '#F6C2A0', mid: '#C79BB8', cloud: '#FFE3D3', scenery: '#FFFFFF', ink: '#2E211B', words: '#24414A',
+    beach: '#F6C2A0', mid: '#C79BB8', cloud: '#FFE3D3', scenery: '#FFFFFF', haze: '#705C55', ink: '#2E211B', words: '#24414A',
     hemi: { sky: '#FFD8C4', ground: '#A9785C', intensity: 1.05 }, ambient: 0.12, sun: { color: '#FFB27A', intensity: 2.3 },
   },
   night: {
-    beach: '#27365F', mid: '#1B2649', cloud: '#56638C', scenery: '#5A6290', ink: '#FFF1CC', words: '#FFF8E4',
+    beach: '#27365F', mid: '#1B2649', cloud: '#56638C', scenery: '#5A6290', haze: '#1C2440', ink: '#FFF1CC', words: '#FFF8E4',
     hemi: { sky: '#C9D2EE', ground: '#5A5468', intensity: 1.05 }, ambient: 0.14, sun: { color: '#E6E9FF', intensity: 1.9 },
   },
 };

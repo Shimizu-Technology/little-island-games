@@ -115,14 +115,16 @@ function backdrop(world: StandWorld, f: OrderFraming): { name: string; colour: R
       }
     }
   };
+  // The far scenery (order p1.27b) adds its haze, as three's Lambert adds emissive light, each channel stopping at full.
+  const haze = rgb(hex(world.farLit.emissive));
   const litScenery = (o: Mesh) => (ids: readonly number[], normal: Rgb) => {
-    const s = meanOf(o.geometry.getAttribute('color'), ids);
-    return lit([s[0] * tint[0], s[1] * tint[1], s[2] * tint[2]], lightOn(world.scene, normal));
+    const s = meanOf(o.geometry.getAttribute('color'), ids), c = lit([s[0] * tint[0], s[1] * tint[1], s[2] * tint[2]], lightOn(world.scene, normal));
+    return o.material === world.farLit ? c.map((v, k) => Math.min(1, v + haze[k])) as unknown as Rgb : c;
   };
   world.scene.traverse(o => {
     const m = o as Mesh;
-    if (!m.isMesh || m.material !== world.sceneryLit || !m.visible) return;
-    const name = m === world.sand ? 'sand' : m.parent === world.stand ? 'stand' : m === world.palms.children[0] ? 'palm crown' : m.parent === world.palms ? 'palm trunk' : 'scenery';
+    if (!m.isMesh || (m.material !== world.sceneryLit && m.material !== world.farLit) || !m.visible) return;
+    const name = m === world.sand ? 'sand' : m === world.shore ? 'shore' : m.parent === world.stand ? 'stand' : m === world.palms.children[0] ? 'palm crown' : m.parent === world.palms ? 'palm trunk' : 'scenery';
     draw(m, m.matrixWorld, name, litScenery(m));
   });
   const instance = new Matrix4(), placed = new Matrix4();

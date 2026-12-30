@@ -25,6 +25,18 @@ export const FACE_TOP = FACE_FRUIT * STEP_HEIGHT;
  * screen's bottom edge (spec-tall-order L86), so a finger on the tray stays out of the home-indicator strip.
  */
 export const EDGE_CLEAR = 0.06;
+/**
+ * The drawn tray reaches this far below its line on screen, its outline and its nearer side's perspective included
+ * (order p1.27b; pieces.ts, TRAY_DROP plus INK, drawn from CAMERA_DISTANCE). tests/order-climb-scene.test.ts measures it.
+ */
+export const TRAY_BELOW = 0.064;
+/**
+ * At least this much sand shows under the drawn tray, in H, even where the screen gives no bottom safe inset, wherever
+ * the spec's fill floor leaves room for it (play/framing.ts).
+ */
+export const TRAY_SAND = 0.02;
+/** The tallest playfield that fits `room` points above the screen's bottom edge with its drawn tray clear: the spec's line (L86) and TRAY_SAND under the tray. */
+export const fieldFits = (room: number, bottom: number) => Math.min((room - bottom) / (1 + EDGE_CLEAR), room / (1 + TRAY_BELOW + TRAY_SAND));
 
 /*
  * The 3D beach's view (order p1.09; design note order p1.01, sections 3, 5 and 6). One world unit is one playfield
@@ -122,12 +134,21 @@ export const SAND_NEAR = 1, SAND_FAR = -3, SAND_WIDE = 40, SEA_FROM = -2.3;
 /**
  * Where the play beach's lines fall on this screen, in points from the top, as the 3D beach draws them before the camera
  * climbs (order p1.24): the far edge of the sea (the horizon), the foam where the sea meets the sand, and the tray's
- * line. The sand lies at the Islander's feet (StandWorld, `placeGround`). The painted beach under the GL view uses them
+ * line; and (order p1.27b) the shallows' far edge and the headland's top. The sand lies at the Islander's feet (StandWorld, `placeGround`). The painted beach under the GL view uses them
  * (play/Backdrop.tsx), so a round shown before its first GL picture reaches the screen still shows its beach.
  */
-export function beachLines(f: ViewFrame): { readonly horizon: number; readonly foam: number } {
+export function beachLines(f: ViewFrame): { readonly horizon: number; readonly foam: number; readonly shallows: number; readonly headland: number } {
   const pose = cameraPose(f, 0), ground = islanderPlace(pose, 0).y;
   // In front of the camera's axis, a point at height y and depth z is drawn this far below the screen's middle.
-  const at = (z: number) => f.height / 2 - ((ground - pose.y) * CAMERA_DISTANCE * f.H) / (pose.z - z);
-  return { horizon: at(SAND_FAR), foam: at(SEA_FROM) };
+  const at = (z: number, y = ground) => f.height / 2 - ((y - pose.y) * CAMERA_DISTANCE * f.H) / (pose.z - z);
+  return { horizon: at(SAND_FAR), foam: at(SEA_FROM), shallows: at(SHALLOWS_FROM - SHALLOWS_OUT), headland: at(SAND_FAR + 0.01, ground + HEADLAND_HIGH) };
 }
+
+/** The shallows (order p1.27b; three/scenery.ts): from just past the foam's far side, fading into the sea over this far, in H. */
+export const SHALLOWS_FROM = SEA_FROM - 0.025, SHALLOWS_OUT = 0.55;
+/**
+ * The low headland on the horizon, standing on the sea's far edge (three/scenery.ts): its tallest point above the sea,
+ * in H, and its place across the view (u, from -1/2 at the view's left side to 1/2 at its right), and a small islet's.
+ */
+export const HEADLAND_HIGH = 0.1;
+export const HEADLAND_ACROSS: readonly [number, number] = [0.12, 0.7], ISLET_ACROSS: readonly [number, number] = [-0.42, -0.3];
