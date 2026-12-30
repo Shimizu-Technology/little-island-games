@@ -163,10 +163,10 @@ describe('world rounds only', () => {
     for (const w of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6']) expect(progressShown(`${w}-1` as never)).toBe(true);
   });
 
-  it('the board draws no picture in Free Play, and draws one in World 1', async () => {
+  it('the board draws no picture in Free Play, and draws one in World 1, on an iPad card with room for it', async () => {
     const draw = async (level: typeof W1_1 | 'endless') => {
       let root: TestRenderer.ReactTestRenderer;
-      await act(async () => { root = TestRenderer.create(<OrderBoard level={level} seed={W1_1.seeds[0]} helper={false} active={false} width={390} height={844} onResult={() => {}} stage="stand-in"/>); });
+      await act(async () => { root = TestRenderer.create(<OrderBoard level={level} seed={W1_1.seeds[0]} helper={false} active={false} width={820} height={1180} onResult={() => {}} stage="stand-in"/>); });
       const found = root!.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'order-progress');
       await act(async () => root!.unmount());
       return found.length;
