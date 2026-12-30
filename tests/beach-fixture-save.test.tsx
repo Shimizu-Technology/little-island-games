@@ -9,6 +9,7 @@
 import React, { useEffect, useRef, createContext } from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { arenaHost, arenaOf } from "./helpers/arena";
 import { ArcadeGameScreen } from "../src/arcade/ArcadeScreen";
 import { arcadeGames } from "../src/arcade/registry";
 import { emptyArcade, type ArcadeAction } from "../src/arcade/progress";
@@ -147,7 +148,7 @@ async function draw(frames: number) {
 
 it("plays the whole fixture and goes back to the map with the save byte for byte as it was", async () => {
   const game = arcadeGames.find(g => g.id === "beach-ball")!;
-  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>); });
+  await act(async () => { root = TestRenderer.create(<StoreProvider><ArcadeGameScreen game={game}/><SaveProbe/></StoreProvider>, { createNodeMock: arenaHost(arenaOf({ width: 390, height: 844 }, { top: 0, bottom: 0, left: 0, right: 0 })) }); });
   await settle();
   await press(/Play freely/);
   if (buttons(/Let.s play/).length) await press(/Let.s play/);
