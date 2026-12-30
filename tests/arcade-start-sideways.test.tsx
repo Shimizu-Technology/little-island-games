@@ -413,14 +413,18 @@ type NodeMock = {
   measure: (callback: (x: number, y: number, width: number, height: number) => void) => void;
 };
 /** The measures asked for and not yet answered, and how many were asked for (`measureLayout` and `measure`). */
-const asked: (() => void)[] = [];
+const asked: { size: boolean; answer: () => void }[] = [];
 let measures = 0;
+/** A device answers a view's own size (`measure`) and its place (`measureLayout`) apart, in no promised order; with this
+ * set every size asked for in a draw answers before any place, so the pieces' places are the last thing a sweep learns. */
+let sizesFirst = false;
 /** Answer every measure asked for, and those the answers lead to (the screen batches its sweeps a frame, here a microtask). */
 async function deliverMeasures() {
   for (let round = 0; round < 12; round++) {
     await Promise.resolve(); await Promise.resolve();
     if (!asked.length) return;
-    for (const answer of asked.splice(0)) answer();
+    const now = asked.splice(0);
+    for (const { answer } of sizesFirst ? [...now.filter(a => a.size), ...now.filter(a => !a.size)] : now) answer();
   }
 }
 /** Whether `outer` is `inner` or one of its ancestors. */
@@ -434,15 +438,15 @@ function nodeMock(ref: unknown): NodeMock {
     ref,
     measureLayout(relativeTo, onSuccess, onFail) {
       measures++;
-      asked.push(() => {
+      asked.push({ size: false, answer: () => {
         const n = of(self), to = of(relativeTo);
         if (!n || !to || !inside(n, to)) { onFail?.(); return; }
         onSuccess(0, frameOf(n).top - frameOf(to).top, frameOf(n).width, frameOf(n).bottom - frameOf(n).top);
-      });
+      } });
     },
     measure(callback) {
       measures++;
-      asked.push(() => { const n = of(self); if (n) callback(0, 0, frameOf(n).width, frameOf(n).bottom - frameOf(n).top); });
+      asked.push({ size: true, answer: () => { const n = of(self); if (n) callback(0, 0, frameOf(n).width, frameOf(n).bottom - frameOf(n).top); } });
     },
   };
   return self;
@@ -549,7 +553,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
-  root = undefined; mapLayout = undefined; banner.shown = false; childrenFirst = false; asked.length = 0; lastScroll = "";
+  root = undefined; mapLayout = undefined; banner.shown = false; childrenFirst = false; sizesFirst = false; asked.length = 0; lastScroll = "";
   vi.unstubAllGlobals();
 });
 
@@ -1013,6 +1017,29 @@ describe("the start card's first view ends on whole lines, at every size (hub/ca
     s = await layout();
     expect(snap()).toBeGreaterThan(0);
     expectWholeEdge(s, "turned back sideways");
+  });
+
+  // Review 2: the pieces' places answer apart from the area's size, and may be the last measure of a sweep; the first view
+  // is read again when they come, not only when the next sweep's area answers.
+  it("when the pieces' places answer after the area's and the strip's sizes, the first view is read from them: opened, reopened from the Map and turned", async () => {
+    sizesFirst = true; changedOnly = true;
+    at(932, 430, LARGEST);
+    db.raw = saveWith({ coached: true });
+    await openCard("w1-1");
+    let s = await layout();
+    expect(snap(), "w1-1 is drawn shorter").toBeGreaterThan(0);
+    expectWholeEdge(s, "w1-1, places last");
+    await press(root!.root.findAll(n => n.props.accessibilityLabel === "Map" && typeof n.props.onPress === "function")[0]);
+    await openLevel("free");
+    s = await layout();
+    expect(snap(), "the free card is drawn shorter").toBeGreaterThan(0);
+    expectWholeEdge(s, "free after w1-1, places last");
+    await turn(430, 932, LARGEST);
+    await layout();
+    await turn(932, 430, LARGEST);
+    s = await layout();
+    expect(snap(), "turned back").toBeGreaterThan(0);
+    expectWholeEdge(s, "turned back, places last");
   });
 
   it("the pieces' reports of one draw make one sweep, and nothing is read while the card is scrolled or a sheet is over it", async () => {
