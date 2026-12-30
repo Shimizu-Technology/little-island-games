@@ -175,13 +175,13 @@ export function reef3DBoardFrame(input: Reef3DBoardInput): Reef3DBoardFrame {
 
   const board = at(layout.board), band = at(layout.band.rect), tray = at(layout.tray.rect);
   const islander = at(lower.islander), pip = at(lower.pip);
-  // The badge has its own lane. Leave 24 pt each side of Pip's centre for its 40 pt silhouette, ink and tilt,
+  // The badge has its own lane. Leave 27 pt each side of Pip's centre for its silhouette, ink, tilt and visible gap,
   // scaled like the characters. Apply the limit even before a badge appears, so Pip is already clear.
   const pipMid = pip.x + pip.width / 2;
   const rightEnd = band.x + band.width - 12 - (lower.finish ? REEF3D_BUTTON_SIZE + REEF3D_LOWER_GAP : 0) - pip.width / 2;
   const characterScale = pip.width / REEF3D_PIP_WIDTH;
   const badgeStart = pip.x + pip.width + REEF3D_PIP_BADGE_GAP;
-  const pipTo = input.mode === "make-ten" ? Math.max(pipMid, rightEnd) : Math.min(rightEnd, badgeStart - 24 * characterScale);
+  const pipTo = input.mode === "make-ten" ? Math.max(pipMid, rightEnd) : Math.min(rightEnd, badgeStart - 27 * characterScale);
   const pipFrom = input.mode === "make-ten" ? pipMid : Math.min(pipMid, pipTo - 3 * characterScale);
   const stage: ReefStageLayout = {
     width: layout.window.width - ox - layout.insets.right,

@@ -248,7 +248,7 @@ describe("RB1.14 the tide and the endings", () => {
     const wash = r.events.find((e) => e.kind === "tide-wash-start");
     expect(wash).toMatchObject({ at: at + 600, durationMs: 900, washedRows: [6, 4, 2] });
     const orientation = sideways ? -1 : 1;
-    const crestStop = REEF_TIDE_STOPS.findIndex(s => s.offset === -0.035);
+    const crestStop = REEF_TIDE_STOPS.findIndex(s => s.offset === -0.065);
     let previous: number[] = [], carried = 0;
     for (const elapsed of [15, 75, 150, 270, 390, 510, 630, 750, 885, 899]) {
       until(r, at, 600 + elapsed);
@@ -256,7 +256,7 @@ describe("RB1.14 the tide and the endings", () => {
       expect(isReef3DInputLocked(r.runtime)).toBe(true);
       expect(mesh.visible).toBe(true);
       expect(fx.tideWater).toMatchObject({ progress, still: false });
-      const water = reefTideWater(r.world.layout, progress, false)!;
+      const water = reefTideWater(r.world.layout, progress, false, fx.tideWater!.washedRows)!;
       const edges = water.map(row => orientation * row[crestStop]!.x);
       for (const [i, edge] of edges.entries()) expect(edge).toBeGreaterThanOrEqual(previous[i] ?? -Infinity);
       previous = edges;
@@ -278,6 +278,21 @@ describe("RB1.14 the tide and the endings", () => {
     expect(r.draw().tideWater).toBeUndefined();
     expect(mesh.visible).toBe(false);
     expect(r.events.find(e => e.kind === "tide-done")).toMatchObject({ at: at + 1500 });
+  });
+
+  it("fills behind the crest, tinting the washed rows more strongly before the water drains away", () => {
+    const { layout } = play(preTide(3), { width: 390, height: 844 }).world;
+    const { board, cell } = layout;
+    const wave = reefTideWater(layout, 0.52, false, [2, 4, 6])!;
+    const staying = wave[2]!, washed = wave[10]!;
+    expect(staying[0]!.x).toBe(board.x);
+    expect(staying[0]!.alpha).toBeGreaterThan(0.1);
+    expect(staying[1]!.x).toBeGreaterThan(board.x + cell * 3);
+    expect(staying[1]!.alpha).toBeLessThanOrEqual(0.22);
+    expect(washed[0]!.alpha).toBeGreaterThan(staying[0]!.alpha);
+    const draining = reefTideWater(layout, 0.95, false, [2, 4, 6])!;
+    expect(draining[2]![0]!.alpha).toBeLessThan(staying[0]!.alpha);
+    expect(reefTideWater(layout, 1, false)).toBeNull();
   });
 
   it("fades a fixed water tint over the reef under Reduce Motion", () => {

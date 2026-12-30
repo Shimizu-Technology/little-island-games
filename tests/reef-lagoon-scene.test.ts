@@ -581,10 +581,10 @@ describe('Reef Builder 3D: the Little Lagoon scene', () => {
         expect(badge, row.name).not.toBeNull();
         const before = reef3DBoardFrame({ ...inputs, streak: 0 });
         expect([before.stage.pipFrom, before.stage.pipTo], row.name).toEqual([stage.pipFrom, stage.pipTo]);
-        for (const kind of ['loop', 'cheer'] as const) for (const t of [0, .25, .5, .75, 1]) {
+        for (const kind of ['loop', 'cheer'] as const) for (const t of [0, .125, .25, .375, .5, .625, .75, .875, 1]) {
           world.update({ ...frame(IPHONE), layout: stage, pip: { at: 1 }, celebration: { ...celebration, pip: { kind, t, still: false } } });
           const pip = boxOf(visibleVertices(world, world.pip.root));
-          expect(overlaps(pip, badge!.rect), `${row.name}, ${textScale}×, ${mode}, ${kind} ${t}`).toBe(false);
+          expect(badge!.rect.x - pip.maxX, `${row.name}, ${textScale}×, ${mode}, ${kind} ${t}`).toBeGreaterThanOrEqual(2);
         }
       }
     }

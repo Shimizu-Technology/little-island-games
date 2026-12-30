@@ -227,7 +227,7 @@ export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced:
   if (stage.kind === "tide" && stage.phase === "wash") {
     const elapsed = REEF_3D_TIDE_WASH_MS - stage.remainingMs, t = clamp(elapsed / REEF_3D_TIDE_WASH_MS, 0, 1);
     const snap = stage.snapshot;
-    tideWater = { progress: t, still: reduced };
+    tideWater = { progress: t, still: reduced, washedRows: snap.washedRows };
     const opacity = reduced ? Math.max(0, 1 - elapsed / REEF3D_STILL_FADE_MS) : 1;
     if (opacity > 0) {
       // The foam reaches the coral before carrying it away from the band. The lagoon clips the roll at the rim.
