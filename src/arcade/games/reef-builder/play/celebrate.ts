@@ -24,6 +24,7 @@ import {
   type Reef3DRuntime,
 } from "./engine3d";
 import type { ReefCelebration, ReefFxPoint } from "../three/frame";
+import { reefTideRoll } from "../three/tide";
 import { REEF3D_CLEAN_REEF, REEF3D_PRAISE } from "./words";
 
 export type { ReefCelebration, ReefFxPoint };
@@ -222,20 +223,21 @@ export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced:
   // The tide: the coral of its three rows rolls off sideways over the 0.9 s wash, its trapped fish swimming off to the
   // left, unharmed. Under Reduce Motion the coral and fish fade where they were in 0.3 s.
   let tide: ReefCelebration["tide"] = null;
+  let tideWater: ReefCelebration["tideWater"];
   if (stage.kind === "tide" && stage.phase === "wash") {
     const elapsed = REEF_3D_TIDE_WASH_MS - stage.remainingMs, t = clamp(elapsed / REEF_3D_TIDE_WASH_MS, 0, 1);
-    const snap = stage.snapshot, washed = new Set(snap.washedCells);
-    const opacity = reduced ? Math.max(0, 1 - elapsed / REEF3D_STILL_FADE_MS) : 1 - easeInOut(clamp((t - 0.6) / 0.4, 0, 1));
+    const snap = stage.snapshot;
+    tideWater = { progress: t, still: reduced, washedRows: snap.washedRows };
+    const opacity = reduced ? Math.max(0, 1 - elapsed / REEF3D_STILL_FADE_MS) : 1;
     if (opacity > 0) {
-      // The coral rolls right (left sideways, away from the band), each row as one, a whole board's width, so every
-      // coral reaches the rim's inner edge within the wash; the lagoon shrinks each to nothing as it gets there, so none
-      // draws over the bamboo. Its fish swim off to the left.
+      // The foam reaches the coral before carrying it away from the band. The lagoon clips the roll at the rim.
       const roll = easeInOut(t), rollTo: 1 | -1 = sides.bandRight ? -1 : 1;
       tide = {
         opacity,
-        coral: [...washed].map((space) => {
+        coral: snap.washedCells.map((space) => {
           const row = rowOf(space), col = colOf(space);
-          return { space, color: Math.max(0, snap.preAppearance[space] ?? 0), row, col: reduced ? col : col + rollTo * BOARD_SIZE * roll, size: reduced ? 1 : 1 - 0.4 * roll };
+          const pose = reduced ? { col, size: 1 } : reefTideRoll(t, row, col, rollTo);
+          return { space, color: Math.max(0, snap.preAppearance[space] ?? 0), row, ...pose };
         }),
       };
       for (const f of snap.washedFish) {
@@ -269,7 +271,7 @@ export function reef3DCelebration(fx: Reef3DFx, runtime: Reef3DRuntime, reduced:
     const ms = fx.pip.kind === "loop" ? REEF3D_PIP_LOOP_MS : REEF3D_PIP_CHEER_MS, t = (now - fx.pip.at) / ms;
     if (t >= 0 && t < 1) pip = { kind: fx.pip.kind, t, still: reduced };
   }
-  return { bubbles, puffs, glowing, lights, lightOpacity, sparkles, swimming, swimOpacity, clean, tide, calm, islander, pip };
+  return { bubbles, puffs, glowing, lights, lightOpacity, sparkles, swimming, swimOpacity, clean, tide, tideWater, calm, islander, pip };
 }
 
 /** The words the board draws over the reef this frame, in fractional spaces (Board3D.tsx places them). */

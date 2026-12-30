@@ -1,3 +1,4 @@
+import { REEF_3D } from "../src/arcade/games/reef-builder/play/choose";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -157,7 +158,7 @@ function makeRandomSettledMakeTenBoard(seed: number, attempts: number): number[]
 }
 
 describe("RB1.06 Make Ten isolation, levels and opening state", () => {
-  it("keeps play/ engine files pure, unwired and REEF_3D empty, with skill num.make-ten preserved", () => {
+  it("keeps play/ engine files pure, with Make Ten in 2D and skill num.make-ten preserved", () => {
     // RB1.12's board view files draw and take touches (React, the GL stage, gestures); tests/reef-3d-board-imports.test.ts
     // pins what they may import and that they read no clock or random. Its band.ts and run.ts stay pure and are checked here.
     // RB1.13's screen-facing wiring (the 3D round, its store reads, the Pause part and the frame meter) is pinned by
@@ -165,7 +166,7 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
     // RB1.16 adds the accessible tray and reef (ReaderReef.tsx), a board view file.
     const board = ["Board3D.tsx", "ReaderReef.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
     // RB1.17's Show me picture (ShowMe.tsx) is screen-facing too; its round, framing and modes stay pure and are checked here.
-    const screenWiring = ["Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];
+    const screenWiring = ["Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "useFrameMeter.ts", "meter.ts", "ShowMe.tsx", "sounds.ts"];
     const wiring = new Set(["choose.ts", "entry.tsx", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     const forbidden = [
@@ -208,8 +209,7 @@ describe("RB1.06 Make Ten isolation, levels and opening state", () => {
       }
     }
 
-    const chooseSrc = readFileSync(path.join(PLAY_DIR, "choose.ts"), "utf8");
-    expect(chooseSrc).toMatch(/REEF_3D[^=]*=\s*new Set(?:<[^>]+>)?\(\s*(?:\[\s*\])?\s*\)/);
+    expect([...REEF_3D]).toEqual(["w1", "endless"]);
 
     const appFiles = walkTsFiles(path.join(ROOT, "src")).filter(
       (f) => !f.startsWith(PLAY_DIR + path.sep),

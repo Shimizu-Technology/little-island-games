@@ -101,6 +101,14 @@ describe("RB1.12 rendered score line and band on every layout row", () => {
           expect(stage.cell, label).toBeCloseTo(row.plays === "upright" ? row.uprightC : row.sidewaysC!, 1);
           const arena = { x: 0, y: 0, width, height };
           const board = stage.board, band = stage.band, tray = stage.tray;
+          if (row.width === 1180) {
+            expect(stage.trayScale).toBeCloseTo(0.7);
+            expect(stage.traySlots).toHaveLength(3);
+            expect(stage.traySlots![2].y).toBeGreaterThan(stage.traySlots![0].y);
+          }
+          const divider = host("reef3d-score-divider");
+          expect(divider).toHaveLength(c.level === "endless" ? 1 : 0);
+          if (divider.length) expect(inside(rectOf(divider[0]), band), label).toBe(true);
           // The "controls" bar stays 48 pt: nothing of the band above it.
           expect(band.y, label).toBeGreaterThanOrEqual(48 - 1e-6);
           // The band and the tray never overlap into the board; the band ends at the board's top or sits beside it.

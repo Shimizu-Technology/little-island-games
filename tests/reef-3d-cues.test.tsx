@@ -24,7 +24,7 @@ import { defaultLook } from "../src/islander/look";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import type { ReefBoard3DProps } from "../src/arcade/games/reef-builder/play/Board3D";
 import type { ArcadeLevel } from "../src/arcade/types";
-import { reduceReef3DRuntime, resumeReef3DRuntime, type Reef3DEvent, type Reef3DRuntimeInput } from "../src/arcade/games/reef-builder/play/engine3d";
+import { createReef3D, reduceReef3DRuntime, resumeReef3DRuntime, type Reef3DEvent, type Reef3DRuntimeInput } from "../src/arcade/games/reef-builder/play/engine3d";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
 import { REEF3D_TONES, reef3DCues, reef3DVibrate, reefGameSounds } from "../src/arcade/games/reef-builder/play/sounds";
 import type { Reef3DState } from "../src/arcade/games/reef-builder/play/state";
@@ -263,7 +263,12 @@ const touch = async (kind: "down" | "move" | "up" | "cancel", id: number, x: num
   const s = root!.root.findAll(n => typeof n.props.onTouch === "function")[0]!;
   await act(async () => { s.props.onTouch(kind, id, x, y); });
 };
-const last = () => saves[saves.length - 1]!;
+const last = () => {
+  const saved = saves.at(-1);
+  if (saved) return saved;
+  const p = root!.root.findAll(n => typeof n.props.seed === "number" && typeof n.props.onSaveReef === "function")[0].props as ReefBoard3DProps;
+  return createReef3D(p.level === "endless" ? "endless" : p.level.id, p.seed, p.helper);
+};
 /** The opening reef has coral on row 7, columns 0 to 2: a coral dropped there can't land. */
 const blocked = (round: Reef3DState) => ({ slot: round.pieces.findIndex(p => p !== null), row: 7, col: 0 });
 
@@ -287,7 +292,7 @@ describe("RB1.14 the real board's cues and haptics", () => {
     await dragCoral(touch, boardFrameOf(W, H, last()), last(), blocked(last()));
     await frames(10);
     await settle();
-    expect(saves).toHaveLength(1);
+    expect(saves).toHaveLength(0);
     expect(tones).toEqual([["reef3d-pick", false]]);
     expect(hoisted.haptics).toEqual(["selection"]);
     // A real drop that lands: the tick on the pick-up and the soft thud on placing.
@@ -296,7 +301,7 @@ describe("RB1.14 the real board's cues and haptics", () => {
     await dragCoral(touch, boardFrameOf(W, H, round), round, { slot, row: 0, col: 0 });
     await frames(5);
     await settle();
-    expect(saves).toHaveLength(2);
+    expect(saves).toHaveLength(1);
     expect(tones).toEqual([["reef3d-pick", false], ["reef3d-place", false]]);
     expect(hoisted.haptics).toEqual(["selection", "impact:soft"]);
   });
@@ -351,7 +356,7 @@ describe("RB1.14 the real board's cues and haptics", () => {
     await dragCoral(touch, boardFrameOf(W, H, round), round, { slot, row: 0, col: 0 });
     await frames(10);
     await settle();
-    expect(saves).toHaveLength(1);
+    expect(saves).toHaveLength(0);
     expect(tones).toEqual([]);
     expect(hoisted.haptics).toEqual([]);
     // Back in play, the same drop lands with its cues.
@@ -360,7 +365,7 @@ describe("RB1.14 the real board's cues and haptics", () => {
     await dragCoral(touch, boardFrameOf(W, H, round), round, { slot, row: 0, col: 0 });
     await frames(5);
     await settle();
-    expect(saves).toHaveLength(2);
+    expect(saves).toHaveLength(1);
     expect(tones.map(t => t[0])).toEqual(["reef3d-pick", "reef3d-place"]);
   });
 
@@ -397,16 +402,17 @@ describe("RB1.14 the real board's cues and haptics", () => {
     await rerender({ ...p, active: false });
     expect(hoisted.windowAction).toBeNull();
     await frames(5);
-    expect(saves).toHaveLength(1);
+    expect(saves).toHaveLength(0);
     expect(ended).toEqual([]);
     await act(async () => { finishButton().props.onAccessibilityTap(); });
     await frames(5);
-    expect(saves).toHaveLength(1);
+    expect(saves).toHaveLength(0);
     expect(last().status).toBe("playing");
     await rerender({ ...p, active: true });
     await act(async () => { finishButton().props.onAccessibilityTap(); });
     await frames(5);
-    expect(last().status).not.toBe("playing");
+    expect(ended).toHaveLength(1);
+    expect(saves).toHaveLength(0);
   });
 
   it("ignores the band's \"Show a fit\" pressed as Pause opens, and shows the fit once the round is active", async () => {

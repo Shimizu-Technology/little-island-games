@@ -87,7 +87,7 @@ const touch = async (kind: "down" | "move" | "up" | "cancel", id: number, x: num
   await act(async () => { s.props.onTouch(kind, id, x, y); });
 };
 const shown = (id: string) => root!.root.findAll((n) => typeof n.type === "string" && n.props.testID === id);
-const last = () => calls.saves[calls.saves.length - 1];
+const last = () => calls.saves.at(-1) ?? createReef3D(props.level === "endless" ? "endless" : props.level.id, props.seed, props.helper);
 /** A drop as a child makes it: the planning bot's choice for the round as last sent, dragged from the tray. */
 async function drop() {
   const round = last(), move = showReef3DFit(round) ?? legalReef3DMoves(round)[0];
@@ -96,15 +96,13 @@ async function drop() {
 }
 
 describe("RB1.13 the device record from the real board", () => {
-  it("sends the opening state, then the round once per drop and at once on a Helper switch, never for a frame alone", async () => {
+  it("first sends the round on an accepted drop, then once per drop and at once on a Helper switch, never for a frame alone", async () => {
     await mount();
     await frames(5);
-    expect(calls.saves).toHaveLength(1);
-    expect(calls.saves[0].moves).toBe(0);
-    expect(validReef3DState(calls.saves[0])).toBe(true);
+    expect(calls.saves).toHaveLength(0);
     for (let i = 1; i <= 3; i++) {
       await drop();
-      expect(calls.saves, `drop ${i}`).toHaveLength(i + 1);
+      expect(calls.saves, `drop ${i}`).toHaveLength(i);
       expect(last().moves).toBe(i);
     }
     // A minute of frames, a pause and a resume change only the timeline: nothing more is sent.
@@ -113,13 +111,13 @@ describe("RB1.13 the device record from the real board", () => {
     await frames(10);
     await rerender({ active: true });
     await seconds(1);
-    expect(calls.saves).toHaveLength(4);
+    expect(calls.saves).toHaveLength(3);
     // The Pause sheet's Helper switch reaches the round at once, with its hearts, and that state is sent.
     await rerender({ active: false, helper: true });
-    expect(calls.saves).toHaveLength(5);
+    expect(calls.saves).toHaveLength(4);
     expect(last()).toMatchObject({ helper: true, helped: true, hearts: 5, moves: 3 });
     await rerender({ active: false, helper: false });
-    expect(calls.saves).toHaveLength(6);
+    expect(calls.saves).toHaveLength(5);
     expect(last()).toMatchObject({ helper: false, helped: true, hearts: 3 });
     for (const s of calls.saves) expect(validReef3DState(s)).toBe(true);
   });
@@ -191,9 +189,8 @@ describe("RB1.13 how a round opens", () => {
     expect(opened.runtime.round.moves).toBe(0);
     await mount({ level: "learn-1", savedReef: tens as Saved });
     await frames(2);
-    expect(calls.saves).toHaveLength(1);
-    expect(calls.saves[0].moves).toBe(0);
-    expect(calls.saves[0].board[1]).toBe(0);
+    expect(calls.saves).toHaveLength(0);
+    expect(last().board[1]).toBe(0);
     // The refusal is reported once, for the launch log (RoundStore.tsx notes it there).
     expect(calls.refused).toBe(1);
     await frames(30);
@@ -268,7 +265,7 @@ describe("RB1.13 the first-time hint", () => {
     await touch("down", 1, down.x, down.y);
     await touch("move", 1, at.x, at.y);
     await touch("up", 1, at.x, at.y);
-    expect(calls.saves.length, "the drop is saved").toBeGreaterThan(1);
+    expect(calls.saves.length, "the drop is saved").toBeGreaterThan(0);
     expect(calls.first).toBe(1);
     expect(shown("reef3d-first-drop"), "right after the drop").toHaveLength(0);
     for (let i = 0; i < 30; i++) { await frames(1); expect(shown("reef3d-first-drop"), `${i + 1} frames after`).toHaveLength(0); }

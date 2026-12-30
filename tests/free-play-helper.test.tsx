@@ -89,6 +89,10 @@ vi.mock('../src/arcade/plays', async importOriginal => {
 
 const press = (root: TestRenderer.ReactTestRenderer, label: string) => root.root.findAllByType('button').find(n => n.children.includes(label))!.props.onClick();
 
+vi.mock('../src/arcade/games/reef-builder/play/choose', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/arcade/games/reef-builder/play/choose')>(), REEF_3D: new Set(),
+}));
+
 let root: TestRenderer.ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('__DEV__', false);
@@ -108,7 +112,9 @@ async function freePlayHelper(game: ArcadeGame) {
   const helper = () => r.root.findAll(n => String(n.type) === 'ToggleRow' && n.props.label === 'Helper').map(n => n.props.detail as string);
   const card = helper();
   await act(async () => { r.root.findAll(n => String(n.type) === 'Button' && (n.props.children === 'Show me & play' || n.props.children === 'Let’s play'))[0].props.onPress(); });
-  await act(async () => { press(r, 'Teach play'); });
+  if (game.id !== 'reef-builder' || r.root.findAllByType('button').some(n => n.children.includes('Teach play'))) {
+    await act(async () => { press(r, 'Teach play'); });
+  }
   await act(async () => { r.root.findAll(n => String(n.type) === 'PressableScale' && n.props.accessibilityLabel === 'Pause')[0].props.onPress(); });
   return { card, pause: helper() };
 }
@@ -143,6 +149,25 @@ describe('every game', () => {
   const ownEntry: readonly string[] = ['palm-patrol', 'canoe-cargo', 'beach-ball', 'fruit-bat-flight'];
   for (const id of (Object.keys(TODAY) as PlayableArcadeId[]).filter(g => !ownEntry.includes(g))) {
     it(`${id}: Free Play shows today's Helper line on the card and the Pause sheet`, async () => {
+      if (id === 'reef-builder') {
+        const { REEF3D_HELPER_FREE_PLAY } = await import('../src/arcade/games/reef-builder/play/words');
+        const { withReef3D } = await import('../src/arcade/games/reef-builder/play/entry');
+        const { reef3DParts } = await import('../src/arcade/games/reef-builder/play/Round3D');
+        const reef = arcadePlays[id];
+        const off = await freePlayHelper(game(id));
+        expect(off.card).toEqual([TODAY[id]]);
+        expect(off.pause).toEqual([TODAY[id]]);
+        try {
+          const { Board } = reef;
+          arcadePlays[id] = withReef3D(reef, { ...reef3DParts, on: new Set(['w1', 'endless']), Board3D: Board });
+          const live = await freePlayHelper(game(id));
+          expect(live.card).toEqual([REEF3D_HELPER_FREE_PLAY]);
+          expect(live.pause).toEqual([REEF3D_HELPER_FREE_PLAY]);
+        } finally {
+          arcadePlays[id] = reef;
+        }
+        return;
+      }
       const s = await freePlayHelper(game(id));
       expect(s.card, 'card').toEqual([TODAY[id]]);
       expect(s.pause, 'Pause sheet').toEqual([TODAY[id]]);

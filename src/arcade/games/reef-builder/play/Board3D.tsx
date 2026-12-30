@@ -19,7 +19,7 @@
  * - **Opening** (resume.ts): a new round, a device record's round as it was left, or today's v2 round converted once.
  *   A resumed `cleared` or `over` round replays its ending from the start, so its result is fixed there through
  *   `onEnd`; a resumed `stopped` Free Play round opens ended and hands its result over at once.
- * - **The device record**: the board sends the round's state to `onSaveReef` as it opens and every time the round
+ * - **The device record**: the board sends the round's state to `onSaveReef` after the first drop of a fresh round and every time it
  *   itself changes: each drop, a refused drop past ten, a Helper switch and a Free Play Finish. The shared screen writes
  *   it to the learner's `reef-3d-v1` record, never to the family save.
  * - **The idle prompt** (idle.ts), **the first-time hint** (firstDrop.ts), **the frame meter** (meter.ts) and Free
@@ -54,7 +54,7 @@ import type { ArcadeResult } from "../../../types";
 import { LagoonWorld } from "../three/LagoonWorld";
 import { reef3DBoardFrame, reef3DGoalText, reef3DNumber, reef3DOverlaps, REEF3D_HEART_GAP, REEF3D_HEART_SIZE, type Reef3DBoardFrame } from "./band";
 import { CORALS } from "./corals";
-import { reef3DDisplay, reef3DResult, streakDisplayCount, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
+import { reef3DDisplay, reef3DResult, REEF_3D_TIDE_WASH_MS, streakDisplayCount, type Reef3DEvent, type Reef3DRuntime } from "./engine3d";
 import { reef3DPassedBest } from "./best";
 import { reef3DTrayCoralRect } from "./gesture";
 import { createReef3DIdle, reef3DIdleMove, reef3DIdlePose, reef3DIdleShowing, reef3DIdleStep, reef3DIdleTouched, REEF3D_IDLE_MS, type Reef3DIdleMove, type Reef3DIdlePose } from "./idle";
@@ -64,7 +64,7 @@ import { reef3DOpening, type Reef3DSaved } from "./resume";
 import type { Reef3DState } from "./state";
 import { REEF3D_FIRST_DROP } from "./words";
 import { createReef3DFx, reef3DCelebration, reef3DFxLabels, reef3DFxOn, reef3DFxPassedBest, reef3DFxPrune, type Reef3DFx, type ReefFxLabels } from "./celebrate";
-import { reef3DCues, reef3DVibrate } from "./sounds";
+import { reef3DCues, reef3DVibrate } from "./cues";
 import { REEF3D_CHOOSE_FIRST, reef3DChosenLine, reef3DCoralLabel, reef3DEventLines, reef3DFitLine, Reef3DReaderQueue, reef3DSpaceLabel } from "./a11y";
 import { REEF3D_SPOT_DASH, REEF3D_SPOT_DASH_WIDTH, REEF3D_SPOT_EDGE, REEF3D_SPOT_EDGE_WIDTH, reef3DKeyAction, type Reef3DKeyAction } from "./keys";
 import { Reef3DReaderReef } from "./ReaderReef";
@@ -102,6 +102,7 @@ import { reefLiftInside, type ReefPressStart, type ReefTouchKind } from "./touch
 export const SHOW_A_FIT = "Show a fit";
 export const FINISH = "Finish";
 const INK = "#24414A", CREAM = "#FFF8E4", GOLD = "#FFD36A", HEART = "#F28B87", HEART_SPENT = "#C9D3D6";
+const HEART_SETTLE_MS = 260;
 const ZERO = { top: 0, bottom: 0, left: 0, right: 0 } as const;
 
 export type ReefBoard3DProps = ArcadeBoardProps & {
@@ -137,6 +138,7 @@ type Hud = {
   readonly lines: number;
   readonly target: number | null;
   readonly hearts: number;
+  readonly heartSettle: number;
   readonly maxHearts: number;
   readonly streak: number;
   readonly helper: boolean;
@@ -175,6 +177,7 @@ function hudOf(run: Reef3DBoardRun, frame: Reef3DBoardFrame | null, reader = fal
     lines: round.lines,
     target: round.rules.target,
     hearts: display.hearts,
+    heartSettle: stage.kind === "tide" && stage.phase === "wash" ? Math.min(1, (REEF_3D_TIDE_WASH_MS - stage.remainingMs) / HEART_SETTLE_MS) : 1,
     maxHearts: round.rules.hearts === 0 ? 0 : round.helper ? round.rules.helperHearts : round.rules.hearts,
     streak: round.rules.targetSum !== undefined || heartsOut ? 0 : (streakDisplayCount(display.streak) ?? 0),
     helper: round.helper,
@@ -220,6 +223,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
 
   // One run per round: the shared screen keys the board by round. A saved round opens as it was left (resume.ts).
   const [opening] = useState(() => reef3DOpening(level === "endless" ? "endless" : level.id, seed, helper, props.savedReef as Reef3DSaved));
+  const { opened } = opening;
   const [initial] = useState(() => createReef3DBoardRun(opening.runtime));
   // A saved round was handed over, but it can't be played: a new round opened in its place.
   const [refused] = useState(() => !!props.savedReef && opening.opened === "new");
@@ -314,8 +318,8 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
       }
     }
   }, [hinting, streaks]);
-  // The device record: the round's state as it opens and after every change of the round itself (a drop, a refused
-  // drop past ten, a Helper switch, Finish). Frame steps change only the timeline, so they send nothing.
+  // A fresh Start removes the previous record. Create the next one after the first accepted drop, so the
+  // outgoing start card cannot see a record for the round it just started. Continued rounds already have progress.
   const sent = useRef<Reef3DState | null>(null);
   const passed = useRef(false);
   const sendRound = useCallback(() => {
@@ -333,12 +337,11 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         callbacks.current.onTone("reef3d-pip", false);
       }
     }
-    callbacks.current.onSaveReef?.(round);
-  }, [level]);
-  // The opening state goes to the record at once, as the 2D board's does. A resumed Free Play round that was finished
-  // opens ended: its result is fixed and handed over now (the record exists only while its finish is unsaved).
+    if (opened !== "new" || round.moves > 0) callbacks.current.onSaveReef?.(round);
+  }, [level, opened]);
+  // A resumed Free Play round that was finished opens ended. Its fixed result is handed over now.
   useEffect(() => {
-    // A saved round that can't be played opened a new round instead: noted once, before the new round is sent.
+    // A saved round that can't be played opened a new round instead: noted once, before the round begins.
     if (refused) callbacks.current.onRefusedSave?.();
     sendRound();
     const rt = run.current.runtime;
@@ -398,7 +401,7 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
   const [idlePose, setIdlePose] = useState<Reef3DIdlePose | null>(null);
   // Under Reduce Motion the prompt rests still: drawn once for its coral and layout, not again every frame.
   const idleStill = useRef<{ key: string; layout: Reef3DLayout } | null>(null);
-  const [meter] = useState(() => (props.measureFrames ? new Reef3DFrameClock() : null));
+  const meter = useMemo(() => props.measureFrames ? new Reef3DFrameClock() : null, [props.measureFrames]);
   // The points, the praise word and "Clean Reef!" over the reef (celebrate.ts), redrawn only when they change.
   const [labels, setLabels] = useState<ReefFxLabels>(NO_LABELS);
   const onFrame = (renderer: WebGLRenderer, _w: number, _h: number, dt: number, shown?: () => number[] | undefined) => {
@@ -568,9 +571,10 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
           </View>
           <View testID="reef3d-goal-icon" style={{ ...box(sl.icon), opacity: shown("icon") }}><GoalIcon size={sl.icon.width}/></View>
           <Text testID="reef3d-goal" allowFontScaling={false} numberOfLines={1} style={{ ...line(sl.goal, sl.lineHeight), ...text, opacity: shown("goal") }}>{reef3DGoalText(hud.lines, hud.target)}</Text>
+          {level === "endless" && <View testID="reef3d-score-divider" style={{ position: "absolute", left: (sl.goal.x + sl.goal.width + sl.score.x) / 2, top: sl.rect.y + (sl.rect.height - 12) / 2, height: 12, width: 1, backgroundColor: INK, opacity: 0.45 }}/>}
           <Text testID="reef3d-score" allowFontScaling={false} numberOfLines={1} style={{ ...line(sl.score, sl.lineHeight), ...text, opacity: shown("score") }}>{reef3DNumber(hud.score)}</Text>
           {hud.maxHearts > 0 ? <View testID="reef3d-hearts" accessible accessibilityLabel={`${hud.hearts} of ${hud.maxHearts} hearts`} style={{ ...box(sl.hearts), flexDirection: "row", justifyContent: "flex-end", gap: REEF3D_HEART_GAP, opacity: shown("hearts") }}>
-            {Array.from({ length: hud.maxHearts }, (_, i) => <HeartIcon key={i} full={i < hud.hearts}/>)}
+            {Array.from({ length: hud.maxHearts }, (_, i) => <HeartIcon key={i} full={i < hud.hearts} settle={i === hud.hearts ? hud.heartSettle : 1} reduced={reduced}/>)}
           </View> : null}
           {frame.badge ? <View testID="reef3d-badge" accessible accessibilityLabel={frame.badge.accessibilityLabel} style={{ ...box(frame.badge.rect), opacity: shown("badge") }}>
             <View style={{ position: "absolute", left: -4, top: 0, right: -4, bottom: 0, borderRadius: frame.badge.rect.height / 2, backgroundColor: "#FFF8E4D9" }}/>
@@ -585,11 +589,15 @@ export function ReefBoard3D(props: ReefBoard3DProps) {
         {idlePose ? <IdlePrompt pose={idlePose} origin={frame.origin}/> : null}
         <FxLabels labels={labels} frame={frame} font={font}/>
         {aimCells ? <View testID="reef3d-key-spot" pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
-          {aimCells.map((c) => {
-            // A dark edge with a light dash inside it, so the outline reads on pale day sand and on night's (review 1).
+          {aimCells.map((c, i) => {
+            // The first space gets a cross so the blocked spot reads over coral as well as over sand.
             const radius = Math.max(3, frame.layout.space * 0.2);
-            return <View key={`${c.row}.${c.col}`} style={{ position: "absolute", left: frame.board.x + c.col * frame.layout.space + 2, top: frame.board.y + c.row * frame.layout.space + 2, width: frame.layout.space - 4, height: frame.layout.space - 4, borderRadius: radius, borderWidth: REEF3D_SPOT_EDGE_WIDTH, borderColor: REEF3D_SPOT_EDGE }}>
+            return <View key={`${c.row}.${c.col}`} style={{ position: "absolute", left: frame.board.x + c.col * frame.layout.space + 2, top: frame.board.y + c.row * frame.layout.space + 2, width: frame.layout.space - 4, height: frame.layout.space - 4, alignItems: "center", justifyContent: "center", borderRadius: radius, borderWidth: REEF3D_SPOT_EDGE_WIDTH, borderColor: REEF3D_SPOT_EDGE }}>
               <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, borderRadius: Math.max(1, radius - REEF3D_SPOT_EDGE_WIDTH), borderWidth: REEF3D_SPOT_DASH_WIDTH, borderColor: REEF3D_SPOT_DASH, borderStyle: "dashed" }}/>
+              {i === 0 ? <Svg testID="reef3d-no-fit-mark" width={14} height={14} viewBox="0 0 14 14">
+                <Path d="M3 3l8 8m0-8-8 8" stroke={REEF3D_SPOT_DASH} strokeWidth={5} strokeLinecap="round"/>
+                <Path d="M3 3l8 8m0-8-8 8" stroke={REEF3D_SPOT_EDGE} strokeWidth={2} strokeLinecap="round"/>
+              </Svg> : null}
             </View>;
           })}
         </View> : null}
@@ -742,10 +750,15 @@ function BandButton({ testID, rect, label, glowing, hidden, onPress, children }:
   </View>;
 }
 
-function HeartIcon({ full }: { full: boolean }) {
-  return <Svg width={REEF3D_HEART_SIZE} height={REEF3D_HEART_SIZE} viewBox="0 0 24 24">
-    <Path d="M12 21C8 17 2 13 2 7C2 1 10 1 12 6C14 1 22 1 22 7C22 13 16 17 12 21Z" fill={full ? HEART : HEART_SPENT} stroke={INK} strokeWidth={1.6}/>
+function HeartIcon({ full, settle, reduced }: { full: boolean; settle: number; reduced: boolean }) {
+  const path = "M12 21C8 17 2 13 2 7C2 1 10 1 12 6C14 1 22 1 22 7C22 13 16 17 12 21Z";
+  const settling = !full && settle < 1;
+  const opacity = settling ? (1 - settle) ** 2 : 0;
+  const heart = <Svg width={REEF3D_HEART_SIZE} height={REEF3D_HEART_SIZE} viewBox="0 0 24 24">
+    <Path d={path} fill={full ? HEART : HEART_SPENT} stroke={INK} strokeWidth={1.6}/>
+    {settling && <Path d={path} fill={HEART} opacity={opacity}/>}
   </Svg>;
+  return settling && !reduced ? <View style={{ transform: [{ scale: 1 - 0.13 * Math.sin(Math.PI * settle) }] }}>{heart}</View> : heart;
 }
 
 /** The goal's line icon: three coral spaces in a row. */

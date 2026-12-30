@@ -20,6 +20,11 @@ import type { ArcadeTeachProps } from "../src/arcade/PlayTeaching";
 import type { ArcadeBoardProps, ArcadePlay } from "../src/arcade/plays";
 import type { ArcadeLevel, WorldId } from "../src/arcade/types";
 
+vi.mock("../src/arcade/games/reef-builder/play/choose", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/arcade/games/reef-builder/play/choose")>(),
+  REEF_3D: new Set(),
+}));
+
 vi.mock("../src/arcade/games/canoe-cargo/play/Backdrop", () => ({ CargoScene: () => null }));
 vi.mock("react-native", () => ({ View: "View" }));
 vi.mock("../src/arcade/games/reef-builder/View", () => ({ ReefBoard: () => null }));

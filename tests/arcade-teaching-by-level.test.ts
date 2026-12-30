@@ -43,10 +43,42 @@ describe("lesson and Helper copy by level", () => {
     // tests/cargo-lesson-text.test.ts, tests/cargo-play.test.ts and tests/beach-paddle-words.test.ts), so they are not
     // checked here. Until BB1.25 Beach Ball was checked here with its switch emptied, which gave the 2D game's words.
     // Fruit Bat Flight is checked as it ships: the ride's words at every level and with none.
-    const helped = checkEveryGame();
-    // A Free Play Helper line from the screen is checked, alone and together, not skipped.
-    expect(helped.has("reef-builder endless alone")).toBe(true);
-    expect(helped.has("reef-builder endless together")).toBe(true);
+    checkEveryGame();
+  });
+  it("Reef keeps the original 2D lesson copy with the switch empty and in Worlds 2–6 and Make Ten", async () => {
+    vi.resetModules();
+    vi.doMock("../src/arcade/games/reef-builder/play/choose", async (importOriginal) => ({
+      ...await importOriginal<typeof import("../src/arcade/games/reef-builder/play/choose")>(),
+      REEF_3D: new Set(),
+    }));
+    try {
+      const { arcadePlays: empty } = await import("../src/arcade/plays");
+      const off = empty["reef-builder"], on = arcadePlays["reef-builder"];
+      const helped = new Set<string>();
+      expect(checkGame("reef-builder", off, helped)).toBe(lessonCount(["reef-builder"], gameMarks));
+      expect(helped.has("reef-builder endless alone")).toBe(true);
+      expect(helped.has("reef-builder endless together")).toBe(true);
+      expect(off.helperDetail).toBe("Show a fit points to a place that works. Same stars.");
+      expect(off.Teach).toBeUndefined();
+      const checked = checkGame(WORLD_ONE_FIRST_ID, worldOneFirst(off), new Set());
+      expect(checked).toBe(lessonCount([WORLD_ONE_FIRST_ID], worldOneFirstMarks()));
+      expect(checked).not.toBe(lessonCount([WORLD_ONE_FIRST_ID], gameMarks));
+      const words = await import("../src/arcade/games/reef-builder/play/words");
+      for (const level of [...on.levels, "endless" as const]) {
+        const threeD = level === "endless" || level.world === "w1";
+        const learning = level !== "endless" && level.world === "learn";
+        for (const together of [false, true]) {
+          expect(on.ownLesson?.(level)).toBe(threeD);
+          expect(on.teachingDetail?.(learning, together, level)).toBe(threeD ? words.REEF3D_INTRO_WORDS : "");
+          expect(typeof on.helperDetail === "function" && on.helperDetail(learning, level)).toBe(
+            level === "endless" ? words.REEF3D_HELPER_FREE_PLAY : threeD ? words.REEF3D_HELPER_WORLDS : off.helperDetail,
+          );
+        }
+      }
+    } finally {
+      vi.doUnmock("../src/arcade/games/reef-builder/play/choose");
+      vi.resetModules();
+    }
   });
   it("gives Tall Order the same words at every World 1 level, Free Play its own line for unwanted fruit, alone and together, and tells its lesson the level", () => {
     const play = arcadePlays["tall-order"];
@@ -69,11 +101,6 @@ describe("lesson and Helper copy by level", () => {
     }
     expect(checked).toBe(lessonCount(["tall-order"], gameMarks));
   });
-  it("counts the test World-1-first entry's own World 1 and Free Play, and fails a game that isn't marked and lacks levels", () => {
-    const checked = checkGame(WORLD_ONE_FIRST_ID, worldOneFirst(arcadePlays[WORLD_ONE_FIRST_ID]), new Set());
-    expect(checked).toBe(lessonCount([WORLD_ONE_FIRST_ID], worldOneFirstMarks()));
-    expect(checked).not.toBe(lessonCount([WORLD_ONE_FIRST_ID], gameMarks));
-  });
 });
 
 /** Rail Parade, Palm Patrol, Canoe Cargo and Beach Ball give their levels their own words, so they are not checked here. */
@@ -86,7 +113,7 @@ const newGames: readonly ArcadeId[] = ["tall-order"];
 
 /** Checks every game, and gives back each place whose Helper words were compared. */
 function checkEveryGame() {
-  const ids = playableArcadeIds.filter(id => !ownWords.includes(id) && !newGames.includes(id));
+  const ids = playableArcadeIds.filter(id => id !== "reef-builder" && !ownWords.includes(id) && !newGames.includes(id));
   const helped = new Set<string>();
   const checked = ids.reduce((n, id) => n + checkGame(id, arcadePlays[id], helped), 0);
   // This counts every playable game but Rail Parade, Palm Patrol, Canoe Cargo and Beach Ball, each with its own levels and Free Play, alone and together.

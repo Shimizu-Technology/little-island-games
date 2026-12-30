@@ -35,7 +35,7 @@
 import type React from 'react';
 import type { ArcadeBoardProps, ArcadePlay } from '../../../plays';
 import type { ArcadeLevel, LevelId, WorldId } from '../../../types';
-import { REEF_3D } from './choose';
+import { plays3D as worldPlays3D, REEF_3D } from './choose';
 import type { ArcadeTeachProps } from '../../../PlayTeaching';
 import { reef3DLevel } from './levels3d';
 import { resetReef3DTally } from './meter';
@@ -56,10 +56,8 @@ export type Reef3DOptions = {
   Teach3D?: (props: ArcadeTeachProps) => React.ReactElement;
 };
 
-const worldOf = (level: ArcadeLevel | 'endless') => (level === 'endless' ? 'endless' : level.world);
-
 export function withReef3D(entry: Omit<ArcadePlay, 'savedRound'>, { on = REEF_3D, Board3D, Pause3D, Teach3D }: Reef3DOptions = {}): ArcadePlay {
-  const plays3D = (level: ArcadeLevel | 'endless') => !!Board3D && on.has(worldOf(level));
+  const plays3D = (level: ArcadeLevel | 'endless') => !!Board3D && worldPlays3D(level, on);
   const some3D = !!Board3D && on.size > 0;
   if (!some3D) return { ...entry, savedRound: { plays3D } };
   const board3D = Board3D!;

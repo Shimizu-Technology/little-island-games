@@ -10,18 +10,10 @@
  * than that is drawn as a bigger arena of the same shape, scaled down to fit, so a small phone sees the same reef as a
  * big one, only smaller. The arena's top 48 pt, where a round's Back and Pause bar sits, is cut off: the lesson has none.
  *
- * The reef is framed a little short of the picture's bottom, and the lagoon's water goes on under the tray: a drop on
- * the bottom row puts the finger under the tray (the lifted coral rides above it), and the lesson's hand needs room
- * there to be seen whole.
- *
- * A phone held sideways, or a small phone with the words under the goal, leaves a short picture. The board's own
- * framing would choose its sideways layout there: a small reef at one end and the tray, the Islander and Pip on a long
- * rail at the other, with water between. So the lesson draws one compact scene there instead (`reefLessonCompactFrame`): the upright reef with the Islander and Pip just behind its far
- * rim, and the tray's three slots right beside it, the picture cut to just that. It is still the board's own framing,
- * the tray moved: the round's touches, the lift and the lagoon all read the same frame.
+ * A fitted picture follows the full-screen tray layout, including its two-row arrangement on wide sideways screens.
  */
 import { REEF3D_MIN_ARENA, type Reef3DBoardFrame } from "./band";
-import { reef3DTextWidthWithMargin, REEF3D_OVERLAY_TOP, type Reef3DLayoutMode, type Reef3DRect } from "./layout";
+import { reef3DTextWidthWithMargin, REEF3D_OVERLAY_TOP, type Reef3DInsets, type Reef3DLayoutMode } from "./layout";
 import { reefLessonFrame } from "./lesson";
 
 /**
@@ -63,7 +55,7 @@ export type ReefLessonScreen = {
   readonly detail?: string;
 };
 
-/** The picture's size, and whether it is the short picture of the compact scene (`reefLessonCompactFrame`). */
+/** The picture's size, and whether the sheet needs to scroll to the instructions. */
 export type ReefLessonBox = { readonly width: number; readonly height: number; readonly compact: boolean };
 
 export type ReefLessonView = {
@@ -81,48 +73,34 @@ export type ReefLessonView = {
   readonly frame: Reef3DBoardFrame;
 };
 
-/**
- * The compact scene of a phone held sideways (arena pt): the upright framing it starts from, a 320 pt reef with the
- * Islander and Pip behind its far rim; then the sky kept over their heads, the water left of the reef, between the reef
- * and the tray and right of the tray; how wide a tray slot is (spaces); and the water under the drop for the hand.
- */
-export const REEF_LESSON_COMPACT = { arena: { width: 360, height: 636 }, sky: 24, left: 36, gap: 20, right: 30, slot: 2, hand: 30 } as const;
-
-const moved = (r: Reef3DRect, dx: number, dy: number): Reef3DRect => ({ x: r.x - dx, y: r.y - dy, width: r.width, height: r.height });
-
-/**
- * The compact scene's framing: the upright framing of `REEF_LESSON_COMPACT.arena`, its tray's three slots moved right
- * beside the reef, level with its bottom row, and the arena cut to the Islander's head, the reef, the tray and the
- * water under the drop. The layout (the frame the touches use) and the lagoon's stage move the tray alike.
- */
-export function reefLessonCompactFrame(mode: Reef3DLayoutMode): Reef3DBoardFrame {
-  const C = REEF_LESSON_COMPACT, base = reefLessonFrame(C.arena.width, C.arena.height, mode);
-  const L = base.layout, slotW = C.slot * L.space, slotH = L.tray.slotHeight;
-  const tray: Reef3DRect = { x: L.board.x + L.board.width + C.gap, y: L.board.y + L.board.height - slotH, width: 3 * slotW, height: slotH };
-  const slots = [0, 1, 2].map((i): Reef3DRect => ({ x: tray.x + i * slotW, y: tray.y, width: slotW, height: slotH }));
-  const layout = { ...L, tray: { ...L.tray, rect: tray, centreY: tray.y + slotH / 2, centreShare: (tray.y + slotH / 2) / L.window.height, slotWidth: slotW, slots } };
-  // The picture's window in screen points (the base framing has no insets: its arena points are its screen points).
-  const x0 = L.board.x - C.left, y0 = L.band.lower.islander.y - C.sky;
-  const width = tray.x + tray.width + C.right - x0, height = L.board.y + L.board.height + L.lift + C.hand - y0;
-  const at = (r: Reef3DRect) => moved(r, x0, y0);
-  const stage = {
-    ...base.stage, width, height, board: at(L.board), band: at(L.band.rect), tray: at(tray),
-    islanderX: base.stage.islanderX - x0, pipFrom: base.stage.pipFrom - x0, pipTo: base.stage.pipTo - x0,
-  };
-  return {
-    ...base, layout, origin: { x: x0, y: y0 }, arena: { width, height },
-    board: stage.board, band: stage.band, tray: stage.tray, slots: slots.map(at),
-    islander: at(base.islander), pip: at(base.pip), showFit: base.showFit && at(base.showFit), finish: base.finish && at(base.finish),
-    stage,
-  };
+/** The layout the lesson takes its tray arrangement from, using the round's real viewport. */
+export function reefLessonScreenFrame(width: number, height: number, insets: Reef3DInsets, mode: Reef3DLayoutMode): Reef3DBoardFrame {
+  const arenaWidth = Math.max(width, REEF3D_MIN_ARENA.width) - insets.left - insets.right;
+  const arenaHeight = Math.max(height, REEF3D_MIN_ARENA.height) - insets.top - insets.bottom;
+  return reefLessonFrame(arenaWidth, arenaHeight, mode, insets);
 }
 
-/** The compact scene's width over its height: the same for every kind of level. */
-let compactShape = 0;
-const compactAspect = () => compactShape || (compactShape = ((f) => f.arena.width / f.arena.height)(reefLessonCompactFrame("world")));
+const FITTED_ARENAS = {
+  upright: { width: 320, height: 528 },
+  sideways: { width: 660, height: 380 },
+} as const;
+
+function hasTwoTrayRows(screen: Reef3DBoardFrame): boolean {
+  return screen.slots.some(slot => slot.y !== screen.slots[0]?.y);
+}
+
+function fittedView(width: number, height: number, mode: Reef3DLayoutMode, compact: boolean, screen: Reef3DBoardFrame): ReefLessonView {
+  const fitted = FITTED_ARENAS[screen.layout.orientation];
+  const frame = hasTwoTrayRows(screen) ? screen : reefLessonFrame(fitted.width, fitted.height, mode);
+  const arena = { width: frame.arena.width, height: frame.arena.height + REEF_LESSON_HAND_ROOM };
+  const visibleHeight = arena.height - REEF3D_OVERLAY_TOP;
+  const scale = Math.min(width / arena.width, height / visibleHeight);
+  const offset = { x: (width - arena.width * scale) / 2, y: (height - visibleHeight * scale) / 2 };
+  return { width, height, arena, scale, crop: REEF3D_OVERLAY_TOP, offset, compact, frame: { ...frame, arena, stage: { ...frame.stage, height: arena.height } } };
+}
 
 /** The picture's size on this screen. */
-export function reefLessonBox(s: ReefLessonScreen): ReefLessonBox {
+export function reefLessonBox(s: ReefLessonScreen, screen: Reef3DBoardFrame): ReefLessonBox {
   const wide = s.width >= SHEET.wideFrom;
   const width = Math.max(1, Math.floor((wide ? Math.min(SHEET.wideMax, s.width - 2 * SHEET.wideMargin) : s.width) - 2 * SHEET.gutter));
   const scale = Math.max(1, s.fontScale);
@@ -134,27 +112,29 @@ export function reefLessonBox(s: ReefLessonScreen): ReefLessonBox {
   const rest = SHEET.above + SHEET.title + SHEET.paddings + SHEET.gaps + SHEET.below + goalLines * SHEET.heading.line * scale + detailLines * SHEET.copy.line * scale + button(scale);
   const room = s.height - s.insets.top - rest - footer;
   const tall = Math.min(REEF_LESSON_MAX_H, width * REEF_LESSON_TALL);
-  if (room >= REEF_LESSON_MIN_H) return { width, height: Math.floor(Math.min(tall, room)), compact: false };
-  // The sheet scrolls: the picture starts under the title and the frame's top padding, and ends above the footer.
+  const compact = room < REEF_LESSON_MIN_H;
+  // If the sheet needs to scroll, keep the picture above the pinned footer.
   const above = s.height - s.insets.top - (SHEET.above + SHEET.title + SHEET.paddings) - footer;
-  const height = Math.floor(Math.max(REEF_LESSON_FLOOR_H, Math.min(tall, REEF_LESSON_MIN_H, above)));
-  // The short picture is the compact scene, as wide as it needs (a phone held sideways), or as tall (a small phone
-  // upright, or very large text): the board's own framing would choose its sideways layout here, a small reef apart
-  // from a long rail.
-  const shown = Math.min(width, Math.ceil(height * compactAspect()));
-  return { width: shown, height: Math.min(height, Math.ceil(shown / compactAspect())), compact: true };
+  const height = Math.floor(compact ? Math.max(REEF_LESSON_FLOOR_H, Math.min(tall, REEF_LESSON_MIN_H, above)) : Math.min(tall, room));
+  const orientation = screen.layout.orientation;
+  if (!compact && orientation === "upright") return { width, height, compact };
+  const fitted = hasTwoTrayRows(screen) ? screen.arena : FITTED_ARENAS[orientation];
+  const ratio = fitted.width / (fitted.height + REEF_LESSON_HAND_ROOM - REEF3D_OVERLAY_TOP);
+  return {
+    width: Math.min(width, Math.floor(height * ratio)),
+    height: Math.min(height, Math.floor(width / ratio)),
+    compact,
+  };
 }
 
 /**
  * The lesson's framing for a picture of `width × height`: the arena it draws, scaled to fit, its bar cut off; or, for
  * the compact picture, the compact scene scaled to fit and centred.
  */
-export function reefLessonView(width: number, height: number, mode: Reef3DLayoutMode, compact = false): ReefLessonView {
-  if (compact) {
-    const frame = reefLessonCompactFrame(mode), arena = frame.arena;
-    const scale = Math.min(width / arena.width, height / arena.height);
-    return { width, height, arena, scale, crop: 0, offset: { x: (width - arena.width * scale) / 2, y: (height - arena.height * scale) / 2 }, compact, frame };
-  }
+export function reefLessonView(box: ReefLessonBox, mode: Reef3DLayoutMode, screen: Reef3DBoardFrame): ReefLessonView {
+  const { width, height, compact } = box;
+  const orientation = screen.layout.orientation;
+  if (compact || orientation === "sideways") return fittedView(width, height, mode, compact, screen);
   const room = REEF_LESSON_HAND_ROOM;
   let k = Math.max(1, REEF3D_MIN_ARENA.width / width, (REEF3D_MIN_ARENA.height - REEF3D_OVERLAY_TOP + room) / height);
   let arena = { width: width * k, height: height * k + REEF3D_OVERLAY_TOP };
@@ -165,6 +145,7 @@ export function reefLessonView(width: number, height: number, mode: Reef3DLayout
     arena = { width: width * k, height: height * k + REEF3D_OVERLAY_TOP };
     frame = reefLessonFrame(arena.width, arena.height - room, mode);
   }
+  if (frame.layout.orientation !== orientation) return fittedView(width, height, mode, compact, screen);
   // The lagoon stage fills the whole arena, the water under the tray too: the same camera, only more of it.
   const stage = { ...frame.stage, height: arena.height };
   return { width, height, arena, scale: 1 / k, crop: REEF3D_OVERLAY_TOP, offset: { x: 0, y: 0 }, compact: false, frame: { ...frame, arena: { width: frame.arena.width, height: arena.height }, stage } };

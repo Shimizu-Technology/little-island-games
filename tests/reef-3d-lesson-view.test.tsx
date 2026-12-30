@@ -63,6 +63,7 @@ vi.mock("react-native", () => {
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path" }));
 vi.mock("react-native-safe-area-context", async () => ({ SafeAreaInsetsContext: (await import("react")).createContext(null) }));
 vi.mock("../src/components/motion", () => ({ nativeDriver: true, useReducedMotion: () => app.reduced }));
+vi.mock("../src/components/Audio", async () => ({ AudioPreferences: (await import("react")).createContext({}) }));
 vi.mock("../src/islander/active", async () => { const { defaultLook } = await import("../src/islander/look"); return { useActiveIslanderLook: () => defaultLook }; });
 vi.mock("../src/arcade/kit3d/GLStage", () => ({ GLStage: (p: { onFrame: GLFrame; active: boolean }) => { app.gl = p; return null; } }));
 vi.mock("../src/arcade/games/reef-builder/three/LagoonWorld", () => ({
@@ -76,6 +77,7 @@ vi.mock("../src/arcade/games/reef-builder/three/LagoonWorld", () => ({
 }));
 
 const { ReefLesson } = await import("../src/arcade/games/reef-builder/play/ShowMe");
+const { AudioPreferences } = await import("../src/components/Audio");
 const { REEF_LESSON_FADE_MS, REEF_LESSON_LINES, REEF_LESSON_READER_LEAD_MS, REEF_LESSON_STILL_MS, REEF_WORLD_LESSON, reefLessonSchedule, reefLessonStills } = await import("../src/arcade/games/reef-builder/play/lesson");
 const { reefLevel } = await import("../src/arcade/games/reef-builder/engine");
 
@@ -94,7 +96,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const lessonOf = (active = true, held?: boolean) => <ReefLesson learning={false} together={false} goal="Fill a line. Let the fish swim free." onTone={onTone} outfit="sunhat" active={active} level={reefLevel("w1-1")} {...held === undefined ? {} : { held }}/>;
+const lessonOf = (active = true, held?: boolean) => <AudioPreferences.Provider value={{ sound: false }}><ReefLesson learning={false} together={false} goal="Fill a line. Let the fish swim free." onTone={onTone} outfit="sunhat" active={active} level={reefLevel("w1-1")} {...held === undefined ? {} : { held }}/></AudioPreferences.Provider>;
 async function mount(active = true) { await act(async () => { root = TestRenderer.create(lessonOf(active)); }); }
 /** Frames as the GL stage gives them: no time while it rests. */
 async function frames(n: number, dt = 1 / 60) { await act(async () => { for (let i = 0; i < n; i++) app.gl!.onFrame({} as never, 0, 0, app.gl!.active ? dt : 0); }); }
@@ -107,6 +109,12 @@ const lastScene = () => app.worlds.at(-1)!.scenes.at(-1)!;
 const beatOf = (s: ReefSceneFrame | null) => !s ? "none" : s.held ? (s.preview ? "glow" : s.landing?.length ? "light" : "lift") : s.celebration?.swimming.length ? "clear" : "?";
 /** What the newest lagoon has rendered: how many times, and the beat of its last drawn scene ("none" before any). */
 const drawnNow = () => { const w = app.worlds.at(-1); return { renders: w?.renders ?? 0, beat: beatOf(w?.rendered ?? null) }; };
+
+it.each(["w4-1", "w5-1", "w6-1"] as const)("the %s lesson draws the backdrop of its own world", async (id) => {
+  await act(async () => { root = TestRenderer.create(<ReefLesson learning={false} together={false} goal="Fill a line." onTone={onTone} level={reefLevel(id)}/>); });
+  await frames(1);
+  expect(lastScene().scenery).toBe(id.slice(0, 2));
+});
 
 describe("in motion", () => {
   it("lifts the coral with the hand on it, carries it, drops it into the gap, then loops on a fresh lagoon, with no sound", async () => {

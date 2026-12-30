@@ -78,18 +78,40 @@ describe('every game resolves the speech keys it did before the level argument',
       for (const level of places) for (const learning of [false, true]) for (const together of [false, true]) {
         const at = `${id} ${level === undefined ? 'no level' : level === 'endless' ? 'endless' : level.id} ${learning},${together}`;
         const key = `${learning},${together}` as keyof Keys;
+        const reef3D = id === 'reef-builder' && (level === 'endless' || level?.world === 'w1');
         // The teaching sheet and "Hear how to play" pass the level the screen has (or undefined).
-        expect(play.speech(learning, together, level), at).toBe(SPEECH[id][key]);
+        expect(play.speech(learning, together, level), at).toBe(reef3D ? 'arcade-reef-intro-3d' : SPEECH[id][key]);
         // A call the old way, with no level, still gives the same.
         expect(play.speech(learning, together), at).toBe(SPEECH[id][key]);
         // The start of a round.
-        expect((play.startSpeech ?? play.speech)(learning, together, level), `${at} start`).toBe(START[id][key]);
+        expect((play.startSpeech ?? play.speech)(learning, together, level), `${at} start`).toBe(reef3D ? 'arcade-reef-intro-3d' : START[id][key]);
         checked++;
       }
     }
     // Seven games, 56 levels each (Crab Crossing serves its own count), plus Endless and no level, four ways each,
     // and Tall Order's eight levels, Endless and no level.
     expect(checked).toBeGreaterThan(7 * 57 * 4 + 9 * 4);
+  });
+
+  it('Reef with the switch empty keeps its exact 2D keys in World 1 and Free Play', async () => {
+    vi.resetModules();
+    vi.doMock('../src/arcade/games/reef-builder/play/choose', async importOriginal => ({
+      ...await importOriginal<typeof import('../src/arcade/games/reef-builder/play/choose')>(), REEF_3D: new Set(),
+    }));
+    try {
+      const { arcadePlays: empty } = await import('../src/arcade/plays');
+      const reef = empty['reef-builder'];
+      for (const level of [reef.level('w1-1'), 'endless'] as const) {
+        for (const learning of [false, true]) for (const together of [false, true]) {
+          const key = `${learning},${together}` as keyof Keys;
+          expect(reef.speech(learning, together, level)).toBe(SPEECH['reef-builder'][key]);
+          expect((reef.startSpeech ?? reef.speech)(learning, together, level)).toBe(START['reef-builder'][key]);
+        }
+      }
+    } finally {
+      vi.doUnmock('../src/arcade/games/reef-builder/play/choose');
+      vi.resetModules();
+    }
   });
 
   it('Fruit Bat: the ride\'s flying intro in every flying world and Endless, its math intro in Number Canopy; with no level, the math intro when learning', () => {

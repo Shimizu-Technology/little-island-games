@@ -69,7 +69,7 @@ describe("RB1.12 the 3D Reef board imports only what it may, and RB1.13 loads it
     expect(edgesTo(runtime, `${DIR}/Board3D.tsx`)).toEqual([[`${DIR}/Round3D.tsx`, "dynamic", true]]);
     const edges = edgesOf(".", `${DIR}/Round3D.tsx`).filter((e) => e.to !== undefined && BOARD.has(e.to));
     expect(edges.map((e) => e.to)).toEqual([`${DIR}/Board3D.tsx`]);
-    expect(REEF_3D.size).toBe(0);
+    expect([...REEF_3D]).toEqual(["w1", "endless"]);
   });
 
   it.each(REEF3D_BOARD_FILES)("%s reaches no 2D game, switch, entry, other game, store or screen module, and reads no clock", (file) => {

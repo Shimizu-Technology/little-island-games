@@ -15,7 +15,6 @@
  *   bytes aside under `reef-3d-preserved-…` and never offers it, so this happens only if one ever got past it.
  */
 import React, { useCallback, useContext, useState } from "react";
-import Constants from "expo-constants";
 import { AudioPreferences } from "../../../../components/Audio";
 import { activeLearner } from "../../../../learn/learners";
 import { noteLaunch } from "../../../../state/launchLog";
@@ -24,7 +23,7 @@ import type { ArcadeBoardProps } from "../../../plays";
 import { arcadeLearner, boardName } from "../../../progress";
 import { reef3DFreePlayBest } from "./best";
 import { noteReef3DFirstDrop, reef3DShowsFirstDropHint } from "./firstDrop";
-import { showReef3DFrameMeter } from "./meter";
+import { useReef3DFrameMeter } from "./useFrameMeter";
 
 /** The round's reads, handed to the board Round3D.tsx draws. */
 export type Reef3DRoundReads = { firstDropHint: boolean; onFirstDrop: () => void; best: number | null; measureFrames: boolean; onRefusedSave: () => void; haptics: boolean };
@@ -43,7 +42,7 @@ export function ReefRoundStore({ round, board }: { round: ArcadeBoardProps; boar
   const [firstDropHint] = useState(() => !round.savedReef && reef3DShowsFirstDropHint(arcadeLearner(store.save.arcade, learner).games["reef-builder"], learner, 0));
   const best = round.level === "endless" && round.family.mode === "solo" ? reef3DFreePlayBest(round.scores, boardName(round.family.names[0] ?? "")) : null;
   const onFirstDrop = useCallback(() => noteReef3DFirstDrop(learner), [learner]);
-  const [measureFrames] = useState(() => showReef3DFrameMeter(Constants.expoConfig));
+  const measureFrames = useReef3DFrameMeter();
   const level = round.level;
   const onRefusedSave = useCallback(() => noteReef3DRefusedRound(level), [level]);
   const haptics = reef3DHaptics(useContext(AudioPreferences));

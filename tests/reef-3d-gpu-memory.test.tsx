@@ -13,7 +13,7 @@ import { defaultLook } from "../src/islander/look";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import type { ReefBoard3DProps } from "../src/arcade/games/reef-builder/play/Board3D";
 import type { ArcadeLevel } from "../src/arcade/types";
-import { legalReef3DMoves } from "../src/arcade/games/reef-builder/play/engine3d";
+import { createReef3D, legalReef3DMoves } from "../src/arcade/games/reef-builder/play/engine3d";
 import { gpuResourcesOf } from "../src/arcade/games/reef-builder/three/dispose";
 import { reef3DLevel } from "../src/arcade/games/reef-builder/play/levels3d";
 import type { Reef3DState } from "../src/arcade/games/reef-builder/play/state";
@@ -75,11 +75,12 @@ it("frees each round's lagoon when the round goes: live GPU resources don't grow
     await act(async () => { root = TestRenderer.create(<ReefBoard3D key={round} {...props}/>); });
     await frames(5);
     for (let d = 0; d < 4; d++) {
-      const s = saves[saves.length - 1], move = legalReef3DMoves(s)[0];
+      const s = saves.at(-1) ?? createReef3D(level === "endless" ? "endless" : level.id, 100 + round, round % 3 === 0);
+      const move = legalReef3DMoves(s)[0];
       await dragCoral(touch, boardFrameOf(W, H, s), s, move);
       await frames(20);
     }
-    expect(saves.length, `round ${round} played`).toBeGreaterThanOrEqual(5);
+    expect(saves.length, `round ${round} played`).toBeGreaterThanOrEqual(4);
     during.push(live.size);
     await act(async () => { root!.unmount(); }); root = undefined;
     after.push(live.size);

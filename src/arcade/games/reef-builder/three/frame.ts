@@ -1,5 +1,6 @@
 import type { Atmosphere } from '../../../../atmosphere/palette';
 import type { OutfitId } from '../../../progress';
+import type { WorldId } from '../../../types';
 import type { ReefInsets, ReefStageLayout } from './view';
 
 /** A coral in the tray or in the child's hand: its shape (RB1.02's `CORALS` index), colour (0..3) and Make Ten number. */
@@ -47,6 +48,8 @@ export type ReefCelebration = {
   readonly clean: { readonly t: number; readonly still: boolean } | null;
   /** The tide's coral rolling off its three rows: where each is and how big (0..1), at `opacity`. */
   readonly tide: { readonly coral: readonly (ReefFxSpace & ReefFxPoint & { readonly size: number })[]; readonly opacity: number } | null;
+  /** Water on the reef during the wash. With reduced motion it is a fixed tint. */
+  readonly tideWater?: { readonly progress: number; readonly still: boolean; readonly washedRows: readonly number[] };
   /** The out-of-hearts settle: the water stills. */
   readonly calm: boolean;
   readonly islander: { readonly kind: "cheer" | "wave" | "hopeful"; readonly t: number; readonly size: 1 | 2 | 3; readonly still: boolean } | null;
@@ -100,4 +103,6 @@ export type ReefSceneFrame = {
   readonly reducedMotion: boolean;
   /** Home sky and weather (defaults to a clear day). */
   readonly atmosphere?: Atmosphere;
+  /** The world whose backdrop the lesson draws. */
+  readonly scenery?: WorldId;
 };

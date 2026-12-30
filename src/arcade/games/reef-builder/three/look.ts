@@ -1,4 +1,5 @@
 import { defaultAtmosphere, type Atmosphere } from '../../../../atmosphere/palette';
+import type { WorldId } from '../../../types';
 import { CORAL_COLORS } from '../play/corals';
 
 /**
@@ -121,6 +122,31 @@ export const LITTLE_LAGOON: ReefSkies = {
   },
 };
 
+type Scenery = readonly [skyTop: string, skyHorizon: string, lagoonNear: string, lagoonFar: string,
+  islet: string, isletDark: string, isletSand: string];
+
+/** The rocky-world lesson backdrops, shared with the authored RB1.19 palettes. */
+const SCENERY: Partial<Record<WorldId, Record<Atmosphere['timeOfDay'], Scenery>>> = {
+  // Current Caves: cool slate cliffs against a green channel.
+  w4: {
+    day: ['#7E9EAD', '#DFE9DC', '#5DA9A0', '#537F87', '#6D8486', '#495D6A', '#D4C6A2'],
+    sunset: ['#8E7984', '#EDC3A8', '#61968F', '#826F74', '#797582', '#514B5C', '#C3A18B'],
+    night: ['#263145', '#526775', '#36635F', '#304451', '#495865', '#333F4B', '#857D7E'],
+  },
+  // Turtle Nursery: sun-warmed gold and a sheltered jade lagoon.
+  w5: {
+    day: ['#D6BC77', '#FFF3C4', '#83C59A', '#6EAA83', '#729651', '#4B7948', '#F4D999'],
+    sunset: ['#BF865E', '#FFCE89', '#79AD88', '#A68B65', '#7C8045', '#555D39', '#EDBF84'],
+    night: ['#2D3842', '#65756A', '#477969', '#3F5B5F', '#56684A', '#354D43', '#A59676'],
+  },
+  // Starlight Atoll: lilac haze over a violet lagoon.
+  w6: {
+    day: ['#9590D5', '#F1DEEE', '#8F96D1', '#7875B5', '#806E9E', '#574E79', '#E8CCCF'],
+    sunset: ['#9C5E9F', '#F5B3BB', '#A383B8', '#AA719D', '#805D89', '#5F4269', '#EDB9AE'],
+    night: ['#241946', '#574175', '#5B619D', '#453566', '#5B4B78', '#3D3259', '#9B83A2'],
+  },
+};
+
 /** The particle model each weather draws, as a numeric form (none draws nothing). */
 export const PARTICLE = { none: -1, streak: 0, flake: 1, leaf: 2, spark: 3 } as const;
 
@@ -158,8 +184,14 @@ export function mixHex(a: string, b: string, t: number): string {
 }
 
 /** The lagoon's look under a Home sky and weather. */
-export function resolveReefLook(atmosphere: Atmosphere = defaultAtmosphere, skies: ReefSkies = LITTLE_LAGOON): ResolvedReefLook {
-  const sky = skies[atmosphere.timeOfDay] ?? skies.day;
+export function resolveReefLook(atmosphere: Atmosphere = defaultAtmosphere, world: WorldId = 'w1'): ResolvedReefLook {
+  const home = LITTLE_LAGOON[atmosphere.timeOfDay] ?? LITTLE_LAGOON.day;
+  const scenery = SCENERY[world]?.[atmosphere.timeOfDay];
+  let sky = home;
+  if (scenery) {
+    const [skyTop, skyHorizon, lagoonNear, lagoonFar, islet, isletDark, isletSand] = scenery;
+    sky = { ...home, skyTop, skyHorizon, lagoonNear, lagoonFar, islet, isletDark, isletSand };
+  }
   const weather = REEF_WEATHER[atmosphere.weather] ?? REEF_WEATHER.clear;
   return {
     atmosphere, sky, weather,

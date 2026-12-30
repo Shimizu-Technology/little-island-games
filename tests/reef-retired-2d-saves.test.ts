@@ -35,6 +35,11 @@ const app = vi.hoisted(() => ({
   credits: [] as unknown[],
 }));
 
+vi.mock("../src/arcade/games/reef-builder/play/choose", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/arcade/games/reef-builder/play/choose")>(),
+  REEF_3D: new Set(),
+}));
+
 vi.mock('../src/state/storage', async () => ({ storage: (await import('./helpers/reef-family-disk')).familyStorage }));
 vi.mock('../src/state/reefRecordStorage', async () => {
   const { double } = await import('./helpers/reef-record-double');

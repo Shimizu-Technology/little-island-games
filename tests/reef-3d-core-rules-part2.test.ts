@@ -1,3 +1,4 @@
+import { REEF_3D } from "../src/arcade/games/reef-builder/play/choose";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -220,10 +221,9 @@ function makeRandomSettledBoard(
   return board;
 }
 
-describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
-  it("keeps every Reef play/ engine file pure, the wiring off the engine, and REEF_3D empty", () => {
-    // `choose.ts` holds the switch and `entry.tsx` is the RB1.03 wiring that reads it (pinned as the switch's only
-    // reader by tests/reef-off-switch.test.ts); every other play/ file is a pure engine file.
+describe("RB1.05 isolation and the Phase 1 switch", () => {
+  it("keeps every Reef play/ engine file pure, the wiring off the engine, and the Phase 1 switch scoped", () => {
+    // The board entry and sound bank use the same switch. The wiring guard keeps both off the engine.
     // RB1.12's board view files draw and take touches (React, the GL stage, gestures); tests/reef-3d-board-imports.test.ts
     // pins what they may import and that they read no clock or random. Its band.ts and run.ts stay pure and are checked here.
     // RB1.13 (issue #587) adds the screen-facing wiring: the 3D round (Round3D.tsx, which loads the board, the Pause part and
@@ -234,8 +234,9 @@ describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
     const board = ["Board3D.tsx", "ReaderReef.tsx", "Surface.tsx", "Surface.native.tsx", "Surface.web.tsx", "touchSurface.ts"];
     // RB1.17 (issue #591) adds the Show me lesson's picture (ShowMe.tsx: React, the GL stage, its stills' timers), loaded
     // only by Round3D.tsx's lazy import; its round, framing and modes (lesson.ts, lessonView.ts, lessonModes.ts) stay pure.
-    const screenWiring = ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "meter.ts", "ShowMe.tsx"];
-    const wiring = new Set(["choose.ts", ...screenWiring, ...board]);
+    const screenWiring = ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "useFrameMeter.ts", "meter.ts", "ShowMe.tsx"];
+    // The sound registry reads the switch. The board cues stay independent of the registry.
+    const wiring = new Set(["choose.ts", "sounds.ts", ...screenWiring, ...board]);
     const playFiles = walkTsFiles(PLAY_DIR).filter((f) => !wiring.has(path.basename(f)));
     expect(playFiles.map((f) => path.basename(f))).toEqual(expect.arrayContaining(["engine3d.ts", "dealer.ts"]));
     const forbidden = [
@@ -265,8 +266,7 @@ describe("RB1.05 isolation, unwired guard and REEF_3D empty", () => {
       }
     }
 
-    const chooseSrc = readFileSync(path.join(PLAY_DIR, "choose.ts"), "utf8");
-    expect(chooseSrc).toMatch(/REEF_3D[^=]*=\s*new Set(?:<[^>]+>)?\(\s*(?:\[\s*\])?\s*\)/);
+    expect([...REEF_3D]).toEqual(["w1", "endless"]);
 
     const appFiles = walkTsFiles(path.join(ROOT, "src")).filter(
       (f) => !f.startsWith(PLAY_DIR + path.sep),

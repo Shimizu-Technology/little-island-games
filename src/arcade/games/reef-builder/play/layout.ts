@@ -19,7 +19,7 @@
 import { headerLines } from "../../../roundHeaderFit";
 import { BOARD_SIZE, MAX_CORAL_COLS, TRAY_SIZE } from "./corals";
 import { REEF_3D_MAX_STREAK } from "./state";
-import { reef3DSidewaysSlotHeight, reef3DSidewaysTrayScale } from "./traySize";
+import { reefBandCharacterScale, reef3DSidewaysSlotHeight, reef3DSidewaysTrayScale, reefWideColumn } from "./traySize";
 
 export type Reef3DRect = {
   readonly x: number;
@@ -353,8 +353,9 @@ function buildLowerBand(
   const contentRight =
     lower.x + lower.width - (finish ? REEF3D_BUTTON_SIZE + REEF3D_LOWER_GAP : 0);
   const middleRoom = Math.max(0, contentRight - contentLeft);
-  const charactersWidth =
-    REEF3D_ISLANDER_WIDTH + REEF3D_LOWER_GAP + REEF3D_PIP_WIDTH;
+  const characterScale = reefBandCharacterScale(band.height, band.width);
+  const islanderWidth = REEF3D_ISLANDER_WIDTH * characterScale, pipWidth = REEF3D_PIP_WIDTH * characterScale;
+  const charactersWidth = islanderWidth + REEF3D_LOWER_GAP + pipWidth;
   const badgeRoom = Math.max(0, middleRoom - charactersWidth - REEF3D_PIP_BADGE_GAP);
 
   const hasBadge =
@@ -388,24 +389,25 @@ function buildLowerBand(
     };
   }
 
-  const groupWidth =
-    charactersWidth + (badgeMeta ? REEF3D_PIP_BADGE_GAP + Math.min(badgeMeta.width, badgeRoom) : 0);
+  // Keep both characters in place when the badge first appears or its count grows.
+  const badgeWidth = mode === "make-ten" ? 0 : Math.min(badgeRoom, reef3DStreakBadgeWidth(`Streak ×${REEF_3D_MAX_STREAK}`, scale));
+  const groupWidth = charactersWidth + (badgeWidth ? REEF3D_PIP_BADGE_GAP + badgeWidth : 0);
   const groupX = contentLeft + Math.max(0, (middleRoom - groupWidth) / 2);
 
   // Islander head and shoulders sit inside the lower band, flush to the frame's far rim (zero overlap into board).
-  const islanderHeight = Math.min(REEF3D_ISLANDER_WIDTH, lower.height);
+  const islanderHeight = Math.min(islanderWidth, lower.height);
   const islander = rect(
     groupX,
     lower.y + lower.height - islanderHeight,
-    REEF3D_ISLANDER_WIDTH,
+    islanderWidth,
     islanderHeight,
   );
 
-  const pipHeight = Math.min(REEF3D_PIP_WIDTH, lower.height);
+  const pipHeight = Math.min(pipWidth, lower.height);
   const pip = rect(
     islander.x + islander.width + REEF3D_LOWER_GAP,
     lower.y + (lower.height - pipHeight) / 2,
-    REEF3D_PIP_WIDTH,
+    pipWidth,
     pipHeight,
   );
 
@@ -476,6 +478,7 @@ export type Reef3DLayoutCandidate = {
   readonly rightColumn: Reef3DRect | null;
   readonly tray: Reef3DRect;
   readonly trayCentreY: number;
+  readonly trayScale?: number;
   readonly slots: readonly Reef3DRect[];
   readonly slotWidth: number;
   readonly slotHeight: number;
@@ -597,20 +600,21 @@ function solveSidewaysCandidate(
 
   const colX = boardX + boardSize + REEF3D_SIDEWAYS_GAP;
   const colWidth = arena.width - REEF3D_SIDEWAYS_CHROME - boardSize;
-  const trayBottom = height - insets.bottom - REEF3D_GAP;
-  // The slot never reaches past the band's 104 pt and the 12 pt gap above it.
-  const slotHeight = reef3DSidewaysSlotHeight(height, safeC, REEF3D_TRAY_SLOT_HEIGHT_SPACES * safeC, trayBottom - boardTop - REEF3D_BAND_MAX - REEF3D_GAP);
-  const trayTop = trayBottom - slotHeight;
-  const trayCentreY = trayTop + slotHeight / 2;
-
-  const bandHeight = Math.min(REEF3D_BAND_MAX, trayTop - REEF3D_GAP - boardTop);
+  const columnBottom = height - insets.bottom - REEF3D_GAP;
+  const rightColumn = rect(colX, boardTop, Math.max(0, colWidth), Math.max(0, columnBottom - boardTop));
+  const wide = reefWideColumn(colWidth, rightColumn.height, safeC);
+  const slotHeight = wide?.slotHeight ?? reef3DSidewaysSlotHeight(height, safeC, REEF3D_TRAY_SLOT_HEIGHT_SPACES * safeC, columnBottom - boardTop - REEF3D_BAND_MAX - REEF3D_GAP);
+  const trayTop = wide ? boardTop + wide.trayOffset : columnBottom - slotHeight;
+  const trayHeight = wide?.trayHeight ?? slotHeight;
+  const trayCentreY = trayTop + trayHeight / 2;
+  const bandHeight = wide?.bandHeight ?? Math.min(REEF3D_BAND_MAX, trayTop - REEF3D_GAP - boardTop);
   const band = rect(colX, boardTop, Math.max(0, colWidth), Math.max(0, bandHeight));
-  const rightColumn = rect(colX, boardTop, Math.max(0, colWidth), Math.max(0, trayBottom - boardTop));
-  const tray = rect(colX, trayTop, Math.max(0, colWidth), slotHeight);
-  const slotWidth = Math.max(0, colWidth) / TRAY_SIZE;
-  const slots = Array.from({ length: TRAY_SIZE }, (_, i) =>
-    rect(colX + i * slotWidth, trayTop, slotWidth, slotHeight),
-  );
+  const tray = rect(colX, trayTop, Math.max(0, colWidth), trayHeight);
+  const slotWidth = wide?.slotWidth ?? Math.max(0, colWidth) / TRAY_SIZE;
+  const slots = Array.from({ length: TRAY_SIZE }, (_, i) => {
+    const secondRow = !!wide && i === 2;
+    return rect(colX + (secondRow ? slotWidth / 2 : i * slotWidth), trayTop + (secondRow ? slotHeight + (wide?.rowGap ?? 0) : 0), slotWidth, slotHeight);
+  });
 
   const scoreCheck = reef3DScoreLineBudget(
     colWidth - 2 * REEF3D_SCORE_LINE_INSET,
@@ -642,13 +646,14 @@ function solveSidewaysCandidate(
     rightColumn,
     tray,
     trayCentreY,
+    trayScale: wide?.scale,
     slots,
     slotWidth,
     slotHeight,
     boardToTrayGap: colX - (boardX + boardSize),
     topRowFingerY: boardTop + safeC + lift,
     bottomRowFingerY: boardTop + boardSize + lift,
-    spareBelowTray: height - insets.bottom - trayBottom,
+    spareBelowTray: height - insets.bottom - (trayTop + trayHeight),
   };
 }
 
@@ -694,7 +699,7 @@ export type Reef3DLayout = {
     readonly centreY: number;
     /** Tray centre as a share of whole screen height `H` (`centreY / height`). */
     readonly centreShare: number;
-    /** Tray coral scale relative to a board space (0.45 normally; 0.7 on a sideways phone; >= 0.30 in fallback). */
+    /** Tray coral scale relative to a board space (0.45 normally; up to 0.7 sideways; >= 0.30 in fallback). */
     readonly scale: number;
     readonly slotWidth: number;
     readonly slotHeight: number;
@@ -771,7 +776,8 @@ export function reef3DLayout(
   const trayScale = fallback
     ? clamp(chosen.slotWidth / (MAX_CORAL_COLS * chosen.space), REEF3D_TRAY_SCALE_MIN, REEF3D_TRAY_SCALE)
     : chosen.orientation === "sideways"
-      ? reef3DSidewaysTrayScale(height, chosen.space, chosen.slotWidth, chosen.slotHeight, REEF3D_TRAY_SCALE)
+      ? chosen.trayScale
+        ?? reef3DSidewaysTrayScale(height, chosen.space, chosen.slotWidth, chosen.slotHeight, REEF3D_TRAY_SCALE)
       : REEF3D_TRAY_SCALE;
 
   const defaults = REEF3D_WIDEST_SCORE_TEXT[mode];

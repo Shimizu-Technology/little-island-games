@@ -261,7 +261,8 @@ describe('SS1.14: Shell Song 3D sounds stay gated off while SONG_3D is empty', (
     const { gameSounds } = await import('../src/arcade/gameSounds');
     expect(SONG_3D.size).toBe(0);
     expect(gameSounds['shell-song']).toBeUndefined();
-    expect(Object.keys(gameSounds).sort()).toEqual(['fruit-splash', 'tall-order']);
+    // Reef registers through forLevel because its own switch is on.
+    expect(Object.keys(gameSounds).sort()).toEqual(['fruit-splash', 'reef-builder', 'tall-order']);
 
     // play/tones.ts reads only the switch and declares lazy loaders. No clip loads at module import.
     const tonesSrc = readFileSync('src/arcade/games/shell-song/play/tones.ts', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');

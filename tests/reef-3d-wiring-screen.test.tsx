@@ -1,6 +1,6 @@
 /**
  * RB1.13 (issue #587): the 3D Reef board wired into the shared arcade screen, with a test-supplied
- * `REEF_3D = new Set(["w1", "endless"])` (the shipped switch stays empty).
+ * `REEF_3D = new Set(["w1", "endless"])` and an isolated empty switch for rollback.
  *
  * The real arcade route, Store and game screen run with plays.tsx's real entry, rebuilt with the switch on:
  * `withReef3D(BASE, { on, ...reef3DParts })`, so the round is the real `ReefRound3D` and the real 3D board, driven by a
@@ -42,6 +42,9 @@ const app = vi.hoisted(() => ({
   heard: [] as string[],
 }));
 
+vi.mock("../src/arcade/games/reef-builder/play/choose", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/arcade/games/reef-builder/play/choose")>(), REEF_3D: new Set(),
+}));
 vi.mock("../src/state/storage", async () => ({ storage: (await import("./helpers/reef-family-disk")).familyStorage }));
 vi.mock("../src/state/reefRecordStorage", async () => {
   const { double } = await import("./helpers/reef-record-double");
@@ -254,7 +257,8 @@ async function touch(kind: "down" | "move" | "up" | "cancel", id: number, x: num
 }
 /** A drop as a child makes it: the planning bot's choice (or `move`) dragged from the tray, on the board's own framing. */
 async function drop(learner: string, move?: { slot: number; row: number; col: number }, at?: Reef3DState) {
-  const p = board()[0].props, round = at ?? roundOf(learner);
+  const p = board()[0].props;
+  const round = at ?? roundOf(learner) ?? createReef3D(p.level === "endless" ? "endless" : p.level.id, p.seed, p.helper);
   const m = move ?? showReef3DFit(round) ?? legalReef3DMoves(round)[0];
   await dragCoral(touch, boardFrameOf(p.width, p.height, round, p.textScale ?? 1), round, m);
   await frames(2);
@@ -345,6 +349,8 @@ describe("RB1.13 a World 1 and a Free Play round on the real board", () => {
     if (pressables(/I.m ready/).length) await press(/I.m ready/);
     await boardUp();
     expect(provedReef.levels["w1-1"]).toContain(board()[0].props.seed);
+    expect(store().reefRecords[STAR]).toBeUndefined();
+    expect(screenText()).not.toContain("Starting a new round replaces your saved reef.");
     // The round the board opened, followed here by the same engine: the drops are the child's, whatever reaches the save.
     let mine = createReef3D("w1-1" as never, board()[0].props.seed, false);
     const writes = () => double.calls.filter(c => c.method === "set" && c.key === reefRecordKey(STAR)).length;
@@ -354,11 +360,11 @@ describe("RB1.13 a World 1 and a Free Play round on the real board", () => {
       mine = reduceReef3D(mine, { type: "place", ...move });
       expect(actionsOf("save-round"), `drop ${i}`).toEqual([]);
       expect(roundOf(STAR)?.moves, `drop ${i}`).toBe(i);
-      await waitFor(() => writes() === i + 1, 2_000);
+      await waitFor(() => writes() === i, 2_000);
       expect(JSON.parse(recordOnDisk(STAR)!).state).toEqual(JSON.parse(JSON.stringify(mine)));
     }
     await seconds(1);
-    expect(writes()).toBe(4);
+    expect(writes()).toBe(3);
     expect(actionsOf("save-round")).toEqual([]);
     // Free Play: the raw entropy, its own Helper line, and the name's saved best handed to the board.
     await press(/^Map$/); await press(/Leave round/);
@@ -514,7 +520,7 @@ describe("RB1.13 onEnd saves once", () => {
     await press(/^Try again$/);
     await boardUp();
     expect(screenText()).not.toMatch(/Get ready|Ready\?/);
-    await waitFor(() => roundOf(WAVE)?.moves === 0 && roundOf(WAVE).status === "playing", 2_000);
+    expect(store().reefRecords[WAVE]).toBeUndefined();
     await frames(1);
     await drop(WAVE);
     expect(roundOf(WAVE).moves).toBe(1);
@@ -731,40 +737,47 @@ describe("RB1.13 the four real-play save scenarios on the real board", () => {
   });
 
   it("(3, spec ~727) the family board after a new 3D Free Play round keeps five Reef rows by score, each name at its max, and lowers no one's progress", async () => {
-    const before = validation.parseSave(SAVE);
-    await launch();
-    await pickFreePlay();
-    const name = root!.root.findAll(n => n.props.accessibilityLabel === "Free-play player name")[0];
-    await act(async () => { name.props.onChangeText("Tide"); });
-    await startRound();
-    expect(board()[0].props.best).toBeNull();
-    const learner = store().save.learning?.active ?? "family";
-    let n = 0;
-    while (roundOf(learner).score <= 900 && roundOf(learner).status === "playing" && n++ < 150) await drop(learner);
-    const score = roundOf(learner).score;
-    expect(score).toBeGreaterThan(880);
-    await tapFinish();
-    // A clear still in flight plays out before the Finish ends the round.
-    await seconds(1);
-    await waitFor(() => resultCard(), 2_000);
-    await waitFor(() => !store().saving, 2_000);
-    expect(finishes().filter(f => (f as { level: string }).level === "endless")).toHaveLength(1);
-    const after = onDisk(), rows = after.arcade!.scores.filter(s => s.game === "reef-builder");
-    expect(rows).toHaveLength(5);
-    expect(rows.map(r => r.score)).toEqual([...rows.map(r => r.score)].sort((a, b) => b - a));
-    expect(rows.find(r => r.name === "Tide")?.score).toBe(score);
-    for (const row of before.arcade!.scores.filter(s => s.game === "reef-builder")) {
-      const now = rows.find(r => r.name === row.name);
-      if (now) expect(now.score).toBe(row.score);
-      else expect(row.score).toBeLessThanOrEqual(Math.min(...rows.map(r => r.score)));
-    }
-    for (const id of Object.keys(before.arcade!.people)) {
-      const was = progress.gameProgress(progress.arcadeLearner(before.arcade, id), "reef-builder"), now = progress.gameProgress(progress.arcadeLearner(after.arcade, id), "reef-builder");
-      expect(now.best, id).toBeGreaterThanOrEqual(was.best);
-      expect(now.stars, id).toEqual(was.stars);
-      expect(now.unlockedOutfits, id).toEqual(was.unlockedOutfits);
-      expect(now.outfit, id).toBe(was.outfit);
-    }
+    // A fixed round: Free Play's seed is raw entropy (ArcadeScreen's Math.random), so an unseeded run could make the
+    // score-crossing drop a tide, whose lock ignores Finish, and fail now and then.
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.4375);
+    try {
+      const before = validation.parseSave(SAVE);
+      await launch();
+      await pickFreePlay();
+      const name = root!.root.findAll(n => n.props.accessibilityLabel === "Free-play player name")[0];
+      await act(async () => { name.props.onChangeText("Tide"); });
+      await startRound();
+      expect(board()[0].props.best).toBeNull();
+      const learner = store().save.learning?.active ?? "family";
+      let n = 0;
+      await drop(learner);
+      while (roundOf(learner).score <= 900 && roundOf(learner).status === "playing" && n++ < 150) await drop(learner);
+      const score = roundOf(learner).score;
+      expect(score).toBeGreaterThan(880);
+      await tapFinish();
+      // A clear still in flight (up to the 1.2 s Clean Reef) plays out before the Finish ends the round. Play time moves
+      // only in frames(), never while waiting, so step it until the card shows.
+      for (let i = 0; i < 30 && !resultCard(); i++) await frames(10);
+      expect(resultCard()).toBe(true);
+      await waitFor(() => !store().saving, 2_000);
+      expect(finishes().filter(f => (f as { level: string }).level === "endless")).toHaveLength(1);
+      const after = onDisk(), rows = after.arcade!.scores.filter(s => s.game === "reef-builder");
+      expect(rows).toHaveLength(5);
+      expect(rows.map(r => r.score)).toEqual([...rows.map(r => r.score)].sort((a, b) => b - a));
+      expect(rows.find(r => r.name === "Tide")?.score).toBe(score);
+      for (const row of before.arcade!.scores.filter(s => s.game === "reef-builder")) {
+        const now = rows.find(r => r.name === row.name);
+        if (now) expect(now.score).toBe(row.score);
+        else expect(row.score).toBeLessThanOrEqual(Math.min(...rows.map(r => r.score)));
+      }
+      for (const id of Object.keys(before.arcade!.people)) {
+        const was = progress.gameProgress(progress.arcadeLearner(before.arcade, id), "reef-builder"), now = progress.gameProgress(progress.arcadeLearner(after.arcade, id), "reef-builder");
+        expect(now.best, id).toBeGreaterThanOrEqual(was.best);
+        expect(now.stars, id).toEqual(was.stars);
+        expect(now.unlockedOutfits, id).toEqual(was.unlockedOutfits);
+        expect(now.outfit, id).toBe(was.outfit);
+      }
+    } finally { random.mockRestore(); }
   });
 });
 
@@ -801,6 +814,7 @@ describe("RB1.13 fix round 1: the frame meter, a refused round's note, and a ref
       await selectLearner(STAR);
       await pickLevel("w1-2");
       await startRound();
+      await waitFor(() => board()[0].props.measureFrames === meter, 3_000);
       expect(board()[0].props.measureFrames, `meter ${meter}`).toBe(meter);
       const reads = { n: 0 };
       await act(async () => { for (let i = 0; i < 10; i++) app.gl!.onFrame({} as never, 0, 0, 1 / 60, () => { reads.n++; return undefined; }); });
@@ -875,7 +889,8 @@ describe("RB1.16 VoiceOver on the shared screen: Pause is read first when the sh
     await press(/^Resume play$/);
     expect(app.heard).toEqual(["focus: Pause"]);
     await seconds(0.5);
-    const hearts = roundOf(STAR).hearts;
+    expect(store().reefRecords[STAR]).toBeUndefined();
+    const hearts = 5;
     expect(app.heard).toEqual(["focus: Pause", `say: Helper on, ${hearts} hearts left`]);
     await seconds(1);
     expect(app.heard).toHaveLength(2);

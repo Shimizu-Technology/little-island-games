@@ -32,7 +32,7 @@ import { createReef3DFx, reef3DCelebration, reef3DFxOn, reef3DFxPrune, type Reef
 import { CORALS } from "./corals";
 import { createReef3D, previewReef3DPlacement, resumeReef3DRuntime } from "./engine3d";
 import { reef3DGrabOffsetX, reef3DTrayCoralRect, type Reef3DTouchEvent } from "./gesture";
-import type { Reef3DLayoutMode, Reef3DRect } from "./layout";
+import type { Reef3DInsets, Reef3DLayoutMode, Reef3DRect } from "./layout";
 import { REEF_LESSON_MODES } from "./lessonModes";
 import { createReef3DBoardRun, reef3DLandingOf, reef3DSceneFrame, reef3DStep, reef3DTouch, type Reef3DBoardRun } from "./run";
 import { validReef3DState, type Reef3DState } from "./state";
@@ -92,8 +92,12 @@ export const reefLessonFor = (mode: Reef3DLayoutMode): ReefLessonScript | null =
 export function reefLessonReef(lesson: ReefLessonScript): Reef3DState {
   const opening = createReef3D(lesson.level, 0, false);
   const board = opening.board.slice();
-  for (const space of lesson.extra) board[space] = 1;
-  const appearance = board.map((value, i) => (value > 0 && value < 9 ? (i + value) % 4 : opening.appearance[i]!));
+  const appearance = opening.appearance.slice();
+  // Keep the level's opening colours and use its orange, green and purple for the two demonstration cells.
+  lesson.extra.forEach((space, index) => {
+    board[space] = 1;
+    appearance[space] = 1 + index % 3;
+  });
   const state: Reef3DState = { ...opening, board, appearance };
   if (!validReef3DState(state)) throw new Error("The Reef lesson reef is not a valid round.");
   return state;
@@ -120,9 +124,9 @@ export type ReefLessonCue = {
   readonly link: { readonly x: number; readonly top: number; readonly bottom: number } | null;
 };
 
-/** The framing the lesson plays in, for an arena of `width × height` points (no safe insets: the sheet holds it). */
-export function reefLessonFrame(width: number, height: number, mode: Reef3DLayoutMode): Reef3DBoardFrame {
-  return reef3DBoardFrame({ width, height, textScale: 1, mode, helper: false, streak: 0, goalText: reef3DGoalText(0, 1), scoreText: reef3DNumber(0) });
+/** The framing the lesson plays in, for an arena of `width × height` points inside its safe insets. */
+export function reefLessonFrame(width: number, height: number, mode: Reef3DLayoutMode, insets?: Reef3DInsets): Reef3DBoardFrame {
+  return reef3DBoardFrame({ width, height, insets, textScale: 1, mode, helper: false, streak: 0, goalText: reef3DGoalText(0, 1), scoreText: reef3DNumber(0) });
 }
 
 /**

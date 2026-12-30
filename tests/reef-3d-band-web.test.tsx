@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultLook } from "../src/islander/look";
 import type { GLFrame } from "../src/arcade/kit3d/GLStage";
 import type { ReefBoard3DProps } from "../src/arcade/games/reef-builder/play/Board3D";
+import { createReef3D } from "../src/arcade/games/reef-builder/play/engine3d";
 import { CORALS } from "../src/arcade/games/reef-builder/play/corals";
 import { showReef3DFit } from "../src/arcade/games/reef-builder/play/hint";
 import type { Reef3DState } from "../src/arcade/games/reef-builder/play/state";
@@ -92,7 +93,12 @@ async function mount(p: Partial<ReefBoard3DProps> = {}) {
   await frames(12);
 }
 async function frames(n: number) { await act(async () => { for (let i = 0; i < n; i++) hoisted.gl!.onFrame({} as never, 0, 0, hoisted.gl!.active ? 1 / 60 : 0); }); }
-const last = () => saves[saves.length - 1]!;
+const last = () => {
+  const saved = saves.at(-1);
+  if (saved) return saved;
+  const p = root!.root.findAll(n => typeof n.props.seed === "number" && typeof n.props.onSaveReef === "function")[0].props as ReefBoard3DProps;
+  return createReef3D(p.level === "endless" ? "endless" : p.level.id, p.seed, p.helper);
+};
 /** The rendered element with this test ID (react-native-web writes it as `data-testid`). */
 const hostOf = (id: string): ReactTestInstance | undefined => root!.root.findAll(n => typeof n.type === "string" && n.props["data-testid"] === id)[0];
 

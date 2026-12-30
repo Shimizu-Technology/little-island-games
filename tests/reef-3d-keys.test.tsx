@@ -87,7 +87,12 @@ async function element(p: Partial<ReefBoard3DProps>) {
 async function mount(p: Partial<ReefBoard3DProps> = {}) { const el = await element(p); await act(async () => { root = TestRenderer.create(el); }); await frames(12); }
 async function rerender(p: Partial<ReefBoard3DProps>) { const el = await element(p); await act(async () => { root!.update(el); }); }
 async function frames(n: number) { await act(async () => { for (let i = 0; i < n; i++) hoisted.gl!.onFrame({} as never, 0, 0, hoisted.gl!.active ? 1 / 60 : 0); }); }
-const last = () => saves[saves.length - 1]!;
+const last = () => {
+  const saved = saves.at(-1);
+  if (saved) return saved;
+  const p = root!.root.findAll(n => typeof n.props.seed === "number" && typeof n.props.onSaveReef === "function")[0].props as ReefBoard3DProps;
+  return createReef3D(p.level === "endless" ? "endless" : p.level.id, p.seed, p.helper);
+};
 const host = (id: string) => root!.root.findAll(n => n.props.testID === id && typeof n.type === "string");
 
 /** A keydown as the browser sends it. Returns whether the board took it (prevented the page's own use). */
@@ -174,10 +179,11 @@ describe("RB1.16 the web keyboard", () => {
     for (const cell of outline[0]!.children as ReactTestInstance[]) {
       expect(cell.props.style).toMatchObject({ borderWidth: REEF3D_SPOT_EDGE_WIDTH, borderColor: REEF3D_SPOT_EDGE });
       expect(cell.props.style.borderStyle ?? "solid").toBe("solid");
-      const dash = cell.children as ReactTestInstance[];
+      const dash = (cell.children as ReactTestInstance[]).filter(child => child.props.style?.borderStyle === "dashed");
       expect(dash).toHaveLength(1);
       expect(dash[0]!.props.style).toMatchObject({ borderWidth: REEF3D_SPOT_DASH_WIDTH, borderColor: REEF3D_SPOT_DASH, borderStyle: "dashed", left: 0, top: 0, right: 0, bottom: 0 });
     }
+    expect(root!.root.findAll(n => n.props.testID === "reef3d-no-fit-mark").length).toBeGreaterThan(0);
     await press("Enter");
     expect(saves).toHaveLength(1);
     for (let i = 0; i < 10; i++) await press("ArrowRight");

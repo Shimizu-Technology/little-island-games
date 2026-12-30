@@ -21,9 +21,9 @@ import { readFileSync } from 'node:fs';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../src/state/validation';
-import type { ArcadeId } from '../src/arcade/types';
+import type { ArcadeId, ArcadeLevel } from '../src/arcade/types';
 import type { useArcadeAudio as UseArcadeAudio } from '../src/arcade/audio';
-import { REEF_3D } from '../src/arcade/games/reef-builder/play/choose';
+import { reefLevel } from '../src/arcade/games/reef-builder/engine';
 
 await vi.hoisted(async () => {
   const { default: Module } = await import('node:module');
@@ -100,17 +100,17 @@ const REEF_3D_SNAPSHOT = {
 };
 
 type Hook = typeof UseArcadeAudio;
-type HostProps = { game: ArcadeId; settings: Settings; music: boolean; active: boolean; sheet: boolean };
+type HostProps = { game: ArcadeId; settings: Settings; music: boolean; active: boolean; sheet: boolean; level: ArcadeLevel | 'endless' | null };
 let tree: ReactTestRenderer | undefined, audio: ReturnType<Hook> | undefined;
 const on: Settings = { sound: true, help: true };
 function host(hook: Hook) {
-  return function Host({ game, settings, music, active, sheet }: HostProps) {
-    audio = hook(game, settings, music, active, sheet);
+  return function Host({ game, settings, music, active, sheet, level }: HostProps) {
+    audio = hook(game, settings, music, active, sheet, false, level);
     return null;
   };
 }
 let Host: ReturnType<typeof host>;
-const base: HostProps = { game: 'reef-builder', settings: on, music: true, active: true, sheet: false };
+const base: HostProps = { game: 'reef-builder', settings: on, music: true, active: true, sheet: false, level: reefLevel('w1-1') };
 async function mount(props: Partial<HostProps> = {}) { await act(async () => { tree = create(<Host {...base} {...props}/>); }); }
 async function update(props: Partial<HostProps>) { await act(async () => { tree!.update(<Host {...base} {...props}/>); }); }
 const clips = () => mock.players.filter(p => !p.bed).map(p => rel(p.source));
@@ -119,8 +119,11 @@ const beds = () => mock.players.filter(p => p.bed);
 /** The audio module, with `REEF_3D` switched on (`w1` and Free Play) when `switched`. */
 async function load(switched: boolean): Promise<{ hook: Hook; gameSounds: typeof import('../src/arcade/gameSounds').gameSounds }> {
   vi.resetModules();
-  if (switched) vi.doMock('../src/arcade/games/reef-builder/play/choose', () => ({ REEF_3D: new Set(['w1', 'endless']) }));
-  else vi.doUnmock('../src/arcade/games/reef-builder/play/choose');
+  if (switched) vi.doUnmock('../src/arcade/games/reef-builder/play/choose');
+  else vi.doMock('../src/arcade/games/reef-builder/play/choose', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../src/arcade/games/reef-builder/play/choose')>(),
+    REEF_3D: new Set(),
+  }));
   const { useArcadeAudio } = await import('../src/arcade/audio');
   const { gameSounds } = await import('../src/arcade/gameSounds');
   return { hook: useArcadeAudio, gameSounds };
@@ -136,7 +139,6 @@ afterEach(async () => {
 
 describe('RB1.14 sound seam: with REEF_3D empty, the Reef screen sounds exactly as today', () => {
   it('loads exactly today\'s ten clip voices and the shared reef-loop.wav, every file byte for byte, and nothing of Reef\'s 3D sounds', async () => {
-    expect(REEF_3D.size).toBe(0);
     const { hook, gameSounds } = await load(false);
     expect(gameSounds['reef-builder']).toBeUndefined();
     Host = host(hook);
@@ -152,6 +154,21 @@ describe('RB1.14 sound seam: with REEF_3D empty, the Reef screen sounds exactly 
 });
 
 describe('RB1.14 sound seam: with REEF_3D non-empty, the lagoon wash is Reef\'s only bed', () => {
+  it.each([
+    ['map', null, 11, REEF_LOOP],
+    ['World 2', reefLevel('w2-1'), 11, REEF_LOOP],
+    ['Make Ten', reefLevel('learn-1'), 11, REEF_LOOP],
+    ['World 1', reefLevel('w1-1'), 28, WASH],
+    ['Free Play', 'endless', 28, WASH],
+  ] as const)('%s makes %d players and loads only its bed', async (_place, level, count, path) => {
+    const { hook } = await load(true);
+    Host = host(hook);
+    await mount({ level });
+    expect(mock.players).toHaveLength(count);
+    expect(beds().map(p => rel(p.source))).toEqual([path]);
+    expect([...new Set(mock.bedSources.map(rel))]).toEqual([path]);
+  });
+
   it('loads Reef\'s own clips after today\'s, with two voices for the pick-up and the placing', async () => {
     const { hook } = await load(true);
     Host = host(hook);
@@ -246,10 +263,9 @@ describe('RB1.14 tone snapshots cover Reef Builder 3D\'s clips', () => {
   it('lists exactly Reef\'s gated clips, voices and bed by key and file with the switch on, and none with it empty', async () => {
     const off = (await load(false)).gameSounds;
     expect(off['reef-builder']).toBeUndefined();
-    expect(Object.keys(off).sort()).toEqual(['fruit-splash', 'tall-order']);
     const onTable = (await load(true)).gameSounds;
     const reef = onTable['reef-builder']!;
-    expect(Object.keys(onTable).sort()).toEqual(['fruit-splash', 'reef-builder', 'tall-order']);
+    expect(Object.keys(onTable).filter(id => id !== 'reef-builder').sort()).toEqual(Object.keys(off).sort());
     expect({
       tones: Object.fromEntries(Object.entries(reef.tones).map(([k, l]) => [k, rel(String(l()))])),
       fast: reef.fast, paired: reef.paired, music: rel(String(reef.music!())),

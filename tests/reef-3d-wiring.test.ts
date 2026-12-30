@@ -65,15 +65,25 @@ describe("(a) with REEF_3D empty, today's entry plus savedRound", () => {
 
   it("keeps every field it is given and adds only savedRound, false for every level and Free Play, 3D parts and all", () => {
     const { entry, Board3D, Pause3D, Teach3D } = parts();
-    for (const wrapped of [withReef3D(entry, { Board3D, Pause3D, Teach3D }), withReef3D(entry, { on: new Set(), Board3D, Pause3D, Teach3D })]) {
-      expect(Object.keys(wrapped).sort()).toEqual([...Object.keys(entry), "savedRound"].sort());
-      for (const k of Object.keys(entry) as (keyof typeof entry)[]) expect(wrapped[k], k).toBe(entry[k]);
-      for (const level of all) expect(wrapped.savedRound!.plays3D(level), idOf(level)).toBe(false);
-    }
+    const wrapped = withReef3D(entry, { on: new Set(), Board3D, Pause3D, Teach3D });
+    expect(Object.keys(wrapped).sort()).toEqual([...Object.keys(entry), "savedRound"].sort());
+    for (const k of Object.keys(entry) as (keyof typeof entry)[]) expect(wrapped[k], k).toBe(entry[k]);
+    for (const level of all) expect(wrapped.savedRound!.plays3D(level), idOf(level)).toBe(false);
   });
 });
 
 describe("(b) every swapped field decides by level (mixed switch)", () => {
+  it("the shipped checkpoint routes only World 1 and Free Play to 3D", () => {
+    const { entry, drawn, Board3D } = parts();
+    const shipped = withReef3D(entry, { Board3D });
+    for (const level of all) {
+      const threeD = level === "endless" || level.world === "w1";
+      expect(shipped.savedRound!.plays3D(level), idOf(level)).toBe(threeD);
+      shipped.Board({ level } as ArcadeBoardProps);
+      expect(drawn.at(-1)).toBe(`${threeD ? "3d" : "2d"}:${idOf(level)}`);
+    }
+  });
+
   it("World 1 on and every other world off: Board, levels, level, Helper, header, weather, Pause, map, pictures and savedRound", () => {
     const { entry, drawn, Board3D, Pause3D } = parts();
     const mixed = withReef3D(entry, { on: new Set(["w1"]), Board3D, Pause3D });
@@ -142,7 +152,7 @@ describe("(b) every swapped field decides by level (mixed switch)", () => {
 describe("(c) nothing runs when the wiring loads", () => {
   it("the entry, the 3D round, its Pause part and the pure modules declare only: imports, types, functions and constants", () => {
     const declaration = /^(import |export type |type |export const [\w$]+ = |const [\w$]+ = |let [\w$]+ = |export function |function |export class |class |export \{ )/;
-    for (const file of ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "words.ts", "meter.ts", "idle.ts", "firstDrop.ts", "best.ts", "resume.ts", "lesson.ts", "lessonModes.ts", "lessonView.ts", "ShowMe.tsx"]) {
+    for (const file of ["entry.tsx", "Round3D.tsx", "RoundStore.tsx", "PauseExtra.tsx", "PauseMeter.tsx", "useFrameMeter.ts", "words.ts", "meter.ts", "idle.ts", "firstDrop.ts", "best.ts", "resume.ts", "lesson.ts", "lessonModes.ts", "lessonView.ts", "ShowMe.tsx"]) {
       const src = readFileSync(`${PLAY}/${file}`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       const top = src.split("\n").filter(l => l.length && !/^\s/.test(l) && !/^[})\]]/.test(l));
       for (const line of top) expect(line, `${file}: ${line}`).toMatch(declaration);
