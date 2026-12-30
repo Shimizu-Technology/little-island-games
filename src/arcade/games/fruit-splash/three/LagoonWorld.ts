@@ -406,7 +406,8 @@ export class LagoonWorld implements SplashWorld {
   private placeFlip(f: SplashFrame) {
     const d = f.flip;
     this.flipRoot.position.set(d.x, d.y, d.z);
-    this.flipRoot.rotation.copy(this.euler.set(d.roll, 0, d.pitch, 'ZXY'));
+    // Heading about the vertical outermost, then pitch, then roll along his body (with no heading, as ever: 'ZXY').
+    this.flipRoot.rotation.copy(this.euler.set(d.roll, d.yaw ?? 0, d.pitch, 'YZX'));
     this.flipRoot.scale.setScalar(FLIP_LENGTH);
   }
 

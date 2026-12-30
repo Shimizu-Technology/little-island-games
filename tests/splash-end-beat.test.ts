@@ -10,7 +10,7 @@
  * Motion; the last swipe's trail frozen through the beat.
  */
 import { describe, expect, it } from 'vitest';
-import { dolphinAt, REST_Y } from '../src/arcade/games/fruit-splash/play/dolphin';
+import { dolphinAt, REST_Y, SETTLE_SECONDS } from '../src/arcade/games/fruit-splash/play/dolphin';
 import { END_BEAT_REDUCED_SECONDS, END_BEAT_SECONDS, endBeatSeconds } from '../src/arcade/games/fruit-splash/play/endBeat';
 import { splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
 import { GLIDE_END } from '../src/arcade/games/fruit-splash/play/halves';
@@ -209,8 +209,12 @@ describe('the round\'s end beat', () => {
     expect(frames * DT).toBeGreaterThanOrEqual(END_BEAT_REDUCED_SECONDS - DT);
     const at = (after: number) => splashFrame(s, view, 60, true, [], undefined, after);
     const flips = Array.from({ length: 31 }, (_, i) => at((i / 30) * END_BEAT_REDUCED_SECONDS).flip);
-    for (const f of flips) expect(f).toEqual(flips[0]);
-    expect(flips[0].y).toBeLessThan(REST_Y + 0.3);
+    // No leap: from where the round left him he settles to rest in the waves (splash p1.26: without a snap), then holds.
+    const settled = flips.filter((_, i) => (i / 30) * END_BEAT_REDUCED_SECONDS >= SETTLE_SECONDS);
+    for (const f of settled) expect(f).toEqual(settled[0]);
+    expect(settled[0]).toMatchObject({ y: REST_Y, pitch: 0, pose: 'rest' });
+    for (let i = 1; i < flips.length; i++) expect(flips[i].y).toBeLessThanOrEqual(Math.max(flips[i - 1].y, REST_Y) + 1e-12);
+    expect(flips[0].y).toBeLessThan(REST_Y + 0.4);
     // The halves hold where they are and fade out over the beat.
     expect(at(0.3).halves).toEqual(at(0).halves);
     expect(at(0).halvesFade).toBe(1);

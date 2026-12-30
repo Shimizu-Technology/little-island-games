@@ -1,12 +1,13 @@
 /**
  * Flip's own splashes (splash p1.25): a small ring of spray where he leaves the water and where he goes back in, the
- * same ring a missed fruit makes (three/pieces.ts `sprayGeometry`). Pure and drawing only, worked out from what his
- * pose is worked out from (dolphin.ts `dolphinAt`): the latest toss, the big splashes in the round's events, the round's
- * end and its end beat. So swapping them out changes no round.
+ * same ring a missed fruit makes (three/pieces.ts `sprayGeometry`). Pure and drawing only, read off his own path
+ * (dolphin.ts `flipPath`, splash p1.26), so swapping them out changes no round.
  *
- * - **When:** each leap he takes (a toss's, a big splash's cheer, the round's end) starts with a ring where he leaves
- *   the water, and one that ends on its own (not cut short by the next) ends with a ring where he goes back in. Each
- *   ring lasts `FLIP_RING_SECONDS`, growing and settling flat as it goes.
+ * - **When and where:** a leap he takes from the waves (a toss's, a big splash's cheer, the round's end) has a ring
+ *   where he leaves the water: as it begins when he is at the surface, or where his middle comes up through his
+ *   resting height when it begins from under the water. A leap begun in the air, from another leap, has none: he never
+ *   went in. A leap that ends on its own (not cut short by the next) has a ring where he goes back in, as it ends. Each
+ *   ring stands where he is at that moment, and lasts `FLIP_RING_SECONDS`, growing and settling flat as it goes.
  * - **Before the card:** the round's end beat (endBeat.ts) has him dive back in at `END_LEAP_SECONDS`; that ring is
  *   quicker, so it has settled `FLIP_RING_CLEAR` before the shortest beat ends and the card opens. Every ring from
  *   earlier in the round has ended by then too.
@@ -19,9 +20,7 @@
  *   finished round without the beat's seconds is drawn as the beat's first frame.
  */
 import type { SplashState } from '../splash/engine';
-import { TICKS_PER_SECOND } from '../splash/tuning';
-import { CAMERA_DISTANCE } from '../three/camera';
-import { CHEER_LEAP_SECONDS, END_LEAP_SECONDS, FLIP_LENGTH, FLIP_Z, LEAP_SECONDS } from './dolphin';
+import { BLEND_SECONDS, END_LEAP_SECONDS, FLIP_LENGTH, FLIP_Z, flipPath, REST_Y, WAVE, type FlipRoom } from './dolphin';
 import { END_BEAT_SECONDS } from './endBeat';
 
 /** How long each of Flip's rings lasts (s): a missed fruit's splash lasts as long (frame.ts `SPLASH_SECONDS`). */
@@ -39,46 +38,35 @@ export const FLIP_RING_Z = FLIP_Z - 0.25 * FLIP_LENGTH - 0.01;
 /** One of Flip's rings: where it is (world x at his depth), how long ago it began and how long it lasts, and why. */
 export type FlipRing = { readonly x: number; readonly age: number; readonly life: number; readonly kind: 'out' | 'in' };
 
-type Leap = { readonly from: number; readonly to: number; readonly kind: 'toss' | 'cheer' | 'end' };
-const AT_FLIP = (CAMERA_DISTANCE - FLIP_Z) / CAMERA_DISTANCE;
-
 /**
  * Flip's rings on this frame. `afterEnd` is the end beat's seconds drawn so far, as dolphin.ts takes it (none: its
- * first frame); `_clock` the board's seconds, which no ring needs. `lastRing` is how long his last ring lasts.
+ * first frame); `clock` the board's seconds. `lastRing` is how long his last ring lasts; `room` the screen's edges, as
+ * his pose takes them.
  */
-export function flipRings(s: SplashState, _clock: number, reduced: boolean, afterEnd?: number, lastRing = FLIP_LAST_RING_SECONDS): FlipRing[] {
+export function flipRings(s: SplashState, clock: number, reduced: boolean, afterEnd?: number, lastRing = FLIP_LAST_RING_SECONDS, room?: FlipRoom): FlipRing[] {
   if (reduced) return [];
-  let x = 0;
-  for (const o of s.toss) x += o.x0;
-  x = s.toss.length ? (x / s.toss.length) * AT_FLIP : 0;
-  const done = s.phase === 'done';
-  // Board seconds, with the end beat after the round's last tick.
-  const end = done ? s.tick / TICKS_PER_SECOND : Infinity, now = (done ? end + Math.max(0, afterEnd ?? 0) : s.tick / TICKS_PER_SECOND);
-  const leaps: Leap[] = [];
-  if (s.toss.length) { const launch = Math.min(...s.toss.map(o => o.launch)) / TICKS_PER_SECOND; leaps.push({ from: launch, to: launch + LEAP_SECONDS, kind: 'toss' }); }
-  for (const e of s.events) if (e.kind === 'bigSplash') { const at = e.tick / TICKS_PER_SECOND; leaps.push({ from: at, to: at + CHEER_LEAP_SECONDS, kind: 'cheer' }); }
-  if (done) leaps.push({ from: end, to: end + END_LEAP_SECONDS, kind: 'end' });
-  /** The leap he is in at board second `t`, as dolphinAt chooses it: the round's end, then the newest cheer, then the toss. */
-  const active = (t: number): Leap | null => {
-    if (t >= end) return leaps.find(l => l.kind === 'end') ?? null;
-    let cheer: Leap | null = null;
-    for (const l of leaps) if (l.kind === 'cheer' && l.from <= t && t < l.to && (!cheer || l.from > cheer.from)) cheer = l;
-    return cheer ?? leaps.find(l => l.kind === 'toss' && l.from <= t && t < l.to) ?? null;
-  };
-  const out: FlipRing[] = [], eps = 1e-6;
-  for (const l of leaps) {
-    // Out of the water as the leap begins, if it is the leap he takes then.
-    if (active(l.from + eps) === l) {
-      const age = now - l.from;
-      if (age >= 0 && age < FLIP_RING_SECONDS) out.push({ x, age, life: FLIP_RING_SECONDS, kind: 'out' });
+  const done = s.phase === 'done', path = flipPath(s, clock, null, false, done ? Math.max(0, afterEnd ?? 0) : afterEnd, room);
+  const { leaps, now } = path, out: FlipRing[] = [], eps = 1e-6;
+  const push = (t: number, kind: FlipRing['kind'], life: number) => { const age = now - t; if (age >= -eps && age < life) out.push({ x: path.x(t), age: Math.max(0, age), life, kind }); };
+  leaps.forEach((l, i) => {
+    const next = leaps[i + 1]?.at ?? Infinity;
+    // Out of the water: from the waves as it begins, or from under them where his middle comes up through his resting height.
+    const from = path.vert(l.at, i).y;
+    let out_: number | null = null;
+    if (from >= REST_Y - WAVE && from <= REST_Y + WAVE) out_ = l.at;
+    else if (from < REST_Y) {
+      let lo = l.at, hi = Math.min(l.at + BLEND_SECONDS, l.at + l.long, next);
+      if (path.vert(hi, i + 1).y >= REST_Y) {
+        for (let k = 0; k < 40; k++) { const mid = (lo + hi) / 2; if (path.vert(mid, i + 1).y < REST_Y) lo = mid; else hi = mid; }
+        out_ = hi;
+      }
     }
-    // Back in as it ends on its own: still his leap just before, and not cut short by the round's end. A leap ending on
-    // the round's last tick gives no ring of its own there (the end's leap begins at once), even where the seconds,
+    if (out_ !== null && out_ < next - eps) push(out_, 'out', FLIP_RING_SECONDS);
+    // Back in as it ends on its own: not cut short by the next leap (the round's end's included). A leap ending on the
+    // round's last tick gives no ring of its own there (the end's leap begins at once), even where the seconds,
     // worked out two ways, differ by a rounding step.
-    if (l.to <= now + eps && active(l.to - eps) === l && (l.kind === 'end' || l.to < end - eps)) {
-      const life = l.kind === 'end' ? lastRing : FLIP_RING_SECONDS, age = now - l.to;
-      if (age >= 0 && age < life) out.push({ x, age, life, kind: 'in' });
-    }
-  }
+    const ends = l.at + l.long;
+    if (ends < next - eps && ends <= now + eps) push(ends, 'in', l.pose === 'end' ? lastRing : FLIP_RING_SECONDS);
+  });
   return out;
 }

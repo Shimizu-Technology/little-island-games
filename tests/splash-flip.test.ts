@@ -23,7 +23,8 @@ import { Color, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultLook } from '../src/islander/look';
 import { DEPTH, PUFF_SECONDS, splashFrame } from '../src/arcade/games/fruit-splash/play/frame';
-import { dolphinAt, LEAP_SECONDS, REST_Y } from '../src/arcade/games/fruit-splash/play/dolphin';
+import { dolphinAt, FLIP_LENGTH, FLIP_REACH, FLIP_Z, LEAP_SECONDS, REST_Y } from '../src/arcade/games/fruit-splash/play/dolphin';
+import { CAMERA_DISTANCE } from '../src/arcade/games/fruit-splash/three/camera';
 import { hudOf } from '../src/arcade/games/fruit-splash/play/run';
 import { screenToLagoon } from '../src/arcade/games/fruit-splash/play/view';
 import { PUFFER_COST_WORDS } from '../src/arcade/games/fruit-splash/play/words';
@@ -126,7 +127,7 @@ describe('Flip, out in the waves', () => {
     world.dispose();
   }, 120000);
 
-  it('is drawn behind the band, where the toss leaves the water', () => {
+  it('is drawn behind the band, where the toss leaves the water, or as near it as his whole body fits on screen', () => {
     const world = new LagoonWorld(defaultLook);
     const s0 = createSplash(splashLevel('w1-1'), splashLevel('w1-1').seeds[0], false), first = tossesOf(s0)[0];
     for (const d of devices) {
@@ -137,7 +138,13 @@ describe('Flip, out in the waves', () => {
         world.flipRoot.updateMatrixWorld(true);
         const c = new Vector3().setFromMatrixPosition(world.flipRoot.matrixWorld).project(world.camera);
         const at = screenToLagoon(v, ((c.x + 1) / 2) * v.width, ((1 - c.y) / 2) * v.height);
-        expect(Math.abs(at.x - x), d.label).toBeLessThan(1e-9);
+        // Since splash p1.26 a toss near the band's edge on a narrow upright screen has him leap a little in from it, so
+        // his flukes are never cut by the screen's edge (tests/splash-flip-glide.test.ts): there he stands at the edge of
+        // his room, nearer the middle than the toss, and anywhere else exactly where it leaves the water.
+        const R = FLIP_REACH * FLIP_LENGTH, k = (CAMERA_DISTANCE - FLIP_Z - R) / CAMERA_DISTANCE, AT = (CAMERA_DISTANCE - FLIP_Z) / CAMERA_DISTANCE;
+        const lo = (v.camera.left * k + R) / AT, hi = (v.camera.right * k - R) / AT;
+        expect(Math.abs(at.x - Math.min(hi, Math.max(lo, x))), d.label).toBeLessThan(1e-9);
+        expect(Math.abs(at.x), d.label).toBeLessThanOrEqual(Math.abs(x) + 1e-9);
         expect(Math.abs(at.x), d.label).toBeLessThan(BAND_HALF);
       }
     }
@@ -198,7 +205,7 @@ describe('what Flip does', () => {
     const kinds = (st: SplashState) => st.events.map(e => e.kind).join();
     expect(kinds(cut)).toBe(kinds(before));
     expect([cut.score, cut.sliced, cut.puffed]).toEqual([before.score, before.sliced, before.puffed]);
-    expect(Object.keys(f.flip).sort()).toEqual(['pitch', 'pose', 'roll', 'x', 'y', 'z']);
+    expect(Object.keys(f.flip).sort()).toEqual(['pitch', 'pose', 'roll', 'x', 'y', 'yaw', 'z']);
     world.dispose();
   });
 
