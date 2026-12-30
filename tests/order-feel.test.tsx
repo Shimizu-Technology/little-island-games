@@ -237,7 +237,9 @@ describe('Reduce Motion on the board', () => {
     next(caught);
     await frame();
     const tops: number[] = [], scales: number[] = [], towerTops: number[] = [];
-    const towerTop = () => Math.min(...root!.root.findAll(n => typeof n.props.style?.borderRadius === 'number' && n.props.style?.borderColor === '#24414A' && n.props.style?.top !== undefined).map(n => n.props.style.top as number));
+    // The tower's fruit, not the picnic path's small Islander on the card (order p1.27c), which shares the ink.
+    const onCard = () => new Set(root!.root.findAll(n => n.props.testID === 'order-card-hud').flatMap(h => h.findAll(() => true)));
+    const towerTop = () => { const card = onCard(); return Math.min(...root!.root.findAll(n => !card.has(n) && typeof n.props.style?.borderRadius === 'number' && n.props.style?.borderColor === '#24414A' && n.props.style?.top !== undefined).map(n => n.props.style.top as number)); };
     for (let i = 0; i < 20; i++) {
       const p = all('order-plus')[0]?.props.style;
       if (p) { tops.push(p.top); scales.push(p.transform[0].scale); }

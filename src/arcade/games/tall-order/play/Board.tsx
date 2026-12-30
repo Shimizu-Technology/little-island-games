@@ -43,7 +43,7 @@ import { FRUIT_COLOURS, ribbonHeight } from '../three/pieces';
 import { topLift } from '../three/alive';
 import { endFit, endWordsPlace } from './endWords';
 import { COUNT_TICKS, FRUIT_SIZE, HELPER_TRAY_WIDTH, STEP_HEIGHT, TRAY_WIDTH } from '../order/tuning';
-import { CARD, CARD_NUMBER, cardScoreSize, cardSlots, controls, FINISH_TEXT_MAX, fruitShown, inside, orderFraming, type Box, type Insets, type OrderFraming } from './framing';
+import { CARD, CARD_NUMBER, cardSlots, controls, FINISH_TEXT_MAX, fruitShown, inside, orderFraming, type Box, type Insets, type OrderFraming } from './framing';
 import { CardFruit } from './CardFruit';
 import { CARD_BACKGROUND, CARD_TEXT } from './cardLook';
 import { useReducedMotion } from '../../../../components/motion';
@@ -52,6 +52,9 @@ import type { Atmosphere } from '../../../../home/atmosphere';
 import { bounceHop, catchFeel, plusPop, PLUS_TEXT, towerTopX, towerWobble } from '../three/feel';
 import { SKY_LOOKS } from '../three/sky';
 import { RioPicture, rioPose, type RioPose } from './Rio';
+import { cardHud, SCORE_WORD } from './cardHud';
+import { PicnicPath } from './PicnicPath';
+import { progressLabel, roundProgress, walkedAfter } from './progress';
 import { heldDirection, orderKeyAction } from './keys';
 import { touchInput, type OrderField, type TouchKind } from './touch';
 import { OrderBeach, type EndBeat } from './Beach';
@@ -320,6 +323,10 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
   const [cheer, setCheer] = useState({ orders: s.orders, at: -1 });
   if (s.orders !== cheer.orders) setCheer({ orders: s.orders, at: s.orders > cheer.orders ? s.tick : -1 });
   const rio = rioPose(cheer.at < 0 ? -1 : s.tick - cheer.at, ended, reduced);
+  // The picnic path's place (progress.ts): read from the round, and kept at the furthest it has reached.
+  const [walked, setWalked] = useState(() => roundProgress(initial));
+  const progress = walkedAfter(walked, s);
+  if (progress !== walked) setWalked(progress);
   // The "+1" over the tower top after a catch, riding with it, still under Reduce Motion; words on the beach in the sky's own ink.
   const plus = ended ? null : plusPop(s.bend.settle, s.height, s.tick, reduced, towerTopX(s));
   const words = (stage === 'beach' ? SKY_LOOKS[atmosphere?.timeOfDay ?? 'day'] : SKY_LOOKS.day).words;
@@ -356,7 +363,7 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
           {hop && bounced && !ended ? <Fruit testID="order-hop" kind={bounced.kind} size={fruit} x={px(hop.x)} y={py(hop.y) - frame.fieldTop}/> : null}
         </View>
         </> : null}
-        <OrderCard frame={frame} parts={parts} score={s.score} rio={rio}/>
+        <OrderCard frame={frame} parts={parts} score={s.score} rio={rio} progress={progress}/>
         {/* "+1" and "−2" sit on a light chip, so they read on every sky. */}
         {plus ? <View testID="order-plus" style={{ position: 'absolute', left: px(plus.x) - 30, width: 60, top: py(plus.y) - 16, alignItems: 'center', opacity: plus.opacity, transform: [{ scale: plus.scale }] }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#24414A' }}>{PLUS_TEXT}</Text></View> : null}
         {bounceShown(bounced, s.tick) && !ended ? <View testID="order-bounce" style={{ position: 'absolute', left: px(bounced!.x) - 30, width: 60, top: py(catchLine(s.height) + FRUIT_SIZE) - 16, alignItems: 'center' }}><Text maxFontSizeMultiplier={1.3} style={{ ...CHIP, color: '#B23A2A' }}>{BOUNCE_TEXT}</Text></View> : null}
@@ -388,27 +395,46 @@ export function OrderBoard({ level, seed, helper, active, width, height, overlay
 
 /**
  * The order card, where the view seam places it: Rio's picture (Rio.tsx), cheering when an order is finished, and each
- * kind's own picture (CardFruit.tsx) in a row, and under them the score under Rio and each kind's count (got/need)
- * under its picture, never over it (framing.ts `cardSlots`). The pictures keep their size at every text size; only the
- * numbers grow, up to 2x. The card's background is the same under every Home sky.
+ * kind's own picture (CardFruit.tsx) in a row, with each kind's count (got/need) under its picture, never over it
+ * (framing.ts `cardSlots`). To their right (cardHud.ts, order p1.27c): in a world round the picnic path (PicnicPath.tsx,
+ * progress.ts), and at the card's far end, set apart from Rio by a thin line, the word "Score" over its number. The
+ * pictures keep their size at every text size; only the words and numbers grow, and the path and then the word give way
+ * first. The card's background is the same under every Home sky.
  */
-export function OrderCard({ frame, parts, score, rio }: { frame: OrderFraming; parts: readonly CardPart[]; score: number; rio: RioPose }) {
-  const c = frame.card, slots = cardSlots(parts.length, frame.cardText);
+export function OrderCard({ frame, parts, score, rio, progress = null }: { frame: OrderFraming; parts: readonly CardPart[]; score: number; rio: RioPose; progress?: number | null }) {
+  const c = frame.card, w = c.x1 - c.x0, h = c.y1 - c.y0, slots = cardSlots(parts.length, frame.cardText);
+  const hud = cardHud(w, h, parts.length, frame.cardText, score, progress !== null);
   const at = (b: Box) => ({ position: 'absolute' as const, left: b.x0, top: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 });
   const number = { fontSize: CARD_NUMBER.size, lineHeight: CARD.scoreLine, color: CARD_TEXT };
+  // The Score's word over its number, together in the middle of their column. Sizes are worked out here, so the system
+  // doesn't scale them again.
+  const sc = hud.score, col = sc.box, wordLine = sc.word ? Math.ceil(sc.word * 1.25) : 0, numberLine = Math.ceil(sc.number * 1.2);
+  const y = sc.place === 'right' ? col.y0 + Math.max(0, (col.y1 - col.y0 - wordLine - numberLine) / 2) : col.y0;
+  const scoreAt = sc.place === 'right' ? { left: col.x0, width: col.x1 - col.x0, top: y + wordLine, height: numberLine } : { left: col.x0, width: col.x1 - col.x0, top: col.y0, height: col.y1 - col.y0 };
   return (
-    // Hidden from screen readers: the board's own label carries the order. Only the card is hidden, so a live region
-    // beside it (the order count) is still heard.
-    <View testID="order-card" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', left: c.x0, top: c.y0, width: c.x1 - c.x0, height: c.y1 - c.y0, borderRadius: 14, backgroundColor: CARD_BACKGROUND }}>
-      <View testID="order-card-rio" style={at(slots.rio)}>
-        <RioPicture size={CARD.rio} pose={rio}/>
+    <>
+      {/* Hidden from screen readers: the board's own label carries the order. Only the card is hidden, so a live region
+          beside it (the order count) is still heard. */}
+      <View testID="order-card" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', left: c.x0, top: c.y0, width: w, height: h, borderRadius: 14, backgroundColor: CARD_BACKGROUND }}>
+        <View testID="order-card-rio" style={at(slots.rio)}>
+          <RioPicture size={CARD.rio} pose={rio}/>
+        </View>
+        {parts.map(({ kind }, i) => <View key={kind} testID="order-card-picture" style={{ ...at(slots.pictures[i]), alignItems: 'center', justifyContent: 'center' }}>
+          <CardFruit kind={kind} size={CARD.picture}/>
+        </View>)}
+        {parts.map(({ kind, got, need }, i) => <Text key={kind} testID="order-card-count" numberOfLines={1} maxFontSizeMultiplier={CARD.textMax} style={{ ...at(slots.counts[i]), ...number, fontWeight: '800', textAlign: 'center' }}>{`${got}/${need}`}</Text>)}
+        {hud.rule ? <View testID="order-card-rule" style={{ ...at(hud.rule), backgroundColor: CARD_TEXT, opacity: 0.18 }}/> : null}
       </View>
-      {parts.map(({ kind }, i) => <View key={kind} testID="order-card-picture" style={{ ...at(slots.pictures[i]), alignItems: 'center', justifyContent: 'center' }}>
-        <CardFruit kind={kind} size={CARD.picture}/>
-      </View>)}
-      <Text testID="order-card-score" numberOfLines={1} maxFontSizeMultiplier={CARD.textMax} style={{ ...at(slots.score), ...number, fontSize: cardScoreSize(score, frame.cardText) }}>{`${score}`}</Text>
-      {parts.map(({ kind, got, need }, i) => <Text key={kind} testID="order-card-count" numberOfLines={1} maxFontSizeMultiplier={CARD.textMax} style={{ ...at(slots.counts[i]), ...number, fontWeight: '800', textAlign: 'center' }}>{`${got}/${need}`}</Text>)}
-    </View>
+      {/* Over the card, each with its own VoiceOver label, and never announced: the Score, and the picnic path. */}
+      <View testID="order-card-hud" pointerEvents="none" style={{ position: 'absolute', left: c.x0, top: c.y0, width: w, height: h }}>
+        {sc.word ? <Text testID="order-card-score-word" accessible={false} importantForAccessibility="no" allowFontScaling={false} numberOfLines={1} style={{ position: 'absolute', left: col.x0, width: col.x1 - col.x0, top: y, height: wordLine, fontSize: sc.word, lineHeight: wordLine, color: CARD_TEXT, textAlign: 'center' }}>{SCORE_WORD}</Text> : null}
+        <Text testID="order-card-score" accessible accessibilityLabel={`Score ${score}`} allowFontScaling={false} numberOfLines={1}
+          style={{ position: 'absolute', ...scoreAt, fontSize: sc.number, lineHeight: sc.place === 'right' ? numberLine : CARD.scoreLine * Math.min(Math.max(frame.cardText, 1), CARD.textMax), fontWeight: sc.place === 'right' ? '900' : 'normal', color: CARD_TEXT, textAlign: sc.place === 'right' ? 'center' : 'left' }}>{`${score}`}</Text>
+        {hud.path && progress !== null ? <View testID="order-progress" accessible accessibilityRole="image" accessibilityLabel={progressLabel(progress)} style={at(hud.path)}>
+          <PicnicPath width={hud.path.x1 - hud.path.x0} height={hud.path.y1 - hud.path.y0} progress={progress}/>
+        </View> : null}
+      </View>
+    </>
   );
 }
 
