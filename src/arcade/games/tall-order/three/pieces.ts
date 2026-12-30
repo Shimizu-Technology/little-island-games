@@ -6,9 +6,10 @@
  * the engine has it. It is shallower front to back (FRUIT_DEPTH), so it sits inside the tray's depth and well in front
  * of the Islander. Each kind has its own shape as well as its own colour, so the kinds can be told apart without colour.
  */
-import { BufferGeometry, CircleGeometry, Color, CylinderGeometry, Float32BufferAttribute, PlaneGeometry } from 'three';
+import { BufferGeometry, CircleGeometry, Color, CylinderGeometry, Float32BufferAttribute, PlaneGeometry, SphereGeometry } from 'three';
 import { ball, box, capsule, cone, cyl, merge, paint } from '../../../kit3d/paint';
 import type { FruitKind } from '../order/levels';
+import { STARFRUIT_LOOK } from '../play/cardLook';
 import { FRUIT_SIZE, STEP_HEIGHT } from '../order/tuning';
 import { WEATHER_LOOKS, type WeatherShape } from './sky';
 import { TRAY_DESIGNS, type TrayDesign } from './trayLook';
@@ -22,7 +23,7 @@ import { SAND_FAR, SAND_NEAR, SAND_WIDE, SEA_FROM } from './view';
  * banana's yellow and the mango's orange, nearer in colour than the other kinds are, and its star tells it apart.
  */
 export const FRUIT_COLOURS: Record<FruitKind, string> = {
-  mango: '#F29B30', banana: '#F2D33A', papaya: '#E8643C', starfruit: '#FFBE0B', breadfruit: '#7F8C38', lime: '#6FCF45',
+  mango: '#F29B30', banana: '#FBEE4E', papaya: '#E8643C', starfruit: '#FFBE0B', breadfruit: '#7F8C38', lime: '#6FCF45',
 };
 const LEAF = '#2F7A3A', STEM = '#6B4A2B';
 
@@ -43,48 +44,133 @@ function fit(g: BufferGeometry, w: number, h: number, d: number): BufferGeometry
   return g;
 }
 
-/** The starfruit's inner rim points, as a share of its tips' reach (order p1.17): five deep points, as the card's star. */
-export const STAR_INNER = 0.55;
 /**
  * How far the starfruit's front leans toward the sun, in radians (order p1.23), before it is fitted to FRUIT_DEPTH.
- * Its facets then all catch some sun, so its shaded ridges stay golden rather than brown under every sky
+ * Its facets then all catch some sun, so its shaded side stays golden rather than brown under every sky
  * (tests/order-sky.test.ts). The sun is the beach's (kit3d/scene.ts `addLights`): up and to the left, seen end on.
  */
 export const STAR_LEAN = (25 * Math.PI) / 180;
 const SUN_SIDE = [-7 / Math.hypot(7, 9), 9 / Math.hypot(7, 9)] as const;
+/** Every point of `pos` moved straight back or forward so the piece's front leans `lean` toward the sun: its outline end on stays as it was. */
+function leanToSun(pos: number[] | Float32Array, lean: number) {
+  const t = Math.tan(lean);
+  for (let i = 0; i < pos.length; i += 3) pos[i + 2] -= t * (SUN_SIDE[0] * pos[i] + SUN_SIDE[1] * pos[i + 1]);
+}
+
 /**
- * A star's prism, end on: ten rim points round its axis (toward the camera), every even one a tip at radius 1 and every
- * odd one drawn in to STAR_INNER, chosen by the point's own index, never by a rounded angle. Its first tip points up, as
- * the order card's star does (play/cardLook.ts `starRim`). Closed: a low-peaked front, a low-peaked back and ten sides,
- * all leaning STAR_LEAN toward the sun.
+ * The starfruit (order p1.27a). A child took the old crisp star for the app's reward star, so the starfruit now reads
+ * as a fruit, in one of two looks (play/cardLook.ts `STARFRUIT_LOOK`, the card following the same one): a cut slice,
+ * pale inside with seeds, or a whole fruit with soft ridges, a stem and a leaf. Both are golden, and both fill the same
+ * FRUIT_SIZE square as before, so nothing about catching changes.
+ *
+ * The slice's rim (`sliceReach`): five broad, fleshy lobes, each rounded at its end, with soft notches between them that
+ * reach in only to 1 − SLICE_LOBE_DEPTH of a lobe's reach. A reward star's points are narrow and its notches deep (about
+ * 0.43 of its reach in, tests/order-fruit-read.test.ts); the slice's lobes are as broad as they are long.
  */
-export function starPrism(color: string): BufferGeometry {
-  const rim = Array.from({ length: 10 }, (_, i) => {
-    const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 === 0 ? 1 : STAR_INNER;
-    return [Math.cos(a) * r, Math.sin(a) * r] as const;
-  });
-  // Each face rises to a low point at its middle, as a starfruit's ridges do, so its facets catch the light.
-  const pos: number[] = [], half = 0.3, peak = half + 0.25, lean = Math.tan(STAR_LEAN);
-  const face = (a: readonly number[], b: readonly number[], c: readonly number[], out: readonly number[]) => {
-    // Each triangle wound so its normal points away from the middle (`out`): the star is star-shaped round its axis.
-    const n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
-    if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] >= 0) pos.push(...a, ...b, ...c); else pos.push(...a, ...c, ...b);
-  };
-  for (let i = 0; i < 10; i++) {
-    const [x0, y0] = rim[i], [x1, y1] = rim[(i + 1) % 10];
-    const f0 = [x0, y0, half], f1 = [x1, y1, half], b0 = [x0, y0, -half], b1 = [x1, y1, -half];
-    face([0, 0, peak], f0, f1, [0, 0, 1]);
-    face([0, 0, -peak], b1, b0, [0, 0, -1]);
-    const out = [(x0 + x1) / 2, (y0 + y1) / 2, 0];
-    face(f0, b0, b1, out);
-    face(f0, b1, f1, out);
+export const SLICE_LOBE_DEPTH = 0.3;
+/** How sharp the slice's notches are against its lobes: under 1 the notch is narrower than the lobe's round end. */
+const SLICE_NOTCH = 0.7;
+/** The slice's rim reach at angle `a` (radians, 0 along +x), its first lobe straight up: 1 at a lobe's end. */
+export const sliceReach = (a: number) => 1 - SLICE_LOBE_DEPTH * Math.pow(Math.sin((5 * (a - Math.PI / 2)) / 2) ** 2, SLICE_NOTCH);
+/** The slice's face, a paler gold than its rind; the seeds; and how far in the face runs, as a share of the rim's reach. */
+export const SLICE_FACE = '#FFF0A0', SLICE_SEED = '#6E4524', SLICE_FACE_REACH = 0.8;
+/** Points round the slice's rim: seven a lobe. */
+const SLICE_RIM = 35;
+
+/** A list of triangles (corner triples) and a colour for each, as a painted, non-indexed geometry. */
+function painted(tris: readonly (readonly [readonly number[], readonly number[], readonly number[], string])[]): BufferGeometry {
+  const pos: number[] = [], col: number[] = [], tint = new Color();
+  for (const [a, b, c, colour] of tris) {
+    pos.push(...a, ...b, ...c);
+    tint.set(colour);
+    for (let k = 0; k < 3; k++) col.push(tint.r, tint.g, tint.b);
   }
-  // The whole star leans its front toward the sun (STAR_LEAN): every point moves straight back or forward, never
-  // sideways, so its outline end on and its ten sides, parallel to its axis, stay as they were.
-  for (let i = 0; i < pos.length; i += 3) pos[i + 2] -= lean * (SUN_SIDE[0] * pos[i] + SUN_SIDE[1] * pos[i + 1]);
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-  return paint(g, color);
+  g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * A cut starfruit slice, face on: a thick golden slab whose rim is `sliceReach`, its front a low dome with a paler face
+ * inside a golden band of rind, and five dark seeds, one toward each lobe. Each triangle is wound to face out of the
+ * slab, and the whole slice leans toward the sun (STAR_LEAN) as the old star did, so every facet stays golden.
+ */
+export function starfruitSlice(color: string): BufferGeometry {
+  const rim = Array.from({ length: SLICE_RIM }, (_, i) => {
+    const a = Math.PI / 2 + (i * 2 * Math.PI) / SLICE_RIM, r = sliceReach(a);
+    return [Math.cos(a) * r, Math.sin(a) * r] as const;
+  });
+  const half = 0.3, dome = half + 0.04, face = half + 0.02, k = SLICE_FACE_REACH, tris: [number[], number[], number[], string][] = [];
+  // Wound so the normal points away from `out`'s side of the slab.
+  const tri = (a: number[], b: number[], c: number[], out: readonly number[], colour: string) => {
+    const n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
+    tris.push(n[0] * out[0] + n[1] * out[1] + n[2] * out[2] >= 0 ? [a, b, c, colour] : [a, c, b, colour]);
+  };
+  for (let i = 0; i < SLICE_RIM; i++) {
+    const [x0, y0] = rim[i], [x1, y1] = rim[(i + 1) % SLICE_RIM], out = [(x0 + x1) / 2, (y0 + y1) / 2, 0];
+    const f0 = [x0, y0, half], f1 = [x1, y1, half], i0 = [x0 * k, y0 * k, face], i1 = [x1 * k, y1 * k, face];
+    // The pale face, a low dome, and the golden rind round it.
+    tri([0, 0, dome], i0, i1, [0, 0, 1], SLICE_FACE);
+    tri(i0, f0, f1, [0, 0, 1], color);
+    tri(i0, f1, i1, [0, 0, 1], color);
+    // The flat back and the rind's sides.
+    tri([0, 0, -half], [x1, y1, -half], [x0, y0, -half], [0, 0, -1], color);
+    tri(f0, [x0, y0, -half], [x1, y1, -half], out, color);
+    tri(f0, [x1, y1, -half], f1, out, color);
+  }
+  const slab = painted(tris);
+  // The seeds: small flat drops pointing out toward their lobes, each a closed piece of its own, sunk into the face so
+  // only their tops show: their own outline lies under the face, never round them as a ring of ink.
+  const seeds = Array.from({ length: 5 }, (_, i) => {
+    const a = Math.PI / 2 + (i * 2 * Math.PI) / 5, at = 0.42, surface = face + (dome - face) * (1 - at / (k * sliceReach(a)));
+    return paint(new SphereGeometry(1, 4, 2).scale(0.085, 0.19, 0.06).rotateZ(a - Math.PI / 2).translate(Math.cos(a) * at, Math.sin(a) * at, surface - 0.025), SLICE_SEED);
+  });
+  const g = merge([slab, ...seeds]);
+  leanToSun(g.getAttribute('position').array as Float32Array, STAR_LEAN);
+  return g;
+}
+
+/**
+ * The whole starfruit, seen from its side and lying corner to corner: a long body tapering softly to each end, with five
+ * soft ridges along it (its cross-section the slice's rim, `sliceReach`), a short stem and a leaf at its upper end.
+ */
+export const WHOLE_RIDGES = 10, WHOLE_RINGS = 9;
+export function starfruitWhole(color: string): BufferGeometry {
+  const pos: number[] = [], idx: number[] = [], length = 1.25, wide = 0.62;
+  // The body's half-width along its length, t from −1 to 1: full in the middle, softly pointed at the ends.
+  const girth = (t: number) => Math.pow(Math.max(0, 1 - t * t), 0.55);
+  for (let j = 0; j < WHOLE_RINGS; j++) {
+    const t = -1 + (2 * (j + 1)) / (WHOLE_RINGS + 1), g = girth(t) * wide;
+    for (let k = 0; k < WHOLE_RIDGES; k++) {
+      // Turned a tenth so a ridge, not a groove, runs along each side of its outline.
+      const a = ((k + 0.5) * 2 * Math.PI) / WHOLE_RIDGES, r = sliceReach(a) * g;
+      pos.push(Math.cos(a) * r, t * length, Math.sin(a) * r);
+    }
+  }
+  for (let j = 0; j + 1 < WHOLE_RINGS; j++) for (let k = 0; k < WHOLE_RIDGES; k++) {
+    const a = j * WHOLE_RIDGES + k, b = j * WHOLE_RIDGES + ((k + 1) % WHOLE_RIDGES), c = a + WHOLE_RIDGES, d = b + WHOLE_RIDGES;
+    idx.push(a, c, b, b, c, d);
+  }
+  for (const [end, ring, y] of [[0, 0, -length], [1, (WHOLE_RINGS - 1) * WHOLE_RIDGES, length]] as const) {
+    const tip = pos.length / 3;
+    pos.push(0, y, 0);
+    for (let k = 0; k < WHOLE_RIDGES; k++) {
+      const a = ring + k, b = ring + ((k + 1) % WHOLE_RIDGES);
+      if (end === 0) idx.push(tip, a, b); else idx.push(tip, b, a);
+    }
+  }
+  const body = new BufferGeometry();
+  body.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  body.setIndex(idx);
+  body.computeVertexNormals();
+  const stem = cyl(0.05, 0.07, 0.26, [0, length + 0.1, 0], STEM, 5);
+  const leaf = capsule(0.11, 0.36, [0.2, length + 0.1, 0], LEAF, [0, 0, -1.1], 5);
+  // Lying corner to corner, its stem to the upper right.
+  const g = merge([paint(body, color), stem, leaf]).rotateZ(-Math.PI / 4);
+  leanToSun(g.getAttribute('position').array as Float32Array, STAR_LEAN);
+  return g;
 }
 
 /**
@@ -116,18 +202,46 @@ function kidney(color: string): BufferGeometry {
   return g;
 }
 
-/** A ball whose every vertex is pushed in or out by a fixed pattern: breadfruit's knobbly skin, lumpy all round its outline. */
+/** The breadfruit's knobs round its edge, as many as its card picture's (play/cardLook.ts), and how far each stands out. */
+export const BREADFRUIT_KNOBS = 9, BREADFRUIT_KNOB = 0.07;
+/**
+ * The breadfruit (order p1.27a): a round, plump body with BREADFRUIT_KNOBS soft knobs all round its edge, as its card's
+ * bumpy round, never angular. A ball turned to face the camera, so its outline is its many-pointed middle ring; each
+ * point is pushed out along its own direction across the face, so its outline stays round its middle with no undercut.
+ * The face carries a few low bumps of its own, so the light picks out a knobbly skin.
+ */
 function knobbly(color: string): BufferGeometry {
-  const g = ball(1, [0, 0, 0], color, 10);
+  const g = new SphereGeometry(1, BREADFRUIT_KNOBS * 4, 4).rotateX(Math.PI / 2);
   const p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const k = 1 + 0.07 * Math.sin(x * 9.1 + y * 5.3) * Math.cos(z * 7.7 - y * 3.1) + 0.105 * Math.cos(5 * Math.atan2(y, x));
-    p.setXYZ(i, x * k, y * k, z * k);
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(y, x), across = Math.hypot(x, y);
+    const k = 1 + BREADFRUIT_KNOB * Math.cos(BREADFRUIT_KNOBS * (a - Math.PI / 2)) * across ** 4;
+    p.setXYZ(i, x * k, y * k, z);
   }
-  return g;
+  return paint(g, color);
 }
 
+/**
+ * The papaya (order p1.27a): its card's tall pear, standing taller than it is wide (PAPAYA_WIDE), a narrower top over a
+ * fuller bottom, as one smooth body with no waist seam, and a short stem. A ball whose width at each height follows
+ * `papayaGirth`.
+ */
+export const papayaGirth = (y: number) => {
+  // y from −1 (the foot) to 1 (the top): the ball's full width below, drawing in smoothly to PAPAYA_TOP above.
+  const u = Math.min(1, Math.max(0, ((y + 1) / 2 - 0.3) / 0.48)), smooth = u * u * (3 - 2 * u);
+  return 1 - (1 - PAPAYA_TOP) * smooth;
+};
+/** The papaya's top, as a share of its bottom's width at the same reach from its middle. */
+const PAPAYA_TOP = 0.6;
+function pear(color: string): BufferGeometry {
+  const g = new SphereGeometry(1, 12, 9);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), w = papayaGirth(y);
+    p.setXYZ(i, x * w, y, z * w);
+  }
+  return paint(g, color);
+}
 
 /**
  * A closed tube along a run of points in the xy plane at depth `z` (order p1.17 review): `sides` round, `r` thick, with
@@ -174,6 +288,27 @@ function tube(run: readonly (readonly [number, number])[], r: number, z: number,
  * (order p1.17 review), so no part's outline ever lies in front of another's face: where fingers cross there is no
  * dashed ink, only the bunch's outline round them all, as on the card.
  */
+/**
+ * How far the bunch's front leans toward the sun, in radians (order p1.27a), as the starfruit's does: its fingers'
+ * lower sides then still catch some sun, so the bunch reads a clean banana yellow, never mustard.
+ */
+export const BANANA_LEAN = (20 * Math.PI) / 180;
+/**
+ * The bunch's undersides, a paler yellow (order p1.27a): the beach's ground light is a warm brown, so a finger's
+ * downward facets in the bunch's own yellow read mustard; in this paler yellow they read as the same clean banana.
+ */
+export const BANANA_UNDERSIDE = '#FFF27A';
+/** Every facet of a painted piece that faces down (its normal more than a fifth downward) repainted `colour`. */
+function liftUnderside(g: BufferGeometry, colour: string): BufferGeometry {
+  const p = g.getAttribute('position'), c = g.getAttribute('color'), tint = new Color(colour);
+  for (let t = 0; t + 2 < p.count; t += 3) {
+    const ax = p.getX(t), ay = p.getY(t), az = p.getZ(t);
+    const ux = p.getX(t + 1) - ax, uy = p.getY(t + 1) - ay, uz = p.getZ(t + 1) - az, vx = p.getX(t + 2) - ax, vy = p.getY(t + 2) - ay, vz = p.getZ(t + 2) - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz);
+    if (l > 0 && ny / l < -0.2) for (let k = 0; k < 3; k++) c.setXYZ(t + k, tint.r, tint.g, tint.b);
+  }
+  return g;
+}
 export function bananaParts(c: string): BufferGeometry[] {
   const at = (u: number, v: number) => [u - 20, 20 - v] as const;
   const finger = (R: number, a0: number, a1: number, thick: number, z: number, steps = 4) => tube(Array.from({ length: steps + 1 }, (_, i) => {
@@ -193,9 +328,14 @@ export function bananaParts(c: string): BufferGeometry[] {
  * it is wide. Catches go by the fruit's middle, so its width changes nothing in the rules.
  */
 export const LIME_WIDE = 0.07;
-/** How wide a kind's fruit is drawn, in H: FRUIT_SIZE, but the upright lime LIME_WIDE. */
-export const fruitWidth = (kind: FruitKind) => (kind === 'lime' ? LIME_WIDE : FRUIT_SIZE);
-/** One fruit of a kind, FRUIT_SIZE across (the lime LIME_WIDE) and tall, FRUIT_DEPTH deep, centred on its middle. */
+/**
+ * The papaya's width (order p1.27a): FRUIT_SIZE tall as every fruit is, and narrower, so it stands taller than it is
+ * wide, as its card's pear does. As with the lime, catches go by the fruit's middle, so its width changes nothing in the rules.
+ */
+export const PAPAYA_WIDE = 0.08;
+/** How wide a kind's fruit is drawn, in H: FRUIT_SIZE, but the upright lime LIME_WIDE and the papaya PAPAYA_WIDE. */
+export const fruitWidth = (kind: FruitKind) => (kind === 'lime' ? LIME_WIDE : kind === 'papaya' ? PAPAYA_WIDE : FRUIT_SIZE);
+/** One fruit of a kind, FRUIT_SIZE tall and fruitWidth(kind) across, FRUIT_DEPTH deep, centred on its middle. */
 export function fruitGeometry(kind: FruitKind): BufferGeometry {
   const c = FRUIT_COLOURS[kind];
   let parts: BufferGeometry[];
@@ -204,13 +344,13 @@ export function fruitGeometry(kind: FruitKind): BufferGeometry {
     // down to the left, and its stem and leaf at the top. No point anywhere.
     case 'mango': parts = [kidney(c), cyl(1.1, 1.3, 4, [5.2, 14.2, 0], STEM, 5, [0, 0, -0.38]), capsule(2.4, 6.5, [9.5, 14.2, 0], LEAF, [0, 0, (28 * Math.PI) / 180 - Math.PI / 2], 5)]; break;
     // Three curved fingers held at a short stem: a bunch, traced from the order card's picture (bananaParts).
-    case 'banana': parts = bananaParts(c); break;
-    // A pear shape: a wide bottom and a small, narrow top.
-    case 'papaya': parts = [ball(1, [0, -0.3, 0], c, 10, [0.8, 0.78, 0.76]), ball(0.4, [0, 0.66, 0], c, 9), cyl(0.07, 0.09, 0.3, [0, 1.15, 0], STEM, 6)]; break;
-    // A five-pointed star, end on.
-    case 'starfruit': parts = [starPrism(c)]; break;
-    // A knobbly round with a short stalk.
-    case 'breadfruit': parts = [knobbly(c), cyl(0.08, 0.1, 0.28, [0, 1.08, 0], STEM, 6)]; break;
+    case 'banana': parts = bananaParts(c).map((q, i) => { leanToSun(q.getAttribute('position').array as Float32Array, BANANA_LEAN); return i === 0 ? q : liftUnderside(q, BANANA_UNDERSIDE); }); break;
+    // The card's tall pear: a narrower top over a fuller bottom, one smooth body, and a short stem.
+    case 'papaya': parts = [pear(c), cyl(0.07, 0.09, 0.3, [0, 1.12, 0], STEM, 6)]; break;
+    // A cut slice or the whole fruit, as STARFRUIT_LOOK says (the card shows the same one).
+    case 'starfruit': parts = [STARFRUIT_LOOK === 'slice' ? starfruitSlice(c) : starfruitWhole(c)]; break;
+    // A plump round, knobbly all round its edge, with a short stalk.
+    case 'breadfruit': parts = [knobbly(c), cyl(0.08, 0.1, 0.28, [0, 1.1, 0], STEM, 6)]; break;
     // A smooth oval standing on its end, with a small rounded nub at its top and its foot (order p1.17): LIME_WIDE across.
     case 'lime': parts = [ball(1, [0, 0, 0], c, 10, [1, 1.3, 0.9]), ball(0.16, [0, 1.3, 0], c, 6), ball(0.13, [0, -1.3, 0], c, 6)]; break;
   }

@@ -9,9 +9,8 @@
  *   caps between them never flare the outline: every face's outline is at most 1.2 times the ink's thickness.
  * - **No ink over a fruit's own face:** seen from the front, no part of a fruit has its outline in front of its own
  *   lit face anywhere (no undercut, as the knobbly breadfruit had).
- * - **The starfruit is a star.** Its rim alternates tips and deep points by index, five tips 72° apart, the first up.
- * - **The card's star is the fruit's** (order p1.23): five sharp points and straight sides, no scallops, the same deep
- *   points, and the fruit's own silhouette.
+ * - **The starfruit slice's rim** (order p1.27a): five broad lobes 72° apart, the first up, with soft notches between
+ *   them at 1 − SLICE_LOBE_DEPTH of a lobe's reach.
  * - **Each fruit is one shape, and its card's.** Drawn on a grid in grey (shape only), every fruit is one connected
  *   silhouette (the banana's stem joins its bunch), and its silhouette is closer to its own order card picture than to
  *   any other kind's, after both are scaled to the same box.
@@ -25,10 +24,10 @@ import { Box3, Matrix4, Vector3, type BufferGeometry, type Material, type Mesh }
 import { defaultLook } from '../src/islander/look';
 import { FRUIT_KINDS, type FruitKind } from '../src/arcade/games/tall-order/order/levels';
 import { FRUIT_SIZE } from '../src/arcade/games/tall-order/order/tuning';
-import { FRUIT_DEPTH, INK, LIME_WIDE, RIBBON_CLEAR, ribbonGeometry, SHADOW_Z, STAR_INNER, starPrism } from '../src/arcade/games/tall-order/three/pieces';
+import { FRUIT_DEPTH, fruitWidth, INK, RIBBON_CLEAR, ribbonGeometry, SHADOW_Z, SLICE_LOBE_DEPTH, sliceReach } from '../src/arcade/games/tall-order/three/pieces';
 import { inkShell, triangles, weldGroups } from '../src/arcade/games/tall-order/three/ink';
 import { StandWorld } from '../src/arcade/games/tall-order/three/StandWorld';
-import { CARD_PICTURES, CARD_STAR_INNER, CARD_UNITS, isTriangle, partCovers, pictureParts, starRim, type PictureBox } from '../src/arcade/games/tall-order/play/cardLook';
+import { CARD_PICTURES, CARD_UNITS, partCovers, pictureParts } from '../src/arcade/games/tall-order/play/cardLook';
 import { everyLook, framingOf, ORDER_VIEWS, roundAt, towerOf } from './helpers/order-3d';
 
 vi.mock('react-native-svg', () => ({ default: 'svg', G: 'g', Path: 'path', Circle: 'circle' }));
@@ -184,65 +183,16 @@ describe('the outlines are even, and never over a fruit\'s own face', () => {
   });
 });
 
-describe('the starfruit is a star', () => {
-  it('alternates tips and deep points by index: five tips 72° apart, the first straight up, the deep points at STAR_INNER', () => {
-    const g = starPrism('#BBD655'), p = g.getAttribute('position'), rim = new Map<string, { a: number; r: number }>();
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), r = Math.hypot(x, y);
-      if (r < 1e-6) continue;
-      rim.set(`${x.toFixed(5)},${y.toFixed(5)}`, { a: ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360, r });
-    }
-    const round = [...rim.values()].sort((u, v) => u.a - v.a);
-    expect(round).toHaveLength(10);
-    const tips = round.filter(q => Math.abs(q.r - 1) < 1e-6), deep = round.filter(q => Math.abs(q.r - STAR_INNER) < 1e-6);
-    expect(tips).toHaveLength(5);
-    expect(deep).toHaveLength(5);
-    round.forEach((q, i) => expect(Math.abs(q.r - round[(i + 1) % 10].r)).toBeCloseTo(1 - STAR_INNER, 6));
-    expect(tips.some(t => Math.abs(t.a - 90) < 1e-4)).toBe(true);
-    tips.forEach((t, i) => expect((t.a - tips[0].a + 360) % 360).toBeCloseTo(72 * i, 4));
-    // Planted fault: the old prism (each point's radius from a rounded angle) gives every rim point radius 1: no deep points.
-  });
-});
-
-describe('the card\'s starfruit is the falling one\'s star (order p1.23)', () => {
-  /** The card star's edge, as far out from its middle as it covers, every half degree round from straight up. */
-  function reach(): number[] {
-    const parts = pictureParts(CARD_PICTURES.starfruit), [mx, my] = starRim().middle;
-    return Array.from({ length: 720 }, (_, k) => {
-      const a = (k / 720) * 2 * Math.PI, dx = Math.sin(a), dy = -Math.cos(a);
-      let lo = 0, hi = CARD_UNITS;
-      // The edge, found by halving between a point it covers and one past the picture.
-      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (parts.some(q => partCovers(q, 0, mx + dx * m, my + dy * m))) lo = m; else hi = m; }
-      return lo;
-    });
-  }
-  it('has five sharp points with straight sides, no scallops, the fruit\'s deep points, and the fruit\'s silhouette', () => {
-    const r = reach(), n = r.length, { rim, middle } = starRim();
-    // Its points: the farthest reach in each fifth round from straight up, every one at a tip of the rim.
-    const peaks = r.filter((v, k) => v > r[(k + n - 1) % n] + 1e-6 && v >= r[(k + 1) % n] - 1e-6);
-    const dips = r.filter((v, k) => v < r[(k + n - 1) % n] - 1e-6 && v <= r[(k + 1) % n] + 1e-6);
-    expect(peaks, 'points round the star').toHaveLength(5);
-    expect(dips, 'deep points round the star').toHaveLength(5);
-    // No scallops: the edge runs straight from each tip to the deep points beside it, within 0.15 units (a sixth of a
-    // point on a 40 pt picture) all along it.
-    let most = 0;
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * 2 * Math.PI, p = [middle[0] + Math.sin(a) * r[k], middle[1] - Math.cos(a) * r[k]];
-      const near = Math.min(...rim.map((u, i) => {
-        const v = rim[(i + 1) % 10], ex = v[0] - u[0], ey = v[1] - u[1], t = Math.max(0, Math.min(1, ((p[0] - u[0]) * ex + (p[1] - u[1]) * ey) / (ex * ex + ey * ey)));
-        return Math.hypot(p[0] - u[0] - t * ex, p[1] - u[1] - t * ey);
-      }));
-      most = Math.max(most, near);
-    }
-    expect(most, 'farthest the edge strays from the straight sides, in units').toBeLessThanOrEqual(0.15);
-    // The same star as the fruit's: its deep points as deep, and its silhouette, both scaled to their own box.
-    expect(CARD_STAR_INNER).toBe(STAR_INNER);
-    const world = new StandWorld(defaultLook), own = overlap(silhouette3d(world.fruit.starfruit.lit.geometry), silhouetteCard('starfruit'));
-    world.dispose();
-    console.log(`starfruit card: ${peaks.length} points, edge within ${most.toFixed(3)} units of straight, overlap with the fruit ${own.toFixed(3)}`);
-    expect(own, 'the card star over the fruit\'s silhouette').toBeGreaterThanOrEqual(0.95);
-    // Planted fault: the old card star (each point four rounded boxes, narrower to the tip, round a middle round)
-    // fails: its scalloped edge strays 2.8 units from the straight sides.
+describe('the starfruit slice\'s rim (order p1.27a)', () => {
+  it('has five broad lobes 72° apart, the first straight up, and soft notches at 1 − SLICE_LOBE_DEPTH between them', () => {
+    const round = Array.from({ length: 3600 }, (_, k) => ({ a: k / 10, r: sliceReach(((k / 10) * Math.PI) / 180) }));
+    const n = round.length, at = (k: number) => round[(k + n) % n].r;
+    const lobes = round.filter((q, k) => q.r > at(k - 1) - 1e-12 && q.r > at(k + 1) - 1e-12 && Math.abs(q.r - 1) < 1e-9);
+    const notches = round.filter((q, k) => q.r < at(k - 1) && q.r <= at(k + 1));
+    expect(lobes.map(q => q.a)).toEqual([18, 90, 162, 234, 306]);
+    expect(notches).toHaveLength(5);
+    for (const q of notches) expect(q.r).toBeCloseTo(1 - SLICE_LOBE_DEPTH, 6);
+    // Planted fault: the rim with a tenth of a turn's offset (lobes at 0°, 72°, …) fails the first check.
   });
 });
 
@@ -325,7 +275,7 @@ describe('the lime stands upright, as its card does', () => {
     expect(tall).toBeCloseTo(FRUIT_SIZE, 6);
     expect(tall / wide).toBeGreaterThan(1.4);
     expect(tall / wide).toBeLessThan(1.7);
-    const parts = pictureParts(CARD_PICTURES.lime).filter((q): q is PictureBox => !isTriangle(q));
+    const parts = pictureParts(CARD_PICTURES.lime);
     const x0 = Math.min(...parts.map(q => q.x - q.w / 2)), x1 = Math.max(...parts.map(q => q.x + q.w / 2));
     const y0 = Math.min(...parts.map(q => q.y - q.h / 2)), y1 = Math.max(...parts.map(q => q.y + q.h / 2));
     expect((y1 - y0) / (x1 - x0)).toBeGreaterThan(1.4);
@@ -349,7 +299,7 @@ describe('the ribbon, the shadow and the window', () => {
       // A tower of one kind with a ribbon every third fruit: every ribbon is tied round that kind.
       world.update({ state: roundAt(0, Array.from({ length: 12 }, () => kind), false, { ribbons: [3, 6, 9, 12] }), framing: framingOf(ORDER_VIEWS[0]), reducedMotion: true, dt: 0 });
       expect(world.ribbons.lit.count).toBeGreaterThan(0);
-      const wide = kind === 'lime' ? LIME_WIDE : FRUIT_SIZE;
+      const wide = fruitWidth(kind);
       for (let i = 0; i < world.ribbons.lit.count; i++) {
         world.ribbons.lit.getMatrixAt(i, m);
         box.copy(ribbon).applyMatrix4(m);
@@ -359,7 +309,7 @@ describe('the ribbon, the shadow and the window', () => {
       }
     }
     world.dispose();
-    // Planted fault: every ribbon drawn at its built width rings out past the lime: the lime fails the first check.
+    // Planted fault: every ribbon drawn at its built width rings out past the lime and the papaya: each fails the first check.
   });
 
   it('draws the shadow as a feathered oval behind the fruit and the whole Islander, testing depth and writing none, before the fruit', () => {
